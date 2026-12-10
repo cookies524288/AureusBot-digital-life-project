@@ -17,9 +17,10 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.initiative import USER_TARGET, InitiativeDecision, InitiativeState
 from aureus.heartbeat.initiative_history import read_initiative_history
-from aureus.heartbeat.perception import Perception
+from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.planning import InitiativePlan
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.organs import OrganResponse
@@ -490,7 +491,9 @@ def _result_metadata(message_id: int, answered: bool, key: str) -> dict[str, int
 _CONVERSATION_RESTORE_LIMIT = 50
 
 
-def read_last_conversation(timeline: TimelineDatabase) -> datetime | None:
+def read_last_conversation(
+    timeline: TimelineDatabase, inbox: InboxStore | None = None
+) -> datetime | None:
     """从普通回复恢复社交需求的起点，老回复用所回复的用户消息确认身份（D76）。"""
     records = timeline.query(
         TimelineQuery(
@@ -507,6 +510,11 @@ def read_last_conversation(timeline: TimelineDatabase) -> datetime | None:
             if record.metadata["to_user"] is True:
                 return record.timestamp
             continue
+        if inbox is not None:
+            messages = inbox.get_messages_by_ids(record.metadata.get("in_reply_to_inbox_ids", ()))
+            if any(row.direction == "incoming" and row.perception.trust is TrustLevel.VERIFIED_USER
+                   for row in messages.values()):
+                return record.timestamp
         for record_id in record.metadata.get("in_reply_to", []):
             if isinstance(record_id, int) and not isinstance(record_id, bool):
                 source = timeline.get(record_id)

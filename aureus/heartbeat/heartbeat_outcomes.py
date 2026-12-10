@@ -67,6 +67,7 @@ from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
     PLANNED_REPLY_EMOJI,
 )
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent_callbacks import CALLBACK_TASK, allows_subagent
 from aureus.heartbeat.typo_generator import TypoPlan
@@ -460,6 +461,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     text = "\n".join(segments)
     round_metadata = {} if callback else self._round_metadata(thought)
     round_metadata.pop("in_reply_to", None)
+    round_metadata.pop("in_reply_to_inbox_ids", None)
     metadata: dict[str, Any] = {
         "channel": target.channel,
         **round_metadata,
@@ -468,7 +470,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         "strategy": thought.strategy.to_metadata(),
     }
     if outcome.target_record_id is not None and not callback and selected.record.id > 0:
-        metadata["in_reply_to"] = [selected.record.id]
+        metadata.update(reply_sources([selected.record]))
     if not segments:
         metadata["nontext_reply"] = True
     elif outcome.emoji is not None:

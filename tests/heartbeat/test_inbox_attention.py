@@ -27,15 +27,23 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_REFERENCE,
 )
 from aureus.heartbeat.inbox_attention import InboxAttention, InboxSelection, select_conversations
+from aureus.heartbeat.inbox_projection import inbox_message_to_record, record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.main_loop import _Heard
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan, ReplyLength
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
@@ -739,22 +747,7 @@ async def test_queued_platform_messages_merge_by_route_and_visibility(tmp_path: 
                 )
             )
             assert message is not None
-            record = timeline.append(
-                "message",
-                text,
-                ActorType.PERSON,
-                sender,
-                VisibilityScope.GROUP,
-                metadata={
-                    "channel": "qq",
-                    "account_id": "bot",
-                    "message_type": "group",
-                    "recipient_id": "busy",
-                    "message_id": text,
-                    "inbox_message_id": message.id,
-                    **({"inbox_browsed": True} if browsed else {}),
-                },
-            )
+            record = inbox_message_to_record(message, browsing=browsed)
             heard = _Heard(message.perception, record, False)
             heart._enqueue_reply(heard, priority)
             ids.append(record.id)
@@ -793,13 +786,13 @@ async def test_queued_platform_messages_merge_by_route_and_visibility(tmp_path: 
         await heart.wait_for_thought()
         thought = heart._thought
         assert thought is not None and thought.round_trace is not None
-        assert thought.round_trace.record_ids == tuple(ids)
+        assert thought.round_trace.inbox_record_ids == tuple(ids)
         await heart._collect_finished_thought()
         await heart._flush_deferred_records()
 
         requests = [request for request in organs.requests if request.organ_id == "planner"]
         assert len(requests) == 1
-        assert requests[0].context["in_reply_to"] == ids
+        assert requests[0].context["in_reply_to_inbox_ids"] == ids
         assert all(
             text in dialogue_text(requests[0])
             for text in ("普通来信", "绑定用户来信", "被提及来信")
@@ -856,7 +849,7 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
                         "reply": True,
                         "intent": "回应",
                         "stay_in_conversation": True,
-                        "target_record_id": request.context["in_reply_to"][-1],
+                        "target_record_id": request.context["in_reply_to_inbox_ids"][-1],
                     },
                 )
             assert not request.stream
@@ -930,12 +923,9 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
         assert not heart.is_replying_to(web_visibility=VisibilityScope.USER_ONLY)
         assert all(text in plans[0].prompt for text in ("first-alert", "second-window"))
         assert (
-            plans[0].context["in_reply_to"]
-            == [
-                record.id
-                for record in timeline.query(TimelineQuery(event_type="message", limit=100))
-                if record.metadata.get("inbox_message_id")
-            ][:2]
+            plans[0].context["in_reply_to_inbox_ids"]
+            == [row.id for row in reversed(store.list_messages(selected))
+                if row.direction == "incoming"][:2]
         )
         await finish_plan()
         assert not heart.is_replying_to(conversation=selected)
@@ -956,12 +946,9 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
             for text in ("ongoing-message", "next-batch-first", "next-batch-second")
         )
         assert (
-            plans[-1].context["in_reply_to"]
-            == [
-                record.id
-                for record in timeline.query(TimelineQuery(event_type="message", limit=100))
-                if record.metadata.get("inbox_message_id")
-            ][2:]
+            plans[-1].context["in_reply_to_inbox_ids"]
+            == [row.id for row in reversed(store.list_messages(selected))
+                if row.direction == "incoming"][2:]
         )
         assert len(replies) == 1
         await finish_plan()
@@ -1094,18 +1081,21 @@ async def test_active_conversation_merges_messages_arriving_during_debounce(
 
         assert len(plans) == 2
         assert all(text in plans[-1].prompt for text in ("第一条", "第二条"))
-        assert len(plans[-1].context["in_reply_to"]) == 2
+        assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 2
         await finish_plan()
         assert len(sent) == 2
         assert all(text in dialogue_text(replies[-1]) for text in ("第一条", "第二条"))
-        assert len(replies[-1].context["in_reply_to"]) == 2
+        assert len(replies[-1].context["in_reply_to_inbox_ids"]) == 2
 
-        inbound = [
-            record.metadata["inbox_message_id"]
-            for record in timeline.query(TimelineQuery(event_type="message", limit=100))
-            if "inbox_message_id" in record.metadata
-        ]
-        assert inbound == received
+        inbound = [row.id for row in store.list_messages(
+            ConversationKey("qq", "bot", "group", "ongoing"), limit=100
+        ) if row.direction == "incoming"]
+        assert inbound[::-1] == received
+        assert timeline.query(
+            TimelineQuery(
+                event_type="message", metadata={"inbox_message_id": received[0]}
+            )
+        ) == []
     finally:
         await heart.shut_down()
         timeline.close()
@@ -1218,7 +1208,7 @@ async def test_active_conversation_interrupts_planning_and_merges_batch(
             await heart.beat()
             assert len(sent) == 1
             await advance_to_planner()
-            assert len(plans[-1].context["in_reply_to"]) == number
+            assert len(plans[-1].context["in_reply_to_inbox_ids"]) == number
         assert all(f"m{number}" in plans[-1].prompt for number in range(1, 6))
 
         await receive("m6")
@@ -1232,15 +1222,15 @@ async def test_active_conversation_interrupts_planning_and_merges_batch(
         await heart.beat()
         release.clear()
         assert len(sent) == 2
-        assert len(replies[-1].context["in_reply_to"]) == 5
+        assert len(replies[-1].context["in_reply_to_inbox_ids"]) == 5
 
         await advance_to_planner()
         assert "m6" in plans[-1].prompt
-        assert len(plans[-1].context["in_reply_to"]) == 1
+        assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 1
         await finish_plan()
         assert len(sent) == 3
 
-        assert [len(request.context["in_reply_to"]) for request in plans] == [
+        assert [len(request.context["in_reply_to_inbox_ids"]) for request in plans] == [
             1,
             1,
             2,
@@ -1249,14 +1239,17 @@ async def test_active_conversation_interrupts_planning_and_merges_batch(
             5,
             1,
         ]
-        assert [len(request.context["in_reply_to"]) for request in replies] == [1, 5, 1]
+        assert [len(request.context["in_reply_to_inbox_ids"]) for request in replies] == [1, 5, 1]
         assert len(timeline.query(TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED))) == 4
-        inbound = [
-            record.metadata["inbox_message_id"]
-            for record in timeline.query(TimelineQuery(event_type="message", limit=100))
-            if "inbox_message_id" in record.metadata
-        ]
-        assert inbound == received
+        inbound = [row.id for row in store.list_messages(
+            ConversationKey("qq", "bot", "group", "ongoing"), limit=100
+        ) if row.direction == "incoming"]
+        assert inbound[::-1] == received
+        assert timeline.query(
+            TimelineQuery(
+                event_type="message", metadata={"inbox_message_id": received[0]}
+            )
+        ) == []
     finally:
         await heart.shut_down()
         timeline.close()
@@ -1293,7 +1286,7 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
                 return _enter_qq(request, "group", "old")
             if request.context["task"] == "plan":
                 if "原会话消息" in request.prompt:
-                    self.old_ids = request.context["in_reply_to"]
+                    self.old_ids = request.context["in_reply_to_inbox_ids"]
                     if phase == "plan":
                         await finish_late()
                     return plan_response(
@@ -1302,7 +1295,7 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
                 return plan_response(request, {"reply": True, "intent": "优先回复"})
             text = (
                 "原会话先发出这一段。///原会话不能再发这一段。"
-                if request.context["in_reply_to"] == self.old_ids
+                if request.context["in_reply_to_inbox_ids"] == self.old_ids
                 else "优先会话已收到。"
             )
             return OrganResponse(request.organ_id, text)
@@ -1616,7 +1609,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             async def call(self, request: OrganRequest) -> OrganResponse:
                 if (
                     request.context.get("task") == "plan"
-                    and len(request.context["in_reply_to"]) > 1
+                    and len(request.context["in_reply_to_inbox_ids"]) > 1
                 ):
                     self.requests.append(request)
                     return plan_response(
@@ -1624,7 +1617,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
                         {
                             "reply": True,
                             "intent": "回应",
-                            "target_record_id": request.context["in_reply_to"][-1],
+                            "target_record_id": request.context["in_reply_to_inbox_ids"][-1],
                         },
                     )
                 return await super().call(request)
@@ -1765,9 +1758,10 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
         group_request = next(
             request
             for request in reversed(organs.requests)
-            if request.context.get("task") == "plan" and len(request.context["in_reply_to"]) > 1
+            if request.context.get("task") == "plan"
+            and len(request.context["in_reply_to_inbox_ids"]) > 1
         )
-        assert len(group_request.context["in_reply_to"]) == 2
+        assert len(group_request.context["in_reply_to_inbox_ids"]) == 2
         group_prompt = window_text(group_request, "private-contact")
         assert "private-contact" not in group_prompt and "识别出的内容" not in group_prompt
         assert "night-ordinary" in group_prompt and "priority" in group_prompt
@@ -2207,7 +2201,8 @@ async def test_new_attention_recovers_unread_mentions_but_skips_disallowed_route
             ActorType.PERSON,
             metadata={"inbox_message_id": allowed.id},
         )
-        assert (await attention.priority_messages()).messages == []
+        assert [row.id for row in (await attention.priority_messages()).messages] == [allowed.id]
+        assert (await attention.priority_messages(in_flight_ids={allowed.id})).messages == []
     finally:
         timeline.close()
 
@@ -2432,9 +2427,30 @@ async def test_take_in_perceptions_queues_mentions_before_contacts(tmp_path: Pat
         timeline.close()
 
 
+def test_reply_sources_keep_timeline_and_inbox_ids_separate() -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    historical = TimelineRecord(
+        id=1, timestamp=clock.now(), actor_type=ActorType.PERSON,
+        actor_id="friend", event_type="message", content="旧记录",
+        visibility=VisibilityScope.PRIVATE,
+        metadata={"inbox_message_id": 1},
+    )
+    platform = TimelineRecord(
+        id=1, timestamp=clock.now(), actor_type=ActorType.PERSON,
+        actor_id="friend", event_type="message", content="收件箱原件",
+        visibility=VisibilityScope.PRIVATE,
+        metadata={"source_kind": "inbox", "inbox_message_id": 1},
+    )
+    assert record_source_kind(historical) == "timeline"
+    assert record_source_kind(platform) == "inbox"
+    assert reply_sources((historical, platform)) == {
+        "in_reply_to": [1], "in_reply_to_inbox_ids": [1]
+    }
+
+
 @pytest.mark.asyncio
 async def test_take_in_perceptions_deduplicates_repeated_inbox_message(tmp_path: Path) -> None:
-    """重复提交同一收件箱消息只追加一条时间线并只推进一次已读水位。"""
+    """重复提交同一收件箱消息只投影同一条收件箱原件并只推进一次已读水位。"""
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -2478,10 +2494,9 @@ async def test_take_in_perceptions_deduplicates_repeated_inbox_message(tmp_path:
         heart._pending.append((message.perception, message))
         await heart._take_in_perceptions()
 
-        records = timeline.query(
+        assert timeline.query(
             TimelineQuery(event_type="message", metadata={"inbox_message_id": message.id})
-        )
-        assert len(records) == 1
+        ) == []
         assert store.list_unread(message.conversation) == []
     finally:
         timeline.close()

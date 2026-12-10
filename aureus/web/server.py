@@ -1403,6 +1403,8 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         memory=resource_memory,
         social_ledger=social_ledger,
         timeline=timeline,
+        inbox=inbox_store,
+        allows_inbox=allows_inbox_conversation,
         refresh=profile_refresh,
         allows_profile_source=can_show_summary,
         on_change=publish_console,

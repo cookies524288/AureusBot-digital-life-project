@@ -31,6 +31,7 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.planning import (
     Plan,
 )
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.round_trace import BackgroundImageTrace
 from aureus.hormones import (
     HormoneEffects,
@@ -114,13 +115,11 @@ def _start_background_images(self: Heartbeat, job: _ReplyJob, round_id: int) -> 
 
 def _round_metadata(thought: _Thought) -> dict[str, Any]:
     trace = thought.round_trace
-    metadata: dict[str, Any] = {
-        "in_reply_to": (
-            list(trace.record_ids)
-            if trace and trace.record_ids
-            else [heard.record.id for heard in thought.replying_to]
-        )
-    }
+    metadata: dict[str, Any] = dict(reply_sources(heard.record for heard in thought.replying_to))
+    if trace and trace.record_ids:
+        metadata["in_reply_to"] = list(trace.record_ids)
+    if trace and trace.inbox_record_ids:
+        metadata["in_reply_to_inbox_ids"] = list(trace.inbox_record_ids)
     if trace is not None:
         metadata["round_id"] = trace.id
         if trace.forced_by_must_reply:

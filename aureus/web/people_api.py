@@ -1,5 +1,6 @@
 """D167 的维护者人际页；只输出人物摘要，不返回归档聊天与证据原件。"""
 
+import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
@@ -11,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_attention import InboxAttention
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.memory import MemoryIndex, SummaryScope
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
@@ -61,6 +63,7 @@ class ThreadChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     topic: str = Field(min_length=1, max_length=THREAD_TOPIC_MAX)
     record_id: int = Field(gt=0)
+    source_kind: Literal["timeline", "inbox"] = "timeline"
     ttl_days: int | None = Field(default=None, ge=1, le=30)
 
 
@@ -77,6 +80,8 @@ def register_people_routes(
     memory: MemoryIndex | None = None,
     social_ledger: SocialLedger | None = None,
     timeline: TimelineDatabase | None = None,
+    inbox: InboxStore | None = None,
+    allows_inbox: Callable[[ConversationKey], bool] | None = None,
     refresh: ProfileRefresh | None = None,
     allows_profile_source: Callable[[SummaryScope], bool] | None = None,
     on_change: Callable[[str], None] | None = None,
@@ -294,7 +299,19 @@ def register_people_routes(
             raise HTTPException(403, "需要同源请求。")
         if social_ledger is None or people is None or timeline is None:
             raise HTTPException(409, "关系账本当前关闭。")
-        source = await timeline.async_read(timeline.get, body.record_id)
+        if body.source_kind == "inbox":
+            message = (
+                await asyncio.to_thread(inbox.get_message_by_id, body.record_id)
+                if inbox
+                else None
+            )
+            if (message is None or message.direction != "incoming" or allows_inbox is None
+                    or not allows_inbox(message.conversation)):
+                raise HTTPException(422, "线头需要引用可访问的原始来信。")
+            person = people.find(message.conversation.platform, message.perception.sender_id)
+            source = inbox_message_to_record(message, person=person)
+        else:
+            source = await timeline.async_read(timeline.get, body.record_id)
         if (
             source is None
             or source.event_type != EVENT_MESSAGE
@@ -321,7 +338,7 @@ def register_people_routes(
             thread_id = await social_ledger.add_thread(
                 person_id,
                 body.topic,
-                f"m{source.id}",
+                f"inbox:{source.id}" if body.source_kind == "inbox" else f"m{source.id}",
                 key.language_scope_key(),
                 body.ttl_days,
                 manual=True,

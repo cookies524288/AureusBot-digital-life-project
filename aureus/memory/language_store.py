@@ -244,7 +244,7 @@ class LanguagePackageRow:
 
 @dataclass(frozen=True)
 class LanguageSample:
-    """来自正常入站消息的样本，时间、原文和可见范围通过时间线序号定位。"""
+    """来自正常入站消息的样本，平台原件用 inbox:<id> 来源键，旧证据沿用时间线编号。"""
 
     source_key: str
     record_id: int
@@ -290,7 +290,7 @@ class LanguageSqlStore(SqliteStoreBase):
         self._clock = clock or SystemClock()
         self._allows_learning_source: Callable[[str], bool] | None = None
         self.learning_evidence_available: Callable[[str, str, int, Connection], bool] | None = None
-        self.learning_evidence_current: Callable[[str, int, Connection], bool] | None = None
+        self.learning_evidence_current: Callable[[str, str, int, Connection], bool] | None = None
 
     def open(self) -> None:
         """初始化语言子系统持有的表。"""
@@ -477,9 +477,9 @@ class LanguageSqlStore(SqliteStoreBase):
         if check is None:
             return list(entries)
         withdrawn: set[str] = set()
-        verified: dict[tuple[str, int], bool] = {}
+        verified: dict[tuple[str, str, int], bool] = {}
         for row in connection.execute(
-            """SELECT term.id, term.scope, observation.record_id
+            """SELECT term.id, term.scope, observation.source_key, observation.record_id
                    FROM language_online_terms AS term
                    JOIN language_online_evidence AS evidence ON evidence.term_id = term.id
                    JOIN language_observations AS observation USING (source_key)
@@ -489,7 +489,7 @@ class LanguageSqlStore(SqliteStoreBase):
             entry_key = f"online:{row['id']}"
             if entry_key in withdrawn:
                 continue
-            source = (row["scope"], row["record_id"])
+            source = (row["scope"], row["source_key"], row["record_id"])
             if source not in verified:
                 verified[source] = check(*source, connection)
             if not verified[source]:

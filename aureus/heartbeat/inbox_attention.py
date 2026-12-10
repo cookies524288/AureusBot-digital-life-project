@@ -324,7 +324,10 @@ class InboxAttention:
             ):
                 yield from self._people.accounts_of(person_id)
 
-    async def priority_messages(self) -> PriorityBatch:
+    async def priority_messages(
+        self, *, in_flight_ids: set[int] | frozenset[int] = frozenset(),
+        min_timestamp: datetime | None = None,
+    ) -> PriorityBatch:
         """先收绑定用户，再按到达次序收其他优先来信（D149）。"""
         bound: dict[str, set[str]] = defaultdict(set)
         special: dict[str, set[str]] = defaultdict(set)
@@ -340,12 +343,12 @@ class InboxAttention:
             if item.key == self.active_conversation or not self.allows(item.key):
                 continue
             owners = bound[item.key.platform]
-            rows = await self._timeline.async_read(
+            rows = await asyncio.to_thread(
                 self._attention_page,
                 item.key,
                 owners,
                 special[item.key.platform],
-                item.last_message_id,
+                item.last_message_id, in_flight_ids, min_timestamp,
             )
             if not self.allows(item.key):
                 continue
@@ -362,20 +365,21 @@ class InboxAttention:
         return PriorityBatch(ordered[:_PRIORITY_LIMIT], through)
 
     def _attention_page(
-        self, key: ConversationKey, owners: set[str], special: set[str], through: int
+        self, key: ConversationKey, owners: set[str], special: set[str], through: int,
+        in_flight_ids: set[int] | frozenset[int], min_timestamp: datetime | None,
     ) -> list[InboxMessage]:
-        """每页只查一次时间线，过滤掉已经处理过的未读；身份匹配的行排在最前。"""
+        """按页过滤已在途的未读；身份匹配的行排在最前。"""
         messages: list[InboxMessage] = []
         after: tuple[int, int] | None = None
         while len(messages) < _PRIORITY_LIMIT:
             remaining = _PRIORITY_LIMIT - len(messages)
             rows = self.store.list_attention_unread(
-                key, owners, special_senders=special, after=after, limit=remaining, through=through
+                key, owners, special_senders=special, after=after, limit=remaining,
+                through=through, min_timestamp=min_timestamp
             )
             if not rows:
                 break
-            known = self._timeline.inbox_message_ids(row.id for row in rows)
-            messages.extend(row for row in rows if row.id not in known)
+            messages.extend(row for row in rows if row.id not in in_flight_ids)
             if len(rows) < remaining:
                 break
             last = rows[-1]

@@ -16,6 +16,7 @@ from typing import Any
 
 from aureus.common import Clock
 from aureus.heartbeat.events import EVENT_MESSAGE
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.language_requests import (
     build_comparison,
@@ -206,6 +207,12 @@ def learning_evidence_available(
     try:
         if not allows_learning_scope(scope, lambda route: route.language_scope_key() == scope):
             return False
+        if key.startswith("inbox:"):
+            if key != f"inbox:{record_id}" or inbox is None or len(json.loads(scope)) != 5:
+                return False
+            return inbox.get_learning_original(
+                ConversationKey.from_scope_key(scope), record_id, connection
+            ) is not None
         record = timeline.get(record_id, connection=connection)
         if record is None or record.event_type != EVENT_MESSAGE:
             return False
@@ -249,10 +256,20 @@ def learning_evidence_available(
         return False
 
 
-def learning_evidence_current(scope: str, record_id: int, connection: sqlite3.Connection) -> bool:
+def learning_evidence_current(
+    scope: str, key: str, record_id: int, connection: sqlite3.Connection
+) -> bool:
     """全局语料只核对原件的存续状态，不读取原话或重新应用来源路由权限。"""
     if not allows_learning_scope(scope, lambda _route: True):
         return False
+    if key.startswith("inbox:"):
+        return (
+            key == f"inbox:{record_id}"
+            and len(json.loads(scope)) == 5
+            and InboxStore.has_learning_original(
+                ConversationKey.from_scope_key(scope), record_id, connection
+            )
+        )
     exists, inbox_id = TimelineDatabase.learning_record_reference(record_id, connection)
     if not exists:
         return False
@@ -287,6 +304,19 @@ def language_sample(
     record: TimelineRecord, source_message_id: str | None, conversation: str | None = None
 ) -> LanguageSample:
     """保存可回查的首次入站记录；通道重投时沿用稳定来源键。"""
+    if record_source_kind(record) == "inbox":
+        previous = (
+            json.dumps(
+                (conversation, record.metadata.get("channel"), record.actor_id, source_message_id),
+                ensure_ascii=False,
+            )
+            if source_message_id
+            else None
+        )
+        return LanguageSample(
+            f"inbox:{record.id}", record.id, speaker_key(record), record.content,
+            previous, conversation
+        )
     if not source_message_id:
         return LanguageSample(
             f"timeline:{record.id}", record.id, speaker_key(record), record.content
@@ -306,8 +336,13 @@ def previous_language_scope(
     record = timeline.get(record_id)
     if (
         record is None
-        or language_sample(record, record.metadata.get("source_message_id")).previous_source_key
-        != previous_key
+        or previous_key not in (
+            language_sample(record, record.metadata.get("source_message_id")).previous_source_key,
+            language_sample(
+                record, record.metadata.get("source_message_id"),
+                _record_language_scope(record)
+            ).source_key,
+        )
     ):
         return None
     return _record_language_scope(record)

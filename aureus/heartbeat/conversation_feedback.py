@@ -33,6 +33,7 @@ from aureus.heartbeat.planning import (
     Plan,
     ReplyLength,
 )
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.reply_strategy import judge_allowed
 from aureus.hormones import (
     Hormones,
@@ -258,7 +259,7 @@ class ConversationFeedback:
             prompt=build_judge_prompt(
                 job.judge_history, job.messages, job.user_name, self._timezone
             ),
-            context={"task": "judge", "in_reply_to": [record.id for record in job.messages]},
+            context={"task": "judge", **reply_sources(job.messages)},
             purpose=CallPurpose.OPTIONAL,
             system_context=job.judge_context,
             model_preference=job.strategy.model_preference,

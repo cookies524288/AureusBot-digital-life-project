@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from aureus.attention import (
@@ -38,12 +38,18 @@ from aureus.heartbeat.inbox_attention import (
     InboxAttention,
     InboxResidence,
 )
+from aureus.heartbeat.inbox_projection import (
+    effective_message_time,
+    inbox_message_to_record,
+    record_source_kind,
+)
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
 from aureus.heartbeat.proactive_candidates import group_target
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
 from aureus.heartbeat.social_observer import social_scope
 from aureus.people import (
@@ -63,8 +69,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _in_flight_ids(self: Heartbeat) -> set[int]:
+    identifiers = {message.id for _, message in self._pending if message is not None}
+    heard = [*self._unanswered, *(self._thought.replying_to if self._thought else ())]
+    identifiers.update(
+        item.record.id
+        for item in heard
+        if record_source_kind(item.record) == "inbox"
+    )
+    return identifiers
+
+
 def _submit_inbox(self: Heartbeat, messages: Sequence[InboxMessage]) -> None:
-    existing_ids = {message.id for _, message in self._pending if message is not None}
+    existing_ids = _in_flight_ids(self)
     self._pending.extend(
         (message.perception, message)
         for message in messages
@@ -129,7 +146,9 @@ async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
     ):
         self._clear_planner_restarts(inbox.residence.conversation)
         self._interrupt_inbox(inbox, "会话已失去处理权限，未投递。")
-    batch = await inbox.priority_messages()
+    seconds = self._config.inbox_stale_message_seconds
+    cutoff = self._clock.now() - timedelta(seconds=seconds) if seconds else None
+    batch = await inbox.priority_messages(in_flight_ids=_in_flight_ids(self), min_timestamp=cutoff)
     for message in batch.messages:
         if inbox.preempts(message.perception):
             self._preempt_inbox(inbox, message.conversation)
@@ -142,7 +161,9 @@ async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
             through=batch.through[conversation],
         )
         for message in recent:
-            messages.setdefault(message.id, message)
+            message_time = effective_message_time(inbox_message_to_record(message))
+            if cutoff is None or message_time >= cutoff:
+                messages.setdefault(message.id, message)
     self._submit_inbox(
         [
             message
@@ -230,7 +251,7 @@ def _discard_residence_batches(self: Heartbeat, residence: InboxResidence, reaso
             visibility=target.visibility,
             metadata={
                 "round_id": queued[0].record.id,
-                "in_reply_to": [heard.record.id for heard in queued],
+                **reply_sources(heard.record for heard in queued),
                 "channel": target.channel,
                 "actions": [],
             },
@@ -398,15 +419,6 @@ async def _take_in_perceptions(
             and inbox_message.conversation == residence.conversation
             else None
         )
-        if inbox_message is not None and inbox is not None:
-            previous = await self._timeline.async_read(
-                self._timeline.find_inbox_message, inbox_message.id
-            )
-            if previous is not None:
-                if message_residence is None:
-                    await inbox.store.async_mark_read([inbox_message.id])
-                self._pending.popleft()
-                continue
         person = await self._identify(
             perception, "" if inbox_message is None else inbox_message.sender_name
         )
@@ -436,23 +448,19 @@ async def _take_in_perceptions(
         if any(component.kind == "reaction" for component in perception.components):
             metadata["qq_social_notice"] = "reaction"
         if inbox_message is not None:
-            metadata.update(
-                inbox_message_id=inbox_message.id, sender_name=inbox_message.sender_name
+            record = inbox_message_to_record(
+                inbox_message, person=person, browsing=browsing, boredom=self._navigation.boredom
             )
-            if browsing:
-                metadata["inbox_browsed"] = True
-                if self._navigation.boredom:
-                    metadata["boredom_navigation"] = True
-            if person is not None and person.name:
-                metadata["person_name"] = person.name
-        record = await self._timeline.async_append(
-            event_type=EVENT_MESSAGE,
-            content=perception.content,
-            actor_type=_actor_type_of(perception),
-            actor_id=perception.sender_id,
-            visibility=perception.visibility,
-            metadata=metadata,
-        )
+            record.metadata.update(metadata)
+        else:
+            record = await self._timeline.async_append(
+                event_type=EVENT_MESSAGE,
+                content=perception.content,
+                actor_type=_actor_type_of(perception),
+                actor_id=perception.sender_id,
+                visibility=perception.visibility,
+                metadata=metadata,
+            )
         received_for_residence |= message_residence is not None
         if inbox_message is not None and inbox is not None and message_residence is None:
             await inbox.store.async_mark_read([inbox_message.id])
@@ -548,7 +556,9 @@ def _received_wait_seconds(
 def _enqueue_reply(self: Heartbeat, heard: _Heard, priority: Priority) -> None:
     thought = self._thought
     if thought is not None and any(
-        source.record.id == heard.record.id for source in thought.replying_to
+        source.record.id == heard.record.id
+        and record_source_kind(source.record) == record_source_kind(heard.record)
+        for source in thought.replying_to
     ):
         return
     key = _reply_route(heard.perception)
@@ -656,9 +666,8 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     item, anchor = due
     if item.target.platform not in self._sinks:
         return
-    record = await self._timeline.async_read(self._timeline.find_inbox_message, anchor.id)
-    if record is None:
-        return
+    person = await self._identify(anchor.perception, anchor.sender_name)
+    record = inbox_message_to_record(anchor, person=person)
     heard = _Heard(
         anchor.perception, record, anchor.perception.trust is TrustLevel.VERIFIED_USER
     )
@@ -667,7 +676,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         "到期，仅重新判断原会话。",
         ActorType.SYSTEM,
         visibility=VisibilityScope.PRIVATE,
-        metadata={"kind": item.kind, "anchor_id": record.id},
+        metadata={"kind": item.kind, "anchor_inbox_id": record.id},
     )
     timing = RoundTiming(heard.queued_at)
     trace = _RoundTrace(
@@ -676,7 +685,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         used_platform_history=True,
         timing=timing,
         started_at=self._clock.now(),
-        record_ids=(heard.record.id,),
+        inbox_record_ids=(heard.record.id,),
     )
     with timing.phase("context_ms"):
         job = replace(await self._reply_job((heard,)), round_trace=trace, media_sources=())

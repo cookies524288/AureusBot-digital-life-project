@@ -607,6 +607,7 @@ export interface components {
     };
     "ThreadChange": {
       "record_id": number;
+      "source_kind"?: "timeline" | "inbox";
       "topic": string;
       "ttl_days"?: (number) | (null);
     };

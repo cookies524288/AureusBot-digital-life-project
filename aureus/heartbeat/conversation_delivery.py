@@ -69,6 +69,7 @@ from aureus.heartbeat.recall import (
 )
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import prepare_reply
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.speech_rules import (
     FACT_BOUNDARY,
     fact_anomaly,
@@ -542,7 +543,7 @@ class ConversationDelivery:
                     else ""
                 ),
             ),
-            context={"task": "reply", "in_reply_to": [record.id for record in job.messages]},
+            context={"task": "reply", **reply_sources(job.messages)},
             purpose=CallPurpose.USER_REPLY,
             model_preference=job.strategy.model_preference,
         )

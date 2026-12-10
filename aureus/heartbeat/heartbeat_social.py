@@ -16,6 +16,7 @@ from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import (
     Perception,
@@ -330,8 +331,7 @@ async def _choose_duel(self: Heartbeat, source: InboxMessage, store: InboxStore)
     media = await read(perception, image)
     if media is None or not permitted():
         return
-    record = await self._timeline.async_read(self._timeline.find_inbox_message, source.id)
-    context = (record,) if record is not None else ()
+    context = (inbox_message_to_record(source),)
     emoji = await selector.select(
         EmojiIntent("接群友刚发的图片表情"),
         context,

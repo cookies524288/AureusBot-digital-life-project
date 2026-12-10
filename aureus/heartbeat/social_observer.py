@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from functools import partial
 
 from aureus.common import Clock
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planning import first_json_object
@@ -30,6 +31,11 @@ class SocialMessage:
     record_id: int
     person_id: int
     text: str
+    source_kind: str = "timeline"
+
+    @property
+    def ref(self) -> str:
+        return f"inbox:{self.record_id}" if self.source_kind == "inbox" else f"m{self.record_id}"
 
 
 @dataclass
@@ -60,7 +66,7 @@ class SocialObserver:
         text = record.content.strip()
         if not text:
             return
-        message = SocialMessage(record.id, person_id, text[:_MESSAGE_CHARS])
+        message = SocialMessage(record.id, person_id, text[:_MESSAGE_CHARS], record_source_kind(record))
         if key.kind == "group":
             batch = self._groups.pop(key, GroupBatch(record.timestamp))
             batch.last_at = self.clock.now()
@@ -148,7 +154,7 @@ class SocialObserver:
             threads.update((entry.id, entry) for entry in entries)
         materials = {
             "messages": [
-                {"ref": f"m{m.record_id}", "person": m.person_id, "text": m.text} for m in messages
+                {"ref": m.ref, "person": m.person_id, "text": m.text} for m in messages
             ],
             "open_threads": [
                 {"id": item.id, "person": item.person_id, "topic": item.topic}
@@ -181,7 +187,7 @@ class SocialObserver:
             return
         if not allows(key):
             return
-        by_ref = {f"m{message.record_id}": message for message in messages}
+        by_ref = {message.ref: message for message in messages}
         for row in _rows(result.get("threads")):
             if not allows(key):
                 return
@@ -195,7 +201,7 @@ class SocialObserver:
                 and (ttl is None or type(ttl) is int)
             ):
                 await self.ledger.add_thread(
-                    evidence.person_id, topic, f"m{evidence.record_id}", scope, ttl
+                    evidence.person_id, topic, evidence.ref, scope, ttl
                 )
         for row in _rows(result.get("closed")):
             if not allows(key):
@@ -233,7 +239,7 @@ class SocialObserver:
                     second.person_id,
                     kind,
                     float(strength),
-                    f"m{first.record_id},m{second.record_id}",
+                    f"{first.ref},{second.ref}",
                 )
 
 

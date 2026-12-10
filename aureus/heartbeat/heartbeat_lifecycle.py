@@ -196,7 +196,9 @@ def _restore_hormones(self: Heartbeat, now: datetime) -> None:
 def _restore_last_conversation(self: Heartbeat) -> bool:
     """恢复社交需求的起点；读失败时本拍不主动。"""
     try:
-        self._last_conversation_at = read_last_conversation(self._timeline)
+        self._last_conversation_at = read_last_conversation(
+            self._timeline, self._platform_inbox.store if self._platform_inbox else None
+        )
         return True
     except Exception:
         logger.exception("上次有效对话读不了，不凭空当作刚聊过")

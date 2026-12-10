@@ -3902,6 +3902,15 @@
             "title": "Record Id",
             "type": "integer"
           },
+          "source_kind": {
+            "default": "timeline",
+            "enum": [
+              "timeline",
+              "inbox"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
           "topic": {
             "maxLength": 160,
             "minLength": 1,

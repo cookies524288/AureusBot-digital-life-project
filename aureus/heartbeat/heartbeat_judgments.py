@@ -27,6 +27,7 @@ from aureus.heartbeat.inbox_attention import (
     InboxResidence,
 )
 from aureus.heartbeat.judging import Judgment, TowardMeKind
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.hormones import (
     HormoneTrigger,
 )
@@ -130,7 +131,7 @@ async def _record_adopted_judgment(
     self: Heartbeat, pending: _PendingJudgment, attempt: _JudgeAttempt
 ) -> TimelineRecord:
     """判断记录沿用原轮次的 round_id 和来源，允许晚于回复出现（D68、D110）。"""
-    metadata: dict[str, Any] = {"in_reply_to": [record.id for record in pending.messages]}
+    metadata: dict[str, Any] = dict(reply_sources(pending.messages))
     if pending.round_trace is not None:
         metadata["round_id"] = pending.round_trace.id
     if attempt.judgment is not None:
