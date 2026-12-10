@@ -151,6 +151,78 @@ async def test_planner_logs_final_call_without_single_decision(monkeypatch, fina
 
 
 @pytest.mark.asyncio
+async def test_tool_budget_ignores_planner_model_time(monkeypatch) -> None:
+    now = 10.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        nonlocal now
+        requests.append(request)
+        if len(requests) == 1:
+            now += 100.0
+            return OrganResponse("planner", "", tool_calls=(_query("query"),))
+        return OrganResponse("planner", "", tool_calls=(_REPLY,))
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 0.2
+        return "合成查询结果", None
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+    )
+    assert plan is not None and plan.should_reply
+    assert len(requests) == 2
+    assert "query_memory" in {tool.name for tool in requests[1].tools}
+    assert "工具时间预算已用完" not in requests[1].prompt
+
+
+@pytest.mark.asyncio
+async def test_tool_budget_accumulates_only_tool_time(monkeypatch) -> None:
+    now = 10.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+    responses = iter(((_query("first"), _query("second")), (_REPLY,)))
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    calls = 0
+
+    async def retrieve(_words, _limit):
+        nonlocal now, calls
+        calls += 1
+        now += 0.6
+        if calls == 2:
+            await asyncio.sleep(0.5)
+        return "合成查询结果", None
+
+    actions: list[PlannerAction] = []
+    await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(max_calls_per_round=2, budget_seconds=1.0),
+    )
+    assert len(requests) == 2
+    assert any(
+        item.action == "query_memory"
+        and item.status == "failed"
+        and item.reason == "工具时间预算已用完"
+        for item in actions
+    )
+    assert {tool.name for tool in requests[1].tools} == {"reply", "stop"}
+
+
+@pytest.mark.asyncio
 async def test_tool_budget_expiry_stops_remaining_queries_in_same_response(monkeypatch) -> None:
     now = 10.0
     monkeypatch.setattr(round_timing, "monotonic", lambda: now)

@@ -5,6 +5,7 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
@@ -143,10 +144,10 @@ async def dispatch_planner_tools[Recall](
         duplicate_call_limit=1,
         max_error_retries=0,
     )
-    deadline = timing_now() + loop_config.budget_seconds if loop_config.budget_seconds > 0 else None
+    tool_time_used = 0.0
 
     def budget_expired() -> bool:
-        return deadline is not None and timing_now() >= deadline
+        return loop_config.budget_seconds > 0 and tool_time_used >= loop_config.budget_seconds
 
     store = ToolResultStore(slimming.preview_chars) if slimming is not None else None
     if continuation and continuation.result_store is not None:
@@ -453,11 +454,16 @@ async def dispatch_planner_tools[Recall](
                     continue
                 stop_after_queries = True
                 break
-            budget = asyncio.timeout(
-                deadline - timing_now() if deadline is not None and not final_call else None
+            tool_started = (
+                timing_now() if loop_config.budget_seconds > 0 and not final_call else None
+            )
+            tool_timeout = (
+                asyncio.timeout(loop_config.budget_seconds - tool_time_used)
+                if tool_started is not None
+                else None
             )
             try:
-                async with budget:
+                async with tool_timeout if tool_timeout is not None else nullcontext():
                     if subagent_dispatch.record_activity is not None:
                         await subagent_dispatch.record_activity("tool", name)
                     if isinstance(
@@ -581,7 +587,8 @@ async def dispatch_planner_tools[Recall](
                             not legacy_mode
                             and (name == "reply" or (continuation and name not in _TERMINAL_TOOLS))
                             and any(
-                                later.name == "wait" or (continuation and later.name == "stop")
+                                later.name == "wait"
+                                or (continuation and later.name == "stop")
                                 for later in later_calls
                             )
                         ):
@@ -698,7 +705,7 @@ async def dispatch_planner_tools[Recall](
                             assert isinstance(result, _MemoryQuery)
                             fetched = await retrieve(result.keywords, result.limit)
                     except asyncio.CancelledError:
-                        if not budget.expired():
+                        if tool_timeout is None or not tool_timeout.expired():
                             finish_tool("failed", "查询被取消")
                         raise
                     except CallRejectedError:
@@ -708,10 +715,13 @@ async def dispatch_planner_tools[Recall](
                         record_tool_status(name, finish_tool, "failed", "查询失败")
                         raise
             except TimeoutError:
-                if not budget.expired():
+                if tool_timeout is None or not tool_timeout.expired():
                     raise
                 record_tool_status(name, finish_tool, "failed", "工具时间预算已用完")
                 break
+            finally:
+                if tool_started is not None:
+                    tool_time_used += timing_now() - tool_started
             if fetched is None:
                 record_tool_status(name, finish_tool, "failed", "没有取得查询结果")
                 stop_after_queries = True
