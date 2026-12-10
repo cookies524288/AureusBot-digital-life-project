@@ -7,7 +7,7 @@
 """
 
 import sqlite3
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,7 +17,7 @@ from typing import Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, write_transaction
-from aureus.people import bundle_profiles, history, profile_aliases
+from aureus.people import bundle_profiles, history, overview_queries, profile_aliases
 from aureus.people.affinity import AffinityBook
 from aureus.people.history import (
     HistoricalEntry,
@@ -898,15 +898,15 @@ class PeopleDirectory:
             people = self._overview_people(conn, limit, extras)
             if not people:
                 return []
-            root_of, members_by_root = self._overview_link_groups(conn)
+            root_of, members_by_root = overview_queries.link_groups(conn)
             person_ids = [person.id for person, _ in people]
             member_ids = set(person_ids)
             for person_id in person_ids:
                 root = root_of.get(person_id, person_id)
                 member_ids.update(members_by_root.get(root, ()))
-            accounts = self._overview_accounts(conn, sorted(member_ids))
-            with_history = self._overview_history(conn, person_ids)
-            summaries = self._overview_summaries(
+            accounts = overview_queries.accounts(conn, sorted(member_ids))
+            with_history = overview_queries.with_history(conn, person_ids)
+            summaries = overview_queries.summaries(
                 conn,
                 person_ids,
                 root_of,
@@ -993,99 +993,6 @@ class PeopleDirectory:
                 )
             )
         return result
-
-    @staticmethod
-    def _overview_link_groups(
-        conn: sqlite3.Connection,
-    ) -> tuple[dict[int, int], dict[int, tuple[int, ...]]]:
-        """一次读关联边，用并查集还原双向、传递、去重的联系人关联组。"""
-        parent: dict[int, int] = {}
-
-        def find(node: int) -> int:
-            parent.setdefault(node, node)
-            root = node
-            while parent[root] != root:
-                root = parent[root]
-            while parent[node] != root:
-                parent[node], node = root, parent[node]
-            return root
-
-        rows = conn.execute(
-            """
-            SELECT link.target_person_id, account.person_id
-            FROM person_account_links link
-            JOIN accounts account USING (platform, account_id)
-            JOIN people target ON target.id = link.target_person_id AND target.kind = 'contact'
-            JOIN people owner ON owner.id = account.person_id AND owner.kind = 'contact'
-            """
-        ).fetchall()
-        for target, owner in rows:
-            left, right = find(int(target)), find(int(owner))
-            if left != right:
-                parent[right] = left
-        grouped: dict[int, list[int]] = {}
-        for node in parent:
-            grouped.setdefault(find(node), []).append(node)
-        root_of = {node: find(node) for node in parent}
-        return root_of, {root: tuple(sorted(nodes)) for root, nodes in grouped.items()}
-
-    @staticmethod
-    def _overview_accounts(
-        conn: sqlite3.Connection, person_ids: Sequence[int]
-    ) -> dict[int, tuple[tuple[str, str], ...]]:
-        if not person_ids:
-            return {}
-        placeholders = ", ".join("?" for _ in person_ids)
-        rows = conn.execute(
-            "SELECT person_id, platform, account_id FROM accounts "
-            f"WHERE person_id IN ({placeholders}) ORDER BY person_id, platform, account_id",
-            tuple(person_ids),
-        ).fetchall()
-        grouped: dict[int, list[tuple[str, str]]] = {}
-        for row in rows:
-            grouped.setdefault(int(row["person_id"]), []).append(
-                (str(row["platform"]), str(row["account_id"]))
-            )
-        return {person_id: tuple(values) for person_id, values in grouped.items()}
-
-    @staticmethod
-    def _overview_history(conn: sqlite3.Connection, person_ids: Sequence[int]) -> set[int]:
-        if not person_ids:
-            return set()
-        placeholders = ", ".join("?" for _ in person_ids)
-        rows = conn.execute(
-            f"""
-            SELECT person_id AS hit FROM people_history
-            WHERE person_id IN ({placeholders})
-              AND pending_reason IS NULL AND NOT bundle_disabled
-            UNION
-            SELECT other_person_id FROM people_history
-            WHERE other_person_id IN ({placeholders})
-              AND pending_reason IS NULL AND NOT bundle_disabled
-            """,
-            (*person_ids, *person_ids),
-        ).fetchall()
-        return {int(row["hit"]) for row in rows}
-
-    def _overview_summaries(
-        self,
-        conn: sqlite3.Connection,
-        person_ids: Sequence[int],
-        root_of: Mapping[int, int],
-        members_by_root: Mapping[int, tuple[int, ...]],
-        now: float,
-        refresh_visible: RefreshVisible | None,
-    ) -> dict[int, str]:
-        groups: dict[int, tuple[int, ...]] = {}
-        for person_id in person_ids:
-            root = root_of.get(person_id, person_id)
-            groups.setdefault(root, members_by_root.get(root, (person_id,)))
-        latest = history.latest_profile_summaries(
-            conn, tuple(groups), now, groups=groups, refresh_visible=refresh_visible
-        )
-        return {
-            person_id: latest.get(root_of.get(person_id, person_id), "") for person_id in person_ids
-        }
 
     @staticmethod
     def _overview_affinity(
@@ -1180,7 +1087,8 @@ class PeopleDirectory:
             conn.execute("BEGIN")
             person_ids = (
                 self.linked_person_ids(person_id, connection=conn)
-                if include_linked else (person_id,)
+                if include_linked
+                else (person_id,)
             )
             refresh_visible = refresh_visible or self.profile_refresh_visible
             if len(person_ids) > 1 or (
@@ -1232,7 +1140,8 @@ class PeopleDirectory:
                 return None
             person_ids = (
                 self.linked_person_ids(person.id, connection=conn)
-                if include_linked else (person.id,)
+                if include_linked
+                else (person.id,)
             )
             return person, history.recall_group(
                 conn,
