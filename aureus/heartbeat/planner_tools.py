@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -63,6 +64,8 @@ from aureus.heartbeat.subagent_tools import (
 from aureus.heartbeat.tool_result_store import ReadToolResult, ToolResultStore
 from aureus.organs import OrganRequest, OrganResponse, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "PlannerAction",
@@ -260,6 +263,12 @@ async def dispatch_planner_tools[Recall](
             evidence.append(PlannerAction("planner", "rejected", "会话已被抢占或失去读取权限"))
             break
         if response.metadata.get("tool_calls_invalid"):
+            logger.warning(
+                "规划器工具调用无效：轮次=%d 最终调用=%s 已重试=%d",
+                round_number,
+                final_call,
+                error_retries,
+            )
             if (
                 not final_call
                 and not legacy_mode
@@ -274,6 +283,11 @@ async def dispatch_planner_tools[Recall](
             mark_invalid_calls(calls)
             break
         if final_call and len(calls) != 1:
+            if not calls:
+                logger.warning("规划器最终调用没有选择工具（可能只回了文字）：轮次=%d", round_number)
+            else:
+                names = ",".join(call.name for call in calls)[:200]
+                logger.warning("规划器最终调用返回了 %d 个工具：%s（轮次=%d）", len(calls), names, round_number)
             mark_invalid_calls(calls)
             break
         if final_call and calls[0].name not in {tool.name for tool in request.tools}:

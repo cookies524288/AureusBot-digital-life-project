@@ -1,6 +1,7 @@
 """Planner 工具循环的有界行为（D158）。"""
 
 import asyncio
+import logging
 
 import pytest
 
@@ -114,6 +115,39 @@ async def test_tool_budget_makes_one_final_terminal_call(monkeypatch) -> None:
     assert len(requests) == 2
     assert {tool.name for tool in requests[1].tools} == {"reply", "stop"}
     assert "工具时间预算已用完" in requests[1].prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "final_calls", [(), (ToolCall("wait", "wait", {"seconds": 5}), ToolCall("stop", "stop", {}))]
+)
+async def test_planner_logs_final_call_without_single_decision(monkeypatch, final_calls, caplog) -> None:
+    now = 0.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        calls = (_query("query"),) if len(requests) == 1 else final_calls
+        return OrganResponse("planner", "", tool_calls=calls)
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 2.0
+        return "合成查询结果", None
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+    )
+    assert plan is None
+    assert actions[-1].reason == "工具请求无效或不止一个，未执行"
+    assert ("返回了 2 个工具" if final_calls else "没有选择工具（可能只回了文字）") in caplog.text
 
 
 @pytest.mark.asyncio
@@ -738,6 +772,26 @@ async def test_semantic_failure_retries_and_succeeds() -> None:
     assert plan is not None and plan.target_record_id == 1
     assert len(requests) == 2
     assert "参数组合不合法" in requests[1].tool_history[0].results[0].content
+
+
+@pytest.mark.asyncio
+async def test_planner_logs_invalid_context(caplog) -> None:
+    async def invalid(_request):
+        return OrganResponse("planner", "", metadata={"tool_calls_invalid": True})
+
+    async def retrieve(_words, _limit):
+        pytest.fail("未执行查询")
+
+    with caplog.at_level(logging.WARNING, logger="aureus.heartbeat.planner_tools"):
+        plan, _ = await dispatch_planner_tools(
+            OrganRequest("planner", "合成来信"),
+            planner_tools(),
+            invalid,
+            retrieve,
+            loop_config=PlannerToolLoopConfig(),
+        )
+    assert plan is None
+    assert "轮次=0 最终调用=False 已重试=0" in caplog.text
 
 
 @pytest.mark.asyncio
