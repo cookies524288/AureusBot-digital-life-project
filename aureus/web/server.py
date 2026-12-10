@@ -14,11 +14,9 @@ import logging
 import math
 import os
 import sqlite3
-from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import (
@@ -27,32 +25,26 @@ from fastapi import (
     HTTPException,
     Request,
     Response,
-    WebSocket,
-    WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.staticfiles import NotModifiedResponse
 
-from aureus.channels import WEB_CHANNEL_NAME, WebChannel
+from aureus.channels import WEB_CHANNEL_NAME
 from aureus.common import SystemClock
 from aureus.common.config import QzoneConfig
 from aureus.core.crash_report import acknowledge_crash_summary, read_crash_summary
-from aureus.heartbeat import EVENT_MESSAGE, InboundQueueFullError, OutgoingMessage
+from aureus.heartbeat import EVENT_MESSAGE
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import (
     TOPIC_CHAT,
     TOPIC_CONSOLE,
     TOPIC_INBOX,
-    TOPIC_PING,
     TOPIC_RESOURCES,
-    TOPIC_RESYNC,
-    TOPIC_ROUND,
     TOPIC_TIMELINE,
     LiveEvent,
-    LiveEventHub,
 )
 from aureus.heartbeat.memory_summary_source import VISIBLE_SUMMARY_SCOPES, WEB_PRIVATE_SCOPE
 from aureus.heartbeat.profile_refresh import ProfileRefresh
@@ -88,11 +80,10 @@ from .auth import (
     is_loopback,
 )
 from .background_api import register_background_routes
+from .chat_socket import register_chat_socket
 from .config_api import register_config_routes
 from .console_assets import SHARED_ASSET_MEDIA_TYPES, register_console_assets
 from .core_bridge import (
-    Bridge,
-    BridgeError,
     CoreBusy,
     CoreNotRunning,
     CoreTimeout,
@@ -129,7 +120,6 @@ from .recall_feedback_api import register_recall_feedback_routes
 from .recall_tuning_api import register_recall_tuning_routes
 from .request_timing import RequestTimingMiddleware
 from .resource_api import register_resource_routes
-from .session import SessionStore
 from .session_settings_api import register_session_settings_routes
 from .settings_api import register_settings_routes
 from .text_learning import register_text_learning_routes
@@ -138,6 +128,8 @@ from .timeline_api import register_timeline_routes
 
 logger = logging.getLogger(__name__)
 
+STATIC_ROOT = Path(__file__).parent / "static"
+
 SESSION_COOKIE = "aureus_session"
 SECONDS_PER_DAY = 86400
 DEFAULT_HISTORY_LIMIT = 50
@@ -145,146 +137,6 @@ MAX_HISTORY_LIMIT = 200
 MAX_CHAT_RECOVERY_LIMIT = MAX_HISTORY_LIMIT + 1
 # 可条件请求复用的共用资源；其余共用资源仍是 no-store。
 REVALIDATED_SHARED_ASSETS = frozenset({"ark-pixel.woff2", "organ-tile.png"})
-MAX_CHAT_REQUEST_ID = 2**53 - 1
-# WebSocket 的关闭码 1008：违反策略（没登录、来源不对、登录已失效）。
-WS_POLICY_VIOLATION = 1008
-# 每个连着的网页最多攒多少条待推送的消息；网页收得太慢就丢掉新消息并记日志，不拖住心跳。
-OUTBOX_LIMIT = 256
-# 实时事件最多占用待推送队列的尾部这么多格，前面的留给聊天消息；网页收得太慢时先丢事件。
-LIVE_OUTBOX_RESERVE = 64
-# 连着期间，隔多久核对一次登录是否还有效（退出所有设备、改密码后要把已连上的踢掉）。
-SESSION_RECHECK_SECONDS = 30.0
-# 向订阅了实时事件的网页发存活信号的间隔；网页 90 秒收不到任何数据就自己重建连接（D202）。
-WS_PING_INTERVAL_SECONDS = 30.0
-
-
-class _LiveOutbox:
-    """一个网页连接的实时事件出站入口：丢事件时改发一次 resync（D202）。
-
-    队列前面留给聊天消息，实时事件只用尾部预留区。网页收得太慢时不再塞事件，
-    而是在队列里放一条 resync，让网页按重连补拉一次，不再静默丢失。投递只用
-    put_nowait，不在回调里阻塞；3.116 把网页服务挪到独立线程时，换成跨线程投递即可
-    （D203）。
-    """
-
-    def __init__(
-        self, outbox: "asyncio.Queue[OutgoingMessage | LiveEvent]", limit: int, reserve: int
-    ) -> None:
-        self._outbox = outbox
-        self._limit = limit
-        self._reserve = reserve
-        self._resync_queued = False
-        self._resync_lost = False
-
-    def enqueue(self, event: LiveEvent) -> None:
-        """把一条实时事件排进队列；放不下时改为请求一次 resync。"""
-        if event.topic == TOPIC_RESYNC:
-            self._request_resync()
-            return
-        if self._outbox.qsize() >= self._limit - self._reserve:
-            logger.debug("网页收得太慢，丢掉一条实时事件")
-            self._request_resync()
-            return
-        try:
-            self._outbox.put_nowait(event)
-        except asyncio.QueueFull:
-            logger.debug("网页收得太慢，丢掉一条实时事件")
-            self._request_resync()
-
-    def _request_resync(self) -> None:
-        # 同一连接上最多待发一条 resync（D202）。
-        if self._resync_queued or self._resync_lost:
-            return
-        try:
-            self._outbox.put_nowait(LiveEvent(TOPIC_RESYNC))
-            self._resync_queued = True
-        except asyncio.QueueFull:
-            # 队列连一条控制事件都放不下：等发送循环取走一项后直接补发。
-            self._resync_lost = True
-
-    def take_lost_resync(self) -> bool:
-        """取出没能排队、需要发送循环直接补发的 resync。"""
-        lost = self._resync_lost
-        self._resync_lost = False
-        return lost
-
-    def resync_sent(self) -> None:
-        """排队的那条 resync 已经离开队列（发出或被暂停丢弃），允许再请求一条。"""
-        self._resync_queued = False
-
-
-class _CrossThreadDelivery:
-    """把核心线程的推送投到网页循环；网页循环已关闭时取消订阅（D203）。
-
-    订阅回调只做一次 `call_soon_threadsafe`，不碰网页循环里的队列；真正的入队
-    发生在网页线程，因此队列不必加锁。核心线程与网页线程的订阅登记由
-    WebChannel/LiveEventHub 自己的锁保护。
-    """
-
-    def __init__(
-        self,
-        loop: asyncio.AbstractEventLoop,
-        sink: Callable[[Any], None],
-        *,
-        name: str,
-    ) -> None:
-        self._loop = loop
-        self._sink = sink
-        self._name = name
-        self._unsubscribe: Callable[[], None] | None = None
-
-    def set_unsubscribe(self, unsubscribe: Callable[[], None]) -> None:
-        self._unsubscribe = unsubscribe
-
-    def __call__(self, item: Any) -> None:
-        try:
-            self._loop.call_soon_threadsafe(self._sink, item)
-        except RuntimeError:
-            # 网页循环已经关闭：取消订阅，避免核心一直往死循环投递。
-            logger.debug("%s 推送时网页循环已关闭，取消订阅", self._name)
-            unsubscribe, self._unsubscribe = self._unsubscribe, None
-            if unsubscribe is not None:
-                unsubscribe()
-
-
-class _ChatOutbox:
-    """网页聊天消息的入队；放不下时在工作线程之外回报投递失败。"""
-
-    def __init__(
-        self,
-        outbox: "asyncio.Queue[OutgoingMessage | LiveEvent]",
-        bridge: Bridge,
-        loop: asyncio.AbstractEventLoop,
-    ) -> None:
-        self._outbox = outbox
-        self._bridge = bridge
-        self._loop = loop
-        self._background: set[asyncio.Task[None]] = set()
-
-    def enqueue(self, message: OutgoingMessage) -> None:
-        try:
-            self._outbox.put_nowait(message)
-        except asyncio.QueueFull:
-            logger.debug("网页收得太慢，丢掉一条聊天消息")
-            failure = message.report_delivery_failure
-            if failure is None:
-                return
-            task = self._loop.create_task(self._report_failure(failure))
-            self._background.add(task)
-            task.add_done_callback(self._background.discard)
-
-    async def _report_failure(self, failure: Callable[[str], None]) -> None:
-        try:
-            await self._bridge.run(
-                lambda: failure("网页收得太慢，这段回复没有投递。"),
-                name="chat.report_delivery_failure",
-            )
-        except BridgeError:
-            logger.warning("聊天消息投递失败的回执没有送到核心循环", exc_info=True)
-
-
-# 新壳和仍由新壳复用的根静态资源都放在 static 目录；路径从本文件派生，不写死（D38）。
-STATIC_ROOT = Path(__file__).parent / "static"
 
 
 def _history_message_key(record: TimelineRecord) -> dict[str, str]:
@@ -352,171 +204,6 @@ def _http_error(error: Exception) -> HTTPException:
     if isinstance(error, LoginRejectedError):
         return HTTPException(401, detail=str(error))
     return HTTPException(422, detail=str(error))
-
-
-def _same_origin(socket: WebSocket) -> bool:
-    """握手请求的 Origin 和 Host 是不是同一个地址。
-
-    cookie 的 SameSite 管不到 WebSocket 握手：别的网站的页面可以让用户的浏览器带着 cookie
-    连进来，所以要单独核对。浏览器连 WebSocket 时一定会带 Origin；没有就当作不是浏览器，拒绝。
-    经 host 代理连进来时，Host 是 worker 自己的回环地址，浏览器看到的地址由代理写在
-    `X-Forwarded-Host` 里；worker 只接受带内部令牌的代理请求，所以这个头可以信任。
-    """
-    origin = socket.headers.get("origin")
-    host = socket.headers.get("x-forwarded-host") or socket.headers.get("host")
-    if not origin or not host:
-        return False
-    return urlsplit(origin).netloc == host
-
-
-async def _send_error(
-    socket: WebSocket, detail: str, request_id: int | None = None, *, code: str | None = None
-) -> None:
-    payload: dict[str, str | int] = {"type": "error", "detail": detail}
-    if request_id is not None:
-        payload["request_id"] = request_id
-    if code is not None:
-        payload["code"] = code
-    await socket.send_json(payload)
-
-
-async def _push(
-    socket: WebSocket,
-    outbox: "asyncio.Queue[OutgoingMessage | LiveEvent]",
-    sessions: SessionStore,
-    token: str,
-    live_events: LiveEventHub,
-    allows_conversation: Callable[[ConversationKey], bool] | None,
-    live_outbox: _LiveOutbox,
-    events_subscribed: bool,
-    bridge: Bridge,
-) -> None:
-    """把心跳交回的消息和实时事件推给这个网页；登录失效了就把它踢下线。
-
-    实时事件只带类型和最小标识，网页收到后按需重新拉取。急停或关闭后暂停中的事件
-    直接丢掉，已经排在队列里的也不再发送。订阅了实时事件的连接每 30 秒收到一次 ping，
-    网页据此判断连接是否还活着（D202）。
-    """
-    loop = asyncio.get_running_loop()
-    next_ping = loop.time() + WS_PING_INTERVAL_SECONDS
-    try:
-        while True:
-            timeout = SESSION_RECHECK_SECONDS
-            if events_subscribed:
-                timeout = min(timeout, max(0.0, next_ping - loop.time()))
-            try:
-                item = await asyncio.wait_for(outbox.get(), timeout=timeout)
-            except TimeoutError:
-                item = None
-            if not await sessions.touch(token):
-                await socket.close(code=WS_POLICY_VIOLATION)
-                return
-            if live_outbox.take_lost_resync():
-                # 队列刚才连 resync 都放不下；现在有空位了，直接补发一次（D202）。
-                await socket.send_json({"type": "event", "topic": TOPIC_RESYNC, "data": {}})
-            if events_subscribed and loop.time() >= next_ping:
-                await socket.send_json({"type": "event", "topic": TOPIC_PING, "data": {}})
-                next_ping = loop.time() + WS_PING_INTERVAL_SECONDS
-            if isinstance(item, LiveEvent):
-                if item.topic == TOPIC_RESYNC:
-                    live_outbox.resync_sent()
-                if not live_events.paused:
-                    data = dict(item.data)
-                    route = data.get("conversation")
-                    if (
-                        item.topic in (TOPIC_ROUND, TOPIC_INBOX)
-                        and isinstance(route, dict)
-                        and (
-                            allows_conversation is None
-                            or not allows_conversation(ConversationKey(**route))
-                        )
-                    ):
-                        if item.topic == TOPIC_INBOX:
-                            continue
-                        data = {"active": False}
-                    await socket.send_json({"type": "event", "topic": item.topic, "data": data})
-            elif item is not None:
-                await socket.send_json(
-                    {
-                        "type": item.kind.value,
-                        "sender": item.sender_name,
-                        "content": item.content,
-                        "channel": item.channel,
-                        **({"id": item.timeline_id} if item.timeline_id is not None else {}),
-                        **(
-                            {"delivery_key": f"{item.timeline_id}:{item.reply_segment}"}
-                            if item.timeline_id is not None and item.reply_segment is not None
-                            else {}
-                        ),
-                        **({"time": item.timestamp.isoformat()} if item.timestamp else {}),
-                    }
-                )
-                if item.confirm_delivery is not None:
-                    await bridge.run(item.confirm_delivery, name="chat.confirm_delivery")
-    except Exception:
-        # 连接已经断了或发不出去：这个网页的推送结束，不影响别的网页和心跳。
-        logger.debug("网页连接的推送结束", exc_info=True)
-
-
-async def _listen(
-    socket: WebSocket,
-    channel: WebChannel,
-    sessions: SessionStore,
-    token: str,
-    bridge: Bridge,
-) -> None:
-    """收网页来信；带请求号的新页面收对应入队确认，旧页面只收拒绝原因。"""
-    while True:
-        raw = await socket.receive_text()
-        if not await sessions.touch(token):
-            await socket.close(code=WS_POLICY_VIOLATION)
-            return
-        try:
-            payload = json.loads(raw)
-        except ValueError:
-            payload = None
-        if not isinstance(payload, dict):
-            await _send_error(socket, "消息格式不对。")
-            continue
-        request_id = payload.get("request_id")
-        if "request_id" in payload and (
-            type(request_id) is not int or not 1 <= request_id <= MAX_CHAT_REQUEST_ID
-        ):
-            await _send_error(socket, "请求编号不对。")
-            continue
-        text = payload.get("text")
-        if not isinstance(text, str):
-            await _send_error(socket, "消息格式不对。", request_id)
-            continue
-        message_key = f"web:{uuid4().hex}" if request_id is not None else None
-        try:
-            accepted = await bridge.run(
-                lambda text=text, message_key=message_key: channel.send_from_user(
-                    text, source_message_id=message_key
-                ),
-                name="web.submit",
-            )
-        except InboundQueueFullError as error:
-            await _send_error(socket, str(error), request_id, code="inbound_queue_full")
-            continue
-        except CoreBusy:
-            await _send_error(socket, CORE_BUSY_DETAIL, request_id, code="core_busy")
-            continue
-        except CoreNotRunning:
-            await _send_error(socket, CORE_NOT_RUNNING_DETAIL, request_id)
-            continue
-        except CoreTimeout:
-            await _send_error(socket, CORE_TIMEOUT_DETAIL, request_id, code="core_timeout")
-            continue
-        except ValueError as error:
-            await _send_error(socket, str(error), request_id)
-            continue
-        if not accepted:
-            await _send_error(socket, "正在关闭或维护，这句没有收到。", request_id)
-        elif request_id is not None:
-            await socket.send_json(
-                {"type": "accepted", "request_id": request_id, "message_key": message_key}
-            )
 
 
 def create_app_from_context(context: WebAppContext) -> FastAPI:
@@ -957,51 +644,15 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.websocket("/ws")
-    async def websocket(socket: WebSocket) -> None:
-        token = socket.cookies.get(SESSION_COOKIE, "")
-        # 来源不对、没登录、还在用默认密码：握手阶段就拒绝，和 HTTP 接口的规则一致。
-        if not _same_origin(socket) or not await sessions.touch(token) or auth.password_is_default:
-            await socket.close(code=WS_POLICY_VIOLATION)
-            return
-        await socket.accept()
-        outbox: asyncio.Queue[OutgoingMessage | LiveEvent] = asyncio.Queue(maxsize=OUTBOX_LIMIT)
-        live_outbox = _LiveOutbox(outbox, OUTBOX_LIMIT, LIVE_OUTBOX_RESERVE)
-        web_loop = asyncio.get_running_loop()
-        chat_delivery = _CrossThreadDelivery(
-            web_loop, _ChatOutbox(outbox, bridge, web_loop).enqueue, name="聊天"
-        )
-        unsubscribe = channel.subscribe(chat_delivery)
-        chat_delivery.set_unsubscribe(unsubscribe)
-        unsubscribe_live: Callable[[], None] | None = None
-        events_subscribed = socket.query_params.get("events") == "1"
-        if events_subscribed:
-            # 新网页显式订阅实时事件；旧页面不带这个参数，照旧只收聊天消息（3.43）。
-            live_delivery = _CrossThreadDelivery(web_loop, live_outbox.enqueue, name="实时事件")
-            unsubscribe_live = live.subscribe(live_delivery)
-            live_delivery.set_unsubscribe(unsubscribe_live)
-        pusher = asyncio.create_task(
-            _push(
-                socket,
-                outbox,
-                sessions,
-                token,
-                live,
-                allows_inbox_conversation,
-                live_outbox,
-                events_subscribed,
-                bridge,
-            )
-        )
-        try:
-            await _listen(socket, channel, sessions, token, bridge)
-        except (WebSocketDisconnect, RuntimeError):
-            pass  # 网页断开，或者已经被踢下线
-        finally:
-            unsubscribe()
-            if unsubscribe_live is not None:
-                unsubscribe_live()
-            pusher.cancel()
+    register_chat_socket(
+        app,
+        channel,
+        sessions,
+        live,
+        bridge,
+        allows_inbox_conversation,
+        password_is_default=lambda: auth.password_is_default,
+    )
 
     # ---------- 设置页接口 ----------
 
@@ -1232,9 +883,13 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         can_show_summary=can_show_summary,
         profile_refresh=profile_refresh,
         suggest_emoji_replacement=(
-            (lambda request: bridge.call(
-                lambda: suggest_emoji_replacement(request), name="gateway.emoji_suggestion"
-            )) if suggest_emoji_replacement is not None else None
+            (
+                lambda request: bridge.call(
+                    lambda: suggest_emoji_replacement(request), name="gateway.emoji_suggestion"
+                )
+            )
+            if suggest_emoji_replacement is not None
+            else None
         ),
         emoji_vector_coverage=embedding_progress.emoji_coverage if embedding_progress else None,
         on_change=publish_resource,
