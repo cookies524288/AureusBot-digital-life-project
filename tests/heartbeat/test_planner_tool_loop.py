@@ -25,6 +25,69 @@ _REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "monologue": "我
 
 
 @pytest.mark.asyncio
+async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
+    now = 10.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+    actions: list[PlannerAction] = []
+    timing = round_timing.RoundTiming(queued_at=now)
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        calls = (_query("slow"),) if len(requests) == 1 else ()
+        return OrganResponse("planner", "", tool_calls=calls)
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 1
+        await asyncio.sleep(1)
+        pytest.fail("超时工具的结果不应被采用")
+
+    plan, recalled = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(budget_seconds=0.01),
+        tool_timing=timing,
+    )
+    assert plan is None and recalled is None
+    assert len(requests) == 2
+    assert {tool.name for tool in requests[1].tools} == {"reply", "stop"}
+    assert not requests[1].tool_history
+    assert any(
+        item.action == "query_memory"
+        and item.status == "failed"
+        and item.reason == "工具时间预算已用完"
+        for item in actions
+    )
+    assert timing.tools_snapshot()[0]["status"] == "failed"
+    assert timing.tools_snapshot()[0]["reason"] == "工具时间预算已用完"
+
+
+@pytest.mark.asyncio
+async def test_tool_own_timeout_is_not_budget_expiry() -> None:
+    async def call(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", tool_calls=(_query("query"),))
+
+    async def retrieve(_words, _limit):
+        raise TimeoutError("合成工具自身超时")
+
+    actions: list[PlannerAction] = []
+    with pytest.raises(TimeoutError, match="合成工具自身超时"):
+        await dispatch_planner_tools(
+            OrganRequest("planner", "合成来信"),
+            planner_tools(PlannerToolOptions(recall=True)),
+            call,
+            retrieve,
+            actions=actions,
+            loop_config=PlannerToolLoopConfig(budget_seconds=20),
+        )
+    assert actions[-1].reason == "查询失败"
+
+
+@pytest.mark.asyncio
 async def test_tool_budget_makes_one_final_terminal_call(monkeypatch) -> None:
     now = 10.0
     monkeypatch.setattr(round_timing, "monotonic", lambda: now)

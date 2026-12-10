@@ -439,246 +439,265 @@ async def dispatch_planner_tools[Recall](
                     continue
                 stop_after_queries = True
                 break
-            if subagent_dispatch.record_activity is not None:
-                await subagent_dispatch.record_activity("tool", name)
-            if isinstance(
-                result,
-                (
-                    EnterConversation,
-                    LeaveConversation,
-                    ListPlatformConversations,
-                    ScrollPage,
-                    LobbyAction,
-                ),
-            ):
-                assert subagent_dispatch.navigate is not None
-                navigation = await subagent_dispatch.navigate(result)
-                if still_authorized is not None and not still_authorized():
-                    record_tool_status(name, finish_tool, "rejected", "会话权限已变化")
-                    stop_after_queries = True
-                    break
-                if isinstance(navigation, str):
-                    record_tool_status(name, finish_tool, "completed", "已返回会话目录或验证结果")
-                    query_calls.append(call)
-                    query_results.append(ToolResult(call.call_id, navigation))
-                    continue
-                result = navigation
-            if isinstance(result, SubagentFinish) and subagent_dispatch.finish is not None:
-                subagent_dispatch.finish(result.summary)
-                record_tool_status(name, finish_tool, "completed", "子代理完成")
-                return None, tuple(recalled_results) if recalled_results else None
-            if (
-                record_monologue is not None
-                and result is not None
-                and isinstance(arguments, _ToolArguments)
-                and arguments.monologue is not None
-            ):
-                action_kind: MonologueAction = "tool"
-                if call.name in ("reply", "wait", "stop"):
-                    action_kind = call.name
-                event_id = await record_monologue(action_kind, arguments.monologue)
-                if isinstance(result, Plan) and action_kind == "reply":
-                    result = replace(result, monologue_event_id=event_id)
-                if still_authorized is not None and not still_authorized():
-                    record_tool_status(name, finish_tool, "rejected", "会话已被抢占或失去读取权限")
-                    stop_after_queries = True
-                    break
-            if isinstance(result, QQNativeRequest):
-                native = subagent_dispatch.native
-                result = (
-                    await native(result)
-                    if native is not None
-                    else QQNativeResult("rejected", "当前会话没有 QQ 原生工具权限。")
-                )
-                if still_authorized is not None and not still_authorized():
-                    record_tool_status(name, finish_tool, "rejected", "会话已被抢占或失去读取权限")
-                    stop_after_queries = True
-                    break
-                if isinstance(result, QQNativeResult):
-                    reason = "" if result.status == "completed" else result.detail
-                    record_tool_status(name, finish_tool, result.status, reason)
-                    query_calls.append(call)
-                    query_results.append(ToolResult(call.call_id, result.detail))
-                    continue
-            if isinstance(result, Plan):
-                reason = (
-                    result.reason
-                    if result.should_reply
-                    else {
-                        "stop": "选择结束规划，不发言",
-                        "wait": "在当前会话等一次，不发言",
-                        "qq_open_private_chat": "已核验成员私聊，等待切换会话",
-                        "robot_mark": "提交机器人身份建议，不发言",
-                        "enter_conversation": "选择进入会话",
-                        "leave_conversation": "选择退出会话",
-                        "start_exploration": "选择开始探索",
-                        "visit_qzone": "选择访问 QQ 空间",
-                    }[name]
-                )
-                if name == "reply" and not summarize_reply:
-                    finish_tool("completed")
-                    evidence.append(
-                        PlannerAction(
-                            name,
-                            "completed",
-                            "已选择回复",
-                            duration_ms=tool_entry.duration_ms if tool_entry else None,
-                        )
-                    )
-                else:
-                    finish_tool("completed")
-                    evidence.append(
-                        PlannerAction(
-                            name,
-                            "completed",
-                            reason,
-                            duration_ms=tool_entry.duration_ms if tool_entry else None,
-                        )
-                    )
-                later_calls = selected[index + 1 :]
-                if continuation is not None and name not in _TERMINAL_TOOLS:
-                    query_calls.append(call)
-                    query_results.append(ToolResult(call.call_id, reason))
-                    exchange = ToolExchange(tuple(query_calls), tuple(query_results))
-                    result = replace(
-                        result,
-                        continuation=PlannerContinuation(
-                            (*request.tool_history, exchange),
-                            round_number + 1,
-                            total_calls,
-                            error_retries,
-                            frozenset(used_call_ids),
-                            store,
-                            tuple(seen_calls.items()),
-                        ),
-                    )
-                if (
-                    not legacy_mode
-                    and (name == "reply" or (continuation and name not in _TERMINAL_TOOLS))
-                    and any(
-                        later.name == "wait" or (continuation and later.name == "stop")
-                        for later in later_calls
-                    )
-                ):
-                    reply_plan = result
-                    continue
-                if reply_plan is not None:
-                    carry = reply_plan.continuation
-                    result = replace(
-                        reply_plan,
-                        continuation=(
-                            replace(carry, terminal_wait=result.wait_seconds)
-                            if carry and not reply_plan.should_reply
-                            else None
-                        ),
-                        wait_seconds=max(reply_plan.wait_seconds, result.wait_seconds),
-                        followup_seconds=0,
-                        stay_in_conversation=(
-                            True
-                            if name == "wait" and loop_config.stay_in_conversation
-                            else reply_plan.stay_in_conversation
-                        ),
-                    )
-                for later in later_calls:
-                    mark_not_run(later, "当前窗口的动作已交给心跳执行")
-                return result, tuple(recalled_results) if recalled_results else None
-            if legacy_mode and round_number + 1 == _MAX_ROUNDS:
-                record_tool_status(name, finish_tool, "not_run", "本轮已达到查询上限")
-                break
+            budget = asyncio.timeout(
+                deadline - timing_now() if deadline is not None and not final_call else None
+            )
             try:
-                if isinstance(result, SubagentRequest):
-                    if subagent_dispatch.spawn is not None:
-                        fetched = (subagent_dispatch.spawn(result), None)
-                    elif subagent_dispatch.run is None:
-                        fetched = None
-                    else:
-                        subagent = await subagent_dispatch.run(result)
-                        authorized = still_authorized is None or still_authorized()
-                        if subagent.used_history:
-                            summarize_reply = False
-                            if subagent_dispatch.history_used is not None:
-                                subagent_dispatch.history_used()
-                        if authorized and subagent.status == "completed":
-                            recalled_results.extend(subagent.recalled)
-                        status: ToolStatus = (
-                            "completed" if subagent.status == "completed" else "failed"
-                        )
-                        reason = f"子代理状态 {subagent.status}"
-                        finish_tool(status, reason)
-                        evidence.append(
-                            PlannerAction(
-                                name,
-                                status,
-                                reason,
-                                duration_ms=tool_entry.duration_ms if tool_entry else None,
-                            )
-                        )
-                        if not authorized:
+                async with budget:
+                    if subagent_dispatch.record_activity is not None:
+                        await subagent_dispatch.record_activity("tool", name)
+                    if isinstance(
+                        result,
+                        (
+                            EnterConversation,
+                            LeaveConversation,
+                            ListPlatformConversations,
+                            ScrollPage,
+                            LobbyAction,
+                        ),
+                    ):
+                        assert subagent_dispatch.navigate is not None
+                        navigation = await subagent_dispatch.navigate(result)
+                        if still_authorized is not None and not still_authorized():
+                            record_tool_status(name, finish_tool, "rejected", "会话权限已变化")
                             stop_after_queries = True
                             break
-                        query_calls.append(call)
-                        query_results.append(
-                            ToolResult(
-                                call.call_id,
-                                json.dumps(
-                                    {
-                                        "status": subagent.status,
-                                        "summary": subagent.summary,
-                                    },
-                                    ensure_ascii=False,
+                        if isinstance(navigation, str):
+                            record_tool_status(
+                                name, finish_tool, "completed", "已返回会话目录或验证结果"
+                            )
+                            query_calls.append(call)
+                            query_results.append(ToolResult(call.call_id, navigation))
+                            continue
+                        result = navigation
+                    if isinstance(result, SubagentFinish) and subagent_dispatch.finish is not None:
+                        subagent_dispatch.finish(result.summary)
+                        record_tool_status(name, finish_tool, "completed", "子代理完成")
+                        return None, tuple(recalled_results) if recalled_results else None
+                    if (
+                        record_monologue is not None
+                        and result is not None
+                        and isinstance(arguments, _ToolArguments)
+                        and arguments.monologue is not None
+                    ):
+                        action_kind: MonologueAction = "tool"
+                        if call.name in ("reply", "wait", "stop"):
+                            action_kind = call.name
+                        event_id = await record_monologue(action_kind, arguments.monologue)
+                        if isinstance(result, Plan) and action_kind == "reply":
+                            result = replace(result, monologue_event_id=event_id)
+                        if still_authorized is not None and not still_authorized():
+                            record_tool_status(
+                                name, finish_tool, "rejected", "会话已被抢占或失去读取权限"
+                            )
+                            stop_after_queries = True
+                            break
+                    if isinstance(result, QQNativeRequest):
+                        native = subagent_dispatch.native
+                        result = (
+                            await native(result)
+                            if native is not None
+                            else QQNativeResult("rejected", "当前会话没有 QQ 原生工具权限。")
+                        )
+                        if still_authorized is not None and not still_authorized():
+                            record_tool_status(
+                                name, finish_tool, "rejected", "会话已被抢占或失去读取权限"
+                            )
+                            stop_after_queries = True
+                            break
+                        if isinstance(result, QQNativeResult):
+                            reason = "" if result.status == "completed" else result.detail
+                            record_tool_status(name, finish_tool, result.status, reason)
+                            query_calls.append(call)
+                            query_results.append(ToolResult(call.call_id, result.detail))
+                            continue
+                    if isinstance(result, Plan):
+                        reason = (
+                            result.reason
+                            if result.should_reply
+                            else {
+                                "stop": "选择结束规划，不发言",
+                                "wait": "在当前会话等一次，不发言",
+                                "qq_open_private_chat": "已核验成员私聊，等待切换会话",
+                                "robot_mark": "提交机器人身份建议，不发言",
+                                "enter_conversation": "选择进入会话",
+                                "leave_conversation": "选择退出会话",
+                                "start_exploration": "选择开始探索",
+                                "visit_qzone": "选择访问 QQ 空间",
+                            }[name]
+                        )
+                        if name == "reply" and not summarize_reply:
+                            finish_tool("completed")
+                            evidence.append(
+                                PlannerAction(
+                                    name,
+                                    "completed",
+                                    "已选择回复",
+                                    duration_ms=tool_entry.duration_ms if tool_entry else None,
+                                )
+                            )
+                        else:
+                            finish_tool("completed")
+                            evidence.append(
+                                PlannerAction(
+                                    name,
+                                    "completed",
+                                    reason,
+                                    duration_ms=tool_entry.duration_ms if tool_entry else None,
+                                )
+                            )
+                        later_calls = selected[index + 1 :]
+                        if continuation is not None and name not in _TERMINAL_TOOLS:
+                            query_calls.append(call)
+                            query_results.append(ToolResult(call.call_id, reason))
+                            exchange = ToolExchange(tuple(query_calls), tuple(query_results))
+                            result = replace(
+                                result,
+                                continuation=PlannerContinuation(
+                                    (*request.tool_history, exchange),
+                                    round_number + 1,
+                                    total_calls,
+                                    error_retries,
+                                    frozenset(used_call_ids),
+                                    store,
+                                    tuple(seen_calls.items()),
                                 ),
                             )
-                        )
-                        continue
-                elif isinstance(result, SubagentManagement):
-                    fetched = (
-                        (subagent_dispatch.manage(result), None)
-                        if subagent_dispatch.manage
-                        else None
-                    )
-                elif isinstance(result, SubagentWebRequest):
-                    fetched = (
-                        (await subagent_dispatch.web(result), None)
-                        if subagent_dispatch.web
-                        else None
-                    )
-                elif isinstance(result, SearchPlannerTools):
-                    found = search_tools(tools, result)
-                    visible.update(
-                        (m.name, m.definition(with_monologue=with_monologue))
-                        for m in found
-                        if m.name not in visible
-                    )
-                    summary = "；".join(f"{m.name}：{m.brief}" for m in found)
-                    fetched = (summary if found else "没有匹配的低频工具。", None)
-                elif isinstance(result, ReadToolResult):
-                    assert store is not None
-                    fetched = (store.read(result), None)
-                elif isinstance(result, OpenLoopOperation):
-                    operate = subagent_dispatch.manage_open_loops
-                    fetched = (await operate(result), None) if operate is not None else None
-                elif isinstance(result, NoteChange):
-                    fetched = (await session_note(result), None) if session_note else None
-                elif isinstance(result, PlatformAction):
-                    fetched = (await platform_call(result), None) if platform_call else None
-                elif isinstance(result, ChatRequest):
-                    fetched = (await chat_lookup(result), None) if chat_lookup else None
-                elif isinstance(result, HistoryQuery):
-                    fetched = (await read_history(result), None) if read_history else None
-                elif isinstance(result, date):
-                    fetched = (await preview_cleanup(result), None) if preview_cleanup else None
-                else:
-                    assert isinstance(result, _MemoryQuery)
-                    fetched = await retrieve(result.keywords, result.limit)
-            except asyncio.CancelledError:
-                finish_tool("failed", "查询被取消")
-                raise
-            except CallRejectedError:
-                record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")
-                raise
-            except Exception:
-                record_tool_status(name, finish_tool, "failed", "查询失败")
-                raise
+                        if (
+                            not legacy_mode
+                            and (name == "reply" or (continuation and name not in _TERMINAL_TOOLS))
+                            and any(
+                                later.name == "wait" or (continuation and later.name == "stop")
+                                for later in later_calls
+                            )
+                        ):
+                            reply_plan = result
+                            continue
+                        if reply_plan is not None:
+                            carry = reply_plan.continuation
+                            result = replace(
+                                reply_plan,
+                                continuation=(
+                                    replace(carry, terminal_wait=result.wait_seconds)
+                                    if carry and not reply_plan.should_reply
+                                    else None
+                                ),
+                                wait_seconds=max(reply_plan.wait_seconds, result.wait_seconds),
+                                followup_seconds=0,
+                                stay_in_conversation=(
+                                    True
+                                    if name == "wait" and loop_config.stay_in_conversation
+                                    else reply_plan.stay_in_conversation
+                                ),
+                            )
+                        for later in later_calls:
+                            mark_not_run(later, "当前窗口的动作已交给心跳执行")
+                        return result, tuple(recalled_results) if recalled_results else None
+                    if legacy_mode and round_number + 1 == _MAX_ROUNDS:
+                        record_tool_status(name, finish_tool, "not_run", "本轮已达到查询上限")
+                        break
+                    try:
+                        if isinstance(result, SubagentRequest):
+                            if subagent_dispatch.spawn is not None:
+                                fetched = (subagent_dispatch.spawn(result), None)
+                            elif subagent_dispatch.run is None:
+                                fetched = None
+                            else:
+                                subagent = await subagent_dispatch.run(result)
+                                authorized = still_authorized is None or still_authorized()
+                                if subagent.used_history:
+                                    summarize_reply = False
+                                    if subagent_dispatch.history_used is not None:
+                                        subagent_dispatch.history_used()
+                                if authorized and subagent.status == "completed":
+                                    recalled_results.extend(subagent.recalled)
+                                status: ToolStatus = (
+                                    "completed" if subagent.status == "completed" else "failed"
+                                )
+                                reason = f"子代理状态 {subagent.status}"
+                                finish_tool(status, reason)
+                                evidence.append(
+                                    PlannerAction(
+                                        name,
+                                        status,
+                                        reason,
+                                        duration_ms=tool_entry.duration_ms if tool_entry else None,
+                                    )
+                                )
+                                if not authorized:
+                                    stop_after_queries = True
+                                    break
+                                query_calls.append(call)
+                                query_results.append(
+                                    ToolResult(
+                                        call.call_id,
+                                        json.dumps(
+                                            {
+                                                "status": subagent.status,
+                                                "summary": subagent.summary,
+                                            },
+                                            ensure_ascii=False,
+                                        ),
+                                    )
+                                )
+                                continue
+                        elif isinstance(result, SubagentManagement):
+                            fetched = (
+                                (subagent_dispatch.manage(result), None)
+                                if subagent_dispatch.manage
+                                else None
+                            )
+                        elif isinstance(result, SubagentWebRequest):
+                            fetched = (
+                                (await subagent_dispatch.web(result), None)
+                                if subagent_dispatch.web
+                                else None
+                            )
+                        elif isinstance(result, SearchPlannerTools):
+                            found = search_tools(tools, result)
+                            visible.update(
+                                (m.name, m.definition(with_monologue=with_monologue))
+                                for m in found
+                                if m.name not in visible
+                            )
+                            summary = "；".join(f"{m.name}：{m.brief}" for m in found)
+                            fetched = (summary if found else "没有匹配的低频工具。", None)
+                        elif isinstance(result, ReadToolResult):
+                            assert store is not None
+                            fetched = (store.read(result), None)
+                        elif isinstance(result, OpenLoopOperation):
+                            operate = subagent_dispatch.manage_open_loops
+                            fetched = (await operate(result), None) if operate is not None else None
+                        elif isinstance(result, NoteChange):
+                            fetched = (await session_note(result), None) if session_note else None
+                        elif isinstance(result, PlatformAction):
+                            fetched = (await platform_call(result), None) if platform_call else None
+                        elif isinstance(result, ChatRequest):
+                            fetched = (await chat_lookup(result), None) if chat_lookup else None
+                        elif isinstance(result, HistoryQuery):
+                            fetched = (await read_history(result), None) if read_history else None
+                        elif isinstance(result, date):
+                            fetched = (
+                                (await preview_cleanup(result), None) if preview_cleanup else None
+                            )
+                        else:
+                            assert isinstance(result, _MemoryQuery)
+                            fetched = await retrieve(result.keywords, result.limit)
+                    except asyncio.CancelledError:
+                        if not budget.expired():
+                            finish_tool("failed", "查询被取消")
+                        raise
+                    except CallRejectedError:
+                        record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")
+                        raise
+                    except Exception:
+                        record_tool_status(name, finish_tool, "failed", "查询失败")
+                        raise
+            except TimeoutError:
+                if not budget.expired():
+                    raise
+                record_tool_status(name, finish_tool, "failed", "工具时间预算已用完")
+                break
             if fetched is None:
                 record_tool_status(name, finish_tool, "failed", "没有取得查询结果")
                 stop_after_queries = True
