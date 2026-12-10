@@ -621,6 +621,26 @@ class InboxStore(InboxQueries):
             )
             return messages
 
+    def latest_unread(self, conversation: ConversationKey, limit: int) -> list[InboxMessage]:
+        """取得进房时的消息快照，确认进入前不改变水位。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"{_MESSAGES} WHERE {_KEY} AND {_UNREAD} ORDER BY m.id DESC LIMIT ?",
+                (*conversation.parameters(), limit),
+            ).fetchall()
+        return [_message(row) for row in reversed(rows)]
+
+    def confirm_read_through(self, conversation: ConversationKey, through: int) -> None:
+        """已接手的快照推进连续水位，不清除后来到达的消息。"""
+        with write_transaction(self._path, operation="inbox.confirm_read_through") as database:
+            database.execute(
+                f"""UPDATE inbox_conversations SET last_read_id = ?, first_read_id = COALESCE(
+                    first_read_id, (SELECT MIN(m.id) FROM inbox_messages m
+                    WHERE m.conversation_id = inbox_conversations.id AND m.direction = 'incoming'
+                    AND m.id <= ?)) WHERE {_KEY} AND COALESCE(last_read_id, 0) < ?""",
+                (through, through, *conversation.parameters(), through),
+            )
+
     def read_latest_and_clear(
         self, conversation: ConversationKey, *, limit: int, through: int | None = None
     ) -> list[InboxMessage]:
@@ -856,8 +876,9 @@ class InboxStore(InboxQueries):
                     FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
                     WHERE {_KEY} AND {_UNREAD} AND m.trust != ?
                       AND (? IS NULL OR m.id <= ?)
-                      AND (? IS NULL OR COALESCE(m.source_timestamp,
-                           unixepoch(COALESCE(m.received_at, m.timestamp))) >= ?)
+                      AND (? IS NULL OR CASE WHEN m.source_timestamp IS NULL
+                           THEN COALESCE(m.received_at, m.timestamp) >= ?
+                           ELSE m.source_timestamp >= ? END)
                       AND (m.sender_id IN (SELECT value FROM json_each(?)) OR m.mentioned = 1
                            OR (m.quoted_message_id IS NOT NULL AND EXISTS (
                                SELECT 1 FROM inbox_messages own
@@ -875,7 +896,8 @@ class InboxStore(InboxQueries):
                     TrustLevel.UNVERIFIED,
                     through,
                     through,
-                    min_timestamp.timestamp() if min_timestamp else None,
+                    min_timestamp,
+                    min_timestamp.astimezone(UTC).isoformat() if min_timestamp else None,
                     min_timestamp.timestamp() if min_timestamp else None,
                     json.dumps(tuple(senders)),
                     after_rank,

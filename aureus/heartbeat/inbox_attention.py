@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from aureus.attention import PeopleAttention
 from aureus.common import Clock
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat.inbox_store import (
     ConversationKey,
     InboxConversation,
@@ -432,6 +433,7 @@ class InboxAttention:
         now: datetime,
         can_enter: Callable[[], bool] | None = None,
         allow_empty: bool = False,
+        on_enter: Callable[[list[InboxMessage]], None] | None = None,
     ) -> list[InboxMessage]:
         """复验选择与路由权限，读取最新一批并清空该会话未读后才占住会话（D145）。
 
@@ -449,9 +451,7 @@ class InboxAttention:
         ):
             return []
         previous = self.residence
-        messages = await asyncio.to_thread(
-            self.store.read_latest_and_clear, key, limit=min(selection.count, self.read_limit)
-        )
+        messages = await asyncio.to_thread(self.store.latest_unread, key, selection.count)
         if (
             (not messages and not allow_empty)
             or self.residence is not previous
@@ -464,6 +464,12 @@ class InboxAttention:
         self._staying = True
         self._residence_started_at = now
         self.renew(now)
+        if messages:
+            if on_enter is not None:
+                on_enter(messages)
+            await wait_for_cleanup(asyncio.create_task(
+                asyncio.to_thread(self.store.confirm_read_through, key, messages[-1].id)
+            ))
         return messages
 
     async def enter_navigation(
@@ -473,6 +479,7 @@ class InboxAttention:
         *,
         now: datetime,
         allowed: Callable[[], bool],
+        on_enter: Callable[[list[InboxMessage]], None],
     ) -> list[InboxMessage]:
         """以目录验证过的地址入房，空会话也能建立停留。"""
         return await self.read_selection(
@@ -480,6 +487,7 @@ class InboxAttention:
             now=now,
             can_enter=allowed,
             allow_empty=True,
+            on_enter=on_enter,
         )
 
     async def active_messages(self, *, now: datetime) -> list[InboxMessage]:

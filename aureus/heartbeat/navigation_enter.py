@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.round_timing import RoundTiming
@@ -42,16 +42,22 @@ async def enter(
         if inbox is None:
             navigation.rest()
             return
-        messages = await inbox.enter_navigation(
-            key, entry.read_count, now=host._clock.now(), allowed=allowed
-        )
-        if messages and host._config.inbox_stale_message_seconds > 0:
-            latest = max(inbox_message_to_record(row).timestamp for row in messages)
-            age = (host._clock.now() - latest).total_seconds()
-            if age > host._config.inbox_stale_message_seconds:
-                stale_age = age
-        if messages and stale_age is None:
+        def accept(messages: list[InboxMessage]) -> None:
+            nonlocal stale_age
+            if host._config.inbox_stale_message_seconds > 0:
+                latest = max(inbox_message_to_record(row).timestamp for row in messages)
+                age = (host._clock.now() - latest).total_seconds()
+                if age > host._config.inbox_stale_message_seconds:
+                    stale_age = age
+                    return
             host._submit_inbox(messages)
+
+        messages = await inbox.enter_navigation(
+            key, entry.read_count, now=host._clock.now(), allowed=allowed, on_enter=accept
+        )
+        if not allowed() or inbox.active_conversation != key:
+            return
+        if messages and stale_age is None:
             await host._take_in_perceptions(browsing=True, residence=inbox.residence)
             if not host._unanswered:
                 navigation.rest()
@@ -60,9 +66,6 @@ async def enter(
             await host._maybe_start_thought(navigation_opened=True)
             if host._thought is None:
                 navigation.rest()
-            return
-        if inbox.active_conversation != key:
-            navigation.rest()
             return
     if not allowed():
         navigation.rest()

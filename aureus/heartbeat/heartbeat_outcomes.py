@@ -204,7 +204,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             and self.allows_emoji_delivery()
             and self._permissions.check(ACTION_CALL_ORGAN).allowed
         ):
-            messages = await inbox.read_selection(
+            await inbox.read_selection(
                 outcome,
                 now=self._clock.now(),
                 can_enter=lambda: (
@@ -212,8 +212,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                     and self.allows_emoji_delivery()
                     and self._permissions.check(ACTION_CALL_ORGAN).allowed
                 ),
+                on_enter=self._submit_inbox,
             )
-            self._submit_inbox(messages)
             await self._take_in_perceptions(browsing=True, residence=inbox.residence)
         return
     if isinstance(outcome, SummaryOutcome):
