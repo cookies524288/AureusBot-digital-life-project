@@ -142,8 +142,8 @@ async def test_retaliation_is_allowed_when_anger_is_high(env: Env) -> None:
     planner = [r for r in rig.organs.requests if r.organ_id == "planner"][-1]
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
     for request in (planner, replyer):
-        assert "允许质疑、反驳" in request.system_context
-        assert "不许辱骂" in request.system_context
+        assert "允许质疑、反驳" in request.prompt
+        assert "不许辱骂" in request.prompt
     [reply] = [m for m in rig.records(EVENT_MESSAGE) if m.actor_type.value == "me"][-1:]
     assert reply.metadata["hormones"]["retaliation"] == "allowed"
 
@@ -165,10 +165,10 @@ async def test_retaliation_is_capped_by_code_not_by_the_model(env: Env) -> None:
 
     replyers = [r for r in rig.organs.requests if r.organ_id == "replyer"]
     # 第一轮还没有怒气；第二、三轮各回击一次，第四轮到了代码里的上限。
-    assert "允许质疑" not in replyers[0].system_context
-    assert "不再回击" not in replyers[2].system_context
-    assert "不再回击" in replyers[3].system_context
-    assert "允许质疑" not in replyers[3].system_context
+    assert "允许质疑" not in replyers[0].prompt
+    assert "不再回击" not in replyers[2].prompt
+    assert "不再回击" in replyers[3].prompt
+    assert "允许质疑" not in replyers[3].prompt
 
 
 async def test_cold_shoulder_limit_forces_next_valid_decline_to_normal_reply(env: Env) -> None:
@@ -183,7 +183,7 @@ async def test_cold_shoulder_limit_forces_next_valid_decline_to_normal_reply(env
     await rig.exchange("再骂你")
 
     planners = [r for r in rig.organs.requests if r.organ_id == "planner"]
-    assert "可以选择这次不回复" in planners[1].system_context
+    assert "可以选择这次不回复" in planners[1].prompt
     [declined] = rig.records(EVENT_REPLY_DECLINED)
     assert declined.metadata["hormones"]["cold_shoulder_allowed"] is True
     assert len(rig.replies()) == 1
@@ -193,7 +193,7 @@ async def test_cold_shoulder_limit_forces_next_valid_decline_to_normal_reply(env
     assert rig.organ_ids().count("planner") == 3
     assert len(rig.replies()) == 2
     planner = [r for r in rig.organs.requests if r.organ_id == "planner"][-1]
-    assert "上次已经冷处理过一次" in planner.system_context
+    assert "上次已经冷处理过一次" in planner.prompt
     outgoing = rig.records(EVENT_MESSAGE)[-1]
     assert outgoing.metadata["hormones"]["must_reply"] is True
     assert outgoing.metadata["forced_by_must_reply"] is True
@@ -266,7 +266,7 @@ async def test_disabled_hormones_means_no_behaviour_changes(env: Env) -> None:
     await rig.exchange("你这个破 AI")
 
     [replyer] = [r for r in rig.organs.requests if r.organ_id == "replyer"]
-    assert "怒气" not in replyer.system_context
-    assert "允许质疑" not in replyer.system_context
+    assert "怒气" not in replyer.prompt
+    assert "允许质疑" not in replyer.prompt
     [reply] = [m for m in rig.records(EVENT_MESSAGE) if m.actor_type.value == "me"]
     assert "hormones" not in reply.metadata

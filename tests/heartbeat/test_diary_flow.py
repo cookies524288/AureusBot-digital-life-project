@@ -66,7 +66,9 @@ class DiaryEnv(MemoryEnv):
             timeline=self.timeline,
             organs=self.summary,
             identity=self.build_identity(),
-            config=HeartbeatConfig(shutdown_grace_seconds=0, roleplay_mode=roleplay),
+            config=HeartbeatConfig(
+                shutdown_grace_seconds=0, roleplay_mode=roleplay, unified_lobby_wakeup_enabled=False
+            ),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=self.calendar.timezone,

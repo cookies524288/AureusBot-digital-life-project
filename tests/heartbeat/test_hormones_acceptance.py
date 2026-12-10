@@ -25,12 +25,12 @@ async def test_offense_makes_it_angry_then_it_calms_down_and_can_say_why(env: En
     # D110：判断在回复之后才被采纳，所以本轮先把怒气记下，下一轮的回答才带情绪。
     assert hormones.level(HormoneKind.ANGER, env.clock.now()) >= ANGRY.retaliate_at
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
-    assert "允许质疑、反驳" not in replyer.system_context
+    assert "允许质疑、反驳" not in replyer.prompt
 
     await rig.exchange("还骂你")
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
-    assert "允许质疑、反驳" in replyer.system_context
-    assert "主要原因" in replyer.system_context
+    assert "允许质疑、反驳" in replyer.prompt
+    assert "主要原因" in replyer.prompt
 
     # 过几个半衰期：怒气回落到几乎为零
     env.clock.advance(timedelta(seconds=ANGER_HALF_LIFE_SECONDS * HALF_LIVES_TO_CALM))
@@ -39,7 +39,7 @@ async def test_offense_makes_it_angry_then_it_calms_down_and_can_say_why(env: En
     # 平复后再说话：回击说明消失
     await rig.exchange("早")
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
-    assert "允许质疑" not in replyer.system_context
+    assert "允许质疑" not in replyer.prompt
 
 
 async def test_spamming_offenses_stays_under_the_cap(env: Env) -> None:

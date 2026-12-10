@@ -175,6 +175,8 @@ async def test_idle_uses_the_injected_time_and_readonly_explorer(
             halted=False,
             busy=False,
             cautious=False,
+            open_loop=None,
+            topic=None,
         )
         explore.assert_awaited_once_with(
             tracker.config, tracker.search, tracker.reader, call, permissions, "合成兴趣"

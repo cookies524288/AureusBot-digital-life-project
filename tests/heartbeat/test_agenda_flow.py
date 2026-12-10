@@ -151,7 +151,7 @@ def _reply_tool_properties(rig: Rig) -> set[str]:
 
 
 def _replyer_context(rig: Rig) -> str:
-    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].system_context
+    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
 
 
 async def test_a_promise_is_recorded_with_feedback_expectation(env: Env) -> None:

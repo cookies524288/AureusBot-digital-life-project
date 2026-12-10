@@ -182,9 +182,9 @@ async def test_judgment_affects_only_the_next_round(
     else:
         assert judge.system_context == "【不变人格】\n温和。"
     for request in (planner, replyer):
-        assert "低落 0.40" not in request.system_context
-        assert "心情 -0.20" not in request.system_context
-        assert "回复长度上限调整为：三五句话" not in request.system_context
+        assert "低落 0.40" not in request.prompt
+        assert "心情 -0.20" not in request.prompt
+        assert "回复长度上限调整为：三五句话" not in request.prompt
     assert "三五句话" not in replyer.prompt
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(valid)
 
@@ -192,9 +192,9 @@ async def test_judgment_affects_only_the_next_round(
     planner = [request for request in rig.organs.requests if request.organ_id == "planner"][-1]
     replyer = [request for request in rig.organs.requests if request.organ_id == "replyer"][-1]
     for request in (planner, replyer):
-        assert ("低落 0.40" in request.system_context) is valid
-        assert ("心情 -0.20" in request.system_context) is valid
-        assert ("回复长度上限调整为：三五句话" in request.system_context) is valid
+        assert ("低落 0.40" in request.prompt) is valid
+        assert ("心情 -0.20" in request.prompt) is valid
+        assert ("回复长度上限调整为：三五句话" in request.prompt) is valid
     assert ("三五句话" in replyer.prompt) is valid
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(valid)
 
@@ -223,13 +223,13 @@ async def test_blocked_judgment_does_not_hold_the_reply_and_is_adopted_once(env:
     await say("你这个破 AI")
     await asyncio.wait_for(started.wait(), timeout=5)
     # 判断还卡着，正文已经投递；本轮激素不变。
-    assert rig.replies() == ["好的"]
+    assert rig.replies() == ["好的。"]
     assert rig.records(EVENT_HORMONE_TRIGGERED) == []
     assert hormones.level(HormoneKind.ANGER, env.clock.now()) == 0
 
     await say("还在吗")
     planner = [request for request in organs.requests if request.organ_id == "planner"][-1]
-    assert "怒气" not in planner.system_context
+    assert "怒气" not in planner.prompt
     assert rig.records(EVENT_HORMONE_TRIGGERED) == []
 
     # 判断卡住的这段时间时钟继续走：采纳时按当时的时钟记触发，而不是按判断出发时。
@@ -248,7 +248,7 @@ async def test_blocked_judgment_does_not_hold_the_reply_and_is_adopted_once(env:
 
     await say("你怎么不说话")
     planner = [request for request in organs.requests if request.organ_id == "planner"][-1]
-    assert "怒气" in planner.system_context
+    assert "怒气" in planner.prompt
     await rig.settle_judgments()
     # 同一个判断只采纳一次。
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == 1
@@ -279,7 +279,7 @@ async def test_judgment_finishing_first_still_does_not_change_the_current_reply(
     await rig.heartbeat.beat()
 
     [replyer] = [request for request in organs.requests if request.organ_id == "replyer"]
-    assert "怒气" not in replyer.system_context
+    assert "怒气" not in replyer.prompt
     assert hormones.level(HormoneKind.ANGER, env.clock.now()) > 0
 
 

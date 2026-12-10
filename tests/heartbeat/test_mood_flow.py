@@ -113,7 +113,7 @@ def env(tmp_path: Path) -> Iterator[Env]:
 
 
 def _context(rig: Rig) -> str:
-    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].system_context
+    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
 
 
 async def test_failures_make_it_cautious_and_success_with_time_recovers(env: Env) -> None:

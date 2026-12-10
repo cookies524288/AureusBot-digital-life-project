@@ -238,7 +238,9 @@ async def test_muted_session_archives_then_resumes(tmp_path, monkeypatch):
         reply = next(
             request for request in rig.organs.requests if request.context.get("task") == "reply"
         )
-        assert "固定提示规则" in plan.prompt and "固定提示规则" in reply.system_context
+        assert "固定提示规则" in plan.prompt and any(
+            "固定提示规则" in text for _, text in reply.preceding_messages
+        )
         assert all(tool.name != "manage_session_notes" for tool in plan.tools)
     finally:
         await rig.heartbeat.shut_down()

@@ -107,7 +107,7 @@ async def test_real_chat_warms_up_planner_replyer_and_overview(
     for _ in range(4):
         await rig.exchange("我接着讲")
     phrases = {request.organ_id for request in rig.organs.requests
-               if "当前和对方聊得挺顺" in request.system_context}
+               if "当前和对方聊得挺顺" in request.prompt}
     assert phrases == ({"planner", "replyer"} if enabled else set())
     snapshot = heart.vital_signs()
     assert snapshot is not None and snapshot.get("flow_high") is enabled
@@ -147,7 +147,7 @@ async def test_coupling_changes_actual_reply_segments_and_hint(
     await rig.exchange("请回复这条消息")
     assert sum(part.kind is MessageKind.REPLY for part in rig.sent) == (1 if enabled else 3)
     replyer = next(request for request in rig.organs.requests if request.organ_id == "replyer")
-    assert ("尽量简短一句说完" in replyer.system_context) is enabled
+    assert ("尽量简短一句说完" in replyer.prompt) is enabled
 
 
 @pytest.mark.asyncio

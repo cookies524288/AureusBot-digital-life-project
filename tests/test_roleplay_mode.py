@@ -112,7 +112,7 @@ async def test_off_uses_the_real_body_state_and_records_samples(
     clock = ManualClock(START)
     with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
         await chat(core, clock, "你好")
-    context = requests[0].system_context
+    context = requests[0].prompt
     assert BODY_HEADER in context
     assert ROLEPLAY_NOTE not in context
     assert sample_count(paths) >= 1
@@ -125,7 +125,7 @@ async def test_on_replaces_the_body_state_with_the_fixed_note(
     clock = ManualClock(START)
     with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
         await chat(core, clock, "你好")
-    context = requests[0].system_context
+    context = requests[0].prompt
     assert ROLEPLAY_NOTE in context
     assert BODY_HEADER not in context
     assert "精力 " not in context  # 没有真实的精力读数
@@ -149,7 +149,7 @@ async def test_on_does_not_tell_it_how_long_it_was_stopped(
     clock.advance(timedelta(hours=3))
     with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
         await chat(core, clock, "在吗")
-    assert "停机期间" not in requests[-1].system_context
+    assert "停机期间" not in requests[-1].prompt
 
 
 async def test_the_monthly_limit_still_rejects_in_roleplay_mode(

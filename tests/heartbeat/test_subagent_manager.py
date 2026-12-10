@@ -249,6 +249,7 @@ async def test_callback_waits_for_web_reply_queue_and_delivery_receipt(
     await heartbeat.wait_for_thought()
     await heartbeat.beat()
     assert not heartbeat._subagent_callbacks
+    await heartbeat.wait_for_thought()
     assert any(SECRET in request.prompt for request in rig.organs.requests)
 
 

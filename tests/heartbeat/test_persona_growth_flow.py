@@ -93,7 +93,9 @@ class GrowthEnv(DiaryEnv):
             organs=self.summary,
             identity=self.history.sync_from_file(self.from_file),
             identity_history=self.history,
-            config=HeartbeatConfig(shutdown_grace_seconds=0, recent_message_limit=1),
+            config=HeartbeatConfig(
+                shutdown_grace_seconds=0, recent_message_limit=1, unified_lobby_wakeup_enabled=False
+            ),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             calendar=self.calendar,

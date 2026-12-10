@@ -129,7 +129,7 @@ async def test_1_restart_remembers_the_chat_and_the_downtime(
     assert downtime.shutdown_recorded
     assert downtime.duration == timedelta(hours=3, minutes=20)
     second_run_request = requests[-1]
-    assert "停了 3 小时 20 分钟" in second_run_request.system_context
+    assert "停了 3 小时 20 分钟" in second_run_request.prompt
     assert "今天面试被拒了" in dialogue_text(second_run_request)
 
 

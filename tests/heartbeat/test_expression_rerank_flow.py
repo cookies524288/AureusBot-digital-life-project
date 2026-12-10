@@ -82,9 +82,9 @@ async def test_heartbeat_monologue_reaches_normal_expression_query_without_chat_
         [reply] = [
             request for request in harness.organs.requests if request.context.get("task") == "reply"
         ]
-        assert monologue in reply.system_context
+        assert monologue not in reply.system_context
         assert any("可用「说法" in text for _, text in reply.preceding_messages)
-        assert all(monologue not in text for _, text in reply.preceding_messages)
+        assert any(monologue in text and "内心独白" in text for _, text in reply.preceding_messages)
         [entry] = harness.records(EVENT_INNER_MONOLOGUE)
         assert entry.content == monologue and entry.visibility is VisibilityScope.PRIVATE
         assert await flow.chat_history.project(entry) is None

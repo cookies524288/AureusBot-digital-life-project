@@ -94,7 +94,7 @@ def env(tmp_path: Path) -> Iterator[Env]:
 
 
 def _replyer_context(rig: Rig) -> str:
-    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].system_context
+    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
 
 
 async def test_affinity_appears_in_the_reply_context(env: Env) -> None:

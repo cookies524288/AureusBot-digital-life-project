@@ -234,11 +234,14 @@ async def test_a_web_reply_publishes_active_and_inactive_round_states(rig: Rig) 
     assert rig.heartbeat.submit(web_said("在吗"))
 
     await rig.heartbeat.beat()
-    assert rig.events[-1] == LiveEvent(TOPIC_ROUND, {"active": True, "web": True})
+    active = LiveEvent(TOPIC_ROUND, {"active": True, "web": True})
+    assert [event for event in rig.events if event.topic == TOPIC_ROUND] == [active]
 
     await rig.heartbeat.wait_for_thought()
     await rig.heartbeat.beat()
-    assert rig.events[-1] == LiveEvent(TOPIC_ROUND, {"active": False})
+    assert [event for event in rig.events if event.topic == TOPIC_ROUND] == [
+        active, LiveEvent(TOPIC_ROUND, {"active": False})
+    ]
 
 
 async def test_emergency_stop_pauses_publishing_and_resume_restores_it(

@@ -93,10 +93,10 @@ async def test_two_unexpected_outcomes_skip_the_default_fatigue_wait(
     assert heartbeat.submit(
         Perception(
             "terminal",
-            "local",
+            "friend",
             "冒泡",
-            VisibilityScope.USER_ONLY,
-            TrustLevel.VERIFIED_USER,
+            VisibilityScope.PRIVATE,
+            TrustLevel.VERIFIED_CONTACT,
         )
     )
     await heartbeat._take_in_perceptions()

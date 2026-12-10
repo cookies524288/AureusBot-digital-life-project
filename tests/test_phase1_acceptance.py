@@ -130,7 +130,7 @@ async def test_1_a_lower_budget_means_cheaper_shorter_and_honest(
     assert first.model_preference is ModelPreference.PREFERRED
     assert second.model_preference is ModelPreference.CHEAPEST
     assert "长度：一两句话。" in second.prompt
-    assert "低电量" in second.system_context  # 被问起时有事实可说
+    assert "低电量" in second.prompt  # 被问起时有事实可说
 
 
 # ---------- 验收 4、5：别人不被当成用户；用户先回 ----------

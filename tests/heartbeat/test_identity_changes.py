@@ -83,7 +83,7 @@ class Rig:
         )
 
     async def ask(self, heartbeat: Heartbeat) -> str:
-        """说一句话，返回这次给器官的系统上下文。"""
+        """说一句话，返回这次给器官的身份和当轮动态材料。"""
         heartbeat.submit(
             Perception(
                 CHANNEL, "local", "你好", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
@@ -92,7 +92,8 @@ class Rig:
         await heartbeat.beat()
         await heartbeat.wait_for_thought()
         await heartbeat.beat()
-        return self.organs.requests[-1].system_context
+        request = self.organs.requests[-1]
+        return request.system_context + "\n" + request.prompt
 
     def close(self) -> None:
         self.history.close()
