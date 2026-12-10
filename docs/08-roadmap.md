@@ -369,7 +369,7 @@
 | 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 复审通过，待实机验收 |
 | 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待评审（影→硬错声调候选示例待确认） |
 | 3.222 | D358 | [Planner 三次纠错机会与独白去限制](tasks/3.222-planner-retry-budget-and-free-monologue.md) | 待评审（结构门禁有 6 项基线超限） |
-| 3.223 | D359 | [回复前检索热路径性能修复（表达索引缓存、画像批量枚举、单工具预算）](tasks/3.223-reply-retrieval-hot-path-performance.md) | 待实现 |
+| 3.223 | D359 | [回复前检索热路径性能修复（表达索引缓存、画像批量枚举、单工具预算）](tasks/3.223-reply-retrieval-hot-path-performance.md) | 待评审（真实库性能待验证） |
 
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
