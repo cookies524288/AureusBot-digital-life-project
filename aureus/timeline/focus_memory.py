@@ -223,6 +223,14 @@ class FocusMemoryStore:
             for row in reversed(rows)
         ]
 
+    def discard_missing_items(self, keys: list[FocusItemKey]) -> None:
+        """移出已失去原件的待压缩引用，保留审阅记录及摘要。"""
+        with write_transaction(self.database_path, operation="focus_memory.discard") as connection:
+            connection.executemany(
+                "DELETE FROM working_memory_focus_items WHERE source_kind=? AND record_id=?",
+                keys,
+            )
+
     def archive_items(self, keys: list[FocusItemKey | int], summary_id: int) -> None:
         """将本批已压缩的原文编号关联到摘要。"""
         with write_transaction(self.database_path, operation="focus_memory.compact") as connection:

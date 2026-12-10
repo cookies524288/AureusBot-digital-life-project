@@ -72,3 +72,49 @@ async def test_focus_reads_and_archives_both_sources_with_the_same_id(tmp_path: 
         assert timeline.get(local.id) == local
     finally:
         timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recalled", [(0, 1), (1,)])
+async def test_compaction_skips_recalled_items_and_uses_next_originals(
+    tmp_path: Path, recalled: tuple[int, ...],
+) -> None:
+    clock = ManualClock(datetime(2026, 12, 11, tzinfo=UTC))
+    path = tmp_path / "focus.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    inbox = InboxStore(path, clock)
+    store = FocusMemoryStore(path)
+    store.open()
+    focus = FocusMemory(store, timeline, inbox_store=inbox)
+    try:
+        latest = []
+        for index in range(6):
+            route = MessageRoute("bot", "group", "room", f"p{index}")
+            message = inbox.add(Perception(
+                "qq", "sender", f"消息 {index}", VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT, route=route,
+            ))
+            assert message is not None
+            record = inbox_message_to_record(message)
+            await focus.record_rule_items(
+                (record,), reason="约定", scope_label="群", now=clock.now()
+            )
+            if index in recalled:
+                inbox.mark_recalled(message.conversation, route.message_id)
+            else:
+                latest.append(record)
+
+        async def summarize(request: OrganRequest) -> OrganResponse:
+            assert [item["content"] for item in json.loads(request.prompt)["经历"]] == [
+                item.content for item in latest[:2]
+            ]
+            return OrganResponse(request.organ_id, "有效约定")
+
+        packed = await focus.compact(3, 1, clock.now(), summarize, ModelPreference.PREFERRED)
+        assert list(packed) == latest[:2]
+        assert [item["record_id"] for item in store.items()] == [item.id for item in latest[2:]]
+        assert [row["content"] for row in store.summaries()] == ["有效约定"]
+        assert store.unseen([("inbox", index + 1) for index in recalled]) == []
+    finally:
+        timeline.close()

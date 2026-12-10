@@ -140,22 +140,25 @@ class FocusMemory:
         async with self._compact_lock:
             if self._compact_retry_at is not None and now < self._compact_retry_at:
                 return ()
-            items = await asyncio.to_thread(self.store.items, capacity, oldest_first=True)
-            if len(items) < capacity:
+            while True:
+                items = await asyncio.to_thread(self.store.items, capacity, oldest_first=True)
+                if len(items) < capacity:
+                    return ()
+                oldest = items[: capacity - retain]
+                keys = [focus_item_key(item) for item in oldest]
+                records = await self._get_records(keys)
+                pairs = list(zip(keys, records, strict=True))
+                missing = [
+                    key for key, record in pairs
+                    if record is None and (key[0] == "timeline" or self.inbox_store is not None)
+                ]
+                if not missing:
+                    break
+                await asyncio.to_thread(self.store.discard_missing_items, missing)
+            selected_keys = [key for key, record in pairs if record is not None]
+            selected = [record for record in records if record is not None]
+            if not selected:
                 return ()
-            count = capacity - retain
-            oldest = items[:count]
-            keys = [focus_item_key(item) for item in oldest]
-            records = await self._get_records(keys)
-            selected_pairs = [
-                (key, record)
-                for key, record in zip(keys, records, strict=True)
-                if record is not None
-            ]
-            if not selected_pairs:
-                return ()
-            selected_keys = [key for key, _record in selected_pairs]
-            selected = [record for _key, record in selected_pairs]
             summaries = await asyncio.to_thread(self.store.summaries)
             previous = summaries[-1]["content"] if summaries else ""
             activities = await asyncio.to_thread(self.store.activities, activity_limit)
