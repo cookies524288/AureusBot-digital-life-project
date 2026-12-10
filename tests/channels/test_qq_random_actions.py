@@ -9,9 +9,9 @@ import pytest
 
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from tests.channels import test_qq_behavior_replay as scenarios
-from tests.channels.test_native_chat_actions import ActionPeer, choose, settle
+from tests.channels.test_native_chat_actions import ActionPeer, settle
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.channels.test_sticker_play_replay import ask, notify
@@ -141,10 +141,39 @@ async def test_failed_reaction_does_not_cool_down_and_explicit_react_is_independ
         await receive_text(replay, 113, "另一群不共享冷却", group=GROUP + 1)
         await settle_social(replay)
         assert [params["message_id"] for _, params in peer.writes] == ["111", "113"]
-        choose(replay, "react", emoji_id="76")
+        assert not heart._social_receipts.get(KEY).reaction_ready(
+            clock.now(), heart._config.qq_reaction_cooldown_seconds
+        )
         await ask(replay, 114)
+
+        async def plan_reaction(request: OrganRequest) -> OrganResponse:
+            assert request.context["task"] == "plan"
+            if request.tool_history:
+                return OrganResponse(
+                    request.organ_id, "", tool_calls=(ToolCall("stop", "done", {}),)
+                )
+            inbox = replay.core.inbox_store
+            assert inbox is not None
+            message = inbox.find_platform_message(KEY, "114")
+            assert message is not None
+            target = message.id
+            assert "qq_react" in {tool.name for tool in request.tools}
+            return OrganResponse(
+                request.organ_id,
+                "",
+                tool_calls=(
+                    ToolCall(
+                        "qq_react",
+                        "synthetic-explicit-react",
+                        {"target_record_id": target, "emoji_id": "76"},
+                    ),
+                ),
+            )
+
+        monkeypatch.setattr(replay.planner, "process", plan_reaction)
         await replay.step()
         await settle(replay)
+        assert len(peer.writes) == 3
         assert peer.writes[-1] == (
             "set_msg_emoji_like",
             {"message_id": "114", "emoji_id": "76", "set": True},

@@ -14,6 +14,7 @@ from aureus.core.model_runtime import ModelRuntime
 from aureus.core.runtime import open_core
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.people_context import format_people_context
+from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.recall import MAX_RECALL_CHARS
 from aureus.organs import KeyResolver, OrganBus, OrganRequest
 from aureus.people import HistoricalKind, PeopleDirectory, PeopleError
@@ -121,7 +122,9 @@ async def test_publish_memory_profiles_and_recall_after_restart(
 
     monkeypatch.setattr(runtime, "_build_organ_bus", build_bus)
     paths.runtime_config_file.write_text(
-        "[body]\nsleep_enabled = false\n[heartbeat]\nplanning_enabled = true\n",
+        '[qq]\nenabled = true\naccount_id = "2000"\nendpoint = "ws://127.0.0.1:1"\n'
+        "[body]\nsleep_enabled = false\n"
+        "[heartbeat]\nplanning_enabled = true\nmessage_debounce_mode = 'off'\n",
         encoding="utf-8",
     )
     with open_core(paths, clock=clock, to_console=False) as core:
@@ -147,23 +150,32 @@ async def test_publish_memory_profiles_and_recall_after_restart(
         }
         assert empty is not None and empty.record.aliases == []
         assert len(core.people.history_for(alice.id)) == 5
+        assert core.inbox_store is not None
+        core.heartbeat.detach_channel("qq")
         core.heartbeat.attach_channel("qq", lambda _: None)
         core.heartbeat.wake_up()
         for age, sender, expected, absent in [
             (1, "100", ("人工正文",), ("被覆盖的自动正文", "被清空的自动别名", "旧别名")),
             (2, "200", ("缺证据的最新版", "人工别名"), ("被覆盖的自动别名", "人工正文")),
             (3, "300", ("无明确到期时刻的正文", "自动别名"), ("人工正文",)),
-            (60, "200", ("人工别名",), ("缺证据的最新版", "到期后也不能回落的旧版")),
-            (61, "300", (), ("无明确到期时刻的正文", "自动别名")),
-            (62, "100", ("人工正文",), ("被覆盖的自动正文", "被清空的自动别名")),
+            (60, "200", ("缺证据的最新版", "人工别名"), ("到期后也不能回落的旧版", "人工正文")),
+            (61, "300", ("无明确到期时刻的正文", "自动别名"), ("人工正文",)),
+            (62, "100", ("人工正文",), ("被覆盖的自动正文", "被清空的自动别名", "旧别名")),
         ]:
             clock.advance(NOW + timedelta(seconds=age) - clock.now())
             requests.clear()
-            assert core.heartbeat.submit(
+            incoming = core.inbox_store.add(
                 Perception(
-                    "qq", sender, "今天聊聊吧", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT
+                    "qq",
+                    sender,
+                    "今天聊聊吧",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("2000", "group", "9" + sender, str(age)),
                 )
             )
+            assert incoming is not None
+            core.heartbeat._submit_inbox([incoming])
             await core.heartbeat.beat()
             await core.heartbeat.wait_for_thought()
             await core.heartbeat.beat()

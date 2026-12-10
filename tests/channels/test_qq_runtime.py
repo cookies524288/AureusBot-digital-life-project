@@ -147,6 +147,7 @@ async def run_chat(
     *chat_args: str,
     request_log: Path | None = None,
     browse_inbox: bool = False,
+    clock_start: datetime | None = None,
 ) -> AsyncIterator[asyncio.subprocess.Process]:
     arguments = ["--home", str(paths.home), "chat", *chat_args]
     if request_log is None:
@@ -155,7 +156,17 @@ async def run_chat(
     bootstrap.mkdir(parents=True, exist_ok=True)
     fixture_lines = [
         "from tests.channels.test_qq_runtime import capture_language_requests, drive_inbox_clock",
-        "drive_inbox_clock()",
+        *(
+            [
+                "from datetime import datetime",
+                "from aureus.common import ManualClock",
+                "from aureus.core import runtime",
+                f"clock = ManualClock(datetime.fromisoformat({clock_start.isoformat()!r}))",
+                "runtime.SystemClock = lambda: clock",
+            ]
+            if clock_start is not None
+            else ["drive_inbox_clock()"]
+        ),
     ]
     if request_log is not None:
         fixture_lines.append(f"capture_language_requests({str(request_log)!r}, {browse_inbox!r})")
@@ -229,6 +240,9 @@ def capture_language_requests(log_file: str, browse_inbox: bool = False) -> None
                             if request.context["task"] in ("learn_style", "learn_jargon")
                             else [],
                             "in_reply_to": request.context.get("in_reply_to", []),
+                            "in_reply_to_inbox_ids": request.context.get(
+                                "in_reply_to_inbox_ids", []
+                            ),
                         },
                         ensure_ascii=False,
                     )
@@ -249,9 +263,8 @@ def capture_language_requests(log_file: str, browse_inbox: bool = False) -> None
                         tool_calls=(ToolCall("stop", "synthetic_lobby_stop", {}),),
                     )
                 if not request.tool_history:
-                    [list_tool] = [
-                        name for name in available if name.endswith("_list_conversations")
-                    ]
+                    list_tool = "qq_list_conversations"
+                    assert list_tool in available
                     return OrganResponse(
                         self.organ_id,
                         "",

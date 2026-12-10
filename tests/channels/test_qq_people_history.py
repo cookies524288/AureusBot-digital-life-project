@@ -150,12 +150,15 @@ async def test_verified_qq_recalls_imported_person_after_restart(
     url = f"http://127.0.0.1:{available_port()}"
     headers = {"Origin": url}
     log = tmp_path / "requests.jsonl"
-    focus_setting = "" if focus_full else "working_memory_retain = 2\n"
+    focus_setting = (
+        "" if focus_full else "focus_working_memory_enabled = false\nworking_memory_retain = 2\n"
+    )
     async with asyncio.timeout(60), serve(fake.handle, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
         paths.runtime_config_file.write_text(
             f"[web]\nport = {url.rsplit(':', 1)[1]}\n"
             "[heartbeat]\nplanning_enabled = true\nsplit_reply_enabled = false\n"
+            "lobby_idle_wakeup_minutes = 0\nmessage_debounce_mode = 'off'\n"
             f"tick_interval_seconds = 1\n{focus_setting}"
             "[body]\nsleep_enabled = false\n"
             "[judge]\nenabled = false\n[diary]\nenabled = false\n"
@@ -165,7 +168,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(
             encoding="utf-8",
         )
         async with (
-            run_chat(paths, request_log=log),
+            run_chat(paths, clock_start=NOW, request_log=log),
             httpx.AsyncClient(base_url=url, trust_env=False) as web,
         ):
             remote = await fake.connections.get()
@@ -173,28 +176,28 @@ async def test_verified_qq_recalls_imported_person_after_restart(
             issued = await web.post("/api/qq-link", json={"account_id": "2100"}, headers=headers)
             assert issued.status_code == 200, issued.text
             command = issued.json()["command"]
-            await fake.send(remote, **event(10, 2100, command))
+            await fake.send(remote, **event(10, 2100, command, time=int(NOW.timestamp())))
             async with asyncio.timeout(5):
                 while (
                     confirmed := await web.post("/api/qq-link/confirm", headers=headers)
                 ).status_code == 409:
                     await asyncio.sleep(0.02)
             assert confirmed.json() == {"account_id": "2100"}
-            await fake.send(remote, **event(11, 2100, QUESTION))
+            await fake.send(remote, **event(11, 2100, QUESTION, time=int(NOW.timestamp())))
             first_reply = await fake.messages.get()
             assert first_reply["user_id"] == "2100"
-            assert first_reply["message"] == [{"type": "text", "data": {"text": "收到"}}]
+            assert first_reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
         assert _publish(staging, paths.home) == 0
-        async with run_chat(paths, request_log=log, browse_inbox=True):
+        async with run_chat(paths, clock_start=NOW, request_log=log, browse_inbox=True):
             remote = await fake.connections.get()
             for number, sender in [(13, 2200), (12, 2100)]:
-                message = event(number, sender, QUESTION)
+                message = event(number, sender, QUESTION, time=int(NOW.timestamp()))
                 message["sender"] = {"nickname": "同名"}
                 await fake.send(remote, **message)
             for sender in (2100, 2200):
                 reply = await fake.messages.get()
                 assert reply["user_id"] == str(sender)
-                assert reply["message"] == [{"type": "text", "data": {"text": "收到"}}]
+                assert reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
     requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     turns = [item for item in requests if item["task"] in ("plan", "reply")]
     assert [item["task"] for item in turns] == ["plan", "reply"] * 3
@@ -211,20 +214,18 @@ async def test_verified_qq_recalls_imported_person_after_restart(
             assert incoming.perception.content == QUESTION
             outgoing = inbox.find_platform_message(conversation, str(6000 + number))
             assert outgoing is not None and outgoing.direction == "outgoing"
-            assert outgoing.perception.content == "收到"
+            assert outgoing.perception.content == "收到。"
 
-            [candidate_id] = plan["in_reply_to"]
-            assert reply["in_reply_to"] == [candidate_id]
-            candidate = core.timeline.get(candidate_id)
-            assert candidate is not None and candidate.metadata["inbox_message_id"] == incoming.id
-            assert f"候选记录 {candidate_id} [" in plan["prompt"]
+            candidate_id = incoming.id
+            assert plan["in_reply_to_inbox_ids"] == reply["in_reply_to_inbox_ids"] == [candidate_id]
+            assert plan["in_reply_to"] == reply["in_reply_to"] == []
             is_contact = sender == 2200
             prompt = reply["prompt"]
             assert ("善于辨音" in prompt) == (not is_contact)
             assert ("一起修过铜钟" in prompt) == (not is_contact)
             assert ("喜欢观星" in prompt) is is_contact
             assert ("一起绘过星图" in prompt) is is_contact
-            _, heading, handoff = reply["system_context"].partition("【本次回复的内心独白】\n")
+            _, heading, handoff = prompt.partition("【本次回复的内心独白】\n")
             assert heading and handoff.split("\n\n", 1)[0].splitlines()[-1] == "我想回应消息"
             for text in (plan["prompt"], prompt):
                 assert any(
@@ -234,25 +235,28 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                 assert "mai_messages/" not in text
                 assert "信物藏在青铜匣" not in text and "信物藏在白玉瓶" not in text
                 assert "孤立画像" not in text and command not in text
-                assert (OWNER_FACT in text) == (not is_contact)
+                assert (OWNER_FACT in text) == (not is_contact and (number == 11 or not focus_full))
                 assert (CONTACT_FACT in text) == (is_contact and not focus_full)
                 if is_contact:
-                    heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
-                    working_context = f"{heading}\n{focus_json}"
-                    focus = json.loads(focus_json)["近期焦点"]
-                    assert focus
                     if focus_full:
+                        working_context = next(
+                            line for line in text.splitlines() if line.startswith('{"精选消息"')
+                        )
                         assert len(working_context) >= SHARED_BUDGET
                         assert RECALL_HEADING not in text
-                        qq_focus = [item for item in focus if item["source"] == "qq"]
-                        assert [item["content"] for item in qq_focus] == [
-                            QUESTION,
-                            "收到",
-                            QUESTION,
-                            "收到",
+                        items = json.loads(working_context)["精选消息"]
+                        assert [(item["source_kind"], item["content"]) for item in items] == [
+                            ("inbox", QUESTION),
+                            ("inbox", QUESTION),
+                            ("timeline", "收到。"),
+                            ("timeline", "收到。"),
                         ]
-                        assert len({item["id"] for item in qq_focus}) == len(qq_focus)
+                        assert (
+                            len({(item["source_kind"], item["record_id"]) for item in items}) == 4
+                        )
                     else:
+                        heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
+                        working_context = f"{heading}\n{focus_json}"
                         recall = text[text.index(RECALL_HEADING) :].split("\n\n", 1)[0]
                         assert CONTACT_FACT in recall
                         assert len(working_context) + len(recall) <= SHARED_BUDGET
