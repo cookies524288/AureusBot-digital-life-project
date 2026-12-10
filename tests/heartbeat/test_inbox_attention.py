@@ -77,6 +77,59 @@ async def _no_names() -> list[tuple[str, str]]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("interrupt_at", ["before", "during-write", "cancel", "never"])
+async def test_selection_consumes_only_confirmed_snapshot(
+    tmp_path: Path, interrupt_at: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    database = tmp_path / "inbox.db"
+    store = InboxStore(database, clock)
+    attention = InboxAttention(
+        store, TimelineDatabase(database, clock), None, [], enabled=True, read_limit=3,
+        clock=clock, residence_seconds=300, mention_pull_enabled=True,
+    )
+    key = ConversationKey("qq", "bot", "group", "room")
+
+    def save(text: str) -> None:
+        store.add(Perception(
+            "qq", "sender", text, VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", text),
+        ))
+
+    save("older")
+    save("latest")
+
+    def confirm() -> bool:
+        save("after-snapshot")
+        return interrupt_at != "before"
+
+    received: list[InboxMessage] = []
+
+    def accept(messages: list[InboxMessage]) -> None:
+        received.extend(messages)
+        if interrupt_at == "during-write":
+            asyncio.get_running_loop().call_soon(attention.interrupt)
+        if interrupt_at == "cancel":
+            task = asyncio.current_task()
+            assert task is not None
+            asyncio.get_running_loop().call_soon(task.cancel)
+
+    selection = attention.read_selection(
+        InboxSelection(key, 1), now=clock.now(), can_enter=confirm, on_enter=accept
+    )
+    can_enter = interrupt_at != "before"
+    if interrupt_at == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.create_task(selection)
+    else:
+        assert await selection == received
+    assert [row.perception.content for row in received] == (["latest"] if can_enter else [])
+    assert attention.active_conversation == (key if interrupt_at in {"never", "cancel"} else None)
+    expected = ["after-snapshot"] if can_enter else ["older", "latest", "after-snapshot"]
+    assert [row.perception.content for row in store.list_unread(key)] == expected
+
+
+@pytest.mark.asyncio
 async def test_idle_browse_orders_conversations_by_oldest_unread(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     database = tmp_path / "aureus.db"
