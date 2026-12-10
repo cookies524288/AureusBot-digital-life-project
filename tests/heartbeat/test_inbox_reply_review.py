@@ -203,10 +203,11 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         first, retried, review = organs.plans
         assert "小雨" not in first.prompt
         assert len(first.context["in_reply_to_inbox_ids"]) == 1
-        assert len(retried.context["in_reply_to_inbox_ids"]) == 2
-        assert review.context["in_reply_to_inbox_ids"] == retried.context["in_reply_to_inbox_ids"]
+        source_ids = retried.context["in_reply_to_inbox_ids"]
+        assert len(source_ids) == 2
+        assert review.context["in_reply_to_inbox_ids"] == source_ids
         assert all(
-            request.context["in_reply_to_inbox_ids"] == [retried.context["in_reply_to_inbox_ids"][-1]]
+            request.context["in_reply_to_inbox_ids"] == [source_ids[-1]]
             for request in organs.replies
         )
         for request in (retried, review, *organs.replies):
@@ -226,7 +227,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         [reference] = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
         assert reference.visibility is VisibilityScope.GROUP
         assert reference.metadata["recipient_id"] == "home-group"
-        assert reference.metadata["in_reply_to_inbox_ids"] == review.context["in_reply_to_inbox_ids"]
+        assert reference.metadata["in_reply_to_inbox_ids"] == source_ids
         assert reference.content == ("建议回复" if speak else "建议不回复")
         assert _REVIEW_REASON not in reference.content
 
