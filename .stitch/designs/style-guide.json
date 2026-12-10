@@ -1,0 +1,183 @@
+{
+  "source": {
+    "stitchProjectId": "6355547546924724625",
+    "stitchProjectTitle": "AureusBot",
+    "export": "stitch_aureusbot.zip -> code.html",
+    "note": "Warm-paper tokens from the exported /overview screen. The Stitch project's design-system asset is an auto-migrated white/slate system and was not used; the export is the source of truth."
+  },
+  "colors": {
+    "light": {
+      "background": "#fdf6e3",
+      "surface": "#fef8ea",
+      "surface-container": "#f4eedb",
+      "console-frame": "#eee8d5",
+      "on-background": "#4a5f66",
+      "on-surface": "#4a5f66",
+      "on-surface-variant": "#54696f",
+      "outline": "#d6cfb8",
+      "primary": "#866400",
+      "primary-hover": "#6b5000",
+      "on-primary": "#fdf6e3",
+      "primary-container": "#f8f0d4",
+      "primary-strong": "#b58900",
+      "on-primary-strong": "#002b36",
+      "secondary": "#f4eedb",
+      "secondary-container": "#eee8d5",
+      "error": "#b62927",
+      "error-container": "#f9decd",
+      "success": "#5f6e00",
+      "success-container": "#efebc8",
+      "warning": "#b23d0e",
+      "warning-container": "#f7e2ca",
+      "info": "#3d6b62",
+      "info-container": "#e4ecda",
+      "event-blue": "#268bd2",
+      "event-orange": "#cb4b16",
+      "event-green": "#859900"
+    },
+    "dark": {
+      "background": "#292e30",
+      "surface": "#363c3f",
+      "surface-container": "#41484b",
+      "console-frame": "#1f2325",
+      "on-background": "#eeeeec",
+      "on-surface": "#eeeeec",
+      "on-surface-variant": "#b9bdb6",
+      "outline": "#4f5452",
+      "primary": "#edd400",
+      "primary-hover": "#fff09a",
+      "on-primary": "#292e30",
+      "primary-container": "#48421f",
+      "primary-strong": "#edd400",
+      "on-primary-strong": "#2e3436",
+      "secondary": "#41484b",
+      "secondary-container": "#1f2325",
+      "error": "#f7a0a0",
+      "error-container": "#4d2828",
+      "success": "#8ae234",
+      "success-container": "#303f23",
+      "warning": "#fcaf3e",
+      "warning-container": "#493521",
+      "info": "#8bd5c8",
+      "info-container": "#293a37",
+      "event-blue": "#6fb8e8",
+      "event-orange": "#fcaf3e",
+      "event-green": "#b8d84a"
+    }
+  },
+  "typography": {
+    "fontFamily": "Ark Pixel",
+    "display-title": {
+      "size": "clamp(28px, 3.1vw, 44px)",
+      "weight": 700,
+      "lineHeight": 1.25
+    },
+    "readout": {
+      "size": "30px",
+      "weight": 700,
+      "lineHeight": 1.3
+    },
+    "headline-lg": {
+      "size": "24px",
+      "weight": 600,
+      "lineHeight": 1.3
+    },
+    "headline-md": {
+      "size": "20px",
+      "weight": 600,
+      "lineHeight": 1.3
+    },
+    "headline-sm": {
+      "size": "16px",
+      "weight": 600,
+      "lineHeight": 1.3
+    },
+    "body-base": {
+      "size": "16px",
+      "weight": 400,
+      "lineHeight": 1.7
+    },
+    "label": {
+      "size": "14px",
+      "weight": 400,
+      "lineHeight": 1.4
+    },
+    "caption": {
+      "size": "13px",
+      "weight": 400,
+      "lineHeight": 1.55
+    },
+    "meta": {
+      "size": "12px",
+      "weight": 400,
+      "lineHeight": 1.4
+    }
+  },
+  "spacing": {
+    "unit": "2px",
+    "xxs": "4px",
+    "xs": "6px",
+    "xs-plus": "8px",
+    "sm": "10px",
+    "md": "16px",
+    "lg": "24px",
+    "page-y": "28px",
+    "page-x": "clamp(20px, 2.5vw, 36px)",
+    "section-gap": "24px",
+    "card-gap": "14px",
+    "card-pad": "16px",
+    "stack-gap": "12px",
+    "inline-gap": "10px",
+    "row-pad-y": "10px",
+    "row-pad-x": "12px",
+    "label-col": "180px"
+  },
+  "rounded": {
+    "marker": "3px",
+    "badge": "5px",
+    "xs": "6px",
+    "inset": "8px",
+    "sm": "10px",
+    "control": "11px",
+    "group": "12px",
+    "panel": "16px",
+    "bubble": "20px",
+    "full": "999px"
+  },
+  "surfaceRules": {
+    "card": "surface + 1px rule + 16px radius + inset top highlight + soft warm shadow",
+    "panel": "surface + 1px rule + 16px radius + inset 0 1px 2px",
+    "button": "2px hard bottom edge + inset top highlight; hover lifts 1px, press insets",
+    "dialog": "surface + 1px rule + 16px radius + overlay shadow",
+    "divider": "1px rule; stitch variant dashed"
+  },
+  "refinedOverview": {
+    "wrapper": ".ov-cols",
+    "columns": "minmax(0, 1.55fr) minmax(0, 1fr), gap 20px",
+    "left": [
+      "运行状态",
+      "调用详情",
+      "最近动态"
+    ],
+    "right": [
+      "精力",
+      "状态摘要",
+      "聊天界面",
+      "后台子代理"
+    ],
+    "fullWidth": [
+      "生命节律与活力",
+      "正在惦记的事",
+      "常用页面"
+    ],
+    "mobile": "<=640px single column",
+    "detailsMotion": "interpolate-size: allow-keywords + ::details-content block-size/opacity/content-visibility transition scoped to .console-overview-page"
+  },
+  "motion": {
+    "fast": "120ms",
+    "base": "200ms",
+    "slow": "260ms",
+    "route": "400ms",
+    "dialog": "240ms"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "projectId": "6355547546924724625",
+  "title": "AureusBot",
+  "projectUrl": "https://stitch.google.com/projects/6355547546924724625",
+  "deviceType": "DESKTOP",
+  "lastSyncTime": "2026-12-10T07:44:33.693077+00:00",
+  "source": {
+    "export": "stitch_aureusbot.zip",
+    "exportedHtml": "code.html",
+    "note": "The exported /overview screen is the source of truth. The project's design-system asset is an auto-migrated white/slate system and was not used."
+  },
+  "screens": {
+    "/overview": {
+      "title": "/overview",
+      "exportedHtml": "code.html",
+      "width": 1280,
+      "height": 1024,
+      "preview": ".stitch/designs/overview.png",
+      "note": "Refined warm-paper overview: two fixed columns with call details on the left and state summary on the right."
+    }
+  },
+  "designSystem": {
+    "displayName": "Aureus Console",
+    "theme": "Solarized Light / Tango Dark",
+    "tokenSource": ".stitch/designs/style-guide.json",
+    "designMd": ".stitch/DESIGN.md",
+    "note": "Warm-paper tokens retained; only the overview layout and details motion were refined."
+  },
+  "localArtifacts": {
+    "designMd": ".stitch/DESIGN.md",
+    "styleGuide": ".stitch/designs/style-guide.json",
+    "exportedScreenHtml": ".stitch/designs/overview.html",
+    "exportedScreenPreview": ".stitch/designs/overview.png",
+    "refinedLightPreview": ".stitch/refined-overview-light.png",
+    "refinedDarkPreview": ".stitch/refined-overview-dark.png"
+  }
+}
