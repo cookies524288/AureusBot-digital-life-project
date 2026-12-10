@@ -3,7 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event
 
@@ -148,6 +148,31 @@ def test_list_attention_unread_combines_senders_mentions_and_paginates(tmp_path:
     assert store.list_attention_unread(
         conversation, ["owner"], special_senders=["friend"], after=(1, mention_later.id), limit=2
     ) == [special, special_mentioned]
+
+
+def test_message_time_windows_keep_fractional_second_boundaries(tmp_path: Path) -> None:
+    clock = _clock()
+    store = InboxStore(tmp_path / "inbox.db", clock)
+    base = datetime(2026, 11, 23, 0, 0, 0, tzinfo=UTC)
+    clock.advance(timedelta(milliseconds=799))
+    before_start = store.add(replace(_message(0), mentioned=True))
+    clock.advance(timedelta(milliseconds=800))
+    at_start = store.add(replace(_message(1), mentioned=True))
+    clock.advance(timedelta(milliseconds=100))
+    inside = store.add(replace(_message(2), mentioned=True))
+    clock.advance(timedelta(milliseconds=100))
+    at_end = store.add(replace(_message(3), mentioned=True))
+    clock.advance(timedelta(milliseconds=1))
+    outside = store.add(replace(_message(4), mentioned=True))
+    assert before_start and at_start and inside and at_end and outside
+
+    conversation = at_start.conversation
+    lower = base + timedelta(milliseconds=800)
+    assert [row.id for row in store.list_attention_unread(
+        conversation, (), min_timestamp=lower
+    )] == [at_start.id, inside.id, at_end.id, outside.id]
+    assert store.count_recent_messages(conversation, since=lower, now=at_end.received_at) == 3
+    assert store.count_recent_messages(conversation, since=lower, now=outside.received_at) == 4
 
 
 def test_sparse_legacy_migration_preserves_unread_and_message_ids(tmp_path: Path) -> None:

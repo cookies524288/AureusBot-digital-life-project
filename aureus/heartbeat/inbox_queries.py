@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from sqlite3 import Connection, Row
 from typing import TYPE_CHECKING, Literal
@@ -290,12 +290,16 @@ class InboxQueries:
                     f"""SELECT COUNT(*) FROM inbox_messages m
                     JOIN inbox_conversations c ON c.id = m.conversation_id
                     WHERE {_KEY} AND m.direction IN ('incoming', 'outgoing')
-                    AND COALESCE(
-                        m.source_timestamp,
-                        unixepoch(COALESCE(m.received_at, m.timestamp))
-                    )
-                        BETWEEN ? AND ?""",
-                    (*conversation.parameters(), since.timestamp(), now.timestamp()),
+                    AND CASE WHEN m.source_timestamp IS NULL
+                        THEN COALESCE(m.received_at, m.timestamp) BETWEEN ? AND ?
+                        ELSE m.source_timestamp BETWEEN ? AND ? END""",
+                    (
+                        *conversation.parameters(),
+                        since.astimezone(UTC).isoformat(),
+                        now.astimezone(UTC).isoformat(),
+                        since.timestamp(),
+                        now.timestamp(),
+                    ),
                 ).fetchone()[0]
             )
 
