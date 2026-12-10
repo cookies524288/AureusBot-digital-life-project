@@ -450,6 +450,7 @@ async def _take_in_perceptions(
                 inbox_message, person=person, browsing=browsing, boredom=self._navigation.boredom
             )
             record.metadata.update(metadata)
+            self._collect_trimmed_learning([record])
         else:
             record = await self._timeline.async_append(
                 event_type=EVENT_MESSAGE,
