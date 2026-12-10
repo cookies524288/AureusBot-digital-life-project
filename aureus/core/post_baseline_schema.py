@@ -13,15 +13,15 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     (
         "table",
         "working_memory_focus_items",
-    ): "CREATE TABLE working_memory_focus_items (record_id INTEGER PRIMARY KEY, source TEXT NOT NULL, why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)",
+    ): "CREATE TABLE working_memory_focus_items (source_kind TEXT NOT NULL DEFAULT 'timeline', record_id INTEGER NOT NULL, source TEXT NOT NULL, why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, PRIMARY KEY (source_kind, record_id))",
     (
         "table",
         "working_memory_focus_seen",
-    ): "CREATE TABLE working_memory_focus_seen (record_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL)",
+    ): "CREATE TABLE working_memory_focus_seen (source_kind TEXT NOT NULL DEFAULT 'timeline', record_id INTEGER NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (source_kind, record_id))",
     (
         "table",
         "working_memory_focus_archive",
-    ): "CREATE TABLE working_memory_focus_archive (record_id INTEGER PRIMARY KEY, summary_id INTEGER NOT NULL)",
+    ): "CREATE TABLE working_memory_focus_archive (source_kind TEXT NOT NULL DEFAULT 'timeline', record_id INTEGER NOT NULL, summary_id INTEGER NOT NULL, PRIMARY KEY (source_kind, record_id))",
     (
         "table",
         "working_memory_activity_log",

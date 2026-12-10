@@ -44,6 +44,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.memory import MemoryEntry, MemoryIndex
 from aureus.safety import Ledger
 from aureus.timeline import ActorType, TimelineDatabase
+from aureus.timeline.focus_memory import FocusMemoryStore
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
 BACKGROUND_OBJECTS = {
@@ -454,6 +455,61 @@ def test_ledger_budget_index_migration_upgrade_and_downgrade(
             "SELECT 1 FROM sqlite_master WHERE type = 'index' "
             "AND name = 'idx_ledger_month_tokens'"
         ).fetchone() is None
+
+
+def test_focus_memory_source_kind_migration_preserves_timeline_items_and_rejects_data_loss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "focus-source-kind.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(database))
+    config = migrations._alembic_config()
+    command.upgrade(config, "0016_ledger_budget_index")
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "INSERT INTO working_memory_focus_items VALUES (1, 'focus', '旧精选', '群聊', ?)",
+            (NOW.isoformat(),),
+        )
+        connection.execute(
+            "INSERT INTO working_memory_focus_seen VALUES (1, ?)", (NOW.isoformat(),)
+        )
+        connection.execute("INSERT INTO working_memory_focus_archive VALUES (1, 99)")
+    command.upgrade(config, "head")
+    with closing(sqlite3.connect(database)) as connection, connection:
+        assert connection.execute(
+            "SELECT source_kind, record_id, why FROM working_memory_focus_items"
+        ).fetchall() == [("timeline", 1, "旧精选")]
+        assert connection.execute(
+            "SELECT source_kind, record_id, seen_at FROM working_memory_focus_seen"
+        ).fetchall() == [("timeline", 1, NOW.isoformat())]
+        assert connection.execute(
+            "SELECT source_kind, record_id, summary_id FROM working_memory_focus_archive"
+        ).fetchall() == [("timeline", 1, 99)]
+        connection.execute(
+            "INSERT INTO working_memory_focus_items "
+            "VALUES ('inbox', 1, 'focus', '收件箱精选', '群聊', ?)",
+            (NOW.isoformat(),),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "INSERT INTO working_memory_focus_items "
+                "VALUES ('timeline', 1, 'focus', '重复', '群聊', ?)",
+                (NOW.isoformat(),),
+            )
+    with pytest.raises(ValueError, match="旧版无法表示"):
+        command.downgrade(config, "0016_ledger_budget_index")
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute(
+            "SELECT source_kind, record_id FROM working_memory_focus_items ORDER BY source_kind"
+        ).fetchall() == [("inbox", 1), ("timeline", 1)]
+
+
+def test_focus_memory_source_kind_migration_matches_post_baseline(tmp_path: Path) -> None:
+    database = tmp_path / "focus-source-kind-schema.db"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        create_schema(connection)
+    FocusMemoryStore(database).open()
+    with closing(sqlite3.connect(database)) as connection:
+        validate_schema(connection)
 
 
 def test_expression_index_migration_seeds_active_version_from_legacy_rows(

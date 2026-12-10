@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from sqlite3 import Connection, Row
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, write_transaction
@@ -24,6 +24,9 @@ from .perception import (
     TrustLevel,
     VisibilityScope,
 )
+
+if TYPE_CHECKING:
+    from aureus.timeline import TimelineRecord
 
 logger = logging.getLogger(__name__)
 
@@ -305,6 +308,81 @@ class InboxStore:
                 "SELECT COALESCE(MAX(rowid),0) FROM inbox_history_exclusions WHERE scope=?",
                 (conversation.language_scope_key(),),
             ).fetchone()[0]
+
+    def get_message_by_id(self, identifier: int) -> InboxMessage | None:
+        """按收件箱原件编号读取单条消息。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            row = database.execute(
+                f"{_MESSAGES} WHERE m.id = ? AND m.direction IN ('incoming', 'outgoing')",
+                (identifier,),
+            ).fetchone()
+        return _message(row) if row is not None else None
+
+    def get_messages_by_ids(self, identifiers: Iterable[int]) -> dict[int, InboxMessage]:
+        """批量读取指定收件箱原件，忽略不存在或已撤回的编号。"""
+        ids = tuple(dict.fromkeys(identifiers))
+        if not ids:
+            return {}
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"{_MESSAGES} WHERE m.id IN (SELECT value FROM json_each(?)) "
+                "AND m.direction IN ('incoming', 'outgoing')",
+                (json.dumps(ids),),
+            ).fetchall()
+        messages = [_message(row) for row in rows]
+        return {message.id: message for message in messages}
+
+    def get_focus_records(self, identifiers: Iterable[int]) -> dict[int, "TimelineRecord"]:
+        """读取精选工作记忆引用的原件视图。"""
+        from .inbox_projection import inbox_message_to_record
+
+        return {
+            identifier: inbox_message_to_record(message)
+            for identifier, message in self.get_messages_by_ids(identifiers).items()
+        }
+
+    def list_viewport_page(
+        self, conversation: ConversationKey, *, before_id: int | None = None, limit: int = 25
+    ) -> tuple[list[InboxMessage], bool]:
+        """按入箱序号读取当前页，结果正序并报告是否仍有更早消息。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY}
+                    AND m.direction IN ('incoming', 'outgoing')
+                    AND (? IS NULL OR m.id < ?)
+                    ORDER BY m.id DESC LIMIT ?""",
+                (*conversation.parameters(), before_id, before_id, limit + 1),
+            ).fetchall()
+        has_older = len(rows) > limit
+        page = [_message(row, history_notes=True) for row in reversed(rows[:limit])]
+        return page, has_older
+
+    def count_newer_messages(self, conversation: ConversationKey, *, after_id: int) -> int:
+        """统计同一平台会话中目标原件之后的入站和外发消息。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return int(database.execute(
+                f"""SELECT COUNT(*) FROM inbox_messages m
+                    JOIN inbox_conversations c ON c.id = m.conversation_id
+                    WHERE {_KEY} AND m.direction IN ('incoming', 'outgoing') AND m.id > ?""",
+                (*conversation.parameters(), after_id),
+            ).fetchone()[0])
+
+    def count_recent_messages(
+        self, conversation: ConversationKey, *, since: datetime, now: datetime
+    ) -> int:
+        """按平台发送时间或实际收件时间统计窗口内的会话发言。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return int(database.execute(
+                f"""SELECT COUNT(*) FROM inbox_messages m
+                    JOIN inbox_conversations c ON c.id = m.conversation_id
+                    WHERE {_KEY} AND m.direction IN ('incoming', 'outgoing')
+                    AND COALESCE(
+                        m.source_timestamp,
+                        unixepoch(COALESCE(m.received_at, m.timestamp))
+                    )
+                        BETWEEN ? AND ?""",
+                (*conversation.parameters(), since.timestamp(), now.timestamp()),
+            ).fetchone()[0])
 
     def global_history_revision(self) -> int:
         """返回所有会话原件撤回或清理的最大序号。"""
@@ -987,6 +1065,7 @@ class InboxStore:
         after: tuple[int, int] | None = None,
         limit: int = 50,
         through: int | None = None,
+        min_timestamp: datetime | None = None,
     ) -> list[InboxMessage]:
         """绑定用户优先，特别关心、提及与引用的来信按入箱顺序（D149）。
 
@@ -997,6 +1076,7 @@ class InboxStore:
             after: 上一页最后一行的（优先档，入箱序号）；0 是绑定用户，1 是其余优先来信。
             limit: 本页最多几行。
             through: 可选的查询快照上界。
+            min_timestamp: 可选的真实消息时间下界，用于排除过期未读。
 
         Returns:
             每条消息只返回一次；两档内部都按入箱序号升序。
@@ -1014,6 +1094,8 @@ class InboxStore:
                     FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
                     WHERE {_KEY} AND {_UNREAD} AND m.trust != ?
                       AND (? IS NULL OR m.id <= ?)
+                      AND (? IS NULL OR COALESCE(m.source_timestamp,
+                           unixepoch(COALESCE(m.received_at, m.timestamp))) >= ?)
                       AND (m.sender_id IN (SELECT value FROM json_each(?)) OR m.mentioned = 1
                            OR (m.quoted_message_id IS NOT NULL AND EXISTS (
                                SELECT 1 FROM inbox_messages own
@@ -1031,6 +1113,8 @@ class InboxStore:
                     TrustLevel.UNVERIFIED,
                     through,
                     through,
+                    min_timestamp.timestamp() if min_timestamp else None,
+                    min_timestamp.timestamp() if min_timestamp else None,
                     json.dumps(tuple(senders)),
                     after_rank,
                     after_rank,

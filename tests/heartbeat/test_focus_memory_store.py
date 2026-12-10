@@ -20,6 +20,7 @@ def test_focus_store_deduplicates_records_and_keeps_activity_order(tmp_path) -> 
     assert store.items() == [
         {
             "record_id": 7,
+            "source_kind": "timeline",
             "source": "focus",
             "why": "有约定",
             "scope_label": "群聊",
@@ -28,6 +29,13 @@ def test_focus_store_deduplicates_records_and_keeps_activity_order(tmp_path) -> 
     ]
     assert store.unseen([7, 8]) == [7, 8]
     store.mark_seen([7], now)
+    store.add_items(
+        [(("inbox", 7), "收件箱原件")],
+        source="focus",
+        scope_label="群聊",
+        now=now,
+    )
+    assert store.unseen([("inbox", 7), ("timeline", 7)]) == [("inbox", 7)]
     assert store.unseen([7, 8]) == [8]
 
     store.add_activity("navigation", "进入群聊", scope_label="群聊", now=now)

@@ -2,21 +2,53 @@
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, TypeVar
 
 from aureus.common.sqlite import open_connection, write_transaction
+
+FocusSourceKind = Literal["timeline", "inbox"]
+FocusItemKey = tuple[FocusSourceKind, int]
+_KeyT = TypeVar("_KeyT", int, FocusItemKey)
+
+
+def _key(value: FocusItemKey | int) -> FocusItemKey:
+    return value if isinstance(value, tuple) else ("timeline", value)
+
+
+FOCUS_ITEM_COLUMNS = {
+    "working_memory_focus_items": (
+        "source TEXT NOT NULL, why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '', "
+        "created_at TEXT NOT NULL"
+    ),
+    "working_memory_focus_seen": "seen_at TEXT NOT NULL",
+    "working_memory_focus_archive": "summary_id INTEGER NOT NULL",
+}
+FOCUS_SOURCE_TABLES = {
+    table: (
+        f"CREATE TABLE {table} (source_kind TEXT NOT NULL DEFAULT 'timeline', "
+        f"record_id INTEGER NOT NULL, {columns}, PRIMARY KEY (source_kind, record_id))"
+    )
+    for table, columns in FOCUS_ITEM_COLUMNS.items()
+}
 
 
 class FocusMemoryItemRow(TypedDict):
     """数据库中的精选消息入池记录。"""
     record_id: int
+    source_kind: FocusSourceKind
     source: str
     why: str
     scope_label: str
     created_at: str
+
+
+def focus_item_key(item: FocusMemoryItemRow) -> FocusItemKey:
+    """取得已入池原件的完整编号。"""
+    return item["source_kind"], item["record_id"]
 
 
 class FocusActivityRow(TypedDict):
@@ -45,20 +77,10 @@ class FocusMemoryStore:
     def open(self) -> None:
         """创建独立精选记忆表。"""
         with write_transaction(self.database_path, operation="focus_memory.schema") as connection:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS working_memory_focus_items (
-                    record_id INTEGER PRIMARY KEY, source TEXT NOT NULL,
-                    why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL)"""
-            )
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS working_memory_focus_archive "
-                "(record_id INTEGER PRIMARY KEY, summary_id INTEGER NOT NULL)"
-            )
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS working_memory_focus_seen (
-                    record_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL)"""
-            )
+            for statement in FOCUS_SOURCE_TABLES.values():
+                connection.execute(
+                    statement.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ")
+                )
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS working_memory_activity_log (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL,
@@ -69,52 +91,59 @@ class FocusMemoryStore:
     def _connection(self) -> sqlite3.Connection:
         return open_connection(self.database_path)
 
-    def unseen(self, record_ids: list[int]) -> list[int]:
+    def unseen(self, keys: Sequence[_KeyT]) -> list[_KeyT]:
         """筛出尚未交给 focus 审阅的编号。"""
-        if not record_ids:
+        if not keys:
             return []
+        normalized = [_key(key) for key in keys]
         with closing(self._connection()) as connection:
-            rows = connection.execute(
-                "SELECT CAST(value AS INTEGER) FROM json_each(?) "
-                "WHERE CAST(value AS INTEGER) NOT IN "
-                "(SELECT record_id FROM working_memory_focus_seen)",
-                (json.dumps(record_ids),),
-            )
-            return [int(row[0]) for row in rows]
+            seen = {
+                (str(row["source_kind"]), int(row["record_id"]))
+                for row in connection.execute(
+                    "SELECT source_kind, record_id FROM working_memory_focus_seen "
+                    "WHERE (source_kind, record_id) IN (SELECT json_extract(value, '$[0]'), "
+                    "json_extract(value, '$[1]') FROM json_each(?))",
+                    (json.dumps(normalized),),
+                )
+            }
+        return [
+            key for key, normalized_key in zip(keys, normalized, strict=True)
+            if normalized_key not in seen
+        ]
 
-    def mark_seen(self, record_ids: list[int], now: datetime) -> None:
+    def mark_seen(self, keys: Sequence[FocusItemKey | int], now: datetime) -> None:
         """标记编号已经审阅。"""
         with write_transaction(self.database_path, operation="focus_memory.seen") as connection:
-            self._mark_seen(connection, record_ids, now.isoformat())
+            self._mark_seen(connection, [_key(key) for key in keys], now.isoformat())
 
     @staticmethod
-    def _mark_seen(connection: sqlite3.Connection, record_ids: list[int], now: str) -> None:
+    def _mark_seen(connection: sqlite3.Connection, keys: list[FocusItemKey], now: str) -> None:
         connection.executemany(
-            "INSERT OR IGNORE INTO working_memory_focus_seen VALUES (?, ?)",
-            [(record_id, now) for record_id in record_ids],
+            "INSERT OR IGNORE INTO working_memory_focus_seen VALUES (?, ?, ?)",
+            [(kind, record_id, now) for kind, record_id in keys],
         )
 
     def add_items(
         self,
-        items: list[tuple[int, str]],
+        items: Sequence[tuple[FocusItemKey | int, str]],
         *,
         source: str,
         scope_label: str,
         now: datetime,
-        seen_ids: list[int] | None = None,
+        seen_ids: Sequence[FocusItemKey | int] | None = None,
     ) -> None:
         """按原始编号幂等写入精选消息与审阅状态。"""
         with write_transaction(self.database_path, operation="focus_memory.items") as connection:
             timestamp = now.isoformat()
             connection.executemany(
-                "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?, ?)",
                 [
-                    (record_id, source, why[:32], scope_label, timestamp)
-                    for record_id, why in items
+                    (*_key(key), source, why[:32], scope_label, timestamp)
+                    for key, why in items
                 ],
             )
             if seen_ids:
-                self._mark_seen(connection, seen_ids, timestamp)
+                self._mark_seen(connection, [_key(key) for key in seen_ids], timestamp)
 
     def add_activity(
         self,
@@ -133,20 +162,23 @@ class FocusMemoryStore:
             )
 
     def items(self, limit: int = 100, *, oldest_first: bool = False) -> list[FocusMemoryItemRow]:
-        """读取未压缩的精选条目，按原文编号从早到晚返回。"""
+        """读取未压缩的精选条目，按入池时间从早到晚返回。"""
         order = "ASC" if oldest_first else "DESC"
         with closing(self._connection()) as connection:
             rows = connection.execute(
-                "SELECT item.record_id, item.source, item.why, item.scope_label, item.created_at "
+                "SELECT item.source_kind, item.record_id, item.source, item.why, "
+                "item.scope_label, item.created_at "
                 "FROM working_memory_focus_items AS item "
                 "LEFT JOIN working_memory_focus_archive AS archive "
-                "ON archive.record_id = item.record_id "
-                f"WHERE archive.record_id IS NULL ORDER BY item.record_id {order} LIMIT ?",
+                "ON archive.source_kind = item.source_kind AND archive.record_id = item.record_id "
+                f"WHERE archive.record_id IS NULL ORDER BY item.created_at {order}, "
+                f"item.record_id {order}, item.source_kind {order} LIMIT ?",
                 (limit,),
             ).fetchall()
         return [
             FocusMemoryItemRow(
                 record_id=int(row["record_id"]),
+                source_kind="inbox" if row["source_kind"] == "inbox" else "timeline",
                 source=str(row["source"]),
                 why=str(row["why"]),
                 scope_label=str(row["scope_label"]),
@@ -193,23 +225,23 @@ class FocusMemoryStore:
             for row in reversed(rows)
         ]
 
-    def archive_items(self, record_ids: list[int], summary_id: int) -> None:
+    def archive_items(self, keys: list[FocusItemKey | int], summary_id: int) -> None:
         """将本批已压缩的原文编号关联到摘要。"""
         with write_transaction(self.database_path, operation="focus_memory.compact") as connection:
-            self._archive(connection, record_ids, summary_id)
+            self._archive(connection, [_key(key) for key in keys], summary_id)
 
     def archive_for_appended_summary(
-        self, connection: sqlite3.Connection, record_ids: list[int]
+        self, connection: sqlite3.Connection, keys: list[FocusItemKey]
     ) -> None:
         """在时间线刚追加摘要的事务内归档该批原文。"""
         summary_id = connection.execute("SELECT last_insert_rowid()").fetchone()[0]
-        self._archive(connection, record_ids, summary_id)
+        self._archive(connection, [_key(key) for key in keys], summary_id)
 
     @staticmethod
     def _archive(
-        connection: sqlite3.Connection, record_ids: list[int], summary_id: int
+        connection: sqlite3.Connection, keys: list[FocusItemKey], summary_id: int
     ) -> None:
         connection.executemany(
-            "INSERT OR IGNORE INTO working_memory_focus_archive VALUES (?, ?)",
-            [(record_id, summary_id) for record_id in record_ids],
+            "INSERT OR IGNORE INTO working_memory_focus_archive VALUES (?, ?, ?)",
+            [(kind, record_id, summary_id) for kind, record_id in keys],
         )

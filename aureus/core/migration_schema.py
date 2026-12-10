@@ -683,6 +683,17 @@ _RETIRED_TABLE_DEFINITIONS = {
 # CREATE/ALTER statements in the cited commit.  The store owns the repair; the
 # baseline only accepts the shape so the repair can run.
 _LEGACY_TABLE_DEFINITIONS = {
+    ("table", "working_memory_focus_items"): (
+        "CREATE TABLE working_memory_focus_items (record_id INTEGER PRIMARY KEY, "
+        "source TEXT NOT NULL, why TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '', "
+        "created_at TEXT NOT NULL)",
+    ),
+    ("table", "working_memory_focus_seen"): (
+        "CREATE TABLE working_memory_focus_seen (record_id INTEGER PRIMARY KEY, seen_at TEXT NOT NULL)",
+    ),
+    ("table", "working_memory_focus_archive"): (
+        "CREATE TABLE working_memory_focus_archive (record_id INTEGER PRIMARY KEY, summary_id INTEGER NOT NULL)",
+    ),
     ("table", "findings"): (CURIOSITY_FINDINGS_TABLE,),
     ("trigger", "no_rewrite_findings"): (CURIOSITY_FINDINGS_TRIGGER,),
     ("table", "memory_edits"): tuple(
@@ -909,7 +920,9 @@ _LEGACY_TABLE_DEFINITIONS = {
 _LEGACY_ONLY_OBJECTS = {
     key: definitions[0]
     for key, definitions in _LEGACY_TABLE_DEFINITIONS.items()
-    if key not in CANONICAL_OBJECTS and key not in _RETIRED_TABLE_DEFINITIONS
+    if key not in CANONICAL_OBJECTS
+    and key not in POST_BASELINE_OBJECTS
+    and key not in _RETIRED_TABLE_DEFINITIONS
 }
 
 OPTIONAL: dict[tuple[str, str], str] = {

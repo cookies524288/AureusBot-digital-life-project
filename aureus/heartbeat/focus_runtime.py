@@ -35,14 +35,16 @@ async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
     monologues = await self._timeline.async_query(
         TimelineQuery(event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3)
     )
-    records = await self._timeline.async_read(
-        lambda: [self._timeline.get(int(item["record_id"])) for item in items]
-    )
-    content_by_id = {record.id: record.content for record in records if record is not None}
+    keys = [(item["source_kind"], int(item["record_id"])) for item in items]
+    records = await self._focus_memory._get_records(keys)
+    content_by_key = {
+        key: record.content for key, record in zip(keys, records, strict=True)
+        if record is not None
+    }
     enriched_items = [
         {
             **item,
-            "content": content_by_id.get(int(item["record_id"]), ""),
+            "content": content_by_key.get((item["source_kind"], int(item["record_id"])), ""),
             "scope": item.get("scope_label", ""),
         }
         for item in items

@@ -1,5 +1,7 @@
 """将当前页消息交给 focus 器官精选，并维护工作记忆上下文。"""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import logging
@@ -7,7 +9,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -24,7 +26,21 @@ from aureus.organs import (
     OrganResponse,
 )
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
-from aureus.timeline.focus_memory import FocusMemoryStore
+from aureus.timeline.focus_memory import (
+    FocusItemKey,
+    FocusMemoryStore,
+    FocusSourceKind,
+    focus_item_key,
+)
+
+
+class InboxFocusSource(Protocol):
+    """按收件箱编号批量读取供工作记忆使用的记录视图。"""
+
+    def get_focus_records(self, identifiers: Sequence[int]) -> dict[int, TimelineRecord]:
+        """按编号批量返回仍可读取的收件箱原件投影视图。"""
+        ...
+
 
 logger = logging.getLogger(__name__)
 _RETRY_DELAY_SECONDS = 300
@@ -50,6 +66,7 @@ class FocusSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     record_id: int = Field(validation_alias="id", strict=True)
+    source_kind: FocusSourceKind = "timeline"
     why: str = Field(max_length=_MAX_REASON_CHARS)
 
     @field_validator("why", mode="before")
@@ -68,6 +85,7 @@ def build_focus_select_request(
     rows = [
         {
             "id": record.id,
+            "source_kind": record.metadata.get("source_kind", "timeline"),
             "time": record.timestamp.isoformat(),
             "speaker": record.actor_id,
             "content": record.content,
@@ -84,7 +102,7 @@ def build_focus_select_request(
         model_preference=preference,
         system_context=(
             "从当前页挑选之后可能仍有用的消息。只返回严格 JSON："
-            '{"items":[{"id":123,"why":"不超过16字"}]}。'
+            '{"items":[{"id":123,"source_kind":"timeline","why":"不超过16字"}]}。'
             "仅引用输入中真实 id，不改写消息原文；没有值得记住的内容返回空数组。"
         ),
     )
@@ -93,9 +111,15 @@ def build_focus_select_request(
 class FocusMemory:
     """封装规则入池、并行筛选、轨迹与压缩摘要读取。"""
 
-    def __init__(self, store: FocusMemoryStore, timeline: TimelineDatabase) -> None:
+    def __init__(
+        self,
+        store: FocusMemoryStore,
+        timeline: TimelineDatabase,
+        inbox_store: InboxFocusSource | None = None,
+    ) -> None:
         self.store = store
         self.timeline = timeline
+        self.inbox_store = inbox_store
         self._compact_retry_at: datetime | None = None
         self._selection_retry_at: datetime | None = None
         self._compact_lock = asyncio.Lock()
@@ -121,11 +145,17 @@ class FocusMemory:
                 return ()
             count = capacity - retain
             oldest = items[:count]
-            ids = [int(item["record_id"]) for item in oldest]
-            records = await self.timeline.async_read(
-                lambda: [self.timeline.get(record_id) for record_id in ids]
-            )
-            selected = [record for record in records if record is not None]
+            keys = [focus_item_key(item) for item in oldest]
+            records = await self._get_records(keys)
+            selected_pairs = [
+                (key, record)
+                for key, record in zip(keys, records, strict=True)
+                if record is not None
+            ]
+            if not selected_pairs:
+                return ()
+            selected_keys = [key for key, _record in selected_pairs]
+            selected = [record for _key, record in selected_pairs]
             summaries = await asyncio.to_thread(self.store.summaries)
             previous = summaries[-1]["content"] if summaries else ""
             activities = await asyncio.to_thread(self.store.activities, activity_limit)
@@ -136,7 +166,7 @@ class FocusMemory:
                 for item in activities
             )
             request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
-            batch = SummaryBatch(ids[-1], ((ALL_SCOPE, request),))
+            batch = SummaryBatch(selected_keys[-1][1], ((ALL_SCOPE, request),))
             try:
                 outcome = await summarize(batch, call)
                 content = outcome.summaries[ALL_SCOPE] if outcome.summaries else ""
@@ -150,7 +180,7 @@ class FocusMemory:
                     ActorType.ME,
                     metadata={"through": outcome.through, "source": "focus"},
                     in_transaction=lambda connection: self.store.archive_for_appended_summary(
-                        connection, ids
+                        connection, selected_keys
                     ),
                 )
             except Exception:
@@ -173,8 +203,9 @@ class FocusMemory:
         """并行筛选当前页未审消息，只保存页内存在的编号。"""
         if self._selection_retry_at is not None and now < self._selection_retry_at:
             return
-        unseen = set(await asyncio.to_thread(self.store.unseen, [record.id for record in records]))
-        pending = [record for record in records if record.id in unseen]
+        keys = [self._record_key(record) for record in records]
+        unseen = set(await asyncio.to_thread(self.store.unseen, keys))
+        pending = [record for record in records if self._record_key(record) in unseen]
         if not pending:
             return
         try:
@@ -198,7 +229,11 @@ class FocusMemory:
             return
         await asyncio.to_thread(
             self.store.add_items,
-            [(item.record_id, item.why) for item in selected if item.record_id in unseen],
+            [
+                ((item.source_kind, item.record_id), item.why)
+                for item in selected
+                if (item.source_kind, item.record_id) in unseen
+            ],
             source="focus",
             scope_label=scope_label,
             now=now,
@@ -218,11 +253,11 @@ class FocusMemory:
             return
         await asyncio.to_thread(
             self.store.add_items,
-            [(record.id, reason) for record in records],
+            [(self._record_key(record), reason) for record in records],
             source="rule",
             scope_label=scope_label,
             now=now,
-            seen_ids=[record.id for record in records],
+            seen_ids=[self._record_key(record) for record in records],
         )
 
     async def record_activity(
@@ -255,18 +290,17 @@ class FocusMemory:
     async def context(self, activity_limit: int = 15) -> tuple[str, str]:
         """生成滚动摘要与精选原文、近期轨迹组成的工作记忆层。"""
         items = await self.timeline.async_read(self.store.items, 200)
-        ids = [item["record_id"] for item in items]
-        records = await self.timeline.async_read(
-            lambda: [self.timeline.get(record_id) for record_id in ids]
-        )
-        visible = {record.id: record for record in records if record is not None}
+        keys = [focus_item_key(item) for item in items]
+        records = await self._get_records(keys)
+        visible = {key: record for key, record in zip(keys, records, strict=True)}
         focus_rows = []
         for item in items:
-            record = visible.get(int(item["record_id"]))
+            record = visible.get(focus_item_key(item))
             if record is not None:
                 focus_rows.append(
                     {
                         "record_id": record.id,
+                        "source_kind": item["source_kind"],
                         "content": record.content,
                         "why": item["why"],
                         "source": item["scope_label"],
@@ -276,3 +310,28 @@ class FocusMemory:
         return await self.summary(), json.dumps(
             {"精选消息": focus_rows, "自我轨迹": activities}, ensure_ascii=False
         )
+
+    @staticmethod
+    def _record_key(record: TimelineRecord) -> FocusItemKey:
+        """使用明确来源与原件编号识别精选记录。"""
+        source_kind = record.metadata.get("source_kind")
+        return ("inbox" if source_kind == "inbox" else "timeline", record.id)
+
+    async def _get_records(
+        self, keys: Sequence[FocusItemKey]
+    ) -> list[TimelineRecord | None]:
+        """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""
+        timeline_ids = [record_id for source, record_id in keys if source == "timeline"]
+        timeline_records = await self.timeline.async_read(
+            lambda: {identifier: self.timeline.get(identifier) for identifier in timeline_ids}
+        )
+        inbox_ids = [record_id for source, record_id in keys if source == "inbox"]
+        inbox_records: dict[int, TimelineRecord] = {}
+        if inbox_ids and self.inbox_store is not None:
+            inbox_records = await asyncio.to_thread(self.inbox_store.get_focus_records, inbox_ids)
+        return [
+            timeline_records.get(identifier)
+            if source == "timeline"
+            else inbox_records.get(identifier)
+            for source, identifier in keys
+        ]

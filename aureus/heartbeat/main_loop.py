@@ -248,7 +248,7 @@ class Heartbeat:
         self.focus_memory_store.open()
         self._pseudo_cli_snapshot: PseudoCliSnapshot | None = None
         self._prompts = deps.core.prompts
-        self._focus_memory = FocusMemory(self.focus_memory_store, timeline)
+        self._focus_memory = FocusMemory(self.focus_memory_store, timeline, inbox_store)
         self._focus_tasks: set[asyncio.Task[None]] = set()
         self._focus_compaction_task: asyncio.Task[None] | None = None
         self._organs = organs
