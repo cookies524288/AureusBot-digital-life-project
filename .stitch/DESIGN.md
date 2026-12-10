@@ -342,6 +342,7 @@ Aureus 控制台沿用 **Solarized Light / Tango Dark** 两套暖纸主题：浅
 - 当前 DESIGN.md 以应用现有实现为准：`src/ui/tokens.css`、`src/ui/surfaces.css`、`src/ui/ui.css`、`src/styles.css`、`src/routes/overview.tsx` / `overview.css`、`src/ui/icons/registry.ts`。
 - 精修总览布局来自用户导出的 `stitch_aureusbot.zip` → `code.html`：两列 `.ov-cols` / `.ov-col`，左列运行状态/调用详情/最近动态，右列精力/状态摘要/聊天界面/后台子代理，全宽生命节律/正在惦记的事/常用页面；总览内 `details` 使用 scoped `::details-content` 过渡。
 - 图标按导出同步：`people`、`learning`、`key`、`refresh` 路径更新，新增 `restart`；品牌图与 favicon 与导出字节一致，未改。
-- 云端 Design System 已改为暖纸色板，但旧的 spacing/radius/surface 规则仍是自动迁移的 8px / 2–12px / soft shadow；当前应用实际使用 2px / 16px / 硬偏移。本文件以应用为准，并作为云端 Design System 的 DESIGN.md 同步来源；同步后云端以本文件覆盖旧规则。
+- 云端 Design System 已改为暖纸色板，但旧的 spacing/radius/surface 规则仍是自动迁移的 8px / 2–12px / soft shadow；当前应用实际使用 2px / 16px / 硬偏移，本文件以应用为准。
+- 当前 MCP 对 V2 canvas 设计系统只暴露 V1 update/upload 接口：`update_design_system` 返回 invalid argument，上传的 DESIGN.md 只生成了未注册的设计系统实例；云端仍保留旧文档。需要在 Stitch UI 中手动替换云端 DESIGN.md，或改用 V2 `file_save` / `canvas_add`。
 - 本次没有新建主题包、独立组件或“魔法素材”；总览两列和 details 过渡都写在现有 `overview.tsx` / `overview.css`。
 - 落地后的浅色/深色总览截图：`.stitch/refined-overview-light.png`、`.stitch/refined-overview-dark.png`。
