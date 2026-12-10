@@ -117,6 +117,7 @@ class PlannerNavigation:
         host = self.host
         if (
             self.pending_lobby is not None
+            or self.lobby_due is not None
             or self.pending_entry is not None
             or self.current is not None
             or self._thought_active()

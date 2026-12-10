@@ -40,7 +40,7 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
                 assert {"wait", "enter_conversation", "web_list_conversations"} <= names
                 assert "reply" not in names
                 if not stages:
-                    action = ToolCall("wait", "pause", {"seconds": 10})
+                    action = ToolCall("wait", "pause", {"seconds": 120})
                 elif len(stages) == 1 and not request.tool_history:
                     action = ToolCall("web_list_conversations", "list", {})
                 elif len(stages) == 1:
@@ -72,7 +72,10 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
                 stages.append(action.name)
             return OrganResponse("planner", "", tool_calls=(action,))
 
-    rig = make_rig([], tmp_path, None, organs=NavigationOrgans(None))
+    rig = make_rig(
+        [], tmp_path, None, organs=NavigationOrgans(None),
+        config=HeartbeatConfig(lobby_idle_wakeup_minutes=1),
+    )
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
     try:
@@ -82,10 +85,14 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
         await heart.wait_for_thought()
         await heart.beat()
         assert stages == ["wait"]
-        assert await heart.seconds_until_next_beat() == 10
+        assert heart._navigation.remaining() == 120
         clock = heart._clock
         assert isinstance(clock, ManualClock)
-        clock.advance(timedelta(seconds=10))
+        clock.advance(timedelta(minutes=1))
+        await heart.beat()
+        assert heart._navigation.pending_lobby is None
+        assert stages == ["wait"]
+        clock.advance(timedelta(minutes=1))
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
