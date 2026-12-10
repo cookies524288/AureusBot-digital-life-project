@@ -379,8 +379,8 @@ class HeartbeatPlanningConfig(BaseModel):
     planner_tool_budget_seconds: Annotated[
         float,
         meta_field(
-            "规划工具墙钟预算（秒）",
-            "限制串行规划工具调用的总墙钟时间；设为零关闭此预算。",
+            "规划工具执行预算（秒）",
+            "限制规划工具执行时间的累计值，不含规划模型调用；设为零关闭此预算。",
             "heartbeat",
             order=64,
         ),
