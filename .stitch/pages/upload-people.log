@@ -1,0 +1,65 @@
+File:      .stitch\pages\people.html
+MIME type: text/html
+Base64:    1228260 chars
+
+Uploading to project: 771746680713710818
+API URL:   https://stitch.googleapis.com
+Calling urlopen...
+urlopen returned. Status: 200
+Response status: 200
+Response body (first 1000 chars): {
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/17980518055521549015",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrCPVjag79uNjU6GgmeGDnjpVpLjHarLDXEJo4HPxe5kANqMVwFaQdfhlq1LaHrIavdtGe6CGbKgi2oBE0XQIBU9xRqeO72KntqCp9kgjP3Y9m2JHYR95YBqBiT8iL-iFVCpm7oWzr31t_Dri717y1X1EdY9MoId8hTCbYf174jDjzMuUoSsKZJZMfNcFV8mWrd2j4Z7FoIJFLXKvj3WvzfCqBdcGuSUonmykftmKv0Zthzt4avy7kTWPf9-HgrGV922wAJbVKOj"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/17980518055521549192",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWE1YTcyNGNmMDdjNGUyN2U4NDFhMzk5MhILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "17980518055521548838",
+        "gene
+
+Response:
+{
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/17980518055521549015",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrCPVjag79uNjU6GgmeGDnjpVpLjHarLDXEJo4HPxe5kANqMVwFaQdfhlq1LaHrIavdtGe6CGbKgi2oBE0XQIBU9xRqeO72KntqCp9kgjP3Y9m2JHYR95YBqBiT8iL-iFVCpm7oWzr31t_Dri717y1X1EdY9MoId8hTCbYf174jDjzMuUoSsKZJZMfNcFV8mWrd2j4Z7FoIJFLXKvj3WvzfCqBdcGuSUonmykftmKv0Zthzt4avy7kTWPf9-HgrGV922wAJbVKOj"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/17980518055521549192",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWE1YTcyNGNmMDdjNGUyN2U4NDFhMzk5MhILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "17980518055521548838",
+        "generatedBy": "UserUploadedHtml: stitch::code-to-design",
+        "width": "2560",
+        "height": "1600",
+        "title": "/people",
+        "name": "projects/771746680713710818/screens/17980518055521548838",
+        "theme": {},
+        "screenType": "DESIGN",
+        "isCreatedByClient": true,
+        "screenMetadata": {
+          "status": "COMPLETE",
+          "displayMode": "HTML"
+        }
+      }
+    }
+  ],
+  "screenInstances": [
+    {
+      "id": "17980518055521548838",
+      "sourceScreen": "projects/771746680713710818/screens/17980518055521548838",
+      "x": 6010,
+      "width": 1280,
+      "height": 800
+    }
+  ]
+}

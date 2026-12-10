@@ -1,0 +1,65 @@
+File:      .stitch\pages\chat.html
+MIME type: text/html
+Base64:    1229360 chars
+
+Uploading to project: 771746680713710818
+API URL:   https://stitch.googleapis.com
+Calling urlopen...
+urlopen returned. Status: 200
+Response status: 200
+Response body (first 1000 chars): {
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/16686800620677909118",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrCs-V34k2ySCnuUOTcc36zLmGhy5zDA9FT4cb4kIRSsydQA8bUYl0r5KNA_8JYI-1YIpvas1SyFG5-OY7iGEQPclbiZz0LNzgp0sMngDHaknWA5rLFuGUI6Fp7wfdkl2jXahrEweCKygsIrRE6HVvygkmn0gp8q3KPs6Fv6y9CF0XhHzUN4W32u7jCgPXk7cVnzfQ0A5LVzZ4rWqHtbGY2z5XtBqjipn9pQhhvZeP4-dPF2iW6xyxqLN5PZiE0cQQ49lApnRUlu"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/16686800620677906939",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWE0OTU4ZGIwMDM2YzczZDM4NjJiYjIwORILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "16686800620677907201",
+        "gene
+
+Response:
+{
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/16686800620677909118",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrCs-V34k2ySCnuUOTcc36zLmGhy5zDA9FT4cb4kIRSsydQA8bUYl0r5KNA_8JYI-1YIpvas1SyFG5-OY7iGEQPclbiZz0LNzgp0sMngDHaknWA5rLFuGUI6Fp7wfdkl2jXahrEweCKygsIrRE6HVvygkmn0gp8q3KPs6Fv6y9CF0XhHzUN4W32u7jCgPXk7cVnzfQ0A5LVzZ4rWqHtbGY2z5XtBqjipn9pQhhvZeP4-dPF2iW6xyxqLN5PZiE0cQQ49lApnRUlu"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/16686800620677906939",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWE0OTU4ZGIwMDM2YzczZDM4NjJiYjIwORILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "16686800620677907201",
+        "generatedBy": "UserUploadedHtml: stitch::code-to-design",
+        "width": "2560",
+        "height": "1600",
+        "title": "/chat",
+        "name": "projects/771746680713710818/screens/16686800620677907201",
+        "theme": {},
+        "screenType": "DESIGN",
+        "isCreatedByClient": true,
+        "screenMetadata": {
+          "status": "COMPLETE",
+          "displayMode": "HTML"
+        }
+      }
+    }
+  ],
+  "screenInstances": [
+    {
+      "id": "16686800620677907201",
+      "sourceScreen": "projects/771746680713710818/screens/16686800620677907201",
+      "x": 4630,
+      "width": 1280,
+      "height": 800
+    }
+  ]
+}

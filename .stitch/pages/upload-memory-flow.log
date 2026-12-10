@@ -1,0 +1,65 @@
+File:      .stitch\pages\memory-flow.html
+MIME type: text/html
+Base64:    1239688 chars
+
+Uploading to project: 771746680713710818
+API URL:   https://stitch.googleapis.com
+Calling urlopen...
+urlopen returned. Status: 200
+Response status: 200
+Response body (first 1000 chars): {
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/1631009736491284175",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrAPdSypN1L8IRJgbzZZflzOLHheNEURuwjlbBPjCXPl8d1lO17ZDQ1Ko_XPb6tA_lOsJn1Kxkx5oaBOI9XWTUobZOZj177JYxR6LWDqqtQhgOS-h0_zMJpXcPEAip19FrOPxYmtBQ-1gqJoqkdmpWIpd7IXcML_cN86D37Fy6HvPvwyyxjCinvWBCI5s1CZC4vGlTDNl5TSh683gyGC56bcyX1He2n5PPFRQRU-howD7mz4j2xuVVsdz_t_liJEZ6-nEL6Ldtk4"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/1631009736491285816",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWFkMzA5ZTE1MDJkZWFiNTkzMDI5YjIyNxILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "1631009736491282534",
+        "generat
+
+Response:
+{
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/1631009736491284175",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrAPdSypN1L8IRJgbzZZflzOLHheNEURuwjlbBPjCXPl8d1lO17ZDQ1Ko_XPb6tA_lOsJn1Kxkx5oaBOI9XWTUobZOZj177JYxR6LWDqqtQhgOS-h0_zMJpXcPEAip19FrOPxYmtBQ-1gqJoqkdmpWIpd7IXcML_cN86D37Fy6HvPvwyyxjCinvWBCI5s1CZC4vGlTDNl5TSh683gyGC56bcyX1He2n5PPFRQRU-howD7mz4j2xuVVsdz_t_liJEZ6-nEL6Ldtk4"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/1631009736491285816",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWFkMzA5ZTE1MDJkZWFiNTkzMDI5YjIyNxILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "1631009736491282534",
+        "generatedBy": "UserUploadedHtml: stitch::code-to-design",
+        "width": "2560",
+        "height": "1600",
+        "title": "/memory/flow",
+        "name": "projects/771746680713710818/screens/1631009736491282534",
+        "theme": {},
+        "screenType": "DESIGN",
+        "isCreatedByClient": true,
+        "screenMetadata": {
+          "status": "COMPLETE",
+          "displayMode": "HTML"
+        }
+      }
+    }
+  ],
+  "screenInstances": [
+    {
+      "id": "1631009736491282534",
+      "sourceScreen": "projects/771746680713710818/screens/1631009736491282534",
+      "x": 15670,
+      "width": 1280,
+      "height": 800
+    }
+  ]
+}

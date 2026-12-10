@@ -1,0 +1,65 @@
+File:      .stitch\pages\memory-profiles.html
+MIME type: text/html
+Base64:    1241672 chars
+
+Uploading to project: 771746680713710818
+API URL:   https://stitch.googleapis.com
+Calling urlopen...
+urlopen returned. Status: 200
+Response status: 200
+Response body (first 1000 chars): {
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/10032723947626828714",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrDtwxqNkE2iqgH8GOIf75aKToiuq-X8l-z-5PpUFihAVOngrwPfJzUxSRokJHYHoCCjbZaB-ajkKQuNXAxVYLkNQhOH06HszgBNRVGnFcn93AXYZLvv329acOQJq-Mrgm9Rw8P0bG16im_V1MFnRoUggkE8fpLrVuRrUjWg_UsMk9eR26NZ8SL4hilqAC1FDBHyxs4Au3HFogEbY76ftDA_bZ9FlfJy-MUU3QVLo-TUo2-a4sIW9WCXqiViL9dtvM1fZaREaSWP"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/10032723947626830411",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWE3ODk3YjEzMDkxZjdlZjUwMzI4MWNmNBILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "10032723947626831113",
+        "gene
+
+Response:
+{
+  "results": [
+    {
+      "screen": {
+        "screenshot": {
+          "name": "projects/771746680713710818/files/10032723947626828714",
+          "downloadUrl": "https://lh3.googleusercontent.com/aida/ALJJyrDtwxqNkE2iqgH8GOIf75aKToiuq-X8l-z-5PpUFihAVOngrwPfJzUxSRokJHYHoCCjbZaB-ajkKQuNXAxVYLkNQhOH06HszgBNRVGnFcn93AXYZLvv329acOQJq-Mrgm9Rw8P0bG16im_V1MFnRoUggkE8fpLrVuRrUjWg_UsMk9eR26NZ8SL4hilqAC1FDBHyxs4Au3HFogEbY76ftDA_bZ9FlfJy-MUU3QVLo-TUo2-a4sIW9WCXqiViL9dtvM1fZaREaSWP"
+        },
+        "htmlCode": {
+          "name": "projects/771746680713710818/files/10032723947626830411",
+          "downloadUrl": "https://contribution.usercontent.google.com/download?c=CgthaWRhX2NvZGVmeBKMARIhYXBwX2NvbXBhbmlvbl91c2VyX3VwbG9hZGVkX2ZpbGVzGmcKM3VzZXJfdXBsb2FkZWRfaHRtbF8wMDA2NjI0MWE3ODk3YjEzMDkxZjdlZjUwMzI4MWNmNBILEgcQzMyo2sYVGAGSASIKCnByb2plY3RfaWQSFEISNzcxNzQ2NjgwNzEzNzEwODE4&filename=&opi=96797242",
+          "mimeType": "text/html"
+        },
+        "id": "10032723947626831113",
+        "generatedBy": "UserUploadedHtml: stitch::code-to-design",
+        "width": "2560",
+        "height": "1600",
+        "title": "/memory/profiles",
+        "name": "projects/771746680713710818/screens/10032723947626831113",
+        "theme": {},
+        "screenType": "DESIGN",
+        "isCreatedByClient": true,
+        "screenMetadata": {
+          "status": "COMPLETE",
+          "displayMode": "HTML"
+        }
+      }
+    }
+  ],
+  "screenInstances": [
+    {
+      "id": "10032723947626831113",
+      "sourceScreen": "projects/771746680713710818/screens/10032723947626831113",
+      "x": 8770,
+      "width": 1280,
+      "height": 800
+    }
+  ]
+}
