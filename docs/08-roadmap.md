@@ -362,14 +362,14 @@
 | 3.213 | D349 | [回复再审哨兵只认完整包裹](tasks/3.213-reply-review-sentinel-strict.md) | 待评审 |
 | 3.214 | D350 | [表情选择取消等待加超时](tasks/3.214-emoji-cancel-bounded-wait.md) | 待评审 |
 | 3.215 | D351 | [回复链路端到端计时与网关等待计时](tasks/3.215-reply-chain-end-to-end-timing.md) | 待评审（身体状态测试有 4 项基线失败） |
-| 3.216 | D352 | [高优先级来信快速通道](tasks/3.216-priority-inbox-fast-path.md) | 待评审（引用来信抢占范围待确认） |
+| 3.216 | D352 | [高优先级来信快速通道](tasks/3.216-priority-inbox-fast-path.md) | 待评审 |
 | 3.217 | D353 | [规划工具与再审的墙钟预算及群聊翻阅可配置](tasks/3.217-planner-review-budgets-and-idle-config.md) | 待评审（收件箱专项有 3 项基线失败） |
 | 3.218 | D354 | [人物画像召回、人际口径统一与自我回忆修复](tasks/3.218-people-profile-recall-and-memory-alignment.md) | 复审通过，待实机验收 |
 | 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 复审通过，待实机验收 |
 | 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 复审通过，待实机验收 |
-| 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待评审（影→硬错声调候选示例待确认） |
+| 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 待评审 |
 | 3.222 | D358 | [Planner 三次纠错机会与独白去限制](tasks/3.222-planner-retry-budget-and-free-monologue.md) | 待评审（结构门禁有 6 项基线超限） |
-| 3.223 | D359 | [回复前检索热路径性能修复（表达索引缓存、画像批量枚举、单工具预算）](tasks/3.223-reply-retrieval-hot-path-performance.md) | 待评审（真实库性能待验证） |
+| 3.223 | D359 | [回复前检索热路径性能修复（表达索引缓存、画像批量枚举、单工具预算）](tasks/3.223-reply-retrieval-hot-path-performance.md) | 待评审（后端结构门禁仍有基线问题） |
 
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
