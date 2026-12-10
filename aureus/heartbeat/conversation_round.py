@@ -33,7 +33,7 @@ from aureus.heartbeat.inbox_attention import (
     InboxSelection,
     MentionPull,
 )
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.judging import Judgment
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.nightly_reflection import NightlyReflection
@@ -58,6 +58,7 @@ from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot, ViewportPage
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.quote_distance import QuoteDistance, message_distance_records
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import SuggestionSnapshot
@@ -298,28 +299,20 @@ _RECENT_CONVERSATION_ACTIVITY = timedelta(minutes=5)
 
 
 def with_mention_pull(
-    job: _ReplyJob, mentions: tuple[MentionPull, ...], now: datetime
+    job: _ReplyJob, mentions: tuple[MentionPull, ...], now: datetime, store: InboxStore
 ) -> _ReplyJob:
-    """冻结本轮摘要，只在现有上下文里统计当前会话的真实发言。"""
+    """按收件箱的真实发言时间计算其他优先来信提示所需的活跃度。"""
     if job.residence is None or not mentions:
         return job
-    since = now - _RECENT_CONVERSATION_ACTIVITY
-    messages = {
-        record.id: record.timestamp
-        for record in (*job.history, *job.messages)
-        if record.event_type == EVENT_MESSAGE
-        and not record.metadata.get("delivery_status")
-        and not record.metadata.get("qq_social_notice")
-        and record_route(record) == job.residence.conversation
-    }
-    recent_count = sum(since <= timestamp <= now for timestamp in messages.values())
-    limit_reached = len(job.history) + len(job.messages) >= job.strategy.message_limit
+    recent_count = store.count_recent_messages(
+        job.residence.conversation, since=now - _RECENT_CONVERSATION_ACTIVITY, now=now
+    )
     return replace(
         job,
         mention_pull=mentions[:MENTION_PULL_LIMIT],
         other_mention_count=len(mentions[MENTION_PULL_LIMIT:]),
         recent_message_count=recent_count,
-        recent_messages_truncated=bool(limit_reached and recent_count == len(messages)),
+        recent_messages_truncated=False,
     )
 
 
@@ -374,6 +367,7 @@ class _RoundTrace:
     timing: RoundTiming | None = None
     started_at: datetime | None = None
     record_ids: tuple[int, ...] = ()
+    inbox_record_ids: tuple[int, ...] = ()
     suggestion: SuggestionSnapshot | None = None
     forced_by_must_reply: bool = False
     navigation_recheck: bool = False
@@ -599,7 +593,7 @@ def _organ_request(
     return OrganRequest(
         organ_id=organ_id,
         prompt=prompt,
-        context={"task": task, "in_reply_to": [record.id for record in job.messages]},
+        context={"task": task, **reply_sources(job.messages)},
         purpose=(
             CallPurpose.OPTIONAL
             if job.round_trace and job.round_trace.is_timed_recheck

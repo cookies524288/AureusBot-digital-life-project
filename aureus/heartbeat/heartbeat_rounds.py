@@ -30,6 +30,7 @@ from aureus.heartbeat.conversation_round import RoundViewport
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.events import (
     EVENT_CONTEXT_TRIMMED,
+    EVENT_PLANNING_INTERRUPTED,
 )
 from aureus.heartbeat.flow import ConversationFlowState
 from aureus.heartbeat.heartbeat_navigation import PlannerNavigation
@@ -42,6 +43,7 @@ from aureus.heartbeat.impulse_runtime import IdleImpulseRuntime, start_idle_impu
 from aureus.heartbeat.inbox_attention import (
     InboxAttention,
 )
+from aureus.heartbeat.inbox_projection import effective_message_time, record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime, prompt_text
 from aureus.heartbeat.perception import (
@@ -49,6 +51,7 @@ from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming
 from aureus.heartbeat.social_observer import social_scope
@@ -202,10 +205,23 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         self._sync_conversation_weariness(inbox)
         active = None
     queued = self._peek_reply_batch(active, candidate=waiting if handed_off else None)
-    unique: dict[int, _Heard] = {}
+    unique: dict[tuple[str, int], _Heard] = {}
     for heard in queued:
-        unique.setdefault(heard.record.id, heard)
+        unique.setdefault((record_source_kind(heard.record), heard.record.id), heard)
     batch = list(unique.values())
+    if batch and self._config.inbox_stale_message_seconds > 0 and all(
+        record_source_kind(item.record) == "inbox" for item in batch
+    ):
+        latest = max(effective_message_time(item.record) for item in batch)
+        if (self._clock.now() - latest).total_seconds() > self._config.inbox_stale_message_seconds:
+            reason = "消息已过期，不再作为新消息回复"
+            await self._timeline.async_append(
+                EVENT_PLANNING_INTERRUPTED, reason, ActorType.SYSTEM,
+                visibility=batch[-1].perception.visibility,
+                metadata={"reason": reason, **reply_sources(item.record for item in batch)},
+            )
+            self._unanswered.remove(queued)
+            return
     if not batch or (not (handed_off or navigation_opened) and self._debounce_remaining(batch) > 0):
         return
     if not self._session_enabled(social_scope(batch[-1].perception)):
@@ -245,6 +261,7 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         debouncer.measured_deadline if debouncer is not None else None,
         channel_wait_ms=round(max(heard.received_wait_seconds for heard in batch) * 1000),
     )
+    sources = reply_sources(heard.record for heard in batch)
     trace = _RoundTrace(
         batch[0].record.id,
         residence_deadline=(
@@ -252,7 +269,8 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         ),
         timing=timing,
         started_at=self._clock.now(),
-        record_ids=tuple(heard.record.id for heard in batch),
+        record_ids=tuple(sources.get("in_reply_to", ())),
+        inbox_record_ids=tuple(sources.get("in_reply_to_inbox_ids", ())),
     )
     with timing.phase("context_ms"):
         bound_arrivals = self._bound_arrivals
@@ -339,7 +357,7 @@ async def _batch_wait_remaining(self: Heartbeat) -> float:
     if oldest is None:
         return 0.0
     batch_seconds = self._body.config.fatigue_batch_seconds
-    waited = (self._clock.now() - oldest.record.timestamp).total_seconds()
+    waited = (self._clock.now() - effective_message_time(oldest.record)).total_seconds()
     # 时钟往回调过时 waited 是负数：最多等 batch_seconds，不会无限等下去。
     return max(min(batch_seconds - waited, batch_seconds), 0.0)
 
@@ -496,7 +514,9 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         mentions = await inbox.mention_pull_summary(
             job.residence.conversation, limit=None, pending_ids=pending_ids
         )
-        job = with_mention_pull(job, mentions, self._clock.now())
+        job = await asyncio.to_thread(
+            with_mention_pull, job, mentions, self._clock.now(), inbox.store
+        )
     loops = self._open_loop_runtime
     if loops.enabled:
         records = await loops.scoped(job.session_scope, all_scopes=True)

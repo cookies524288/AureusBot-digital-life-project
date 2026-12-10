@@ -571,6 +571,20 @@ class ConversationPlanning:
             else "【本轮触发原因】定时回看。" if is_recheck
             else "【本轮触发原因】收到新消息。"
         )
+        original_times = [
+            record.timestamp
+            for record in job.messages
+            if record.metadata.get("source_kind") == "inbox"
+        ]
+        if not is_recheck and not job.navigation_opened and original_times:
+            age = (self._clock.now() - max(original_times)).total_seconds()
+            if age >= 120:
+                trigger = f"【本轮触发原因】距今约 {int(age // 60)} 分钟前的未读消息。"
+        if (
+            job.navigation_opened and job.messages
+            and job.messages[-1].event_type == "conversation_opened"
+        ):
+            trigger += job.messages[-1].content
         request = _organ_request(
             job,
             organ_id=organ_id,

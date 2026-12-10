@@ -29,7 +29,7 @@ def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | No
     moment = record.timestamp.astimezone(timezone)
     labels = [f"{moment:%m-%d %H:%M}"]
     source = record.metadata.get("source_timestamp")
-    if type(source) is int:
+    if type(source) is int and record.metadata.get("source_kind") != "inbox":
         try:
             source_time = datetime.fromtimestamp(source, timezone)
         except (OverflowError, OSError, ValueError):

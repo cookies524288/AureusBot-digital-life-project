@@ -91,6 +91,16 @@ class HeartbeatPlanningConfig(BaseModel):
         ),
     ] = Field(default=0.08, ge=0, le=0.25)
 
+    inbox_stale_message_seconds: Annotated[
+        float,
+        meta_field(
+            "旧消息过期间隔（秒）",
+            "超过此时长的未读优先来信和被抢占退回的旧批次不再作为新消息自动触发回复；"
+            "设为 0 表示不按时长过期。",
+            "heartbeat", order=96,
+        ),
+    ] = Field(default=1800.0, ge=0.0, le=86400.0, allow_inf_nan=False)
+
     session_notes_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     session_notes_max_items: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=1, le=15)
     session_notes_max_item_chars: Annotated[int, FILE_ONLY_FIELD] = Field(default=80, ge=20, le=200)
