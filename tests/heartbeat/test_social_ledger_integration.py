@@ -12,6 +12,7 @@ from aureus.heartbeat.people_context import format_social_context
 from aureus.heartbeat.social_observer import SocialMessage, SocialObserver
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
 from tests.people.test_social_ledger import ledger_rig as ledger_rig
+from tests.prompt_assertions import dialogue_text
 
 
 @pytest.mark.asyncio
@@ -127,7 +128,10 @@ async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
         timeline=timeline,
         organs=organs,
         identity=make_identity(),
-        config=HeartbeatConfig(shutdown_grace_seconds=0, split_reply_enabled=False),
+        config=HeartbeatConfig(
+            shutdown_grace_seconds=0, split_reply_enabled=False,
+            impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         people=people,
@@ -201,7 +205,6 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
     from aureus.timeline import TimelineDatabase
     from tests.heartbeat.test_main_loop import make_identity, said
     from tests.heartbeat.test_recall_flow import RecallOrgans
-    from tests.prompt_assertions import dialogue_text
 
     ledger, people, clock, db = ledger_rig
     person = people.ensure_user("阿明", [("terminal", "local")])
@@ -215,7 +218,9 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
 
     timeline = TimelineDatabase(db, clock)
     timeline.open()
-    memory_config = MemoryConfig(heuristic_recall_enabled=True, query_default_limit=8)
+    memory_config = MemoryConfig(
+        heuristic_recall_enabled=True, heuristic_max_results=6, query_default_limit=8
+    )
     memory = MemoryIndex(db, timeline, clock, config=memory_config)
     memory.open()
     markers = tuple(f"历史木卫二{number}号" for number in range(6))
@@ -243,7 +248,7 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
         timeline=timeline,
         organs=organs,
         identity=make_identity(),
-        config=HeartbeatConfig(shutdown_grace_seconds=0),
+        config=HeartbeatConfig(shutdown_grace_seconds=0, focus_working_memory_enabled=False),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         people=people,
@@ -268,7 +273,7 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
         planner = next(request for request in organs.requests if request.context["task"] == "plan")
         replyer = next(request for request in organs.requests if request.context["task"] == "reply")
         blocks = []
-        for text in (planner.prompt, replyer.system_context):
+        for text in (planner.prompt, dialogue_text(replyer)):
             heading = "【当前对象的关系记录】"
             assert (heading in text) is enabled
             assert "另一会话的约定" not in text
@@ -383,16 +388,16 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         assert second.startswith(f"候选记录 {newest}：") and "丙最临期线头" in second
         assert "最近双向互动" in top and "最近双向互动" in second
         assert all(len(line) <= 175 for line in (top, second))
-        for text in (planner.prompt, replyer.system_context):
+        for text in (planner.prompt, dialogue_text(replyer)):
             assert "别处私下线头" not in text and "场外最临期线头" not in text
         assert (
             "另一临期线头" not in block and "尚早线头" not in block and "乙最临期线头" not in block
         )
-        assert "【当前对象的关系记录】" in replyer.system_context
-        assert "乙最临期线头" in replyer.system_context and "乙尚早线头" in replyer.system_context
+        assert "【当前对象的关系记录】" in dialogue_text(replyer)
+        assert "乙最临期线头" in dialogue_text(replyer) and "乙尚早线头" in dialogue_text(replyer)
         assert (
-            "甲最临期线头" not in replyer.system_context
-            and "丙最临期线头" not in replyer.system_context
+            "甲最临期线头" not in dialogue_text(replyer)
+            and "丙最临期线头" not in dialogue_text(replyer)
         )
     finally:
         await heartbeat.shut_down()

@@ -153,7 +153,7 @@ def test_runtime_schema_exposes_metadata_without_hidden_config_or_secret_values(
     assert log["choice_labels"]["WARNING"] == "警告"
     heartbeat = schema["$defs"]["HeartbeatConfig"]["properties"]
     reminder = heartbeat["chat_reminders_enabled"]["x-aureus-meta"]
-    assert (reminder["tab"], reminder["group"]) == ("qq", "tools")
+    assert (reminder["tab"], reminder["group"]) == ("heartbeat", "")
     assert heartbeat["chat_meme_glossary"]["x-aureus-meta"]["readonly_reason"]
     assert "planning_enabled" not in heartbeat
     assert "theme_pack" not in schema["$defs"]["WebConfig"]["properties"]

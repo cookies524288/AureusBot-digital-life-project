@@ -10,7 +10,7 @@ from aureus.agenda.findings import FindingStore
 from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
 from aureus.common import AureusPaths, ManualClock
 from aureus.common.sqlite import write_transaction
-from aureus.core.migrations import _alembic_config, prepare_database
+from aureus.core.migrations import _alembic_config, prepare_database, target_version
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
 
@@ -29,9 +29,15 @@ def test_add_deduplicate_scope_and_close(database: Path) -> None:
     first = store.add(OpenLoopDraft("查木卫二", "curiosity", "subagent", target_scope="qq"))
     assert first is not None
     clock.advance(timedelta(hours=2))
-    updated = store.add(OpenLoopDraft(
-        "  查木卫二 ", "curiosity", "subagent", target_scope="qq", passion=0.9,
-    ))
+    updated = store.add(
+        OpenLoopDraft(
+            "  查木卫二 ",
+            "curiosity",
+            "subagent",
+            target_scope="qq",
+            passion=0.9,
+        )
+    )
     assert updated is not None and updated.id == first.id
     assert updated.passion == 0.9 and updated.last_touched_at == clock.now()
     assert store.list_active() == () and store.list_active(scope="qq") == (updated,)
@@ -72,21 +78,29 @@ def test_disabled_store_has_no_effect(database: Path) -> None:
     assert store.list_active() == (first,)
 
 
-
 def test_duplicate_retains_higher_passion_and_refreshes_metadata(database: Path) -> None:
     store = OpenLoopStore(database, ManualClock(NOW))
     first = store.add(OpenLoopDraft("查木卫二", "curiosity", "subagent", passion=0.9))
     due = NOW + timedelta(hours=5)
-    updated = store.add(OpenLoopDraft(
-        "查木卫二", "curiosity", "subagent", passion=0.2, due_at=due, detail="新线索",
-    ))
+    updated = store.add(
+        OpenLoopDraft(
+            "查木卫二",
+            "curiosity",
+            "subagent",
+            passion=0.2,
+            due_at=due,
+            detail="新线索",
+        )
+    )
     assert first and updated and first.id == updated.id
     assert (updated.passion, updated.detail, updated.due_at) == (0.9, "新线索", due)
 
 
 @pytest.mark.parametrize("existing", [True, False])
 def test_curiosity_findings_migrate_through_production_bootstrap(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    existing: bool,
 ) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.data_dir.mkdir(parents=True)
@@ -101,7 +115,7 @@ def test_curiosity_findings_migrate_through_production_bootstrap(
         store.mark_shared(original.id, 12, NOW)
         store.close()
     result = prepare_database(paths, clock)
-    assert result.to_version == "0014_curiosity_findings"
+    assert result.to_version == target_version()
     store.open()
     try:
         if original is not None:
@@ -112,7 +126,11 @@ def test_curiosity_findings_migrate_through_production_bootstrap(
                 ).fetchone()
                 assert saved is not None
                 assert tuple(saved) == (
-                    original.id, 7, 12, NOW.isoformat(timespec="microseconds"), None,
+                    original.id,
+                    7,
+                    12,
+                    NOW.isoformat(timespec="microseconds"),
+                    None,
                 )
         loop = OpenLoopStore(paths.database_file, clock).add(
             OpenLoopDraft("冰下海洋", "curiosity", "exploration")

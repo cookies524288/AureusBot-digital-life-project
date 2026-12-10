@@ -494,7 +494,6 @@ class ConversationContext:
                         now, material.downtime, self._timezone, identity_changes, live_changes
                     ),
                     body_state,
-                    weariness_state,
                     affinity_state,
                     agenda_state,
                     interests_state,

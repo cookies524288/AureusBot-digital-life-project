@@ -105,8 +105,9 @@ async def test_runtime_none_search_skips_once_and_roleplay_disables_exploration(
         assert tracker.search is None and tracker.config.enabled is not roleplay
         assert tracker.has_organ
         core.heartbeat.wake_up()
+        tracker.begin_beat(NOW)
         for _ in range(3):
-            await core.heartbeat.beat()
+            await core.heartbeat._maybe_start_exploration(topic="天文")
         assert not core.heartbeat.is_thinking and not requests
         if roleplay:
             assert tracker.interests is None

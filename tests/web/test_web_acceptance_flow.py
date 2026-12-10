@@ -233,7 +233,7 @@ async def test_changing_the_expression_style_changes_the_next_reply(
 
     context = requests[-1].system_context
     assert "【表达风格】\n多用语气词。" in context
-    assert "刚才，用户修改了你的表达风格" in context
+    assert "刚才，用户修改了你的表达风格" in dialogue_text(requests[-1])
     query = TimelineQuery(event_type=EVENT_IDENTITY_CHANGED, limit=10)
     changes = list(rig.core.timeline.query(query))
     assert changes[-1].content == "用户修改了我的设定：表达风格。"

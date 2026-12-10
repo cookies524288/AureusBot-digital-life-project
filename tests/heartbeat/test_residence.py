@@ -17,7 +17,7 @@ from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
 from aureus.safety import (
     ACTION_CALL_ORGAN,
@@ -208,6 +208,10 @@ class Organs:
             if self.wait is not None:
                 self.entered.set()
                 await self.wait.wait()
+            if self.stay is False and self.reply is False:
+                self.stay = None
+                self.reply = True
+                return plan_response(request, {"reply": False, "stay_in_conversation": False})
             plan = {"reply": self.reply, "intent": "回应"}
             if self.stay is not None:
                 plan["stay_in_conversation"] = self.stay
@@ -332,6 +336,7 @@ async def test_mention_pull_summary_has_no_content(tmp_path: Path, enabled: bool
         prompt = organs.plans[-1].prompt
         assert "继续聊天" in prompt
         assert all(text not in prompt for text in ("私密原文", "sender-secret", "会话 excluded"))
+        assert "【当前界面】" in prompt
         if enabled:
             assert '群"会话 first" 点名 3 条' in prompt
             assert '群"会话 second" 点名 2 条' in prompt
@@ -383,7 +388,7 @@ async def test_mention_pull_planner_can_leave_or_stay(tmp_path: Path) -> None:
                 message.route and message.route.recipient_id == "current" for message in sent
             )
 
-        organs.stay = False
+        organs.stay = organs.reply = False
         heart.on_inbox_message(save(store, "current", "这一轮聊完"))
         await finish_round(heart)
         assert '群"会话 other" 点名 1 条' in organs.plans[-1].prompt
@@ -461,7 +466,7 @@ async def test_special_contact_and_mention_cannot_preempt_even_without_window(
                 )
             else:
                 assert inbox.residence is residence
-                organs.stay = False
+                organs.stay = organs.reply = False
                 heart.on_inbox_message(save(store, "current", "让出注意力"))
                 await finish_round(heart)
         await finish_round(heart)
@@ -653,8 +658,27 @@ async def test_idle_expiry_does_not_cut_active_thought(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_window_expires_into_immediate_selection(tmp_path: Path) -> None:
-    organs = Organs()
-    async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, clock, _):
+    class SelectOther(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "lobby":
+                if not request.tool_history:
+                    query = ToolCall("qq_list_conversations", "list", {"kind": "group"})
+                    return OrganResponse("planner", "", tool_calls=(query,))
+                assert "other" in request.tool_history[-1].results[0].content
+                self.selections += 1
+                action = ToolCall("enter_conversation", "open", {
+                    "platform": "qq", "kind": "group", "recipient_id": "other",
+                })
+                return OrganResponse("planner", "", tool_calls=(action,))
+            return await super().call(request)
+
+    async def empty_roster() -> list[tuple[str, str]]:
+        return []
+
+    organs = SelectOther()
+    config = immediate_config(unified_lobby_wakeup_enabled=False)
+    async with running_heart(tmp_path, config, organs) as (heart, store, clock, _):
+        heart._navigation.register_qq("bot", empty_roster, empty_roster)
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)

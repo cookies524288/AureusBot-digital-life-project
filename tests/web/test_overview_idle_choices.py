@@ -77,7 +77,7 @@ def test_idle_choices_project_public_fields_and_refresh_during_cached_overview(
         rig.close()
 
 
-def test_overview_retains_unscoped_exploration_title_and_redacts_private_scope(
+def test_overview_shows_public_and_authorized_titles_without_private_details(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
 ) -> None:
@@ -131,13 +131,13 @@ def test_overview_retains_unscoped_exploration_title_and_redacts_private_scope(
             },
             private.id: {
                 "id": private.id,
-                "title": "会话分享",
+                "title": private.title,
                 "kind": "share",
                 "passion": 0.7,
                 "due_at": None,
             },
         }
-        assert private.title not in response.text
+        assert inaccessible.title not in response.text
         assert private.detail not in response.text
     finally:
         rig.close()

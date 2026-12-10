@@ -315,7 +315,15 @@ def test_emoji_catalog_filters_actual_format_before_paging_and_keeps_global_coun
             assert damaged_page["items"][0]["media_type"] == "image/png"
             removed_page = client.get(endpoint, params={"format": "png", "removed": True}).json()
             assert [item["digest"] for item in removed_page["items"]] == [removed]
-            counts = {"total": 5, "registered": 2, "unregistered": 1, "banned": 1, "removed": 1}
+            counts = {
+                "total": 5,
+                "registered": 2,
+                "unregistered": 1,
+                "known": 1,
+                "unknown": 0,
+                "banned": 1,
+                "removed": 1,
+            }
             for page in (page_one, page_two, sorted_page, damaged_page, removed_page):
                 assert page["counts"] == counts
             assert client.get(endpoint, params={"sort": "bad"}).status_code == 422
@@ -355,7 +363,7 @@ def test_emoji_sequential_upload_keeps_existing_metadata_after_bad_file(tmp_path
             original = catalog[digest]
             assert (original.description, original.is_registered, original.is_banned) == (
                 "原说明",
-                True,
+                False,
                 True,
             )
             assert (original.collection_count, original.use_count, original.source) == (
@@ -369,6 +377,8 @@ def test_emoji_sequential_upload_keeps_existing_metadata_after_bad_file(tmp_path
                 "total": 2,
                 "registered": 0,
                 "unregistered": 1,
+                "known": 0,
+                "unknown": 1,
                 "banned": 1,
                 "removed": 0,
             }
@@ -467,7 +477,10 @@ def test_emoji_catalog_upload_and_maintenance_preserve_originals(tmp_path: Path)
             oversized = b"0" * (MAX_EMOJI_BYTES + 1)
             assert client.post(endpoint, content=oversized, headers=headers).status_code == 413
             assert (
-                client.patch(edit, json={"is_registered": True}, headers=origin).status_code == 422
+                client.patch(
+                    edit, json={"is_registered": True, "is_banned": False}, headers=origin
+                ).status_code
+                == 422
             )
             assert store.read_catalog_media(digest) is None
 
@@ -486,12 +499,18 @@ def test_emoji_catalog_upload_and_maintenance_preserve_originals(tmp_path: Path)
             assert client.patch(edit, json=payload, headers=origin).status_code == 200
             assert store.read_sendable(digest) is None
             assert client.patch(edit, json={"is_banned": False}, headers=origin).status_code == 200
+            assert store.read_sendable(digest) is None
+            assert (
+                client.patch(edit, json={"is_registered": True}, headers=origin).status_code == 422
+            )
+            approved = client.patch(f"{edit}/review", json={"verdict": "approved"}, headers=origin)
+            assert approved.status_code == 200 and approved.json()["is_registered"]
             assert store.read_sendable(digest) == image
             assert client.patch(edit, json={"is_banned": True}, headers=origin).status_code == 200
             assert store.read_sendable(digest) is None
             assert client.post(endpoint, content=image, headers=headers).json() == upload.json()
             [item] = client.get(media, params={"q": "友好", "status": "banned"}).json()["items"]
-            assert item["text"] == "握手" and item["tags"] == ["友好"] and item["is_registered"]
+            assert item["text"] == "握手" and item["tags"] == ["友好"] and not item["is_registered"]
             assert (item["source"], item["collection_count"], item["use_count"]) == (
                 source.encode(),
                 2,
@@ -499,6 +518,10 @@ def test_emoji_catalog_upload_and_maintenance_preserve_originals(tmp_path: Path)
             )
             assert client.get(f"{media}/{digest}?kind=emoji").content == image
             assert client.patch(edit, json={"is_banned": False}, headers=origin).status_code == 200
+            assert store.read_sendable(digest) is None
+            assert (
+                client.patch(edit, json={"is_registered": True}, headers=origin).status_code == 200
+            )
             assert store.read_sendable(digest) == image
             assert (
                 client.patch(edit, json={"is_registered": False}, headers=origin).status_code == 200

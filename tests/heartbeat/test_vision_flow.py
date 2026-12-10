@@ -51,9 +51,9 @@ class LateBackgroundOrgans(Organs):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("using_focus", [False, True])
 @pytest.mark.parametrize(
-    ("text_limit", "image_limit", "direct"), [(5, 20, True), (20, 5, True), (5, 20, False)]
+    ("text_limit", "image_limit", "direct"), [(10, 20, True), (20, 5, True), (10, 20, False)]
 )
-async def test_image_six_messages_back_uses_image_window_not_text_window(
+async def test_image_ten_messages_back_uses_image_window_not_text_window(
     tmp_path: Path, text_limit: int, image_limit: int, direct: bool, using_focus: bool
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
@@ -64,7 +64,10 @@ async def test_image_six_messages_back_uses_image_window_not_text_window(
     stop = EmergencyStop(tmp_path / "stop.json", clock)
     organs = Organs()
     organs.plan = '{"reply":false,"stay_in_conversation":true}'
-    config = HeartbeatConfig(message_debounce_mode="off", recent_message_limit=text_limit)
+    config = HeartbeatConfig(
+        message_debounce_mode="off", viewport_page_size=text_limit,
+        focus_working_memory_enabled=using_focus,
+    )
     memory = WorkingMemory(timeline, config) if using_focus else None
     if memory is not None:
         memory.restore()
@@ -95,8 +98,8 @@ async def test_image_six_messages_back_uses_image_window_not_text_window(
     heart.wake_up()
     first = None
     try:
-        for number in range(7):
-            if number == 6:
+        for number in range(11):
+            if number == 10:
                 available = {"planner", "replyer"} if direct else {"planner", "replyer", "vlm"}
                 heart.update_available_organs(
                     frozenset(available),
@@ -124,13 +127,13 @@ async def test_image_six_messages_back_uses_image_window_not_text_window(
                 first = message
         await heart._wait_for_background_images()
         (plan,) = [req for req in organs.requests if req.context.get("task") == "plan"]
-        assert ("紫方块样本" in dialogue_text(plan)) == (text_limit >= 6)
-        assert reads == (["picture"] if image_limit >= 6 else [])
+        assert ("紫方块样本" in dialogue_text(plan)) == (text_limit > 10)
+        assert reads == (["picture"] if image_limit >= 10 else [])
         assert first is not None
         original = store.find_platform_message(first.conversation, "0")
         assert original is not None and original.id == first.id
         assert [image.record_id for image in plan.vision_images] == (
-            [original.id] if direct and image_limit >= 6 else []
+            [original.id] if direct and image_limit >= 10 else []
         )
         stored = store.get_visible_image(first.conversation, first.id, 0)
         assert stored and stored[2] == (None if direct else InboxImageNote("vlm", "识别出的内容"))

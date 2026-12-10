@@ -544,7 +544,7 @@ class ConversationPlanning:
             job.subagent_callback_text,
             native.target_guide() if native is not None else "",
         ]
-        if not job.navigation_title and (mention_prompt := _mention_pull_prompt(job)):
+        if mention_prompt := _mention_pull_prompt(job):
             additions.append(mention_prompt)
             if trace is not None:
                 trace.mention_pull = job.mention_pull
@@ -575,7 +575,8 @@ class ConversationPlanning:
             organ_id=organ_id,
             task="plan",
             prompt=join_prompt([
-                *additions, prompt, job.dynamic_context, job.planner_emotion_context,
+                *additions, prompt, job.dynamic_context, job.weariness_state,
+                job.planner_emotion_context,
                 job.expression.flow.prompt_text(), page_text, trigger,
             ]),
             system_context=planner_context,

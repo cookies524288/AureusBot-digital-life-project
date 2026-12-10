@@ -29,7 +29,7 @@ def test_group_weariness_weights_residence_cold_and_density() -> None:
     assert reading.cold_ratio == 0.5
     assert reading.recent_turns == 18
     assert reading.high
-    assert "stay_in_conversation=false" in reading.prompt_text()
+    assert "调用 leave_conversation" in reading.prompt_text()
     assert compute_weariness(HeartbeatConfig(), "group", cold_samples=[True]).cold_ratio == 0
 
 

@@ -467,10 +467,11 @@ class HeartbeatView(Protocol):
         ...
 
 
-async def _read_pseudo_cli(heartbeat: HeartbeatView) -> tuple[Any | None, dict[str, object]]:
-    snapshot = heartbeat.pseudo_cli_snapshot()
-    memory = await heartbeat.pseudo_cli_memory_snapshot()
-    return snapshot, memory
+async def _read_pseudo_cli(
+    snapshot: Any | None,
+    read_memory: Callable[[], Awaitable[dict[str, object]]],
+) -> tuple[Any | None, dict[str, object]]:
+    return snapshot, await read_memory()
 
 
 def register_timeline_routes(
@@ -675,7 +676,10 @@ def register_timeline_routes(
         _token: Annotated[str, Depends(require_ready)],
     ) -> dict[str, Any]:
         snapshot, memory = await bridge.call(
-            lambda: _read_pseudo_cli(heartbeat), name="heartbeat.pseudo_cli_snapshot"
+            lambda: _read_pseudo_cli(
+                heartbeat.pseudo_cli_snapshot(), heartbeat.pseudo_cli_memory_snapshot
+            ),
+            name="heartbeat.pseudo_cli_snapshot",
         )
         if snapshot is None:
             return {
