@@ -23,3 +23,12 @@ def test_strip_review_markers_removes_loose_tags_and_placeholder() -> None:
 def test_strip_review_markers_removes_unclosed_tags() -> None:
     assert _strip_review_markers("保留<reply_review_ab12>理由", "") == "保留理由"
     assert _strip_review_markers("保留</reply_review_ab12>", "") == "保留"
+
+
+def test_strip_review_markers_removes_nested_block_without_leaking_reason() -> None:
+    text = (
+        "前文<reply_review_a1>外层理由"
+        "<reply_review_b2>内层理由</reply_review_b2>剩余内部理由"
+        "</reply_review_a1>后文"
+    )
+    assert _strip_review_markers(text, "reply_review_current") == "前文后文"

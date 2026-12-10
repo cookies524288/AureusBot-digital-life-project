@@ -94,9 +94,6 @@ from aureus.timeline import (
 )
 
 logger = logging.getLogger(__name__)
-_REVIEW_MARKER_BLOCK = re.compile(
-    r"<reply_review_[0-9a-fA-F]+>.*?</reply_review_[0-9a-fA-F]+>", re.DOTALL
-)
 _REVIEW_MARKER_TAG = re.compile(r"</?reply_review_[0-9a-fA-F]*>")
 
 
@@ -113,7 +110,20 @@ def _review_block(text: str, sentinel: str) -> str | None:
 
 def _strip_review_markers(text: str, sentinel: str) -> str:
     """移除回复正文中的再审标记及非完整包裹的理由片段。"""
-    cleaned = _REVIEW_MARKER_BLOCK.sub("", text)
+    complete_blocks: list[tuple[int, int]] = []
+    opening_positions: list[int] = []
+    for marker in _REVIEW_MARKER_TAG.finditer(text):
+        tag = marker.group()
+        if tag.startswith("</"):
+            if opening_positions:
+                start = opening_positions.pop()
+                if not opening_positions:
+                    complete_blocks.append((start, marker.end()))
+        else:
+            opening_positions.append(marker.start())
+    cleaned = text
+    for start, end in reversed(complete_blocks):
+        cleaned = cleaned[:start] + cleaned[end:]
     cleaned = _REVIEW_MARKER_TAG.sub("", cleaned)
     return cleaned.replace("{sentinel}", "")
 
