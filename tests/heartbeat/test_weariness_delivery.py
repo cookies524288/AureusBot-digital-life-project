@@ -8,6 +8,7 @@ import pytest
 
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.conversation import _ThoughtOutcome
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.perception import MessageComponent, MessageRoute, QQChatAction
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
@@ -122,9 +123,7 @@ async def test_late_receipt_after_leave_and_same_group_reentry_is_ignored(
             inbox = active_inbox(heart)
             residence = inbox.residence
             started_at = inbox.residence_started_at
-            record = heart._timeline.query(
-                TimelineQuery(event_type="message", metadata={"inbox_message_id": first.id})
-            )[0]
+            record = inbox_message_to_record(first)
             leave = Plan(False, "结束驻留", None, "", stay_in_conversation=False)
             await inbox.apply_plan(leave, first.perception, record, now=clock.now())
             await heart.beat()

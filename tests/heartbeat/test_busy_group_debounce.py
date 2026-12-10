@@ -83,7 +83,7 @@ async def test_only_nonpriority_bare_media_avoids_restart(
     class WaitingPlanner(Organs):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "plan":
-                batches.append(request.context["in_reply_to"])
+                batches.append(request.context["in_reply_to_inbox_ids"])
                 started.set()
                 try:
                     await release.wait()
@@ -261,7 +261,7 @@ async def test_enqueue_prefetch_is_ready_before_debounce(
         [planner] = [
             request for request in organs.requests if request.context.get("task") == "plan"
         ]
-        assert len(calls) == 1 and list(calls[0]) == planner.context["in_reply_to"]
+        assert len(calls) == 1 and list(calls[0]) == planner.context["in_reply_to_inbox_ids"]
     finally:
         await heart.shut_down()
         timeline.close()
@@ -418,7 +418,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
                 request,
                 {
                     "reply": True,
-                    "target_record_id": request.context["in_reply_to"][0],
+                    "target_record_id": request.context["in_reply_to_inbox_ids"][0],
                     "monologue": "我想回应实际消息",
                 },
             )
@@ -734,9 +734,13 @@ async def test_busy_group_replies_to_the_latest_batch_without_chasing_the_backlo
         await heart.wait_for_thought()
         await heart.beat()
         plans = [request for request in organs.requests if request.context.get("task") == "plan"]
-        assert len(plans[-1].context["in_reply_to"]) == 15
-        assert all(f"第{number}条" in plans[-1].prompt for number in range(85, 100))
-        assert all(f"第{number}条" not in plans[-1].prompt for number in range(0, 85))
+        sources = plans[-1].context["in_reply_to_inbox_ids"]
+        originals = store.get_messages_by_ids(sources)
+        assert [originals[i].perception.content for i in sources] == [
+            f"第{number}条" for number in range(85, 100)
+        ]
+        assert all(f"第{number}条" in plans[-1].prompt for number in range(75, 100))
+        assert all(f"第{number}条" not in plans[-1].prompt for number in range(75))
         assert sent and sent[-1].route is not None
         assert sent[-1].route.recipient_id == "busy"
         assert len(sent) == 1
@@ -957,7 +961,7 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path) -
         await asyncio.wait_for(started.wait(), timeout=1)
         started.clear()
         assert len(plans) == 2
-        assert len(plans[-1].context["in_reply_to"]) == 2
+        assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 2
         assert "打断一" in plans[-1].prompt
 
         await receive("打断二")
@@ -1202,7 +1206,7 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
             assert not plans[-1].tool_history
         assert not sent
         assert plans[-1].stream is True
-        assert len(plans[-1].context["in_reply_to"]) == 2
+        assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 2
         assert "打断" in plans[-1].prompt
 
         release.set()

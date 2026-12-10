@@ -25,6 +25,7 @@ from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, MessageKind, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.context import build_initiative_plan_prompt
 from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import parse_plan
 from aureus.heartbeat.recall import MemoryTracker, format_recall, memory_entry
@@ -154,6 +155,7 @@ class MemoryEnv:
         *,
         body: Body | None = None,
         subagent: bool = False,
+        inbox_store: InboxStore | None = None,
     ) -> Heartbeat:
         stop = EmergencyStop(self.path / "halt.json", self.clock)
         rig = Heartbeat(
@@ -179,6 +181,7 @@ class MemoryEnv:
             findings=self.findings,
             memory=self.index,
             memory_config=config or MemoryConfig(heuristic_recall_enabled=False),
+            inbox_store=inbox_store,
         )
         rig.attach_channel("terminal", self.sent.append)
         rig.wake_up()
@@ -323,6 +326,37 @@ async def test_recall_reaches_reply_prompt_and_metadata(
     assert reply.metadata["recall_keywords"] == ["木卫二"]
     assert reply.metadata["recall_record_ids"] == [old.id]
     assert env.records("message")[-2].id in env.index.searches[-1][1]
+
+
+@pytest.mark.asyncio
+async def test_platform_message_id_does_not_exclude_timeline_recall(env: MemoryEnv) -> None:
+    memory = env.timeline.append("diary_written", "约好一起看木卫二的照片", ActorType.ME)
+    env.index_more()
+    store = InboxStore(env.database, env.clock)
+    rig = env.build(
+        heartbeat=HeartbeatConfig(message_debounce_mode="off"), inbox_store=store
+    )
+    rig.attach_channel("qq", env.sent.append)
+    rig.set_inbox_route_filter(lambda key: key.recipient_id == "room")
+    incoming = store.add(
+        Perception(
+            "qq",
+            "friend",
+            "还记得木卫二吗？",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "incoming"),
+            mentioned=True,
+        )
+    )
+    assert incoming is not None and incoming.id == memory.id
+    rig.on_inbox_message(incoming)
+    await rig.beat()
+    await rig.wait_for_thought()
+    planner, continued, replyer = env.organs.requests
+    assert memory.content not in dialogue_text(planner)
+    assert memory.content in continued.tool_history[0].results[0].content
+    assert memory.content in dialogue_text(replyer)
 
 
 @pytest.mark.asyncio
@@ -1028,7 +1062,7 @@ async def test_group_profile_follows_planner_page_in_both_prompts(
 ) -> None:
     current, external = "当前账号独有画像", "另一个平台账号独有画像"
     alice = env.people.meet("qq", "alice", "小青")
-    old = env.people.meet("qq", "bob", "小蓝")
+    env.people.meet("qq", "bob", "小蓝")
     env.people.meet("wechat", "linked", "阿青")
     assert env.people.link_person_account(alice.id, "wechat", "linked")
     for platform, account, summary in (("qq", "alice", current), ("wechat", "linked", external)):
@@ -1063,26 +1097,28 @@ async def test_group_profile_follows_planner_page_in_both_prompts(
         return await original(request)
 
     env.organs.call = call
+    store = InboxStore(env.database, env.clock)
     rig = env.build(
-        MemoryConfig(heuristic_recall_enabled=True), HeartbeatConfig(viewport_page_size=10)
+        MemoryConfig(heuristic_recall_enabled=True),
+        HeartbeatConfig(viewport_page_size=10, message_debounce_mode="off"),
+        inbox_store=store,
     )
     rig.attach_channel("qq", env.sent.append)
+    rig.set_inbox_route_filter(lambda key: key.recipient_id == "room")
     for index in range(10):
-        env.timeline.append(
-            "message",
-            f"旧群聊记录{index}",
-            ActorType.PERSON,
-            "bob",
-            VisibilityScope.GROUP,
-            {
-                "channel": "qq",
-                "account_id": "bot",
-                "recipient_id": "room",
-                "message_type": "group",
-                "person_id": old.id,
-            },
+        old = store.add(
+            Perception(
+                "qq",
+                "bob",
+                f"旧群聊记录{index}",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", f"old-{index}"),
+            )
         )
-    rig.submit(
+        assert old is not None
+        store.mark_read([old.id])
+    incoming = store.add(
         Perception(
             "qq",
             "alice",
@@ -1093,6 +1129,8 @@ async def test_group_profile_follows_planner_page_in_both_prompts(
             mentioned=True,
         )
     )
+    assert incoming is not None
+    rig.on_inbox_message(incoming)
     await rig.beat()
     await rig.wait_for_thought()
     first, *continued, reply = env.organs.requests

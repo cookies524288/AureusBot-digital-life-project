@@ -66,7 +66,7 @@ config_version = 1
 # 没有新消息时，隔多少秒跳一拍。不能小于 1。
 # tick_interval_seconds = 60
 # 优先未读和退回批次超过此时长后只供浏览。设为 0 关闭时效过滤。
-inbox_stale_message_seconds = 1800.0
+# inbox_stale_message_seconds = 1800.0
 # 它对自己状态的描述变了时，是否记进时间线（只有它自己可见）。
 # broadcast_cognitive_state = true
 # 关闭时最多等进行中的模型调用多少秒，等不到就取消。

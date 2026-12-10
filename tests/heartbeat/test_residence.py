@@ -538,7 +538,7 @@ async def test_slow_draft_write_does_not_delay_delivery_guard(
         try:
             async with asyncio.timeout(2):
                 await started.wait()
-                assert await timeline.async_query(TimelineQuery(event_type="message"))
+                assert await timeline.async_query(TimelineQuery(event_type="reply_reference"))
                 assert not settling.done()
                 if interrupt == "bound_user":
                     owner = await asyncio.to_thread(save, store, "next", "换一会儿", sender="owner")

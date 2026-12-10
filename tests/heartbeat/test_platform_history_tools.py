@@ -507,6 +507,11 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         clock.advance(timedelta(days=1))
         assert old is not None
         store.mark_read([old.id])
+        # 旧文在当前聊天窗口之外，只有历史工具能查到；这些新发言也不在清理范围内。
+        for number in range(50):
+            row = store.add(perception(KEY, f"recent-{number}", f"当前聊天 {number}"))
+            assert row is not None
+            store.mark_read([row.id])
         heart.wake_up()
         heart.submit(perception(KEY, "now", "请查历史"))
         await heart.beat()
@@ -567,10 +572,10 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
             reply_properties = tools["reply"].parameters["properties"]
             assert "mention_user_id" in reply_properties
             assert not {"read_inbox", "stay_in_conversation", "qq_action"} & reply_properties.keys()
-            assert f"{-original.id}" in request.prompt
+            assert f"[来信编号 m{original.id}]" in request.prompt
             action = ToolCall(
                 "qq_react", "react", {
-                    "target_record_id": -original.id, "emoji_id": "14", "monologue": monologue,
+                    "target_record_id": original.id, "emoji_id": "14", "monologue": monologue,
                 },
             )
             planner_calls.append(request)

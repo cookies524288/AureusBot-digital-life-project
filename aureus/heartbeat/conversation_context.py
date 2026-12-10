@@ -213,6 +213,15 @@ class ConversationContext:
             ):
                 return ()
             route_fields = {}
+        elif target.channel in ("web", "terminal"):
+            route = target.route
+            route_fields = {
+                "channel": target.channel,
+                "account_id": route.account_id,
+                "message_type": route.kind,
+                "recipient_id": route.recipient_id,
+                "temporary_group_id": route.temporary_group_id,
+            }
         else:
             key = ConversationKey.from_perception(target)
             rows, _ = await asyncio.to_thread(self.chat_history.inbox_page, key, None, limit)
@@ -302,15 +311,16 @@ class ConversationContext:
                 and memory.config.working_memory_enabled
                 and memory.is_ready
             )
-            image_limit = self._image_history_limit(target)
-            limit = max(
-                image_limit + len(batch_ids) if image_limit else 0,
-                (
-                    0
-                    if use_focus and target.route is None
-                    else strategy.message_limit + len(batch_ids)
-                ),
+            platform_history = target.route is not None and target.channel not in (
+                "web", "terminal"
             )
+            image_limit = self._image_history_limit(target)
+            text_limit = strategy.message_limit
+            if platform_history:
+                text_limit += len(batch_ids)
+            elif use_focus:
+                text_limit = 0
+            limit = max(image_limit + len(batch_ids) if image_limit else 0, text_limit)
             recent = await self._recent_history(target, limit) if limit else ()
             image_history = (
                 [
@@ -331,10 +341,10 @@ class ConversationContext:
                     {identifier for kind, identifier in batch_ids if kind == "timeline"},
                     strategy.message_limit,
                 )
-            if not use_focus or target.route is not None:
+            if text_limit:
                 history = [
                     record
-                    for record in recent
+                    for record in recent[-text_limit:]
                     if (record_source_kind(record), record.id) not in batch_ids
                 ][-strategy.message_limit :]
         body_state = self._body_state_for_context(strategy, body, reading)
@@ -399,7 +409,14 @@ class ConversationContext:
             if judge_count > 0
             else []
         )
-        history_ids = (*experience_ids, *(record.id for record in [*history, *messages]))
+        history_ids = (
+            *experience_ids,
+            *(
+                record.id
+                for record in (*history, *messages)
+                if record_source_kind(record) == "timeline"
+            ),
+        )
         history_route = ConversationKey.from_perception(target) if target.route else None
         route_key = history_route.language_scope_key() if history_route is not None else None
         social_context = ""

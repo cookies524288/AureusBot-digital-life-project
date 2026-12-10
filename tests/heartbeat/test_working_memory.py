@@ -594,9 +594,11 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
         await heart.wait_for_thought()
         await heart.beat()
         await heart.wait_for_thought()
-        records = timeline.query(TimelineQuery(event_type="message"))
-        message_ids = [record.id for record in records if record.content in messages]
-        assert len(message_ids) == 5  # 丢弃只针对上下文，时间线仍保留全部来信
+        key = ConversationKey("qq", "bot", "group", "synthetic-group")
+        rows, _ = inbox_store.list_viewport_page(key)
+        originals = [row for row in rows if row.direction == "incoming"]
+        assert [row.perception.content for row in originals] == messages
+        message_ids = [row.id for row in originals]
         [trimmed] = timeline.query(TimelineQuery(event_type=EVENT_CONTEXT_TRIMMED))
         assert trimmed.content == "超出工作记忆容量，未进入本轮"
         assert trimmed.visibility is VisibilityScope.GROUP
@@ -608,10 +610,10 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
         expected = [message_ids[-2:]]
         for organ_id in ("planner", "replyer"):
             requests = [request for request in organs.requests if request.organ_id == organ_id]
-            assert [request.context["in_reply_to"] for request in requests] == expected
+            assert [request.context["in_reply_to_inbox_ids"] for request in requests] == expected
             for request, batch in zip(requests, expected, strict=True):
                 text = dialogue_text(request)
-                assert all(record.content in text for record in records if record.id in batch)
+                assert all(row.perception.content in text for row in originals if row.id in batch)
                 assert sum(message in text for message in messages) == 5
                 assert "超出工作记忆容量，未进入本轮" not in text
         # 更早的 3 条已经丢弃出上下文，下一拍不会重新开始一轮。
@@ -659,11 +661,10 @@ async def test_context_trimmed_event_uses_private_visibility_and_only_exceeds_pl
         await heart.wait_for_thought()
         [trimmed] = timeline.query(TimelineQuery(event_type=EVENT_CONTEXT_TRIMMED))
         assert trimmed.visibility is VisibilityScope.USER_ONLY
-        assert trimmed.metadata["trimmed_record_ids"] == [
-            record.id
-            for record in timeline.query(TimelineQuery(event_type="message"))
-            if record.content == messages[0]
-        ]
+        key = ConversationKey("qq", "bot", "private", "contact")
+        first = inbox_store.find_platform_message(key, "0")
+        assert first is not None and first.perception.content == messages[0]
+        assert trimmed.metadata["trimmed_record_ids"] == [first.id]
         assert not any(text in trimmed.content for text in messages)
     finally:
         await heart.shut_down()
