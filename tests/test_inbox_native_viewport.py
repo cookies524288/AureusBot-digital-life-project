@@ -1,5 +1,6 @@
 """验证心跳窗口的原件顺序、分页游标与普通回复历史。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.identity import Identity
+from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans
@@ -31,6 +33,8 @@ async def room(tmp_path: Path):
     store = InboxStore(path, clock)
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     organs = ScriptedOrgans(None)
+    people = PeopleDirectory(path, clock)
+    people.open()
     heart = Heartbeat(
         clock=clock,
         timeline=timeline,
@@ -46,6 +50,7 @@ async def room(tmp_path: Path):
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
+        people=people,
     )
     heart.attach_channel("qq", lambda _: None)
     heart.set_inbox_route_filter(lambda _: True)
@@ -57,6 +62,7 @@ async def room(tmp_path: Path):
     finally:
         await heart.shut_down()
         timeline.close()
+        people.close()
 
 
 def message(number: int, timestamp: int | None = None) -> Perception:
@@ -114,3 +120,26 @@ async def test_enter_read_room_and_reply_history_keep_earlier_originals(room, mo
     job = await heart._reply_job((_Heard(new.perception, inbox_message_to_record(new), False),))
     assert job.history[-1].content == "原件13"
     assert "原件14" not in [r.content for r in job.history]
+
+
+@pytest.mark.asyncio
+async def test_group_window_resolves_only_visible_speakers(room) -> None:
+    heart, store, _, entry, _ = room
+    people = heart._people
+    alice = people.meet("qq", "alice", "小艾")
+    bob = people.meet("qq", "bob", "小博")
+    absent = people.meet("qq", "outside", "窗口外")
+    assert store.add(replace(message(0), sender_id="outside"))
+    for number in range(1, 21):
+        sender = "alice" if number % 2 else "bob"
+        assert store.add(replace(message(number), sender_id=sender))
+    navigation = heart._navigation
+    navigation.current = entry
+    page = await navigation.conversation_page(entry.key)
+    assert {row.metadata["person_name"] for row in page.messages} == {"小艾", "小博"}
+    new = store.add(replace(message(21), sender_id="bob"))
+    record = inbox_message_to_record(new, person=bob)
+    job = await heart._reply_job((_Heard(new.perception, record, False),))
+    assert set(job.window_people) == {alice.id, bob.id}
+    assert absent.id not in job.window_people
+    assert {row.metadata["person_id"] for row in job.history} == {alice.id, bob.id}

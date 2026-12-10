@@ -131,7 +131,9 @@ class ConversationContext:
         self._timezone = core.timezone
         self._working_memory = memory.working_memory
         self._focus_memory: FocusMemory | None = None
-        self.chat_history = ChatHistory(core.timeline, channels.inbox_store, self._route_allowed)
+        self.chat_history = ChatHistory(
+            core.timeline, channels.inbox_store, self._route_allowed, self._people
+        )
         self.emoji_selector = emoji_selector
         self.inbox_media = inbox_media
         self.inbox_store = channels.inbox_store
@@ -304,14 +306,16 @@ class ConversationContext:
             limit = max(
                 image_limit + len(batch_ids) if image_limit else 0,
                 (
-                    0 if use_focus and target.route is None
+                    0
+                    if use_focus and target.route is None
                     else strategy.message_limit + len(batch_ids)
                 ),
             )
             recent = await self._recent_history(target, limit) if limit else ()
             image_history = (
                 [
-                    record for record in recent
+                    record
+                    for record in recent
                     if (record_source_kind(record), record.id) not in batch_ids
                 ][-image_limit:]
                 if image_limit

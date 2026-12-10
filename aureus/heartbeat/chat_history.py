@@ -20,6 +20,7 @@ from aureus.heartbeat.reply_records import (
     REPLY_SETTLEMENT_EVENTS,
     unsettled_reply_parts,
 )
+from aureus.people import PeopleDirectory
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -56,8 +57,10 @@ class ChatHistory:
         timeline: TimelineDatabase,
         store: InboxStore | None,
         allows: Callable[[ConversationKey], bool],
+        people: PeopleDirectory | None = None,
     ) -> None:
         self.timeline, self.store, self.allows = timeline, store, allows
+        self.people = people
 
     def global_revision(self) -> int | None:
         """返回所有会话的原件版本，无原件库时没有版本。"""
@@ -151,9 +154,16 @@ class ChatHistory:
             return [], False
         rows, has_older = self.store.list_viewport_page(key, before_id=before_id, limit=limit)
         known = {row.id for row in rows}
+        senders = {row.perception.sender_id for row in rows if row.direction == "incoming"}
+        people = (
+            {sender: self.people.find(key.platform, sender) for sender in senders}
+            if self.people is not None
+            else {}
+        )
         records = []
         for row in rows:
-            record = self.references(inbox_message_to_record(row), known)
+            person = people.get(row.perception.sender_id) if row.direction == "incoming" else None
+            record = self.references(inbox_message_to_record(row, person=person), known)
             if row.media_notes:
                 record = record.model_copy(
                     update={"content": "\n".join((record.content, *row.media_notes))}
