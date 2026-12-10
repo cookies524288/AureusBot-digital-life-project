@@ -157,7 +157,7 @@ export function ConsoleShell() {
             <Icon className="shell-icon" name="terminal" /><span className="shell-label">打开终端</span>
           </button>}
           {auth.mode === 'ready' && auth.canRestart && <button className="ui-nav-item shell-item" type="button" disabled={pending} title="重启" aria-label="重启" onClick={() => setConfirmRestart(true)}>
-            <Icon className="shell-icon" name="refresh" /><span className="shell-label">重启</span>
+            <Icon className="shell-icon" name="restart" /><span className="shell-label">重启</span>
           </button>}
           <button className="ui-nav-item shell-item" type="button" disabled={pending} title="退出登录" aria-label="退出登录" onClick={() => void perform(logout)}>
             <Icon className="shell-icon" name="logout" /><span className="shell-label">退出登录</span>
