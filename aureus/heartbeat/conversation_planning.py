@@ -29,6 +29,7 @@ from aureus.heartbeat.conversation_round import (
     _ReplyJob,
     _RoundRecall,
     _SummaryRecallChangedError,
+    _time_phase,
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.heuristic_recall import (
@@ -588,20 +589,21 @@ class ConversationPlanning:
         async def retrieve_memory(
             words: tuple[str, ...], limit: int | None
         ) -> tuple[str, _Recall] | None:
-            hits = await self._recall._retrieve(
-                job,
-                words,
-                self._memory_config.query_default_limit if limit is None else limit,
-                all_people=True,
-            )
-            if hits is None:
-                return None
-            content, current_hits = format_recall_hits(
-                words,
-                await self._recall._verified_memory(job, hits),
-                self._timezone,
-            )
-            return content, (words, current_hits)
+            with _time_phase(job, "memory_recall_ms"):
+                hits = await self._recall._retrieve(
+                    job,
+                    words,
+                    self._memory_config.query_default_limit if limit is None else limit,
+                    all_people=True,
+                )
+                if hits is None:
+                    return None
+                content, current_hits = format_recall_hits(
+                    words,
+                    await self._recall._verified_memory(job, hits),
+                    self._timezone,
+                )
+                return content, (words, current_hits)
 
         async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, _Recall] | None:
             nonlocal pending_hits

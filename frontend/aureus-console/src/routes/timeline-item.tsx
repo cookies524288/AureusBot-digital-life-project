@@ -30,6 +30,7 @@ const detailLabels: Record<string, string> = {
   source_timestamp: '来源时间', summary: '摘要', result: '结果', changed: '改动', reason: '依据', failure: '失败原因',
   judgment: '判断结果', plan: '规划建议', elapsed_ms: '耗时', total_first_token_ms: '本轮总用时',
   channel_wait_ms: '通道收件等待', total_end_to_end_ms: '通道收件至首次投递',
+  expression_recall_ms: '表达召回（其中）', memory_recall_ms: '记忆召回（其中）',
   gateway_wait_ms: '网关许可与安全检查（其中）', bookkeeping_ms: '网关账本与审计收尾（其中）',
   organ_calls: '器官调用', planner_tools: '规划工具', call_details: '调用详情', stage_timings: '本轮阶段计时', segment: '片段',
   current_task: '当前任务', energy_level: '精力', active_hormones: '情绪变化', background_images: '并行描述', rating: '评价',

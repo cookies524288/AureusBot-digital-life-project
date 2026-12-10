@@ -10,6 +10,8 @@ type Phase = Literal[
     "context_ms",
     "planner_ms",
     "replyer_ms",
+    "expression_recall_ms",
+    "memory_recall_ms",
     "split_ms",
     "gateway_wait_ms",
     "bookkeeping_ms",

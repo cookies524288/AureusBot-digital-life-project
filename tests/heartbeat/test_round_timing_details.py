@@ -112,3 +112,24 @@ def test_heard_received_wait_clamps_to_wake_time() -> None:
     assert _received_wait_seconds(woke, queued, None) == 2
     assert _received_wait_seconds(queued, woke, None) == 0
     assert _received_wait_seconds(None, queued, woke) == 0
+
+
+def test_round_timing_includes_retrieval_subphases(monkeypatch) -> None:
+    now = 1.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    timing = round_timing.RoundTiming(queued_at=now)
+    assert "expression_recall_ms" not in timing.metadata()
+    assert "memory_recall_ms" not in timing.metadata()
+    with timing.phase("context_ms"), timing.phase("memory_recall_ms"):
+        now += 0.125
+    with timing.phase("replyer_ms"):
+        with timing.phase("expression_recall_ms"):
+            now += 0.25
+        now += 0.5
+    timing.observe_delivery(1, 1)
+    assert timing.metadata()["memory_recall_ms"] == 125
+    assert timing.metadata()["expression_recall_ms"] == 250
+    assert timing.metadata()["context_ms"] == 125
+    assert timing.metadata()["replyer_ms"] == 750
+    assert timing.total_first_token_ms() == 875
+    assert timing.total_end_to_end_ms() == 875

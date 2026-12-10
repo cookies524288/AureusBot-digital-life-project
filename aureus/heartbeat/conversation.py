@@ -437,7 +437,8 @@ class ConversationFlow:
             if not job.subagent_callback_text:
                 if job.target_builder is None:
                     self.feedback._start_judgment(job, register_judgment)
-                recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
+                with _time_phase(job, "memory_recall_ms"):
+                    recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
         try:
             with _time_phase(job, "planner_ms"):
                 plan, recalled = await self.planning._plan(job, recall)

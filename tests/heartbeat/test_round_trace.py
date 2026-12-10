@@ -62,6 +62,8 @@ async def test_stage_timings_present_and_monotonic(
         "inbox_wait_ms": 0,
         "debounce_ms": 0,
         "context_ms": 0,
+        "memory_recall_ms": 0,
+        "expression_recall_ms": 0,
         "planner_ms": 2000,
         "replyer_ms": 3000,
         "split_ms": 0,
@@ -264,3 +266,47 @@ async def test_background_trace_persists_only_terminal_status_at_original_round(
     assert old.visibility is new.visibility is VisibilityScope.GROUP
     assert "organ_calls" not in old.metadata and "total_first_token_ms" not in old.metadata
     assert heartbeat.live_background_image_snapshot() is None
+
+
+@pytest.mark.asyncio
+async def test_round_metadata_carries_retrieval_subphases(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aureus.heartbeat.conversation_recall import ConversationRecall
+
+    now = 0.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    heuristic = ConversationRecall._heuristic_for_plan
+    expression = ConversationRecall._expression_reference
+
+    async def timed_heuristic(self, *args, **kwargs):
+        nonlocal now
+        now += 0.125
+        return await heuristic(self, *args, **kwargs)
+
+    async def timed_expression(self, *args, **kwargs):
+        nonlocal now
+        now += 0.25
+        return await expression(self, *args, **kwargs)
+
+    monkeypatch.setattr(ConversationRecall, "_heuristic_for_plan", timed_heuristic)
+    monkeypatch.setattr(ConversationRecall, "_expression_reference", timed_expression)
+    harness = factory.make(ScriptedOrgans("合成回复"))
+    heartbeat = harness.heartbeat
+    heartbeat.attach_channel("web", harness.sent.append)
+    heartbeat.wake_up()
+    assert heartbeat.submit(said("合成计时消息"))
+    await heartbeat.beat()
+    await heartbeat.wait_for_thought()
+    await heartbeat.beat()
+    [reference] = harness.records(EVENT_REPLY_REFERENCE)
+    assert reference.metadata["stage_timings"]["memory_recall_ms"] == 125
+    assert reference.metadata["stage_timings"]["expression_recall_ms"] == 250
+    [sent] = harness.sent
+    assert sent.confirm_delivery is not None
+    sent.confirm_delivery()
+    await heartbeat.beat()
+    [delivered] = harness.records(EVENT_REPLY_DELIVERED)
+    assert delivered.metadata["stage_timings"]["memory_recall_ms"] == 125
+    assert delivered.metadata["stage_timings"]["expression_recall_ms"] == 250
+    assert delivered.metadata["total_first_token_ms"] == 375
