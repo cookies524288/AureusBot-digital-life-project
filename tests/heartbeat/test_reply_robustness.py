@@ -48,11 +48,11 @@ async def test_active_residence_batch_respects_working_memory_capacity(tmp_path:
         await heart.wait_for_thought()
         await finish_round(heart)
 
-        originals = heart._timeline.query(TimelineQuery(event_type="message", limit=100))
-        source_ids = {row.content: row.id for row in originals}
+        originals = store.list_messages(first.conversation, limit=100)
+        source_ids = {row.perception.content: row.id for row in originals}
         assert all(content in source_ids for content in messages)
         assert store.find_platform_message(first.conversation, messages[0]) is not None
-        assert organs.plans[-1].context["in_reply_to"] == [
+        assert organs.plans[-1].context["in_reply_to_inbox_ids"] == [
             source_ids[content] for content in messages[-config.working_memory_capacity :]
         ]
         assert not list(heart._unanswered)
@@ -99,7 +99,7 @@ async def test_multi_message_failure_records_interrupted_round(
         interrupted = heart._timeline.query(TimelineQuery(event_type="planning_interrupted"))
         if reason:
             [record] = interrupted
-            assert len(record.metadata["in_reply_to"]) == 2
+            assert len(record.metadata["in_reply_to_inbox_ids"]) == 2
             assert reason in record.content
         else:
             assert not interrupted

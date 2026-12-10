@@ -213,6 +213,15 @@ class ConversationContext:
             ):
                 return ()
             route_fields = {}
+        elif target.channel in ("web", "terminal"):
+            route = target.route
+            route_fields = {
+                "channel": target.channel,
+                "account_id": route.account_id,
+                "message_type": route.kind,
+                "recipient_id": route.recipient_id,
+                "temporary_group_id": route.temporary_group_id,
+            }
         else:
             key = ConversationKey.from_perception(target)
             rows, _ = await asyncio.to_thread(self.chat_history.inbox_page, key, None, limit)

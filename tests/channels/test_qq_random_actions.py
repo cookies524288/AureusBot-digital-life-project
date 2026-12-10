@@ -256,12 +256,12 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         mention_id = 125
 
         async def plan(request: OrganRequest) -> OrganResponse:
-            target = next(
-                row.id
-                for row in replay.records()
-                if row.metadata.get("message_id") == str(mention_id)
-            )
-            assert target in request.context["in_reply_to"]
+            inbox = replay.core.inbox_store
+            assert inbox is not None
+            message = inbox.find_platform_message(KEY, str(mention_id))
+            assert message is not None
+            target = message.id
+            assert target in request.context["in_reply_to_inbox_ids"]
             return plan_response(
                 request, {"reply": True, "intent": "回复群友", "target_record_id": target}
             )
