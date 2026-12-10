@@ -428,7 +428,7 @@ class ConversationPlanning:
                 key,
                 job.history_visibility,
                 source_for_native.route,
-                (*job.history, *job.messages),
+                job.window_records,
                 lambda: (
                     planning_current()
                     and self._capabilities.qq_actions_enabled

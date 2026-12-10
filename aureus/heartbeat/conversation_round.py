@@ -272,17 +272,20 @@ class _ReplyJob:
     ) = None
     expression: ExpressionReading = field(default_factory=ExpressionReading)
 
+    def window_records(self) -> Sequence[TimelineRecord]:
+        """读取规划器此刻所在页面的消息。"""
+        page = self.viewport.page if self.viewport and self.viewport.page else self.viewport_page
+        return page.messages if page is not None else (*self.history, *self.messages)
+
     @property
     def window_people(self) -> tuple[int, ...] | None:
         route = self.history_route
-        page = self.viewport.page if self.viewport and self.viewport.page else self.viewport_page
-        records = page.messages if page is not None else (*self.history, *self.messages)
         if route is None or route.kind != "group":
             return None
         return tuple(
             dict.fromkeys(
                 person
-                for record in records
+                for record in self.window_records()
                 if record.actor_type in (ActorType.USER, ActorType.PERSON)
                 and record_route(record) == route
                 and not record.metadata.get("qq_social_notice")

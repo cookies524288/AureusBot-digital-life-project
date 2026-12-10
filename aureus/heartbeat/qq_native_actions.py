@@ -58,7 +58,7 @@ class QQNativeConversation:
     key: ConversationKey
     visibility: VisibilityScope
     source: MessageRoute
-    records: Sequence[TimelineRecord]
+    window_records: Callable[[], Sequence[TimelineRecord]]
     authorized: Callable[[], bool]
     sender_name: str
 
@@ -67,7 +67,7 @@ class QQNativeConversation:
         lines = [
             f"{record.id}　{'我' if record.actor_type is ActorType.ME else record.actor_id}："
             f"{' '.join(record.content.split())[:100]}"
-            for record in self.records[-16:]
+            for record in self.window_records()
             if self._identifier(record)
         ]
         return "【QQ 动作可选消息记录编号】\n" + "\n".join(lines) if lines else ""
@@ -157,7 +157,7 @@ class QQNativeConversation:
         return QQChatAction("recall", identifier)
 
     async def _record(self, record_id: int) -> tuple[str, InboxMessage]:
-        record = next((item for item in self.records if item.id == record_id), None)
+        record = next((item for item in self.window_records() if item.id == record_id), None)
         identifier = self._identifier(record) if record is not None else ""
         if not identifier:
             raise QQNativeRefusedError("未找到当前会话内有平台编号的指定消息。")

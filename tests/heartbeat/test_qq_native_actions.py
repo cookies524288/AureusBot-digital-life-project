@@ -47,7 +47,7 @@ async def test_open_private_preserves_group_origin_for_nonfriend(tmp_path: Path,
     service = QQNativeConversation(
         QQNativePlatform(send, verify, is_friend, open_private, ()),
         InboxStore(tmp_path / "test.db", ManualClock(NOW)), origin, VisibilityScope.GROUP,
-        MessageRoute("9000", "group", "8000", ""), (), lambda: True, "Aureus",
+        MessageRoute("9000", "group", "8000", ""), lambda: (), lambda: True, "Aureus",
     )
     result = await service.run(QQNativeRequest(
         "qq_open_private_chat", QQOpenPrivateArguments(user_id="2100", read_count=5),
@@ -84,7 +84,7 @@ async def test_native_returns_confirmed_or_failed_result(tmp_path: Path):
     service = QQNativeConversation(
         platform, InboxStore(tmp_path / "test.db", ManualClock(NOW)),
         ConversationKey("qq", "9000", "private", "2100", "8000"), VisibilityScope.PRIVATE,
-        MessageRoute("9000", "private", "2100", "", "8000"), (), lambda: True, "Aureus",
+        MessageRoute("9000", "private", "2100", "", "8000"), lambda: (), lambda: True, "Aureus",
     )
     request = QQNativeRequest("qq_send_face", QQFaceArguments(face_id=14))
     result = await service.run(request)

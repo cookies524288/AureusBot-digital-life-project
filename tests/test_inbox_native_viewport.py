@@ -143,3 +143,45 @@ async def test_group_window_resolves_only_visible_speakers(room) -> None:
     assert set(job.window_people) == {alice.id, bob.id}
     assert absent.id not in job.window_people
     assert {row.metadata["person_id"] for row in job.history} == {alice.id, bob.id}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("older", [False, True])
+async def test_planner_recalls_own_messages_across_pages(room, monkeypatch, older) -> None:
+    from aureus.heartbeat.qq_native_actions import QQNativePlatform
+    from aureus.organs import OrganResponse, ToolCall
+
+    heart, store, _, entry, organs = room
+    rows = [
+        store.add_delivered(replace(message(i), sender_id="bot"), sender_name="助手")
+        for i in range(12)
+    ]
+    target = rows[0] if older else rows[-1]
+    receipts = []
+
+    async def plan(request):
+        if older and not request.tool_history:
+            action = ToolCall("scroll_page", "scroll", {"direction": "older"})
+        else:
+            screen = request.tool_history[-1].results[0].content if older else request.prompt
+            assert target.perception.content in screen
+            action = ToolCall("qq_recall", "recall", {"target_record_id": target.id})
+            return OrganResponse("planner", "", tool_calls=(action, ToolCall("stop", "end", {})))
+        return OrganResponse("planner", "", tool_calls=(action,))
+
+    async def send(message):
+        assert message.qq_action.kind == "recall" and message.can_deliver()
+        receipts.append(message.qq_action.target_id)
+        return ""
+
+    async def unexpected(*args):
+        pytest.fail("撤回无须查询好友或群成员")
+
+    heart.enable_qq_actions(True)
+    heart._navigation.qq_native = QQNativePlatform(
+        send, unexpected, unexpected, heart._navigation.open_private, ()
+    )
+    monkeypatch.setattr(organs, "call", plan)
+    await enter(heart._navigation, EnterPlatformConversation(entry, 10))
+    await heart.wait_for_thought()
+    assert receipts == [target.perception.route.message_id]
