@@ -25,6 +25,7 @@ from aureus.memory.expression_index import (
     MIN_INDEXED_EXPRESSIONS,
     ExpressionIndexBuild,
     ExpressionIndexConflictError,
+    Vector,
     distinct_expressions,
     embedding_text,
     fingerprint,
@@ -75,7 +76,7 @@ def _query_text(plan: Plan | None) -> str:
 
 def _select_from_reranked(
     scored: Sequence[tuple[LanguageEntry, float]],
-    vectors_by_key: dict[str, tuple[float, ...]],
+    vectors_by_key: dict[str, Vector],
     *,
     min_score: float,
     max_similarity: float,
@@ -83,7 +84,7 @@ def _select_from_reranked(
 ) -> tuple[list[LanguageEntry], int]:
     """按分数阈值与轻量向量余弦去重直接从重排序结果中选出 0–5 条（D336）。"""
     chosen: list[LanguageEntry] = []
-    chosen_vectors: list[tuple[float, ...]] = []
+    chosen_vectors: list[Vector] = []
     dedup_skipped = 0
     for entry, score in scored:
         if score < min_score:
@@ -179,7 +180,7 @@ class ExpressionRecall:
             ordered = await asyncio.to_thread(
                 rank_expressions, indexed, vector, pool_size, rerank_pool=use_reranker
             )
-            current = await self._current_fingerprints(scope, avoid)
+            current = {entry.entry_key: fingerprint(entry) for entry in entries}
             if (
                 self.space != space
                 or sum(

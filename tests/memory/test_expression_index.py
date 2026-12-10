@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from array import array
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
@@ -180,7 +181,9 @@ async def test_ledger_records_while_expression_commit_is_fitting(
     release_fit = Event()
     fit = expression_index._fit_clusters
 
-    def pause_fit(vectors: Sequence[Vector], count: int) -> tuple[list[int], list[Vector]]:
+    def pause_fit(
+        vectors: Sequence[tuple[float, ...]], count: int
+    ) -> tuple[list[int], list[tuple[float, ...]]]:
         fitting.set()
         assert release_fit.wait(10)
         return fit(vectors, count)
@@ -365,6 +368,7 @@ def test_cross_process_commit_is_rejected_without_losing_other_rows(
     build.stage([_entry(2)], [(0.0, 1.0)])
     script = """
 import sys
+from array import array
 from pathlib import Path
 from aureus.memory import ExpressionVectorIndex
 from aureus.memory.language_matching import LanguageEntry
@@ -459,3 +463,67 @@ def test_discard_waits_for_same_space_build(
     assert finished.is_set()
     assert set(_snapshot(index)) == set()
     assert _generation(path) == 3
+
+
+def test_indexed_reuses_snapshot_until_generation_changes(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, index = vector_index
+    entries = [_entry(1), _entry(2)]
+    vectors = [(1.0, 0.0), (0.0, 1.0)]
+    index.publish(SPACE, entries, vectors)
+    read = index._read_snapshot_from_connection
+    reads = 0
+
+    def counted(connection: Connection, space: str, version: int | None = None):
+        nonlocal reads
+        reads += 1
+        return read(connection, space, version)
+
+    monkeypatch.setattr(index, "_read_snapshot_from_connection", counted)
+    first = index.indexed(SPACE, entries)
+    second = index.indexed(SPACE, entries)
+    assert reads == 1
+    assert [
+        (
+            item.entry.entry_key,
+            expression_index.fingerprint(item.entry),
+            item.cluster,
+            tuple(item.vector),
+        )
+        for item in first
+    ] == [
+        (
+            item.entry.entry_key,
+            expression_index.fingerprint(item.entry),
+            item.cluster,
+            tuple(item.vector),
+        )
+        for item in second
+    ]
+    assert all(isinstance(item.vector, array) and item.vector.typecode == "d" for item in second)
+    _external_publish(path, SPACE, entries, [(0.0, 1.0), (1.0, 0.0)])
+    changed = index.indexed(SPACE, entries)
+    assert reads == 2
+    assert tuple(changed[0].vector) == (0.0, 1.0)
+
+
+def test_indexed_cache_is_per_space(
+    vector_index: tuple[Path, ExpressionVectorIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, index = vector_index
+    entries = [_entry(1)]
+    _external_publish(path, SPACE, entries, [(1.0, 0.0)])
+    _external_publish(path, OTHER_SPACE, entries, [(0.0, 1.0)])
+    read = index._read_snapshot_from_connection
+    spaces = []
+
+    def counted(connection: Connection, space: str, version: int | None = None):
+        spaces.append(space)
+        return read(connection, space, version)
+
+    monkeypatch.setattr(index, "_read_snapshot_from_connection", counted)
+    assert tuple(index.indexed(SPACE, entries)[0].vector) == (1.0, 0.0)
+    assert tuple(index.indexed(OTHER_SPACE, entries)[0].vector) == (0.0, 1.0)
+    assert tuple(index.indexed(SPACE, entries)[0].vector) == (1.0, 0.0)
+    assert spaces == [SPACE, OTHER_SPACE, SPACE]

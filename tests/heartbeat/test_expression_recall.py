@@ -276,3 +276,30 @@ async def test_planner_only_is_read_only_and_reply_records_its_prompt_once(
         assert counts == ([(1,), (1,)] if reply else [])
     finally:
         factory.close()
+
+
+@pytest.mark.asyncio
+async def test_reference_loads_candidates_once_for_initial_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recall, _call = build_recall(tmp_path, selected=[1])
+    recall.has_reranker = True
+    candidates = recall._candidates
+    loads = 0
+
+    def counted(scope, avoid):
+        nonlocal loads
+        loads += 1
+        return candidates(scope, avoid)
+
+    async def rerank(_query, entries, _preference):
+        return [(entry, 1.0) for entry in entries]
+
+    monkeypatch.setattr(recall, "_candidates", counted)
+    monkeypatch.setattr(recall, "_rerank", rerank)
+    try:
+        result = await recall.reference(PLAN, None)
+        assert result
+        assert loads == 3
+    finally:
+        await recall.close()

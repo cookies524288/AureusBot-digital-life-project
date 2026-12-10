@@ -6,6 +6,7 @@ SQLite 替代 JSON/NPZ；键、有效范围及向量计算接 Aureus，不复制
 
 import json
 from _thread import LockType
+from array import array
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
@@ -40,7 +41,7 @@ _ITEM_WEIGHT = 0.875
 _CLUSTER_WEIGHT = 0.125
 _DIVERSITY_LAMBDA = 0.85
 
-type Vector = tuple[float, ...]
+type Vector = Sequence[float]
 type _StoredVector = tuple[str, str, int, int]
 
 _mutation_locks: dict[tuple[Path, str], LockType] = {}
@@ -117,7 +118,7 @@ class ExpressionIndexBuild:
                 raise ValueError("表达向量数量或维度无效。")
             if not entries:
                 return
-            vectors = [_unit(vector, label="表达向量") for vector in raw_vectors]
+            vectors = [_unit(tuple(vector), label="表达向量") for vector in raw_vectors]
             dimension = len(vectors[0])
             if any(len(vector) != dimension for vector in vectors):
                 raise ValueError("表达向量数量或维度无效。")
@@ -364,6 +365,9 @@ class ExpressionVectorIndex:
 
     def __init__(self, path: Path) -> None:
         self._path = path.resolve()
+        self._snapshot_lock = Lock()
+        self._snapshot_key: tuple[str, int | None, int] | None = None
+        self._snapshot_vectors: dict[str, tuple[str, array[float], int]] = {}
         with write_transaction(
             self._path, operation="memory.expression_index_schema"
         ) as connection:
@@ -566,7 +570,7 @@ class ExpressionVectorIndex:
         """原子发布一个批次；读者在切换前只看到上一完整版本。"""
         if not entries and not raw_vectors:
             return
-        vectors = [_unit(vector, label="表达向量") for vector in raw_vectors]
+        vectors = [_unit(tuple(vector), label="表达向量") for vector in raw_vectors]
         if len(vectors) != len(entries) or len({len(vector) for vector in vectors}) != 1:
             raise ValueError("表达向量数量或维度无效。")
         dimension = len(vectors[0])
@@ -779,12 +783,24 @@ class ExpressionVectorIndex:
     def indexed(self, space: str, entries: Sequence[LanguageEntry]) -> list[IndexedExpression]:
         """必须同时匹配当前候选键、实时文本指纹和当前模型空间。"""
         eligible = {entry.entry_key: entry for entry in entries}
-        with closing(open_connection(self._path)) as connection:
-            connection.execute("BEGIN")
-            rows = self._read_snapshot_from_connection(connection, space)
+        with self._snapshot_lock:
+            with closing(open_connection(self._path, read_only=True)) as connection:
+                connection.execute("BEGIN")
+                version = self._read_active_version(connection, space)
+                generation = self._read_generation(connection, space)
+                key = (space, version, generation)
+                if key != self._snapshot_key:
+                    rows = self._read_snapshot_from_connection(connection, space, version)
+                    vectors = {
+                        entry_key: (mark, array("d", json.loads(encoded)), cluster)
+                        for entry_key, (mark, encoded, _, cluster) in rows.items()
+                    }
+                    self._snapshot_vectors = vectors
+                    self._snapshot_key = key
+            snapshot = self._snapshot_vectors
         return [
-            IndexedExpression(entry, tuple(json.loads(encoded)), cluster)
-            for key, (mark, encoded, _, cluster) in rows.items()
+            IndexedExpression(entry, vector, cluster)
+            for key, (mark, vector, cluster) in snapshot.items()
             if (entry := eligible.get(key)) is not None and fingerprint(entry) == mark
         ]
 
@@ -938,7 +954,7 @@ def rank_expressions(
 
     普通选词保留 D119 的上限，重排序粗召回使用 D293 的配置上限。
     """
-    query = _unit(raw_query, label="表达查询向量")
+    query = _unit(tuple(raw_query), label="表达查询向量")
     if any(len(item.vector) != len(query) for item in indexed):
         raise ValueError("表达查询与索引向量维度不一致。")
     limit = candidate_limit if rerank_pool else min(candidate_limit, MAX_VECTOR_CANDIDATES)
