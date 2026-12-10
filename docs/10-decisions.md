@@ -10,7 +10,7 @@
 |---|---|---|
 | 核心原则（独立进程/无装饰/器官只给建议/时钟/数据根目录） | D1, D5, D6, D26, D28, D31, D38 | [归档 D1–D200](decisions-archive-d1-d200.md) |
 | 开发与交付流程（设计-实现-复审/不兜底/小步合入/模型分工） | D75, D77, D78, D102–D104, D112 | [归档 D1–D200](decisions-archive-d1-d200.md) |
-| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展/`focus` 精选工作记忆/在线学习对齐） | D125, D218, D293, D294, D296, D336, D337, D345, D356 | 归档 + 本页 |
+| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展/`focus` 精选工作记忆/在线学习对齐） | D125, D218, D293, D294, D296, D336, D337, D345, D356, D359 | 归档 + 本页 |
 | 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错/画像召回与人际口径/错字字频） | D295, D297–D299, D301–D304, D309, D320, D354, D357, D358 | 本页 |
 | 拟人行为与活跃内驱（预期差/多目标/厌倦/昼夜/全局无聊/心流耦合/唤醒极简收口大厅） | D338, D341–D345 | 本页 |
 | 规划器子代理与后台非阻塞派发（主规划器瘦身/单轮并发+等待/依赖开关） | D339 | 本页 |
@@ -22,7 +22,7 @@
 | 文档卫生、后端治理与接口契约（防膨胀/减负/单源配置/OpenAPI 契约） | D311, D312, D317 | 本页 |
 | 验收口径、Phase 4 双手沙箱与 Manual/Auto/Bypass、Phase 5 技能审核 | D313, D314, D315 | 本页 |
 | 模型管理与熔断（三层配置/思考等级/按模型熔断） | D30, D148, D346 | 归档 + 本页 |
-| 回复链路延迟治理（去重索引/账本索引/端到端计时/快速通道/预算） | D347–D353 | 本页 |
+| 回复链路延迟治理（去重索引/账本索引/端到端计时/快速通道/预算/检索热路径） | D347–D353, D359 | 本页 |
 
 ---
 
@@ -473,3 +473,18 @@
 理由：独白是给回复器的表达方向参考，文体、长度和是否存在不应由代码强制；模型反复写无主语中文独白导致校验失败和整轮无回复，违背 D320 减少无谓中断的初衷。D297 的全局独白机制、存储、注入和开关不变，仅其“第一人称”硬校验和 D320 的“1–160 字第一人称”硬校验由本条取代。
 
 实现见 [3.222](tasks/3.222-planner-retry-budget-and-free-monologue.md)。
+
+### D359 · 回复前检索热路径的性能修复（2026-12-10，补充 D351、D353、D354）
+
+核查：按 3.215 的新口径回放最近 245 轮，`replyer_ms` 为 15–24 秒而回复器调用只有 4–11 秒，差额稳定在 10–14 秒；账本时间戳显示 planner 完成后约 7–8 秒才发出表达 embedding，再过 3–4 秒才 rerank。只读实测（同一份 aureus.db）：`LanguageStore.entries(EXPRESSION)` 7112 条约 0.28 秒，`ExpressionVectorIndex.indexed` 7109 条向量约 1.95 秒（逐条 JSON 解码），`rank_expressions` 约 0.94 秒，`_current_fingerprints` 又把候选完整重读 3 次；planner 的 `query_memory` 工具实测 18–29 秒，其中 `PeopleDirectory.recall_profile_summaries()` 对 1051 个联系人逐个打开只读连接并查画像，单次 6.8–11.3 秒；知识向量扫描本身 10681×1024 维约 0.18 秒，不是主因。D353 的 20 秒工具预算只在轮次/工具之间检查，单个 `query_memory` 可以跑满 28 秒；D351 只拆出了网关等待/记账，表达索引与画像枚举仍混在 `replyer_ms`/`planner_ms` 里。
+
+决定：
+1. **表达向量快照缓存**：`ExpressionVectorIndex.indexed()` 在进程内按 `(space, active_version, generation)` 缓存活动快照的已解码向量（`array('d')`，保留 float64 精度），只保留当前空间；版本链或发布代号变化时整体重建。条目仍每次从 `LanguageStore` 现读，指纹过滤规则不变；`_candidates` 在 `reference()` 内只加载一次，供 `indexed` 和第一次指纹核对使用，重排后与终选后仍各做一次现读复核，保持中途变更的现有语义。缓存只省重复读取与解码，不改变候选、阈值、评分和最终入选。
+2. **画像摘要批量枚举**：`PeopleDirectory.recall_profile_summaries(person_ids: Sequence[int] | None = None)` 用一个只读连接完成整批联系人的摘要读取，新增 `history.visible_profile_sections_many()` 在同一事务里逐人复用连接；`person_ids=None` 保持全量，传入时按 id 过滤，空序列返回空。画像正文不做跨调用缓存，来源授权和撤权复核仍每次现读，避免 `recheck_profile_hits` 拿到过期正文。`MemorySummaryIndex._knowledge_items` 接受 `profile_person_ids`，`search_knowledge_vectors` 从 `person_keys` 的 `aureus:<id>` 提取并下传；`recheck_profile_hits` 只枚举命中项涉及的人。
+3. **墙钟预算约束单个工具**：补充 D353，`planner_tool_budget_seconds > 0` 时，工具执行使用剩余预算作为 `asyncio.timeout`；超时把该工具记为 `failed`（原因“工具时间预算已用完”），不伪造结果，结束本轮查询并进入既有的最终终止调用路径。线程中的底层查询被取消等待后可能继续跑完，但不再阻塞规划器；不新增配置。
+4. **观测子阶段**：补充 D351，新增 `expression_recall_ms`（`replyer_ms` 子集）和 `memory_recall_ms`（`context_ms`/`planner_ms` 子集），只用于观察，不加入任何总用时。
+5. **不改召回语义**：候选池、过滤、阈值、评分权重、`expression_selector` 开关、D158 的轮数/工具数上限、D103 的再审协议、防抖与打字延迟均不变。
+
+理由：这两段是当前 30 秒以上回复里未被任何任务覆盖的主要耗时；根因是重复的全量读取与 N+1 连接，而不是模型本身。先修根因，D353 的预算只作为兜底；观测子阶段用于重启后验证收益。
+
+实现见 [3.223](tasks/3.223-reply-retrieval-hot-path-performance.md)。
