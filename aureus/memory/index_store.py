@@ -209,7 +209,8 @@ class MemoryIndexStore(SqliteStoreBase):
         config: MemoryConfig | None = None,
         bundle_attachment_root: Path | None = None,
         write_queue: DatabaseWriteQueue | None = None,
-        profile_summaries: Callable[[], list[tuple[int, str, str]]] | None = None,
+        profile_summaries: Callable[[Sequence[int] | None], list[tuple[int, str, str]]]
+        | None = None,
     ) -> None:
         super().__init__(db_path, write_queue=write_queue)
         self._db_path, self._timeline = self.db_path, timeline

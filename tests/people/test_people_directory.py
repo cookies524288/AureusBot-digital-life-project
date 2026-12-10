@@ -10,7 +10,8 @@ import pytest
 
 from aureus.common import ManualClock
 from aureus.common.sqlite import open_connection
-from aureus.people import PeopleDirectory, PeopleError, PersonKind
+from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory, PeopleError, PersonKind
+from aureus.people import directory as directory_module
 
 NOW = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 USER_ACCOUNTS = [("terminal", "local"), ("qq", "10000")]
@@ -248,8 +249,7 @@ def test_memory_person_keys_include_the_whole_linked_group(directory: PeopleDire
     assert directory.link_person_account(first.id, "wechat", "302")
     with closing(open_connection(directory._db_path)) as conn, conn:
         conn.executemany(
-            "INSERT INTO historical_person_keys(instance, person_key, person_id) "
-            "VALUES (?, ?, ?)",
+            "INSERT INTO historical_person_keys(instance, person_key, person_id) VALUES (?, ?, ?)",
             (("import-a", "alice", first.id), ("import-b", "bob", second.id)),
         )
 
@@ -421,3 +421,72 @@ def test_person_link_and_split_roll_back_if_audit_cannot_be_written(tmp_path: Pa
         with pytest.raises(sqlite3.IntegrityError, match="synthetic audit failure"):
             directory.unlink_person_account(contact.id, "wechat", "102")
         assert directory.linked_person_ids(contact.id) == (contact.id, owner.id)
+
+
+def _profile_contacts(directory: PeopleDirectory) -> list[int]:
+    records = []
+    for number in range(3):
+        records.extend(
+            [
+                HistoricalRecord(
+                    instance="synthetic",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=f"person-{number}",
+                    subject_key=str(number),
+                    account=("qq", str(number)),
+                    name=f"人物{number}",
+                ),
+                HistoricalRecord(
+                    instance="synthetic",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key=f"[{number}]",
+                    subject_key=str(number),
+                    profile_version=1,
+                    summary=f"画像{number}",
+                    occurred_at=NOW.timestamp(),
+                ),
+            ]
+        )
+    directory.publish_history(records)
+    return sorted(person.id for person, _ in directory.browse_people())
+
+
+def test_recall_profile_summaries_uses_one_connection(
+    directory: PeopleDirectory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    person_ids = _profile_contacts(directory)
+    expected = [(pid, f"人物{i}", f"画像{i}") for i, pid in enumerate(person_ids)]
+    opened = []
+    original = directory_module.open_connection
+
+    def counted(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
+        connection = original(path, read_only=read_only)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(directory_module, "open_connection", counted)
+    assert directory.recall_profile_summaries() == expected
+    assert len(opened) == 1
+    assert directory.recall_profile_summaries() == expected
+    assert len(opened) == 2
+
+
+def test_recall_profile_summaries_filters_person_ids(
+    directory: PeopleDirectory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    person_ids = _profile_contacts(directory)
+    expected = [
+        (pid, name, summary)
+        for pid, name, summary in directory.recall_profile_summaries()
+        if pid == person_ids[1]
+    ]
+    assert directory.recall_profile_summaries((person_ids[1],)) == expected
+    assert directory.visible_profile_sections(person_ids[1]) == [expected[0][2]]
+
+    def unexpected(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
+        pytest.fail("空人物序列不应打开数据库")
+
+    monkeypatch.setattr(directory_module, "open_connection", unexpected)
+    assert directory.recall_profile_summaries(()) == []

@@ -1119,16 +1119,27 @@ class PeopleDirectory:
                 conn, person_id, self._clock.now(), refresh_visible or self.profile_refresh_visible
             )
 
-    def recall_profile_summaries(self) -> list[tuple[int, str, str]]:
+    def recall_profile_summaries(
+        self, person_ids: Sequence[int] | None = None
+    ) -> list[tuple[int, str, str]]:
         """读取生效的人物画像摘要，供长期记忆建立派生索引。"""
+        if person_ids is not None and not person_ids:
+            return []
         with closing(open_connection(self._db_path, read_only=True)) as conn:
+            condition = ""
+            if person_ids is not None:
+                condition = f" AND id IN ({','.join('?' for _ in person_ids)})"
             people = conn.execute(
-                "SELECT id, name FROM people WHERE kind='contact' ORDER BY id"
+                f"SELECT id, name FROM people WHERE kind='contact'{condition} ORDER BY id",
+                () if person_ids is None else person_ids,
             ).fetchall()
+            sections = history.visible_profile_sections_many(
+                conn, [row["id"] for row in people], self._clock.now(), self.profile_refresh_visible
+            )
         return [
             (row["id"], row["name"], summary)
             for row in people
-            if (summary := "；".join(self.visible_profile_sections(row["id"])))
+            if (summary := "；".join(sections[row["id"]]))
         ]
 
     def platform_profiles(

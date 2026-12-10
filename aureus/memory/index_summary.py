@@ -1,6 +1,7 @@
 """总结记忆、知识向量及生命周期操作。"""
 
 import asyncio
+import re
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
@@ -73,6 +74,7 @@ class MemorySummaryIndex(MemoryIndexStore):
         self,
         conn: sqlite3.Connection,
         summary_scope: SummaryScope | None,
+        profile_person_ids: Sequence[int] | None = None,
     ) -> Iterator[KnowledgeItem]:
         point = self._clock.now().timestamp()
         rows = conn.execute(
@@ -130,7 +132,7 @@ class MemorySummaryIndex(MemoryIndexStore):
                 )
 
         if self._profile_summaries is not None:
-            for person_id, name, summary in self._profile_summaries():
+            for person_id, name, summary in self._profile_summaries(profile_person_ids):
                 yield KnowledgeItem(
                     "profile",
                     HistoricalMemory(
@@ -150,7 +152,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             return missing_items(
                 conn,
                 space,
-                self._knowledge_items(conn, None),
+                self._knowledge_items(conn, None, None),
                 self._config.knowledge_vector_backfill_batch,
             )
 
@@ -196,13 +198,24 @@ class MemorySummaryIndex(MemoryIndexStore):
         """只召回所选空间中当前内容和启用状态仍匹配的知识。"""
         if not self._config.knowledge_vector_enabled or limit <= 0:
             return []
+        profile_person_ids = (
+            None
+            if person_keys is None
+            else tuple(
+                dict.fromkeys(
+                    int(match.group(1))
+                    for key in person_keys
+                    if (match := re.fullmatch(r"aureus:([+-]?[0-9]+)", key)) is not None
+                )
+            )
+        )
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
             if not vector_available(conn):
                 return []
             items = (
                 item
-                for item in self._knowledge_items(conn, summary_scope)
+                for item in self._knowledge_items(conn, summary_scope, profile_person_ids)
                 if person_keys is None or item.memory.person_key in person_keys
                 if person_keys is None or item.memory.source.table != "profile_summary"
                 or self._profile_summaries is not None
@@ -581,10 +594,19 @@ class MemorySummaryIndex(MemoryIndexStore):
         """重新查询画像提供器，只保留仍可见且正文未变的自动画像。"""
         if not any(hit.requires_profile_recheck for hit in hits):
             return list(hits)
+        person_ids = tuple(
+            dict.fromkeys(
+                hit.source.key[0]
+                for hit in hits
+                if hit.requires_profile_recheck
+                and hit.source is not None
+                and type(hit.source.key[0]) is int
+            )
+        )
         current = {
             (person_id, text)
             for person_id, _name, text in (
-                self._profile_summaries() if self._profile_summaries else ()
+                self._profile_summaries(person_ids) if self._profile_summaries else ()
             )
         }
         return [

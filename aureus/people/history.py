@@ -929,7 +929,31 @@ def visible_profile_sections(
     refresh_visible: RefreshVisible | None = None,
 ) -> list[str]:
     """只返回已绑定来源组当前生效的摘要，复用画像维护的归属、版本和启停检查。"""
+    return visible_profile_sections_many(conn, (person_id,), now, refresh_visible)[person_id]
+
+
+def visible_profile_sections_many(
+    conn: sqlite3.Connection,
+    person_ids: Sequence[int],
+    now: datetime,
+    refresh_visible: RefreshVisible | None = None,
+) -> dict[int, list[str]]:
+    """在同一只读事务内读取整批人物的当前生效摘要（D359）。"""
+    if not person_ids:
+        return {}
     conn.execute("BEGIN")
+    return {
+        person_id: _visible_profile_sections(conn, person_id, now, refresh_visible)
+        for person_id in person_ids
+    }
+
+
+def _visible_profile_sections(
+    conn: sqlite3.Connection,
+    person_id: int,
+    now: datetime,
+    refresh_visible: RefreshVisible | None,
+) -> list[str]:
     result: list[str] = []
     manual: list[str] = []
     for group in _latest_profiles(conn, person_id).values():

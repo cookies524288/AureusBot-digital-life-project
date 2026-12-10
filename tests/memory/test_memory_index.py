@@ -2,7 +2,7 @@
 
 import asyncio
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime
@@ -13,6 +13,7 @@ import pytest
 
 from aureus.common import ManualClock
 from aureus.common.sqlite import WriteGateTimeoutError, open_connection, write_transaction
+from aureus.core.post_baseline_schema import POST_BASELINE_OBJECTS
 from aureus.memory import (
     HistoricalMemory,
     MemoryEntry,
@@ -22,6 +23,7 @@ from aureus.memory import (
     parse_delta,
 )
 from aureus.memory import index_store as index_module
+from aureus.memory.index_store import MemoryHit
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
@@ -65,7 +67,9 @@ async def test_person_recall_filters_facts_profiles_and_history(rig: Rig) -> Non
         assert [hit.text for hit in hits] == ["阿青：居住地点是晴桂巷1号。"]
 
     profiles = [(1, "甲", "甲画像"), (2, "乙", "乙画像")]
-    index._profile_summaries = lambda: profiles
+    index._profile_summaries = lambda person_ids: [
+        profile for profile in profiles if person_ids is None or profile[0] in person_ids
+    ]
     for number, key in enumerate((keys[1], "maibot:fixture:two"), start=1):
         source = MemorySource("fixture", "memory", "paragraphs", (number,))
         index.publish([HistoricalMemory(source, f"档案{number}", person_key=key)])
@@ -73,11 +77,14 @@ async def test_person_recall_filters_facts_profiles_and_history(rig: Rig) -> Non
     await index.publish_knowledge_vectors("synthetic", batch, [(1.0,)] * len(batch))
     profile_source = MemorySource("aureus", "people", "profile_summary", (1,))
     with closing(open_connection(rig.path, read_only=True)) as connection:
-        assert connection.execute(
-            "SELECT count(*) FROM memory_knowledge_vectors "
-            "WHERE embedding_space='synthetic' AND item_kind='profile' AND item_key=?",
-            (profile_source.encode(),),
-        ).fetchone()[0] == 1
+        assert (
+            connection.execute(
+                "SELECT count(*) FROM memory_knowledge_vectors "
+                "WHERE embedding_space='synthetic' AND item_kind='profile' AND item_key=?",
+                (profile_source.encode(),),
+            ).fetchone()[0]
+            == 1
+        )
 
     def search() -> set[str]:
         hits = index.search_knowledge_vectors(
@@ -95,9 +102,7 @@ async def test_person_recall_filters_facts_profiles_and_history(rig: Rig) -> Non
     }
     profiles.clear()
     assert search() == {"阿青：居住地点是晴桂巷1号。", "档案1"}
-    assert "甲画像" not in {
-        hit.text for hit in index.recheck_profile_hits(before_revocation)
-    }
+    assert "甲画像" not in {hit.text for hit in index.recheck_profile_hits(before_revocation)}
 
 
 def test_incremental_batches_skip_and_resume_cursor(
@@ -311,3 +316,60 @@ def test_old_index_migration_and_rebuild_preserve_consolidation_progress(
     batch = index.consolidation_batch(1)
     assert batch is not None
     assert [item.reference for item in batch.items] == [f"timeline:{second.id}"]
+
+
+@pytest.mark.parametrize(
+    "person_keys, expected",
+    [
+        (("aureus:1",), (1,)),
+        (("maibot:fixture:one", "aureus:invalid", "aureus:1:extra"), ()),
+        ((), ()),
+        (None, None),
+    ],
+)
+def test_knowledge_vector_search_passes_profile_person_ids(
+    opened: tuple[TimelineDatabase, MemoryIndex],
+    person_keys: tuple[str, ...] | None,
+    expected: tuple[int, ...] | None,
+) -> None:
+    _, index = opened
+    with write_transaction(index._db_path, operation="test.knowledge_schema") as connection:
+        connection.execute(POST_BASELINE_OBJECTS[("table", "memory_knowledge_vectors")])
+    calls = []
+
+    def profiles(person_ids: Sequence[int] | None) -> list[tuple[int, str, str]]:
+        calls.append(person_ids)
+        return []
+
+    index._profile_summaries = profiles
+    assert index.search_knowledge_vectors("synthetic", (1.0,), 5, person_keys=person_keys) == []
+    assert calls == [expected]
+
+
+def test_recheck_profile_hits_only_checks_hit_persons(
+    opened: tuple[TimelineDatabase, MemoryIndex],
+) -> None:
+    _, index = opened
+    calls = []
+    profiles = [(1, "甲", "甲画像"), (2, "乙", "乙画像")]
+
+    def provider(person_ids: Sequence[int] | None) -> list[tuple[int, str, str]]:
+        calls.append(person_ids)
+        assert person_ids is not None
+        return [profile for profile in profiles if profile[0] in person_ids]
+
+    index._profile_summaries = provider
+    hits = [
+        MemoryHit(
+            None, None, name, text, MemorySource("aureus", "people", "profile_summary", (pid,))
+        )
+        for pid, name, text in profiles
+    ]
+    ordinary = MemoryHit(1, None, "普通", "正文")
+    assert index.recheck_profile_hits([*hits, ordinary]) == [*hits, ordinary]
+    assert calls == [(1, 2)]
+    profiles[:] = [(1, "甲", "甲画像已变化")]
+    assert index.recheck_profile_hits([*hits, ordinary]) == [ordinary]
+    assert calls == [(1, 2), (1, 2)]
+    assert index.recheck_profile_hits([ordinary]) == [ordinary]
+    assert len(calls) == 2
