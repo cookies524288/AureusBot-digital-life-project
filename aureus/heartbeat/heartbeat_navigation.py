@@ -108,6 +108,12 @@ class PlannerNavigation:
         """实时刷新大厅或当前会话窗口。"""
         note_new_messages(self, key, count)
 
+    def _reset_page(self) -> None:
+        """切换或离开会话时清空旧页面的位置与提示。"""
+        self.page_index = self.page_hops = self.pending_newer_count = 0
+        self.page_anchor = None
+        self.last_scroll_note = None
+
     def begin_round(self) -> None:
         """重置当前会话在新 Planner 轮次内的翻页计数。"""
         self.page_hops = 0
@@ -195,9 +201,7 @@ class PlannerNavigation:
         self.conversation_wait = None
         self.activity_at = self.host._clock.now()
         if self.current is None or self.current.key != key:
-            self.page_index = self.page_hops = self.pending_newer_count = 0
-            self.page_anchor = None
-            self.last_scroll_note = None
+            self._reset_page()
             name = (
                 self.host._identity.user.name
                 if key == WEB_KEY
@@ -636,9 +640,7 @@ class PlannerNavigation:
                     preserve_queued=True,
                 )
         self.current = None
-        self.page_index = self.page_hops = self.pending_newer_count = 0
-        self.last_scroll_note = None
-        self.page_anchor = None
+        self._reset_page()
         self.conversation_wait = None
         self.activity_at = host._clock.now()
         await self.render_lobby()
@@ -672,11 +674,7 @@ class PlannerNavigation:
     def rest(self) -> None:
         """一次导航活动结束，下一次可重新使用完整换房额度。"""
         self.current = None
-        self.page_index = 0
-        self.page_hops = 0
-        self.pending_newer_count = 0
-        self.page_anchor = None
-        self.last_scroll_note = None
+        self._reset_page()
         self.hops = 0
         self.pending_entry = None
         self.pending_lobby = None
@@ -697,11 +695,7 @@ class PlannerNavigation:
         ):
             return
         self.current = None
-        self.page_index = 0
-        self.page_hops = 0
-        self.pending_newer_count = 0
-        self.page_anchor = None
-        self.last_scroll_note = None
+        self._reset_page()
 
     async def render_lobby(
         self, *, background: bool = False
@@ -743,9 +737,7 @@ class PlannerNavigation:
         """定时重看仍获准、仍在前台的会话。"""
         self.activity_at = self.host._clock.now()
         if self.current is None or self.current.key != key:
-            self.page_index = self.page_hops = self.pending_newer_count = 0
-            self.page_anchor = None
-            self.last_scroll_note = None
+            self._reset_page()
             return False
         self.conversation_wait = (
             self.host._clock.now() + timedelta(seconds=seconds),
