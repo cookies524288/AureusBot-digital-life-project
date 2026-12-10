@@ -2,7 +2,7 @@
 
 ## 当前基线
 
-- 3.227 架构复审已定位 WebSocket、SQLite 建表脚本和公共层契约三项改动，任务见 `docs/tasks/3.227-backend-modularity.md`。
+- 3.227 已实现并本地提交四步，等主会话验收，详见 `docs/tasks/3.227-backend-modularity.md`。
 
 - 3.226 的七项修复已复审。任务单 `docs/tasks/3.226-conversation-behavior-fixes.md` 记录提交与验证。实机优先观察旧页撤回、进房被打断后的未读及精选滚动摘要。
 
@@ -31,7 +31,7 @@
 
 ## 下一步
 
-1. 评审 3.224 已实现的五个子步骤；3.225 仍按独立任务单安排。
+1. 复审 3.227 代码提交并确认验收意见。
 2. 维护者重启 `Aureus.exe` 后，按各任务单的实机观察项验收 3.210–3.223。
 3. 3.223 完成后用真实一轮对比 `replyer_ms`/`planner_ms` 与 `expression_recall_ms`/`memory_recall_ms`，确认表达索引与画像枚举的耗时下降，再决定是否还需要额外优化。
 

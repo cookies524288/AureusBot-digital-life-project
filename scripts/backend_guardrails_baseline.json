@@ -6,16 +6,16 @@
   "files": {
     "aureus/channels/qq.py": 1075,
     "aureus/cli/debug_restart.py": 1135,
-    "aureus/core/migration_schema.py": 1099,
+    "aureus/core/migration_schema.py": 1098,
     "aureus/heartbeat/context.py": 915,
-    "aureus/heartbeat/inbox_store.py": 1063,
+    "aureus/heartbeat/inbox_store.py": 931,
     "aureus/heartbeat/main_loop.py": 1061,
     "aureus/memory/expression_index.py": 986,
     "aureus/people/directory.py": 1156,
     "aureus/people/history.py": 1348,
     "aureus/web/learning_workbench_api.py": 985,
     "aureus/web/resource_api.py": 917,
-    "aureus/web/server.py": 1478
+    "aureus/web/server.py": 1133
   },
   "functions": {
     "aureus/channels/qq.py::QQChannel.__init__": 15,
