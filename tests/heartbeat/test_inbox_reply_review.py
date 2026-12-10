@@ -74,7 +74,7 @@ class _StreamingOrgans:
 
             choice = json.loads(plan)
             if choice["reply"]:
-                choice["target_record_id"] = request.context["in_reply_to"][-1]
+                choice["target_record_id"] = request.context["in_reply_to_inbox_ids"][-1]
             return plan_response(request, choice)
         assert task == "reply" and not request.stream
         self.replies.append(request)
@@ -202,11 +202,11 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         assert len(organs.replies) == (2 if speak else 1)
         first, retried, review = organs.plans
         assert "小雨" not in first.prompt
-        assert len(first.context["in_reply_to"]) == 1
-        assert len(retried.context["in_reply_to"]) == 2
-        assert review.context["in_reply_to"] == retried.context["in_reply_to"]
+        assert len(first.context["in_reply_to_inbox_ids"]) == 1
+        assert len(retried.context["in_reply_to_inbox_ids"]) == 2
+        assert review.context["in_reply_to_inbox_ids"] == retried.context["in_reply_to_inbox_ids"]
         assert all(
-            request.context["in_reply_to"] == [retried.context["in_reply_to"][-1]]
+            request.context["in_reply_to_inbox_ids"] == [retried.context["in_reply_to_inbox_ids"][-1]]
             for request in organs.replies
         )
         for request in (retried, review, *organs.replies):
@@ -226,7 +226,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         [reference] = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
         assert reference.visibility is VisibilityScope.GROUP
         assert reference.metadata["recipient_id"] == "home-group"
-        assert reference.metadata["in_reply_to"] == review.context["in_reply_to"]
+        assert reference.metadata["in_reply_to_inbox_ids"] == review.context["in_reply_to_inbox_ids"]
         assert reference.content == ("建议回复" if speak else "建议不回复")
         assert _REVIEW_REASON not in reference.content
 
