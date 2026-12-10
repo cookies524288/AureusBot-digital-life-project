@@ -10,11 +10,11 @@
 |---|---|---|
 | 核心原则（独立进程/无装饰/器官只给建议/时钟/数据根目录） | D1, D5, D6, D26, D28, D31, D38 | [归档 D1–D200](decisions-archive-d1-d200.md) |
 | 开发与交付流程（设计-实现-复审/不兜底/小步合入/模型分工） | D75, D77, D78, D102–D104, D112 | [归档 D1–D200](decisions-archive-d1-d200.md) |
-| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展/`focus` 精选工作记忆/在线学习对齐） | D125, D218, D293, D294, D296, D336, D337, D345, D356, D359 | 归档 + 本页 |
+| 记忆与学习（工作记忆边界/Reranker/混合召回/语料策展/`focus` 精选工作记忆/在线学习对齐） | D125, D218, D293, D294, D296, D336, D337, D345, D356, D359, D360 | 归档 + 本页 |
 | 人际、独白与表达（社交账本/内心独白/会话提示/语气纠错/画像召回与人际口径/错字字频） | D295, D297–D299, D301–D304, D309, D320, D354, D357, D358 | 本页 |
 | 拟人行为与活跃内驱（预期差/多目标/厌倦/昼夜/全局无聊/心流耦合/唤醒极简收口大厅） | D338, D341–D345 | 本页 |
 | 规划器子代理与后台非阻塞派发（主规划器瘦身/单轮并发+等待/依赖开关） | D339 | 本页 |
-| 规划器模拟平台前端 UI（伪 CLI 分页视野/全平台目录/原生动作/观察页伪 CLI 窗口/视口同步与唤醒） | D340, D345, D355 | 本页 |
+| 规划器模拟平台前端 UI（伪 CLI 分页视野/全平台目录/原生动作/观察页伪 CLI 窗口/视口同步与唤醒） | D340, D345, D355, D360 | 本页 |
 | 平台与 QQ 空间（QZone 通道/预授权/Gallery 图库/表情与动图发送） | D300, D305, D306, D331 | 本页 |
 | 主机、迁移与并发（Alembic/WAL 备份/host-worker/门闩） | D246–D248, D272–D273 | 本页 |
 | 插件宿主与安全边界（UI 扩展点/后端能力/摘要绑定） | D263–D268 | 本页 |
@@ -499,3 +499,17 @@
 
 补充（2026-12-10）：真实库性能验收改为一次只读探针，只记录耗时与计数，不打印内容、不落盘，也不写成易碎测试；实测 1051 人画像摘要 0.594 秒，7112 条表达条目、7109 条命中向量，`indexed()` 冷读 2.354 秒、热读 0.035 秒，结果记入任务单自检清单。
 补充（2026-12-10）：保持表达候选的复用口径。第一次指纹核对复用 `reference()` 开头的候选读取，因此嵌入与粗排窗口内被停用、移除或修改的条目，其旧正文仍可能进入本次重排或终选请求；重排后与终选后的两次现读复核会将其从最终回复中剔除。保证口径为“最终回复不含已停用或已修改的条目”，不要求下游器官完全看不到旧正文；不恢复嵌入后的全量现读，也不新增按 `entry_key` 复核入围条目的接口。
+
+### D360 · 收件箱作为平台聊天唯一真相源、时间线瘦身、旧消息时效治理与自动引用实时重算（2026-12-10，部分取代 D345、D156 实现口径）
+
+核查：此前虽然在上下文层面实现了伪 CLI 分页视口与 `focus` 精选工作记忆（D345），但底层仍存在结构性耦合：`_take_in_perceptions` 将读到的平台入站消息以 `clock.now()` 逐条抄写进 `timeline`，`conversation_page` 翻页查的是 `timeline` 而非 `inbox_messages`，`refresh_latest_page` 被迫混入负编号假记录导致顺序错乱，`navigation_enter` 填充倒序历史；同时 `priority_messages`、空闲进房与被抢占退回 `_unanswered` 的批次均无过期上限，导致旧消息被改写为当前时间并作为“收到新消息”复活回复，`with_mention_pull` 误把旧未读当成近 5 分钟热聊；此外 D156 自动引用仅在思考前冻结快照上计算（末尾目标距离恒为 0）且按假入库时间算年龄，加之 `reply_outbox` 在 `emoji.before_text=True` 时把引用额度消耗在表情上，导致“离得远的消息自动引用”几乎失效。
+
+决定：
+1. **平台聊天原件以 `inbox_messages` 为唯一真相源，时间线瘦身**：QQ 等平台入站消息不再逐条写入 `timeline` 的 `EVENT_MESSAGE`，由新增 `inbox_projection` 按真实发送/收件时间投影为只读视图；`timeline` 只记录主要事件（自身回复、本地通道、醒停、判断、激素、日程、探索、日记等）。
+2. **伪 CLI 视口与翻页直读 `inbox_messages`**：`conversation_page`、`scroll_page` 与 `refresh_latest_page` 直接分页读取 `inbox_messages`（含入站和已确认外发、排除撤回），使用真实 `inbox_messages.id` 作为翻页锚点，彻底移除 `-message.id` 假记录；修复 `navigation_enter` 倒序历史，视口模式下不再重复拉取 `timeline` 历史。
+3. **`FocusMemory` 复合主键支持双源回查**：通过 Alembic `0017_focus_memory_source_kind` 为 `working_memory_focus_items` / `seen` / `archive` 增加 `source_kind`（`'timeline' | 'inbox'`）复合主键，无损保留历史 `timeline` 条目并支持直接回查 `inbox_messages` 原件。
+4. **旧消息真实时间与时效治理**：全链路保留 `source_timestamp`（缺失回退 `received_at`）真实时间；新增 `inbox_stale_message_seconds`（默认 1800 秒），超过阈值的旧优先未读不再复活混批，退回 `_unanswered` 的过期批次自动清理并写中断留痕；主动进房遇到全员过期未读时以浏览模式打开并标注距今时长；`with_mention_pull` 按真实时间统计近 5 分钟发言；`dialogue_format` 不再把源时间与当前时间并排输出。
+5. **D156 自动引用实时重算与出箱修复**：`auto` 模式在规划后与**文字首段实际投递前**均按 `inbox_store` 实时新消息数与真实年龄重算；`reply_outbox` 禁止 `EmojiReplyPart`（含 `before_text=True`）消费或携带 `quote_source`，确保引用严格落在文字首段；Planner 显式 `always`/`never` 始终优先。
+
+实现见 [3.224](tasks/3.224-inbox-native-viewport-and-timeline-slimming.md)。
+补充（2026-12-10）：3.224 四项实现口径已定：平台会话的 `job.history` 改读 `inbox_messages`；投影记录显式写 `source_kind` 并以 `(source_kind, id)` 作身份；语言学习样本与证据带来源；`in_reply_to` 只放 timeline 编号，inbox 编号走 `in_reply_to_inbox_ids`。
