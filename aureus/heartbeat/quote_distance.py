@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from aureus.heartbeat.inbox_projection import effective_message_time, inbox_message_to_record
+from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.timeline import ActorType, TimelineRecord
 
@@ -64,6 +66,13 @@ class QuoteDistance:
     source_count: int
 
 
+def inbox_quote_distance(store: InboxStore, source: InboxMessage, now: datetime) -> QuoteDistance:
+    """实时计算目标之后的原件数和目标的真实年龄。"""
+    newer = store.count_newer_messages(source.conversation, after_id=source.id)
+    age = (now - effective_message_time(inbox_message_to_record(source))).total_seconds()
+    return QuoteDistance(newer, age, newer + 1)
+
+
 def message_distance_records(
     target: TimelineRecord,
     records: Sequence[TimelineRecord],
@@ -96,7 +105,7 @@ def message_distance_records(
     return measure_quote_distance(
         target.id,
         messages,
-        target_time=target.timestamp,
+        target_time=effective_message_time(target),
         now=now,
     )
 

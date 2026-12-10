@@ -50,6 +50,11 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.planning import (
     Plan,
 )
+from aureus.heartbeat.quote_distance import (
+    QuoteMode,
+    inbox_quote_distance,
+    should_quote,
+)
 from aureus.heartbeat.reply_outbox import (
     AtReplyPart,
     EmojiReplyPart,
@@ -246,6 +251,8 @@ def _send_reply_part(
     on_receipt: PartReceipt | None = None,
     timing: RoundTiming | None = None,
     on_platform_receipt: PlatformPartReceipt | None = None,
+    quote_mode: QuoteMode = "auto",
+    inbox_message_id: int | None = None,
 ) -> bool:
     action = (
         part.action
@@ -324,6 +331,21 @@ def _send_reply_part(
         return False
     quote_source = quote_source and self._can_quote_reply(target)
     is_emoji = isinstance(part, EmojiReplyPart)
+    if (
+        segment == 1 and isinstance(part, (str, AtReplyPart))
+        and not quote_source and quote_mode == "auto" and inbox_message_id is not None
+        and key is not None and self._platform_inbox is not None
+    ):
+        store = self._platform_inbox.store
+        original = store.get_message_by_id(inbox_message_id)
+        if original is not None and original.perception.route == target.route:
+            quote_source = should_quote(
+                "auto", inbox_quote_distance(store, original, self._clock.now()),
+                can_quote=self._can_quote_reply(target),
+                enabled=self._config.quote_auto_enabled,
+                threshold=self._config.quote_distance_threshold,
+                max_age=self._config.quote_max_age_seconds,
+            )
     if (is_emoji or action is not None) and (
         target.channel != "qq" or target.route is None or self._stop_requested
     ):
@@ -575,8 +597,10 @@ def _deliver_reply(
             options.quote_source,
             1,
             None,
-            options.on_receipt,
-            options.timing,
+            quote_mode=options.quote_mode,
+            inbox_message_id=options.inbox_message_id,
+            on_receipt=options.on_receipt,
+            timing=options.timing,
         )
         finish = after_delivery if delivered else after_failure
         if finish is not None:
@@ -602,6 +626,8 @@ def _deliver_reply(
         emoji=options.emoji,
         qq_action=options.qq_action,
         quote_source=options.quote_source,
+        quote_mode=options.quote_mode,
+        inbox_message_id=options.inbox_message_id,
         can_deliver=options.can_deliver,
         on_receipt=options.on_receipt,
         on_platform_receipt=options.on_platform_receipt,

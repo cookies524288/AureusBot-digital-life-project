@@ -10,6 +10,7 @@ from unicodedata import name
 from aureus.common import Clock, HeartbeatConfig
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import Perception, QQChatAction
+from aureus.heartbeat.quote_distance import QuoteMode
 from aureus.heartbeat.reply_records import PLANNED_REPLY_EMOJI
 from aureus.heartbeat.round_timing import RoundTiming
 from aureus.timeline import TimelineRecord
@@ -31,6 +32,8 @@ type _Send = Callable[
         PartReceipt | None,
         RoundTiming | None,
         PlatformPartReceipt | None,
+        QuoteMode,
+        int | None,
     ],
     bool,
 ]
@@ -74,6 +77,8 @@ class _Reply:
     on_failed: Callable[[], None] | None
     can_deliver: _DeliveryGuard | None
     quote_source: bool = False
+    quote_mode: QuoteMode = "auto"
+    inbox_message_id: int | None = None
     delivered: bool = False
     text_parts: int = 0
     on_receipt: PartReceipt | None = None
@@ -175,6 +180,8 @@ class ReplyOutbox:
         emoji: EmojiReplyPart | None = None,
         qq_action: QQChatAction | None = None,
         quote_source: bool = False,
+        quote_mode: QuoteMode = "auto",
+        inbox_message_id: int | None = None,
         can_deliver: _DeliveryGuard | None = None,
         on_receipt: PartReceipt | None = None,
         on_platform_receipt: PlatformPartReceipt | None = None,
@@ -223,6 +230,8 @@ class ReplyOutbox:
             on_failed,
             can_deliver,
             quote_source,
+            quote_mode,
+            inbox_message_id,
             on_receipt=on_receipt,
             on_platform_receipt=on_platform_receipt,
             track_receipts=track_receipts,
@@ -344,22 +353,27 @@ class ReplyOutbox:
                 receipt = self._segment_receipt(reply)
             if reply.track_receipts:
                 receipt = self._track_receipt(address, reply, receipt)
+            is_text = isinstance(content, (str, AtReplyPart))
+            quote_source = reply.quote_source and is_text
             delivered = self._send(
                 reply.target,
                 content,
                 reply.record,
-                reply.quote_source,
+                quote_source,
                 segment,
                 reply.can_deliver,
                 receipt,
                 reply.timing,
                 reply.on_platform_receipt,
+                reply.quote_mode,
+                reply.inbox_message_id,
             )
             if delivered and not reply.track_receipts and reply.on_activity is not None:
                 reply.on_activity()
             if not delivered and (stop_on_failure or isinstance(content, AtReplyPart)):
                 reply.segment_confirmed = False
-            reply.quote_source = False
+            if is_text:
+                reply.quote_source = False
             queue.last_sent_at = self._clock.now()
             if not reply.parts:
                 queue.replies.popleft()

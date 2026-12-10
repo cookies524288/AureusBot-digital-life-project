@@ -497,7 +497,7 @@ class ConversationFlow:
                 _trace_action(job, PlannerAction("reply", "rejected", "回复对象已失效"))
                 return _ThoughtOutcome(declined=True)
             action = None
-            quote_source = self.delivery.quote_decision(selected, decision)
+            quote_source = await asyncio.to_thread(self.delivery.quote_decision, selected, decision)
             if decision.mention_target or decision.mention_user_id is not None:
                 heard = next(
                     (
@@ -546,7 +546,13 @@ class ConversationFlow:
                     selected, decision, target_recall, memory, allow_review=allow_review
                 )
             if result.response is not None:
-                result = replace(result, quote_source=quote_source)
+                result = replace(
+                    result, quote_source=quote_source, quote_mode=decision.quote_mode,
+                    inbox_message_id=(
+                        selected.messages[-1].metadata.get("inbox_message_id")
+                        if selected.messages else None
+                    ),
+                )
             if job.target_builder is not None and result.response is not None:
                 self.feedback._start_judgment(selected, register_judgment)
             return replace(

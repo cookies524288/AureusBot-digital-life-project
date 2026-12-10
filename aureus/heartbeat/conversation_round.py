@@ -56,7 +56,7 @@ from aureus.heartbeat.planning import (
 )
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot, ViewportPage
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
-from aureus.heartbeat.quote_distance import QuoteDistance, message_distance_records
+from aureus.heartbeat.quote_distance import QuoteDistance, QuoteMode, message_distance_records
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.reply_strategy import ReplyStrategy
@@ -460,6 +460,8 @@ class _ThoughtOutcome:
     expression: ExpressionReading = field(default_factory=ExpressionReading)
     target_record_id: int | None = None
     quote_source: bool = False
+    quote_mode: QuoteMode = "auto"
+    inbox_message_id: int | None = None
     timed_out: bool = False
 
 

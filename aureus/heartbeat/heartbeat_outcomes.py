@@ -706,6 +706,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             emoji=outcome.emoji,
             qq_action=outcome.qq_action,
             quote_source=outcome.quote_source,
+            quote_mode=outcome.quote_mode,
+            inbox_message_id=outcome.inbox_message_id,
             can_deliver=None if graceful_local_delivery else can_deliver,
             on_receipt=after_receipt,
             on_platform_receipt=correction_receipt,

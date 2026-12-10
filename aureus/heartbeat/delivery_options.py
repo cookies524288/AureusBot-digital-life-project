@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from aureus.heartbeat.perception import QQChatAction
+from aureus.heartbeat.quote_distance import QuoteMode
 from aureus.heartbeat.reply_outbox import EmojiReplyPart, PartReceipt, PlatformPartReceipt
 from aureus.heartbeat.round_timing import RoundTiming
 
@@ -15,6 +16,8 @@ class ReplyDeliveryOptions:
     emoji: EmojiReplyPart | None = None
     qq_action: QQChatAction | None = None
     quote_source: bool = False
+    quote_mode: QuoteMode = "auto"
+    inbox_message_id: int | None = None
     can_deliver: Callable[[], bool] | None = None
     on_receipt: PartReceipt | None = None
     timing: RoundTiming | None = None

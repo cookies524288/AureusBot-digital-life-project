@@ -61,7 +61,7 @@ from aureus.heartbeat.planning import (
     Plan,
     clean_text,
 )
-from aureus.heartbeat.quote_distance import should_quote
+from aureus.heartbeat.quote_distance import inbox_quote_distance, should_quote
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
     format_recall_hits,
@@ -169,9 +169,16 @@ class ConversationDelivery:
         """只给文字首段计算自动引用；目标失效仍由原有 source_available 拦截。"""
         if plan.reply_mode != "text" or not job.messages:
             return False
+        target = job.messages[-1]
+        now = self._clock.now()
+        distance = job.quote_distance(target, now=now)
+        identifier = target.metadata.get("inbox_message_id")
+        if plan.quote_mode == "auto" and self.inbox_store is not None and type(identifier) is int:
+            original = self.inbox_store.get_message_by_id(identifier)
+            if original is not None and original.conversation == job.history_route:
+                distance = inbox_quote_distance(self.inbox_store, original, now)
         return should_quote(
-            plan.quote_mode,
-            job.quote_distance(job.messages[-1], now=self._clock.now()),
+            plan.quote_mode, distance,
             can_quote=job.can_quote,
             enabled=self._config.quote_auto_enabled,
             threshold=self._config.quote_distance_threshold,
