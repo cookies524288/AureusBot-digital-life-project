@@ -118,39 +118,6 @@ async def test_tool_budget_makes_one_final_terminal_call(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "final_calls", [(), (ToolCall("wait", "wait", {"seconds": 5}), ToolCall("stop", "stop", {}))]
-)
-async def test_planner_logs_final_call_without_single_decision(monkeypatch, final_calls, caplog) -> None:
-    now = 0.0
-    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
-    requests: list[OrganRequest] = []
-
-    async def call(request: OrganRequest) -> OrganResponse:
-        requests.append(request)
-        calls = (_query("query"),) if len(requests) == 1 else final_calls
-        return OrganResponse("planner", "", tool_calls=calls)
-
-    async def retrieve(_words, _limit):
-        nonlocal now
-        now += 2.0
-        return "合成查询结果", None
-
-    actions: list[PlannerAction] = []
-    plan, _ = await dispatch_planner_tools(
-        OrganRequest("planner", "合成来信"),
-        planner_tools(PlannerToolOptions(recall=True)),
-        call,
-        retrieve,
-        actions=actions,
-        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
-    )
-    assert plan is None
-    assert actions[-1].reason == "工具请求无效或不止一个，未执行"
-    assert ("返回了 2 个工具" if final_calls else "没有选择工具（可能只回了文字）") in caplog.text
-
-
-@pytest.mark.asyncio
 async def test_tool_budget_ignores_planner_model_time(monkeypatch) -> None:
     now = 10.0
     monkeypatch.setattr(round_timing, "monotonic", lambda: now)
@@ -220,6 +187,81 @@ async def test_tool_budget_accumulates_only_tool_time(monkeypatch) -> None:
         for item in actions
     )
     assert {tool.name for tool in requests[1].tools} == {"reply", "stop"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extra", "wait"),
+    [(ToolCall("wait", "wait", {"seconds": 5}), 5), (ToolCall("stop", "stop", {}), 0)],
+)
+async def test_final_call_accepts_reply_with_extra_tools(monkeypatch, extra, wait) -> None:
+    now = 0.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    query = _query("query")
+    reply_wait = (
+        _REPLY,
+        extra,
+        query,
+    )
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse(
+            "planner", "", tool_calls=(query,) if len(requests) == 1 else reply_wait
+        )
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 2.0
+        return "合成查询结果", None
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True, conversation_wait=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(budget_seconds=1.0, max_calls_per_round=4),
+    )
+    assert plan is not None and plan.should_reply
+    assert plan.wait_seconds == wait
+    assert any(item.action == extra.name and item.status == "completed" for item in actions)
+    assert any(item.action == "query_memory" and item.status == "not_run" for item in actions)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "final_calls", [(), (ToolCall("wait", "wait", {"seconds": 5}), ToolCall("stop", "stop", {}))]
+)
+async def test_final_call_without_reply_stays_none(monkeypatch, final_calls, caplog) -> None:
+    now = 0.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        calls = (_query("query"),) if len(requests) == 1 else final_calls
+        return OrganResponse("planner", "", tool_calls=calls)
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 2.0
+        return "合成查询结果", None
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "合成来信"),
+        planner_tools(PlannerToolOptions(recall=True)),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+    )
+    assert plan is None
+    assert actions[-1].reason == "工具请求无效或不止一个，未执行"
+    assert ("返回了 2 个工具" if final_calls else "没有选择工具（可能只回了文字）") in caplog.text
 
 
 @pytest.mark.asyncio

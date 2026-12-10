@@ -63,7 +63,7 @@ from aureus.heartbeat.subagent_tools import (
     _ToolArguments,
 )
 from aureus.heartbeat.tool_result_store import ReadToolResult, ToolResultStore
-from aureus.organs import OrganRequest, OrganResponse, ToolExchange, ToolResult
+from aureus.organs import OrganRequest, OrganResponse, ToolCall, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,39 @@ class SubagentDispatch[Recall]:
 
 
 _TERMINAL_TOOLS = frozenset({"wait", "stop", "robot_mark", "finish_subagent"})
+
+
+def _final_decision_calls(
+    calls: tuple[ToolCall, ...],
+    enabled_names: set[str],
+    round_number: int,
+    mark_not_run: Callable[[ToolCall, str], None],
+) -> tuple[ToolCall, ...] | None:
+    """D361：保留最终回复及可合并的终止动作，并为其他动作留痕。"""
+    if not calls:
+        logger.warning("规划器最终调用没有选择工具（可能只回了文字）：轮次=%d", round_number)
+        return None
+    reply = next((call for call in calls if call.name == "reply"), None)
+    if reply is None:
+        if len(calls) > 1:
+            names = ",".join(call.name for call in calls)[:200]
+            logger.warning(
+                "规划器最终调用返回了 %d 个工具：%s（轮次=%d）", len(calls), names, round_number
+            )
+            return None
+        if calls[0].name not in enabled_names:
+            mark_not_run(calls[0], "预算耗尽后的最终调用必须选择终止工具")
+            return ()
+        return calls
+    selected = [reply]
+    for call in calls:
+        if call is reply:
+            continue
+        if call.name in {"wait", "stop"} and call.name in enabled_names:
+            selected.append(call)
+        else:
+            mark_not_run(call, "终止工具已结束规划")
+    return tuple(selected)
 
 
 async def dispatch_planner_tools[Recall](
@@ -283,17 +316,15 @@ async def dispatch_planner_tools[Recall](
                 continue
             mark_invalid_calls(calls)
             break
-        if final_call and len(calls) != 1:
-            if not calls:
-                logger.warning("规划器最终调用没有选择工具（可能只回了文字）：轮次=%d", round_number)
-            else:
-                names = ",".join(call.name for call in calls)[:200]
-                logger.warning("规划器最终调用返回了 %d 个工具：%s（轮次=%d）", len(calls), names, round_number)
-            mark_invalid_calls(calls)
-            break
-        if final_call and calls[0].name not in {tool.name for tool in request.tools}:
-            mark_not_run(calls[0], "预算耗尽后的最终调用必须选择终止工具")
-            break
+        if final_call:
+            enabled_names = {tool.name for tool in request.tools}
+            final_calls = _final_decision_calls(calls, enabled_names, round_number, mark_not_run)
+            if final_calls is None:
+                mark_invalid_calls(calls)
+                break
+            if not final_calls:
+                break
+            calls = final_calls
         if legacy_mode and len(calls) > 1:
             mark_invalid_calls(calls)
             break
@@ -309,11 +340,7 @@ async def dispatch_planner_tools[Recall](
         for call in calls[loop_config.max_calls_per_round :]:
             mark_not_run(call, "超过单轮工具调用上限")
         remaining = loop_config.max_total_calls - total_calls
-        if final_call:
-            selected = tuple(
-                call for call in selected if call.name in {tool.name for tool in request.tools}
-            )
-        elif len(selected) > remaining:
+        if not final_call and len(selected) > remaining:
             for call in selected[remaining:]:
                 mark_not_run(call, "已达到工具总调用上限")
             selected = selected[:remaining]
@@ -588,7 +615,7 @@ async def dispatch_planner_tools[Recall](
                             and (name == "reply" or (continuation and name not in _TERMINAL_TOOLS))
                             and any(
                                 later.name == "wait"
-                                or (continuation and later.name == "stop")
+                                or ((continuation or final_call) and later.name == "stop")
                                 for later in later_calls
                             )
                         ):
