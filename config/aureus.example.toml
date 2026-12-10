@@ -151,7 +151,7 @@ config_version = 1
 # planner_max_calls_per_round = 4
 # planner_max_total_calls = 12
 # planner_duplicate_call_limit = 2
-# Planner 工具循环的墙钟预算；0 关闭，仅受轮数与工具数限制。
+# Planner 工具执行时间累计预算，不含规划模型调用；0 关闭。
 # planner_tool_budget_seconds = 20.0
 # 群聊空闲翻阅前需要连续空闲多久；0 表示不设门槛。
 # inbox_idle_before_reading_seconds = 300.0
