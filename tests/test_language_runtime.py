@@ -41,7 +41,7 @@ from aureus.organs import (
     OrganResponse,
     ToolCall,
 )
-from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
+from aureus.timeline import ActorType, VisibilityScope
 from aureus.web.assemble import open_web
 from aureus.web.auth import PasswordStore
 from aureus.web.language_package_api import register_language_package_routes
@@ -286,10 +286,14 @@ async def test_assembled_language_observation_never_succeeds_without_commit(
 
 
 @pytest.mark.asyncio
-async def test_focus_collects_enabled_group_reply_batch(tmp_path: Path) -> None:
+@pytest.mark.parametrize("focus", [False, True])
+async def test_inbox_and_reply_batch_collect_each_group_message_once(
+    tmp_path: Path, focus: bool
+) -> None:
     paths = _paths(tmp_path)
     paths.runtime_config_file.write_text(
-        "[heartbeat]\nfocus_working_memory_enabled = true\ninbox_debounce_enabled = false\n"
+        f"[heartbeat]\nfocus_working_memory_enabled = {str(focus).lower()}\n"
+        "inbox_debounce_enabled = false\n"
         '[qq]\nenabled = true\naccount_id = "42"\nendpoint = "ws://127.0.0.1:1"\n',
         encoding="utf-8",
     )
@@ -308,6 +312,11 @@ async def test_focus_collects_enabled_group_reply_batch(tmp_path: Path) -> None:
         row = core.inbox_store.add(message)
         assert row is not None
         heart._submit_inbox([row])
+        await heart._take_in_perceptions()
+        for kind in LanguageKind:
+            learner = heart._language_learners[key.language_scope_key(), kind]
+            [sample] = learner.pending.snapshot()
+            assert sample.source_key == f"inbox:{row.id}"
         await heart.beat()
         await heart.wait_for_thought()
         for kind in LanguageKind:
@@ -505,7 +514,7 @@ async def test_learning_cooldown_frequency_and_cancelled_batch_retries(
             dict((term, count) for term, count, _messages in store.frequency_terms(scope))[
                 "月兔冲线"
             ]
-            == 20
+            == 24
         )
 
         def learn_calls() -> int:
@@ -534,7 +543,7 @@ async def test_learning_cooldown_frequency_and_cancelled_batch_retries(
         assert learn_calls() == first_count + 2
         assert heart.language_learning_status()["pending"] == 0
         frequency = dict((term, count) for term, count, _messages in store.frequency_terms(scope))
-        assert frequency["月兔冲线"] > 20 and frequency["再来"] > 0
+        assert frequency["月兔冲线"] == 36 and frequency["再来"] == 24
 
         started = asyncio.Event()
 
@@ -744,9 +753,9 @@ async def test_online_expression_filter_runs_before_write(
             await heart.beat()
             await heart.wait_for_thought()
 
-        records = core.timeline.query(TimelineQuery(event_type="message"))
-        assert {row.content for row in records} == set(original)
-        source_id = next(row.id for row in records if row.content == original[0])
+        records = inbox.list_messages(ConversationKey("qq", "42", "group", "10"), limit=100)
+        assert {row.perception.content for row in records} == set(original)
+        source_id = next(row.id for row in records if row.perception.content == original[0])
         store = LanguageStore(paths.database_file)
         assert {
             entry.text: entry.evidence_ids for entry in store.entries(LanguageKind.EXPRESSION)
@@ -1235,10 +1244,13 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
         assert store.entries(LanguageKind.EXPRESSION) == entries
         assert store.entries(LanguageKind.JARGON) == jargon
         mentioned = set(jargon[0].evidence_ids + jargon[1].evidence_ids)
-        evidence = core.timeline.query(TimelineQuery(event_type="message"))
-        evidence_sources = {
-            row.metadata["source_message_id"] for row in evidence if row.id in mentioned
-        }
+        evidence_sources = set()
+        for sample in stored_samples:
+            if sample is not None and sample.id in mentioned:
+                original = inbox.get_learning_original(sample.conversation, sample.id)
+                assert original is not None
+                evidence_sources.add(original.perception.source_message_id)
+        assert len(evidence_sources) == len(mentioned)
         assert evidence_sources <= {sample.source_message_id for sample in samples}
         assert any(source in evidence_sources for source in (f"sample-{n}" for n in range(16)))
         assert any(source in evidence_sources for source in (f"sample-{n}" for n in range(16, 32)))
