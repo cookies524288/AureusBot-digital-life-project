@@ -99,7 +99,7 @@ class ChineseTypoGenerator:
         if cache_path.exists():
             try:
                 data = json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as error:
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
                 raise RuntimeError(f"读取汉字频率缓存失败：{cache_path}") from error
             if (
                 isinstance(data, dict)

@@ -201,6 +201,16 @@ def test_corrupt_character_frequency_cache_raises_with_path(tmp_path) -> None:
     assert error.value.__cause__ is not None
 
 
+def test_invalid_utf8_character_frequency_cache_raises_with_path_and_cause(tmp_path) -> None:
+    cache_path = tmp_path / "char_frequency.json"
+    cache_path.write_bytes(b"\xff")
+
+    with pytest.raises(RuntimeError, match=re.escape(str(cache_path))) as error:
+        ChineseTypoGenerator._load_character_frequency(tmp_path, {"新": 100})
+
+    assert isinstance(error.value.__cause__, UnicodeDecodeError)
+
+
 @pytest.mark.parametrize(
     ("original_frequency", "candidate_frequency", "candidate_character_frequency", "expected"),
     [
