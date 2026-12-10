@@ -1,6 +1,7 @@
 """D94：用假时钟和假器官检查 QQ 收件箱进入心跳的时机与回投。"""
 
 import asyncio
+import json
 import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -745,6 +746,11 @@ async def test_queued_platform_messages_merge_by_route_and_visibility(tmp_path: 
                 sender,
                 VisibilityScope.GROUP,
                 metadata={
+                    "channel": "qq",
+                    "account_id": "bot",
+                    "message_type": "group",
+                    "recipient_id": "busy",
+                    "message_id": text,
                     "inbox_message_id": message.id,
                     **({"inbox_browsed": True} if browsed else {}),
                 },
@@ -782,6 +788,7 @@ async def test_queued_platform_messages_merge_by_route_and_visibility(tmp_path: 
             "message", hidden.content, ActorType.PERSON, hidden.sender_id, hidden.visibility
         )
         heart._enqueue_reply(_Heard(hidden, hidden_record, False), Priority.CONTACT)
+        organs.plan = json.dumps({"reply": True, "intent": "回应", "target_record_id": ids[-1]})
         await heart._maybe_start_thought()
         await heart.wait_for_thought()
         thought = heart._thought
@@ -827,7 +834,12 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
 
     class StreamingOrgans:
         async def call(self, request: OrganRequest) -> OrganResponse:
-            if request.organ_id == "planner":
+            if request.context.get("task") == "lobby":
+                assert not request.stream
+                return OrganResponse(
+                    request.organ_id, "", tool_calls=(ToolCall("stop", "rest", {}),)
+                )
+            if request.context.get("task") == "plan":
                 assert request.stream
                 plans.append(request)
                 started.set()
@@ -966,7 +978,9 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
         assert len(replies) == 3
         assert all(item.route is not None for item in sent if item.kind is MessageKind.REPLY)
         await receive("ordinary-after-leaving", group="priority-group")
-        assert not heart.is_thinking
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert not heart.is_replying_to(conversation=other)
         assert store.list_unread_conversations()[0].unread_count == 1
     finally:
         await heart.shut_down()
@@ -1718,7 +1732,14 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             for request in reversed(organs.requests)
             if request.context.get("task") == "plan"
         )
-        prompt = dialogue_text(contact_plan)
+        def window_text(request: OrganRequest, remembered: str) -> str:
+            text = dialogue_text(request)
+            start = text.index('{"精选消息":')
+            focus, length = json.JSONDecoder().raw_decode(text[start:])
+            assert any(remembered in row["content"] for row in focus["精选消息"])
+            return text[:start] + text[start + length:]
+
+        prompt = window_text(contact_plan, "private-only")
         assert "消息 private-contact" in prompt and "[图片]" in prompt
         assert "识别出的内容" not in prompt and "private-only" not in prompt
         original = store.find_platform_message(contact_key, "private-contact")
@@ -1747,7 +1768,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             if request.context.get("task") == "plan" and len(request.context["in_reply_to"]) > 1
         )
         assert len(group_request.context["in_reply_to"]) == 2
-        group_prompt = dialogue_text(group_request)
+        group_prompt = window_text(group_request, "private-contact")
         assert "private-contact" not in group_prompt and "识别出的内容" not in group_prompt
         assert "night-ordinary" in group_prompt and "priority" in group_prompt
         # D145：同会话未读在这轮统一推进水位，不留成积压。
