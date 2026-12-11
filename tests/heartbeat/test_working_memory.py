@@ -166,7 +166,7 @@ async def test_prepare_builds_single_summary_request(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("invalid", ["", "摘" * 801, None], ids=["empty", "too-long", "failed"])
 async def test_legacy_summary_is_preserved_until_success(
-    tmp_path: Path, invalid: str | None
+    tmp_path: Path, invalid: str | None, caplog: pytest.LogCaptureFixture
 ) -> None:
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
@@ -199,6 +199,9 @@ async def test_legacy_summary_is_preserved_until_success(
         assert batch is not None
         assert json.loads(batch.requests[0][1].prompt)["旧摘要"] == old
         await memory.finish(await summarize(batch, invalid_result), clock.now())
+        if invalid is not None:
+            reason = "empty" if not invalid else "too_long"
+            assert f"through={batch.through} reason={reason} chars={len(invalid)}" in caplog.text
         assert await memory.summaries() == {"all": old}
         data = json.loads((await memory.context(exclude=())).split("\n", 1)[1])
         assert data["滚动摘要"] == [old]

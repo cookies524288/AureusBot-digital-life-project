@@ -365,6 +365,10 @@ def _validate_relations(delta: SummaryDelta, groups: list[set[str]], retired: se
         raise ValueError("更正后仍输出被替代的旧值")
 
 
+class SummaryEvidenceError(ValueError):
+    """结构有效但与当前窗口的事实或证据不一致。"""
+
+
 def parse_delta(text: str, window: SummaryWindow) -> SummaryDelta:
     """解析严格 JSON，保留合法空与错误的区别。"""
 
@@ -375,5 +379,8 @@ def parse_delta(text: str, window: SummaryWindow) -> SummaryDelta:
         return properties
 
     delta = SummaryDelta.model_validate(json.loads(text, object_pairs_hook=unique_properties))
-    validate_delta(delta, window)
+    try:
+        validate_delta(delta, window)
+    except ValueError as error:
+        raise SummaryEvidenceError(str(error)) from error
     return delta

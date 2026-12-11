@@ -339,19 +339,33 @@ class WorkingMemory:
 
 
 async def summarize(
-    batch: SummaryBatch, call: Callable[[OrganRequest], Awaitable[OrganResponse]]
+    batch: SummaryBatch,
+    call: Callable[[OrganRequest], Awaitable[OrganResponse]],
+    *,
+    mode: str = "rolling",
 ) -> SummaryOutcome:
     """后台只取建议，任何一份失败则本批不更新。"""
     summaries: dict[str, str] = {}
     for scope, request in batch.requests:
         try:
             response = await call(request)
-        except Exception:
-            logger.exception("工作记忆压缩器官调用失败")
+        except Exception as error:
+            logger.warning(
+                "工作记忆压缩器官调用失败 mode=%s through=%d reason=%s",
+                mode,
+                batch.through,
+                type(error).__name__,
+            )
             return SummaryOutcome(batch.through)
         text = response.suggestion.strip()
         if not text or len(text) > _SUMMARY_MAX_CHARS:
-            logger.warning("工作记忆压缩器官返回的摘要为空或超过长度上限")
+            logger.warning(
+                "工作记忆摘要校验失败 mode=%s through=%d reason=%s chars=%d",
+                mode,
+                batch.through,
+                "empty" if not text else "too_long",
+                len(text),
+            )
             return SummaryOutcome(batch.through)
         summaries[scope] = text
     return SummaryOutcome(batch.through, summaries, batch.trimmed, batch.revision)

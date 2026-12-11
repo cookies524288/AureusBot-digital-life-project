@@ -177,7 +177,7 @@ class FocusMemory:
             request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
             batch = SummaryBatch(selected_keys[-1][1], ((ALL_SCOPE, request),))
             try:
-                outcome = await summarize(batch, call)
+                outcome = await summarize(batch, call, mode="focus")
                 content = outcome.summaries[ALL_SCOPE] if outcome.summaries else ""
                 if not content.strip():
                     self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)

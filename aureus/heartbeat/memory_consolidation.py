@@ -15,6 +15,7 @@ from aureus.common import MemoryConfig
 from aureus.common.prompt_text import PromptTemplate
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.memory import MemoryIndex, SummaryDelta, SummaryWindow, parse_delta
+from aureus.memory.summary_protocol import SummaryEvidenceError
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
 
@@ -185,8 +186,17 @@ async def _extract(
                 model_preference=preference,
             )
         )
-        if not response.tool_calls:
-            return parse_delta(response.suggestion, window)
-    except (CallRejectedError, OrganCallError, PermissionError, ValueError):
-        logger.warning("长期记忆总结未成功；保留原游标")
+    except (CallRejectedError, OrganCallError, PermissionError, ValueError) as error:
+        reason = type(error).__name__
+    else:
+        if response.tool_calls:
+            reason = "unexpected_tools"
+        else:
+            try:
+                return parse_delta(response.suggestion, window)
+            except SummaryEvidenceError:
+                reason = "evidence"
+            except ValueError:
+                reason = "format"
+    logger.warning("长期记忆总结未成功；保留原游标 start=%d reason=%s", window.start, reason)
     return None

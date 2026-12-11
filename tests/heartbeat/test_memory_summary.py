@@ -168,7 +168,9 @@ def _answer(
 
 
 @pytest.mark.asyncio
-async def test_only_explicit_empty_advances_and_cancel_does_not_consume_window(rig: Rig) -> None:
+async def test_only_explicit_empty_advances_and_cancel_does_not_consume_window(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+) -> None:
     rig.add("m1", "我住在晴桂巷。")
     rig.add("m2", "合成上下文")
     attempts = iter([OrganCallError("summarizer", ["离线失败"]), "[]", "{", _EMPTY])
@@ -199,6 +201,8 @@ async def test_only_explicit_empty_advances_and_cancel_does_not_consume_window(r
         assert rig.index.summary_reference(rig.scope) == (0, (), ())
     assert (await rig.runner.run(answer, _PREFERENCE)).completed
     assert rig.index.summary_reference(rig.scope) == (2, (), ())
+    assert "reason=OrganCallError" in caplog.text and "reason=format" in caplog.text
+    assert "离线失败" not in caplog.text
 
 
 @pytest.mark.asyncio
