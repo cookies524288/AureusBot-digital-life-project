@@ -4,8 +4,8 @@
 
 | 要做什么 | 去哪里 | 可直接搜索的名字 |
 |---|---|---|
-| 查 QQ 聊天记录、调整聊天节奏、扩展规划工具 | [后端 · 行为与活动](behavior.md) | `EffectiveActivity`、`stimulus_action`、`relieve` |
-| 接入新通道、模型、插件或后台任务 | [后端 · 运行与扩展](backend.md#运行与扩展) | `open_core`、`SafetyGateway`、`PluginContext`、`register_handler` |
+| 查会话旧消息、调整聊天节奏、扩展规划工具 | [后端 · 行为与活动](behavior.md) | `EffectiveActivity`、`stimulus_action`、`relieve` |
+| 读 QQ 合并转发、接入通道、模型、插件或后台任务 | [后端 · 运行与扩展](backend.md#运行与扩展) | `open_core`、`SafetyGateway`、`PluginContext`、`register_handler` |
 | 找到一条消息、一个人或一条记忆的写入接口 | [后端 · 状态与原件](backend.md#状态与原件) | `ConversationKey`、`TimelineQuery`、`PeopleDirectory`、`MemoryIndex` |
 | 增加观察指标或通知页面刷新 | [后端 · 网页与观测](backend.md#网页与观测)、[前端手册](frontend.md) | `WebAppContext`、`LiveEvent`、`useConsoleLive` |
 | 找页面、公共组件、图标、材质和动效 | [前端 · 控制台开发](frontend.md) | `consoleDestinations`、`src/ui`、`tokens.css` |
