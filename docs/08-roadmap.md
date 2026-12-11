@@ -374,6 +374,7 @@
 | 3.229 | — | [回复链路无声结束与收件箱实时活动刷新](tasks/3.229-reply-chain-silence-and-inbox-live-refresh.md) | 已合入，待实机验收 |
 | 3.230 | D364 | [旧迁移语料与梗百科插件](tasks/3.230-language-and-meme-wiki.md) | 已合入，待实机验收 |
 | 3.231 | D365 | [收件箱头像稳定地址与浏览器缓存](tasks/3.231-avatar-cache-by-account.md) | 待评审，待实机验收 |
+| 3.232 | D366 | [视觉图片识别并行与规划器直传](tasks/3.232-parallel-vision-input.md) | 实现中 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
