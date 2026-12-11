@@ -1,6 +1,7 @@
 """记忆检索与召回排序（D80）。"""
 
 import asyncio
+import json
 import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Sequence
@@ -15,7 +16,6 @@ from aureus.common.write_queue import WritePriority
 from aureus.memory.consolidation import (
     feedback_weight,
     reinforced_retention_weight,
-    retention_weight,
 )
 from aureus.memory.edits import (
     effective_keyword_conditions,
@@ -59,13 +59,10 @@ def _search_extracted(
     keywords: Sequence[str],
     filters: Sequence[str],
     filter_parameters: Sequence[str | int | float],
-    now: datetime,
-    half_life_days: float,
     limit: int,
 ) -> list[MemoryHit]:
     """查询旧版已提取的事实正文；时间线只判定来源资格并提供定位。"""
     aliases, terms = keyword_conditions(keywords, "memory_extracted_fts", "rowid")
-    conn.create_function("retention_weight", 3, retention_weight, deterministic=True)
     conn.create_function("is_message_excerpt", 2, is_message_excerpt, deterministic=True)
     rows = conn.execute(
         "WITH matches AS (SELECT rowid, "
@@ -85,13 +82,13 @@ def _search_extracted(
               AND c.kind IN ('fact', 'preference') AND has_knowledge_text(c.content)
               AND NOT is_message_excerpt(c.content, t.content)
         )
-        SELECT eligible.*, words * retention_weight(?, last_seen, ?) AS relevance
+        SELECT eligible.*, words AS relevance
         FROM eligible LEFT JOIN memory_edits edit ON edit.kind = 'live'
              AND edit.entry_id = eligible.record_id
         WHERE edit.edited_content IS NULL AND """
         + " AND ".join(filters)
         + " ORDER BY relevance DESC, recorded_at DESC, record_id DESC, fingerprint",
-        [*terms, *terms, now.timestamp(), half_life_days, *filter_parameters],
+        [*terms, *terms, *filter_parameters],
     )
     hits: dict[str, MemoryHit] = {}
     for row in rows:
@@ -112,6 +109,20 @@ def _search_extracted(
     return list(hits.values())
 
 
+def _reinforcement_kind(key: str) -> str:
+    """沿用已部署的派生记录键，区分时间线与其他知识原件。"""
+    if key.startswith("timeline:"):
+        return "timeline"
+    source = MemorySource.decode(key)
+    if source.instance == "aureus":
+        return {
+            "summary_facts": "fact",
+            "summary_deltas": "summary",
+            "extracted_facts": "candidate",
+        }.get(source.table, "history")
+    return "history"
+
+
 class MemoryIndex(MemorySummaryIndex):
     """用已授权的索引、会话和摘要证据计算召回结果。"""
 
@@ -123,17 +134,13 @@ class MemoryIndex(MemorySummaryIndex):
         previous: str | None = None,
         feedback: bool = False,
     ) -> Callable[[sqlite3.Connection], None] | None:
-        """记录真实投递或人工评价，撤销时恢复票数。"""
+        """记录进入规划器的来源或独立的人工评价。"""
         if not self._config.reinforcement_enabled and not feedback:
             return None
-        keys = [
-            (kind, key)
-            for key in dict.fromkeys(sources)
-            if (kind := self._reinforce_kind(MemorySource.decode(key))) is not None
-        ]
+        keys = [(_reinforcement_kind(key), key) for key in dict.fromkeys(sources)]
         if not keys:
             return None
-        count = int(self._config.reinforcement_enabled and (not feedback or rating == "useful"))
+        count = int(not feedback)
         useful = int(rating == "useful") - int(previous == "useful")
         negative = int(rating == "not_useful") - int(previous == "not_useful")
 
@@ -157,7 +164,7 @@ class MemoryIndex(MemorySummaryIndex):
         return record
 
     async def reinforce_recall(self, sources: Iterable[str]) -> None:
-        """按已投递回复引用强化派生记忆。"""
+        """按实际输入规划器的来源强化长期记忆。"""
         record = self.recall_reinforcement_change(sources)
         if record is None:
             return
@@ -179,39 +186,59 @@ class MemoryIndex(MemorySummaryIndex):
 
     def _recall_weights(self, hits: dict[str, MemoryHit]) -> dict[str, float]:
         config = self._config
-        keys = {
-            key: kind
-            for key, hit in hits.items()
-            if hit.source is not None and (kind := self._reinforce_kind(hit.source)) is not None
-        }
-        if not keys or not (config.recall_feedback_enabled or config.reinforcement_enabled):
+        if not hits or not (config.recall_feedback_enabled or config.reinforcement_enabled):
             return {}
         now = self._clock.now().timestamp()
+        rows: dict[str, sqlite3.Row] = {}
+        if self._conn is not None:
+            with closing(open_connection(self._db_path, read_only=True)) as conn:
+                if vector_available(conn):
+                    # 用已有复合主键批读本次候选，避免按条往返。
+                    keys = [(_reinforcement_kind(key), key) for key in hits]
+                    rows = {
+                        row["item_key"]: row
+                        for row in conn.execute(
+                            "SELECT * FROM memory_reinforcement WHERE (item_kind,item_key) IN "
+                            "(SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]') "
+                            "FROM json_each(?))",
+                            (json.dumps(keys),),
+                        )
+                    }
         result: dict[str, float] = {}
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
-            if not vector_available(conn):
-                return {}
-            for key, kind in keys.items():
-                row = conn.execute(
-                    "SELECT * FROM memory_reinforcement WHERE item_kind=? AND item_key=?",
-                    (kind, key),
-                ).fetchone()
-                weight = (
-                    feedback_weight(row["useful_votes"], row["not_useful_votes"])
-                    if (row is not None and config.recall_feedback_enabled)
-                    else 1.0
+        for key, hit in hits.items():
+            row = rows.get(key)
+            weight = (
+                feedback_weight(row["useful_votes"], row["not_useful_votes"])
+                if row is not None and config.recall_feedback_enabled
+                else 1.0
+            )
+            count = row["reinforce_count"] if row is not None else 0
+            last_seen = hit.recorded_at.timestamp() if hit.recorded_at is not None else None
+            if count and row is not None:
+                reinforced = row["last_reinforced_at"]
+                last_seen = max(last_seen, reinforced) if last_seen is not None else reinforced
+            if config.reinforcement_enabled and last_seen is not None:
+                weight *= reinforced_retention_weight(
+                    now,
+                    last_seen,
+                    config.consolidation_half_life_days,
+                    config.reinforcement_max_half_life_days,
+                    count,
                 )
-                timestamp = hits[key].recorded_at
-                if config.reinforcement_enabled and timestamp is not None:
-                    weight *= reinforced_retention_weight(
-                        now,
-                        max(timestamp.timestamp(), row["last_reinforced_at"] if row else 0),
-                        config.consolidation_half_life_days,
-                        config.reinforcement_max_half_life_days,
-                        row["reinforce_count"] if row else 0,
-                    )
-                result[key] = weight
+            result[key] = weight
         return result
+
+    def rank_recalled(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
+        """将精排顺序的倒数排名分与留存权重结合。"""
+        weights = self._recall_weights({key: hit for hit in hits if (key := hit.recall_key)})
+        ranked = sorted(
+            enumerate(hits, 1),
+            key=lambda item: (
+                weights.get(item[1].recall_key or "", 1.0) / (self._config.rrf_k + item[0])
+            ),
+            reverse=True,
+        )
+        return [hit for _, hit in ranked]
 
     def fuse_recall(
         self,
@@ -219,6 +246,8 @@ class MemoryIndex(MemorySummaryIndex):
         vector: Sequence[MemoryHit],
         graph: Sequence[MemoryHit],
         limit: int,
+        *,
+        apply_retention: bool = True,
     ) -> list[MemoryHit]:
         """按稳定来源聚合三路结果；贡献相同按来源键排序。"""
         results: dict[str, MemoryHit] = {}
@@ -233,13 +262,15 @@ class MemoryIndex(MemorySummaryIndex):
                 continue
             seen: set[str] = set()
             for rank, hit in enumerate(hits, 1):
-                key = hit.source.encode() if hit.source else f"timeline:{hit.record_id}"
+                key = hit.recall_key
+                if key is None:
+                    continue
                 if key in seen:
                     continue
                 seen.add(key)
                 results.setdefault(key, hit)
                 scores[key] = scores.get(key, 0.0) + weight / (config.rrf_k + rank)
-        weights = self._recall_weights(results)
+        weights = self._recall_weights(results) if apply_retention else {}
         order = sorted(scores, key=lambda key: (-scores[key] * weights.get(key, 1.0), key))
         return [results[key] for key in order[:limit]]
 
@@ -256,6 +287,7 @@ class MemoryIndex(MemorySummaryIndex):
         include_user_extractions: bool = True,
         summary_scope: SummaryScope | None = None,
         fact_only: bool | None = None,
+        apply_retention: bool = True,
     ) -> list[MemoryHit]:
         """在同一次查询内召回历史与新经历，按稳定人物键和时间过滤。"""
         clauses, terms = effective_keyword_conditions(
@@ -300,7 +332,8 @@ class MemoryIndex(MemorySummaryIndex):
             parameters.extend(exclude_ids)
         evidence_where = where[1:] if clauses else where
         evidence_parameters = parameters[len(terms) :]
-        parameters.append(limit)
+        candidate_limit = limit * 3 if apply_retention else limit
+        parameters.append(candidate_limit)
         rank_prefix, score, rank_parameters = effective_ranked_matches(
             keywords, "memory_index", "memory_index.rowid"
         )
@@ -366,9 +399,7 @@ class MemoryIndex(MemorySummaryIndex):
                         keywords,
                         evidence_where,
                         evidence_parameters,
-                        now,
-                        self._config.consolidation_half_life_days,
-                        limit,
+                        candidate_limit,
                     )
                 )
             if (
@@ -391,7 +422,7 @@ class MemoryIndex(MemorySummaryIndex):
                         keywords,
                         self.summary_evidence,
                         self.summary_scope_allowed,
-                        limit,
+                        candidate_limit,
                         since=since,
                         before=before,
                         person_ids=person_ids,
@@ -406,7 +437,7 @@ class MemoryIndex(MemorySummaryIndex):
                         summary_scope,
                         keywords,
                         self.summary_evidence,
-                        limit,
+                        candidate_limit,
                         since=since,
                         before=before,
                         person_ids=person_ids,
@@ -467,7 +498,7 @@ class MemoryIndex(MemorySummaryIndex):
             history = search_history(
                 conn,
                 keywords,
-                limit,
+                candidate_limit,
                 now=now,
                 person_keys=person_keys,
                 window_person_keys=window_person_keys,
@@ -491,9 +522,14 @@ class MemoryIndex(MemorySummaryIndex):
             )
             for record, score, sparse_score in history
         )
+        weights = (
+            self._recall_weights({key: hit for hit in hits if (key := hit.recall_key)})
+            if apply_retention
+            else {}
+        )
         hits.sort(
             key=lambda hit: (
-                hit.relevance,
+                (hit.relevance or 1.0) * weights.get(hit.recall_key or "", 1.0),
                 hit.recorded_at.timestamp() if hit.recorded_at else float("-inf"),
             ),
             reverse=True,

@@ -8,7 +8,7 @@ from alembic import command
 
 from aureus.common.sqlite import open_connection
 from aureus.core.migrations import _alembic_config
-from aureus.memory import MemoryHit, MemorySource, parse_delta
+from aureus.memory import HistoricalMemory, MemoryHit, MemorySource, parse_delta
 from aureus.memory.consolidation import feedback_weight, reinforced_retention_weight
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
@@ -90,3 +90,60 @@ async def test_reinforcement_extends_effective_half_life_with_fake_clock(
     )
     assert feedback_weight(100, 0) == 1.5
     assert feedback_weight(0, 100) == 0.5
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.parametrize("table", ["paragraphs", "episodes", "fact_claims"])
+@pytest.mark.asyncio
+async def test_planner_recall_ranks_all_memory_types_without_expiring_sources(
+    rig: Rig, table: str
+) -> None:
+    old = MemorySource("fixture", "memory", table, (1,))
+    recent = MemorySource("fixture", "memory", table, (2,))
+    stamp = rig.clock.now()
+    rig.index.publish([HistoricalMemory(old, "上次星图只有南门二", recorded_at=stamp)])
+    rig.clock.advance(timedelta(days=3650))
+    rig.index.publish([HistoricalMemory(recent, "本次星图", recorded_at=rig.clock.now())])
+    hits = rig.index.search(["星图"], (), 2)
+    assert [hit.source for hit in hits] == [recent, old]
+    assert [hit.source for hit in rig.index.search(["南门二"], (), 1)] == [old]
+    assert rig.index.rank_recalled(list(reversed(hits))) == hits
+
+    await rig.index.reinforce_recall([old.encode(), old.encode()])
+    rig.clock.advance(timedelta(days=45))
+    rig.index.close()
+    rig.index.open()
+    assert rig.index.search(["星图"], (), 1)[0].source == old
+    assert rig.index.fuse_recall(hits, (), (), 2) == hits[::-1]
+    assert rig.index.rank_recalled(hits) == hits[::-1]
+    assert rig.index.get_history(old) == HistoricalMemory(
+        old, "上次星图只有南门二", recorded_at=stamp
+    )
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.asyncio
+async def test_undated_source_and_timeline_use_real_recall_time_not_feedback(rig: Rig) -> None:
+    source = MemorySource("fixture", "memory", "paragraphs", (1,))
+    undated = MemoryHit(None, None, "", "无日期", source)
+    timeline = MemoryHit(2, rig.clock.now(), "", "日记")
+    assert timeline.recall_key == "timeline:2"
+    await rig.index.reinforce_recall([source.encode(), "timeline:2"])
+    recalled_at = rig.clock.now().timestamp()
+    rig.clock.advance(timedelta(days=45))
+    change = rig.index.recall_reinforcement_change(
+        [source.encode()], feedback=True, rating="useful"
+    )
+    assert change is not None
+    with closing(open_connection(rig.path)) as conn, conn:
+        change(conn)
+        rows = conn.execute(
+            "SELECT item_key,reinforce_count,last_reinforced_at,useful_votes "
+            "FROM memory_reinforcement ORDER BY item_key"
+        ).fetchall()
+    assert [tuple(row) for row in rows] == [
+        (source.encode(), 1, recalled_at, 1),
+        ("timeline:2", 1, recalled_at, 0),
+    ]
+    fresh = MemoryHit(3, rig.clock.now(), "", "刚写的日记")
+    assert rig.index.rank_recalled([undated, timeline, fresh]) == [fresh, undated, timeline]

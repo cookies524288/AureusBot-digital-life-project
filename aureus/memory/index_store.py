@@ -183,6 +183,13 @@ class MemoryHit:
     original_text: str | None = None
 
     @property
+    def recall_key(self) -> str | None:
+        """各路候选和规划器共用的稳定来源键。"""
+        if self.source is not None:
+            return self.source.encode()
+        return f"timeline:{self.record_id}" if self.record_id is not None else None
+
+    @property
     def requires_summary_recheck(self) -> bool:
         """派生总结材料在发出前需重核其平台证据。"""
         return self.source is not None and self.source.table in ("summary_facts", "summary_deltas")
@@ -405,18 +412,6 @@ class MemoryIndexStore(SqliteStoreBase):
             )
             for item in records
         ]
-
-    @staticmethod
-    def _reinforce_kind(source: MemorySource) -> str | None:
-        return (
-            {
-                "summary_facts": "fact",
-                "summary_deltas": "summary",
-                "extracted_facts": "candidate",
-            }.get(source.table)
-            if source.instance == "aureus"
-            else None
-        )
 
     def get_history(self, source: MemorySource) -> HistoricalMemory | None:
         """读指定记忆原件及证据，包括归档记录但不读取平台消息。"""
