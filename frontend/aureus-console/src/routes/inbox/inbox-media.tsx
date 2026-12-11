@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import type { QueryClient } from '@tanstack/react-query'
+import { getAuth, subscribeAuth } from '../../lib/auth'
 
 import { Button, Dialog } from '../../ui'
 
 import { apiData, apiFile, ApiError } from '../../lib/api'
 import { ShellIcon } from '../../shell-icons'
-import { catalogKey, conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
+import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
 import type { ConversationEntry, ConversationKey, ThreadMessage } from './inbox-data'
 
 const mediaLifetime = 30_000
@@ -66,6 +66,7 @@ function catalogAvatarPath(entry: ConversationEntry) {
 
 export function makeMediaSession() {
   const cache = new Map<string, { kind: MediaKind; blob: Blob; expires: number }>()
+  const pending = new Map<object, string>()
   let active = 0
   const queue: (() => void)[] = []
 
@@ -77,6 +78,8 @@ export function makeMediaSession() {
       cache.set(path, cached)
       return cached
     }
+    const ticket = {}
+    pending.set(ticket, path)
     if (active < 3) {
       active += 1
     } else {
@@ -87,6 +90,7 @@ export function makeMediaSession() {
           resolve()
         }
         const cancel = () => {
+          pending.delete(ticket)
           queue.splice(queue.indexOf(start), 1)
           reject(signal.reason)
         }
@@ -96,6 +100,7 @@ export function makeMediaSession() {
     }
     try {
       signal.throwIfAborted()
+      if (!pending.has(ticket)) throw new DOMException('缓存已失效', 'AbortError')
       const blob = await apiFile(path, { signal }).catch((error: unknown) => {
         signal.throwIfAborted()
         if (error instanceof ApiError && error.status > 0) {
@@ -105,6 +110,7 @@ export function makeMediaSession() {
         throw error
       })
       signal.throwIfAborted()
+      if (!pending.has(ticket)) throw new DOMException('缓存已失效', 'AbortError')
       if (!imageTypes.has(blob.type)) throw new Error('服务未返回支持的图片。')
       const [maxEntries, maxBytes] = mediaBudgets[kind]
       const item = { kind, blob, expires: performance.now() + mediaLifetime }
@@ -119,25 +125,30 @@ export function makeMediaSession() {
       }
       return item
     } finally {
+      pending.delete(ticket)
       active -= 1
       queue.shift()?.()
     }
   }
-  return { load, clear: () => cache.clear() }
+  function clear(scope?: ConversationKey) {
+    if (!scope) {
+      cache.clear()
+      pending.clear()
+      return
+    }
+    const suffix = `?${conversationScope(scope)}`
+    for (const path of cache.keys()) if (path.endsWith(suffix)) cache.delete(path)
+    for (const [ticket, path] of pending) if (path.endsWith(suffix)) pending.delete(ticket)
+  }
+  return { load, clear }
 }
 
 export type MediaSession = ReturnType<typeof makeMediaSession>
 
-const catalogMediaKey = [...catalogKey, 'media'] as const
-
-export function getCatalogMediaSession(client: QueryClient) {
-  return client.getQueryData<MediaSession>(catalogMediaKey)
-}
-
-export function retainCatalogMediaSession(client: QueryClient, media: MediaSession) {
-  // 登录层销毁 QueryClient 缓存。这里只存 Blob，不存跨路由生存的对象 URL。
-  client.setQueryData(catalogMediaKey, media)
-}
+export const inboxMediaSession = makeMediaSession()
+subscribeAuth(() => {
+  if (getAuth().mode !== 'ready') inboxMediaSession.clear()
+})
 
 export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial = '•' }: {
   path: string; kind: MediaKind; label: string; media: MediaSession; onDenied: (error: unknown) => void; avatarInitial?: string

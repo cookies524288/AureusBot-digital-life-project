@@ -9,7 +9,7 @@ import { ShellIcon } from '../../shell-icons'
 import { catalogKey, catalogOptions, conversationGroups, conversationId, isAccessDenied, queryErrorMessage, removeConversationQueries, selectedConversation } from './inbox-data'
 import type { ConversationEntry, InboxView } from './inbox-data'
 import { inboxTime } from './inbox-display'
-import { getCatalogMediaSession, InboxAvatar, makeMediaSession, retainCatalogMediaSession } from './inbox-media'
+import { InboxAvatar, inboxMediaSession } from './inbox-media'
 import { qzoneStatusOptions, QzoneStatusPanel } from './qzone-status'
 import { SessionSettingsDialog } from './session-settings'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
@@ -27,7 +27,7 @@ interface CatalogProps {
 export default function InboxCatalog({ readThread, openPlatformSettings }: CatalogProps) {
   const query = useQuery(catalogOptions)
   const client = useQueryClient()
-  const [media] = useState(() => getCatalogMediaSession(client) ?? makeMediaSession())
+  const media = inboxMediaSession
   const [settings, setSettings] = useState<ConversationEntry | null>(null)
   const [showSpace, setShowSpace] = useState(false)
   const space = useQuery({ ...qzoneStatusOptions, enabled: showSpace })
@@ -41,7 +41,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const heading = useRef<HTMLHeadingElement>(null)
   const activeButton = useRef<HTMLButtonElement>(null)
   const configured = useRef(false)
-  const previousCatalog = useRef(new Set<string>())
+  const previousCatalog = useRef(new Map<string, ConversationEntry>())
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; left: number; top: number; ready: boolean } | null>(null)
   const groups = catalog && view !== 'desktop' ? conversationGroups(catalog, view) : []
   const selected = catalog && view !== 'desktop' ? selectedConversation(catalog, view, chosen) : undefined
@@ -49,7 +49,6 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const missingSelection = chosen !== null && !selected && (catalog !== undefined || isAccessDenied(query.error))
   const showing = missingSelection ? 'desktop' : view
 
-  useEffect(() => { retainCatalogMediaSession(client, media) }, [client, media])
   useEffect(() => { if (isAccessDenied(query.error)) media.clear() }, [media, query.error])
   const refreshAfterAvatarDenied = useCallback(() => {
     media.clear()
@@ -58,9 +57,9 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
 
   useEffect(() => {
     if (!catalog && !isAccessDenied(query.error)) return
-    const identities = new Set([...(catalog?.conversations ?? []), ...(catalog?.archives ?? [])].map(conversationId))
-    for (const id of previousCatalog.current) if (!identities.has(id)) {
-      media.clear()
+    const identities = new Map([...(catalog?.conversations ?? []), ...(catalog?.archives ?? [])].map(entry => [conversationId(entry), entry] as const))
+    for (const [id, entry] of previousCatalog.current) if (!identities.has(id)) {
+      if ('key' in entry) media.clear(entry.key)
       removeConversationQueries(client, id, true)
     }
     previousCatalog.current = identities

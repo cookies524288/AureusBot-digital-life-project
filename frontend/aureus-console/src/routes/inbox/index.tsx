@@ -9,7 +9,7 @@ import { InboxActivity } from './inbox-activity'
 import { catalogKey, conversationId, initialThreadKeys, queryErrorMessage, scopeId, threadMessageKey } from './inbox-data'
 import type { ConversationEntry, MessageComponent, ThreadMessage } from './inbox-data'
 import { groupTitle, inboxTime } from './inbox-display'
-import { InboxAvatar, InboxMedia, makeMediaSession, mediaPath } from './inbox-media'
+import { InboxAvatar, InboxMedia, inboxMediaSession, mediaPath, type MediaSession } from './inbox-media'
 import { InboxRetention } from './inbox-retention'
 import { useInboxThread } from './use-inbox-thread'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
@@ -32,7 +32,7 @@ function PokeText({ message, part }: { message: ThreadMessage; part: MessageComp
 }
 
 function MessageRow({ message, entry, media, onDenied }: {
-  message: ThreadMessage; entry: ConversationEntry; media: ReturnType<typeof makeMediaSession>; onDenied: (error: unknown) => void
+  message: ThreadMessage; entry: ConversationEntry; media: MediaSession; onDenied: (error: unknown) => void
 }) {
   function renderPart(part: MessageComponent, index: number) {
     const recipient = part.target_account_id ? `QQ ${part.target_account_id}` : '未知'
@@ -78,7 +78,7 @@ export function InboxThread({ entry, backToList, live }: {
   entry: ConversationEntry; backToList: () => void; live: ReturnType<typeof useConsoleLive>
 }) {
   const thread = useInboxThread(entry, live)
-  const [media] = useState(makeMediaSession)
+  const media = inboxMediaSession
   const [typing, setTyping] = useState(false)
   const [replaced, setReplaced] = useState(false)
   const previousNewest = useRef<string | undefined>(undefined)
@@ -90,7 +90,7 @@ export function InboxThread({ entry, backToList, live }: {
   const busy = thread.loadingOlder || thread.loading
   const newest = thread.data?.messages.at(-1)
   const latestMessage = newest ? threadMessageKey(newest) : undefined
-  useEffect(() => () => media.clear(), [media])
+  useEffect(() => { if (thread.accessDenied && 'key' in entry) media.clear(entry.key) }, [entry, media, thread.accessDenied])
   const onDenied = useCallback((error: unknown) => { media.clear(); thread.rejectAccess(error) }, [media, thread.rejectAccess])
   const onTyping = useCallback((active: boolean) => {
     setTyping(active)

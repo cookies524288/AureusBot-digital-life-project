@@ -9,7 +9,7 @@ import { catalogOptions, conversationGroups, conversationId, initialThreadOption
   isAccessDenied, mergeLatest, mergeOlder, selectedConversation, threadChanges, threadMessageKey, threadPagePath } from './inbox-data'
 import type { Conversation, ConversationCatalog, ThreadMessage } from './inbox-data'
 import InboxCatalog from './InboxCatalog'
-import { makeMediaSession, mediaPath } from './inbox-media'
+import { inboxMediaSession, makeMediaSession, mediaPath } from './inbox-media'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
 
 function conversation(recipientId: string, kind: string, options: Partial<Conversation> = {}): Conversation {
@@ -204,6 +204,32 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     expect(mediaPath(entry, { ...item, event_type: 'poke_notice' }, 'avatar')).toBeNull()
   })
 
+  test('切换会话复用已读媒体，撤销单个会话仅失效其图片，30 秒后重新核验', async () => {
+    const entries = [conversation('first', 'private'), conversation('second', 'private')]
+    const paths = entries.map((entry, i) => mediaPath(entry, {
+      ...message(i + 1), conversation: entry.key, attachments: [{ kind: 'image', is_emoji: false }],
+    }, 'image', 0)!)
+    const fetch = vi.fn(async () => new Response(new Blob(['synthetic'], { type: 'image/png' })))
+    vi.stubGlobal('fetch', fetch)
+    let now = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const signal = new AbortController().signal
+    inboxMediaSession.clear()
+    try {
+      for (const path of [paths[0], paths[1], paths[0]]) await inboxMediaSession.load(path, 'image', signal)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      inboxMediaSession.clear(entries[1].key)
+      for (const path of paths) await inboxMediaSession.load(path, 'image', signal)
+      expect(fetch).toHaveBeenCalledTimes(3)
+      now = 30_001
+      await inboxMediaSession.load(paths[0], 'image', signal)
+      expect(fetch).toHaveBeenCalledTimes(4)
+    } finally {
+      inboxMediaSession.clear()
+      clock.mockRestore()
+    }
+  })
+
   test('媒体缓存不续期，撤销后拒绝迟到图像，普通404不会成为私图缓存', async () => {
     const path = '/api/inbox/messages/7/images/0?platform=qq'
     const makePicture = () => new Response(new Blob(['synthetic'], { type: 'image/png' }))
@@ -216,7 +242,6 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     const abort = new AbortController()
     const pending = media.load(path, 'image', abort.signal)
     await Promise.resolve()
-    abort.abort()
     media.clear()
     finish(makePicture())
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
