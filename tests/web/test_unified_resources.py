@@ -81,7 +81,7 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
             first = client.get(endpoint, params=params).json()
             assert first == client.get(endpoint, params={**params, "kind": "all"}).json()
             [history] = first["items"]
-            assert first["total"] == 2 and first["counts"] == {"paragraphs": 1, "experiences": 1}
+            assert first["total"] == 2 and first["counts"] == {"paragraphs": 2}
             assert first["next_offset"] == 1 and history["labels"] == ["paragraphs"]
             assert (
                 history["kind"] == "history" and history["evidence"][0]["reference"] == "sample:71"
@@ -93,11 +93,10 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
             )
             [local] = second["items"]
             assert second["total"] == 2 and second["next_offset"] is None
-            assert local["kind"] == "live" and local["labels"] == ["experiences"]
+            assert local["kind"] == "live" and local["labels"] == ["paragraphs"]
             assert local["entry_id"] == history["entry_id"] == live.id
-            for item in (history, local):
-                category = client.get(endpoint, params={**params, "category": item["labels"][0]})
-                assert category.json()["items"] == [item]
+            category = client.get(endpoint, params={"q": "同期", "category": "paragraphs"}).json()
+            assert category["items"] == [history, local]
             legacy_history = client.get(
                 endpoint, params={"kind": "history", "source_table": "paragraphs", "q": "同期"}
             ).json()
@@ -109,8 +108,7 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
             for text in (excluded.content, "同期图片原件"):
                 assert client.get(endpoint, params={"q": text}).json()["total"] == 0
             assert client.get(endpoint, params={"kind": "all"}).json()["counts"] == {
-                "paragraphs": 1,
-                "experiences": 1,
+                "paragraphs": 2,
                 "fact_claims": 1,
             }
             [platform_live] = LegacyPlatformHistory(path).page(
@@ -179,7 +177,7 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
         timeline.close()
 
 
-def test_people_catalog_preserves_exact_accounts_and_pending_profiles(tmp_path: Path) -> None:
+def test_people_catalog_keeps_recent_three_profiles_per_bound_person(tmp_path: Path) -> None:
     path = tmp_path / "people.db"
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     people = PeopleDirectory(path, clock)
@@ -231,6 +229,24 @@ def test_people_catalog_preserves_exact_accounts_and_pending_profiles(tmp_path: 
                 ),
             ]
         )
+        people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="demo",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key=f"v{version}",
+                    subject_key="[1]",
+                    profile_version=version,
+                    summary=f"近况{version}",
+                    occurred_at=float(version),
+                )
+                for version in (3, 4)
+            ]
+        )
+        people.publish_history([
+            HistoricalRecord(instance="demo", kind=HistoricalKind.ALIAS_OVERRIDE,
+                             source_key="alias", subject_key="[1]", aliases=["小名"], occurred_at=8)
+        ])
         first_person = people.find("qq", "synthetic-a")
         second_person = people.find("qq", "synthetic-b")
         assert first_person is not None and second_person is not None
@@ -242,35 +258,14 @@ def test_people_catalog_preserves_exact_accounts_and_pending_profiles(tmp_path: 
             assert client.get(endpoint).status_code == 401
             client.cookies.set("session", "test")
             first = client.get(endpoint, params={"limit": 2}).json()
-            assert first["total"] == 4 and first["next_offset"] == 2
+            assert first["total"] == 3 and first["next_offset"] == 2
             second = client.get(endpoint, params={"limit": 2, "offset": 2}).json()
-            assert second["total"] == 4 and second["next_offset"] is None
-            assert {item["person_id"] for item in first["items"]} == {
-                first_person.id,
-                second_person.id,
-            }
-            assert all(
-                item["entry_type"] == "person" and "record" not in item for item in first["items"]
-            )
-            accounts = {
-                item["person_id"]: item["accounts"]
-                for item in first["items"]
-                if item["entry_type"] == "person"
-            }
-            assert accounts[first_person.id] == [["qq", "synthetic-a"]]
-            assert accounts[second_person.id] == [["qq", "synthetic-b"]]
-            profiles = {item["record"]["source_key"]: item for item in second["items"]}
-            assert profiles["[5]"]["person_id"] == first_person.id
-            assert profiles["[5]"]["record"]["evidence"] == [72]
-            assert client.get(endpoint, params={"include_versions": True}).json()["total"] == 5
-            all_rows = client.get(endpoint, params={"include_versions": True}).json()["items"]
-            assert any(item.get("record", {}).get("source_key") == "[4]" for item in all_rows)
+            rows = first["items"] + second["items"]
+            assert all(item["person_id"] == first_person.id for item in rows)
+            assert [item["record"]["source_key"] for item in rows] == ["v4", "v3", "[5]"]
+            assert second["next_offset"] is None
             assert client.get(endpoint, params={"q": "第一份画像"}).json()["total"] == 0
-            assert (
-                client.get(endpoint, params={"q": "第一份画像", "include_versions": True}).json()[
-                    "total"
-                ]
-                == 1
-            )
+            assert client.get(endpoint, params={"q": "待关联画像"}).json()["total"] == 0
+            assert client.get(endpoint, params={"include_versions": False}).json()["total"] == 1
     finally:
         people.close()

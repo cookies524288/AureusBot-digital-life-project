@@ -41,12 +41,14 @@ from aureus.memory.knowledge_vectors import (
 )
 from aureus.memory.message_boundary import (
     MESSAGE_EVENT_TYPE,
-    is_message_event,
+    has_knowledge_text,
     is_message_excerpt,
+    is_non_memory_event,
 )
 from aureus.memory.sparse import keyword_conditions, relevance_expression
 from aureus.memory.summary_protocol import SummaryScope
 from aureus.memory.summary_store import (
+    knowledge_summaries,
     search_authorized_summaries,
     search_summaries,
 )
@@ -80,7 +82,8 @@ def _search_extracted(
             JOIN timeline t ON t.id = CAST(substr(e.reference, 10) AS INTEGER)
             WHERE e.reference = 'timeline:' || t.id AND t.actor_type = 'user'
               AND t.visibility = 'user_only' AND t.event_type = '{MESSAGE_EVENT_TYPE}'
-              AND c.kind IN ('fact', 'preference') AND NOT is_message_excerpt(c.content, t.content)
+              AND c.kind IN ('fact', 'preference') AND has_knowledge_text(c.content)
+              AND NOT is_message_excerpt(c.content, t.content)
         )
         SELECT eligible.*, words * retention_weight(?, last_seen, ?) AS relevance
         FROM eligible LEFT JOIN memory_edits edit ON edit.kind = 'live'
@@ -267,10 +270,14 @@ class MemoryIndex(MemorySummaryIndex):
         where.append("coalesce(edit.is_enabled, 1) = 1 AND NOT coalesce(edit.is_removed, 0)")
         person_keys = (person_key,) if isinstance(person_key, str) else person_key
         summary_keys = person_keys if person_keys is not None else window_person_keys
-        person_ids = None if summary_keys is None else frozenset(
-            int(key.removeprefix("aureus:"))
-            for key in summary_keys
-            if re.fullmatch(r"aureus:[+-]?[0-9]+", key)
+        person_ids = (
+            None
+            if summary_keys is None
+            else frozenset(
+                int(key.removeprefix("aureus:"))
+                for key in summary_keys
+                if re.fullmatch(r"aureus:[+-]?[0-9]+", key)
+            )
         )
         if person_keys is not None:
             where.append("person_key IN (" + ",".join("?" for _ in person_keys) + ")")
@@ -300,10 +307,18 @@ class MemoryIndex(MemorySummaryIndex):
         conn = open_connection(self._db_path)
         try:
             conn.execute("BEGIN")
+            conn.create_function("has_knowledge_text", 1, has_knowledge_text, deterministic=True)
             now = self._clock.now()
             has_timeline = conn.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name = 'timeline' AND type = 'table'"
             ).fetchone()
+            live_kind = ""
+            if fact_only is not None:
+                live_kind = (
+                    "AND event.event_type = 'interest_changed' "
+                    if fact_only
+                    else "AND event.event_type <> 'interest_changed' "
+                )
             rows = (
                 conn.execute(
                     rank_prefix
@@ -313,15 +328,17 @@ class MemoryIndex(MemorySummaryIndex):
                     + f" AS relevance, {score} AS sparse_score "
                     + "FROM memory_index LEFT JOIN memory_edits AS edit "
                     + "ON edit.kind = 'live' AND edit.entry_id = memory_index.rowid WHERE "
+                    + "has_knowledge_text(coalesce(edit.edited_content, content)) AND "
                     + "EXISTS (SELECT 1 FROM timeline event "
                     + "WHERE event.id = memory_index.record_id "
-                    + f"AND NOT ({is_message_event('event.event_type')})) AND "
+                    + live_kind
+                    + f"AND NOT ({is_non_memory_event('event.event_type')})) AND "
                     + " AND ".join(where)
                     + " ORDER BY relevance DESC, recorded_at DESC, sparse_score, "
                     + "CAST(record_id AS INTEGER) DESC LIMIT ?",
                     [*rank_parameters, *terms, *parameters],
                 ).fetchall()
-                if has_timeline and fact_only is not True
+                if has_timeline
                 else []
             )
             hits = [
@@ -410,6 +427,43 @@ class MemoryIndex(MemorySummaryIndex):
                     )
                     for item in facts
                 )
+            if (
+                clauses
+                and fact_only is not True
+                and person_keys is None
+                and summary_scope is not None
+                and self.summary_evidence is not None
+                and self._config.consolidation_enabled
+                and self._config.consolidation_extract_enabled
+            ):
+                allows = self.summary_scope_allowed or (lambda scope: scope == summary_scope)
+                if allows(summary_scope):
+                    matched_facts = {hit.text for hit in hits if hit.is_summary_fact}
+                    paragraphs = []
+                    for kind, memory in knowledge_summaries(conn, self.summary_evidence, allows):
+                        stamp = memory.recorded_at
+                        text = memory.text[:MAX_HIT_CHARS]
+                        if kind != "summary" or text in matched_facts or stamp is None:
+                            continue
+                        if (since and stamp < since) or (before and stamp >= before):
+                            continue
+                        relevance = sum(
+                            word.casefold() in memory.text.casefold() for word in keywords
+                        )
+                        if relevance:
+                            paragraphs.append(
+                                MemoryHit(
+                                    None,
+                                    stamp,
+                                    memory.actor_label,
+                                    text,
+                                    memory.source,
+                                    evidence=memory.evidence,
+                                    relevance=relevance,
+                                )
+                            )
+                    if allows(summary_scope):
+                        hits.extend(paragraphs)
             history = search_history(
                 conn,
                 keywords,

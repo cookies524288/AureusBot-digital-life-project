@@ -15,7 +15,12 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from aureus.memory.edits import effective_keyword_conditions, effective_ranked_matches
-from aureus.memory.message_boundary import MESSAGE_SOURCE_TABLES, is_message_source
+from aureus.memory.message_boundary import (
+    MESSAGE_SOURCE_TABLES,
+    has_knowledge_text,
+    is_knowledge_source,
+    is_message_source,
+)
 from aureus.memory.sparse import relevance_expression
 
 type SourceValue = str | int | float | dict[str, str]
@@ -359,6 +364,7 @@ def search_history(
     )
     if not clauses and person_keys is None and since is None and before is None:
         return []
+    conn.create_function("has_knowledge_text", 1, has_knowledge_text, deterministic=True)
     # 上游的有效区间为 [valid_from, valid_to)，查询时刻来自 Aureus 时钟。
     where = [
         "status = 'active'",
@@ -367,15 +373,13 @@ def search_history(
         "coalesce(edit.is_enabled, 1) = 1",
         "NOT coalesce(edit.is_removed, 0)",
         "NOT coalesce(edit.is_bundle_removed, 0)",
-        f"NOT ({is_message_source('memory_history.source_key')})",
+        is_knowledge_source("memory_history.source_key"),
+        "has_knowledge_text(coalesce(edit.edited_content, memory_history.content))",
     ]
     point = now.timestamp()
     parameters: list[str | int | float] = [point, point]
     if fact_only is not None:
-        fact_source = (
-            "json_extract(memory_history.source_key, '$[2]') "
-            "IN ('summary_facts', 'extracted_facts')"
-        )
+        fact_source = "json_extract(memory_history.source_key, '$[2]') = 'fact_claims'"
         where.append(fact_source if fact_only else f"NOT ({fact_source})")
     if clauses:
         where.append("(" + " OR ".join(clauses) + ")")

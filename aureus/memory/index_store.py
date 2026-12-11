@@ -83,7 +83,8 @@ from aureus.memory.lifecycle import (
 )
 from aureus.memory.message_boundary import (
     NON_INDEXED_EVENT_TYPES,
-    is_message_event,
+    has_knowledge_text,
+    is_non_memory_event,
 )
 from aureus.memory.removal_operations import (
     MemoryRemovalOperation,
@@ -277,7 +278,7 @@ class MemoryIndexStore(SqliteStoreBase):
                 if record.event_type in NON_INDEXED_EVENT_TYPES:
                     continue
                 entry = describe(record)
-                if entry is not None:
+                if entry is not None and has_knowledge_text(entry.text):
                     conn.execute(
                         "INSERT INTO memory_index "
                         "(rowid, content, actor_label, record_id, recorded_at, "
@@ -649,13 +650,15 @@ class MemoryIndexStore(SqliteStoreBase):
         """浏览已索引的本地经历，返回时间线来源和筛选总条数。"""
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
+            conn.create_function("has_knowledge_text", 1, has_knowledge_text, deterministic=True)
             filtered = f"""FROM memory_index
                    LEFT JOIN memory_edits AS edit
                      ON edit.kind = 'live' AND edit.entry_id = memory_index.rowid
-                   WHERE NOT coalesce(edit.is_removed, 0)
+                   WHERE has_knowledge_text(coalesce(edit.edited_content, content))
+                     AND NOT coalesce(edit.is_removed, 0)
                      AND EXISTS (SELECT 1 FROM timeline event
                                  WHERE event.id = memory_index.record_id
-                                   AND NOT ({is_message_event("event.event_type")}))
+                                   AND NOT ({is_non_memory_event("event.event_type")}))
                      AND (? = '' OR coalesce(edit.is_enabled, 1) = (? = 'enabled'))
                      AND (? = '' OR instr(lower(edit.edited_content), lower(?)) > 0
                                    OR instr(lower(content), lower(?)) > 0

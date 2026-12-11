@@ -79,7 +79,7 @@ def test_platform_originals_do_not_enter_memory_catalog_search_or_exports(
     assert index.browse_history("", "", 0, 10, source_table="mai_messages") == []
     assert index.count_history_sources() == {"paragraphs": 1}
     _, total, counts = index.browse_text_resources("", "", "", "", 0, 10)
-    assert (total, counts) == (2, {"experiences": 1, "paragraphs": 1})
+    assert (total, counts) == (2, {"paragraphs": 2})
     [hit] = index.search(["稳定事实"], (), 10)
     assert hit.source == paragraph.source and hit.evidence == paragraph.evidence
     assert index.get_history(imported[0].source) is None
@@ -144,3 +144,43 @@ def test_legacy_extracted_terms_return_only_fact_and_evidence_pointer(
     assert hit.evidence == (MemoryEvidence("platform_message", reference),)
     [candidate] = index.consolidated_candidates(10)
     assert candidate.text == hit.text and candidate.evidence == (reference,)
+
+
+def test_outreach_receipts_never_become_knowledge_in_old_or_new_indexes(
+    memory: tuple[Path, TimelineDatabase, MemoryIndex],
+) -> None:
+    path, timeline, index = memory
+    receipt = timeline.append("initiative_result", "主动联系后有人回应了。", ActorType.ME)
+    timeout = timeline.append("initiative_result", "主动联系后一直没有回应。", ActorType.ME)
+    plan = timeline.append("agenda_added", "有人回应了，明早八点去海桐馆集合。", ActorType.ME)
+    digest = timeline.append("diary_written", "ab" * 32, ActorType.ME)
+    blank = timeline.append("diary_written", "  ", ActorType.ME)
+    assert index.index_more(10, lambda row: MemoryEntry("我", row.content)) == 5
+    with closing(sqlite3.connect(path)) as conn, conn:
+        assert conn.execute("SELECT record_id FROM memory_index").fetchall() == [(plan.id,)]
+        conn.execute(
+            "INSERT INTO memory_index(rowid,record_id,content,actor_label,recorded_at) "
+            "VALUES (?, ?, ?, '我', ?)",
+            (receipt.id, receipt.id, receipt.content, receipt.timestamp.isoformat()),
+        )
+        conn.execute(
+            "INSERT INTO memory_candidates VALUES ('old','experience',?,?)",
+            (receipt.content, NOW.timestamp()),
+        )
+        conn.execute(
+            "INSERT INTO memory_candidate_evidence VALUES ('old',?)", (f"timeline:{receipt.id}",)
+        )
+    fact = HistoricalMemory(
+        MemorySource("fixture", "memory", "fact_claims", (3,)), "海桐馆开放到晚上九点"
+    )
+    index.publish([fact])
+    batch = index.consolidation_batch(2)
+    assert batch is not None and index.save_consolidation(batch, [])
+    assert {item.text for item in index.consolidated_candidates(10)} == {plan.content, fact.text}
+    assert [hit.text for hit in index.search(["有人回应"], (), 5)] == [plan.content]
+    assert [hit.text for hit in index.search(["海桐馆"], (), 5, fact_only=True)] == [fact.text]
+    rows, total, counts = index.browse_text_resources("", "", "", "", 0, 10)
+    assert total == 2 and counts == {"episodes": 1, "fact_claims": 1}
+    assert {item["text"] for item in rows} == {plan.content, fact.text}
+    for record in (receipt, timeout, digest, blank):
+        assert timeline.get(record.id) == record

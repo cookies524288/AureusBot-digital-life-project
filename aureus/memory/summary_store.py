@@ -114,9 +114,15 @@ _RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded
     delta.relations, delta.summary,
     edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
     coalesce(edit.is_removed, 0) AS is_removed,
-    coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed
+    coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed,
+    delta_edit.edited_content AS summary_edited_content,
+    coalesce(delta_edit.is_enabled, 1) AS summary_is_enabled,
+    coalesce(delta_edit.is_removed, 0) AS summary_is_removed,
+    coalesce(delta_edit.is_bundle_removed, 0) AS summary_is_bundle_removed
     FROM memory_summary_facts fact JOIN memory_summary_deltas delta ON delta.id=fact.delta_id
-    LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id"""
+    LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id
+    LEFT JOIN memory_edits delta_edit
+      ON delta_edit.kind='summary_delta' AND delta_edit.entry_id=delta.id"""
 
 
 def knowledge_summaries(
@@ -128,6 +134,7 @@ def knowledge_summaries(
     through: datetime | None = None,
     sources: Sequence[MemorySource] = (),
     person_for_claim: PersonForClaim | None = None,
+    include_inactive_paragraphs: bool = False,
 ) -> Iterator[tuple[Literal["summary", "fact"], HistoricalMemory]]:
     """读取仍具活跃原件和有效平台证据的摘要与事实。"""
     filters = []
@@ -196,23 +203,36 @@ def knowledge_summaries(
                     person_key=f"aureus:{person_id}" if person_id is not None else None,
                 ),
             )
-        if len(active) == len(facts) and all(row["edited_content"] is None for row in active):
-            evidence = tuple(item for row in active for item in _evidence(scope, row))
-            if not connection.execute(
-                "SELECT 1 FROM memory_stale_marks WHERE target_kind='summary' AND target_key=? "
-                "AND resolved_at IS NULL",
-                (str(delta_id),),
-            ).fetchone():
-                yield (
-                    "summary",
-                    HistoricalMemory(
-                        MemorySource("aureus", "memory", "summary_deltas", (delta_id,)),
-                        facts[0]["summary"],
-                        "会话摘要",
-                        recorded_at=timestamp,
-                        evidence=evidence,
-                    ),
-                )
+        row = facts[0]
+        if len(active) != len(facts) or any(item["edited_content"] is not None for item in facts):
+            continue
+        enabled = bool(row["summary_is_enabled"])
+        removed = bool(row["summary_is_removed"])
+        if row["summary_is_bundle_removed"] or (
+            not include_inactive_paragraphs and (removed or not enabled)
+        ):
+            continue
+        if correction_available(connection) and connection.execute(
+            "SELECT 1 FROM memory_stale_marks WHERE target_kind='summary' AND target_key=? "
+            "AND resolved_at IS NULL",
+            (str(delta_id),),
+        ).fetchone():
+            continue
+        yield (
+            "summary",
+            HistoricalMemory(
+                MemorySource("aureus", "memory", "summary_deltas", (delta_id,)),
+                row["summary_edited_content"] or row["summary"],
+                "会话摘要",
+                recorded_at=timestamp,
+                entry_id=delta_id,
+                evidence=tuple(item for fact in facts for item in _evidence(scope, fact)),
+                is_enabled=enabled,
+                is_recallable=enabled and not removed,
+                is_removed=removed,
+                original_text=row["summary"] if row["summary_edited_content"] is not None else None,
+            ),
+        )
 
 
 def runtime_graph_facts(
@@ -320,10 +340,35 @@ def _resource_status(
     return "active" if _source_exists(connection, _scope(row), row, check) else "missing"
 
 
+def delta_detail(
+    connection: Connection,
+    source: MemorySource,
+    allow_scope: ScopeCheck,
+    check: EvidenceCheck,
+) -> HistoricalMemory | None:
+    """返回经同一范围及当前事实证据复核的摘要段落，不读取聊天原文。"""
+    return next(
+        (
+            memory
+            for kind, memory in knowledge_summaries(
+                connection,
+                check,
+                allow_scope,
+                sources=(source,),
+                include_inactive_paragraphs=True,
+            )
+            if kind == "summary" and memory.source == source
+        ),
+        None,
+    )
+
+
 def summary_detail(
     connection: Connection, source: MemorySource, allow_scope: ScopeCheck, check: EvidenceCheck
 ) -> HistoricalMemory | None:
     """只返回对当前管理者可知的派生值，绝不返回平台证据正文。"""
+    if source.table == "summary_deltas":
+        return delta_detail(connection, source, allow_scope, check)
     if (
         len(source.key) != 1
         or type(source.key[0]) is not int
@@ -366,8 +411,12 @@ def previous_summary(
 ) -> tuple[tuple[str, ...], tuple[PreviousFact, ...]]:
     """取最近被采纳的有效摘要；失去证据或包含旧结论的整条摘要不重读。"""
     deltas = connection.execute(
-        """SELECT delta.id, delta.summary FROM memory_summary_deltas delta
-        WHERE delta.route=? AND delta.visibility=? AND NOT EXISTS (
+        """SELECT delta.id, coalesce(de.edited_content, delta.summary) AS summary
+        FROM memory_summary_deltas delta
+        LEFT JOIN memory_edits de ON de.kind='summary_delta' AND de.entry_id=delta.id
+        WHERE delta.route=? AND delta.visibility=?
+          AND coalesce(de.is_enabled, 1) AND NOT coalesce(de.is_removed, 0)
+        AND NOT EXISTS (
             SELECT 1 FROM memory_summary_facts fact
             LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id
             WHERE fact.delta_id=delta.id AND (fact.superseded_by IS NOT NULL

@@ -16,9 +16,10 @@ from typing import Literal
 
 from aureus.memory.message_boundary import (
     MESSAGE_EVENT_TYPE,
-    is_message_event,
+    has_knowledge_text,
+    is_knowledge_source,
     is_message_excerpt,
-    is_message_source,
+    is_non_memory_event,
 )
 
 type CandidateKind = Literal["experience", "fact", "preference"]
@@ -140,7 +141,7 @@ def read_batch(conn: sqlite3.Connection, size: int) -> ConsolidationBatch | None
                CASE WHEN json_valid(t.metadata)
                     THEN json_extract(t.metadata, '$.conversation_id') END AS conversation
         FROM memory_index m JOIN timeline t ON t.id = m.record_id
-        WHERE m.rowid > ? AND NOT ({is_message_event("t.event_type")}) ORDER BY m.rowid LIMIT ?
+        WHERE m.rowid > ? AND NOT ({is_non_memory_event("t.event_type")}) ORDER BY m.rowid LIMIT ?
         """,
         (start[1], size),
     ).fetchall()
@@ -148,7 +149,7 @@ def read_batch(conn: sqlite3.Connection, size: int) -> ConsolidationBatch | None
         f"""
         SELECT id, source_key, person_key, recorded_at, content
         FROM memory_history
-        WHERE id > ? AND status = 'active' AND NOT ({is_message_source("source_key")})
+        WHERE id > ? AND status = 'active' AND ({is_knowledge_source("source_key")})
         ORDER BY id LIMIT ?
         """,
         (start[0], size - len(timeline)),
@@ -201,13 +202,18 @@ def save_batch(
         return False
     material = {item.reference: _source_is_memory(conn, item.reference) for item in batch.items}
     for item in batch.items:
-        if material[item.reference] and (text := " ".join(item.text.split())):
+        if (
+            material[item.reference]
+            and (text := " ".join(item.text.split()))
+            and has_knowledge_text(text)
+        ):
             _merge(conn, "experience", text, item, now)
     for kind, text, item in extracted:
         if (
             kind != "experience"
             and material.get(item.reference)
             and (normalized := " ".join(text.split()))
+            and has_knowledge_text(normalized)
         ):
             _merge(conn, kind, normalized, item, now)
     conn.execute(
@@ -222,7 +228,8 @@ def _source_is_memory(conn: sqlite3.Connection, reference: str) -> bool:
     if prefix == "timeline" and separator:
         return (
             conn.execute(
-                f"SELECT 1 FROM timeline WHERE id = ? AND NOT ({is_message_event('event_type')})",
+                "SELECT 1 FROM timeline WHERE id = ? "
+                f"AND NOT ({is_non_memory_event('event_type')})",
                 (identifier,),
             ).fetchone()
             is not None
@@ -230,7 +237,7 @@ def _source_is_memory(conn: sqlite3.Connection, reference: str) -> bool:
     return (
         conn.execute(
             "SELECT 1 FROM memory_history WHERE source_key = ? "
-            f"AND NOT ({is_message_source('source_key')})",
+            f"AND ({is_knowledge_source('source_key')})",
             (reference,),
         ).fetchone()
         is not None
@@ -280,11 +287,11 @@ def read_candidates(
         WHERE (t.id IS NOT NULL AND coalesce(live_edit.is_enabled, 1)
                AND NOT coalesce(live_edit.is_removed, 0)
                AND live_edit.edited_content IS NULL
-               AND (NOT ({is_message_event("t.event_type")}) OR (
+               AND (NOT ({is_non_memory_event("t.event_type")}) OR (
                    t.event_type = '{MESSAGE_EVENT_TYPE}'
                    AND c.kind IN ('fact', 'preference') AND t.visibility = 'user_only'
                    AND t.actor_type = 'user' AND NOT is_message_excerpt(c.content, t.content))))
-           OR (h.status = 'active' AND NOT ({is_message_source("h.source_key")})
+           OR (h.status = 'active' AND ({is_knowledge_source("h.source_key")})
                AND coalesce(history_edit.is_enabled, 1)
                AND NOT coalesce(history_edit.is_removed, 0)
                AND NOT coalesce(history_edit.is_bundle_removed, 0)
@@ -304,7 +311,7 @@ def read_candidates(
             if item["history_content"] is None
             or " ".join(item["history_content"].split()) == row["content"]
         )
-        if not evidence:
+        if not evidence or not has_knowledge_text(row["content"]):
             continue
         results.append(
             DerivedCandidate(

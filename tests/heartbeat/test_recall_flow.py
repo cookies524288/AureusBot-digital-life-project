@@ -1257,7 +1257,7 @@ async def test_memory_entry_event_selection_labels_and_web_source(env: MemoryEnv
         r = env.timeline.append(kind, "正文", ActorType.ME)
         entry = memory_entry(r, people=env.people, findings=env.findings)
         assert (entry is not None) is (
-            kind in ("initiative_result", "agenda_added", "interest_changed", "diary_written")
+            kind in ("agenda_added", "interest_changed", "diary_written")
         )
         if entry is not None:
             assert entry.actor_label == ("日记" if kind == "diary_written" else "我")

@@ -50,7 +50,7 @@ class LifecycleState:
 class LifecycleTarget:
     """在同一快照中按完整键解析的检修对象。"""
 
-    kind: Literal["history", "summary"]
+    kind: Literal["history", "summary", "summary_delta"]
     entry_id: int
     state: LifecycleState
     version: str
@@ -92,16 +92,21 @@ def _json(value: object) -> str:
 def _target(
     connection: Connection, source: MemorySource, now: datetime, access: SummaryAccess | None
 ) -> LifecycleTarget | None:
-    if source.table == "summary_facts":
+    if source.table in ("summary_facts", "summary_deltas"):
         detail = summary_detail(connection, source, *access) if access is not None else None
-        # 缺失或已被替代的会话事实与无权一样当作不存在，避免按键探知历史条数（3.15 自检）。
         if detail is None or detail.entry_id is None or detail.status != "active":
             return None
-        kind = "summary"
         entry_id = detail.entry_id
-        original = connection.execute(
-            "SELECT text, evidence, superseded_by FROM memory_summary_facts WHERE id=?", (entry_id,)
-        ).fetchone()
+        kind = "summary_delta" if source.table == "summary_deltas" else "summary"
+        query = (
+            "SELECT summary AS text, route, visibility, "
+            "(SELECT json_group_array(json_array(id, text, evidence, superseded_by)) "
+            "FROM memory_summary_facts WHERE delta_id=memory_summary_deltas.id) AS facts "
+            "FROM memory_summary_deltas WHERE id=?"
+            if kind == "summary_delta"
+            else "SELECT text, evidence, superseded_by FROM memory_summary_facts WHERE id=?"
+        )
+        original = connection.execute(query, (entry_id,)).fetchone()
         current = True
     elif source.table in ("fact_claims", "relations", "episodes"):
         original = connection.execute(
@@ -140,7 +145,7 @@ def _target(
     version = sha256(
         _json([list(original), legacy_writes, asdict(state), current]).encode()
     ).hexdigest()
-    text = original["text"] if kind == "summary" else original["content"]
+    text = original["text"] if kind in ("summary", "summary_delta") else original["content"]
     return LifecycleTarget(kind, entry_id, state, version, text, current)
 
 

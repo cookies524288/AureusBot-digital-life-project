@@ -49,6 +49,7 @@ from aureus.memory.lifecycle import (
     preview_change,
     recallable_summary_versions,
 )
+from aureus.memory.message_boundary import has_knowledge_text
 from aureus.memory.resources import (
     browse_text_resources,
 )
@@ -81,7 +82,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             """SELECT h.*, coalesce(edit.edited_content, h.content) AS effective_content
             FROM memory_history h LEFT JOIN memory_edits edit
                 ON edit.kind='history' AND edit.entry_id=h.id
-            WHERE json_extract(h.source_key, '$[2]') = 'paragraphs'
+            WHERE json_extract(h.source_key, '$[2]') IN ('paragraphs', 'episodes', 'fact_claims')
                 AND h.status = 'active'
                 AND (h.valid_from IS NULL OR h.valid_from <= ?)
                 AND (h.valid_to IS NULL OR h.valid_to > ?)
@@ -90,6 +91,8 @@ class MemorySummaryIndex(MemoryIndexStore):
             (point, point),
         )
         for row in rows:
+            if not has_knowledge_text(row["effective_content"]):
+                continue
             yield KnowledgeItem(
                 "history", replace(decode_history_row(row), text=row["effective_content"])
             )
@@ -217,12 +220,20 @@ class MemorySummaryIndex(MemoryIndexStore):
                 item
                 for item in self._knowledge_items(conn, summary_scope, profile_person_ids)
                 if person_keys is None or item.memory.person_key in person_keys
-                if person_keys is None or item.memory.source.table != "profile_summary"
+                if person_keys is None
+                or item.memory.source.table != "profile_summary"
                 or self._profile_summaries is not None
                 if window_person_keys is None
                 or item.memory.person_key is None
                 or item.memory.person_key in window_person_keys
-                if (fact_only is None or (item.kind in ("fact", "candidate")) == fact_only)
+                if (
+                    fact_only is None
+                    or (
+                        item.kind in ("fact", "candidate")
+                        or item.memory.source.table == "fact_claims"
+                    )
+                    == fact_only
+                )
                 and (include_user_extractions or item.kind != "candidate")
                 and (summary_scope is not None or item.kind not in ("summary", "fact"))
             )

@@ -12,13 +12,19 @@ from aureus.common.sqlite import write_transaction
 from aureus.memory.bundle_sources import MIGRATED_RECORD_SIGNATURE
 from aureus.memory.edits import MemoryKind
 from aureus.memory.history import MemorySource, decode_history_row
-from aureus.memory.message_boundary import is_message_event, is_message_source
+from aureus.memory.message_boundary import (
+    has_knowledge_text,
+    is_knowledge_source,
+    is_message_source,
+    is_non_memory_event,
+)
 from aureus.memory.removal_operations import append_removal_operation
 from aureus.memory.summary_store import (
     EvidenceCheck,
     ScopeCheck,
     SummaryVisibilityChangedError,
     authorized_summary_scopes,
+    knowledge_summaries,
     summary_catalog,
     summary_detail,
 )
@@ -53,8 +59,7 @@ WITH catalog AS (
     SELECT 'history' AS kind, original.id AS entry_id, original.content, original.actor_label,
            original.recorded_at, original.source_key,
            CASE
-               WHEN json_extract(original.source_key, '$[2]') IN ('paragraphs', 'relations',
-                    'fact_claims', 'episodes')
+               WHEN {is_knowledge_source("original.source_key")}
                THEN json_extract(original.source_key, '$[2]')
            END AS category,
            original.status, edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
@@ -66,14 +71,23 @@ WITH catalog AS (
     UNION ALL
     SELECT 'live', live.rowid, live.content, live.actor_label,
            unixepoch(live.recorded_at, 'subsec'), NULL,
-           'experiences',
+           CASE event.event_type WHEN 'agenda_added' THEN 'episodes'
+                WHEN 'interest_changed' THEN 'fact_claims' ELSE 'paragraphs' END,
            'active', edit.edited_content, coalesce(edit.is_enabled, 1),
            coalesce(edit.is_removed, 0), CASE WHEN live.rowid = event.id THEN event.id END,
            (coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0))
     FROM memory_index live
     JOIN timeline event ON event.id = live.record_id
     LEFT JOIN memory_edits edit ON edit.kind = 'live' AND edit.entry_id = live.rowid
-    WHERE NOT ({is_message_event("event.event_type")})
+    WHERE NOT ({is_non_memory_event("event.event_type")})
+    UNION ALL
+    SELECT 'summary_delta', d.id, d.summary, '会话摘要', unixepoch(d.recorded_at, 'subsec'),
+           json_array('aureus', 'memory', 'summary_deltas', json_array(d.id)), 'paragraphs',
+           'active', edit.edited_content, coalesce(edit.is_enabled, 1),
+           coalesce(edit.is_removed, 0),
+           NULL, (coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0))
+    FROM json_each(:paragraphs) current JOIN memory_summary_deltas d ON d.id=current.value
+    LEFT JOIN memory_edits edit ON edit.kind='summary_delta' AND edit.entry_id=d.id
     UNION ALL
     SELECT 'summary', fact.id,
            CASE WHEN current.value ->> '$[1]' = 'active' THEN fact.text ELSE '' END,
@@ -95,7 +109,9 @@ _MATCHING = (
     + """
 , matching AS (
     SELECT * FROM catalog
-    WHERE category IS NOT NULL AND (:category = '' OR category = :category)
+    WHERE category IN ('paragraphs', 'fact_claims', 'episodes')
+      AND (kind = 'summary' OR has_knowledge_text(coalesce(edited_content, content)))
+      AND (:category = '' OR category = :category)
       AND (:summary_only = 0 OR kind = 'summary')
       AND is_removed = :removed
       AND (:status = '' OR status = :status)
@@ -148,6 +164,7 @@ def browse_text_resources(
     summary_only: bool = False,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """同一数据库快照返回文字目录、准确总数和当前匹配的类型计数。"""
+    connection.create_function("has_knowledge_text", 1, has_knowledge_text, deterministic=True)
     params = {
         "query": query,
         "category": category,
@@ -161,13 +178,27 @@ def browse_text_resources(
     }
     with connection:
         connection.execute("BEGIN")
-        access = summary_access if category in ("", "fact_claims") else None
+        access = summary_access if category in ("", "paragraphs", "fact_claims") else None
         scopes = authorized_summary_scopes(connection, access[0]) if access else set()
         summaries = (
             summary_catalog(connection, scopes, access[1], recallable_only=summary_only)
             if access
             else []
         )
+
+        def paragraph_ids() -> list[int | None]:
+            if not access or category == "fact_claims" or summary_only:
+                return []
+            return [
+                memory.entry_id
+                for kind, memory in knowledge_summaries(
+                    connection, access[1], access[0], include_inactive_paragraphs=True
+                )
+                if kind == "summary"
+            ]
+
+        paragraphs = paragraph_ids()
+        params["paragraphs"] = json.dumps(paragraphs)
         params["summaries"] = json.dumps(summaries)
         counts = dict(
             connection.execute(
@@ -186,7 +217,8 @@ def browse_text_resources(
             if (resource := _text_resource(connection, row, summary_access)) is not None
         ]
         if access and (
-            len(resources) != len(rows)
+            paragraph_ids() != paragraphs
+            or len(resources) != len(rows)
             or authorized_summary_scopes(connection, access[0]) != scopes
             or (
                 summary_only
@@ -219,7 +251,7 @@ def _text_resource(
             resource.update(
                 is_frozen=bool(flags and flags[0]), is_protected=bool(flags and flags[1])
             )
-    elif row["kind"] == "summary":
+    elif row["kind"] in ("summary", "summary_delta"):
         detail = (
             summary_detail(connection, MemorySource.decode(row["source_key"]), *summary_access)
             if summary_access
@@ -263,6 +295,7 @@ def set_resources_removed(
         "now": now.timestamp(),
         "prior": not removed,
         "summaries": "[]",
+        "paragraphs": "[]",
     }
     for index, (kind, entry_id) in enumerate(targets):
         params[f"kind{index}"] = kind

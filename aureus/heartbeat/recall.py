@@ -73,7 +73,6 @@ def memory_entry(
     if kind == events.EVENT_DIARY_WRITTEN:
         return MemoryEntry("日记", record.content)
     if kind in (
-        events.EVENT_INITIATIVE_RESULT,
         events.EVENT_AGENDA_ADDED,
         events.EVENT_INTEREST_CHANGED,
     ):

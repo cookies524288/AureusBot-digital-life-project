@@ -7,6 +7,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from aureus.memory.message_boundary import has_knowledge_text
+
 MAX_MESSAGE_CHARS = 1600
 _MAX_FACTS = 16
 _MAX_SUMMARY = 1500
@@ -193,6 +195,8 @@ def _validate_fact(
     window: SummaryWindow,
     material: dict[str, SummaryMessage],
 ) -> tuple[SummaryMessage, set[str], set[str]]:
+    if not has_knowledge_text(fact.text):
+        raise ValueError("事实缺少可读正文")
     source, parts = _locate(fact.source, material)
     grounded_value = _has_final_value(fact.source.excerpt, parts, fact.value)
     evidence = {source.message_id: source}
@@ -292,7 +296,9 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> None:
         if delta.summary != "" or delta.entities or delta.relations:
             raise ValueError("没有事实时只接受四空")
         return
-    if not delta.summary.strip() or any(_is_copy(delta.summary, item) for item in window.messages):
+    if not has_knowledge_text(delta.summary) or any(
+        _is_copy(delta.summary, item) for item in window.messages
+    ):
         raise ValueError("摘要为空或复述消息原文")
     material = {item.message_id: item for item in window.messages}
     fact_ids: set[str] = set()

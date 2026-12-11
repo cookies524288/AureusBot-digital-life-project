@@ -4,6 +4,7 @@ import asyncio
 import json
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -783,19 +784,21 @@ def test_relation_maintenance_cannot_be_bypassed_by_old_endpoints(rig: Rig) -> N
         )
         == 2
     )
-    items, total, _counts = rig.index.browse_text_resources("", "relations", "", "", 0, 10)
+    assert rig.index.browse_text_resources("", "", "", "", 0, 10) == ([], 0, {})
+    items, total = rig.index.browse_history_page("", "", 0, 10, source_table="relations")
     assert total == 2
-    ids = {item["source"]["instance"]: item["entry_id"] for item in items}
-    assert not rig.index.update_resource("history", ids["first"], "绕过预览", None)
-    assert not rig.index.set_resources_removed([("history", ids["first"])], True)
+    entry_id = next(item.entry_id for item in items if item.source == first)
+    assert entry_id is not None
+    assert not rig.index.update_resource("history", entry_id, "绕过预览", None)
+    assert not rig.index.set_resources_removed([("history", entry_id)], True)
 
     for action in ("freeze", "protect"):
         plan = rig.index.preview_lifecycle(first, action, None, None, lambda: True)
         assert plan is not None
         relation_plan = str(plan["plan_id"])
         assert rig.index.apply_lifecycle(relation_plan, None, lambda: True, undo=False)
-        assert not rig.index.update_resource("history", ids["first"], "晚到覆盖", None)
-        assert not rig.index.set_resources_removed([("history", ids["first"])], True)
+        assert not rig.index.update_resource("history", entry_id, "晚到覆盖", None)
+        assert not rig.index.set_resources_removed([("history", entry_id)], True)
         independent = rig.index.preview_lifecycle(second, "disable", None, None, lambda: True)
         assert independent is not None
         identifier = str(independent["plan_id"])
@@ -973,3 +976,68 @@ def test_dynamic_runtime_graph_relations_recalled(rig: Rig) -> None:
     ] == ["阿青：居住地点是梧桐路。"]
     rig.source.allows = lambda _: False
     assert not rig.index.search_graph_recall(("阿青",), 3, summary_scope=rig.scope)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+async def test_runtime_paragraph_card_maintenance_matches_sparse_vectors_and_original(
+    rig: Rig,
+) -> None:
+    rig.index.summary_scope_allowed = lambda scope: scope == rig.scope
+    rig.add("m1", "我目前住在晴桂巷。")
+    rig.add("m2", "消息补足窗口。", outgoing=True)
+    window = rig.window()
+    payload = json.loads(_answer("晴桂巷", "我目前住在晴桂巷。"))
+    payload["summary"] = "合成段落记述了阿青居住晴桂巷的近况。"
+    delta = parse_delta(json.dumps(payload), window)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    paragraph_source = MemorySource("aureus", "memory", "summary_deltas", (1,))
+
+    def allowed(scope: SummaryScope) -> bool:
+        return scope == rig.scope
+
+    rows, total, counts = rig.index.browse_text_resources(
+        "", "paragraphs", "", "", 0, 10, can_show_summary=allowed
+    )
+    assert total == 1 and counts == {"paragraphs": 1}
+    assert rows[0]["kind"] == "summary_delta" and rows[0]["text"] == delta.summary
+    batch = rig.index.knowledge_missing("cards")
+    await rig.index.publish_knowledge_vectors("cards", batch, [[1.0] for _ in batch])
+    assert paragraph_source in {
+        hit.source
+        for hit in rig.index.search_knowledge_vectors("cards", [1.0], 10, summary_scope=rig.scope)
+    }
+
+    def change(action: LifecycleAction, text: str | None = None) -> None:
+        plan = rig.index.preview_lifecycle(paragraph_source, action, text, allowed, lambda: True)
+        assert plan is not None
+        assert rig.index.apply_lifecycle(str(plan["plan_id"]), allowed, lambda: True, undo=False)
+
+    change("correct", "修订段落说明当前居住地点。")
+    assert not rig.index.search(["合成段落"], (), 10, summary_scope=rig.scope, fact_only=False)
+    assert (
+        rig.index.search(["修订段落"], (), 10, summary_scope=rig.scope, fact_only=False)[0].source
+        == paragraph_source
+    )
+    assert paragraph_source not in {
+        hit.source
+        for hit in rig.index.search_knowledge_vectors("cards", [1.0], 10, summary_scope=rig.scope)
+    }
+    change("disable")
+    assert not rig.index.search(["修订段落"], (), 10, summary_scope=rig.scope, fact_only=False)
+    assert rig.index.search(["晴桂巷"], (), 10, summary_scope=rig.scope, fact_only=True)
+    change("enable")
+    assert rig.index.search(["修订段落"], (), 10, summary_scope=rig.scope, fact_only=False)
+    change("remove")
+    assert not rig.index.search(["修订段落"], (), 10, summary_scope=rig.scope, fact_only=False)
+    removed, total, _ = rig.index.browse_text_resources(
+        "", "paragraphs", "", "", 0, 10, can_show_summary=allowed, removed=True
+    )
+    assert total == 1 and removed[0]["is_removed"]
+    assert rig.index.search(["晴桂巷"], (), 10, summary_scope=rig.scope, fact_only=True)
+    with closing(sqlite3.connect(rig.path)) as conn:
+        assert (
+            conn.execute("SELECT summary FROM memory_summary_deltas WHERE id=1").fetchone()[0]
+            == delta.summary
+        )
+    assert rig.index.summary_resource(paragraph_source, lambda _: False) is None

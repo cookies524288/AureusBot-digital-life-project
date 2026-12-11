@@ -250,6 +250,9 @@ def test_failed_publication_rolls_back_history_fts_graph_and_snapshot(
     database = tmp_path / "aureus.db"
     source = MemorySource("fixture", "memory", "entities", (1,))
     original = HistoricalMemory(source, "合成木卫二原件")
+    paragraph = HistoricalMemory(
+        MemorySource("fixture", "memory", "paragraphs", (2,)), "木卫二覆冰"
+    )
     graph = MemoryGraphSource(source, "entity", "active", name="合成木卫二")
     register = index_module.register_bundle_source
 
@@ -262,7 +265,9 @@ def test_failed_publication_rolls_back_history_fts_graph_and_snapshot(
     with monkeypatch.context() as patch:
         patch.setattr(index_module, "register_bundle_source", broken_registration)
         with pytest.raises(OSError, match="合成发布中断"):
-            index.publish([original], snapshot=("fixture", "failed"), graph_sources=[graph])
+            index.publish(
+                [original, paragraph], snapshot=("fixture", "failed"), graph_sources=[graph]
+            )
 
     assert index.get_history(source) is None
     assert not index.search(["木卫二"], (), 5)
@@ -273,8 +278,11 @@ def test_failed_publication_rolls_back_history_fts_graph_and_snapshot(
         assert graph_table is None
         assert connection.execute("SELECT count(*) FROM memory_graph_batches").fetchone()[0] == 0
         assert connection.execute("SELECT count(*) FROM memory_bundle_origins").fetchone()[0] == 0
-    assert index.publish([original], snapshot=("fixture", "saved"), graph_sources=[graph]) == 1
-    assert [hit.source for hit in index.search(["木卫二"], (), 5)] == [source]
+    assert (
+        index.publish([original, paragraph], snapshot=("fixture", "saved"), graph_sources=[graph])
+        == 2
+    )
+    assert [hit.source for hit in index.search(["木卫二"], (), 5)] == [paragraph.source]
     assert len(index.read_graph(allowed_sources=[source]).nodes) == 1
 
 
