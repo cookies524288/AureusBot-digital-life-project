@@ -178,6 +178,9 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
             for heard in self._unanswered
         )
     ):
+        # 普通跨会话切换须等疲劳合并窗口结束，期间保留当前驻留。
+        if not navigation_opened and await self._batch_wait_remaining() > 0:
+            return
         self._conversation.heuristic_prefetch.cancel_route(active)
         inbox.interrupt()
         active = None
