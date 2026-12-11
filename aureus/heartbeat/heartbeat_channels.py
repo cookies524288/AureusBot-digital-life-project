@@ -16,7 +16,8 @@ from aureus.heartbeat import (
     interest_changes,
     language_runner,
 )
-from aureus.heartbeat.chat_plugins import AssetNames, GroupReader
+from aureus.heartbeat.chat_plugins import AssetNames, ChatPluginTools, GroupReader
+from aureus.heartbeat.delivery_options import MessageDeliveryOptions
 from aureus.heartbeat.heartbeat_lifecycle import (
     _Phase,
 )
@@ -35,6 +36,7 @@ from aureus.heartbeat.memory_consolidation import (
 )
 from aureus.heartbeat.perception import (
     InboundQueueFullError,
+    MessageKind,
     MessageRoute,
     MessageSink,
     Perception,
@@ -161,23 +163,29 @@ def planner_tool_definitions(
             return ()
         group = mode == "qq_group"
         platform = self._conversation.qzone
-        available = planner_tools(replace(
-            options, qq_conversation="group" if group else "private",
-            qq_profile_like=bool(platform and platform.qq.profile_like_enabled),
-        ))
+        available = planner_tools(
+            replace(
+                options,
+                qq_conversation="group" if group else "private",
+                qq_profile_like=bool(platform and platform.qq.profile_like_enabled),
+            )
+        )
         group_names = {"qq_react", "qq_open_private_chat", "reply"}
         tools = tuple(
-            tool for tool in available
-            if (tool.name in group_names if group
-                else tool.name in QQ_NATIVE_NAMES and tool.name not in group_names)
+            tool
+            for tool in available
+            if (
+                tool.name in group_names
+                if group
+                else tool.name in QQ_NATIVE_NAMES and tool.name not in group_names
+            )
         )
     else:
         tools = planner_tools(replace(options, conversation_wait=bool(platforms)), slimming=True)
         if platforms:
             tools += navigation_tools((), lobby=False)
     return tuple(
-        tool.definition(with_monologue=self._config.inner_monologue_enabled)
-        for tool in tools
+        tool.definition(with_monologue=self._config.inner_monologue_enabled) for tool in tools
     )
 
 
@@ -332,6 +340,36 @@ async def _mark_muted_inbox_read(
         logger.exception("静音会话标记已读失败，消息已保存在收件箱中")
 
 
+def is_meme_command(self: Heartbeat, perception: Perception) -> bool:
+    """让 QQ 通道把启用的梗百科命令归档为原件，避开普通回复流程。"""
+    chat = self._conversation.chat_plugins
+    return chat is not None and chat.meme_command(perception) is not None
+
+
+async def _answer_meme_command(
+    self: Heartbeat, message: InboxMessage, chat: ChatPluginTools, query: str
+) -> None:
+    source = message.perception
+
+    def allowed() -> bool:
+        return (
+            self.allows_emoji_delivery()
+            and self._session_enabled(message.conversation)
+            and chat.meme_command(source) is not None
+            and chat.permitted(source, archived_command=True)
+        )
+
+    if allowed():
+        answer = await chat.meme_result(query) if query else "用法：/梗 词语"
+        if allowed():
+            self._deliver(
+                source,
+                answer,
+                MessageKind.REPLY,
+                options=MessageDeliveryOptions(can_deliver=allowed),
+            )
+
+
 def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] | None:
     """来信已保存，重要来信立即叫醒心跳；提及只唤醒，不抢占（D94、D137）。
 
@@ -350,6 +388,13 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
                     {"id": message.id, "conversation": asdict(message.conversation)},
                 )
             )
+        if (
+            allowed
+            and message.direction == "archived"
+            and (chat := self._conversation.chat_plugins)
+            and (query := chat.meme_command(message.perception)) is not None
+        ):
+            return _answer_meme_command(self, message, chat, query)
         if (
             not self._session_enabled(message.conversation)
             and self._platform_route_allowed(message.conversation)

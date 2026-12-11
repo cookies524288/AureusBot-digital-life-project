@@ -90,6 +90,7 @@ class QQChannel:
         self._heartbeat = heartbeat
         self._is_owner = is_owner
         self._consume_command = consume_command
+        self.archive_command: Callable[[Perception], bool] | None = None
         self._inbox_store = inbox_store
         self._on_inbox_message = on_inbox_message
         self._on_social_notice = on_social_notice
@@ -295,7 +296,10 @@ class QQChannel:
                     perception, trust=TrustLevel.VERIFIED_USER, visibility=VisibilityScope.USER_ONLY
                 )
             if self._inbox_store is not None:
-                if not await self._save_inbox(perception, route, payload):
+                archive = (
+                    "message" if self.archive_command and self.archive_command(perception) else None
+                )
+                if not await self._save_inbox(perception, route, payload, archive=archive):
                     return
             elif not self._heartbeat.submit(perception):
                 return

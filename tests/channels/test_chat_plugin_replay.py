@@ -15,12 +15,14 @@ from aureus.feedback import Outcome
 from aureus.feedback.store import SELF_TALK_CONTINUATION
 from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.memory.meme_catalog import MemeCatalog
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.channels import test_qq_behavior_replay as scenarios
 from tests.channels.test_native_chat_actions import ActionPeer, choose, png, settle
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
+from tests.memory.test_meme_catalog import release, upstream
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
@@ -137,6 +139,55 @@ async def test_chat_dictionary_returns_evidence_or_unknown_without_speaking(
         )
         assert (phrase in answer and "用法" in answer) if known else "没查到" in answer
         assert not replay.replyer.calls and replay.fake.messages.empty()
+
+
+async def test_planner_queries_enabled_public_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(START)
+    async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        catalog = MemeCatalog(replay.core.paths.database_file)
+        catalog.configure(True, False)
+        catalog.refresh(clock, transport=release(upstream("月亮扳手"), []))
+
+        async def lookup(number: int) -> str:
+            return await query_from_chat(
+                replay,
+                monkeypatch,
+                event(number, 2503, "月亮扳手是什么梗？", group=GROUP),
+                "meme",
+                text="月亮扳手",
+            )
+
+        assert "合成出处" in await lookup(5211)
+        catalog.configure(False, False)
+        assert "没查到" in await lookup(5212)
+
+
+async def test_explicit_meme_command_uses_original_chat_without_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(START)
+    async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        catalog = MemeCatalog(replay.core.paths.database_file)
+        catalog.configure(True, False)
+        catalog.refresh(clock, transport=release(upstream("月亮扳手"), []))
+        command = event(5261, 2503, "/梗 月亮扳手", group=GROUP)
+        await replay.fake.send(replay.remote, **command)
+        sent = await asyncio.wait_for(replay.fake.messages.get(), 3)
+        assert sent["group_id"] == str(GROUP)
+        assert "合成出处" in sent["message"][0]["data"]["text"]
+        await replay.wait_for_archived()
+        await replay.fake.send(replay.remote, **command)
+        await replay.fake.send(replay.remote, **event(5262, 2503, "/梗"))
+        sent = await asyncio.wait_for(replay.fake.messages.get(), 3)
+        assert sent["user_id"] == "2503" and "用法" in sent["message"][0]["data"]["text"]
+        await replay.wait_for_archived()
+        assert replay.accepted.empty() and replay.fake.messages.empty()
+        assert not replay.planner.calls and not replay.replyer.calls
+        catalog.configure(False, False)
+        await replay.receive(event(5263, 2503, "/梗 月亮扳手", group=GROUP))
+        assert replay.fake.messages.empty()
 
 
 @pytest.fixture

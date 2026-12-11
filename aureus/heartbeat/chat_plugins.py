@@ -11,6 +11,7 @@ from typing import Literal, cast
 
 from aureus.common import Clock, HeartbeatConfig
 from aureus.common.sqlite import open_connection, write_transaction
+from aureus.memory.meme_catalog import MemeCatalog
 from aureus.memory.meme_wiki import MemeWiki
 
 from .chat_capabilities import (
@@ -92,6 +93,7 @@ class ChatPluginTools:
         self.assets: AssetNames | None = None
         self._timed_lock = asyncio.Lock()
         self._meme_wiki = MemeWiki(inbox.database_path)
+        self._meme_catalog = MemeCatalog(inbox.database_path)
         with write_transaction(inbox.database_path, operation="chat_plugins.open") as database:
             for statement in _SCHEMA:
                 database.execute(statement)
@@ -113,7 +115,7 @@ class ChatPluginTools:
         """是否有待定时项，或定时项正在写入。"""
         return self._next_due != float("inf") or self._timed_lock.locked()
 
-    def permitted(self, source: Perception) -> bool:
+    def permitted(self, source: Perception, *, archived_command: bool = False) -> bool:
         """核对渠道、权限、发送者与仍可读的入站原件。"""
         route = source.route
         if (
@@ -127,10 +129,12 @@ class ChatPluginTools:
         key = ConversationKey.from_perception(source)
         if not self.allows(key):
             return False
-        original = self.inbox.find_platform_message(key, route.message_id)
+        original = self.inbox.find_platform_message(
+            key, route.message_id, archived_command=archived_command
+        )
         return (
             original is not None
-            and original.direction == "incoming"
+            and original.direction == ("archived" if archived_command else "incoming")
             and original.perception.sender_id == source.sender_id
             and original.perception.trust is source.trust
             and original.perception.visibility is source.visibility
@@ -179,21 +183,46 @@ class ChatPluginTools:
             names.append("owner_nudge")
         return tuple(names)
 
+    def meme_command(self, source: Perception) -> str | None:
+        """只识别启用插件收到的独立文本命令，分享和引用内的正文不触发。"""
+        parts = source.content.split(maxsplit=1)
+        if (
+            not parts
+            or parts[0] != "/梗"
+            or source.route is None
+            or source.route.temporary_group_id
+            or source.attachments
+            or source.quoted_message_id
+            or any(item.kind != "text" for item in source.components)
+            or not self.config.chat_meme_lookup_enabled
+            or not self._meme_catalog.status().enabled
+        ):
+            return None
+        return parts[1].strip() if len(parts) == 2 else ""
+
+    async def meme_result(self, query: str) -> str:
+        """共用维护者配置、本地词库和已启用的公共镜像。"""
+        local = tuple(
+            MemeEntry(name.strip(), meaning.strip(), "维护者配置的可公开本地词典")
+            for name, meaning in self.config.chat_meme_glossary.items()
+            if name.strip() and meaning.strip()
+        )
+        result = lookup_meme(local, query)
+        if result is None:
+            result = await asyncio.to_thread(self._meme_wiki.lookup, query)
+        if result is None:
+            entry = await asyncio.to_thread(self._meme_catalog.lookup, query)
+            if entry is not None:
+                result = MemeEntry(*entry)
+        return format_meme_result(result)
+
     async def run(self, source: Perception, req: ChatRequest, *, writable: bool) -> str:
         """执行二次授权后的查询或登记，返回能实际证实的结果。"""
         if req.operation not in self.operations(source, writable=writable):
             return _UNAVAILABLE
         key = ConversationKey.from_perception(source)
         if req.operation == "meme":
-            local = tuple(
-                MemeEntry(name.strip(), meaning.strip(), "维护者配置的可公开本地词典")
-                for name, meaning in self.config.chat_meme_glossary.items()
-                if name.strip() and meaning.strip()
-            )
-            result = lookup_meme(local, req.text)
-            if result is None:
-                result = await asyncio.to_thread(self._meme_wiki.lookup, req.text)
-            return format_meme_result(result)
+            return await self.meme_result(req.text)
         if req.operation == "groups" and not self.owner(source):
             original = (
                 self.inbox.find_platform_message(key, source.route.message_id)
@@ -303,11 +332,14 @@ class ChatPluginTools:
         due = now + seconds
         with write_transaction(self.inbox.database_path, operation="chat_plugins.add") as db:
             db.execute("DELETE FROM chat_pending WHERE kind='nudge' AND due <= ?", (now,))
-            if kind in ("wait", "followup") and db.execute(
-                "SELECT 1 FROM chat_pending WHERE kind IN ('wait','followup') "
-                "AND source=? AND message=? LIMIT 1",
-                (source_key, source.route.message_id),
-            ).fetchone():
+            if (
+                kind in ("wait", "followup")
+                and db.execute(
+                    "SELECT 1 FROM chat_pending WHERE kind IN ('wait','followup') "
+                    "AND source=? AND message=? LIMIT 1",
+                    (source_key, source.route.message_id),
+                ).fetchone()
+            ):
                 return None
             count = db.execute(
                 "SELECT count(*) FROM chat_pending WHERE source=? AND actor=?",

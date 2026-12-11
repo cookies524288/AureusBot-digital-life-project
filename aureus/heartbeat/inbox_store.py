@@ -115,20 +115,6 @@ class InboxStore(InboxQueries):
         """保存平台已确认的外发消息，不增加未读数。"""
         return self._add(perception, sender_name, "", "outgoing")
 
-    def find_platform_message(
-        self, conversation: ConversationKey, platform_message_id: str
-    ) -> InboxMessage | None:
-        """按完整会话查入站或确已送达的原件，不推进已读水位。"""
-        if not platform_message_id:
-            return None
-        with closing(open_connection(self._path, read_only=True)) as database:
-            row = database.execute(
-                f"""{_MESSAGES} WHERE {_KEY} AND m.message_id = ?
-                    AND m.direction IN ('incoming', 'outgoing')""",
-                (*conversation.parameters(), platform_message_id),
-            ).fetchone()
-        return _message(row) if row is not None else None
-
     def delivered_replies(
         self, conversation: ConversationKey, source_id: str
     ) -> list[InboxMessage]:
