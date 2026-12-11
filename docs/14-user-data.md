@@ -37,6 +37,8 @@
 
 在源码检出中，数据根目录默认位于项目根目录的 `aureus_home/`，已写入 `.gitignore`，个人设定、数据库和密钥不会进 Git。需要把它移到其他盘时，可设置 `AUREUS_HOME` 或使用 `--home`。测试一律用临时目录；不要把真实的 `aureus_home/` 路径改指向系统用户目录。
 
+**平台会话媒体（D363）：** 收到并成功取得的普通会话附件归档在 `data/media/inbox/`，按内容哈希保存；QQ 头像缓存归档在 `data/avatar/remote/`，不依赖程序目录和浏览器缓存。数据库保存附件与原件的关联，网页历史读取优先使用本地副本；清理只删除无引用且超过保留策略的文件。它们不自动进入 `chat_assets`、QQ 空间 Gallery、表情库或记忆包。
+
 **聊天受托素材（D147）：** 若要允许小豆给某个 QQ 会话发指定文件，把愿意对该会话公开的副本放入 `data/chat_assets/<机器人账号>/<group 或 private>/<群号或好友号>/`。例如某群的 `集合说明.txt` 不会成为其他群的候选；模型只能按文件名选择，不接受任意本机路径、网址或目录链接。支持 UTF-8 文本与 PNG、JPEG、GIF、WebP 图片，每件不超过 700 KiB。移走文件即可撤销该素材授权；关闭 `[heartbeat] chat_assets_enabled` 可停用此功能。它与已登记表情库和读取来信附件是三套不同的授权。
 
 **聊天开关：** 在 `aureus.toml` 的 `[heartbeat]` 区可分别调整正文后补表情、斗图与复读、等待与续话、定时提醒、主人叮嘱、群名单及通用梗查询。`[attention_drift]` 单独控制回复器的纯提示词漂移风格，不改变规划、概率、工具或等待；完整键名与默认值见 `config/aureus.example.toml`。`reply_split_mode = "explicit"` 表示只在正文明确写出 `<n>` 时分气泡；关闭 `split_reply_enabled` 则整条发送。`chat_meme_glossary` 是维护者自定的可公开词条，不是私聊记忆。`[qq] follow_recall_enabled` 默认关闭；打开后也只对平台已通知、与原件直接相关的己方已送达消息跟撤。不支持的平台动作不会改成发送一句「已完成」。完整键名与默认值见 `config/aureus.example.toml`。
