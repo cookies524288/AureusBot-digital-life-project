@@ -130,7 +130,7 @@ class MemoryConfig(BaseModel):
         bool,
         meta_field(
             "人工召回评价",
-            "允许评价已投递回复使用的召回依据，不改变召回结果。",
+            "评价已投递回复的记忆依据。标为有用可提高后续排序，标为无用可降低排序。",
             "memory",
             order=230,
         ),
@@ -213,8 +213,8 @@ class MemoryConfig(BaseModel):
     consolidation_half_life_days: Annotated[
         float,
         meta_field(
-            "记忆权重半衰期（天）",
-            "整理记忆时，按这个时长计算时间衰减：经过一个半衰期，记忆的时间权重减半。",
+            "记忆基础半衰期（天）",
+            "一条尚未想起过的记忆，每过这么多天，时间权重减半。权重低的记忆在召回时排得更靠后。",
             "memory",
             order=234,
         ),
@@ -244,10 +244,25 @@ class MemoryConfig(BaseModel):
     heuristic_impression_min_new_messages: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=3, ge=1, le=20
     )
-    reinforcement_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
-    reinforcement_max_half_life_days: Annotated[float, FILE_ONLY_FIELD] = Field(
-        default=180.0, ge=30.0, le=730.0
-    )
+    reinforcement_enabled: Annotated[
+        bool,
+        meta_field(
+            "长期记忆衰减与强化",
+            "长期记忆进入规划器（Planner）的实际输入就算想起，即使本轮没有回复。想起后重新计时，衰减也会变慢。",
+            "memory",
+            order=236,
+        ),
+    ] = True
+    reinforcement_max_half_life_days: Annotated[
+        float,
+        meta_field(
+            "强化后最长半衰期（天）",
+            "每想起一次，半衰期增加基础时长的一半，最多延长到这里设定的天数。",
+            "memory",
+            order=237,
+            depends_on="memory.reinforcement_enabled",
+        ),
+    ] = Field(default=180.0, ge=30.0, le=730.0)
     auto_correction_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
 
 

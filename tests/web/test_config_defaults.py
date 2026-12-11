@@ -168,6 +168,8 @@ def test_inbox_read_limit_saves_and_restores_for_restart(rig: ConfigRig) -> None
         "memory.consolidation_extract_enabled",
         "memory.consolidation_batch",
         "memory.consolidation_half_life_days",
+        "memory.reinforcement_enabled",
+        "memory.reinforcement_max_half_life_days",
         "language.recall_enabled",
     ],
 )
@@ -188,6 +190,8 @@ def test_language_and_memory_restore_preserves_other_overrides(rig: ConfigRig, f
             "consolidation_extract_enabled": False,
             "consolidation_batch": 32,
             "consolidation_half_life_days": 15.0,
+            "reinforcement_enabled": False,
+            "reinforcement_max_half_life_days": 90.0,
         },
         "language": {
             "recall_enabled": False,

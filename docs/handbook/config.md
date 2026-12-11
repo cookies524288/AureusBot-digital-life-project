@@ -632,7 +632,7 @@ QQ 正向 WebSocket 的部署参数（路线图 3.6）
 | `memory.consolidation_batch` | `integer` | `64` | minimum=1, maximum=500 | 可编辑 / 重启 | 记忆整理批量条数 每批后台整理最多读取多少条候选记录。 |
 | `memory.consolidation_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 后台记忆整理 允许在后台整理之前尚未处理的记忆记录。 |
 | `memory.consolidation_extract_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 整理时提取记忆要点 开启后台记忆整理后，是否再用总结器官提取事实或关系。 |
-| `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | 可编辑 / 重启 | 记忆权重半衰期（天） 整理记忆时，按这个时长计算时间衰减：经过一个半衰期，记忆的时间权重减半。 |
+| `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | 可编辑 / 重启 | 记忆基础半衰期（天） 一条尚未想起过的记忆，每过这么多天，时间权重减半。权重低的记忆在召回时排得更靠后。 |
 | `memory.enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 记忆索引 是否为记忆建立可搜索的索引。 |
 | `memory.graph_recall_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 关系图谱检索 允许检索关系图中的人物和关联证据作为回复参考。 |
 | `memory.heuristic_fact_max_results` | `integer` | `0` | minimum=0, maximum=20 | 可编辑 / 重启 | 自然召回事实条数 每轮规划前单独提供的事实条数，范围 0–20，0 关闭，不影响主动查询。 |
@@ -650,9 +650,9 @@ QQ 正向 WebSocket 的部署参数（路线图 3.6）
 | `memory.max_results` | `integer` | `6` | minimum=1, maximum=20 | 可编辑 / 重启 | 记忆检索上限 一次最多找回多少条相关记忆。 |
 | `memory.query_default_limit` | `integer` | `8` | minimum=1, maximum=20 | 可编辑 / 重启 | 查询工具默认条数 规划器查询记忆时没有指定条数，就使用这个默认条数，范围 1–20。 |
 | `memory.recall_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 回复记忆检索 回复前是否查找相关旧记忆。 |
-| `memory.recall_feedback_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 人工召回评价 允许评价已投递回复使用的召回依据，不改变召回结果。 |
-| `memory.reinforcement_enabled` | `boolean` | `true` | — | 隐藏 / 重启 | — |
-| `memory.reinforcement_max_half_life_days` | `number` | `180.0` | minimum=30.0, maximum=730.0 | 隐藏 / 重启 | — |
+| `memory.recall_feedback_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 人工召回评价 评价已投递回复的记忆依据。标为有用可提高后续排序，标为无用可降低排序。 |
+| `memory.reinforcement_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 长期记忆衰减与强化 长期记忆进入规划器（Planner）的实际输入就算想起，即使本轮没有回复。想起后重新计时，衰减也会变慢。 |
+| `memory.reinforcement_max_half_life_days` | `number` | `180.0` | minimum=30.0, maximum=730.0 | 可编辑 / 重启 | 强化后最长半衰期（天） 每想起一次，半衰期增加基础时长的一半，最多延长到这里设定的天数。 依赖 `memory.reinforcement_enabled`。 |
 | `memory.removal_operations_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 允许可逆移除记忆资料 是否开放对记忆资料的移除与撤销操作；不是删除原始记录。 |
 | `memory.rerank_enabled` | `boolean` | `true` | — | 隐藏 / 重启 | — |
 | `memory.rrf_graph_weight` | `number` | `0.15` | minimum=0, maximum=1 | 隐藏 / 重启 | — |

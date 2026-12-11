@@ -653,7 +653,7 @@ config_version = 1
 # recall_enabled = true
 # heuristic_recall_enabled = true  # 规划前按本轮回忆提示词检索，与防抖并行
 # graph_recall_enabled = true  # 将已发布迁移图中的有向关系作为内部回复材料
-# recall_feedback_enabled = true    # 人工评价已投递回复的召回依据；不参与排序
+# recall_feedback_enabled = true    # 人工评价已投递回复的召回依据，按有用/无用调整排序
 # removal_operations_enabled = true # 记录本地文字记忆的移除和恢复；不影响批量维护
 # 普通检索与融合后的最终条数，1～20。
 # max_results = 6
@@ -675,7 +675,7 @@ config_version = 1
 # consolidation_enabled = true
 # 累积到这一条数后，每批整理同样的条数，1～500。
 # consolidation_batch = 64
-# 派生候选的权重半衰期，以天计。
+# 长期记忆的基础半衰期，以天计。时间权重减半后，记忆仍可被检索。
 # consolidation_half_life_days = 30.0
 # 允许总结器官从明确的用户私聊中提取带证据的事实和偏好候选。
 # consolidation_extract_enabled = true
@@ -689,8 +689,8 @@ config_version = 1
 # heuristic_impression_enabled = true
 # heuristic_impression_ttl_seconds = 120
 # heuristic_impression_min_new_messages = 3
-# reinforcement_enabled = true
-# reinforcement_max_half_life_days = 180.0
+# reinforcement_enabled = true  # 长期记忆进入规划器实际输入即算想起，重新计时并延长半衰期
+# reinforcement_max_half_life_days = 180.0  # 每想起一次延长基础半衰期的一半，最多延长至该值
 # auto_correction_enabled = true
 
 # 每日日记（D80）：失败当天不再试，不补写；与记忆开关相互独立。

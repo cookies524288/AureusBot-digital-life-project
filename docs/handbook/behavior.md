@@ -12,6 +12,7 @@
 | 读取未读、选择驻留 | 收件箱保存聊天原件和已读状态。`list_unread` 查询，`InboxAttention.enter_navigation` 获准后取得本次未读并驻留，`apply_plan` 处理规划建议，`leave()` 结束驻留。复用 `[heartbeat] inbox_attention_enabled`、`inbox_read_limit`、`inbox_residence_seconds`、`inbox_stale_message_seconds`。[驻留与读取](../../aureus/heartbeat/inbox_attention.py) · [导航进房](../../aureus/heartbeat/navigation_enter.py) |
 | 高优先级与合批 | `Priority.USER`、`MENTION`（与 `SPECIAL` 同级）、`CONTACT` 决定处理次序。`InboxAttention.preempts` 复核绑定用户，`is_direct_contact` 和 `is_priority` 分别判断定向来信与优先来信，`is_idle_handoff_candidate` 使用 `idle_priority_handoff_enabled`；`MessageDebouncer.observe` 根据 `message_debounce_mode` 合批。[注意力队列](../../aureus/attention/inbox.py) · [收取、抢占与分批](../../aureus/heartbeat/heartbeat_inbox.py) |
 | 准备上下文 | 平台视口保存分页位置、新消息计数及本轮交给规划器的快照。`FocusMemory.select_page` 选择需要记住的原件，`compact` 压缩，`context` 生成提示；`[heartbeat] focus_working_memory_enabled` 控制这条路径。[视口](../../aureus/heartbeat/pseudo_cli.py) · [精选工作记忆](../../aureus/attention/focus_memory.py) · [接入时机](../../aureus/heartbeat/focus_runtime.py) |
+| 想起长期记忆 | 自然召回或 `query_memory` 的结果实际进入主规划器请求时，按来源登记本轮想起的记忆，同一来源本轮只计一次。小豆选择保持沉默也会强化这次想起的记忆。[规划器输入](../../aureus/heartbeat/conversation_planning.py) · [记忆排序](../../aureus/memory/index.py) |
 | 从建议到发送 | `choose_strategy` 根据精力和压力确定有效档位，`Plan.should_reply` 等字段携带规划建议。回复出箱按预定节奏投递，通过回执记 `reply_delivered` 或 `reply_delivery_failed`。需用成功事实的学习、心流和有效活动都从确认点取证。[回复策略](../../aureus/heartbeat/reply_strategy.py) · [规划结果](../../aureus/heartbeat/planning.py) · [投递及回执](../../aureus/heartbeat/heartbeat_delivery.py) |
 
 ## 行为调节
