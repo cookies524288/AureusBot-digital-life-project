@@ -1,5 +1,6 @@
 """用合成会话和模拟 CDN 验证群头像权限及跨请求缓存。"""
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 
@@ -151,3 +152,40 @@ async def test_avatar_survives_restart_and_temporary_failure(tmp_path: Path) -> 
     clock.advance(timedelta(days=3))
     assert await new_service().read_group(group, lambda: True) is None
     assert not list(tmp_path.glob("*.avatar"))
+
+
+@pytest.mark.asyncio
+async def test_cached_group_independent_of_pending_download(tmp_path: Path) -> None:
+    cached = ConversationKey(**SCOPE)
+    slow = ConversationKey("qq", "1200", "group", "4210")
+    entered, release = asyncio.Event(), asyncio.Event()
+    downloads: list[str] = []
+
+    async def fetch(request: httpx.Request) -> httpx.Response:
+        downloads.append(request.url.path)
+        if slow.recipient_id in request.url.path:
+            entered.set()
+            await release.wait()
+        return httpx.Response(
+            200, headers={"Content-Type": "image/png"}, stream=httpx.ByteStream(PNG)
+        )
+
+    service = QQAvatars(
+        QQChannel(QQConfig(), None, Receiver(), lambda _: False).desktop,
+        ManualClock(NOW),
+        tmp_path,
+        cache_hours=1,
+        negative_seconds=60,
+        retention_days=2,
+        transport=httpx.MockTransport(fetch),
+    )
+    photo = PNG, "image/png"
+    assert await service.read_group(cached, lambda: True) == photo
+    async with asyncio.TaskGroup() as group:
+        first = group.create_task(service.read_group(slow, lambda: True))
+        await asyncio.wait_for(entered.wait(), 2)
+        second = group.create_task(service.read_group(slow, lambda: True))
+        assert await asyncio.wait_for(service.read_group(cached, lambda: True), 2) == photo
+        release.set()
+    assert first.result() == second.result() == photo
+    assert len(downloads) == 2

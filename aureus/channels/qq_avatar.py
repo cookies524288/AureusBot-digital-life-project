@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
+from weakref import WeakValueDictionary
 
 import httpx
 
@@ -46,7 +48,8 @@ class QQAvatars:
         self._negative_ttl = timedelta(seconds=negative_seconds)
         self._retention = timedelta(days=retention_days)
         self._next_cleanup: datetime | None = None
-        self._lookup = asyncio.Lock()
+        self._disk_lock = Lock()
+        self._lookups: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     async def read(self, row: InboxMessage, authorized: Callable[[], bool]) -> Avatar | None:
         """按消息归属确认成员；有效的本地头像无需连接 QQ。"""
@@ -94,14 +97,13 @@ class QQAvatars:
         fetch: Callable[[], Awaitable[Avatar | None]],
     ) -> Avatar | None:
         digest = sha256(json.dumps([*key.parameters(), kind, target]).encode()).hexdigest()
-        async with self._lookup:
+        # 等待者和持有者都持有强引用；最后一个请求退出后键自动释放。
+        lock = self._lookups.setdefault(digest, asyncio.Lock())
+        async with lock:
             if not authorized():
                 return None
             now = self._clock.now()
-            if self._retention and (self._next_cleanup is None or now >= self._next_cleanup):
-                await asyncio.to_thread(self._store.prune, now, self._retention)
-                self._next_cleanup = now + timedelta(days=1)
-            entry = await asyncio.to_thread(self._store.read, digest)
+            entry = await asyncio.to_thread(self._read_cache, digest, now)
             if not authorized():
                 return None
             if entry is not None and now < entry.expires:
@@ -117,8 +119,20 @@ class QQAvatars:
             if not authorized():
                 return None
             expires = self._clock.now() + (self._ttl if media else self._negative_ttl)
-            await asyncio.to_thread(self._store.write, digest, AvatarEntry(expires, media))
+            await asyncio.to_thread(self._write_cache, digest, AvatarEntry(expires, media))
             return media if authorized() else None
+
+    def _read_cache(self, digest: str, now: datetime) -> AvatarEntry | None:
+        with self._disk_lock:
+            if self._retention and (self._next_cleanup is None or now >= self._next_cleanup):
+                self._store.prune(now, self._retention)
+                self._next_cleanup = now + timedelta(days=1)
+            return self._store.read(digest)
+
+    def _write_cache(self, digest: str, entry: AvatarEntry) -> None:
+        # prune 会先读过期时间再删除文件，期间不能发布同键的新版本。
+        with self._disk_lock:
+            self._store.write(digest, entry)
 
     async def _fetch(self, source: str) -> Avatar | None:
         async with (
