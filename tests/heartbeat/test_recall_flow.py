@@ -89,6 +89,7 @@ class CountingIndex(MemoryIndex):
         include_user_extractions: bool = True,
         summary_scope: tuple[str, str] | None = None,
         fact_only: bool | None = None,
+        apply_retention: bool = True,
     ) -> list[MemoryHit]:
         self.searches.append((tuple(keywords), tuple(exclude_ids), limit))
         return super().search(
@@ -102,6 +103,7 @@ class CountingIndex(MemoryIndex):
             include_user_extractions=include_user_extractions,
             summary_scope=summary_scope,
             fact_only=fact_only,
+            apply_retention=apply_retention,
         )
 
 
@@ -810,9 +812,9 @@ async def test_fact_decay_and_visibility_change_reply_evidence(
     fact = "木卫二存在地下海洋"
     extracted = env.seed_legacy_fact(original, "fact", fact)
     source = MemorySource("synthetic", "memory", "paragraphs", (1,))
-    historical = HistoricalMemory(source, "木卫二观测记录", recorded_at=NOW)
-    env.index.publish([historical])
     env.clock.advance(timedelta(days=days))
+    historical = HistoricalMemory(source, "木卫二观测记录", recorded_at=env.clock.now())
+    env.index.publish([historical])
     env.organs.keywords = ["木卫二", "地下海洋"]
     await env.exchange(env.build(config), trust=viewer, visibility=scope)
     prompt = dialogue_text(env.organs.requests[-1])
@@ -877,7 +879,7 @@ async def test_heuristic_recall_uses_three_hits(env: MemoryEnv) -> None:
     env.organs.keywords = None
     await env.exchange(env.build(MemoryConfig(heuristic_recall_enabled=True)))
     [(_, _, limit)] = env.index.searches
-    assert limit == 3
+    assert limit == 3 * 3  # 三倍候选池，进 Planner 仍限三条。
 
 
 @pytest.mark.asyncio
@@ -966,7 +968,7 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
 async def test_query_tool_defaults_to_eight_hits(env: MemoryEnv) -> None:
     await env.exchange(env.build())
     [(_, _, limit)] = env.index.searches
-    assert limit == 8
+    assert limit == 8 * 3
     [query] = [tool for tool in env.organs.requests[0].tools if tool.name == "query_memory"]
     assert query.parameters["required"] == ["keywords", "monologue"]
     field = query.parameters["properties"]["limit"]
@@ -983,7 +985,7 @@ async def test_query_tool_respects_explicit_limit(env: MemoryEnv, limit: int) ->
     await env.exchange(env.build())
     if 1 <= limit <= 20:
         [(_, _, actual)] = env.index.searches
-        assert actual == limit
+        assert actual == limit * 3
     else:
         assert not env.index.searches
         assert "limit" in env.organs.requests[1].tool_history[0].results[0].content
@@ -1355,3 +1357,76 @@ async def test_rrf_fusion_and_optional_reranker_ordering(env: MemoryEnv) -> None
     assert calls == [tuple(hit.text for hit in original)]
     rig.update_available_organs(frozenset())
     assert await search() == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish", ["stop", "reply"])
+async def test_planner_input_reinforces_once_even_when_silent(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, finish: str
+) -> None:
+    source = MemorySource("fixture", "memory", "paragraphs", (1,))
+    text = "我们约好看木卫二照片"
+    env.index.publish([HistoricalMemory(source, text, recorded_at=env.clock.now())])
+    monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
+    migration = _alembic_config()
+    command.stamp(migration, "0003_expression_runtime_versions")
+    command.upgrade(migration, "0004_hybrid_memory")
+    answer = env.organs.call
+    requests = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        if request.context.get("task") == "plan" and request.tool_history and finish == "stop":
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "stop", {}),))
+        return await answer(request)
+
+    monkeypatch.setattr(env.organs, "call", call)
+    await env.exchange(env.build(MemoryConfig(heuristic_recall_enabled=True)))
+    assert text in requests[0].prompt
+    assert text in requests[1].tool_history[0].results[0].content
+    assert any(msg.kind is MessageKind.REPLY for msg in env.sent) == (finish == "reply")
+    with closing(open_connection(env.database)) as conn:
+        assert [tuple(row) for row in conn.execute(
+            "SELECT item_key, reinforce_count FROM memory_reinforcement"
+        )] == [(source.encode(), 1)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read_tail", [False, True])
+async def test_query_preview_only_reinforces_visible_memory(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, read_tail: bool
+) -> None:
+    sources = [MemorySource("fixture", "memory", "paragraphs", (n,)) for n in range(2)]
+    texts = ["木卫二" + word * 210 for word in ("甲", "乙")]
+    env.index.publish([
+        HistoricalMemory(source, text, recorded_at=env.clock.now())
+        for source, text in zip(sources, texts, strict=True)
+    ])
+    monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
+    migration = _alembic_config()
+    command.stamp(migration, "0003_expression_runtime_versions")
+    command.upgrade(migration, "0004_hybrid_memory")
+    answer = env.organs.call
+    slices: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if not request.tool_history or request.context.get("task") != "plan":
+            return await answer(request)
+        payload = json.loads(request.tool_history[-1].results[0].content)
+        slices.append(payload.get("preview", payload.get("content", "")))
+        tool = ToolCall("stop", "stop", {})
+        if len(slices) == 1 and read_tail:
+            tool = ToolCall("read_tool_result", "page", {
+                "result_id": payload["result_id"], "offset": 300, "limit": 860,
+            })
+        return OrganResponse("planner", "", tool_calls=(tool,))
+
+    monkeypatch.setattr(env.organs, "call", call)
+    await env.exchange(env.build(heartbeat=HeartbeatConfig(tool_result_preview_chars=300)))
+    expected = {source.encode() for source, text in zip(sources, texts, strict=True)
+                if any(text[-8:] in part for part in slices)}
+    assert len(expected) == (2 if read_tail else 1)
+    with closing(open_connection(env.database)) as conn:
+        assert dict(conn.execute(
+            "SELECT item_key, reinforce_count FROM memory_reinforcement"
+        )) == {key: 1 for key in expected}

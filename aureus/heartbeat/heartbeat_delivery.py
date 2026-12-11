@@ -287,8 +287,6 @@ def _send_reply_part(
                 person_account=target.sender_id,
                 visibility=target.visibility,
             )
-        if segment == 1 and self._memory.index is not None:
-            await self._memory.index.reinforce_recall(record.metadata.get("recall_source_keys", ()))
         if key is not None:
             self._social_receipts.note(
                 key,

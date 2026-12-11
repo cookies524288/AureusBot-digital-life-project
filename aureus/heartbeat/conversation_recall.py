@@ -5,6 +5,7 @@ import logging
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import tzinfo
 
 from aureus.common import (
     Clock,
@@ -31,6 +32,7 @@ from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallResult,
     PersonProfileSummary,
     PrefetchKey,
+    format_heuristic_recall,
 )
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
@@ -39,17 +41,21 @@ from aureus.heartbeat.planning import (
     Plan,
 )
 from aureus.heartbeat.recall import (
+    MAX_RECALL_CHARS,
     heuristic_keywords,
 )
 from aureus.heartbeat.session_notes import SessionSettingsStore
+from aureus.heartbeat.tool_result_store import MemoryToolText
 from aureus.memory import (
     MemoryHit,
     MemoryIndex,
 )
 from aureus.organs import (
     CallPurpose,
+    OrganCallCancelled,
     OrganCallError,
     OrganRequest,
+    OrganResponse,
     RerankRequest,
     RerankResponse,
 )
@@ -97,6 +103,53 @@ class ConversationRecall:
         self._context = context
         self._feedback = feedback
         self._capabilities = capabilities
+
+    async def plan_material(
+        self, job: _ReplyJob, recall: _RoundRecall, jargon: str, timezone: tzinfo | None
+    ) -> tuple[str, Sequence[MemoryHit]]:
+        """格式化规划首屏，返回通过事实复核与字符预算的记忆。"""
+        if (heuristic := recall.heuristic) is None:
+            return "", ()
+        try:
+            facts = await self._verified_memory(job, heuristic.facts)
+        except Exception as error:
+            logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
+            facts = ()
+        text, memories, shown_facts = format_heuristic_recall(
+            heuristic.words, HeuristicRecallPayload(heuristic.memories, (), tuple(facts)),
+            timezone, min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
+            - len(jargon) - len(job.working_context),
+        )
+        recall.automatic = (heuristic.words, memories) if memories else None
+        return text, (*memories, *shown_facts)
+
+    async def call_with_recall(
+        self, request: OrganRequest, call: OrganCall, natural: set[str], remembered: set[str]
+    ) -> OrganResponse:
+        """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
+        if self._memory is None or not self._memory_config.reinforcement_enabled:
+            return await call(request)
+        shown = natural.union(
+            span.key for exchange in request.tool_history for result in exchange.results
+            if isinstance(result.content, MemoryToolText) for span in result.content.spans
+        ).difference(remembered)
+        if not shown:
+            return await call(request)
+        sent = False
+        try:
+            response = await call(request)
+            sent = True
+            return response
+        except (OrganCallCancelled, OrganCallError) as error:
+            sent = bool(error.attempts)
+            raise
+        except CallRejectedError as rejection:
+            sent = rejection.sent
+            raise
+        finally:
+            if sent:
+                await self._memory.reinforce_recall(shown)
+                remembered.update(shown)
 
     def prefetch_recall(self, batch: Sequence[_Heard]) -> None:
         """在入队时启动检索；调用方不等待 SQLite 或嵌入器。"""
@@ -543,11 +596,14 @@ class ConversationRecall:
                 window_keys = (
                     await asyncio.to_thread(self._people.window_memory_person_keys, window)
                 )
+            # D373：先取较宽的候选池，再按遗忘权重和最终配额裁剪。
+            pool_size = limit * 3
             sparse_search = asyncio.to_thread(
                 self._memory.search,
                 words,
                 history_ids,
-                limit,
+                pool_size,
+                apply_retention=False,
                 person_key=person_keys,
                 window_person_keys=window_keys,
                 include_user_extractions=legacy_user_extractions,
@@ -560,7 +616,7 @@ class ConversationRecall:
                 sparse_search,
                 self._vector_recall(
                     (query,) if query else words,
-                    limit,
+                    pool_size,
                     fact_only,
                     summary_scope,
                     legacy_user_extractions,
@@ -570,7 +626,7 @@ class ConversationRecall:
                 ),
                 self._graph_recall(
                     words,
-                    limit,
+                    pool_size,
                     fact_only,
                     summary_scope,
                     window_keys if window_keys is not None else person_keys,
@@ -581,24 +637,24 @@ class ConversationRecall:
                 and self._capabilities.has_memory_reranker
                 and self._memory_config.rerank_enabled
             )
-            candidates = await asyncio.to_thread(
-                self._memory.fuse_recall,
-                sparse,
-                vector,
-                graph,
-                limit * 3 if rerank else limit,
-            )
-            if rerank and len(candidates) > 1:
-                candidates = await self._rerank_knowledge(query or " ".join(words), candidates)
-            return candidates[:limit]
+            if rerank:
+                candidates = await asyncio.to_thread(
+                    self._memory.fuse_recall,
+                    sparse, vector, graph, pool_size, apply_retention=False,
+                )
+                if len(candidates) > 1:
+                    ranked = await self._rerank_knowledge(query or " ".join(words), candidates)
+                    if ranked is not None:
+                        return (await asyncio.to_thread(self._memory.rank_recalled, ranked))[:limit]
+            return await asyncio.to_thread(self._memory.fuse_recall, sparse, vector, graph, limit)
         except Exception as error:
             logger.warning("记忆检索失败，原因类型：%s", type(error).__name__)
             return None
 
-    async def _rerank_knowledge(self, query: str, hits: list[MemoryHit]) -> list[MemoryHit]:
+    async def _rerank_knowledge(self, query: str, hits: list[MemoryHit]) -> list[MemoryHit] | None:
         """精排使用已融合的候选；可选调用失败时维持原序。"""
         if not query.strip():
-            return hits
+            return None
         try:
             request = RerankRequest(query, tuple(hit.text for hit in hits), len(hits))
             response = RerankResponse.from_organ_response(
@@ -611,7 +667,7 @@ class ConversationRecall:
                 raise ValueError("记忆精排返回不合法的条目位置")
         except (CallRejectedError, OrganCallError, ValueError) as error:
             logger.warning("记忆精排未完成，原因类型：%s", type(error).__name__)
-            return hits
+            return None
         selected = set(indices)
         return [
             *(hits[index] for index in indices),

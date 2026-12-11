@@ -273,10 +273,14 @@ class ConversationPlanning:
                 open_loop_operation=open_loop_operation if open_loops_enabled else None,
             )
 
+        continuation = continuation or PlannerContinuation()
+
         async def call_lobby(current: OrganRequest) -> OrganResponse:
             if record_context is not None:
                 record_context(current)
-            return await self._call(current)
+            return await self._recall.call_with_recall(
+                current, self._call, set(), continuation.remembered
+            )
 
         try:
             async with asyncio.timeout(self._config.thought_deadline_seconds or None):
@@ -289,7 +293,7 @@ class ConversationPlanning:
                     with_monologue=False,
                     subagent_dispatch=SubagentDispatch(
                         navigate=navigation,
-                        continuation=continuation or PlannerContinuation(), screen=screen,
+                        continuation=continuation, screen=screen,
                         run=delegate if self._config.planner_subagent_enabled else None,
                         record_activity=record_activity,
                     ),
@@ -314,6 +318,10 @@ class ConversationPlanning:
         reviewed_monologue: str = "",
     ) -> tuple[Plan | None, _Recalled | None]:
         """调用有界的工具规划；失败不发言，网关的拒绝照常抛出。"""
+        carry = job.planner_continuation
+        if job.navigation_call is not None and carry is None:
+            carry = PlannerContinuation(remembered=recall.remembered)
+        remembered = carry.remembered if carry is not None else recall.remembered
         organ_id = self._config.plan_organ
         history, key = self.platform_history, job.history_route
         chat, trace = self.chat_plugins, job.round_trace
@@ -471,24 +479,12 @@ class ConversationPlanning:
             for tool in visible_tools
         )
         jargon = await self._recall._jargon_reference(job)
-        heuristic_recall = ""
-        pending_hits: Sequence[MemoryHit] = ()
-        if (heuristic := recall.heuristic) is not None:
-            try:
-                facts = await self._recall._verified_memory(job, heuristic.facts)
-            except Exception as error:
-                logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
-                facts = ()
-            heuristic_recall, memories, shown_facts = format_heuristic_recall(
-                heuristic.words,
-                HeuristicRecallPayload(heuristic.memories, (), tuple(facts)),
-                self._timezone,
-                min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
-                - len(jargon)
-                - len(job.working_context),
-            )
-            pending_hits = (*memories, *shown_facts)
-            recall.automatic = (heuristic.words, memories) if memories else None
+        heuristic = recall.heuristic
+        heuristic_recall, initial_hits = await self._recall.plan_material(
+            job, recall, jargon, self._timezone
+        )
+        pending_hits: Sequence[MemoryHit] = initial_hits
+        shown_keys = {identifier for hit in initial_hits if (identifier := hit.recall_key)}
         social_context = job.social_context
         if self._social_ledger is not None and job.target_builder is not None and key is not None:
             candidates = [
@@ -602,6 +598,7 @@ class ConversationPlanning:
                     words,
                     await self._recall._verified_memory(job, hits),
                     self._timezone,
+                    track_sources=True,
                 )
                 return content, (words, current_hits)
 
@@ -637,7 +634,10 @@ class ConversationPlanning:
                         request = replace(request, prompt=join_prompt([request.prompt, block]))
             if job.viewport_record_context is not None:
                 job.viewport_record_context(request)
-            response = await self._call(await self._context._with_vision(job, request))
+            request = await self._context._with_vision(job, request)
+            response = await self._recall.call_with_recall(
+                request, self._call, shown_keys, remembered
+            )
             await self._recall._require_current_recall(job, recall)
             return response
 
@@ -842,8 +842,7 @@ class ConversationPlanning:
                 else planning_current,
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,
-                    continuation=(job.planner_continuation or PlannerContinuation())
-                    if job.navigation_call is not None else None,
+                    continuation=carry if job.navigation_call is not None else None,
                     screen=page_text,
                     native=native.run if native is not None else None,
                     run=delegate if options.subagent and not options.subagent_async else None,

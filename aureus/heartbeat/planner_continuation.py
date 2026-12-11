@@ -1,6 +1,6 @@
 """心跳执行动作后跨窗口延续同一次规划的历史与预算。"""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from aureus.heartbeat.tool_result_store import ToolResultStore
 from aureus.organs import ToolExchange
@@ -18,6 +18,7 @@ class PlannerContinuation:
     result_store: ToolResultStore | None = None
     call_counts: tuple[tuple[tuple[str, str], int], ...] = ()
     terminal_wait: int | None = None
+    remembered: set[str] = field(default_factory=set, compare=False)
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:
         """判断已执行动作后是否还有下一次决策的额度。"""

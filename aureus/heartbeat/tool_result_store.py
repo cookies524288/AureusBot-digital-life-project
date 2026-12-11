@@ -8,6 +8,36 @@ READ_MAX_CHARS = 4000
 
 
 @dataclass(frozen=True)
+class MemorySpan:
+    """检索结果中一条记忆正文的字符区间。"""
+
+    key: str
+    start: int
+    end: int
+
+
+class MemoryToolText(str):
+    """随工具结果在进程内流转的正文来源；模型仍只收到字符串。"""
+
+    spans: tuple[MemorySpan, ...]
+
+    def __new__(cls, text: str, spans: tuple[MemorySpan, ...]):
+        """创建带来源区间的字符串。"""
+        value = super().__new__(cls, text)
+        value.spans = spans
+        return value
+
+    def visible(self, text: str, start: int, end: int) -> str:
+        """保留当前预览或分页仍可见的来源区间。"""
+        # 预览和分页的 JSON 文本只用于传输，它们不再参与二次截取。
+        return MemoryToolText(
+            text, tuple(
+                span for span in self.spans if span.start < end and start < span.end
+            )
+        )
+
+
+@dataclass(frozen=True)
 class ReadToolResult:
     """一次按字符读取本轮工具结果的建议。"""
 
@@ -31,7 +61,7 @@ class ToolResultStore:
         handle = f"result-{len(self._results) + 1}"
         self._results[handle] = content
         self._handles[call_id] = handle
-        return json.dumps(
+        preview = json.dumps(
             {
                 "result_id": handle,
                 "total_chars": len(content),
@@ -39,6 +69,10 @@ class ToolResultStore:
             },
             ensure_ascii=False,
         )
+
+        if isinstance(content, MemoryToolText):
+            return content.visible(preview, 0, self.preview_chars)
+        return preview
 
     def archive(self, call_id: str, content: str) -> str:
         """折叠大块结果，保留其句柄与总长度。"""
@@ -54,7 +88,7 @@ class ToolResultStore:
         if request.offset >= len(source):
             return f"读取偏移超出结果范围（共 {len(source)} 字）。"
         end = min(len(source), request.offset + request.limit)
-        return json.dumps(
+        page = json.dumps(
             {
                 "result_id": request.result_id,
                 "offset": request.offset,
@@ -64,3 +98,6 @@ class ToolResultStore:
             },
             ensure_ascii=False,
         )
+        if isinstance(source, MemoryToolText):
+            return source.visible(page, request.offset, end)
+        return page

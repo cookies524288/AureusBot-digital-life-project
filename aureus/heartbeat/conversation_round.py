@@ -104,6 +104,7 @@ class _RoundRecall:
     automatic: _Recall | None = None
     heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
+    remembered: set[str] = field(default_factory=set)
 
 
 def recent_dialogue(

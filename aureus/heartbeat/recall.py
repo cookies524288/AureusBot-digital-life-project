@@ -16,6 +16,7 @@ from aureus.agenda import FindingStore
 from aureus.common import MemoryConfig
 from aureus.common.prompt_text import PromptTemplate, join_prompt
 from aureus.heartbeat import events
+from aureus.heartbeat.tool_result_store import MemorySpan, MemoryToolText
 from aureus.memory import MemoryEntry, MemoryHit, MemoryIndex
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineRecord
@@ -98,10 +99,13 @@ def format_recall_hits(
     *,
     heuristic: bool = False,
     max_chars: int = MAX_RECALL_CHARS,
+    track_sources: bool = False,
 ) -> tuple[str, Sequence[MemoryHit]]:
     """移植 MaiBot 的查询、命中数和编号行格式；从末尾删整条至字符预算内。"""
     query = f"查询：{'、'.join(keywords)}"
     hit_lines: list[str] = []
+    spans: list[MemorySpan] = []
+    offset = 0
     for index, hit in enumerate(hits, start=1):
         normalized_content = " ".join(hit.text.split())
         stamp = (
@@ -117,13 +121,26 @@ def format_recall_hits(
             linked = sum(item.source is not None and item.status is None for item in hit.evidence)
             provenance = f" [来源 {hit.source.table}/{digest}，可追溯证据 {linked} 条]"
         actor = " ".join(hit.actor_label.split())[:48] or "说话人未记录"
-        hit_lines.append(f"{index}. {stamp} {actor}：{normalized_content}{provenance}")
+        prefix = f"{index}. {stamp} {actor}："
+        line = prefix + normalized_content + provenance
+        if track_sources and normalized_content and (key := hit.recall_key) is not None:
+            start = offset + len(prefix)
+            spans.append(MemorySpan(key, start, start + len(normalized_content)))
+        hit_lines.append(line)
+        offset += len(line) + 1
     while True:
         body = "\n".join(
             [query, f"命中：{len(hit_lines)} 条", *(hit_lines or ["没有找到相关的记忆。"])]
         )
         block = recall_reference(body, heuristic=heuristic)
         if len(block) <= max_chars:
+            if track_sources and hit_lines:
+                lines_length = sum(len(line) + 1 for line in hit_lines) - 1
+                header = len(block) - lines_length
+                block = MemoryToolText(block, tuple(
+                    MemorySpan(span.key, header + span.start, header + span.end)
+                    for span in spans if span.end <= lines_length
+                ))
             return block, hits[: len(hit_lines)]
         if not hit_lines:
             return "", ()

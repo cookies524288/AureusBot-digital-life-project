@@ -625,6 +625,7 @@ async def dispatch_planner_tools[Recall](
                                     frozenset(used_call_ids),
                                     store,
                                     tuple(seen_calls.items()),
+                                    remembered=continuation.remembered,
                                 ),
                             )
                         if (
