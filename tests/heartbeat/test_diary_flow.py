@@ -544,7 +544,7 @@ async def test_full_day_runs_exploration_and_unanswered_initiative_before_diary(
     opened.interest_stores = []
     rig = opened.exploring(
         config=ExplorationConfig(enabled=True, max_per_day=1),
-        body=BodyConfig(sleep_enabled=False, social_need_time_constant_hours=1.0),
+        body=BodyConfig(sleep_enabled=False),
         initiative=InitiativeConfig(
             enabled=True,
             max_per_day=1,

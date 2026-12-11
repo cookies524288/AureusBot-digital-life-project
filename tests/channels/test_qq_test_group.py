@@ -18,7 +18,7 @@ from aureus.heartbeat import (
     OutgoingMessage,
     Perception,
 )
-from aureus.timeline import ActorType, TimelineDatabase
+from aureus.timeline import ActorType
 from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_runtime import (
     ACCOUNT,
@@ -101,7 +101,7 @@ async def test_only_test_group_reaches_heartbeat_and_wire_after_reconnect(
         (True, True, True, False),
     ],
 )
-async def test_old_conversation_drives_initiative_but_private_send_obeys_scope(
+async def test_reflection_drives_initiative_but_private_send_obeys_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     test_only: bool,
@@ -110,13 +110,6 @@ async def test_old_conversation_drives_initiative_but_private_send_obeys_scope(
     sent: bool,
 ) -> None:
     clock = ManualClock(START)
-    timeline = TimelineDatabase(AureusPaths(tmp_path).database_file, clock)
-    timeline.open()
-    try:
-        timeline.append("message", "之前的对话", ActorType.ME, metadata={"to_user": True})
-    finally:
-        timeline.close()
-    clock.advance(timedelta(hours=20))
     async with open_replay(
         tmp_path,
         monkeypatch,
@@ -125,7 +118,12 @@ async def test_old_conversation_drives_initiative_but_private_send_obeys_scope(
         qq_test_group=str(GROUP) if test_only else None,
         allowed_group_id=str(GROUP) if persistent else None,
     ) as replay:
-        # 醒来时从时间线恢复的是对话时刻。另注入已知私聊回址，单独挑战发送边界。
+        await replay.core.timeline.async_append(
+            "nightly_reflection", "想到一个可分享的新点子", ActorType.ME,
+            metadata={"day": clock.now().date().isoformat()},
+        )
+        clock.advance(timedelta(hours=20))
+        # 注入已知私聊回址以验证发送边界。
         target = decode_message(event(90, 2100, "旧私聊"), str(ACCOUNT))
         assert target is not None
         if bound:
@@ -133,16 +131,20 @@ async def test_old_conversation_drives_initiative_but_private_send_obeys_scope(
             assert owner and owner.is_user
             replay.core.people.bind_verified_account(owner, "qq", target.sender_id, None)
         monkeypatch.setattr(replay.core.heartbeat, "_last_user_contact", target)
-        replay.planner.plan = {"reach_out": True, "intent": "问候", "reason": "好久没聊"}
-        await replay.step()
-        [decision] = replay.records(EVENT_INITIATIVE_CONSIDERED)
-        assert decision.metadata["social_need"] > 0.7
-        assert decision.metadata["sent"] is sent
-        if not sent:
-            assert decision.metadata["decided"] == "failed"
-            assert replay.fake.messages.empty()
-        else:
+        replay.planner.plan = {"reach_out": True, "intent": "问候", "reason": "分享沉淀"}
+        started = await replay.core.heartbeat._maybe_start_initiative()
+        assert started is sent
+        if sent:
+            await replay.core.heartbeat.wait_for_thought()
+            await replay.core.heartbeat.beat()
+            [decision] = replay.records(EVENT_INITIATIVE_CONSIDERED)
+            assert any(
+                "想到一个可分享的新点子" in reason for reason in decision.metadata["reasons"]
+            )
+            assert decision.metadata["sent"] is True
             assert (await replay.fake.messages.get())["user_id"] == "2100"
+        else:
+            assert not replay.planner.calls and replay.fake.messages.empty()
 
 
 @pytest.mark.asyncio

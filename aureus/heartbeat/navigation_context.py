@@ -58,6 +58,4 @@ async def lobby_state(host: Heartbeat, now: datetime, strategy: ReplyStrategy) -
         reading = host._reading
         if reading.boredom.high:
             soft_hints.append("你现在有点无聊，想找点事儿干，也可以继续发呆。")
-        if reading.social_need.high:
-            soft_hints.append("你现在有些想和人互动，可以看看是否有合适的会话。")
     return soft_hints

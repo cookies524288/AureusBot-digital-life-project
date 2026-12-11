@@ -324,7 +324,6 @@ async def test_platform_receipt_serializes_reply_side_effects(
     )
     await heartbeat.beat()
     [sent] = rig.sent
-    assert heartbeat._last_conversation_at is None
     assert not agenda.open_items() and not interests.active()
     assert not rig.records(EVENT_REPLY_DELIVERED)
 
@@ -333,7 +332,6 @@ async def test_platform_receipt_serializes_reply_side_effects(
     sent.confirm_platform_delivery("8101")
     sent.confirm_platform_delivery("8101")
     await heartbeat.flush_channel_records()
-    assert heartbeat._last_conversation_at == env.clock.now()
     events = [
         record.event_type
         for record in rig.timeline.query(TimelineQuery(limit=100))

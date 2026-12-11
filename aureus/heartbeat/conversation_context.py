@@ -282,7 +282,6 @@ class ConversationContext:
         viewer_is_user: bool,
         material: ConversationRoundMaterial,
         initiative_note: str = "",
-        weariness_state: str = "",
         mood_state: str | None = None,
         agenda_state: str | None = None,
         inbox_attention: bool = False,
@@ -459,7 +458,6 @@ class ConversationContext:
             can_quote=can_quote,
             history_route=history_route,
             history_visibility=target.visibility,
-            weariness_state=weariness_state,
             language_scope_key=route_key or local_language_scope(target),
             summary_scope=summary_scope_for(
                 target.channel,

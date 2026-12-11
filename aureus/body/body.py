@@ -1,6 +1,6 @@
 """身体 Body：读真实来源，算出身体信号（04 号文档，D56）。
 
-信号有精力、疲劳、压力、睡眠、社交需求（D76）。身体只读：账本和时钟是它的来源，
+信号有精力、疲劳、压力、睡眠、全局无聊。身体只读：账本和时钟是它的来源，
 它不写任何状态。同时它是安全网关的「精力闸门」：每日额度花完后，可选的调用被拒绝，
 回应用户的不受影响。
 """
@@ -11,17 +11,13 @@ from datetime import datetime, timedelta
 
 from aureus.body.energy import UNLIMITED_READING, EnergyReading, compute_energy
 from aureus.body.signals import (
-    CircadianReading,
     FatigueReading,
     GlobalBoredomReading,
     SleepReading,
-    SocialNeedReading,
     StressReading,
-    compute_circadian_vitality,
     compute_fatigue,
     compute_global_boredom,
     compute_sleep,
-    compute_social_need,
     compute_stress,
 )
 from aureus.common import BodyConfig, BudgetCalendar, Clock
@@ -39,8 +35,6 @@ class BodyReading:
     fatigue: FatigueReading
     stress: StressReading
     sleep: SleepReading
-    social_need: SocialNeedReading = field(default_factory=lambda: SocialNeedReading(enabled=False))
-    circadian: CircadianReading = field(default_factory=CircadianReading)
     boredom: GlobalBoredomReading = field(default_factory=GlobalBoredomReading)
 
 
@@ -78,14 +72,12 @@ class Body:
 
     def read(
         self,
-        last_conversation_at: datetime | None = None,
         *,
         last_stimulation_at: datetime | None = None,
     ) -> BodyReading:
         """读全部信号。
 
         Args:
-            last_conversation_at: 上一次和用户有效对话的时刻，由心跳提供（D76）。
             last_stimulation_at: 上一次从时间线确认的有效活动时刻（D338）。
 
         Raises:
@@ -94,16 +86,13 @@ class Body:
         now = self._clock.now()
         local_now = now.astimezone(self._calendar.timezone)
         sleep = compute_sleep(local_now.hour, self._config)
-        circadian = compute_circadian_vitality(local_now, self._config)
         return BodyReading(
             energy=self.read_energy(),
             fatigue=self.read_fatigue(),
             stress=self.read_stress(),
             sleep=sleep,
-            social_need=compute_social_need(last_conversation_at, now, self._config),
-            circadian=circadian,
             boredom=compute_global_boredom(
-                now, last_stimulation_at, self._started_at, circadian.vitality, self._config
+                now, last_stimulation_at, self._started_at, self._config
             ),
         )
 
@@ -119,11 +108,8 @@ class Body:
     def read_boredom(self, last_stimulation_at: datetime | None) -> GlobalBoredomReading:
         """单独重算无聊值，避免重复查询其他身体信号的账本。"""
         now = self._clock.now()
-        circadian = compute_circadian_vitality(
-            now.astimezone(self._calendar.timezone), self._config
-        )
         return compute_global_boredom(
-            now, last_stimulation_at, self._started_at, circadian.vitality, self._config
+            now, last_stimulation_at, self._started_at, self._config
         )
 
     def read_stress(self) -> StressReading:

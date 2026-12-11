@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from aureus.agenda.open_loops import OpenLoop
-from aureus.body import BodyReading, EnergyTier
+from aureus.body import EnergyTier
 from aureus.heartbeat import events
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.conversation import (
@@ -84,7 +83,7 @@ async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str,
         job = await self._proactive.prepare(
             now,
             candidates,
-            read_body=self._read_initiative_body,
+            read_body=lambda: self._reading,
             read_mood=read_mood,
             effective_tier=lambda: self._current_strategy().effective_tier,
             halted=lambda: self._halt_status.halted,
@@ -211,18 +210,6 @@ async def _reflection_to_share(self: Heartbeat, now: datetime) -> TimelineRecord
         )
     )
     return None if shared else reflection
-
-
-def _read_initiative_body(self: Heartbeat) -> BodyReading | None:
-    reading = self._reading
-    if reading is None or self._body is None or not reading.circadian.enabled:
-        return reading
-    # 低活力时提高闲聊门槛，日程和新发现仍可单独触发主动评估。
-    social = reading.social_need
-    threshold = 1 - (1 - self._body.config.social_need_high_at) * reading.circadian.vitality
-    return replace(
-        reading, social_need=replace(social, high=social.high and social.level >= threshold)
-    )
 
 
 async def _maybe_start_exploration(

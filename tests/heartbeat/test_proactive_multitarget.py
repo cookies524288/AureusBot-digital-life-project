@@ -79,12 +79,14 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
         ],
         env.clock.now(),
     )
-    await heartbeat.beat()
+    assert await heartbeat._maybe_start_initiative(forced_reasons=("约好和群友讨论新活动",))
     assert heartbeat.is_thinking
     await finish(rig)
     [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]
     assert sent.route is not None and sent.route.recipient_id == "allowed"
-    assert "群聊" in env.organs.requests[-1].prompt
+    [reply] = [request for request in env.organs.requests
+               if request.context.get("task") == "initiative_reply"]
+    assert "群聊" in reply.prompt
     assert reason in "\n".join(
         request.system_context + "\n" + str(request.prompt)
         for request in env.organs.requests
@@ -94,7 +96,7 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
 
 
 async def test_unshared_reflection_can_trigger_once_after_restart(env: Env) -> None:
-    body = BodyConfig(sleep_enabled=False, social_need_enabled=False, boredom_enabled=False)
+    body = BodyConfig(sleep_enabled=False, boredom_enabled=False)
     rig = env.build(
         body=body,
         heartbeat=HeartbeatConfig(unified_lobby_wakeup_enabled=False),

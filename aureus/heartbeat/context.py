@@ -419,7 +419,6 @@ def build_system_context(
     identity_changes: Sequence[str] = (),
     identity_changes_live: Sequence[str] = (),
     hormone_state: str = "",
-    weariness_state: str = "",
     affinity_state: str = "",
     mood_state: str = "",
     agenda_state: str = "",
@@ -442,7 +441,6 @@ def build_system_context(
             空的表示没改，或者开关关着。
         hormone_state: 激素的事实摘要和行为说明（HormoneEffects.context_text）；
             空字符串表示不放（D69 第 3 条）。
-        weariness_state: 当前群的会话厌倦值；只给规划器的完整上下文，空字符串表示不放。
         affinity_state: 对眼前这个人的好感（describe_affinity 的结果）；空字符串表示不放（D71）。
         mood_state: 心情的事实摘要和谨慎说明（MoodReading.summary）；空字符串表示不放（D73）。
         agenda_state: 这个人名下未完成的约定（describe_agenda 的结果）；空字符串表示不放（D74）。
@@ -470,7 +468,6 @@ def build_system_context(
     states = (
         body_state,
         hormone_state,
-        weariness_state,
         affinity_state,
         mood_state,
         agenda_state,

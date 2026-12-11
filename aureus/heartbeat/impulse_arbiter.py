@@ -36,8 +36,6 @@ class ImpulseSignals:
     """仲裁所需的当下读数，生理读数在 0 到 1 之间。"""
 
     boredom: float = 0.0
-    social_need: float = 0.0
-    vitality: float = 0.5
     energy: float = 0.5
     fatigue_high: bool = False
     open_loop_passion: float = 0.0
@@ -126,21 +124,20 @@ def _scores(now: datetime, state: ImpulseSignals) -> dict[ImpulseKind, tuple[flo
             "有件事还想继续推进",
         ),
         ImpulseKind.SOCIAL_OUTREACH: (
-            state.social_need * (0.6 + 0.4 * state.vitality) - 0.25 * fatigue,
+            0.45 + 0.2 * state.boredom - 0.25 * fatigue,
             "想和可联系的人聊聊",
         ),
-        ImpulseKind.BOREDOM_LOBBY: (0.72 * state.boredom, "无聊时想打开大厅看看"),
+        ImpulseKind.BOREDOM_LOBBY: (0.9 * state.boredom, "无聊时想打开大厅看看"),
         ImpulseKind.EXPLORE_INTEREST: (
             0.32 + 0.32 * state.boredom + 0.2 * state.energy - 0.1 * fatigue,
             "有可探索的兴趣，还有精力看看",
         ),
         ImpulseKind.VISIT_QZONE: (
-            (0.3 + 0.22 * state.boredom + 0.23 * state.social_need)
-            * (0.55 + 0.45 * state.vitality),
+            0.35 + 0.48 * state.boredom - 0.1 * fatigue,
             "想看看朋友最近的动态",
         ),
         ImpulseKind.REMINISCE: (
-            state.boredom * (0.4 + 0.33 * (1 - state.vitality) + 0.3 * (1 - state.energy)),
+            state.boredom * (0.4 + 0.52 * (1 - state.energy)),
             "现在适合安静回顾过去",
         ),
     }

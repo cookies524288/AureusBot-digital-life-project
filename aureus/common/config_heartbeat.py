@@ -781,12 +781,3 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         if self.working_memory_retain >= self.working_memory_capacity:
             raise ValueError("working_memory_retain 必须小于 working_memory_capacity")
         return self
-
-    @model_validator(mode="after")
-    def validate_conversation_weariness_samples(self) -> Self:
-        """群聊冷落最少样本数不能超过纳入计算的回复窗口。"""
-        if self.conversation_weariness_min_samples > self.conversation_weariness_reply_window:
-            raise ValueError(
-                "conversation_weariness_min_samples 不能超过 conversation_weariness_reply_window"
-            )
-        return self

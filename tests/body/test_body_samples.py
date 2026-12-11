@@ -205,13 +205,16 @@ def test_sample_from_reading_stores_none_for_disabled_signals() -> None:
     assert sample.night is None
 
 
-def test_legacy_backlog_column_is_kept_but_not_read(store: BodySampleStore, tmp_path: Path) -> None:
-    # D153：旧行里的 backlog 原样保留，新行写 NULL；BodySample 不再读它。
+def test_legacy_backlog_and_vitality_columns_are_preserved(
+    store: BodySampleStore, tmp_path: Path,
+) -> None:
+    # 历史读数保留；新样本只写启用的信号列。
     conn = sqlite3.connect(tmp_path / "aureus.db")
     try:
         conn.execute(
-            "INSERT INTO body_samples (timestamp, energy_tier, backlog, focus, inbox_count)"
-            " VALUES (?, '正常', 7, '', 5)",
+            "INSERT INTO body_samples (timestamp, energy_tier, backlog, circadian_vitality,"
+            " focus, inbox_count)"
+            " VALUES (?, '正常', 7, 0.8, '', 5)",
             (START.isoformat(timespec="microseconds"),),
         )
         conn.commit()
@@ -220,10 +223,12 @@ def test_legacy_backlog_column_is_kept_but_not_read(store: BodySampleStore, tmp_
     store.append(make_sample(START + timedelta(minutes=1), inbox_count=3))
     conn = sqlite3.connect(tmp_path / "aureus.db")
     try:
-        rows = conn.execute("SELECT backlog, inbox_count FROM body_samples ORDER BY id").fetchall()
+        rows = conn.execute(
+            "SELECT backlog, circadian_vitality, inbox_count FROM body_samples ORDER BY id"
+        ).fetchall()
     finally:
         conn.close()
-    assert rows == [(7, 5), (None, 3)]
+    assert rows == [(7, 0.8, 5), (None, None, 3)]
     assert [sample.inbox_count for sample in store.since(START)] == [5, 3]
 
 

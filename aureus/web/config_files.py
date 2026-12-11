@@ -18,7 +18,6 @@ from aureus.common import (
     apply_toml_edit,
     validate_runtime_config,
 )
-from aureus.common.config_heartbeat_planning import LEGACY_WEARINESS_KEYS
 from aureus.common.logging_setup import hide_secrets
 from aureus.common.vault import SecretVault, VaultError
 from aureus.organs import (
@@ -573,10 +572,6 @@ class ConfigService:
                         table[DUEL_COOLDOWN] = default
                         changed.append(key)
                     continue
-                legacy_field = LEGACY_WEARINESS_KEYS.get(field) if section == "heartbeat" else None
-                removed_legacy = legacy_field is not None and legacy_field in table
-                if removed_legacy and legacy_field is not None:
-                    del table[legacy_field]
                 if field in table:
                     if (
                         key == f"heartbeat.{FOLLOWUP_COOLDOWN}"
@@ -587,8 +582,6 @@ class ConfigService:
                         elif table.get(DUEL_COOLDOWN) == default:
                             del table[DUEL_COOLDOWN]
                     del table[field]
-                    changed.append(key)
-                elif removed_legacy:
                     changed.append(key)
 
         config = apply_toml_edit(

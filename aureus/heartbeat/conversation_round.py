@@ -158,6 +158,7 @@ class _Heard:
     residence: InboxResidence | None = None
     queued_at: float = field(default_factory=timing_now)
     received_wait_seconds: float = 0.0
+    priority_contact: bool = False
 
     def recall_key(self) -> PrefetchKey:
         target = self.perception
@@ -264,7 +265,6 @@ class _ReplyJob:
     qq_native: QQNativePlatform | None = None
     qq_native_allowed: Callable[[], bool] | None = None
     has_platform_source: bool = False
-    weariness_state: str = ""
     open_loops_prompt: str = ""
     open_loop_id: int | None = None
     open_loop_operation: (
@@ -474,7 +474,6 @@ class _InitiativeJob:
 
     conversation: _ReplyJob
     reasons: tuple[str, ...]
-    social_need: float | None
     due_item_ids: tuple[int, ...]
     finding_id: int | None = None
 

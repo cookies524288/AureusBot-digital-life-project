@@ -156,8 +156,6 @@ async def _choose(heartbeat: Heartbeat) -> None:
         return
     state = ImpulseSignals(
         boredom=reading.boredom.level if reading and reading.boredom.enabled else 0.0,
-        social_need=reading.social_need.level if reading and reading.social_need.enabled else 0.0,
-        vitality=reading.circadian.vitality if reading else 0.5,
         energy=reading.energy.fraction if reading and reading.energy.fraction is not None else 0.5,
         fatigue_high=bool(reading and reading.fatigue.high),
         open_loop_passion=selected.passion if selected else 0.0,

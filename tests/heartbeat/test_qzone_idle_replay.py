@@ -214,7 +214,10 @@ async def test_idle_heartbeat_planner_browses_and_attaches_person(space_rig) -> 
 
 
 @pytest.mark.asyncio
-async def test_boredom_qzone_clears_after_confirmed_browse(space_rig, tmp_path: Path) -> None:
+@pytest.mark.parametrize("unified", [True, False])
+async def test_boredom_qzone_clears_after_confirmed_browse(
+    space_rig, tmp_path: Path, unified: bool,
+) -> None:
     rig, _, transport, _ = space_rig
     calendar = BudgetCalendar(UTC)
     ledger = Ledger(AureusPaths(tmp_path).database_file, rig.clock, calendar=calendar)
@@ -224,7 +227,6 @@ async def test_boredom_qzone_clears_after_confirmed_browse(space_rig, tmp_path: 
         heartbeat._body = Body(
             BodyConfig(
                 sleep_enabled=False,
-                circadian_enabled=False,
                 boredom_time_constant_hours=0.1,
                 boredom_allow_at_night=True,
             ),
@@ -234,9 +236,20 @@ async def test_boredom_qzone_clears_after_confirmed_browse(space_rig, tmp_path: 
             calendar,
         )
         heartbeat._boredom_stimulation.enabled = True
+        if unified:
+            heartbeat._config = heartbeat._config.model_copy(update={
+                "unified_lobby_wakeup_enabled": True, "lobby_idle_wakeup_minutes": 60,
+            })
+            await heartbeat.beat()
         rig.clock.advance(timedelta(minutes=20))
         await heartbeat.beat()
-        assert rig.records(EVENT_BOREDOM_TRIGGERED)[0].metadata["action"] == "qzone"
+        if unified:
+            assert heartbeat._navigation.pending_lobby
+            await heartbeat.beat()
+            await heartbeat.wait_for_thought()
+            await heartbeat.beat()
+        else:
+            assert rig.records(EVENT_BOREDOM_TRIGGERED)[0].metadata["action"] == "qzone"
         assert not rig.records(EVENT_BOREDOM_RELIEVED)
         await heartbeat.wait_for_thought()
         await heartbeat.beat()

@@ -575,7 +575,7 @@ class ConversationPlanning:
             organ_id=organ_id,
             task="plan",
             prompt=join_prompt([
-                *additions, prompt, job.dynamic_context, job.weariness_state,
+                *additions, prompt, job.dynamic_context,
                 job.planner_emotion_context,
                 job.expression.flow.prompt_text(), page_text, trigger,
             ]),

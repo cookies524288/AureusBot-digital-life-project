@@ -88,22 +88,6 @@ config_version = 1
 # inbox_residence_seconds = 300
 # 其他会话有人 @ 或提及时，是否在规划器上下文中提示；不改变抢占规则（D148）。
 # mention_pull_enabled = true
-# 是否计算群聊和私聊的会话厌倦值（D338）。
-# conversation_weariness_enabled = true
-# 群聊驻留多久时间项达到满分，范围 60–3600 秒。
-# conversation_weariness_window_seconds = 600
-# 计算冷落比例时最多参考最近几次已交付回复，范围 2–20。
-# conversation_weariness_reply_window = 5
-# 冷落比例至少需要的已交付回复样本数，范围 2–reply_window。
-# conversation_weariness_min_samples = 2
-# 厌倦值达到此阈值时建议换话题或收尾，范围 0–1。
-# conversation_weariness_high_at = 0.6
-# 统计群聊和私聊的有效对话轮次的时间窗口。
-# conversation_weariness_private_window_seconds = 1800.0
-# 一次私聊有效轮次的影响经过多少秒后减半。
-# conversation_weariness_private_half_life_seconds = 600.0
-# 私聊厌倦值或群聊连聊项达到满分所需的轮次。
-# conversation_weariness_private_full_turns = 18.0
 # 当前群空闲时，是否在本轮结束后让给其他会话的优先来信（D250）。
 # idle_priority_handoff_enabled = true
 # 消息防抖档位：off / fast / natural / steady。合并同一会话连续来信；
@@ -311,13 +295,13 @@ config_version = 1
 # 看最近多少分钟的调用。
 # fatigue_window_minutes = 30
 # 有效负荷超过免费额度后，再满这么多次，疲劳就是 100%。
-# fatigue_full_calls = 60
+# fatigue_full_calls = 12
 # 前这么多次有效调用不增加疲劳（热身额度，按有效负荷计）。
-# fatigue_free_calls = 30
+# fatigue_free_calls = 4
 # 停止模型调用后，每次调用的负荷按这个半衰期衰减：每过这么久减半。
-# fatigue_decay_half_life_minutes = 5.0
+# fatigue_decay_half_life_minutes = 8.0
 # 疲劳达到多少算偏高（0 到 1）。
-# fatigue_high_at = 0.7
+# fatigue_high_at = 0.65
 # 偏高时先等多少秒再开始回。
 # fatigue_batch_seconds = 20.0
 # fatigue_batch_user_override = true
@@ -332,19 +316,6 @@ config_version = 1
 # 回落到偏高线的一半以下才恢复。关掉后压力只自检，不降档。
 # stress_lowers_tier = true
 
-# 社交需求（D76）：距离上次和你好好聊过越久，越想聊；真正主动开口还要打开 [initiative]。
-# social_need_enabled = true
-# 上涨曲线的时间常数（小时），必须大于 0。
-# social_need_time_constant_hours = 6.0
-# 达到多少算偏高（大于 0、不超过 1）。
-# social_need_high_at = 0.7
-
-# 昼夜活力（D338）：根据本地时间平滑调整交流节奏。
-# circadian_enabled = true
-# circadian_peak_hour = 21.0
-# circadian_trough_hour = 4.0
-# circadian_floor = 0.25
-
 # 会话心流与表达（D342）：近期往返互动提高聊天兴致，休息后自然回落。
 # flow_enabled = true
 # flow_half_life_minutes = 12.0
@@ -353,10 +324,10 @@ config_version = 1
 
 # 全局无聊值随闲置时间累积，新的对话或完成行动后清零。
 # boredom_enabled = true
-# boredom_time_constant_hours = 2.0
-# boredom_high_at = 0.70
-# boredom_action_cooldown_minutes = 90.0
-# boredom_retry_cooldown_minutes = 20.0
+# boredom_time_constant_hours = 0.35
+# boredom_high_at = 0.50
+# boredom_action_cooldown_minutes = 15.0
+# boredom_retry_cooldown_minutes = 3.0
 # boredom_allow_at_night = false
 
 # 睡眠：夜间时段（当地时间，包含开始的钟点，不含结束的钟点；开始大于结束表示跨过午夜）。

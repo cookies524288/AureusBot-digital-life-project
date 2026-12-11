@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
-from aureus.agenda import AgendaStore
+from aureus.agenda import AgendaStore, ItemStatus
 from aureus.body import Body, EnergyTier
 from aureus.common import (
     AgendaConfig,
@@ -109,6 +109,7 @@ class Env:
         heartbeat: HeartbeatConfig | None = None,
         monthly_limit: int | None = MONTHLY_LIMIT,
         wake: bool = True,
+        due_reminder: bool = False,
         make_diary: Callable[[TimelineDatabase, PeopleDirectory], DiaryTracker] | None = None,
     ) -> Rig:
         path = self.path / "aureus.db"
@@ -120,7 +121,10 @@ class Env:
         for opened in (ledger, timeline, self.people, self.feedback, self.agenda):
             opened.open()
             self.closers.append(opened)
-        self.people.ensure_user("阿明", [(CHANNEL, "local"), ("web", "web-user")])
+        owner = self.people.ensure_user("阿明", [(CHANNEL, "local"), ("web", "web-user")])
+        if due_reminder and not self.agenda.open_items(owner.id):
+            self.agenda.add(owner.id, "提醒看星星", due_at=NOW + timedelta(hours=1),
+                            source_record_id=None, feedback_id=None)
         stop = EmergencyStop(self.path / "halt.json", self.clock)
         self.organs = InitiativeOrgans()
         beating = Heartbeat(
@@ -202,7 +206,7 @@ def submit(
 
 
 async def test_disabled_initiative_makes_no_calls_after_a_day(env: Env) -> None:
-    rig = env.build(policy=InitiativeConfig())
+    rig = env.build(due_reminder=True, policy=InitiativeConfig())
     await rig.exchange("你好")
     env.organs.requests.clear()
     env.clock.advance(timedelta(hours=24))
@@ -212,7 +216,7 @@ async def test_disabled_initiative_makes_no_calls_after_a_day(env: Env) -> None:
 
 
 async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     env.organs.requests.clear()
     rig.sent.clear()
@@ -222,8 +226,8 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     metadata = considered.metadata
     assert metadata["sent"] is True and metadata["decided"] == "reach_out"
-    assert metadata["reasons"] == ["距上次和用户好好聊过 20.0 小时，社交需求 96%"]
-    assert metadata["social_need"] > 0.8 and metadata["due_item_ids"] == []
+    assert metadata["reasons"] == ["答应的事到期了：#1 提醒看星星"]
+    assert metadata["due_item_ids"] == [1]
     assert "看到了流星" not in "；".join(metadata["reasons"])
     assert metadata["plan"]["reason"] == "看到了流星"
     assert considered.visibility is VisibilityScope.PRIVATE
@@ -237,11 +241,10 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
     context = env.organs.requests[-1].prompt
     assert "这是你主动找阿明" in context and metadata["reasons"][0] in context
     assert "不是在回复" in context and "【身体状态】" in context
-    assert rig.heartbeat._last_conversation_at == NOW
 
 
 async def test_initiative_reply_preserves_period_and_splits_inline(env: Env) -> None:
-    rig = env.build(heartbeat=HeartbeatConfig(typing_delay_enabled=False))
+    rig = env.build(due_reminder=True, heartbeat=HeartbeatConfig(typing_delay_enabled=False))
     await rig.exchange("你好")
     rig.sent.clear()
     env.organs.replies = ["想到你了。。///给你说一声。"]
@@ -262,7 +265,8 @@ async def test_initiative_reply_preserves_period_and_splits_inline(env: Env) -> 
 
 async def test_initiative_uses_inline_segmentation_and_records_pending_parts(env: Env) -> None:
     rig = env.build(
-        body=BodyConfig(sleep_enabled=False, circadian_enabled=False),
+        due_reminder=True,
+        body=BodyConfig(sleep_enabled=False),
         heartbeat=HeartbeatConfig(
             typing_han_seconds=0.5,
             typing_other_seconds=0.5,
@@ -302,7 +306,7 @@ async def test_initiative_uses_inline_segmentation_and_records_pending_parts(env
 
 
 async def test_skip_counts_as_consideration_and_waits_thirty_minutes(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     env.organs.plans = [SKIP, SKIP]
     await consider(env, rig)
@@ -322,7 +326,7 @@ async def test_skip_counts_as_consideration_and_waits_thirty_minutes(env: Env) -
     ["bad_plan", "plan_error", "plan_refused", "reply_error", "reply_refused", "empty_reply"],
 )
 async def test_organ_failures_are_silent_and_recorded(env: Env, failure: str) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     if failure == "bad_plan":
@@ -341,7 +345,6 @@ async def test_organ_failures_are_silent_and_recorded(env: Env, failure: str) ->
     [record] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     assert record.metadata["decided"] == "failed" and record.metadata["sent"] is False
     assert record.metadata["failure"] and not rig.sent
-    assert rig.heartbeat._last_conversation_at == NOW
     requests = len(env.organs.requests)
     env.clock.advance(timedelta(minutes=29, seconds=59))
     await rig.heartbeat.beat()
@@ -352,10 +355,10 @@ async def test_organ_failures_are_silent_and_recorded(env: Env, failure: str) ->
 
 async def test_backoff_doubles_then_gives_up_until_user_speaks(env: Env) -> None:
     rig = env.build(
+        due_reminder=True,
         policy=InitiativeConfig(enabled=True, max_per_day=10, min_interval_hours=3.0),
         body=BodyConfig(
             sleep_enabled=False,
-            social_need_time_constant_hours=0.1,
         ),
     )
     await rig.exchange("你好")
@@ -386,17 +389,22 @@ async def test_backoff_doubles_then_gives_up_until_user_speaks(env: Env) -> None
         False
     ] * 3
     await rig.exchange("我回来了")
+    owner = env.people.find(CHANNEL, "local")
+    assert owner is not None
+    env.agenda.add(owner.id, "提醒新约定", due_at=env.clock.now() + timedelta(hours=3),
+                   source_record_id=None, feedback_id=None)
     assert rig.heartbeat._initiative.state.unanswered_streak == 0
     await consider(env, rig, 3)
     assert len(rig.records(EVENT_INITIATIVE_CONSIDERED)) == 4
 
 
 async def test_user_answer_records_success_and_resets_waiting(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     env.clock.advance(timedelta(hours=1))
+    env.agenda.finish(considered.metadata["due_item_ids"][0], ItemStatus.DONE)
     await rig.exchange("最近还好")
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
     assert result.metadata == {
@@ -407,13 +415,12 @@ async def test_user_answer_records_success_and_resets_waiting(env: Env) -> None:
     assert feedback is not None and feedback.outcome is Outcome.SUCCESS
     state = rig.heartbeat._initiative.state
     assert state.unanswered_streak == 0 and state.pending_since is None
-    assert rig.heartbeat._last_conversation_at == env.clock.now()
 
 
 async def test_initiative_result_finishes_after_repeated_beat_cancellation(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
@@ -459,7 +466,7 @@ async def test_initiative_result_finishes_after_repeated_beat_cancellation(
 
 
 async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     rig.heartbeat.attach_channel("web", rig.sent.append)
     env.organs.normal_plans = [PLAN, DECLINE]
     submit(rig, channel="web")
@@ -469,7 +476,6 @@ async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: En
     assert initial_reply.channel == "web" and initial_reply.confirm_platform_delivery is not None
     initial_reply.confirm_platform_delivery("8100")
     await rig.heartbeat.flush_channel_records()
-    assert rig.heartbeat._last_conversation_at == env.clock.now()
     rig.sent.clear()
 
     await consider(env, rig)
@@ -507,7 +513,7 @@ async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: En
 
 
 async def test_queued_initiative_rechecks_handoff_generation(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     await consider(env, rig)
@@ -521,7 +527,7 @@ async def test_queued_initiative_rechecks_handoff_generation(env: Env) -> None:
 async def test_stop_while_recording_initiative_does_not_start_delivery(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     started = asyncio.Event()
@@ -554,7 +560,7 @@ async def test_stop_while_recording_initiative_does_not_start_delivery(
 async def test_resumed_lifecycle_does_not_handoff_old_initiative(
     env: Env, monkeypatch: pytest.MonkeyPatch, interruption: str
 ) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     started = asyncio.Event()
@@ -604,7 +610,7 @@ async def test_resumed_lifecycle_does_not_handoff_old_initiative(
 async def test_initiative_handoff_finishes_after_repeated_beat_cancellation(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     started = asyncio.Event()
@@ -645,7 +651,7 @@ async def test_initiative_handoff_finishes_after_repeated_beat_cancellation(
 
 async def test_answer_at_the_window_boundary_is_failure_but_resets_backoff(env: Env) -> None:
     # 每日只联系一次，让本用例只观察第一笔反馈的超时和退避。
-    rig = env.build(policy=InitiativeConfig(enabled=True, max_per_day=1))
+    rig = env.build(due_reminder=True, policy=InitiativeConfig(enabled=True, max_per_day=1))
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
@@ -661,11 +667,10 @@ async def test_answer_at_the_window_boundary_is_failure_but_resets_backoff(env: 
     assert feedback is not None and feedback.outcome is Outcome.FAILURE
     assert rig.heartbeat._initiative.state.unanswered_streak == 0
     assert rig.heartbeat._initiative.state.pending_since is None
-    assert rig.heartbeat._last_conversation_at == NOW
 
 
 async def test_contact_messages_do_not_settle_the_users_pending_contact(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     await consider(env, rig)
     pending = rig.heartbeat._initiative.state.pending_since
@@ -675,13 +680,12 @@ async def test_contact_messages_do_not_settle_the_users_pending_contact(env: Env
     await finish(rig)
     assert rig.heartbeat._initiative.state.pending_since == pending
     assert not rig.records(EVENT_INITIATIVE_RESULT)
-    assert rig.heartbeat._last_conversation_at == NOW
 
 
 @pytest.mark.parametrize("gate", ["night", "energy", "stress", "halt"])
 async def test_night_energy_stress_and_halt_block_initiative(env: Env, gate: str) -> None:
     body = BodyConfig(sleep_enabled=gate == "night", stress_window_calls=2, stress_high_at=0.5)
-    rig = env.build(body=body)
+    rig = env.build(due_reminder=True, body=body)
     await rig.exchange("你好")
     env.organs.requests.clear()
     env.clock.advance(timedelta(hours=37 if gate == "night" else 20))
@@ -715,7 +719,8 @@ async def test_night_energy_stress_and_halt_block_initiative(env: Env, gate: str
 async def test_cautious_mood_allows_only_one_contact_per_day(env: Env) -> None:
     mood = Mood(MoodConfig(half_life_seconds=86400.0))
     rig = env.build(
-        mood=mood, body=BodyConfig(sleep_enabled=False, social_need_time_constant_hours=0.1),
+        due_reminder=True,
+        mood=mood, body=BodyConfig(sleep_enabled=False),
         policy=InitiativeConfig(enabled=True, max_per_day=2),
     )
     await rig.exchange("你好")
@@ -734,7 +739,7 @@ async def test_cautious_mood_allows_only_one_contact_per_day(env: Env) -> None:
 
 
 async def test_due_commitment_alone_can_prompt_initiative(env: Env) -> None:
-    rig = env.build(body=BodyConfig(sleep_enabled=False, social_need_enabled=False))
+    rig = env.build( body=BodyConfig(sleep_enabled=False))
     await rig.exchange("你好")
     person = env.people.find(CHANNEL, "local")
     assert person is not None
@@ -756,19 +761,20 @@ async def test_due_commitment_alone_can_prompt_initiative(env: Env) -> None:
 
 
 async def test_user_messages_take_priority_over_initiative(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     env.organs.requests.clear()
     env.clock.advance(timedelta(hours=20))
     submit(rig)
     await rig.heartbeat.beat()
     await finish(rig)
-    assert all(request.purpose is CallPurpose.USER_REPLY for request in env.organs.requests)
+    assert env.organs.requests[0].purpose is CallPurpose.USER_REPLY
+    assert rig.sent[-1].content == "好的。"
     assert not rig.records(EVENT_INITIATIVE_CONSIDERED)
 
 
 async def test_a_user_arriving_during_initiative_waits_for_the_same_slot(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     env.organs.block = asyncio.Event()
     env.clock.advance(timedelta(hours=20))
@@ -785,7 +791,7 @@ async def test_a_user_arriving_during_initiative_waits_for_the_same_slot(env: En
 
 
 async def test_restart_restores_pending_count_and_settles_timeout(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
@@ -794,7 +800,6 @@ async def test_restart_restores_pending_count_and_settles_timeout(env: Env) -> N
     restored = env.build()
     state = restored.heartbeat._initiative.state
     assert state.contacts_today == 1 and state.pending_since == considered.timestamp
-    assert restored.heartbeat._last_conversation_at == NOW
     assert restored.heartbeat._last_user_contact is not None
     await restored.heartbeat.beat()
     state = restored.heartbeat._initiative.state
@@ -811,8 +816,8 @@ async def test_restart_restores_pending_count_and_settles_timeout(env: Env) -> N
 
 async def test_restart_keeps_the_daily_limit_even_after_user_returns(env: Env) -> None:
     policy = InitiativeConfig(enabled=True, max_per_day=1)
-    body = BodyConfig(sleep_enabled=False, social_need_time_constant_hours=0.1)
-    rig = env.build(policy=policy, body=body)
+    body = BodyConfig(sleep_enabled=False)
+    rig = env.build(due_reminder=True, policy=policy, body=body)
     await rig.exchange("你好")
     await consider(env, rig, 1)
     await rig.heartbeat.shut_down()
@@ -827,7 +832,7 @@ async def test_restart_keeps_the_daily_limit_even_after_user_returns(env: Env) -
 
 async def test_restart_restores_consecutive_failures_and_latest_consideration(env: Env) -> None:
     policy = InitiativeConfig(enabled=True, max_per_day=10, min_interval_hours=3.0)
-    rig = env.build(policy=policy)
+    rig = env.build(due_reminder=True, policy=policy)
     await rig.exchange("你好")
     await consider(env, rig)
     await consider(env, rig, 6)
@@ -843,7 +848,7 @@ async def test_restart_restores_consecutive_failures_and_latest_consideration(en
 
 
 async def test_latest_user_channel_is_used(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.heartbeat.attach_channel("web", rig.sent.append)
     submit(rig, channel="web")
@@ -857,7 +862,7 @@ async def test_latest_user_channel_is_used(env: Env) -> None:
 
 @pytest.mark.parametrize("failure", ["disconnected", "sink", "halt"])
 async def test_send_failure_counts_only_if_a_message_was_recorded(env: Env, failure: str) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     env.clock.advance(timedelta(hours=20))
@@ -880,11 +885,11 @@ async def test_send_failure_counts_only_if_a_message_was_recorded(env: Env, fail
         assert record.metadata["failure"] == "通道不在了"
     assert rig.heartbeat._initiative.state.contacts_today == int(failure == "sink")
     assert (rig.heartbeat._initiative.state.pending_since is not None) is (failure == "sink")
-    assert not rig.sent and rig.heartbeat._last_conversation_at == NOW
+    assert not rig.sent
 
 
 async def test_shutdown_cancels_initiative_without_a_notice(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     env.organs.block = asyncio.Event()
@@ -899,7 +904,7 @@ async def test_shutdown_cancels_initiative_without_a_notice(env: Env) -> None:
 
 
 async def test_legacy_planning_switch_keeps_initiative_available(env: Env) -> None:
-    rig = env.build(heartbeat=HeartbeatConfig(planning_enabled=False))
+    rig = env.build(due_reminder=True, heartbeat=HeartbeatConfig(planning_enabled=False))
     await rig.exchange("你好")
     await consider(env, rig)
     assert len(rig.records(EVENT_INITIATIVE_CONSIDERED)) == 1
@@ -908,7 +913,7 @@ async def test_legacy_planning_switch_keeps_initiative_available(env: Env) -> No
 async def test_agenda_read_failure_does_not_stop_the_heartbeat(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
 
     def broken(person_id: int | None = None) -> list:
@@ -924,7 +929,7 @@ async def test_agenda_read_failure_does_not_stop_the_heartbeat(
 async def test_unavailable_state_blocks_initiative_for_this_beat(
     env: Env, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
-    rig = env.build(mood=Mood(MoodConfig()) if source == "feedback" else None)
+    rig = env.build(due_reminder=True, mood=Mood(MoodConfig()) if source == "feedback" else None)
     await rig.exchange("你好")
     env.organs.requests.clear()
 

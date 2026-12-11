@@ -92,7 +92,7 @@ class ProactiveCoordinator:
         ],
         forced_reasons: tuple[str, ...] = (),
     ) -> _InitiativeJob | None:
-        """读取主动材料，按社交需要、待续话题和退避判断是否创建工作。"""
+        """读取主动材料，按到期约定、待续话题和退避判断是否创建工作。"""
         tracker = self._tracker
         reading = read_body()
         if not tracker.global_ready(now):
@@ -142,7 +142,6 @@ class ProactiveCoordinator:
                 agenda_state,
             ),
             reasons=candidate.reasons,
-            social_need=reading.social_need.level if reading is not None else None,
             due_item_ids=due,
             finding_id=candidate.finding_id,
             reflection_id=candidate.reflection_id,
@@ -173,10 +172,6 @@ class ProactiveCoordinator:
             else []
         )
         due = [item for item in items if item.is_due(now)]
-        social = reading.social_need if reading is not None else None
-        if candidate.target_kind == "user" and social is not None and social.hours_since is None:
-            # 首次回复还可能在等平台回执，社交需求不能在同一轮再发一句。
-            social = None
         thread_reasons = ()
         neglected = False
         ledger = self._social_ledger
@@ -234,7 +229,6 @@ class ProactiveCoordinator:
                 unanswered_streak=0 if group else state.unanswered_streak,
                 pending_since=None if group else state.pending_since,
             ),
-            social_need=social,
             due_items=[f"#{item.id} {item.content}" for item in due],
             effective_tier=effective_tier,
             night=reading.sleep.night if reading is not None else False,
@@ -353,7 +347,6 @@ class ProactiveCoordinator:
             await self._tracker.complete(
                 {
                     "reasons": list(job.reasons),
-                    "social_need": job.social_need,
                     "due_item_ids": list(job.due_item_ids),
                     "initiative_target": job.target_key,
                     "person_id": job.conversation.person_id,

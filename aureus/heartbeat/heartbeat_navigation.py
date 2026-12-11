@@ -10,7 +10,6 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
 from aureus.attention.focus_memory import focus_record_key
-from aureus.body import EnergyTier
 from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
@@ -20,7 +19,7 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
 from aureus.heartbeat.navigation_enter import destination, enter
-from aureus.heartbeat.navigation_refresh import note_new_messages
+from aureus.heartbeat.navigation_refresh import natural_lobby_wakeup, note_new_messages
 from aureus.heartbeat.open_loop_runtime import prompt_text
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_continuation import PlannerContinuation
@@ -119,55 +118,8 @@ class PlannerNavigation:
         self.page_hops = 0
 
     async def natural_lobby_wakeup(self) -> None:
-        """空闲达到配置间隔后自然打开大厅。"""
-        host = self.host
-        if (
-            self.pending_lobby is not None
-            or self.lobby_due is not None
-            or self.pending_entry is not None
-            or self.current is not None
-            or self._thought_active()
-        ):
-            return
-        if (
-            host._halt_status.halted
-            or host._stop_requested
-            or host._maintenance_paused
-            or host._config.roleplay_mode
-            or not self._can_act()
-            or host._current_strategy().effective_tier is EnergyTier.OVERDRAFT
-        ):
-            return
-        reading = host._reading
-        if reading is not None and reading.sleep.night:
-            return
-        now = host._clock.now()
-        if self.activity_at is None:
-            self.activity_at = now
-            return
-        minutes = host._config.lobby_idle_wakeup_minutes
-        if minutes > 0 and now - self.activity_at < timedelta(minutes=minutes):
-            return
-        entries = await self.directory.local_entries()
-        unread = frozenset(
-            (key, entry.unread_count, entry.last_timestamp)
-            for key, entry in entries.items()
-            if entry.unread_count
-        )
-        if minutes == 0:
-            fresh_unread = unread - self._last_natural_unread
-            self._last_natural_unread = unread
-            if not fresh_unread:
-                return
-            unread = fresh_unread
-        else:
-            self._last_natural_unread = unread
-        self.activity_at = now
-        self.open_lobby(
-            "空闲自然醒来，看看大厅里有没有想聊或想做的事。"
-            if unread
-            else "空闲自然醒来，看看大厅里有没有想做的事。"
-        )
+        """根据自然巡检间隔与体感唤醒大厅。"""
+        await natural_lobby_wakeup(self)
 
     def _thought_active(self) -> bool:
         return self.host._thought is not None
@@ -632,7 +584,6 @@ class PlannerNavigation:
                 inbox.leave()
                 if inbox.residence is not None:
                     host._release_residence_batches(inbox.residence)
-                host._sync_conversation_weariness(inbox)
             else:
                 host._interrupt_inbox(
                     inbox,

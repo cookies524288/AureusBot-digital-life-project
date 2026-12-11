@@ -8,25 +8,23 @@ import pytest
 from aureus.body.signals import compute_global_boredom
 from aureus.common import BodyConfig, ManualClock
 from aureus.heartbeat import events
-from aureus.heartbeat.boredom_stimulation import BoredomStimulation
+from aureus.heartbeat.boredom_stimulation import BoredomStimulation, EffectiveActivity
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 
 START = datetime(2026, 12, 7, 12, tzinfo=UTC)
 
 
-def test_boredom_increases_faster_when_active_and_disabled_ablation() -> None:
+def test_default_boredom_reaches_action_threshold_after_fifteen_idle_minutes() -> None:
     config = BodyConfig()
     clock = ManualClock(START)
-    initial = compute_global_boredom(clock.now(), None, START, 1.0, config)
+    initial = compute_global_boredom(clock.now(), None, START, config)
     assert initial.level == 0 and initial.last_stimulation_at is None
-    clock.advance(timedelta(hours=3))
-    active = compute_global_boredom(clock.now(), None, START, 1.0, config)
-    night = compute_global_boredom(clock.now(), None, START, 0.25, config)
-    assert 0 < night.level < active.level < 1 and active.high and not night.high
-    clock.advance(timedelta(hours=1))
-    later = compute_global_boredom(clock.now(), None, START, 1.0, config)
-    assert later.level > active.level and later.idle_minutes == 240
-    off = compute_global_boredom(clock.now(), None, START, 1.0, BodyConfig(boredom_enabled=False))
+    clock.advance(timedelta(minutes=14))
+    assert not compute_global_boredom(clock.now(), None, START, config).high
+    clock.advance(timedelta(minutes=1))
+    active = compute_global_boredom(clock.now(), None, START, config)
+    assert active.high and active.idle_minutes == 15
+    off = compute_global_boredom(clock.now(), None, START, BodyConfig(boredom_enabled=False))
     assert not off.enabled and off.level == 0.0 and not off.high
 
 
@@ -35,7 +33,7 @@ async def test_recovery_and_runtime_refresh_use_completed_events(tmp_path: Path)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock := ManualClock(START))
     timeline.open()
     try:
-        incoming = await timeline.async_append(
+        await timeline.async_append(
             events.EVENT_MESSAGE, "测试来信", ActorType.USER, metadata={"channel": "terminal"}
         )
         config = BodyConfig()
@@ -50,8 +48,8 @@ async def test_recovery_and_runtime_refresh_use_completed_events(tmp_path: Path)
         clock.advance(timedelta(hours=2))
         state = BoredomStimulation(timeline, clock, enabled=True)
         state.restore()
-        assert state.last_stimulation_at == incoming.timestamp
-        before = compute_global_boredom(clock.now(), state.last_stimulation_at, START, 1.0, config)
+        assert state.last_stimulation_at is None
+        before = compute_global_boredom(clock.now(), state.last_stimulation_at, START, config)
         assert before.high
 
         await timeline.async_append(
@@ -61,17 +59,20 @@ async def test_recovery_and_runtime_refresh_use_completed_events(tmp_path: Path)
             metadata={"outcome": "boring"},
         )
         await state.refresh(before.level, ignored_action="explore")
-        assert state.last_stimulation_at == incoming.timestamp
-        await state.relieve("explore", before.level, "合成发现材料")
+        assert state.last_stimulation_at is None
+        await state.relieve(EffectiveActivity.EXPLORE, before.level, "合成发现材料")
         assert state.last_stimulation_at == clock.now()
         assert state.describe_last_relief() == "探索完成 · 刚刚"
-        after = compute_global_boredom(clock.now(), state.last_stimulation_at, START, 1.0, config)
+        after = compute_global_boredom(clock.now(), state.last_stimulation_at, START, config)
         assert after.level == 0.0
         [relief] = timeline.query(TimelineQuery(event_type=events.EVENT_BOREDOM_RELIEVED))
         assert relief.metadata["previous_level"] == before.level
         assert relief.metadata["summary"] == "合成发现材料"
 
         clock.advance(timedelta(minutes=15))
+        await timeline.async_append(
+            events.EVENT_BOREDOM_RELIEVED, "旧版来信", ActorType.ME, metadata={"action": "incoming"}
+        )
         recovered = BoredomStimulation(timeline, clock, enabled=True)
         recovered.restore()
         assert recovered.last_stimulation_at == relief.timestamp
@@ -80,13 +81,13 @@ async def test_recovery_and_runtime_refresh_use_completed_events(tmp_path: Path)
             events.EVENT_MESSAGE, "测试新消息", ActorType.USER, metadata={"channel": "terminal"}
         )
         await recovered.refresh(0.1)
-        assert recovered.last_stimulation_at == clock.now()
-        assert recovered.describe_last_relief() == "收到新消息 · 刚刚"
+        assert recovered.last_stimulation_at == relief.timestamp
+        assert recovered.describe_last_relief() == "探索完成 · 15 分钟前"
 
         disabled = BoredomStimulation(timeline, clock, enabled=False)
         disabled.restore()
         await disabled.refresh(0.5)
-        await disabled.relieve("explore", 0.5, "关闭期间")
+        await disabled.relieve(EffectiveActivity.EXPLORE, 0.5, "关闭期间")
         assert disabled.last_stimulation_at is None
         assert len(timeline.query(TimelineQuery(event_type=events.EVENT_BOREDOM_RELIEVED))) == 2
     finally:

@@ -39,7 +39,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 async def _offline_answer(env: Env) -> tuple[InitiativeConfig, TimelineRecord]:
     """让一次主动联系等待，再在心跳没处理时把用户的来信落进时间线。"""
     policy = InitiativeConfig(enabled=True, max_per_day=1)
-    rig = env.build(policy=policy)
+    rig = env.build(due_reminder=True, policy=policy)
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
@@ -155,7 +155,7 @@ async def test_cancelled_startup_settles_the_offline_answer_once(env: Env) -> No
 async def test_clear_records_only_the_unhanded_text(
     env: Env, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
-    rig = env.build(policy=InitiativeConfig(enabled=True))
+    rig = env.build(due_reminder=True, policy=InitiativeConfig(enabled=True))
     record = _initiative_record(rig)
     deliver_all = _queue_unhanded(rig, record, monkeypatch)
 
@@ -178,7 +178,7 @@ async def test_clear_records_only_the_unhanded_text(
 async def test_clear_keeps_a_recorded_planned_emoji_failure(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rig = env.build(policy=InitiativeConfig(enabled=True))
+    rig = env.build(due_reminder=True, policy=InitiativeConfig(enabled=True))
     record = _initiative_record(rig, planned_emoji=True)
     outbox = rig.heartbeat._reply_outbox
     monkeypatch.setattr(outbox, "_deliver_due", lambda *_: None)

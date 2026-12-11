@@ -122,35 +122,15 @@ async def start_round_tasks(self: Heartbeat) -> None:
 
 
 async def browse_idle_inbox(self: Heartbeat, had_thought: bool) -> None:
-    """处理空闲收件箱巡检，并同步活动会话的身体读数。"""
+    """处理空闲收件箱巡检。"""
     if (inbox := self._platform_inbox) is not None:
         await self._maybe_select_inbox(inbox, had_thought=had_thought)
-        self._sync_conversation_weariness(inbox)
 
 
 async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> None:
     """仅在平台收件箱存在时接收当前停留的来信。"""
     if inbox is not None:
         await self._take_active_inbox(inbox)
-
-
-def _sync_conversation_weariness(self: Heartbeat, inbox: InboxAttention) -> None:
-    conversation = inbox.active_conversation
-    residence = inbox.residence
-    started_at = inbox.residence_started_at
-    if not self._config.conversation_weariness_enabled:
-        return
-    if (
-        residence is None
-        or conversation is None
-        or conversation.kind != "group"
-        or started_at is None
-    ):
-        self._weariness.leave()
-        self._weariness_stay = None
-    elif self._weariness_stay != (residence, started_at):
-        self._weariness.enter(conversation, started_at)
-        self._weariness_stay = (residence, started_at)
 
 
 async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = False) -> None:
@@ -187,8 +167,6 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
             )
             active = None
             handed_off = True
-    if not (handed_off or navigation_opened) and await self._batch_wait_remaining() > 0:
-        return  # 疲劳偏高：再等等，攒几条一起回（到点后下一拍会开始）
     if (
         inbox is not None
         and active is not None
@@ -202,13 +180,24 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     ):
         self._conversation.heuristic_prefetch.cancel_route(active)
         inbox.interrupt()
-        self._sync_conversation_weariness(inbox)
         active = None
     queued = self._peek_reply_batch(active, candidate=waiting if handed_off else None)
     unique: dict[tuple[str, int], _Heard] = {}
     for heard in queued:
         unique.setdefault((record_source_kind(heard.record), heard.record.id), heard)
     batch = list(unique.values())
+    if batch and self._reading and self._reading.fatigue.high:
+        route = batch[-1].perception.route
+        if route and route.kind == "group" and not any(
+            heard.is_user or heard.perception.mentioned or heard.priority_contact for heard in batch
+        ):
+            self._unanswered.remove(queued)
+            if inbox and active == _platform_key(batch[-1]):
+                inbox.leave()
+                self._navigation.leave_idle_conversation()
+            return
+        if not (handed_off or navigation_opened) and await self._batch_wait_remaining() > 0:
+            return
     if (
         batch
         and self._config.inbox_stale_message_seconds > 0
@@ -371,9 +360,7 @@ async def seconds_until_next_beat(self: Heartbeat) -> float:
     """到下一个定时拍还有多少秒：夜里放慢；攒消息等到点的话，提前到点那一刻。"""
     interval = self._config.tick_interval_seconds
     reading = self._reading
-    if reading is not None and reading.circadian.enabled:
-        interval /= max(0.35, reading.circadian.vitality)
-    elif reading is not None and reading.sleep.night and self._body is not None:
+    if reading is not None and reading.sleep.night and self._body is not None:
         interval = max(interval, self._body.config.night_tick_interval_seconds)
     if self._thought is None:
         interval = min(interval, self._navigation.remaining())
@@ -423,17 +410,9 @@ def _conversation_pace(self: Heartbeat, key: ConversationKey | None) -> float:
     """当前会话轻微放慢时的倍率，点名消息仍走固定上限。"""
     if self._config.roleplay_mode:
         return 1.0
-    pace = 1.0
-    if self._reading is not None:
-        rhythm = self._reading.circadian
-        if rhythm.enabled:
-            pace += 0.25 * max(0.0, 0.7 - rhythm.vitality) / 0.7
     if key is not None and (key.kind != "local" or self._flow.coupling_enabled):
-        weariness = self._weariness.reading(self._clock.now(), key)
-        if weariness.enabled:
-            pace += 0.25 * max(0.0, weariness.level - 0.5) / 0.5
-        return heartbeat_flow.expression(self, key).pace(pace)
-    return max(0.75, min(1.8, pace))
+        return heartbeat_flow.expression(self, key).pace(1.0)
+    return 1.0
 
 
 def _current_strategy(self: Heartbeat) -> ReplyStrategy:
@@ -449,17 +428,12 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     if self._serial_organ_calls:
         self._cancel_background_images()
     changes = tuple(self._live_identity_changes)
-    inbox = self._platform_inbox
-    if inbox is not None:
-        self._sync_conversation_weariness(inbox)
     target = batch[-1].perception
     key = social_scope(target)
-    reading = self._weariness.reading(self._clock.now(), key) if key is not None else None
-    weariness_state = reading.prompt_text() if reading is not None else ""
 
     async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
         return await self._conversation_job(
-            *args, **kwargs, live_changes=changes, weariness_state=weariness_state
+            *args, **kwargs, live_changes=changes
         )
 
     job = await build_reply_job(batch, build)
@@ -583,14 +557,9 @@ async def _conversation_job(
     mood_state: str | None = None,
     agenda_state: str | None = None,
     live_changes: Sequence[IdentityLayer] | None = None,
-    weariness_state: str = "",
     frozen_history: _ReplyJob | None = None,
 ) -> _ReplyJob:
     strategy = self._current_strategy()
-    route = ConversationKey.from_perception(target) if target.route is not None else None
-    weariness_high = route is not None and self._weariness.reading(self._clock.now(), route).high
-    if weariness_high:
-        strategy = strategy.shorten()
     viewport_page = None
     viewport_key = social_scope(target)
     if self._navigation.current is not None and self._navigation.current.key == viewport_key:
@@ -601,7 +570,6 @@ async def _conversation_job(
         person_id,
         viewer_is_user=viewer_is_user,
         initiative_note=initiative_note,
-        weariness_state=weariness_state,
         mood_state=mood_state,
         agenda_state=agenda_state,
         frozen_history=frozen_history,

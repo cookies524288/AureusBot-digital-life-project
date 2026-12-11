@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field
 
 from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoop, OpenLoopDraft, OpenLoopStore
+from aureus.heartbeat.boredom_stimulation import EffectiveActivity
 from aureus.heartbeat.impulse_arbiter import open_loop_priority
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.subagent_tools import _Arguments
@@ -160,7 +161,8 @@ class OpenLoopRuntime:
         heartbeat._impulses.record_open_loop_completion(item_id)
         reading = heartbeat._reading
         await heartbeat._boredom_stimulation.relieve(
-            "open_loop", reading.boredom.level if reading else 0.0, "完成了一项惦记的事。",
+            EffectiveActivity.OPEN_LOOP, reading.boredom.level if reading else 0.0,
+            "完成了一项惦记的事。",
         )
 
     async def shared_finding(self, heartbeat: Heartbeat, finding_id: int) -> None:

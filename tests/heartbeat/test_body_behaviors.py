@@ -26,6 +26,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
@@ -171,7 +172,7 @@ async def test_high_fatigue_holds_the_reply_then_answers_all_messages_together(
     made: list[Rig], tmp_path: Path
 ) -> None:
     rig = make_rig(made, tmp_path)
-    rig.record_calls(90)  # 扣掉 30 次免费额度后满额，20 秒的衰减也仍偏高
+    rig.record_calls(90)  # 扣掉免费额度后满额，20 秒的衰减也仍偏高
     rig.say("在吗")
     await rig.beat()
     assert rig.organs.requests == []  # 先等着
@@ -239,6 +240,35 @@ async def test_disabled_fatigue_replies_at_once_even_when_busy(
     assert rig.heartbeat.is_thinking
     await rig.settle()
     assert [request.organ_id for request in rig.organs.requests] == ["planner", "replyer"]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_busy_group_yields_and_resumes_after_rest(
+    made: list[Rig], tmp_path: Path, enabled: bool,
+) -> None:
+    rig = make_rig(made, tmp_path, fatigue_enabled=enabled, fatigue_batch_seconds=0)
+    rig.record_calls(12)
+
+    def group_message(text: str, *, mentioned: bool = False) -> None:
+        assert rig.heartbeat.submit(Perception(
+            CHANNEL, "member", text, VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
+            MessageRoute("bot", "group", "room", text), mentioned=mentioned,
+        ))
+
+    group_message("路过闲聊")
+    await rig.beat()
+    assert rig.heartbeat.is_thinking is not enabled
+    assert not rig.heartbeat._unanswered
+    await rig.settle()
+    group_message("点名来信", mentioned=True)
+    await rig.beat()
+    assert rig.heartbeat.is_thinking
+    await rig.settle()
+    rig.clock.advance(timedelta(minutes=8))
+    group_message("下一轮闲聊")
+    await rig.beat()
+    assert rig.heartbeat.is_thinking
+    await rig.settle()
 
 
 # ---------- 压力：自检 ----------
@@ -330,7 +360,7 @@ def last_strategy(rig: Rig) -> dict[str, Any]:
 async def test_high_stress_lowers_the_reply_approach_by_one_tier(
     made: list[Rig], tmp_path: Path
 ) -> None:
-    rig = make_rig(made, tmp_path)
+    rig = make_rig(made, tmp_path, fatigue_enabled=False)
     rig.record_calls(12, succeeded=False)  # 压力 60%，偏高
     rig.say("你好")
     await rig.heartbeat.beat()
@@ -346,7 +376,7 @@ async def test_high_stress_lowers_the_reply_approach_by_one_tier(
 async def test_lowered_tier_recovers_only_after_stress_eases_below_half(
     made: list[Rig], tmp_path: Path
 ) -> None:
-    rig = make_rig(made, tmp_path)
+    rig = make_rig(made, tmp_path, fatigue_enabled=False)
     rig.record_calls(12, succeeded=False)
     await rig.heartbeat.beat()
     rig.record_calls(5)  # 最近 20 次里还有 7 次失败：35%，低于偏高线但高于一半（30%）
@@ -363,7 +393,7 @@ async def test_lowered_tier_recovers_only_after_stress_eases_below_half(
 
 
 async def test_stress_lowering_can_be_switched_off(made: list[Rig], tmp_path: Path) -> None:
-    rig = make_rig(made, tmp_path, stress_lowers_tier=False)
+    rig = make_rig(made, tmp_path, fatigue_enabled=False, stress_lowers_tier=False)
     rig.record_calls(12, succeeded=False)
     rig.say("你好")
     await rig.heartbeat.beat()
@@ -377,7 +407,7 @@ async def test_stress_lowering_can_be_switched_off(made: list[Rig], tmp_path: Pa
 
 
 async def test_beats_slow_down_at_night_and_not_by_day(made: list[Rig], tmp_path: Path) -> None:
-    rig = make_rig(made, tmp_path, start=NIGHT, circadian_enabled=False)
+    rig = make_rig(made, tmp_path, start=NIGHT)
     await rig.heartbeat.beat()
     assert await rig.heartbeat.seconds_until_next_beat() == NIGHT_TICK
 
@@ -389,7 +419,7 @@ async def test_beats_slow_down_at_night_and_not_by_day(made: list[Rig], tmp_path
 async def test_disabled_sleep_keeps_the_normal_rhythm_at_night(
     made: list[Rig], tmp_path: Path
 ) -> None:
-    rig = make_rig(made, tmp_path, start=NIGHT, sleep_enabled=False, circadian_enabled=False)
+    rig = make_rig(made, tmp_path, start=NIGHT, sleep_enabled=False)
     await rig.heartbeat.beat()
     assert await rig.heartbeat.seconds_until_next_beat() == TICK
 
@@ -398,28 +428,10 @@ async def test_night_never_makes_beats_faster_than_the_day_rhythm(
     made: list[Rig], tmp_path: Path
 ) -> None:
     rig = make_rig(
-        made, tmp_path, start=NIGHT, night_tick_interval_seconds=1.0, circadian_enabled=False
+        made, tmp_path, start=NIGHT, night_tick_interval_seconds=1.0
     )
     await rig.heartbeat.beat()
     assert await rig.heartbeat.seconds_until_next_beat() == TICK
-
-
-async def test_circadian_adjusts_periodic_tick_and_can_be_disabled(
-    made: list[Rig], tmp_path: Path
-) -> None:
-    enabled = make_rig(made, tmp_path / "on", start=NIGHT, sleep_enabled=False)
-    disabled = make_rig(
-        made, tmp_path / "off", start=NIGHT, sleep_enabled=False, circadian_enabled=False
-    )
-    await enabled.beat()
-    await disabled.beat()
-    assert await enabled.heartbeat.seconds_until_next_beat() > TICK
-    assert await disabled.heartbeat.seconds_until_next_beat() == TICK
-    assert enabled.heartbeat._conversation_pace(None) > 1
-    assert disabled.heartbeat._conversation_pace(None) == 1
-    enabled.clock.advance(timedelta(hours=18))
-    await enabled.beat()
-    assert await enabled.heartbeat.seconds_until_next_beat() == TICK
 
 
 async def test_a_new_message_wakes_the_heartbeat_at_night(made: list[Rig], tmp_path: Path) -> None:
@@ -486,3 +498,19 @@ async def test_reply_context_omits_a_signal_that_is_switched_off(
     context = dialogue_text(rig.organs.requests[0])
     assert "疲劳" not in context
     assert "压力" in context
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_status_summary_reports_current_activity_and_enabled_signals(
+    made: list[Rig], tmp_path: Path, enabled: bool,
+) -> None:
+    rig = make_rig(made, tmp_path, fatigue_enabled=enabled, boredom_enabled=enabled,
+                   flow_enabled=enabled, emotion_expression_coupling_enabled=enabled)
+    await rig.heartbeat.beat()
+    summary = await rig.heartbeat.async_describe_state()
+    if enabled:
+        assert "疲劳 0%" in summary and "全局无聊值 0%" in summary and "会话心流 0%" in summary
+    else:
+        assert "疲劳已关闭" in summary and "全局无聊值已关闭" in summary
+        assert "会话心流已关闭" in summary and "表达节奏调节已关闭" in summary
+    assert all(removed not in summary for removed in ("社交需求", "昼夜活力", "会话厌倦"))

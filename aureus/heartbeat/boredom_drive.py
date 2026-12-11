@@ -6,13 +6,16 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 from random import Random
 from typing import TYPE_CHECKING
 
 from aureus.common import BodyConfig
 from aureus.heartbeat import events
-from aureus.heartbeat.boredom_stimulation import STIMULATION_EVENTS, stimulus_action
+from aureus.heartbeat.boredom_stimulation import (
+    STIMULATION_EVENTS,
+    EffectiveActivity,
+    stimulus_action,
+)
 from aureus.heartbeat.conversation import _Thought, _ThoughtOutcome
 from aureus.heartbeat.heartbeat_idle_tasks import _initiative_busy
 from aureus.heartbeat.heartbeat_navigation import LOBBY_TASK
@@ -30,14 +33,7 @@ MEMORY_TASK = "aureus-boredom-reminisce"
 BOREDOM_REASON = ("闲着很久有点无聊，想找人随便唠两句",)
 
 
-class BoredomActionKind(StrEnum):
-    """解闷动作的稳定编号。"""
-
-    CHAT_OUTREACH = "chat_outreach"
-    EXPLORE = "explore"
-    QZONE = "qzone"
-    READ_INBOX = "read_inbox"
-    MEMORY_REMINISCE = "memory_reminisce"
+BoredomActionKind = EffectiveActivity
 
 
 ACTION_LABELS = {
@@ -110,6 +106,11 @@ class BoredomDriveCoordinator:
             self._available_after[action] = now + timedelta(minutes=minutes)
         self._attempt = None
 
+    def record_inbox_read(self, now: datetime, config: BodyConfig) -> None:
+        """主动翻阅读到了内容即可结算，不要求接着发言。"""
+        if self.action is BoredomActionKind.READ_INBOX:
+            self._cooldown(now, config, succeeded=True)
+
     async def finish(self, heartbeat: Heartbeat) -> None:
         """查找本次动作的成功凭据，或者为失败动作安排下一次尝试。"""
         attempt = self._attempt
@@ -120,9 +121,11 @@ class BoredomDriveCoordinator:
         kind = attempt.decision.action
         navigation = heartbeat._navigation
         if attempt.thought.task.get_name() == LOBBY_TASK:
-            if navigation.boredom_reply_id is None and navigation.boredom:
+            if (navigation.boredom_reply_id is None and navigation.boredom
+                    and navigation.lobby_due is None):
                 return
-            if navigation.boredom_reply_id is None:
+            if kind is BoredomActionKind.READ_INBOX or navigation.boredom_reply_id is None:
+                navigation.boredom = False
                 self._cooldown(now, body.config, succeeded=False)
                 return
         summary = await _completion(heartbeat, attempt)
@@ -138,7 +141,7 @@ class BoredomDriveCoordinator:
         navigation.boredom = False
         if summary:
             await heartbeat._boredom_stimulation.relieve(
-                kind.value, attempt.previous_level, summary
+                kind, attempt.previous_level, summary
             )
 
     def ready(self, heartbeat: Heartbeat, action: BoredomActionKind | None = None) -> bool:
@@ -148,7 +151,7 @@ class BoredomDriveCoordinator:
             self._attempt is None and reading and body and not _initiative_busy(heartbeat)
             and reading.boredom.enabled and reading.boredom.high
             and not heartbeat._config.roleplay_mode
-            and (not (reading.sleep.night or reading.circadian.phase == "late_night")
+            and (not reading.sleep.night
                  or body.config.boredom_allow_at_night)
             and (action is None or action not in self._available_after
                  or self._available_after[action] <= heartbeat._clock.now())
@@ -178,9 +181,7 @@ class BoredomDriveCoordinator:
             or heartbeat._config.roleplay_mode
         ):
             return False
-        if (
-            reading.sleep.night or reading.circadian.phase == "late_night"
-        ) and not body.config.boredom_allow_at_night:
+        if reading.sleep.night and not body.config.boredom_allow_at_night:
             return False
         now = heartbeat._clock.now()
         baseline = await asyncio.to_thread(heartbeat._timeline.get_latest_id)

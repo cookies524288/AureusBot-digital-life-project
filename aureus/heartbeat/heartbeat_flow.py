@@ -24,7 +24,6 @@ def expression(self: Heartbeat, key: ConversationKey) -> ExpressionReading:
         surprise=levels.get("surprise", 0.0),
         hurt=levels.get("hurt", 0.0),
         anger=levels.get("anger", 0.0),
-        weariness_high=self._weariness.reading(self._clock.now(), key).high,
         fatigue_high=self._reading is not None and self._reading.fatigue.high,
     )
     return ExpressionReading(self._flow.coupling_enabled, self._flow.reading(key, affect), affect)

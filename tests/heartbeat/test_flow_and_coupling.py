@@ -40,11 +40,8 @@ def test_flow_accumulates_and_decays_with_the_injected_clock() -> None:
     assert state.active() == ()
 
 
-@pytest.mark.parametrize("affect", [ConversationAffect(fatigue_high=True),
-                                    ConversationAffect(weariness_high=True)])
-def test_fatigue_and_weariness_suppress_gain_and_accelerate_decay(
-    affect: ConversationAffect,
-) -> None:
+def test_fatigue_suppresses_gain_and_accelerates_decay() -> None:
+    affect = ConversationAffect(fatigue_high=True)
     clock = ManualClock(NOW)
     state = ConversationFlowState(clock, BodyConfig())
     build_flow(state, affect)
@@ -75,7 +72,7 @@ def test_dynamic_expression_scales_limits_and_disables_independently() -> None:
     flow = state.reading(KEY, HAPPY)
     energetic = ExpressionReading(True, flow, HAPPY)
     low = ExpressionReading(True, affect=ConversationAffect(
-        valence=-0.8, weariness_high=True, fatigue_high=True,
+        valence=-0.8, fatigue_high=True,
     ))
     disabled = ExpressionReading(False, flow, low.affect)
     assert energetic.pace(1.0) < 1.0 < low.pace(1.0)
@@ -140,7 +137,7 @@ async def test_coupling_changes_actual_reply_segments_and_hint(
     def expression(heartbeat, key):
         reading = original(heartbeat, key)
         return ExpressionReading(enabled, reading.flow, ConversationAffect(
-            weariness_high=True, fatigue_high=True,
+            fatigue_high=True,
         ))
 
     monkeypatch.setattr(heartbeat_flow, "expression", expression)

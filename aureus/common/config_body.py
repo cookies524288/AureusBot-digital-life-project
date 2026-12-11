@@ -13,7 +13,7 @@ from aureus.common.config_types import (
 class BodyConfig(BaseModel):
     """身体信号的可调参数（aureus.toml 的 [body]，设计见 04 号文档、D53）。
 
-    每个信号都有自己的开关（D5）；社交需求在 Phase 2 和主动社交一起做（D53）。
+    每个信号都有自己的开关（D5）。
     """
 
     # 严格类型，理由同 SafetyConfig。allow_inf_nan=False：TOML 能写 nan 和 inf。
@@ -61,31 +61,31 @@ class BodyConfig(BaseModel):
         meta_field(
             "满疲劳调用数", "有效负荷超过免费额度后，再满这么多次算达到满疲劳。", "body", order=122
         ),
-    ] = Field(default=60, ge=1)
+    ] = Field(default=12, ge=1)
     # 免费额度按有效调用计：前这么多次有效调用不增加疲劳（D190）。
     fatigue_free_calls: Annotated[
         int,
         meta_field(
             "疲劳免费调用次数",
-            "前这么多次有效调用不增加疲劳；范围 0–1000，默认 30。",
+            "前这么多次有效调用不增加疲劳；范围 0–1000，默认 4。",
             "body",
             order=123,
         ),
-    ] = Field(default=30, ge=0, le=1000)
+    ] = Field(default=4, ge=0, le=1000)
     # 每次调用的权重按 0.5 ** (距今分钟 / 这个半衰期) 衰减；越短恢复越快（D190）。
     fatigue_decay_half_life_minutes: Annotated[
         float,
         meta_field(
             "疲劳恢复半衰期（分钟）",
-            "停止模型调用后，每过这么久负荷减半；范围大于 0 到 1440 分钟，默认 5。",
+            "停止模型调用后，每过这么久负荷减半；范围大于 0 到 1440 分钟，默认 8。",
             "body",
             order=124,
         ),
-    ] = Field(default=5.0, gt=0, le=1440)
+    ] = Field(default=8.0, gt=0, le=1440)
     # 疲劳达到这个比例算「偏高」。
     fatigue_high_at: Annotated[
         float, meta_field("高疲劳门槛", "疲劳值达到多少算偏高。", "body", order=125)
-    ] = Field(default=0.7, gt=0, le=1)
+    ] = Field(default=0.65, gt=0, le=1)
     # 偏高时，收到消息后先等这么多秒再开始回，攒几条一起回。
     fatigue_batch_user_override: Annotated[
         bool, meta_field("用户来信跳过疲劳合并", "绑定用户来信可立即开始回复。", "body", order=317)
@@ -115,68 +115,25 @@ class BodyConfig(BaseModel):
         bool, meta_field("高压力降档", "压力偏高时是否降低回复档位。", "body", order=130)
     ] = True
 
-    # 社交需求（D76）：距上次和用户有效对话越久，越想主动聊聊。
-    social_need_enabled: Annotated[
-        bool, meta_field("社交需求", "是否随独处时间累计社交需求。", "body", order=131)
-    ] = True
-    # 上涨曲线的时间常数（小时），一个时间常数后约为 63%。
-    social_need_time_constant_hours: Annotated[
-        float,
-        meta_field(
-            "社交积累时间（小时）", "时间越长，独处时社交需求上升得越慢。", "body", order=132
-        ),
-    ] = Field(default=6.0, gt=0)
-    # 达到这个比例，才可能成为主动联系的原因。
-    social_need_high_at: Annotated[
-        float, meta_field("高社交需求门槛", "社交需求达到多少算偏高。", "body", order=133)
-    ] = Field(default=0.7, gt=0, le=1)
-
-    circadian_enabled: Annotated[
-        bool,
-        meta_field(
-            "昼夜活力", "用本地时间连续调节心跳、交流节奏与主动发起的倾向。", "body", order=186
-        ),
-    ] = True
-    circadian_peak_hour: Annotated[
-        float,
-        meta_field(
-            "昼夜活力峰值时间",
-            "一天最活跃的本地时间，使用 24 小时制，可带小数。",
-            "body",
-            order=187,
-        ),
-    ] = Field(default=21.0, ge=0, le=23.5)
-    circadian_trough_hour: Annotated[
-        float,
-        meta_field(
-            "昼夜活力低谷时间",
-            "一天最困倦的本地时间，使用 24 小时制，可带小数。",
-            "body",
-            order=188,
-        ),
-    ] = Field(default=4.0, ge=0, le=23.5)
-    circadian_floor: Annotated[
-        float, meta_field("昼夜活力最低值", "一天最困倦时的最低活力比例。", "body", order=189)
-    ] = Field(default=0.25, ge=0.1, le=0.8)
     boredom_enabled: Annotated[
         bool, meta_field("全局无聊值", "独处过久时主动找事或找人聊天。", "body", order=190)
     ] = True
     boredom_time_constant_hours: Annotated[
         float,
         meta_field("无聊上涨时间常数", "小时数越小，闲下来时无聊值涨得越快。", "body", order=191),
-    ] = Field(default=2.0, ge=0.1, le=24.0)
+    ] = Field(default=0.35, ge=0.1, le=24.0)
     boredom_high_at: Annotated[
         float, meta_field("无聊行动阈值", "达到此比例时评估可以做的事。", "body", order=192)
-    ] = Field(default=0.70, ge=0.2, le=0.95)
+    ] = Field(default=0.50, ge=0.2, le=0.95)
     boredom_action_cooldown_minutes: Annotated[
         float, meta_field("解闷行动冷却", "同类成功行动之间至少等待的分钟数。", "body", order=193)
-    ] = Field(default=90.0, ge=5.0, le=720.0)
+    ] = Field(default=15.0, ge=5.0, le=720.0)
     boredom_retry_cooldown_minutes: Annotated[
         float,
         meta_field(
             "解闷行动复评间隔", "行动未完成后重新评估该动作需等待的分钟数。", "body", order=194
         ),
-    ] = Field(default=20.0, ge=1.0, le=180.0)
+    ] = Field(default=3.0, ge=1.0, le=180.0)
     boredom_allow_at_night: Annotated[
         bool,
         meta_field("夜间允许解闷行动", "在夜间低谷也允许无聊驱动发起行动。", "body", order=195),
@@ -237,6 +194,9 @@ class BodyConfig(BaseModel):
         return drop_legacy_keys(
             value,
             (
+                "social_need_enabled", "social_need_time_constant_hours", "social_need_high_at",
+                "circadian_enabled", "circadian_peak_hour", "circadian_trough_hour",
+                "circadian_floor",
                 "stress_backlog_full",
                 "social_battery_enabled",
                 "social_battery_private_cost",

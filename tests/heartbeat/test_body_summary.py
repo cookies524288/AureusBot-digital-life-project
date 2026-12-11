@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from aureus.body import BodyReading, EnergyReading, EnergyTier, SocialNeedReading
+from aureus.body import BodyReading, EnergyReading, EnergyTier
 from aureus.body.signals import FatigueReading, SleepReading, StressReading
 from aureus.common import BodyConfig
 from aureus.heartbeat.body_summary import describe_body_state
@@ -22,7 +22,7 @@ LIMITED = EnergyReading(
 CALM = BodyReading(
     energy=LIMITED,
     fatigue=FatigueReading(
-        enabled=True, level=0.8, calls_in_window=48, effective_calls=78.0, high=True
+        enabled=True, level=0.8, calls_in_window=48, effective_calls=13.6, high=True
     ),
     stress=StressReading(
         enabled=True,
@@ -44,7 +44,7 @@ def test_summary_states_the_real_numbers_and_reasons() -> None:
     assert "已用 650,000" in text
     assert "本月还剩 12,000,000 token、12 天" in text
     assert "疲劳 80%（偏高）" in text
-    assert "最近 30 分钟调用 48 次，折算负荷 78.0 次；前 30 次不计入疲劳" in text
+    assert "最近 30 分钟调用 48 次，折算负荷 13.6 次；前 4 次不计入疲劳" in text
     assert "压力 5%（不高）" in text
     assert "最近 20 次调用失败了 1 次" in text
     assert "排队" not in text
@@ -56,12 +56,12 @@ def test_fatigue_percentage_comes_from_the_effective_load_not_the_raw_count() ->
     reading = replace(
         CALM,
         fatigue=FatigueReading(
-            enabled=True, level=0.35, calls_in_window=48, effective_calls=33.0, high=False
+            enabled=True, level=0.35, calls_in_window=48, effective_calls=8.2, high=False
         ),
     )
     text = describe_body_state(reading, CONFIG)
     assert "疲劳 35%（不高）" in text
-    assert "最近 30 分钟调用 48 次，折算负荷 33.0 次；前 30 次不计入疲劳" in text
+    assert "最近 30 分钟调用 48 次，折算负荷 8.2 次；前 4 次不计入疲劳" in text
 
 
 def test_summary_tells_the_model_to_be_truthful_and_not_to_act() -> None:
@@ -109,19 +109,6 @@ def test_night_is_reported_with_the_configured_hours() -> None:
     assert "现在是夜间时段（当地 23 点到 6 点）" in text
 
 
-def test_social_need_summary_has_real_elapsed_time() -> None:
-    reading = replace(
-        CALM, social_need=SocialNeedReading(enabled=True, level=0.81, hours_since=20.0, high=True)
-    )
-    assert "社交需求 81%（偏高）：距上次和用户好好聊过 20.0 小时" in describe_body_state(
-        reading, CONFIG
-    )
-
-
-def test_social_need_summary_explains_never_having_talked() -> None:
-    reading = replace(CALM, social_need=SocialNeedReading(enabled=True, level=1.0, high=True))
-    assert "社交需求 100%（偏高）：还没和用户好好聊过" in describe_body_state(reading, CONFIG)
-
-
-def test_disabled_social_need_is_omitted_from_summary() -> None:
-    assert "社交需求" not in describe_body_state(CALM, CONFIG)
+def test_removed_signals_are_absent_from_summary() -> None:
+    text = describe_body_state(CALM, CONFIG)
+    assert "社交需求" not in text and "昼夜活力" not in text

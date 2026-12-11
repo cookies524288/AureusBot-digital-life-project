@@ -33,7 +33,6 @@ class ConversationAffect:
     surprise: float = 0.0
     hurt: float = 0.0
     anger: float = 0.0
-    weariness_high: bool = False
     fatigue_high: bool = False
 
     @property
@@ -54,7 +53,7 @@ class ConversationAffect:
     @property
     def suppressed(self) -> bool:
         """当前疲劳或厌倦是否抑制兴致。"""
-        return self.weariness_high or self.fatigue_high
+        return self.fatigue_high
 
 
 @dataclass
@@ -186,19 +185,19 @@ class ExpressionReading:
     def _emoji_signals(self) -> tuple[float, float]:
         return (
             max(self.flow.level, self.affect.positive),
-            max(self.affect.negative, float(self.affect.weariness_high)),
+            max(self.affect.negative, float(self.affect.fatigue_high)),
         )
 
     @property
     def skip_emoji(self) -> bool:
-        """明显低落且厌倦时跳过可选表情追发。"""
-        return self.enabled and self.affect.weariness_high and self.affect.negative >= 0.8
+        """明显低落且疲劳时跳过可选表情追发。"""
+        return self.enabled and self.affect.fatigue_high and self.affect.negative >= 0.8
 
     def max_segments(self, maximum: int) -> int:
-        """高疲劳与高厌倦叠加时只发一个气泡。"""
+        """高疲劳时只发一个气泡。"""
         if not self.enabled:
             return maximum
-        if self.affect.fatigue_high and self.affect.weariness_high:
+        if self.affect.fatigue_high:
             return 1
         return min(maximum, 2) if self.affect.suppressed or self.affect.cooling else maximum
 

@@ -1,18 +1,16 @@
 """主动联系的十一道把关、真实原因和退避测试（D76）。"""
 
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from aureus.body import EnergyTier, SocialNeedReading
+from aureus.body import EnergyTier
 from aureus.common import InitiativeConfig
 from aureus.heartbeat.initiative import InitiativeState, daily_limit, decide, next_interval
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 CONFIG = InitiativeConfig(enabled=True)
-HIGH = SocialNeedReading(enabled=True, level=0.81, hours_since=20.0, high=True)
 
 
 def arguments(**changes: Any) -> dict[str, Any]:
@@ -20,8 +18,7 @@ def arguments(**changes: Any) -> dict[str, Any]:
         "now": NOW,
         "config": CONFIG,
         "state": InitiativeState(),
-        "social_need": HIGH,
-        "due_items": (),
+        "due_items": ("提醒开会",),
         "effective_tier": EnergyTier.NORMAL,
         "night": False,
         "halted": False,
@@ -45,7 +42,7 @@ def arguments(**changes: Any) -> dict[str, Any]:
         {"state": InitiativeState(pending_since=NOW)},
         {"state": InitiativeState(contacts_today=6)},
         {"state": InitiativeState(last_considered_at=NOW - timedelta(minutes=59))},
-        {"social_need": None},
+        {"due_items": ()},
     ],
 )
 def test_each_of_the_eleven_gates_blocks(changes: dict[str, Any]) -> None:
@@ -61,28 +58,23 @@ def test_first_failed_gate_is_reported() -> None:
 
 
 @pytest.mark.parametrize("tier", [None, EnergyTier.NORMAL, EnergyTier.UNLIMITED])
-def test_high_social_need_has_a_real_reason(tier: EnergyTier | None) -> None:
+def test_due_item_is_a_real_reason(tier: EnergyTier | None) -> None:
     decision = decide(**arguments(effective_tier=tier))
     assert decision.allowed and not decision.blocked_by
-    assert decision.reasons == ("距上次和用户好好聊过 20.0 小时，社交需求 81%",)
+    assert decision.reasons == ("答应的事到期了：提醒开会",)
 
 
 def test_due_commitment_alone_is_enough() -> None:
-    decision = decide(**arguments(social_need=None, due_items=["#3 提醒他开会"]))
+    decision = decide(**arguments(due_items=["#3 提醒他开会"]))
     assert decision.allowed
     assert decision.reasons == ("答应的事到期了：#3 提醒他开会",)
 
 
 def test_all_reasons_are_kept_in_order() -> None:
     decision = decide(
-        **arguments(social_need=replace(HIGH, hours_since=None), due_items=["#3 开会"])
+        **arguments(thread_reasons=("约好再聊的电影",), due_items=["#3 开会"])
     )
-    assert decision.reasons == ("还没和用户好好聊过，社交需求 81%", "答应的事到期了：#3 开会")
-
-
-def test_disabled_or_low_social_need_is_not_a_reason() -> None:
-    for reading in (replace(HIGH, enabled=False), replace(HIGH, high=False)):
-        assert not decide(**arguments(social_need=reading)).allowed
+    assert decision.reasons == ("答应的事到期了：#3 开会", "约好再聊的电影")
 
 
 @pytest.mark.parametrize(("streak", "hours"), [(0, 1), (1, 2), (2, 4), (1000000, 48)])

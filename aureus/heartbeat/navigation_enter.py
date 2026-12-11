@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
+from aureus.heartbeat.boredom_stimulation import EffectiveActivity
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
@@ -57,6 +58,8 @@ async def enter(
         )
         if not allowed() or inbox.active_conversation != key:
             return
+        if messages:
+            await _record_read(navigation)
         if messages and stale_age is None:
             await host._take_in_perceptions(browsing=True, residence=inbox.residence)
             if not host._unanswered:
@@ -67,6 +70,11 @@ async def enter(
             if host._thought is None:
                 navigation.rest()
             return
+    if host._reading and host._reading.fatigue.high:
+        if inbox and inbox.active_conversation == key:
+            inbox.leave()
+        navigation.rest()
+        return
     if not allowed():
         navigation.rest()
         return
@@ -120,6 +128,19 @@ async def enter(
         round_trace=trace,
         navigation_opened=True,
     )
+
+
+async def _record_read(navigation: PlannerNavigation) -> None:
+    """真实阅读完成；后续选择等待或沉默不影响浏览回执。"""
+    host = navigation.host
+    if host._body is None or host._reading is None:
+        return
+    await host._boredom_stimulation.relieve(
+        EffectiveActivity.READ_INBOX, host._reading.boredom.level, "翻阅了会话消息。",
+    )
+    if host._boredom_drive.action is EffectiveActivity.READ_INBOX:
+        host._boredom_drive.record_inbox_read(host._clock.now(), host._body.config)
+        navigation.boredom = False
 
 
 def destination(navigation: PlannerNavigation, key: ConversationKey) -> Perception:

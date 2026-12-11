@@ -76,7 +76,6 @@ async def test_expiring_thread_as_only_initiative_reason_obeys_neglect_and_daily
             now=clock.now(),
             config=config,
             state=state,
-            social_need=None,
             due_items=(),
             effective_tier=None,
             night=False,

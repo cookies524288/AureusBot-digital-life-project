@@ -30,7 +30,6 @@ from aureus.heartbeat.inbox_attention import (
     SELECTION_TASK,
 )
 from aureus.heartbeat.inbox_contact import restore_last_user_contact
-from aureus.heartbeat.initiative_runner import read_last_conversation
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     MessageKind,
@@ -158,7 +157,6 @@ def wake_up(self: Heartbeat) -> Downtime:
     self._record_identity_changes()
     self._restore_hormones(now)
     self._conversation.restore_monologue(now)
-    self._restore_last_conversation()
     self._boredom_stimulation.restore()
     if self._people is not None:
         self._last_user_contact = restore_last_user_contact(
@@ -191,18 +189,6 @@ def _restore_hormones(self: Heartbeat, now: datetime) -> None:
     if self._mood is not None:
         # 心情的半衰期比激素长得多，同一批记录里激素已经消退的，心情还记着（D73 第 3 条）。
         self._mood.restore(metadata, now)
-
-
-def _restore_last_conversation(self: Heartbeat) -> bool:
-    """恢复社交需求的起点；读失败时本拍不主动。"""
-    try:
-        self._last_conversation_at = read_last_conversation(
-            self._timeline, self._platform_inbox.store if self._platform_inbox else None
-        )
-        return True
-    except Exception:
-        logger.exception("上次有效对话读不了，不凭空当作刚聊过")
-        return False
 
 
 def _record_identity_changes(self: Heartbeat) -> None:

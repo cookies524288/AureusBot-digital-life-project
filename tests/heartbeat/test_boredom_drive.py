@@ -9,6 +9,7 @@ import pytest
 from aureus.common import BodyConfig, HeartbeatConfig
 from aureus.heartbeat import MessageKind, Perception, TrustLevel
 from aureus.heartbeat.boredom_drive import BoredomActionKind
+from aureus.heartbeat.boredom_stimulation import EffectiveActivity
 from aureus.heartbeat.chat_plugins import ChatPluginTools
 from aureus.heartbeat.events import (
     EVENT_BOREDOM_RELIEVED,
@@ -31,8 +32,6 @@ pytestmark = pytest.mark.asyncio
 def body_config() -> BodyConfig:
     return BodyConfig(
         sleep_enabled=False,
-        circadian_enabled=False,
-        social_need_enabled=False,
         boredom_time_constant_hours=0.1,
         boredom_allow_at_night=True,
     )
@@ -208,7 +207,7 @@ async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(
     assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0
 
 
-async def test_incoming_message_resets_boredom_before_idle_actions(test_env: Env) -> None:
+async def test_passive_arrival_does_not_reset_boredom(test_env: Env) -> None:
     rig = test_env.build(
         body=body_config(), heartbeat=HeartbeatConfig(
             impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
@@ -219,8 +218,8 @@ async def test_incoming_message_resets_boredom_before_idle_actions(test_env: Env
     test_env.clock.advance(timedelta(minutes=20))
     submit(rig)
     await heartbeat.beat()
-    assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "incoming"
-    assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0
+    assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "reply_delivered"
+    assert heartbeat._reading is not None and heartbeat._reading.boredom.high
     assert not rig.records(EVENT_BOREDOM_TRIGGERED)
 
 
@@ -285,7 +284,7 @@ async def test_high_fatigue_chooses_private_reminiscence_and_rotates(test_env: E
     assert ranked[-1].action is BoredomActionKind.CHAT_OUTREACH
     assert heartbeat._boredom_drive.action is BoredomActionKind.MEMORY_REMINISCE
     await finish(rig)
-    test_env.clock.advance(timedelta(minutes=20))
+    test_env.clock.advance(timedelta(minutes=config.boredom_action_cooldown_minutes - 1))
     await heartbeat.beat()
     assert heartbeat._boredom_drive.action is None
     assert [row.metadata["action"] for row in rig.records(EVENT_BOREDOM_TRIGGERED)] == [
@@ -293,15 +292,19 @@ async def test_high_fatigue_chooses_private_reminiscence_and_rotates(test_env: E
     ]
 
 
+@pytest.mark.parametrize("unified", [False, True], ids=["legacy", "unified"])
 @pytest.mark.parametrize("wait", [False, True], ids=["reply", "wait"])
 async def test_inbox_relieves_only_after_entering_conversation(
-    test_env: Env, monkeypatch: pytest.MonkeyPatch, wait: bool,
+    test_env: Env, monkeypatch: pytest.MonkeyPatch, wait: bool, unified: bool,
 ) -> None:
     config = body_config()
     rig = test_env.build(body=config, heartbeat=HeartbeatConfig(
         impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
     ))
     heartbeat = rig.heartbeat
+    heartbeat._config = heartbeat._config.model_copy(update={
+        "unified_lobby_wakeup_enabled": unified, "lobby_idle_wakeup_minutes": 60,
+    })
     store = InboxStore(test_env.path / "aureus.db", test_env.clock)
     inbox = InboxAttention(
         store,
@@ -312,6 +315,7 @@ async def test_inbox_relieves_only_after_entering_conversation(
         read_limit=10,
         clock=test_env.clock,
         residence_seconds=60,
+        idle_before_reading_seconds=7200,
         mention_pull_enabled=False,
     )
     heartbeat._platform_inbox = inbox
@@ -356,6 +360,7 @@ async def test_inbox_relieves_only_after_entering_conversation(
         return await original_call(request)
 
     monkeypatch.setattr(test_env.organs, "call", select)
+    await heartbeat.beat()
     test_env.clock.advance(timedelta(minutes=20))
     new = store.add(
         Perception(
@@ -369,23 +374,75 @@ async def test_inbox_relieves_only_after_entering_conversation(
     )
     assert new is not None
     await heartbeat.beat()
-    assert heartbeat._boredom_drive.action is BoredomActionKind.READ_INBOX
+    if unified:
+        reason = heartbeat._navigation.pending_lobby
+        assert reason and "翻翻群" in reason
+        await heartbeat.beat()
+    else:
+        assert heartbeat._boredom_drive.action is BoredomActionKind.READ_INBOX
     assert not rig.records(EVENT_BOREDOM_RELIEVED)
     await finish(rig)
+    [read] = rig.records(EVENT_BOREDOM_RELIEVED)
+    assert read.metadata["action"] == "read_inbox"
     assert inbox.active_conversation == new.conversation
     await finish(rig)
     if wait:
         assert chat.has_timed_items() and chat.remaining() == 5
         assert heartbeat._boredom_drive.action is None
         assert not heartbeat._navigation.boredom and not rig.sent
-        assert not rig.records(EVENT_BOREDOM_RELIEVED)
-        assert heartbeat._boredom_drive._available_after[BoredomActionKind.READ_INBOX] == (
-            test_env.clock.now() + timedelta(minutes=config.boredom_retry_cooldown_minutes)
-        )
+        assert rig.records(EVENT_BOREDOM_RELIEVED) == [read]
+        if not unified:
+            assert heartbeat._boredom_drive._available_after[BoredomActionKind.READ_INBOX] == (
+                test_env.clock.now() + timedelta(minutes=config.boredom_action_cooldown_minutes)
+            )
+        inbox.interrupt()
+        heartbeat._navigation.open_lobby("再打开同一个群")
+        await heartbeat.beat()
+        await finish(rig)
+        assert rig.records(EVENT_BOREDOM_RELIEVED) == [read]
         return
     [sent] = rig.sent
     assert sent.confirm_platform_delivery is not None
     sent.confirm_platform_delivery("read-inbox")
     await heartbeat.beat()
-    assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "read_inbox"
+    assert rig.records(EVENT_BOREDOM_RELIEVED)[-1].metadata["action"] == "reply_delivered"
     assert heartbeat._reading is not None and heartbeat._reading.boredom.level == 0.0
+
+
+async def test_unified_idle_wakeup_retries_after_stop_and_cools_after_read(
+    test_env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = test_env.build(body=body_config())
+    heart = rig.heartbeat
+    heart._config = heart._config.model_copy(update={
+        "unified_lobby_wakeup_enabled": True, "lobby_idle_wakeup_minutes": 60,
+    })
+    heart.attach_channel("web", rig.sent.append)
+
+    async def stop(request: OrganRequest) -> OrganResponse:
+        assert request.context["task"] == "lobby"
+        return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+
+    monkeypatch.setattr(test_env.organs, "call", stop)
+    await heart.beat()
+    test_env.clock.advance(timedelta(minutes=15))
+    await heart.beat()
+    assert heart._navigation.pending_lobby
+    await heart.beat()
+    await finish(rig)
+    assert not rig.records(EVENT_BOREDOM_RELIEVED)
+    test_env.clock.advance(timedelta(minutes=2))
+    await heart.beat()
+    assert not heart._navigation.pending_lobby
+    test_env.clock.advance(timedelta(minutes=1))
+    await heart.beat()
+    assert heart._navigation.pending_lobby
+    await heart.beat()
+    await finish(rig)
+    await heart._boredom_stimulation.relieve(EffectiveActivity.READ_INBOX, 0.9, "已读")
+    test_env.clock.advance(timedelta(minutes=14))
+    await heart.beat()
+    assert not heart._navigation.pending_lobby
+    test_env.clock.advance(timedelta(minutes=1))
+    await heart.beat()
+    assert heart._navigation.pending_lobby

@@ -31,7 +31,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 
 async def test_queued_user_message_before_send_is_not_an_answer(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     env.clock.advance(timedelta(hours=20))
     await rig.heartbeat.beat()
@@ -53,7 +53,8 @@ async def test_missing_considered_record_does_not_bypass_daily_limit(
 ) -> None:
     policy = InitiativeConfig(enabled=True, max_per_day=1)
     rig = env.build(
-        policy=policy, body=BodyConfig(sleep_enabled=False, social_need_time_constant_hours=0.1)
+        due_reminder=True,
+        policy=policy, body=BodyConfig(sleep_enabled=False)
     )
     await rig.exchange("你好")
     original = rig.timeline.async_append
@@ -68,8 +69,8 @@ async def test_missing_considered_record_does_not_bypass_daily_limit(
         patch.setattr(rig.timeline, "async_append", broken)
         await consider(env, rig)
     [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
-    assert message.metadata["reasons"] and message.metadata["social_need"] > 0.7
-    assert message.metadata["due_item_ids"] == [] and message.metadata["plan"]["reach_out"] is True
+    assert message.metadata["reasons"]
+    assert message.metadata["due_item_ids"] == [1] and message.metadata["plan"]["reach_out"] is True
     assert message.metadata["initiative_expected"] == 0.5
     await rig.heartbeat.shut_down()
     restored = env.build(policy=policy)
@@ -87,7 +88,7 @@ async def test_answer_settlement_survives_restart(
     env: Env, monkeypatch: pytest.MonkeyPatch, answer_hours: int
 ) -> None:
     policy = InitiativeConfig(enabled=True, max_per_day=1)
-    rig = env.build(policy=policy)
+    rig = env.build(due_reminder=True, policy=policy)
     await rig.exchange("你好")
     await consider(env, rig)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
@@ -125,7 +126,7 @@ async def test_answer_settlement_survives_restart(
 
 async def test_response_result_is_written_once(env: Env) -> None:
     policy = InitiativeConfig(enabled=True, max_per_day=1)
-    rig = env.build(policy=policy)
+    rig = env.build(due_reminder=True, policy=policy)
     await rig.exchange("你好")
     await consider(env, rig)
     env.clock.advance(timedelta(hours=1))
@@ -143,7 +144,7 @@ async def test_response_result_is_written_once(env: Env) -> None:
 async def test_message_record_failure_prevents_delivery(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
     original = rig.timeline.async_append
@@ -168,7 +169,7 @@ async def test_missing_feedback_expectation_does_not_prevent_result(
     env: Env, monkeypatch: pytest.MonkeyPatch, answered: bool
 ) -> None:
     policy = InitiativeConfig(enabled=True, max_per_day=1)
-    rig = env.build(policy=policy)
+    rig = env.build(due_reminder=True, policy=policy)
     await rig.exchange("你好")
 
     def broken(*args: Any, **kwargs: Any) -> int:
@@ -196,7 +197,7 @@ async def test_missing_feedback_expectation_does_not_prevent_result(
 
 
 async def test_failed_delivery_still_uses_daily_limit(env: Env) -> None:
-    rig = env.build(policy=InitiativeConfig(enabled=True, max_per_day=1))
+    rig = env.build(due_reminder=True, policy=InitiativeConfig(enabled=True, max_per_day=1))
     await rig.exchange("你好")
 
     def broken(message: OutgoingMessage) -> None:
@@ -212,7 +213,7 @@ async def test_failed_delivery_still_uses_daily_limit(env: Env) -> None:
 
 
 async def test_full_restore_window_blocks_when_daily_count_is_uncertain(env: Env) -> None:
-    rig = env.build()
+    rig = env.build(due_reminder=True)
     for _ in range(50):
         rig.timeline.append("message", "主动开口", ActorType.ME, metadata={"initiative": True})
     policy = InitiativeConfig(enabled=True, max_per_day=50)

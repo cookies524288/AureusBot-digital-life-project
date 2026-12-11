@@ -115,7 +115,6 @@ from aureus.heartbeat.idle_coordinator import IdleCoordinator
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_attention import (
     InboxAttention,
-    InboxResidence,
 )
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
@@ -146,7 +145,6 @@ from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_ca
 from aureus.heartbeat.social_observer import SocialObserver
 from aureus.heartbeat.subagent import SubagentWeb
 from aureus.heartbeat.subagent_manager import SubagentManager, SubagentTaskRecord
-from aureus.heartbeat.weariness import ConversationWearinessTracker
 from aureus.identity import (
     Identity,
     IdentityLayer,
@@ -306,8 +304,6 @@ class Heartbeat:
             if inbox_store is not None
             else None
         )
-        self._weariness = ConversationWearinessTracker(config)
-        self._weariness_stay: tuple[InboxResidence, datetime] | None = None
         self._identity_history = identity_history
         self._samples = samples
         self._last_sample_at: datetime | None = None  # 上一次记样本的时刻
@@ -317,7 +313,6 @@ class Heartbeat:
         self._stress_alarmed = False  # 这一轮压力偏高的自检通知发过了
         self._stress_lowering = False  # 压力偏高，回复做法降一档中（D70），回落有滞后
         self._last_user_contact: Perception | None = None  # 自检通知发往的地方
-        self._last_conversation_at: datetime | None = None  # 用户说了、它实际回了才更新（D76）
         self._observer = CognitiveObserver(clock, feedback)
         self._judge = judge
         self._hormones = hormones
@@ -788,7 +783,6 @@ class Heartbeat:
     set_maintenance_paused = heartbeat_controls.set_maintenance_paused
     wake_up = heartbeat_lifecycle.wake_up
     _restore_hormones = heartbeat_lifecycle._restore_hormones
-    _restore_last_conversation = heartbeat_lifecycle._restore_last_conversation
     _record_identity_changes = heartbeat_lifecycle._record_identity_changes
     _announced_version = heartbeat_lifecycle._announced_version
 
@@ -811,7 +805,6 @@ class Heartbeat:
         await self._watch_emergency_stop()
         inbox = self._platform_inbox
         if inbox is not None:
-            self._sync_conversation_weariness(inbox)
             await self._take_inbox_priority(inbox)
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
         await self._take_in_perceptions()
@@ -884,7 +877,6 @@ class Heartbeat:
         await self._broadcast_cognitive_state()
         await self._record_body_sample()
 
-    _sync_conversation_weariness = heartbeat_rounds._sync_conversation_weariness
     _conversation_pace = heartbeat_rounds._conversation_pace
 
     async def wait_for_thought(self) -> None:
@@ -989,7 +981,6 @@ class Heartbeat:
     _cancel_language_task = heartbeat_learning._cancel_language_task
     _language_due_at = heartbeat_learning._language_due_at
     _maybe_start_initiative = heartbeat_idle_tasks._maybe_start_initiative
-    _read_initiative_body = heartbeat_idle_tasks._read_initiative_body
     _maybe_start_exploration = heartbeat_idle_tasks._maybe_start_exploration
     _maybe_start_nightly_reflection = heartbeat_idle_tasks._maybe_start_nightly_reflection
     _maybe_visit_qzone = heartbeat_idle_tasks._maybe_visit_qzone

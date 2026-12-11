@@ -19,7 +19,7 @@ from aureus.organs import (
     OrganRequest,
     OrganResponse,
 )
-from aureus.timeline import TimelineQuery, VisibilityScope
+from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_initiative_flow import REACH
 from tests.heartbeat.test_judging_flow import NOW, PLAN
 from tests.test_roleplay_mode import IDENTITY
@@ -98,6 +98,10 @@ async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
         await core.heartbeat.wait_for_thought()
         await core.heartbeat.beat()
         before = len(requests)
+        core.timeline.append(
+            "nightly_reflection", "想到一个可分享的新点子", ActorType.ME,
+            metadata={"day": clock.now().date().isoformat()},
+        )
         clock.advance(timedelta(hours=20))
         await core.heartbeat.beat()
         await core.heartbeat.wait_for_thought()
@@ -146,8 +150,7 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
     paths.runtime_config_file.write_text(
         "[heartbeat]\nunified_lobby_wakeup_enabled = false\n"
         "impulse_arbiter_enabled = false\n"
-        "[body]\nsleep_enabled = false\nsocial_need_high_at = 0.818\n"
-        "social_need_time_constant_hours = 12.0\ncircadian_enabled = false\n"
+        "[body]\nsleep_enabled = false\nboredom_enabled = false\n"
         f"[agenda]\nexpire_grace_days = 1.0\n[time]\ntimezone = '{zone}'\n"
         "[initiative]\nenabled = true\n[mood]\nenabled = false\n"
         "[safety]\nmonthly_token_limit = 1400000\n"
@@ -221,6 +224,10 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
 
         clock.advance(timedelta(minutes=10))
         peak = clock.now()
+        core.timeline.append(
+            "nightly_reflection", "想到一个可分享的新点子", ActorType.ME,
+            metadata={"day": peak.date().isoformat()},
+        )
         timing = heartbeat._cortisol
         level_at_peak = timing.level(peak) if timing is not None else None
         before = len(requests)

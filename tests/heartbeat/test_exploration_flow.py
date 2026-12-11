@@ -263,7 +263,6 @@ async def test_boredom_exploration_clears_only_with_completed_browse(
     rig = env.exploring(
         body=BodyConfig(
             sleep_enabled=False,
-            circadian_enabled=False,
             boredom_time_constant_hours=0.1,
         )
     )
@@ -601,6 +600,10 @@ async def test_initiative_gets_the_slot_before_exploration(env: ExplorationEnv) 
     tracker = rig.heartbeat._exploration
     tracker.config = tracker.config.model_copy(update={"enabled": False})
     await rig.exchange("你好")
+    owner = env.people.find(CHANNEL, "local")
+    assert owner is not None
+    env.agenda.add(owner.id, "提醒看星星", due_at=env.clock.now() + timedelta(hours=1),
+                   source_record_id=None, feedback_id=None)
     tracker.config = tracker.config.model_copy(update={"enabled": True})
     env.clock.advance(timedelta(hours=20))
     await rig.heartbeat.beat()
@@ -626,8 +629,7 @@ async def test_initiative_appends_oldest_recent_finding_and_marks_after_message(
     assert tracker.findings.oldest_unshared(env.clock.now() - timedelta(days=3)) == finding
     await finish(rig)
     [considered] = rig.records("initiative_considered")
-    assert len(considered.metadata["reasons"]) == 2
-    assert considered.metadata["reasons"][-1] == f"前几天查到：{FINDING}（来自网页《木星资料》）"
+    assert considered.metadata["reasons"] == [f"前几天查到：{FINDING}（来自网页《木星资料》）"]
     assert all(FINDING in request.prompt for request in env.summary.requests)
     saved = tracker.findings.recent(2)[1]
     assert (
@@ -700,6 +702,11 @@ async def test_finding_io_failure_does_not_change_existing_initiative(
     await rig.exchange("你好")
     findings.add(1, FINDING, "木星资料", "https://example.com")
 
+    owner = env.people.find(CHANNEL, "local")
+    assert owner is not None
+    env.agenda.add(owner.id, "提醒看星星", due_at=env.clock.now() + timedelta(hours=1),
+                   source_record_id=None, feedback_id=None)
+
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("假收获故障")
 
@@ -715,7 +722,7 @@ async def test_unshared_finding_alone_triggers_contact_once(env: ExplorationEnv)
     rig = env.exploring(
         config=ExplorationConfig(),
         initiative=InitiativeConfig(enabled=True),
-        body=BodyConfig(social_need_enabled=False, boredom_enabled=False),
+        body=BodyConfig(boredom_enabled=False),
     )
     findings = rig.heartbeat._exploration.findings
     assert findings is not None

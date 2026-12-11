@@ -108,7 +108,7 @@ async def test_multi_message_failure_records_interrupted_round(
 
 @pytest.mark.parametrize("sticker", [True, False], ids=["sticker", "poke"])
 @pytest.mark.parametrize("accepted", [True, False], ids=["delivered", "failed"])
-async def test_sticker_only_updates_last_conversation(
+async def test_nontext_reply_records_platform_delivery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sticker: bool, accepted: bool
 ) -> None:
     env = Env(tmp_path)
@@ -142,7 +142,6 @@ async def test_sticker_only_updates_last_conversation(
         await finish_round(heart)
         [message] = rig.sent
         assert not message.content and bool(message.emoji_digest) == sticker
-        assert heart._last_conversation_at is None
         env.clock.advance(timedelta(seconds=3))
         if accepted:
             assert message.confirm_platform_delivery is not None
@@ -151,7 +150,6 @@ async def test_sticker_only_updates_last_conversation(
             assert message.report_delivery_failure is not None
             message.report_delivery_failure("平台拒绝")
         await heart.beat()
-        assert heart._last_conversation_at == (env.clock.now() if accepted else None)
         assert len(rig.records("reply_delivered")) == int(accepted)
         assert len(rig.records("reply_delivery_failed")) == int(not accepted)
         assert not agenda.open_items() and not rig.records("agenda_added")

@@ -38,7 +38,6 @@ from aureus.heartbeat.heartbeat_routing import (
 from aureus.heartbeat.inbox_attention import (
     InboxSelection,
 )
-from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import (
     RESOURCE_MEMORY,
     TOPIC_CONSOLE,
@@ -358,7 +357,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             plan = replace(plan, stay_in_conversation=False)
         was_active = inbox.active_conversation == target_key and target_key is not None
         await inbox.apply_plan(plan, target, selected.record, now=self._clock.now())
-        self._sync_conversation_weariness(inbox)
         if inbox.residence is not None and inbox.residence.conversation == target_key:
             residence = inbox.residence
             if was_active and inbox.active_conversation is None:
@@ -381,7 +379,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             reason=robot_reason(outcome.plan.reason),
             source_record_id=selected.record.id,
         )
-    sample_stay = self._weariness_stay
     await self._flush_deferred_records()
     if callback and not allows_subagent(self, target):
         rest_navigation()
@@ -639,8 +636,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 and (emoji_selector := self._conversation.emoji_selector) is not None
             ):
                 emoji_selector.record_sent(outcome.emoji.digest)
-            if not callback and not segments and target.trust is TrustLevel.VERIFIED_USER:
-                self._last_conversation_at = self._clock.now()
             release_idle_after_receipt()
             return None
         if (
@@ -669,23 +664,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                     trace and trace.timed_chat and trace.timed_chat.kind == "followup"
                 ),
             )
-            cold_sample = None
-            if (
-                sample_stay is not None
-                and self._weariness_stay is sample_stay
-                and inbox is not None
-                and inbox.residence is sample_stay[0]
-                and inbox.residence_started_at == sample_stay[1]
-                and sample_stay[0].conversation == target_key
-                and outcome.plan is not None
-            ):
-                cold_sample = outcome.plan.addressed_to_me
-            if target.route is not None and not metadata.get("chat_play"):
-                self._weariness.record_reply(
-                    ConversationKey.from_perception(target),
-                    self._clock.now(),
-                    cold_sample=cold_sample,
-                )
         chat = self._conversation.chat_plugins
         nudge_id = metadata.get("chat_nudge_id")
         if chat is not None and target_key is not None and nudge_id:

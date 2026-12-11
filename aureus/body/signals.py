@@ -8,18 +8,12 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from math import cos, exp, pi
-from typing import Literal
+from math import exp
 
 from aureus.common import BodyConfig
 
 # 自检通知里最多列几条失败原因：够定位问题，又不会刷屏。
 MAX_FAILURE_REASONS = 3
-_HOURS_PER_DAY = 24.0
-_AFTERNOON_DIP_HOUR = 14.0
-_AFTERNOON_DIP_WIDTH_HOURS = 3.0
-_AFTERNOON_DIP_DEPTH = 0.12
-_BOREDOM_MINIMUM_VITALITY = 0.35
 
 
 @dataclass(frozen=True)
@@ -37,17 +31,13 @@ def compute_global_boredom(
     now: datetime,
     last_stimulation_at: datetime | None,
     started_at: datetime,
-    circadian_vitality: float,
     config: BodyConfig,
 ) -> GlobalBoredomReading:
     """以刺激时刻为锚点计算无聊值，每次读取独立于心跳间隔。"""
     if not config.boredom_enabled:
         return GlobalBoredomReading()
     idle_seconds = max(0.0, (now - (last_stimulation_at or started_at)).total_seconds())
-    effective_tau = config.boredom_time_constant_hours / max(
-        _BOREDOM_MINIMUM_VITALITY, circadian_vitality
-    )
-    level = 1.0 - exp(-idle_seconds / (3600 * effective_tau))
+    level = 1.0 - exp(-idle_seconds / (3600 * config.boredom_time_constant_hours))
     return GlobalBoredomReading(
         True, level, level >= config.boredom_high_at, idle_seconds / 60, last_stimulation_at
     )
@@ -89,84 +79,6 @@ class SleepReading:
 
     enabled: bool
     night: bool = False
-
-
-@dataclass(frozen=True)
-class SocialNeedReading:
-    """社交需求：离上一次和用户有效对话过去了多久（D76）。"""
-
-    enabled: bool
-    level: float = 0.0
-    hours_since: float | None = None
-    high: bool = False
-
-
-CircadianPhase = Literal["dawn", "morning", "afternoon_dip", "evening_peak", "late_night"]
-
-
-@dataclass(frozen=True)
-class CircadianReading:
-    """本地作息时段及此刻的连续活力读数（D338）。"""
-
-    enabled: bool = False
-    vitality: float = 1.0
-    phase: CircadianPhase = "evening_peak"
-    label: str = "晚间活跃期"
-
-
-def _circadian_phase(hour: float) -> tuple[CircadianPhase, str]:
-    if 5.0 <= hour < 8.0:
-        return "dawn", "清晨渐醒"
-    if 8.0 <= hour < 12.0:
-        return "morning", "上午清醒期"
-    if 12.0 <= hour < 17.0:
-        return "afternoon_dip", "午后轻度犯懒"
-    if 17.0 <= hour < 23.0:
-        return "evening_peak", "晚间活跃期"
-    return "late_night", "深夜低谷期"
-
-
-def compute_circadian_vitality(local_now: datetime, config: BodyConfig) -> CircadianReading:
-    """用昼夜两段余弦和午后轻倦项计算连续活力。"""
-    if not config.circadian_enabled:
-        return CircadianReading()
-    hour = (
-        local_now.hour
-        + (local_now.minute + (local_now.second + local_now.microsecond / 1e6) / 60) / 60
-    )
-    peak, trough = config.circadian_peak_hour, config.circadian_trough_hour
-    # 两个时刻重合使曲线没有主周期长度，取同一时刻的半天对侧作为谷底。
-    falling_span = (trough - peak) % _HOURS_PER_DAY or _HOURS_PER_DAY / 2
-    since_peak = (hour - peak) % _HOURS_PER_DAY
-    if since_peak <= falling_span:
-        base = (1 + cos(pi * since_peak / falling_span)) / 2
-    else:
-        base = (1 - cos(pi * (since_peak - falling_span) / (_HOURS_PER_DAY - falling_span))) / 2
-    distance = abs(hour - _AFTERNOON_DIP_HOUR)
-    dip = (
-        _AFTERNOON_DIP_DEPTH * (1 + cos(pi * distance / _AFTERNOON_DIP_WIDTH_HOURS)) / 2
-        if distance < _AFTERNOON_DIP_WIDTH_HOURS
-        else 0.0
-    )
-    floor = config.circadian_floor
-    vitality = floor + (1 - floor) * base - dip * 4 * base * (1 - base)
-    return CircadianReading(True, max(floor, vitality), *_circadian_phase(hour))
-
-
-def compute_social_need(
-    last_conversation_at: datetime | None, now: datetime, config: BodyConfig
-) -> SocialNeedReading:
-    """按有效对话的间隔计算社交需求，时钟倒退按刚聊过处理（D76）。"""
-    if not config.social_need_enabled:
-        return SocialNeedReading(enabled=False)
-    if last_conversation_at is None:
-        # 没有聊过就是最想聊的时候；主动联系默认关，打开后还得知道用户在哪个通道。
-        return SocialNeedReading(enabled=True, level=1.0, high=True)
-    hours_since = max(0.0, (now - last_conversation_at).total_seconds()) / 3600
-    level = 1 - exp(-hours_since / config.social_need_time_constant_hours)
-    return SocialNeedReading(
-        enabled=True, level=level, hours_since=hours_since, high=level >= config.social_need_high_at
-    )
 
 
 def compute_fatigue(

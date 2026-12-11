@@ -214,7 +214,6 @@ def _interrupt_inbox(
     if self._background_image_scope and self._background_image_scope[0] == residence.conversation:
         self._cancel_background_images()
     inbox.interrupt()
-    self._sync_conversation_weariness(inbox)
     self._invalidate_judgments(residence=residence)
     if preserve_queued:
         self._release_residence_batches(residence)
@@ -496,26 +495,6 @@ async def _take_in_perceptions(
                     perception.channel,
                 )
             continue
-        if (
-            self._config.conversation_weariness_enabled
-            and inbox is not None
-            and (key := _reply_route(perception)) is not None
-            and key.kind == "group"
-            and key == inbox.active_conversation
-            and inbox.allows(key)
-            and (perception.mentioned or perception.quoted_message_id)
-            and not any(part.kind == "reaction" for part in perception.components)
-        ):
-            self._sync_conversation_weariness(inbox)
-            direct_stay = self._weariness_stay
-            if (
-                await asyncio.to_thread(inbox.is_direct_contact, perception)
-                and direct_stay is not None
-                and self._weariness_stay is direct_stay
-                and inbox.residence is direct_stay[0]
-                and inbox.residence_started_at == direct_stay[1]
-            ):
-                self._weariness.note_direct_contact()
         received_at = None
         if inbox_message is not None:
             received_at = inbox_message.received_at or inbox_message.timestamp
@@ -524,6 +503,7 @@ async def _take_in_perceptions(
             record,
             person is not None and person.is_user and perception.trust is TrustLevel.VERIFIED_USER,
             message_residence,
+            priority_contact=priority is Priority.MENTION,
             received_wait_seconds=_received_wait_seconds(
                 received_at,
                 self._clock.now(),
@@ -663,6 +643,8 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     if due is None:
         return
     item, anchor = due
+    if self._reading and self._reading.fatigue.high:
+        return
     if item.target.platform not in self._sinks:
         return
     person = await self._identify(anchor.perception, anchor.sender_name)
@@ -719,5 +701,4 @@ def _expire_inbox_residence(self: Heartbeat, inbox: InboxAttention) -> bool:
     ):
         return False
     self._discard_residence_batches(residence, "会话驻留到期，未开始这批规划。")
-    self._sync_conversation_weariness(inbox)
     return True

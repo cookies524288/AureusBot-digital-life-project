@@ -1,6 +1,5 @@
 """心跳节奏、消息防抖和规划器控制。"""
 
-from collections.abc import Mapping
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -8,12 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from aureus.common.config_meta import FILE_ONLY_FIELD, meta_field
 from aureus.common.config_types import (
     DEFAULT_THOUGHT_DEADLINE_SECONDS,
+    drop_legacy_keys,
 )
-
-LEGACY_WEARINESS_KEYS = {
-    f"conversation_weariness_{suffix}": f"conversation_boredom_{suffix}"
-    for suffix in ("enabled", "window_seconds", "reply_window", "min_samples", "high_at")
-}
 
 
 class HeartbeatPlanningConfig(BaseModel):
@@ -208,63 +203,17 @@ class HeartbeatPlanningConfig(BaseModel):
         ),
     ] = True
     idle_priority_handoff_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
-    conversation_weariness_enabled: Annotated[
-        bool,
-        meta_field("会话厌倦值", "按群聊冷落和连聊密度、私聊连聊密度调整交流节奏。", "heartbeat"),
-    ] = True
-    conversation_weariness_window_seconds: Annotated[
-        int,
-        meta_field(
-            "群聊驻留计分时长（秒）", "持续驻留多少秒后，厌倦值的驻留项达到满分。", "heartbeat"
-        ),
-    ] = Field(default=600, ge=60, le=3600)
-    conversation_weariness_reply_window: Annotated[
-        int, meta_field("群聊冷落样本窗口", "用最近几次已送达的群聊回复计算冷落比例。", "heartbeat")
-    ] = Field(default=5, ge=2, le=20)
-    conversation_weariness_min_samples: Annotated[
-        int,
-        meta_field(
-            "群聊冷落最少样本数", "至少收集几次已送达的群聊回复后才计算冷落比例。", "heartbeat"
-        ),
-    ] = Field(default=2, ge=2, le=20)
-    conversation_weariness_high_at: Annotated[
-        float,
-        meta_field(
-            "高会话厌倦阈值", "达到此比例时，建议换话题或收尾，并收窄回复篇幅。", "heartbeat"
-        ),
-    ] = Field(default=0.6, ge=0, le=1)
-    conversation_weariness_private_window_seconds: Annotated[
-        float,
-        meta_field(
-            "连聊统计窗口（秒）", "在这个时间窗口内统计群聊和私聊已完成的有效轮次。", "heartbeat"
-        ),
-    ] = Field(default=1800.0, gt=0)
-    conversation_weariness_private_half_life_seconds: Annotated[
-        float,
-        meta_field(
-            "私聊厌倦半衰期（秒）", "私聊完成的一轮对厌倦值的影响经过这段时间后减半。", "heartbeat"
-        ),
-    ] = Field(default=600.0, gt=0)
-    conversation_weariness_private_full_turns: Annotated[
-        float,
-        meta_field(
-            "连聊满额轮数", "累计多少有效轮次后，私聊厌倦值或群聊连聊项达到满分。", "heartbeat"
-        ),
-    ] = Field(default=18.0, gt=0)
 
     @model_validator(mode="before")
     @classmethod
-    def map_legacy_weariness_fields(cls, value: object) -> object:
-        """旧会话无聊值配置沿用原值，显式新值优先（D338）。"""
-        if not isinstance(value, Mapping) or not any(
-            key in value for key in LEGACY_WEARINESS_KEYS.values()
-        ):
-            return value
-        data = dict(value)
-        for field, legacy in LEGACY_WEARINESS_KEYS.items():
-            if legacy in data:
-                data.setdefault(field, data.pop(legacy))
-        return data
+    def ignore_removed_weariness_fields(cls, value: object) -> object:
+        """接收升级前的群聊和私聊厌倦配置。"""
+        suffixes = ("enabled", "window_seconds", "reply_window", "min_samples", "high_at")
+        private_keys = ("private_window_seconds", "private_half_life_seconds", "private_full_turns")
+        return drop_legacy_keys(value, (
+            *(f"conversation_boredom_{key}" for key in suffixes),
+            *(f"conversation_weariness_{key}" for key in (*suffixes, *private_keys)),
+        ))
 
     # 消息防抖档位（D142）：off 不等待；fast/natural/steady 的等待规则见 heartbeat/debounce.py。
     # 群聊和私聊共用一个档位。

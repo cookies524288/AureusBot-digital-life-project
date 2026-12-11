@@ -7,7 +7,7 @@ import logging
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import asdict, replace
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from aureus.body import sample_from_reading
 from aureus.body.signals import GlobalBoredomReading
@@ -62,30 +62,21 @@ _HORMONE_NAMES = {"anger": "怒气", "joy": "愉悦", "hurt": "低落", "surpris
 class VitalSignsReading(TypedDict):
     """当前生命节律读数，供操作台总览读取。"""
 
-    circadian_vitality: float | None
-    circadian_label: str | None
-    social_need: float | None
-    social_need_high: bool
-    active_weariness: float | None
-    active_weariness_high: bool
-    active_weariness_scope: str | None
-    global_boredom: NotRequired[float | None]
-    global_boredom_high: NotRequired[bool]
-    last_boredom_relief: NotRequired[str | None]
-    flow_level: NotRequired[float | None]
-    flow_high: NotRequired[bool]
-    expression_pace: NotRequired[float | None]
+    global_boredom: float | None
+    global_boredom_high: bool
+    last_boredom_relief: str | None
+    flow_level: float | None
+    flow_high: bool
+    expression_pace: float | None
 
 
 def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
-    """返回最新身体读数和当前平台会话的即时厌倦值。"""
+    """返回最新活动与会话心流读数。"""
     reading = self._reading
     if reading is None or self._config.roleplay_mode:
         return None
     inbox = self._platform_inbox
     key = inbox.active_conversation if inbox is not None else None
-    weariness = self._weariness.reading(self._clock.now(), key) if key is not None else None
-    active = weariness if weariness is not None and weariness.enabled else None
     stimulation = self._boredom_stimulation
     boredom = (
         self._body.read_boredom(stimulation.last_stimulation_at) if self._body else reading.boredom
@@ -100,13 +91,6 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
     )
     latest = self._flow.latest
     return VitalSignsReading(
-        circadian_vitality=reading.circadian.vitality if reading.circadian.enabled else None,
-        circadian_label=reading.circadian.label if reading.circadian.enabled else None,
-        social_need=reading.social_need.level if reading.social_need.enabled else None,
-        social_need_high=reading.social_need.high,
-        active_weariness=active.level if active is not None else None,
-        active_weariness_high=active.high if active is not None else False,
-        active_weariness_scope=active.scope_kind if active is not None else None,
         global_boredom=boredom.level if boredom.enabled else None,
         global_boredom_high=boredom.high,
         last_boredom_relief=stimulation.describe_last_relief(),
@@ -192,23 +176,26 @@ def _describe_signals(self: Heartbeat) -> list[str]:
     fatigue, stress = reading.fatigue, reading.stress
     if fatigue.enabled:
         parts.append(f"疲劳 {fatigue.level:.0%}" + ("（偏高）" if fatigue.high else ""))
+    else:
+        parts.append("疲劳已关闭")
     if stress.enabled:
         parts.append(f"压力 {stress.level:.0%}" + ("（偏高）" if stress.high else ""))
     if reading.sleep.enabled and reading.sleep.night:
         parts.append("夜间时段")
-    need = reading.social_need
-    if need.enabled:
-        elapsed = (
-            "还没有有效对话"
-            if need.hours_since is None
-            else f"距有效对话 {need.hours_since:.1f} 小时"
-        )
-        parts.append(f"社交需求 {need.level:.0%}（{elapsed}）")
-    if reading.circadian.enabled:
-        parts.append(f"昼夜活力 {reading.circadian.vitality:.0%}（{reading.circadian.label}）")
-    if reading.boredom.enabled:
-        boredom = reading.boredom
-        parts.append(f"全局无聊值 {boredom.level:.0%}（闲置 {boredom.idle_minutes:.0f} 分钟）")
+    signs = self.vital_signs()
+    if signs is not None:
+        boredom = signs["global_boredom"]
+        parts.append("全局无聊值已关闭" if boredom is None else f"全局无聊值 {boredom:.0%}")
+        flow = signs["flow_level"]
+        parts.append("会话心流已关闭" if flow is None else
+                     f"会话心流 {flow:.0%}" + ("（兴致高）" if signs["flow_high"] else ""))
+        pace = signs["expression_pace"]
+        if not self._flow.coupling_enabled:
+            parts.append("表达节奏调节已关闭")
+        elif pace is not None:
+            parts.append(f"表达节奏 {pace:.2f} 倍")
+        if relief := signs["last_boredom_relief"]:
+            parts.append(f"最近解闷：{relief}")
     return ["，".join(parts)] if parts else []
 
 
@@ -224,7 +211,6 @@ async def _read_body(self: Heartbeat) -> None:
             await stimulation.refresh(previous.level, ignored_action=self._boredom_drive.action)
         self._reading = await asyncio.to_thread(
             body.read,
-            self._last_conversation_at,
             last_stimulation_at=stimulation.last_stimulation_at,
         )
         if self._config.roleplay_mode:
@@ -232,7 +218,8 @@ async def _read_body(self: Heartbeat) -> None:
         await heartbeat_flow.refresh(self)
     except Exception:
         # 为什么不抛：这里只是观察自己，读不到不该让心跳停下；真正的安全检查在网关里。
-        logger.exception("读不了身体信号，沿用上一次的读数")
+        self._initiative.failed = True
+        logger.exception("读不了身体信号，暂缓主动联系，状态摘要沿用上一次的读数")
 
 
 async def _record_body_sample(self: Heartbeat) -> None:

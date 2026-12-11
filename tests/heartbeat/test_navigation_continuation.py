@@ -129,7 +129,6 @@ async def test_entered_delivery_records_post_delivery_effects_and_skips_virtual_
         assert outgoing.confirm_delivery is not None
         outgoing.confirm_delivery()
         await host.beat()
-        assert host._last_conversation_at == host._clock.now()
         records = rig.timeline.query(
             TimelineQuery(event_type="message", latest=True, limit=1)
         )

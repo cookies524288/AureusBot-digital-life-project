@@ -45,7 +45,6 @@ from aureus.heartbeat.perception import (
     OutgoingMessage,
     Perception,
     QQChatAction,
-    TrustLevel,
 )
 from aureus.heartbeat.planning import (
     Plan,
@@ -228,8 +227,6 @@ def _after_sticker_receipt(
     now = self._clock.now()
     if action:
         self._social_receipts.note(key, now, emoji=True, action=action)
-    if target.trust is TrustLevel.VERIFIED_USER:
-        self._last_conversation_at = now
 
 
 def allows_emoji_delivery(self: Heartbeat) -> bool:
@@ -528,8 +525,6 @@ def _after_reply_delivery(
     *,
     is_timed_followup: bool,
 ) -> ReceiptTail | None:
-    if heard.perception.trust is TrustLevel.VERIFIED_USER:
-        self._last_conversation_at = self._clock.now()
     if heard.record.id > 0 and (self._flow.enabled or self._flow.coupling_enabled):
         key = social_scope(heard.perception)
         self._flow.observe(key, expression(self, key).affect, incoming=False)

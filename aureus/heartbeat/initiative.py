@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from aureus.body import EnergyTier, SocialNeedReading
+from aureus.body import EnergyTier
 from aureus.common import InitiativeConfig
 
 
@@ -52,7 +52,6 @@ def decide(
     now: datetime,
     config: InitiativeConfig,
     state: InitiativeState,
-    social_need: SocialNeedReading | None,
     due_items: Sequence[str],
     effective_tier: EnergyTier | None,
     night: bool,
@@ -88,13 +87,6 @@ def decide(
         if not allowed:
             return InitiativeDecision(False, reason, ())
     reasons: list[str] = []
-    if social_need is not None and social_need.enabled and social_need.high:
-        elapsed = (
-            "还没和用户好好聊过"
-            if social_need.hours_since is None
-            else f"距上次和用户好好聊过 {social_need.hours_since:.1f} 小时"
-        )
-        reasons.append(f"{elapsed}，社交需求 {social_need.level:.0%}")
     reasons.extend(f"答应的事到期了：{item}" for item in due_items)
     reasons.extend(thread_reasons)
     if not reasons:

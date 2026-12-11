@@ -122,18 +122,11 @@ class ReplyReferenceResponse(BaseModel):
 
 
 class VitalSignsSnapshot(BaseModel):
-    """生命节律面板所需的数值与状态。"""
+    """状态摘要的活动与心流读数。"""
 
-    circadian_vitality: float | None = None
     flow_level: float | None = None
     flow_high: bool = False
     expression_pace: float | None = None
-    circadian_label: str | None = None
-    social_need: float | None = None
-    social_need_high: bool = False
-    active_weariness: float | None = None
-    active_weariness_high: bool = False
-    active_weariness_scope: str | None = None
     global_boredom: float | None = None
     global_boredom_high: bool = False
     last_boredom_relief: str | None = None

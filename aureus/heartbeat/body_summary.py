@@ -56,18 +56,6 @@ def describe_body_state(reading: BodyReading, config: BodyConfig, reply_approach
             f"现在{'是' if sleep.night else '不是'}夜间时段"
             f"（当地 {config.night_start_hour} 点到 {config.night_end_hour} 点）"
         )
-    social = reading.social_need
-    if social.enabled:
-        level = "偏高" if social.high else "不高"
-        elapsed = (
-            "还没和用户好好聊过"
-            if social.hours_since is None
-            else f"距上次和用户好好聊过 {social.hours_since:.1f} 小时"
-        )
-        lines.append(f"社交需求 {social.level:.0%}（{level}）：{elapsed}")
-    if reading.circadian.enabled:
-        rhythm = reading.circadian
-        lines.append(f"昼夜活力 {rhythm.vitality:.0%}（{rhythm.label}）")
     if reading.boredom.enabled:
         boredom = reading.boredom
         lines.append(
@@ -107,6 +95,4 @@ def describe_judge_body(
         lines.append(f"压力 {reading.stress.level:.0%}")
     if reading.sleep.enabled:
         lines.append("夜间时段：是" if reading.sleep.night else "夜间时段：否")
-    if owner_private and reading.social_need.enabled:
-        lines.append(f"社交需求 {reading.social_need.level:.0%}")
     return lines

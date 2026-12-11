@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import replace
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from aureus.body import EnergyTier
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.pseudo_cli import render_conversation_cli
 
@@ -101,3 +103,69 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
         timezone=host._timezone,
     )
     host.set_pseudo_cli_snapshot(replace(screen, model_context_text=current.model_context_text))
+
+
+async def natural_lobby_wakeup(navigation: PlannerNavigation) -> None:
+    """空闲达到配置间隔后自然打开大厅。"""
+    host = navigation.host
+    if (
+        navigation.pending_lobby is not None
+        or navigation.lobby_due is not None
+        or navigation.pending_entry is not None
+        or navigation.current is not None
+        or navigation._thought_active()
+    ):
+        return
+    if (
+        host._halt_status.halted
+        or host._stop_requested
+        or host._maintenance_paused
+        or host._config.roleplay_mode
+        or not navigation._can_act()
+        or host._current_strategy().effective_tier is EnergyTier.OVERDRAFT
+    ):
+        return
+    reading = host._reading
+    bored = bool(reading and reading.boredom.enabled and reading.boredom.high)
+    body = host._body
+    now = host._clock.now()
+    if navigation.activity_at is None:
+        navigation.activity_at = now
+        return
+    minutes = host._config.lobby_idle_wakeup_minutes
+    interval = minutes
+    if bored and body is not None and minutes > 0:
+        interval = min(minutes, body.config.boredom_retry_cooldown_minutes)
+        last = host._boredom_stimulation.last_stimulation_at
+        if last and now - last < timedelta(minutes=body.config.boredom_action_cooldown_minutes):
+            interval = minutes
+            bored = False
+    if reading is not None and reading.sleep.night and not (
+        bored and body and body.config.boredom_allow_at_night
+    ):
+        return
+    if interval > 0 and now - navigation.activity_at < timedelta(minutes=interval):
+        return
+    entries = await navigation.directory.local_entries()
+    unread = frozenset(
+        (key, entry.unread_count, entry.last_timestamp)
+        for key, entry in entries.items()
+        if entry.unread_count
+    )
+    if minutes == 0:
+        fresh_unread = unread - navigation._last_natural_unread
+        navigation._last_natural_unread = unread
+        if not fresh_unread:
+            return
+        unread = fresh_unread
+    else:
+        navigation._last_natural_unread = unread
+    navigation.activity_at = now
+    if bored:
+        navigation.open_lobby("闲了一阵，去翻翻群消息或看看 QQ 空间动态，有意思再参与。")
+        return
+    navigation.open_lobby(
+        "空闲自然醒来，看看大厅里有没有想聊或想做的事。"
+        if unread
+        else "空闲自然醒来，看看大厅里有没有想做的事。"
+    )

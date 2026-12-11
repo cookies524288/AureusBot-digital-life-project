@@ -23,10 +23,10 @@ NOW = datetime(2026, 12, 8, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(("signals", "winner"), [
-    (ImpulseSignals(boredom=0.95, vitality=0.1, energy=0.1), ImpulseKind.REMINISCE),
-    (ImpulseSignals(boredom=0.9, vitality=0.9, energy=0.9, open_loop_passion=0.95),
+    (ImpulseSignals(boredom=0.95, energy=0.0), ImpulseKind.REMINISCE),
+    (ImpulseSignals(boredom=0.9, energy=0.9, open_loop_passion=0.95),
      ImpulseKind.OPEN_LOOP),
-    (ImpulseSignals(social_need=0.95, vitality=0.95, energy=0.8), ImpulseKind.SOCIAL_OUTREACH),
+    (ImpulseSignals(energy=0.0), ImpulseKind.SOCIAL_OUTREACH),
 ])
 def test_internal_signals_change_the_winner(signals: ImpulseSignals, winner: ImpulseKind) -> None:
     arbiter = ImpulseArbiter(random=Random(5))
@@ -36,7 +36,7 @@ def test_internal_signals_change_the_winner(signals: ImpulseSignals, winner: Imp
 
 
 def test_repeat_and_refusal_change_next_choice() -> None:
-    state = ImpulseSignals(social_need=0.68, vitality=1, open_loop_passion=0.8)
+    state = ImpulseSignals(boredom=0.9, open_loop_passion=0.8)
     choices = {ImpulseKind.OPEN_LOOP, ImpulseKind.SOCIAL_OUTREACH}
     arbiter = ImpulseArbiter(jitter=0)
     first = arbiter.decide(NOW, state, choices)
@@ -54,7 +54,7 @@ def test_repeat_and_refusal_change_next_choice() -> None:
 
 def test_below_threshold_does_not_force_activity() -> None:
     arbiter = ImpulseArbiter(jitter=0)
-    assert arbiter.decide(NOW, ImpulseSignals(), {ImpulseKind.SOCIAL_OUTREACH}) is None
+    assert arbiter.decide(NOW, ImpulseSignals(), {ImpulseKind.BOREDOM_LOBBY}) is None
     assert arbiter.last is None
 
 

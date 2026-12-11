@@ -755,7 +755,7 @@ def test_body_defaults_when_section_is_missing(tmp_path: Path) -> None:
     assert body.energy_enabled is True
     assert (body.user_reserve_fraction, body.saving_below, body.low_below) == (0.15, 0.5, 0.2)
     assert body.overdraft_below == 0.05
-    assert (body.fatigue_free_calls, body.fatigue_decay_half_life_minutes) == (30, 5.0)
+    assert (body.fatigue_free_calls, body.fatigue_decay_half_life_minutes) == (4, 8.0)
 
 
 def test_body_example_values_equal_the_defaults(tmp_path: Path) -> None:
@@ -804,7 +804,7 @@ social_battery_low_at = 0.25
 circadian_enabled = false
 """,
     )
-    assert load_runtime_config(paths).body == BodyConfig(circadian_enabled=False)
+    assert load_runtime_config(paths).body == BodyConfig()
 
 
 def test_body_unknown_field_is_still_reported(tmp_path: Path) -> None:
@@ -1766,38 +1766,16 @@ def test_initiative_intervals_must_be_ordered(tmp_path: Path) -> None:
     assert "min_interval_hours" in error_message_of(paths)
 
 
-def test_body_social_need_defaults_follow_d76(tmp_path: Path) -> None:
-    body = load_runtime_config(AureusPaths(tmp_path)).body
-    assert body.social_need_enabled is True
-    assert (body.social_need_time_constant_hours, body.social_need_high_at) == (6.0, 0.7)
-
-
-def test_body_social_need_values_from_file_are_used(tmp_path: Path) -> None:
+def test_removed_body_and_conversation_settings_are_ignored(tmp_path: Path) -> None:
     paths = AureusPaths(tmp_path)
     write_runtime_config(
         paths,
-        "[body]\nsocial_need_enabled = false\nsocial_need_time_constant_hours = 8\n"
-        "social_need_high_at = 0.8\n",
+        "[body]\nsocial_need_enabled = true\ncircadian_floor = 0.3\n"
+        "[heartbeat]\nconversation_weariness_private_full_turns = 12.0\n"
+        "conversation_boredom_high_at = 0.6\n",
     )
-    body = load_runtime_config(paths).body
-    assert body.social_need_enabled is False
-    assert (body.social_need_time_constant_hours, body.social_need_high_at) == (8.0, 0.8)
-
-
-@pytest.mark.parametrize(
-    ("field", "text"),
-    [
-        ("social_need_enabled", "1"),
-        ("social_need_time_constant_hours", "0"),
-        ("social_need_time_constant_hours", '"12"'),
-        ("social_need_high_at", "0"),
-        ("social_need_high_at", "1.1"),
-    ],
-)
-def test_body_social_need_rejects_bad_values(tmp_path: Path, field: str, text: str) -> None:
-    paths = AureusPaths(tmp_path)
-    write_runtime_config(paths, f"[body]\n{field} = {text}\n")
-    assert field in error_message_of(paths)
+    loaded = load_runtime_config(paths)
+    assert loaded.body == BodyConfig() and loaded.heartbeat == HeartbeatConfig()
 
 
 def test_old_heartbeat_configuration_uses_thought_deadline_default() -> None:
