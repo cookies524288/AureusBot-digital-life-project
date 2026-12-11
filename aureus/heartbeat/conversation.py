@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import replace
 
 from aureus.common import (
@@ -62,7 +63,7 @@ from aureus.heartbeat.recall import (
     heuristic_keywords,
 )
 from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
-from aureus.heartbeat.vision_selection import select_vision_images
+from aureus.heartbeat.vision_selection import SelectedImage, select_vision_images
 from aureus.safety import (
     CallRejectedError,
 )
@@ -385,35 +386,7 @@ class ConversationFlow:
                         self.chat_history.references(row, known) for row in job.messages
                     ),
                 )
-            if (
-                job.history_route
-                and self.platform_history
-                and self.platform_history.permits(job.history_route)
-            ):
-                records = await self.inbox_media.cached_descriptions(
-                    (*job.history, *job.messages), job.history_route
-                )
-                if self.platform_history.permits(job.history_route):
-                    job = replace(
-                        job,
-                        history=records[: len(job.history)],
-                        messages=records[len(job.history) :],
-                    )
-            if job.media_sources:
-                messages = await self.inbox_media.enrich(
-                    job.messages, job.media_sources, job.strategy.model_preference
-                )
-                job = replace(job, messages=messages)
-            if job.viewport_page is not None:
-                page = sync_viewport_page(job.viewport_page, (*job.history, *job.messages))
-                job = replace(job, viewport_page=page)
-                if job.viewport_render is not None:
-                    assert job.viewport is not None
-                    tools = self.planning.current_tools(job, lobby=False)
-                    job.viewport.snapshot = job.viewport_render(
-                        page, job.navigation_title, tools
-                    )
-                    job.viewport.page = page
+            vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
             if (
                 self.vision_organs
                 and job.history_route
@@ -421,24 +394,64 @@ class ConversationFlow:
                 and self.inbox_store
                 and self.inbox_media.read
             ):
-                selected = await select_vision_images(
-                    self.vision,
-                    self.inbox_store,
-                    self.inbox_media.read,
-                    self.platform_history.permits,
-                    job.history_route,
-                    job.history_visibility,
-                    job.messages,
-                    job.media_sources,
-                    job.image_history,
+                vision_selection = asyncio.create_task(
+                    select_vision_images(
+                        self.vision,
+                        self.inbox_store,
+                        self.inbox_media.read,
+                        self.platform_history.permits,
+                        job.history_route,
+                        job.history_visibility,
+                        job.messages,
+                        job.media_sources,
+                        job.image_history,
+                    ),
+                    name="planner-vision-selection",
                 )
-                job = replace(job, selected_images=selected)
-            recall = _RoundRecall()
-            if not job.subagent_callback_text:
-                if job.target_builder is None:
-                    self.feedback._start_judgment(job, register_judgment)
-                with _time_phase(job, "memory_recall_ms"):
-                    recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
+            try:
+                if (
+                    job.history_route
+                    and self.platform_history
+                    and self.platform_history.permits(job.history_route)
+                ):
+                    records = await self.inbox_media.cached_descriptions(
+                        (*job.history, *job.messages), job.history_route
+                    )
+                    if self.platform_history.permits(job.history_route):
+                        job = replace(
+                            job,
+                            history=records[: len(job.history)],
+                            messages=records[len(job.history) :],
+                        )
+                if job.media_sources:
+                    messages = await self.inbox_media.enrich(
+                        job.messages, job.media_sources, job.strategy.model_preference
+                    )
+                    job = replace(job, messages=messages)
+                if job.viewport_page is not None:
+                    page = sync_viewport_page(job.viewport_page, (*job.history, *job.messages))
+                    job = replace(job, viewport_page=page)
+                    if job.viewport_render is not None:
+                        assert job.viewport is not None
+                        tools = self.planning.current_tools(job, lobby=False)
+                        job.viewport.snapshot = job.viewport_render(
+                            page, job.navigation_title, tools
+                        )
+                        job.viewport.page = page
+                recall = _RoundRecall()
+                if not job.subagent_callback_text:
+                    if job.target_builder is None:
+                        self.feedback._start_judgment(job, register_judgment)
+                    with _time_phase(job, "memory_recall_ms"):
+                        recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
+                if vision_selection is not None:
+                    job = replace(job, selected_images=await vision_selection)
+            except BaseException:
+                if vision_selection is not None:
+                    vision_selection.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await vision_selection
+                raise
         try:
             with _time_phase(job, "planner_ms"):
                 plan, recalled = await self.planning._plan(job, recall)

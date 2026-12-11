@@ -1,6 +1,7 @@
 """用收件箱和心跳真正记录的来信验证视觉规划、回复和历史原件。"""
 
 import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,9 +14,9 @@ from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
-from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_busy_group_debounce import _IDENTITY
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.heartbeat.test_vision_selection import image_bytes
@@ -226,6 +227,103 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
             2 if vision_organs and vision.enabled and vision.max_images_per_request else 0
         )
     finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["plan", "cancel", "context_error"])
+async def test_planner_vision_read_runs_while_context_is_enriched(
+    tmp_path: Path, outcome: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "stop.json", clock)
+    organs = Organs()
+    organs.plan = '{"reply":false,"stay_in_conversation":true}'
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(message_debounce_mode="off", shutdown_grace_seconds=0),
+        vision=VisionConfig(max_images_per_request=2),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _: None)
+    heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
+    heart.update_available_organs(
+        frozenset({"planner", "replyer"}), vision_organs=frozenset({"planner"})
+    )
+    read_started = asyncio.Event()
+    release_read = asyncio.Event()
+    context_started = asyncio.Event()
+    read_finished = asyncio.Event()
+    reads: list[str] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        read_started.set()
+        try:
+            await release_read.wait()
+            return image_bytes(attachment.file_id, size=(8, 4)), "image/png"
+        finally:
+            read_finished.set()
+
+    async def enrich(
+        messages: Sequence[TimelineRecord],
+        sources: Sequence[Perception],
+        preference: ModelPreference,
+    ) -> Sequence[TimelineRecord]:
+        await read_started.wait()
+        context_started.set()
+        if outcome == "cancel":
+            await release_read.wait()
+        if outcome == "context_error":
+            raise RuntimeError("模拟上下文读取失败")
+        release_read.set()
+        return messages
+
+    heart.set_inbox_attachment_reader(read)
+    heart._conversation.inbox_media.enrich = enrich
+    message = store.add(
+        Perception(
+            "qq",
+            "owner",
+            "看看这几张图",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "picture"),
+            attachments=tuple(MediaReference("image", color) for color in ("red", "blue", "green")),
+        )
+    )
+    assert message is not None
+    heart.on_inbox_message(message)
+    heart.wake_up()
+    try:
+        await heart.beat()
+        await asyncio.wait_for(context_started.wait(), timeout=5)
+        if outcome != "plan":
+            if outcome == "context_error":
+                await asyncio.wait_for(heart.wait_for_thought(), timeout=5)
+                with pytest.raises(RuntimeError, match="模拟上下文读取失败"):
+                    await heart.beat()
+            await asyncio.wait_for(heart.shut_down(), timeout=5)
+            assert read_finished.is_set()
+            assert not any(req.context.get("task") == "plan" for req in organs.requests)
+            return
+        await asyncio.wait_for(heart.wait_for_thought(), timeout=5)
+        plan = next(req for req in organs.requests if req.context.get("task") == "plan")
+        assert "看看这几张图" in dialogue_text(plan)
+        assert reads == ["green", "blue"]
+        assert [image.record_id for image in plan.vision_images] == [message.id, message.id]
+    finally:
+        release_read.set()
         await heart.shut_down()
         timeline.close()
 
