@@ -190,7 +190,7 @@ class MemoryIndex(MemorySummaryIndex):
             return {}
         now = self._clock.now().timestamp()
         rows: dict[str, sqlite3.Row] = {}
-        if self._conn is not None:
+        if self._db_path.is_file():
             with closing(open_connection(self._db_path, read_only=True)) as conn:
                 if vector_available(conn):
                     # 用已有复合主键批读本次候选，避免按条往返。

@@ -149,3 +149,4 @@ def test_rrf_fusion_is_deterministic_and_deduplicates(tmp_path: Path) -> None:
     both = MemoryHit(2, None, "", "双路")
     vector = MemoryHit(3, None, "", "语义")
     assert index.fuse_recall([sparse, both], [vector, both], [both], 3) == [both, vector, sparse]
+    assert not database.exists()
