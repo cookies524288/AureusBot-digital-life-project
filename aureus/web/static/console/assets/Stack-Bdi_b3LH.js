@@ -1,1 +1,0 @@
-import{j as r,af as e}from"./index-C2HtSS4R.js";function c({gap:a="md",align:s="stretch",className:t,...i}){return r.jsx("div",{...i,className:e("ui-stack",t),"data-gap":a,"data-align":s})}export{c as S};

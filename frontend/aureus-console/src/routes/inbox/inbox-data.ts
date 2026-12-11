@@ -77,6 +77,7 @@ export interface MessageComponent {
   kind: string
   text?: string
   attachment_index?: number | null
+  attachment_indices?: number[]
   target_name?: string | null
   target_account_id?: string | null
   target_message_id?: string | null

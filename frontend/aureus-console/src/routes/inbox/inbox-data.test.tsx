@@ -9,6 +9,7 @@ import { catalogOptions, conversationGroups, conversationId, initialThreadOption
   isAccessDenied, mergeLatest, mergeOlder, selectedConversation, threadChanges, threadMessageKey, threadPagePath } from './inbox-data'
 import type { Conversation, ConversationCatalog, ThreadMessage } from './inbox-data'
 import InboxCatalog from './InboxCatalog'
+import { MessageRow } from './index'
 import { InboxAvatar, inboxMediaSession, makeMediaSession, mediaPath } from './inbox-media'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
 
@@ -28,6 +29,21 @@ function message(id: number, source: ThreadMessage['source'] = 'inbox'): ThreadM
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+test('混排转发只在所属卡片展示节点图片，旧文字卡片可读', () => {
+  const entry = conversation('synthetic-group', 'group')
+  const item: ThreadMessage = { ...message(7), conversation: entry.key,
+    attachments: Array.from({ length: 3 }, () => ({ kind: 'image' })), components: [
+      { kind: 'image', attachment_index: 0 },
+      { kind: 'forward', text: '甲：请看第一张', attachment_indices: [1] },
+      { kind: 'forward', text: '乙：文字里提到 [图片·附件 1]', attachment_indices: [2] },
+      { kind: 'forward', text: '丙：旧记录' },
+    ] }
+  const html = renderToStaticMarkup(<MessageRow message={item} entry={entry} media={inboxMediaSession} onDenied={() => undefined} />)
+  expect(html).toMatch(/aria-label="图片 1".*甲：请看第一张.*aria-label="转发图片 2".*乙：文字里提到.*aria-label="转发图片 3".*丙：旧记录/)
+  expect(html.match(/<figure/g)).toHaveLength(3)
+  expect(html).not.toContain('未支持的消息组件')
+})
 
 describe('未挂载收件箱首页 API 及分页合同', () => {
   test('真实目录路由通过查询取消信号获取服务端数据', async () => {

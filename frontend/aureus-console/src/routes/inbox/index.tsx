@@ -31,20 +31,26 @@ function PokeText({ message, part }: { message: ThreadMessage; part: MessageComp
   return <><strong>{text.slice(0, actionIndex)}</strong>{action}<strong>{target}</strong>{text.slice(targetEnd)}</>
 }
 
-function MessageRow({ message, entry, media, onDenied }: {
+export function MessageRow({ message, entry, media, onDenied }: {
   message: ThreadMessage; entry: ConversationEntry; media: MediaSession; onDenied: (error: unknown) => void
 }) {
+  function renderImage(position: number | undefined, key: number, label: string) {
+    const path = mediaPath(entry, message, 'image', position)
+    return path && position !== undefined ? <InboxMedia key={key} path={path} kind="image" label={`${label} ${position + 1}`}
+      media={media} onDenied={onDenied} /> : <span key={key}>{label}原件未保存</span>
+  }
   function renderPart(part: MessageComponent, index: number) {
     const recipient = part.target_account_id ? `QQ ${part.target_account_id}` : '未知'
     if (part.kind === 'text') return <span key={index}>{part.text}</span>
     if (part.kind === 'at') return <span key={index}>{part.all_members ? '@全体成员' : `@${recipient}`}</span>
     if (part.kind === 'reply') return <span key={index}>引用消息 {part.target_message_id || '编号未知'} · 原发件人：{recipient}</span>
     if (part.kind === 'poke') return <PokeText key={index} message={message} part={part} />
-    if (part.kind === 'image') {
-      const position = part.attachment_index ?? undefined
-      const path = mediaPath(entry, message, 'image', position)
-      return path && position !== undefined ? <InboxMedia key={index} path={path} kind="image" label={`图片 ${position + 1}`}
-        media={media} onDenied={onDenied} /> : <span key={index}>图片原件未保存</span>
+    if (part.kind === 'image') return renderImage(part.attachment_index ?? undefined, index, '图片')
+    if (part.kind === 'forward') {
+      return <Fragment key={index}>
+        <span>{part.text || '[合并转发]'}</span>
+        {part.attachment_indices?.map(position => renderImage(position, position, '转发图片'))}
+      </Fragment>
     }
     return <span key={index}>{part.kind === 'record' ? '语音消息' : '未支持的消息组件'}</span>
   }
