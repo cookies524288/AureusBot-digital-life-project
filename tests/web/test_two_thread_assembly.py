@@ -10,12 +10,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import pytest
 from argon2 import PasswordHasher
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from websockets.protocol import State
 
 from aureus.channels import WEB_CHANNEL_NAME, WEB_USER_ID, WebChannel
 from aureus.cli import windows_launcher
@@ -26,7 +28,7 @@ from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.core_bridge import CoreBridge
-from aureus.web.runner import WebServer
+from aureus.web.runner import WebServer, _WebSocketProtocol
 from aureus.web.server import CORE_BUSY_DETAIL, CORE_NOT_RUNNING_DETAIL, CORE_TIMEOUT_DETAIL
 
 GOOD = "correct horse"
@@ -464,3 +466,19 @@ async def test_shutdown_order_web_before_core() -> None:
     await _chat(core, web, _FakeTerminal(), lambda _text: None, first=True)  # type: ignore[arg-type]
     web_stop = next(index for index, item in enumerate(events) if item.startswith("web.stop"))
     assert web_stop < events.index("finalize")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [State.OPEN, State.CLOSING, State.CLOSED])
+async def test_websocket_shutdown_only_sends_close_for_open_connection(state: State) -> None:
+    server = WebServer(FastAPI(), WebConfig())._build_server()
+    server.config.load()
+    assert server.config.ws_protocol_class is _WebSocketProtocol
+    protocol = _WebSocketProtocol(server.config, server.server_state, {})
+    transport = Mock(spec=asyncio.Transport)
+    protocol.transport = transport
+    protocol.handshake_complete = True
+    protocol.conn.state = state
+    protocol.shutdown()
+    transport.close.assert_called_once_with()
+    assert transport.write.call_count == int(state is State.OPEN)

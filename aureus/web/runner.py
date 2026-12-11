@@ -21,6 +21,8 @@ from threading import Event, Thread
 
 import uvicorn
 from fastapi import FastAPI
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
+from websockets.protocol import State
 
 from aureus.common import ConfigError, LoopWatchdog, WebConfig
 from aureus.core.crash_report import loop_exception_handler, mark_crash_task
@@ -89,6 +91,14 @@ def check_can_start(config: WebConfig, *, password_is_default: bool) -> None:
             "局域网里的人都知道它。请先把 allow_remote 改回 false，在本机打开网页修改密码，"
             "再重新打开 allow_remote。"
         )
+
+
+class _WebSocketProtocol(WebSocketsSansIOProtocol):
+    def shutdown(self) -> None:
+        """对端先关闭时，底层已发送关闭帧；沿用 Uvicorn 的传输收尾。"""
+        if self.conn.state in (State.CLOSING, State.CLOSED):
+            self.close_sent = True
+        super().shutdown()
 
 
 class _EmbeddedServer(uvicorn.Server):
@@ -242,6 +252,7 @@ class WebServer:
             self._app,
             host=self._bind_host or listen_host(self._config),
             port=self._port,
+            ws=_WebSocketProtocol,
             log_config=None,  # 不让 uvicorn 重设日志
             access_log=False,  # 访问日志会把每次请求的路径都写进日志文件
             lifespan="off",  # 应用没有启动和关闭时要做的事
