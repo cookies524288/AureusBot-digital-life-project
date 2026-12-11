@@ -17,12 +17,12 @@ from aureus.memory import (
     LanguageStore,
     LanguageTargetError,
 )
+from aureus.memory.language_import import expression_fields
 from aureus.tools.migrate.maibot_catalog import MigrationError, encode_json
 from aureus.tools.migrate.maibot_package import Source
 from aureus.tools.migrate.maibot_staging import StagedSource, read_staged_source
 
 _MESSAGE_TABLE = "mai_messages"
-_PROMPT_EXAMPLES = frozenset({"我嘞个xxxx", "对对对", "这么强！"})
 
 
 def _text(value: object) -> str:
@@ -88,15 +88,11 @@ def _resolve_evidence(
 def _expressions(staged: StagedSource, source: Source) -> Iterator[ImportedLanguageRow]:
     for key, values in staged.rows(EXPRESSION_TABLE):
         key = _source_key(source, EXPRESSION_TABLE, key)
-        text = _text(values.get("style")).removeprefix("使用").strip()
-        situation = _text(values.get("situation"))
+        text, situation, count, reason = expression_fields(values)
         example = next(filter(None, map(_text, _list(values.get("content_list")))), "")
-        if _inactive(values):
-            yield ImportedLanguageRow(EXPRESSION_TABLE, key, values, "skipped", "inactive")
-        elif text in _PROMPT_EXAMPLES:
-            yield ImportedLanguageRow(EXPRESSION_TABLE, key, values, "skipped", "prompt_example")
-        elif not text or not situation:
-            yield ImportedLanguageRow(EXPRESSION_TABLE, key, values, "pending", "missing_example")
+        if reason:
+            status = "pending" if reason == "missing_example" else "skipped"
+            yield ImportedLanguageRow(EXPRESSION_TABLE, key, values, status, reason)
         else:
             yield ImportedLanguageRow(
                 EXPRESSION_TABLE,
@@ -107,7 +103,7 @@ def _expressions(staged: StagedSource, source: Source) -> Iterator[ImportedLangu
                 text=text,
                 detail=situation,
                 example=example,
-                count=_count(values.get("count")),
+                count=count,
             )
 
 

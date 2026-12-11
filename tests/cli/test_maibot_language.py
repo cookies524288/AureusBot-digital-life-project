@@ -13,6 +13,8 @@ from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.memory import LanguageKind, LanguageSample, LanguageStore
+from aureus.memory.language_import import EXPRESSION_TABLE, ImportedLanguageRow, import_entry_key
+from aureus.memory.workbench_id_backfill import LanguageWorkbenchIdSource, WorkbenchIdBackfill
 from aureus.organs import KeyResolver, OrganBus, OrganRequest
 from aureus.timeline import TimelineDatabase, VisibilityScope
 from tests.cli.test_maibot_migration import create_source, run_command
@@ -218,6 +220,13 @@ async def test_cli_publishes_language_from_real_staging_then_restarts(
         return ModelRuntime(bus, resolver, fake_organs=False)
 
     monkeypatch.setattr(runtime, "_build_organ_bus", build_bus)
+    if old_target:
+        # 模拟仍运行旧发布器的最后一次写入；正常启动须独立于迁移 CLI 修复候选。
+        create_source(
+            paths.database_file,
+            """UPDATE language_import_rows SET status = 'pending', text = '', detail = '', count = 0
+               WHERE table_name = 'expressions' AND json_extract(raw_values, '$.id') = 3;""",
+        )
     with runtime.open_core(paths, clock=ManualClock(NOW), to_console=False) as core:
         heart = core.heartbeat
         heart.attach_channel("mock_private", lambda _message: None)
@@ -247,3 +256,52 @@ async def test_cli_publishes_language_from_real_staging_then_restarts(
         assert "禁用表达" not in text
         await heart.shut_down()
     assert paths.identity_file.read_bytes() == identity_bytes
+
+
+def test_legacy_expression_backfill_reaches_last_page_and_preserves_edits(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    store = LanguageStore(paths.database_file)
+    total = 1201
+    rows = [
+        ImportedLanguageRow(
+            EXPRESSION_TABLE,
+            f"{i:04}",
+            {"style": f"使用 旧措辞{i}", "situation": "旧场景", "count": 6},
+            "pending",
+            "missing_example",
+        )
+        for i in range(total)
+    ]
+    invalid_rows: tuple[tuple[str, dict[str, object]], ...] = (
+        ("blank", {"style": "有措辞"}),
+        ("sentinel", {"style": "使用 对对对", "situation": "旧场景"}),
+        ("inactive", {"style": "旧禁用", "situation": "旧场景", "disabled": 1}),
+    )
+    for key, fields in invalid_rows:
+        rows.append(
+            ImportedLanguageRow(EXPRESSION_TABLE, key, fields, "pending", "missing_example")
+        )
+    store.publish("old", "fixture", {EXPRESSION_TABLE: len(rows)}, rows)
+    edited = import_entry_key(EXPRESSION_TABLE, "old", "1200")
+    with closing(sqlite3.connect(paths.database_file)) as conn, conn:
+        conn.execute("DELETE FROM learning_workbench_ids WHERE kind = 'expression'")
+        conn.execute(
+            "INSERT INTO language_edits VALUES (?, '人工措辞', '人工场景', '', 0)", (edited,)
+        )
+    kind = LanguageKind.EXPRESSION
+    store.open()
+    backfill = WorkbenchIdBackfill([LanguageWorkbenchIdSource(store, kind)])
+    backfill.run()
+    assert backfill.progress().done == total
+    page, count = store.workbench_expression_page((), "", 1200, 20, ascending=True, removed=False)
+    assert count == total and len(page) == 1
+    assert (page[0].text, page[0].detail, page[0].enabled) == ("人工措辞", "人工场景", False)
+    store.open()
+    assert store.missing_workbench_keys(kind) == []
+    pool = store.expression_candidates(None)
+    assert {e.text for e in pool} == {f"旧措辞{i}" for i in range(1200)}
+    assert all(e.count == 6 for e in pool)
+    with closing(sqlite3.connect(paths.database_file)) as conn:
+        assert conn.execute(
+            "SELECT DISTINCT status, reason FROM language_import_rows"
+        ).fetchall() == [("pending", "missing_example")]

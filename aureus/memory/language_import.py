@@ -21,6 +21,7 @@ EXPRESSION_TABLE = "expressions"
 JARGON_TABLE = "jargons"
 FREQUENCY_TABLE = "high_frequency_terms"
 LANGUAGE_TABLES = (EXPRESSION_TABLE, JARGON_TABLE, FREQUENCY_TABLE)
+_PROMPT_EXAMPLES = frozenset({"我嘞个xxxx", "对对对", "这么强！"})
 _LEGACY_EVIDENCE_REASONS = {
     EXPRESSION_TABLE: frozenset({"missing_example"}),
     JARGON_TABLE: frozenset({"missing_evidence", "evidence_unresolved"}),
@@ -140,6 +141,39 @@ def packaged_jargon_status(original: str) -> JargonStatus:
 def import_entry_key(table: str, instance: str, source_key: str) -> str:
     """生成管理目录和存量编号共同使用的历史导入键。"""
     return _encode((table, instance, source_key))
+
+
+def expression_fields(values: dict[str, object]) -> tuple[str, str, int, str]:
+    """按 MaiBot 发布规则提取措辞、场景和次数，并给出不能采用的原因。"""
+    style, situation, count = values.get("style"), values.get("situation"), values.get("count")
+    text = style.strip().removeprefix("使用").strip() if isinstance(style, str) else ""
+    detail = situation.strip() if isinstance(situation, str) else ""
+    if any(values.get(field) == 1 for field in ("disabled", "deleted", "is_deleted")):
+        reason = "inactive"
+    elif text in _PROMPT_EXAMPLES:
+        reason = "prompt_example"
+    else:
+        reason = "" if text and detail else "missing_example"
+    return text, detail, max(0, count) if isinstance(count, int) else 0, reason
+
+
+def restore_legacy_expression_fields(connection: Connection) -> None:
+    """D364：从旧快照补齐可召回字段，保留原始发布状态与人工修改。"""
+    rows = connection.execute(
+        """SELECT instance, source_key, raw_values FROM language_import_rows
+           WHERE table_name = ? AND status = 'pending' AND reason = 'missing_example'
+             AND (text = '' OR detail = '')""",
+        (EXPRESSION_TABLE,),
+    ).fetchall()
+    for row in rows:
+        text, detail, count, reason = expression_fields(json.loads(row["raw_values"]))
+        if not reason:
+            connection.execute(
+                """UPDATE language_import_rows SET text = coalesce(nullif(text, ''), ?),
+                       detail = coalesce(nullif(detail, ''), ?), count = iif(count = 0, ?, count)
+                   WHERE instance = ? AND table_name = ? AND source_key = ?""",
+                (text, detail, count, row["instance"], EXPRESSION_TABLE, row["source_key"]),
+            )
 
 
 def _promote_legacy_row(connection: Connection, instance: str, row: ImportedLanguageRow) -> bool:

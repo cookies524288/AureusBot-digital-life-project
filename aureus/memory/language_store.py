@@ -30,6 +30,7 @@ from aureus.memory.language_import import (
     imported_checked_sql,
     imported_entries,
     packaged_jargon_status,
+    restore_legacy_expression_fields,
 )
 from aureus.memory.language_matching import (
     MIN_JARGON_EVIDENCE,
@@ -296,6 +297,7 @@ class LanguageSqlStore(SqliteStoreBase):
         """初始化语言子系统持有的表。"""
         with write_transaction(self._path, operation="memory.language_schema") as connection:
             execute_script(connection, _LANGUAGE_SCHEMA)
+            restore_legacy_expression_fields(connection)
 
     def workbench_ids(self, kind: LanguageKind, keys: Iterable[str]) -> dict[str, int]:
         """只读查询语言条目的稳定编号；缺编号的键不在结果里（D208 第二条）。"""
