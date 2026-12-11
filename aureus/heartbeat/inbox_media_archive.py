@@ -1,0 +1,155 @@
+"""收件箱普通图片的内容寻址原件和消息引用（D363）。"""
+
+import errno
+import re
+from datetime import timedelta
+from hashlib import sha256
+from pathlib import Path
+from sqlite3 import Connection
+from tempfile import NamedTemporaryFile
+
+from aureus.common import Clock
+from aureus.common.image_signatures import image_mime
+from aureus.common.inbox_media_schema import MEDIA_OBJECTS
+from aureus.common.sqlite import write_transaction
+from aureus.heartbeat.inbox_queries import _KEY, _MESSAGES, InboxMessage, _message
+from aureus.heartbeat.perception import MediaReference
+
+_DIGEST = re.compile("[a-f0-9]{64}")
+
+
+class InboxMediaArchive:
+    """数据库事务串行化归档和回收，只有仍与消息匹配的附件能取回原图。"""
+
+    def __init__(
+        self,
+        database: Path,
+        directory: Path,
+        clock: Clock,
+        *,
+        max_bytes: int,
+        total_bytes: int,
+        retention_days: int,
+    ) -> None:
+        self._database = database
+        self._directory = directory
+        self._clock = clock
+        self._max_bytes = max_bytes
+        self._total_bytes = total_bytes
+        self._retention = timedelta(days=retention_days)
+        with write_transaction(database, operation="inbox.media_schema") as connection:
+            for (kind, _), sql in MEDIA_OBJECTS.items():
+                prefix = f"CREATE {kind.upper()} "
+                connection.execute(sql.replace(prefix, prefix + "IF NOT EXISTS ", 1))
+
+    @staticmethod
+    def _positions(
+        connection: Connection, row: InboxMessage, attachment: MediaReference
+    ) -> list[int]:
+        if attachment.kind != "image" or attachment.is_emoji:
+            return []
+        current = connection.execute(
+            f"{_MESSAGES} WHERE {_KEY} AND m.id=? "
+            "AND m.direction IN ('incoming','outgoing','archived')",
+            (*row.conversation.parameters(), row.id),
+        ).fetchone()
+        if current is None or _message(current).perception != row.perception:
+            return []
+        return [i for i, item in enumerate(row.perception.attachments) if item == attachment]
+
+    def _path(self, digest: str) -> Path:
+        if not _DIGEST.fullmatch(digest):
+            raise ValueError("收件箱图片摘要无效")
+        if self._directory.resolve() != self._directory.absolute():
+            raise ValueError("会话图片目录不能经过链接")
+        return self._directory / digest
+
+    def _read_file(self, digest: str, mime: str, size: int) -> bytes | None:
+        path = self._path(digest)
+        if path.is_symlink() or not 0 < size <= self._max_bytes:
+            return None
+        try:
+            if path.stat().st_size != size:
+                return None
+            with path.open("rb") as stream:
+                data = stream.read(size + 1)
+        except FileNotFoundError:
+            return None
+        if len(data) == size and image_mime(data) == mime and sha256(data).hexdigest() == digest:
+            return data
+        return None
+
+    def read(self, row: InboxMessage, attachment: MediaReference) -> tuple[bytes, str] | None:
+        """重验原件和消息归属，损坏或缺失时保留索引以供补下载。"""
+        with write_transaction(self._database, operation="inbox.media_read") as connection:
+            positions = self._positions(connection, row, attachment)
+            if not positions:
+                return None
+            asset = connection.execute(
+                "SELECT digest, mime, size FROM inbox_media_assets "
+                "JOIN inbox_media_links USING(digest) "
+                "WHERE message_id=? AND position=? AND file_id=?",
+                (row.id, positions[0], attachment.file_id),
+            ).fetchone()
+            if asset is None:
+                return None
+            digest, mime, size = asset
+            data = self._read_file(digest, mime, size)
+            connection.execute(
+                "UPDATE inbox_media_assets SET available=? WHERE digest=? AND available!=?",
+                (data is not None, digest, data is not None),
+            )
+            return (data, mime) if data is not None else None
+
+    def save(self, row: InboxMessage, attachment: MediaReference, data: bytes, mime: str) -> None:
+        """保存已验证来源的普通图片，多条消息引用同一份字节。"""
+        if len(data) > self._max_bytes or image_mime(data) != mime:
+            raise ValueError("会话图片超过单件上限或格式不符")
+        digest = sha256(data).hexdigest()
+        with write_transaction(self._database, operation="inbox.media_save") as connection:
+            positions = self._positions(connection, row, attachment)
+            if not positions:
+                return
+            if self._read_file(digest, mime, len(data)) is None:
+                used = connection.execute(
+                    "SELECT COALESCE(SUM(size),0) FROM inbox_media_assets "
+                    "WHERE available=1 AND digest!=?",
+                    (digest,),
+                ).fetchone()[0]
+                if used + len(data) > self._total_bytes:
+                    raise OSError(errno.ENOSPC, "会话图片归档总量已达上限")
+                path = self._path(digest)
+                self._directory.mkdir(parents=True, exist_ok=True)
+                with NamedTemporaryFile(
+                    dir=self._directory, delete=False, delete_on_close=False
+                ) as stream:
+                    temporary = Path(stream.name)
+                try:
+                    temporary.write_bytes(data)
+                    temporary.replace(path)
+                finally:
+                    temporary.unlink(missing_ok=True)
+            connection.execute(
+                "INSERT INTO inbox_media_assets VALUES(?,?,?,1,?) ON CONFLICT(digest) "
+                "DO UPDATE SET available=1, saved_at=excluded.saved_at",
+                (digest, mime, len(data), self._clock.now().isoformat()),
+            )
+            connection.executemany(
+                "INSERT INTO inbox_media_links VALUES(?,?,?,?) "
+                "ON CONFLICT(message_id,position) DO UPDATE SET file_id=excluded.file_id, "
+                "digest=excluded.digest",
+                [(row.id, i, attachment.file_id, digest) for i in positions],
+            )
+
+    def cleanup(self) -> None:
+        """仅回收已过保留期且不再被任何消息使用的原件。"""
+        cutoff = (self._clock.now() - self._retention).isoformat()
+        with write_transaction(self._database, operation="inbox.media_cleanup") as connection:
+            rows = connection.execute(
+                "SELECT digest FROM inbox_media_assets a WHERE saved_at<=? AND NOT EXISTS "
+                "(SELECT 1 FROM inbox_media_links l WHERE l.digest=a.digest)",
+                (cutoff,),
+            ).fetchall()
+            for (digest,) in rows:
+                self._path(digest).unlink(missing_ok=True)
+                connection.execute("DELETE FROM inbox_media_assets WHERE digest=?", (digest,))
