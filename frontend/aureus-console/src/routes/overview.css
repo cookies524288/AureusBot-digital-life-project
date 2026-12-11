@@ -21,7 +21,6 @@
   .ov-grid { grid-auto-rows: minmax(8px, auto); grid-auto-flow: row dense; }
   .ov-grid > .ov-slot { grid-column: 1; grid-row: span var(--ov-span,1); align-self: start; }
   .ov-grid > .ov-slot:nth-child(even) { grid-column: 2; }
-  .ov-grid > .ov-slot.vital-signs-panel { grid-column: 1 / -1; }
 }
 /* 精修：两列各自纵向堆叠，左列放运行状态/调用详情/最近动态，右列放精力/状态摘要/聊天界面/后台子代理。 */
 .ov-cols { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); gap: var(--layout-header-gap); align-items: start; }

@@ -4,7 +4,6 @@ import { useOverviewTilt } from '../overview-motion'
 import { formatRecordTime } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
 import { issueLevels, issueSources, statusFeeds, type Issue, type MonitorStatus } from './monitor-data'
-import { VitalSignsPanel } from './vital-signs-panel'
 import { GradientMeter } from './gradient-meter'
 import { ImpulsePanel } from '../impulse-panel'
 
@@ -47,10 +46,9 @@ export function StatusView({ status }: { status: MonitorStatus }) {
       <GradientMeter label="能量" percent={Math.round((energy ?? 1) * 100)} role="meter" />
       <p className="monitor-tier">档位：{overview.energy_tier || '无'}</p>
     </StatusCard>
-    <StatusCard title="当前状态" label="当前状态" full><div className="monitor-state-lines">
+    <StatusCard title="状态摘要" label="状态摘要" full><div className="monitor-state-lines">
       {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
     </div></StatusCard>
-    <VitalSignsPanel signs={overview.vital_signs} />
     <ImpulsePanel open_loops={overview.open_loops} />
     {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={feed.title}
       label={feed.title}>

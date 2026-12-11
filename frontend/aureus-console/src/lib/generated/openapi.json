@@ -4210,57 +4210,8 @@
         "type": "object"
       },
       "VitalSignsSnapshot": {
-        "description": "生命节律面板所需的数值与状态。",
+        "description": "状态摘要的活动与心流读数。",
         "properties": {
-          "active_weariness": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Active Weariness"
-          },
-          "active_weariness_high": {
-            "default": false,
-            "title": "Active Weariness High",
-            "type": "boolean"
-          },
-          "active_weariness_scope": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Active Weariness Scope"
-          },
-          "circadian_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Circadian Label"
-          },
-          "circadian_vitality": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Circadian Vitality"
-          },
           "expression_pace": {
             "anyOf": [
               {
@@ -4314,22 +4265,6 @@
               }
             ],
             "title": "Last Boredom Relief"
-          },
-          "social_need": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Social Need"
-          },
-          "social_need_high": {
-            "default": false,
-            "title": "Social Need High",
-            "type": "boolean"
           }
         },
         "title": "VitalSignsSnapshot",

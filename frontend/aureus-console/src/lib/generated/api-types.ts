@@ -655,19 +655,12 @@ export interface components {
       "verified": true;
     };
     "VitalSignsSnapshot": {
-      "active_weariness"?: (number) | (null);
-      "active_weariness_high"?: boolean;
-      "active_weariness_scope"?: (string) | (null);
-      "circadian_label"?: (string) | (null);
-      "circadian_vitality"?: (number) | (null);
       "expression_pace"?: (number) | (null);
       "flow_high"?: boolean;
       "flow_level"?: (number) | (null);
       "global_boredom"?: (number) | (null);
       "global_boredom_high"?: boolean;
       "last_boredom_relief"?: (string) | (null);
-      "social_need"?: (number) | (null);
-      "social_need_high"?: boolean;
     };
     "_Confirmation": {
       "password": string;

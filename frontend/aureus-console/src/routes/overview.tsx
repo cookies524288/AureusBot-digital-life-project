@@ -13,7 +13,6 @@ import { runActiveRequest, useInitialReadWait } from '../lib/wait';
 import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline } from './timeline-data';
 import type { ReplyMonologue, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
-import { VitalSignsPanel } from './monitor/vital-signs-panel';
 import { SubagentStatusPanel } from './subagent-status-panel';
 import { PlannerUiPanel } from './planner-ui-panel';
 import { ImpulsePanel } from './impulse-panel';
@@ -326,7 +325,6 @@ export default function Overview() {
           <SubagentStatusPanel subagents={visible?.subagents} />
         </div>
       </div>
-      <VitalSignsPanel signs={visible?.vital_signs} />
       {visible && <ImpulsePanel open_loops={visible.open_loops} last_impulse={visible.last_impulse} />}
       <nav className="ov-links" aria-label="常用页面">
         {([['/chat', 'chat', '私聊'], ['/monitor', 'pulse', '内部状态'], ['/timeline', 'timeline', '时间线'], ['/persona', 'persona', '人设']] as const)
