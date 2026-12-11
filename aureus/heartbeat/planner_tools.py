@@ -15,6 +15,7 @@ from aureus.heartbeat.monologue import MonologueAction
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_arguments import (
     INVALID_TOOL_CALLS_FEEDBACK,
+    MISSING_TOOL_CALLS_FEEDBACK,
     format_semantic_feedback,
     format_validation_feedback,
     log_validation_failure,
@@ -330,6 +331,21 @@ async def dispatch_planner_tools[Recall](
             mark_invalid_calls(calls)
             break
         if not calls:
+            if (
+                not final_call
+                and not legacy_mode
+                and error_retries < loop_config.max_error_retries
+                and round_number + 1 < loop_config.max_rounds
+            ):
+                error_retries += 1
+                evidence.append(
+                    PlannerAction("planner", "rejected", "没有选择工具，正在重试")
+                )
+                if MISSING_TOOL_CALLS_FEEDBACK not in request.prompt:
+                    request = replace(
+                        request, prompt=request.prompt + MISSING_TOOL_CALLS_FEEDBACK
+                    )
+                continue
             evidence.append(PlannerAction("planner", "not_run", "没有选择工具"))
             break
         if not final_call and total_calls >= loop_config.max_total_calls:

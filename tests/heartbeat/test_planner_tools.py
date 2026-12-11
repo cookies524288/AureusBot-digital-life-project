@@ -170,6 +170,64 @@ async def test_missing_or_invalid_tool_cannot_authorize_reply(
 
 
 @pytest.mark.asyncio
+async def test_missing_tool_call_retries_with_bounded_structured_feedback() -> None:
+    requests: list[OrganRequest] = []
+    responses = iter(((), (), (_REPLY,)))
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse(
+            request.organ_id, "普通文字不能作为回复许可", tool_calls=next(responses)
+        )
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应查询记忆：{words}，limit={limit}")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(max_error_retries=2),
+    )
+
+    assert plan is not None and plan.should_reply
+    assert len(requests) == 3
+    assert "不要只输出普通文字" in requests[1].prompt
+    assert requests[1].prompt == requests[2].prompt
+    assert sum(action.reason == "没有选择工具，正在重试" for action in actions) == 2
+
+
+@pytest.mark.asyncio
+async def test_missing_tool_call_retries_stop_at_configured_budget() -> None:
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse(request.organ_id, "普通文字", tool_calls=())
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail(f"不应查询记忆：{words}，limit={limit}")
+
+    actions: list[PlannerAction] = []
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call,
+        retrieve,
+        actions=actions,
+        loop_config=PlannerToolLoopConfig(max_error_retries=1),
+    )
+
+    assert plan is None
+    assert len(requests) == 2
+    assert actions[-1].reason == "没有选择工具"
+    assert sum(action.reason == "没有选择工具，正在重试" for action in actions) == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "available, value, expected_mode",
     [

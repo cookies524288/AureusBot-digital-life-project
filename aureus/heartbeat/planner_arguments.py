@@ -24,6 +24,10 @@ _BOOL_ALIASES = {"true": True, "false": False}
 INVALID_TOOL_CALLS_FEEDBACK = (
     "\n【系统提示：上一轮工具调用格式无效，请严格按已声明的工具名称和 JSON 参数格式重新调用。】"
 )
+MISSING_TOOL_CALLS_FEEDBACK = (
+    "\n【系统提示：上一轮没有调用任何工具。请通过已声明的工具调用提交结构化决定，"
+    "例如 reply、wait 或 stop，不要只输出普通文字。】"
+)
 _LENGTH_ALIASES = {
     "short": "短",
     "medium": "中",

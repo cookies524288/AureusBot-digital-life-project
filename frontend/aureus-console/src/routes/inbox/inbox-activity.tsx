@@ -52,9 +52,12 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
     const unsubscribe = live.subscribe({
       onConnection(connected) { setOnline(connected); if (!connected) setRoundTyping(null) },
       onEvent(event) {
+        const data = event.data as { active?: boolean; conversation?: unknown } | undefined
         if (event.topic === 'round') {
-          const data = event.data as { active?: boolean; conversation?: unknown } | undefined
           setRoundTyping(data?.active === true && identity === scopeId(data.conversation))
+          if (identity === scopeId(data?.conversation)) updates.refresh()
+        }
+        if (event.topic === 'inbox' && identity === scopeId(data?.conversation)) {
           updates.refresh()
         }
         if (event.topic === 'timeline' || event.topic === 'resync') updates.refresh()
