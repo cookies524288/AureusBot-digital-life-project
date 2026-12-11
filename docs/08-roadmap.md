@@ -376,7 +376,7 @@
 | 3.237 | D371 | [QQ 合并转发阅读](tasks/3.237-qq-forward-reading.md) | 已完成，维护者已验收 |
 | 3.238 | D372 | [长期记忆筛选与卡片维护](tasks/3.238-long-term-memory-filter-and-ui.md) | 已完成（维护者已验收） |
 | 3.239 | D373 | [规划器回忆与长期记忆衰减](tasks/3.239-planner-memory-retention.md) | 已合入，待实机验收 |
-| 3.240 | D374 | [运行时重复告警与延迟修复](tasks/3.240-runtime-failures.md) | 实现中 |
+| 3.240 | D374 | [运行时重复告警与延迟修复](tasks/3.240-runtime-failures.md) | 离线复审通过，待实机验收 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
