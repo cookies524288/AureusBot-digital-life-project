@@ -304,6 +304,7 @@ class _HistoryBoundary(_Arguments):
 
 
 class _HistoryArguments(_ToolArguments):
+    days: int = Field(default=0, ge=0, le=3650, description="最近多少天的聊天记录，0 表示不限。")
     limit: int = Field(default=5, ge=1, le=MAX_HISTORY_ROWS, description="最多返回多少条旧消息。")
     keyword: str | None = Field(
         default=None, min_length=1, max_length=80, description="可选正文关键词。"
@@ -416,6 +417,7 @@ def _history(arguments: _Arguments) -> HistoryQuery:
         arguments.limit,
         arguments.keyword,
         HistoryBoundary(cursor.source, cursor.id) if cursor else None,
+        arguments.days,
     )
 
 
@@ -706,7 +708,7 @@ def planner_tools(
                 _HistoryArguments,
                 _history,
                 deferred=True,
-                brief="读取当前会话的旧消息",
+                brief="读取当前 QQ 会话的聊天记录，按关键词、最近天数查旧消息",
             )
         )
     if options.platform_cleanup:

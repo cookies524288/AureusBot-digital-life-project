@@ -199,6 +199,7 @@ class LegacyPlatformHistory:
         visibility: VisibilityScope | None = None,
         keyword: str | None = None,
         received_only: bool = False,
+        since: datetime | None = None,
     ) -> list[TimelineRecord]:
         """按追加序号倒序读取精确原路由或显式未归类的独立页。"""
         if route is None:
@@ -225,6 +226,9 @@ class LegacyPlatformHistory:
                 SELECT * FROM classified WHERE {scope} {distinct} {received}
                   AND (? IS NULL OR visibility = ?) AND (? IS NULL OR id < ?)
                   AND (? IS NULL OR instr(lower(content), lower(?)) > 0)
+                  AND (? IS NULL OR CASE WHEN json_type(details, '$.source_timestamp') = 'integer'
+                      AND datetime(details ->> '$.source_timestamp', 'unixepoch') IS NOT NULL
+                      THEN (details ->> '$.source_timestamp') >= ? ELSE timestamp >= ? END)
                 ORDER BY id DESC LIMIT ? OFFSET ?""",
                 (
                     *parameters,
@@ -235,6 +239,9 @@ class LegacyPlatformHistory:
                     before_id,
                     keyword,
                     keyword,
+                    since.isoformat() if since else None,
+                    since.timestamp() if since else None,
+                    since.isoformat() if since else None,
                     limit,
                     offset,
                 ),

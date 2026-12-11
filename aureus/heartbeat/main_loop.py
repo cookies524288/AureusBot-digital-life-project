@@ -419,7 +419,7 @@ class Heartbeat:
                     emoji_store=emoji_store,
                     vision=vision,
                     platform_history=(
-                        PlatformHistory(inbox_store, timeline.platform_history)
+                        PlatformHistory(inbox_store, timeline.platform_history, clock)
                         if inbox_store
                         else None
                     ),

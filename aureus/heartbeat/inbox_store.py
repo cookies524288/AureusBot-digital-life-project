@@ -451,12 +451,14 @@ class InboxStore(InboxQueries):
         before_id: int | None,
         keyword: str | None,
         limit: int,
+        since: datetime | None = None,
     ) -> list[InboxMessage]:
         """读取同一可见范围内连续已读的来信与实际送达的回信，不改变水位。"""
         with closing(open_connection(self._path, read_only=True)) as database:
             rows = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND {_SUMMARY_MESSAGE} AND NOT ({_UNREAD})
                     AND m.visibility = ? AND (? IS NULL OR m.id < ?)
+                    AND (? IS NULL OR m.timestamp >= ?)
                     AND (? IS NULL OR instr(lower(m.content), lower(?)) > 0 OR EXISTS (
                         SELECT 1 FROM json_each(m.image_notes) n
                         WHERE n.value ->> '$[0]' IN ('vlm','voice','document','video')
@@ -467,6 +469,8 @@ class InboxStore(InboxQueries):
                     visibility,
                     before_id,
                     before_id,
+                    since.isoformat() if since else None,
+                    since.isoformat() if since else None,
                     keyword,
                     keyword,
                     keyword,

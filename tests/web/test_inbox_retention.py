@@ -112,7 +112,7 @@ def test_confirmation_rechecks_auth_only_removes_fixed_scoped_originals(rig: Ret
     memory.open()
     fact = HistoricalMemory(MemorySource("synthetic", "memory", "entities", (1,)), "保留派生事实")
     memory.publish([fact], snapshot=("synthetic", "fixture"))
-    history = PlatformHistory(store, timeline.platform_history)
+    history = PlatformHistory(store, timeline.platform_history, rig.clock)
     try:
         rig.advance_to_today()
         assert rig.client.get(PATH, params=SCOPE).status_code == 401

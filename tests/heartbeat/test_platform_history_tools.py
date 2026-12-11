@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -236,7 +237,8 @@ def perception(key: ConversationKey, identifier: str, content: str) -> Perceptio
 
 
 def record_legacy(
-    timeline: TimelineDatabase, key: ConversationKey, identifier: str, text: str
+    timeline: TimelineDatabase, key: ConversationKey, identifier: str, text: str,
+    *, source_timestamp: int | None = None,
 ) -> None:
     timeline.append(
         "message",
@@ -251,6 +253,7 @@ def record_legacy(
             "recipient_id": key.recipient_id,
             "temporary_group_id": key.temporary_group_id,
             "message_id": identifier,
+            "source_timestamp": source_timestamp,
         },
     )
 
@@ -282,7 +285,7 @@ def test_history_uses_scoped_read_watermark_and_separate_legacy_cursor(tmp_path:
         )
         unread = store.add(perception(KEY, "unread", "unread keyword"))
         assert unread is not None
-        history = PlatformHistory(store, timeline.platform_history)
+        history = PlatformHistory(store, timeline.platform_history, clock)
         first = json.loads(history.read(KEY, VISIBILITY, HistoryQuery(1, "keyword", None)))
         assert [item["content"] for item in first["messages"]] == ["keyword:bot:group:target"]
         second = json.loads(
@@ -308,6 +311,32 @@ def test_history_uses_scoped_read_watermark_and_separate_legacy_cursor(tmp_path:
         encoded = history.read(KEY, VISIBILITY, HistoryQuery(20, None, None))
         assert len(encoded) <= MAX_RECALL_CHARS
         assert json.loads(encoded)["messages"][0]["direction"] == "outgoing"
+    finally:
+        timeline.close()
+
+
+def test_history_days_filters_both_sources_before_paging(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    database = tmp_path / "history.db"
+    store, timeline = InboxStore(database, clock), TimelineDatabase(database, clock)
+    timeline.open()
+    try:
+        history = PlatformHistory(store, timeline.platform_history, clock)
+        for label, age in (("边界", 86400), ("过期", 86401)):
+            stamp = int(NOW.timestamp()) - age
+            row = store.add(replace(perception(KEY, label, label), source_timestamp=stamp))
+            assert row is not None
+            store.mark_read([row.id])
+            record_legacy(timeline, KEY, "旧" + label, "旧" + label, source_timestamp=stamp)
+        first = json.loads(history.read(KEY, VISIBILITY, HistoryQuery(1, None, None, days=1)))
+        assert [row["content"] for row in first["messages"]] == ["边界"]
+        cursor = HistoryBoundary(**first["next_before"])
+        second = json.loads(history.read(KEY, VISIBILITY, HistoryQuery(1, None, cursor, days=1)))
+        assert [row["content"] for row in second["messages"]] == ["旧边界"]
+        assert second["next_before"] is None
+        for days, expected in ((1, []), (0, ["过期", "旧过期"])):
+            result = json.loads(history.read(KEY, VISIBILITY, HistoryQuery(5, "过期", None, days)))
+            assert [row["content"] for row in result["messages"]] == expected
     finally:
         timeline.close()
 
@@ -433,7 +462,9 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                 return OrganResponse(
                     "planner",
                     "",
-                    tool_calls=(ToolCall("tool_search", "find", {"query": tool_name}),),
+                    tool_calls=(ToolCall("tool_search", "find", {
+                        "query": "QQ 聊天记录" if reading else tool_name
+                    }),),
                 )
             assert tool_name in tool_names
             if len(request.tool_history) > 1:
@@ -466,7 +497,7 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                         ),
                     )
                 return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "stop", {}),))
-            arguments = {"keyword": "旧文"} if reading else {"before_date": "2026-11-24"}
+            arguments = {"keyword": "旧文", "days": 1} if reading else {"before_date": "2026-11-24"}
             return OrganResponse(
                 "planner",
                 "",

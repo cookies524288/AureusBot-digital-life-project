@@ -3,9 +3,10 @@
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
+from aureus.common.clock import Clock
 from aureus.timeline import VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -31,6 +32,7 @@ class HistoryQuery:
     limit: int
     keyword: str | None
     before: HistoryBoundary | None
+    days: int = 0
 
 
 @dataclass(frozen=True)
@@ -97,8 +99,9 @@ def _result(rows: list[_HistoryRow], limit: int, more: HistoryBoundary | None) -
 class PlatformHistory:
     """组合当前账号的原件及有精确归属的旧时间线。默认没有已核准路由。"""
 
-    def __init__(self, store: InboxStore, legacy: LegacyPlatformHistory) -> None:
+    def __init__(self, store: InboxStore, legacy: LegacyPlatformHistory, clock: Clock) -> None:
         self.store, self.legacy = store, legacy
+        self._clock = clock
         self.allows: Callable[[ConversationKey], bool] | None = None
 
     def permits(self, key: ConversationKey) -> bool:
@@ -110,12 +113,14 @@ class PlatformHistory:
         rows: list[_HistoryRow] = []
         limit = min(query.limit, MAX_HISTORY_ROWS)
         before = query.before
+        since = self._clock.now() - timedelta(days=query.days) if query.days else None
         if before is None or before.source == "inbox":
             for message in self.store.list_read_history(
                 key,
                 visibility,
                 before_id=before.id if before else None,
                 keyword=query.keyword,
+                since=since,
                 limit=limit + 1,
             ):
                 perception = message.perception
@@ -141,6 +146,7 @@ class PlatformHistory:
             visibility=visibility,
             keyword=query.keyword,
             received_only=True,
+            since=since,
         )
         identifiers = [item.metadata.get("message_id") for item in old]
         canonical = self.store.existing_message_ids(
