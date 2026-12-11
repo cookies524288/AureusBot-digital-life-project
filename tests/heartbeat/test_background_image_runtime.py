@@ -368,6 +368,8 @@ class _ScriptedOrgan:
         ("image_embedding", "next-message"),
         ("vlm", "stop"),
         ("vlm", "revoke"),
+        ("vlm", "planner-stop-complete"),
+        ("vlm", "planner-stop-preempt"),
     ],
 )
 async def test_single_gateway_permit_prioritizes_chat_over_images(
@@ -385,18 +387,25 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
     key = ConversationKey("qq", "bot", "group", "room")
     image = image_bytes("green", size=(4, 4))
     planner_started, allow_plan = asyncio.Event(), asyncio.Event()
-    image_started, image_cancelled = asyncio.Event(), asyncio.Event()
+    image_started, image_cancelled, release_image = (
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+    )
     responses = Organs()
-    responses.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+    reply_plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+    planner_stops = finish.startswith("planner-stop")
+    responses.plan = '{"reply":false}' if planner_stops else reply_plan
 
     async def process(request: OrganRequest) -> OrganResponse:
         if request.organ_id == background_organ:
             image_started.set()
             try:
-                await asyncio.Event().wait()
+                await release_image.wait()
             except asyncio.CancelledError:
                 image_cancelled.set()
                 raise
+            return OrganResponse(request.organ_id, "后台合成说明")
         if request.context.get("task") == "plan":
             planner_started.set()
             await allow_plan.wait()
@@ -434,7 +443,7 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
             assert message.confirm_platform_delivery is not None
             message.confirm_platform_delivery(f"receipt-{len(sent)}")
 
-    async def receive(number: int) -> None:
+    async def receive(number: int) -> int:
         message = store.add(
             Perception(
                 "qq",
@@ -449,6 +458,7 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
         assert message is not None
         heart.on_inbox_message(message)
         await heart.beat()
+        return message.id
 
     heart.attach_channel("qq", acknowledge, confirms_delivery=True)
     heart.set_inbox_route_filter(lambda route: route == key)
@@ -457,11 +467,13 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
         heart.set_inbox_image_indexer(
             InboxImageIndex(path, gateway.call, lambda: True, clock=clock)
         )
-    heart.update_available_organs(frozenset(bus.list_organs()))
+    heart.update_available_organs(
+        frozenset(bus.list_organs()), vision_organs=frozenset({"planner", "replyer"})
+    )
     heart.wake_up()
     try:
         async with asyncio.timeout(5):
-            await receive(1)
+            image_message_id = await receive(1)
             await planner_started.wait()
             # 在 Planner 持有唯一许可时，连等许可的后台图片任务也不能启动。
             await heart._wait_for_background_images()
@@ -479,17 +491,33 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
             else:
                 await heart.beat()
                 await image_started.wait()
-                assert len(sent) == 1
-                await receive(2)
-                await heart.wait_for_thought()
-                assert image_cancelled.is_set()
-                await heart.beat()
-                assert len(sent) == 2
-            if finish != "next-message":
+                assert reads == ["picture"]
+                assert len(sent) == (0 if planner_stops else 1)
+                assert all(not request.vision_images for request in responses.requests)
+                if planner_stops:
+                    assert [request.context.get("task") for request in responses.requests] == [
+                        "plan"
+                    ]
+                    assert not timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
+                if finish == "planner-stop-complete":
+                    release_image.set()
+                    await heart._wait_for_background_images()
+                    saved = store.get_visible_image(key, image_message_id, 0)
+                    assert saved is not None and saved[2] == InboxImageNote("vlm", "后台合成说明")
+                else:
+                    # 不放开旧图片器官：下一条来信只能在取消旧任务后得到这一个许可。
+                    responses.plan = reply_plan
+                    await receive(2)
+                    await heart.wait_for_thought()
+                    assert image_cancelled.is_set()
+                    await heart.beat()
+                    assert len(sent) == (1 if planner_stops else 2)
+            if finish in {"stop", "revoke"}:
                 await heart._wait_for_background_images()
                 assert reads == [] and not image_started.is_set()
     finally:
         allow_plan.set()
+        release_image.set()
         await heart.shut_down()
         timeline.close()
         ledger.close()

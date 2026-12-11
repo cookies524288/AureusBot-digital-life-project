@@ -223,7 +223,6 @@ class Heartbeat:
         session_settings = deps.channels.session_settings
         web_inbound_queue_limit = deps.channels.web_inbound_queue_limit
         config = deps.options.config
-        indexing = deps.options.indexing
         vision = deps.options.vision
         people_config = deps.options.people_config
         judge = deps.options.judge
@@ -255,7 +254,7 @@ class Heartbeat:
         self._identity = identity
         self._config = config
         self._attention_drift = attention_drift or AttentionDriftConfig()
-        self._indexing = indexing or IndexingConfig()
+        self._indexing = deps.options.indexing or IndexingConfig()
         self._indexing_task: asyncio.Task[None] | None = None
         self._indexing_retry_at: datetime | None = None
         self._text_spaces: tuple[tuple[int, str], ...] = ()
