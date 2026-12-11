@@ -273,9 +273,7 @@
 
 维护者随后将**关系图的新 UI 设计暂缓**：保留已合入的代码，不追加视觉改版。关系资料、后端授权及非图形管理仍在第 4 项范围；学习、检修、包互通和平台历史边界继续推进。
 
-第 19 项按 D107 随实际嵌入路线自动启用；第 20 项按 [D109 的表达、黑话与默认值任务](tasks/3.15-language-policy.md)，将免审使用、持续学习和现用参数映射分别验收。
-
-第 21 项按 [D110](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-parallel-judge.md) 将判断与规划并行，延后的情绪更新由心跳独立收取，实际回复无需等待判断。
+第 19 项按 D107 随实际嵌入路线自动启用；第 20 项按 [D109 的表达、黑话与默认值任务](tasks/3.15-language-policy.md)，将免审使用、持续学习和现用参数映射分别验收。 第 21 项按 [D110](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.15-parallel-judge.md) 将判断与规划并行，延后的情绪更新由心跳独立收取，实际回复无需等待判断。
 
 ### 3.16–3.153 · 阶段 3 演进与收口里程碑（已完成）
 
@@ -374,7 +372,8 @@
 | 3.229 | — | [回复链路无声结束与收件箱实时活动刷新](tasks/3.229-reply-chain-silence-and-inbox-live-refresh.md) | 已合入，待实机验收 |
 | 3.230 | D364 | [旧迁移语料与梗百科插件](tasks/3.230-language-and-meme-wiki.md) | 已合入，待实机验收 |
 | 3.231 | D365 | [收件箱头像稳定地址与浏览器缓存](tasks/3.231-avatar-cache-by-account.md) | 待评审，待实机验收 |
-| 3.232 | D366 | [视觉图片识别并行与规划器直传](tasks/3.232-parallel-vision-input.md) | 实现中 |
+| 3.232 | D366 | [视觉图片识别并行与规划器直传](tasks/3.232-parallel-vision-input.md) | 复审通过，待实机验收 |
+
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
