@@ -86,7 +86,10 @@ async def _wait_for_background_images(self: Heartbeat) -> None:
         await self._background_image_worker.wait()
 
 
-def _start_background_images(self: Heartbeat, job: _ReplyJob, round_id: int) -> None:
+def _schedule_background_images(
+    self: Heartbeat, job: _ReplyJob, round_id: int
+) -> Callable[[], None] | None:
+    """多许可时立即补图；单许可时由本轮结果通过有效性检查后启动。"""
     worker = self._background_image_worker
     key = job.residence.conversation if job.residence is not None else job.history_route
     scope = (key, job.history_visibility) if key is not None else None
@@ -95,13 +98,17 @@ def _start_background_images(self: Heartbeat, job: _ReplyJob, round_id: int) -> 
     history = self._conversation.platform_history
     media = self._conversation.inbox_media
     if worker is None or key is None or history is None or media.read is None:
-        return
-    if not history.permits(key):
-        return
+        return None
     describe = self._conversation.vision.background_descriptions and "vlm" in self._available_organs
     index = media.index_image is not None and "image_embedding" in self._available_organs
-    if describe or index:
-        self._background_image_scope = key, job.history_visibility
+    if not (describe or index):
+        return None
+    self._background_image_scope = scope
+
+    def start() -> None:
+        # 取消或换会话会替换 scope，就算随后回到同一会话也不会启动旧轮次。
+        if self._background_image_scope is not scope or not history.permits(key):
+            return
         worker.start(
             key,
             job.history_visibility,
@@ -111,6 +118,11 @@ def _start_background_images(self: Heartbeat, job: _ReplyJob, round_id: int) -> 
             job.media_sources,
             vlm_enabled=describe,
         )
+
+    if self._serial_organ_calls:
+        return start
+    start()
+    return None
 
 
 def _round_metadata(thought: _Thought) -> dict[str, Any]:

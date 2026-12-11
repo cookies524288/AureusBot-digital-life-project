@@ -799,6 +799,8 @@ class PlannerNavigation:
         if not self._can_act() or host._pending:
             self.rest()
             return
+        if host._serial_organ_calls:
+            host._cancel_background_images()
         self.current = None
         strategy = host._current_strategy()
         loops = host._open_loop_runtime

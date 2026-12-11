@@ -314,7 +314,7 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     if self._config.planner_message_steering and key is not None:
         run = _PlannerRun()
         job = replace(job, planner_run=run)
-    self._start_background_images(job, trace.id)
+    start_images = self._schedule_background_images(job, trace.id)
     task = asyncio.create_task(
         self._conversation._think(job, self._register_judgment), name="aureus-thought"
     )
@@ -326,6 +326,7 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         planner_run=run,
         round_trace=trace,
         navigation_opened=navigation_opened,
+        start_background_images=start_images,
     )
 
 
@@ -445,6 +446,8 @@ def _current_strategy(self: Heartbeat) -> ReplyStrategy:
 
 
 async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
+    if self._serial_organ_calls:
+        self._cancel_background_images()
     changes = tuple(self._live_identity_changes)
     inbox = self._platform_inbox
     if inbox is not None:

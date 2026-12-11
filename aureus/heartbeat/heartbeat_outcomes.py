@@ -325,6 +325,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         rest_navigation()
         self._record_interrupted_round(thought, "回看已被新来信替代或叮嘱已失效，不投递。")
         return
+    if thought.start_background_images is not None:
+        thought.start_background_images()
     used_platform_history = trace is not None and trace.used_platform_history
     if used_platform_history:
         plan = outcome.plan

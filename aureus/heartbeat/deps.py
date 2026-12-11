@@ -60,6 +60,7 @@ class HeartbeatCoreDeps:
     identity: Identity
     permissions: PermissionChecker
     emergency_stop: EmergencyStop
+    serial_organ_calls: bool = False
     timezone: tzinfo | None = None
     body: Body | None = None
     identity_history: IdentityHistory | None = None
@@ -155,6 +156,7 @@ class LegacyHeartbeatOptions(TypedDict, total=False):
     vision: VisionConfig | None
     permissions: Required[PermissionChecker]
     emergency_stop: Required[EmergencyStop]
+    serial_organ_calls: bool
     timezone: tzinfo | None
     body: Body | None
     people: PeopleDirectory | None

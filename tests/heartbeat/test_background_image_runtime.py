@@ -2,14 +2,22 @@
 
 import asyncio
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from aureus.common import HeartbeatConfig, IndexingConfig, ManualClock, VisionConfig
+from aureus.common import (
+    BudgetCalendar,
+    HeartbeatConfig,
+    IndexingConfig,
+    ManualClock,
+    SafetyConfig,
+    VisionConfig,
+)
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat import (
     Heartbeat,
@@ -26,8 +34,8 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxS
 from aureus.heartbeat.main_loop import SHUTDOWN_REQUESTED
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
-from aureus.organs import CallPurpose, OrganRequest, OrganResponse
-from aureus.safety import EmergencyStop, PermissionChecker
+from aureus.organs import CallPurpose, OrganBus, OrganRequest, OrganResponse
+from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -341,3 +349,147 @@ async def test_background_work_is_independent_of_text_delivery(
         release.set()
         await heart.shut_down()
         timeline.close()
+
+
+@dataclass
+class _ScriptedOrgan:
+    organ_id: str
+    respond: Callable[[OrganRequest], Awaitable[OrganResponse]]
+
+    async def process(self, request: OrganRequest) -> OrganResponse:
+        return await self.respond(request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("background_organ", "finish"),
+    [
+        ("vlm", "next-message"),
+        ("image_embedding", "next-message"),
+        ("vlm", "stop"),
+        ("vlm", "revoke"),
+    ],
+)
+async def test_single_gateway_permit_prioritizes_chat_over_images(
+    tmp_path: Path, background_organ: str, finish: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(path, clock)
+    ledger = Ledger(path, clock, calendar=BudgetCalendar(UTC))
+    timeline.open()
+    ledger.open()
+    store = InboxStore(path, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    permissions = PermissionChecker(stop)
+    key = ConversationKey("qq", "bot", "group", "room")
+    image = image_bytes("green", size=(4, 4))
+    planner_started, allow_plan = asyncio.Event(), asyncio.Event()
+    image_started, image_cancelled = asyncio.Event(), asyncio.Event()
+    responses = Organs()
+    responses.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+
+    async def process(request: OrganRequest) -> OrganResponse:
+        if request.organ_id == background_organ:
+            image_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                image_cancelled.set()
+                raise
+        if request.context.get("task") == "plan":
+            planner_started.set()
+            await allow_plan.wait()
+        return await responses.call(request)
+
+    bus = OrganBus()
+    for name in ("planner", "replyer", background_organ):
+        bus.register(_ScriptedOrgan(name, process))
+    gateway = SafetyGateway(
+        bus, ledger, timeline, clock, SafetyConfig(max_concurrent_organ_calls=1), permissions
+    )
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=gateway,
+        serial_organ_calls=True,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        indexing=IndexingConfig(auto_build_enabled=False),
+        vision=VisionConfig(enabled=False, background_descriptions=background_organ == "vlm"),
+        permissions=permissions,
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    reads: list[str] = []
+    sent: list[OutgoingMessage] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        return image, "image/png"
+
+    def acknowledge(message: OutgoingMessage) -> None:
+        if message.kind == MessageKind.REPLY:
+            sent.append(message)
+            assert message.confirm_platform_delivery is not None
+            message.confirm_platform_delivery(f"receipt-{len(sent)}")
+
+    async def receive(number: int) -> None:
+        message = store.add(
+            Perception(
+                "qq",
+                "owner",
+                "请回复",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", str(number)),
+                attachments=(MediaReference("image", "picture"),) if number == 1 else (),
+            )
+        )
+        assert message is not None
+        heart.on_inbox_message(message)
+        await heart.beat()
+
+    heart.attach_channel("qq", acknowledge, confirms_delivery=True)
+    heart.set_inbox_route_filter(lambda route: route == key)
+    heart.set_inbox_attachment_reader(read)
+    if background_organ == "image_embedding":
+        heart.set_inbox_image_indexer(
+            InboxImageIndex(path, gateway.call, lambda: True, clock=clock)
+        )
+    heart.update_available_organs(frozenset(bus.list_organs()))
+    heart.wake_up()
+    try:
+        async with asyncio.timeout(5):
+            await receive(1)
+            await planner_started.wait()
+            # 在 Planner 持有唯一许可时，连等许可的后台图片任务也不能启动。
+            await heart._wait_for_background_images()
+            assert reads == []
+            allow_plan.set()
+            await heart.wait_for_thought()
+            if finish == "stop":
+                heart.request_stop()
+                await heart.shut_down()
+            elif finish == "revoke":
+                # 即使随即恢复同一会话权限，旧轮次的补图也已作废。
+                heart.set_inbox_route_filter(lambda route: False)
+                heart.set_inbox_route_filter(lambda route: route == key)
+                await heart.beat()
+            else:
+                await heart.beat()
+                await image_started.wait()
+                assert len(sent) == 1
+                await receive(2)
+                await heart.wait_for_thought()
+                assert image_cancelled.is_set()
+                await heart.beat()
+                assert len(sent) == 2
+            if finish != "next-message":
+                await heart._wait_for_background_images()
+                assert reads == [] and not image_started.is_set()
+    finally:
+        allow_plan.set()
+        await heart.shut_down()
+        timeline.close()
+        ledger.close()

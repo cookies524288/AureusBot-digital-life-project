@@ -513,6 +513,7 @@ class _Thought:
     inbox_discard_reason: str | None = None
     preserve_inbox_batch: bool = False
     navigation_opened: bool = False
+    start_background_images: Callable[[], None] | None = None
 
 
 @dataclass

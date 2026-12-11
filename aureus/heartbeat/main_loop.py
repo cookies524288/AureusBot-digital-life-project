@@ -439,6 +439,7 @@ class Heartbeat:
             ),
         )
         vision_config = self._conversation.vision
+        self._serial_organ_calls = deps.core.serial_organ_calls
         self._background_image_worker = (
             ImageDescriptionWorker(
                 inbox_store,
@@ -698,7 +699,7 @@ class Heartbeat:
     _index_background_image = heartbeat_trace._index_background_image
     _cancel_background_images = heartbeat_trace._cancel_background_images
     _wait_for_background_images = heartbeat_trace._wait_for_background_images
-    _start_background_images = heartbeat_trace._start_background_images
+    _schedule_background_images = heartbeat_trace._schedule_background_images
 
     on_inbox_message = heartbeat_channels.on_inbox_message
     _schedule_chat_write = staticmethod(heartbeat_social._schedule_chat_write)

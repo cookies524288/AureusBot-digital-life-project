@@ -491,6 +491,7 @@ def open_core(
                     clock=the_clock,
                     timeline=timeline,
                     organs=gateway,
+                    serial_organ_calls=runtime.safety.max_concurrent_organ_calls == 1,
                     identity=identity,
                     permissions=permissions,
                     emergency_stop=emergency_stop,
