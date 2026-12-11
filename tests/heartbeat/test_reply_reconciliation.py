@@ -2,16 +2,18 @@
 
 import asyncio
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat import heartbeat_lifecycle
 from aureus.heartbeat.chat_history import ChatHistory
 from aureus.heartbeat.conversation import _ReplyJob, _ThoughtOutcome
 from aureus.heartbeat.events import (
@@ -120,6 +122,31 @@ async def test_incomplete_draft_is_reconciled_on_startup(factory: Factory) -> No
     assert again.records(EVENT_REPLY_DELIVERY_FAILED) == [original[2], terminal]
     assert again.records(EVENT_REPLY_DELIVERED) == [delivered]
     assert not again.sent
+
+
+@pytest.mark.asyncio
+async def test_run_reconciles_replies_off_the_event_loop(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = factory.make(tick_interval_seconds=3600)
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    reconcile = heartbeat_lifecycle.reconcile_incomplete_replies
+
+    def observe(timeline: TimelineDatabase, cutoff: datetime) -> None:
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=5), "核对期间核心事件循环无法继续运行"
+        reconcile(timeline, cutoff)
+
+    monkeypatch.setattr(heartbeat_lifecycle, "reconcile_incomplete_replies", observe)
+    running = asyncio.create_task(harness.heartbeat.run())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        harness.heartbeat.request_stop()
+    finally:
+        release.set()
+        await asyncio.wait_for(running, timeout=5)
 
 
 @pytest.mark.asyncio

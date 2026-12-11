@@ -79,7 +79,12 @@ class _Phase(Enum):
 
 async def run(self: Heartbeat, *, finalize: bool = True) -> None:
     """醒来，一直跳到 request_stop()；通道仍在运行时由组装层完成最后收尾。"""
-    self.wake_up()
+    now, downtime = _begin_wake(self)
+    cutoff = now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
+    await wait_for_cleanup(
+        asyncio.create_task(asyncio.to_thread(reconcile_incomplete_replies, self._timeline, cutoff))
+    )
+    _finish_wake(self, now, downtime)
     reason = SHUTDOWN_REQUESTED
     async with finish_after(lambda: self.shut_down(reason, finalize=finalize)):
         try:
@@ -134,6 +139,14 @@ def wake_up(self: Heartbeat) -> Downtime:
     Raises:
         RuntimeError: 已经醒来过了。
     """
+    now, downtime = _begin_wake(self)
+    reconcile_incomplete_replies(
+        self._timeline, now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
+    )
+    return _finish_wake(self, now, downtime)
+
+
+def _begin_wake(self: Heartbeat) -> tuple[datetime, Downtime]:
     if self._phase is not _Phase.NOT_STARTED:
         raise RuntimeError("心跳已经醒来过了，一个心跳对象只能运行一次")
     now = self._clock.now()
@@ -151,9 +164,10 @@ def wake_up(self: Heartbeat) -> Downtime:
     if self._config.focus_working_memory_enabled:
         self.focus_memory_store.add_activity("state", "醒来", scope_label=None, now=now)
     # 写在 woke_up 之后：停机时长看的是醒来前的最后一条记录，不能被这条挡住。
-    reconcile_incomplete_replies(
-        self._timeline, now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
-    )
+    return now, downtime
+
+
+def _finish_wake(self: Heartbeat, now: datetime, downtime: Downtime) -> Downtime:
     self._record_identity_changes()
     self._restore_hormones(now)
     self._conversation.restore_monologue(now)
@@ -451,13 +465,13 @@ async def _record_abandoned(self: Heartbeat, thought: _Thought, *, halted: bool)
         MessageKind.NOTICE,
     )
 
+
 async def beat(self: Heartbeat) -> None:
     """以互斥方式执行一拍心跳。"""
     async with self._beat_lock:
         if self._phase is not _Phase.RUNNING:
             raise RuntimeError("心跳没有在运行，不能跳")
         await self._beat()
-
 
 
 def on_thought_done(self: Heartbeat, _task: asyncio.Task[object]) -> None:
