@@ -9,7 +9,7 @@ import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data
 import type { ConversationEntry, ConversationKey, ThreadMessage } from './inbox-data'
 
 const mediaLifetime = 30_000
-const mediaBudgets = { avatar: [128, 8 * 1024 * 1024], image: [40, 32 * 1024 * 1024] } as const
+const mediaBudgets = { image: [40, 32 * 1024 * 1024] } as const
 type MediaKind = keyof typeof mediaBudgets
 type Description = { description: string | null; source: 'vlm' | 'emoji_catalog' | null; reason: string | null; vlm_available?: boolean }
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
@@ -34,17 +34,19 @@ function observeMediaVisibility(element: Element, onChange: (visible: boolean) =
   }
 }
 
-export function mediaPath(entry: ConversationEntry, message: ThreadMessage, kind: MediaKind, position?: number) {
+export function mediaPath(entry: ConversationEntry, message: ThreadMessage, kind: MediaKind | 'avatar', position?: number) {
   const key = message.conversation
   if (message.source !== 'inbox' || !key || !entryMatches(entry, key) || !Number.isSafeInteger(message.id) || message.id < 1) return null
   if (kind === 'avatar' && (key.platform !== 'qq' || !message.sender_id || key.temporary_group_id || message.event_type === 'poke_notice')) return null
   if (kind === 'image' && (position === undefined || !Number.isInteger(position) || message.attachments[position]?.kind !== 'image')) return null
-  return kind === 'avatar' ? avatarPath(key, message.id)
+  return kind === 'avatar' ? avatarPath(key, message.sender_id!)
     : `/api/inbox/messages/${message.id}/images/${position}?${conversationScope(key)}`
 }
 
-function avatarPath(key: ConversationKey, identifier: number) {
-  return `/api/inbox/messages/${identifier}/avatar?${conversationScope(key)}`
+function avatarPath(key: ConversationKey, senderId: string) {
+  const scope = conversationScope(key)
+  scope.set('sender_id', senderId)
+  return `/api/inbox/conversations/avatar?${scope}`
 }
 
 export function InboxAvatar({ entry, name, message, media, onDenied }: {
@@ -52,7 +54,7 @@ export function InboxAvatar({ entry, name, message, media, onDenied }: {
 }) {
   const initial = Array.from(name.trim())[0] || '•'
   const path = message ? mediaPath(entry, message, 'avatar') : catalogAvatarPath(entry)
-  return path ? <InboxMedia key={path} path={path} kind="avatar" label="头像" media={media} onDenied={onDenied} avatarInitial={initial} />
+  return path ? <InboxAvatarImage key={path} path={path} initial={initial} />
     : <span className="inbox-avatar" aria-hidden="true">{initial}</span>
 }
 
@@ -61,7 +63,15 @@ function catalogAvatarPath(entry: ConversationEntry) {
   if (entry.key.kind === 'group') return `/api/inbox/conversations/avatar?${conversationScope(entry.key)}`
   const identifier = entry.avatar_message_id
   return entry.key.kind === 'private' && typeof identifier === 'number' && Number.isSafeInteger(identifier) && identifier > 0
-    ? avatarPath(entry.key, identifier) : null
+    ? avatarPath(entry.key, entry.key.recipient_id) : null
+}
+
+function InboxAvatarImage({ path, initial }: { path: string; initial: string }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [path])
+  return <span className="inbox-avatar" aria-hidden="true">
+    {failed ? initial : <img src={path} alt="" decoding="async" referrerPolicy="same-origin" onError={() => setFailed(true)} />}
+  </span>
 }
 
 export function makeMediaSession() {
@@ -104,8 +114,7 @@ export function makeMediaSession() {
       const blob = await apiFile(path, { signal }).catch((error: unknown) => {
         signal.throwIfAborted()
         if (error instanceof ApiError && error.status > 0) {
-          const message = kind === 'avatar' ? '这个头像暂不可读取。' : '这个会话中的图片暂不可读取。'
-          throw new ApiError(error.status, message, error.retryAfter, { cause: error })
+          throw new ApiError(error.status, '这个会话中的图片暂不可读取。', error.retryAfter, { cause: error })
         }
         throw error
       })
@@ -204,9 +213,6 @@ export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial =
     return () => controller.abort()
   }, [showDescription, path, onDenied])
 
-  if (kind === 'avatar') return <span className="inbox-avatar" ref={target} aria-hidden="true">
-    {url && !error ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : avatarInitial}
-  </span>
   return <figure className="inbox-private-image" ref={target} aria-label={label}>
     <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => setPreviewOpen(true)} aria-label={`查看${label}`}>
       <img src={url} alt={label} decoding="async" referrerPolicy="no-referrer" />

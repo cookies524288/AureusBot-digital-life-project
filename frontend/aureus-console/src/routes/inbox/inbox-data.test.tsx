@@ -9,7 +9,7 @@ import { catalogOptions, conversationGroups, conversationId, initialThreadOption
   isAccessDenied, mergeLatest, mergeOlder, selectedConversation, threadChanges, threadMessageKey, threadPagePath } from './inbox-data'
 import type { Conversation, ConversationCatalog, ThreadMessage } from './inbox-data'
 import InboxCatalog from './InboxCatalog'
-import { inboxMediaSession, makeMediaSession, mediaPath } from './inbox-media'
+import { InboxAvatar, inboxMediaSession, makeMediaSession, mediaPath } from './inbox-media'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
 
 function conversation(recipientId: string, kind: string, options: Partial<Conversation> = {}): Conversation {
@@ -202,6 +202,23 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     expect(mediaPath(entry, item, 'image', 1)).toBeNull()
     expect(mediaPath({ archive: 'timeline', name: '旧记录' }, item, 'avatar')).toBeNull()
     expect(mediaPath(entry, { ...item, event_type: 'poke_notice' }, 'avatar')).toBeNull()
+  })
+
+  test('用户头像使用稳定身份地址，目录和消息区共享地址且会话与发送者隔离', () => {
+    const entry = conversation('peer-1', 'private', { avatar_message_id: 90 })
+    const first = { ...message(7), conversation: entry.key, sender_id: 'peer-1' }
+    const second = { ...message(8), conversation: entry.key, sender_id: 'peer-1' }
+    const expected = '/api/inbox/conversations/avatar?platform=qq&account_id=synthetic-bot&kind=private&recipient_id=peer-1&sender_id=peer-1'
+    expect(mediaPath(entry, first, 'avatar')).toBe(expected)
+    expect(mediaPath(entry, second, 'avatar')).toBe(expected)
+    expect(mediaPath(entry, { ...second, sender_id: 'peer-2' }, 'avatar')).not.toBe(expected)
+    const otherConversation = conversation('peer-2', 'private')
+    expect(mediaPath(otherConversation, { ...second, conversation: otherConversation.key }, 'avatar')).not.toBe(expected)
+
+    const markup = renderToStaticMarkup(<InboxAvatar entry={entry} name="合成人物" media={makeMediaSession()} onDenied={() => {}} />)
+    expect(markup).toContain(`src="${expected.replaceAll('&', '&amp;')}"`)
+    expect(renderToStaticMarkup(<InboxAvatar entry={entry} name="合成人物" message={first}
+      media={makeMediaSession()} onDenied={() => {}} />)).toContain(`src="${expected.replaceAll('&', '&amp;')}"`)
   })
 
   test('切换会话复用已读媒体，撤销单个会话仅失效其图片，30 秒后重新核验', async () => {
