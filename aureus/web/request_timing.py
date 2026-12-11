@@ -7,7 +7,8 @@
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -19,6 +20,20 @@ SLOW_REQUEST_WARNING_SECONDS = 1.0
 SLOW_REQUEST_ERROR_SECONDS = 5.0
 UNMATCHED_ROUTE = "<unmatched>"
 _MILLISECONDS_PER_SECOND = 1000.0
+
+
+@contextmanager
+def request_stage(scope: Scope, name: str) -> Iterator[None]:
+    """将固定阶段名的耗时附在本次慢请求记录，使用中间件的单调时钟。"""
+    clock = scope.get("aureus_timing_clock")
+    if clock is None:
+        yield
+        return
+    started = clock()
+    try:
+        yield
+    finally:
+        scope.setdefault("aureus_timing_stages", {})[name] = clock() - started
 
 
 class RequestTimingMiddleware:
@@ -35,6 +50,7 @@ class RequestTimingMiddleware:
             await self.app(scope, receive, send)
             return
 
+        scope["aureus_timing_clock"] = self._clock
         started = self._clock()
         status: str | None = None
 
@@ -70,11 +86,17 @@ class RequestTimingMiddleware:
             return
         route = scope.get("route")
         template = getattr(route, "path", None) or UNMATCHED_ROUTE
+        # 过桥超时后，核心线程仍可能在退出阶段时补写耗时。
+        stages = scope.get("aureus_timing_stages", {}).copy()
         logger.log(
             level,
-            "网页请求耗时 method=%s route=%s status=%s duration_ms=%.1f",
+            "网页请求耗时 method=%s route=%s status=%s duration_ms=%.1f%s",
             scope.get("method", ""),
             template,
             status,
             duration * _MILLISECONDS_PER_SECOND,
+            "".join(
+                f" {name}_ms={seconds * _MILLISECONDS_PER_SECOND:.1f}"
+                for name, seconds in stages.items()
+            ),
         )

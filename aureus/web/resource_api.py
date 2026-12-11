@@ -59,6 +59,7 @@ from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError
 from aureus.web.emoji_package_api import register_emoji_package_routes
 from aureus.web.picture_api import register_picture_routes
+from aureus.web.request_timing import request_stage
 
 DEFAULT_SIZE = 30
 MAX_SIZE = 100
@@ -574,26 +575,31 @@ def register_resource_routes(
 
     @app.get("/api/resources/profiles")
     async def browse_profiles(
+        request: Request,
         _token: Annotated[str, Depends(require_ready)],
         q: Annotated[str, Query(max_length=200)] = "",
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=MAX_SIZE)] = DEFAULT_SIZE,
         include_versions: bool = True,
     ) -> dict[str, Any]:
-        rows, total = (
-            await asyncio.to_thread(
-                people.browse_profile_resources,
-                q.strip(),
-                offset,
-                limit,
-                include_versions=include_versions,
-                refresh_visible=lambda conn, row: profile_refresh is not None
-                and can_show_summary is not None
-                and profile_refresh.visible(conn, row, can_show_summary),
-            )
-            if people
-            else ([], 0)
-        )
+        def browse() -> tuple[list[dict[str, object]], int]:
+            if people is None:
+                return [], 0
+            with request_stage(request.scope, "profile_query"):
+                return people.browse_profile_resources(
+                    q.strip(),
+                    offset,
+                    limit,
+                    include_versions=include_versions,
+                    refresh_visible=lambda conn, row: (
+                        profile_refresh is not None
+                        and can_show_summary is not None
+                        and profile_refresh.visible(conn, row, can_show_summary)
+                    ),
+                )
+
+        with request_stage(request.scope, "profiles"):
+            rows, total = await asyncio.to_thread(browse)
         return {
             "enabled": people is not None,
             "items": rows,

@@ -236,6 +236,10 @@ def test_write_transaction_logs_slow_operation_without_sql_values(
         connection.execute("INSERT INTO values_seen VALUES (?)", ("private synthetic value",))
         time.sleep(sqlite_support.SLOW_WRITE_WARNING_SECONDS + 0.05)
     assert "test.slow" in caplog.text and "held_ms=" in caplog.text
+    assert all(
+        field in caplog.text
+        for field in ("connection_ms=", "begin_ms=", "body_ms=", "finish_ms=", "close_ms=")
+    )
     assert "private synthetic value" not in caplog.text
 
 

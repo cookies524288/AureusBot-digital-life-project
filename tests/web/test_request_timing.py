@@ -3,10 +3,10 @@
 import logging
 
 import pytest
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.testclient import TestClient
 
-from aureus.web.request_timing import RequestTimingMiddleware
+from aureus.web.request_timing import RequestTimingMiddleware, request_stage
 
 LOGGER_NAME = "aureus.web.request_timing"
 
@@ -90,3 +90,15 @@ def test_websocket_not_timed(caplog: pytest.LogCaptureFixture) -> None:
 
     assert clock.calls == 0
     assert "网页请求耗时" not in caplog.text
+
+
+def test_stage_timings_use_request_clock(caplog: pytest.LogCaptureFixture) -> None:
+    app = build_app(FakeMonotonic(0.5))
+
+    @app.get("/staged")
+    async def staged(request: Request) -> dict[str, bool]:
+        with request_stage(request.scope, "core"):
+            return {"ready": True}
+
+    assert TestClient(app).get("/staged").json() == {"ready": True}
+    assert "duration_ms=1500.0 core_ms=500.0" in caplog.text

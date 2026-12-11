@@ -154,6 +154,16 @@ class JobQueue:
             raise ValueError("租约所有者不能为空")
         if lease_seconds <= 0:
             raise ValueError("租约时长必须大于 0")
+        # 空轮询只读；有候选时仍在写事务中重新回收并选择，避免重复领取。
+        with closing(open_connection(self._database, read_only=True)) as reader:
+            candidate = reader.execute(
+                "SELECT 1 FROM background_jobs WHERE "
+                "(state = 'queued' AND (not_before IS NULL OR not_before <= ?)) "
+                "OR (state = 'running' AND lease_until <= ?) LIMIT 1",
+                (now, now),
+            ).fetchone()
+        if candidate is None:
+            return None
         with write_transaction(self._database, operation="background.claim") as connection:
             self._recover_expired(connection, now)
             row = connection.execute(

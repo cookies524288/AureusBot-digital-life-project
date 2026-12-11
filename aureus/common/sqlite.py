@@ -130,65 +130,74 @@ def write_transaction(
     active_paths.add(key)
     _active_write_paths.paths = active_paths
     gate_acquired_at = monotonic()
-    started: float | None = None
-    held = 0.0
+    connected_at = began_at = body_ended_at = transaction_ended_at = None
     outcome = "error"
     try:
         with closing(
             open_connection(database, busy_timeout=busy_timeout, create=create)
         ) as connection:
+            connected_at = monotonic()
             try:
                 with connection:
                     connection.execute("BEGIN IMMEDIATE")
-                    started = monotonic()
-                    yield connection
+                    began_at = monotonic()
+                    try:
+                        yield connection
+                    finally:
+                        body_ended_at = monotonic()
             finally:
-                if started is not None:
-                    held = monotonic() - started
+                transaction_ended_at = monotonic()
         outcome = "committed"
     finally:
-        if queue_waited_seconds is None:
-            held = monotonic() - gate_acquired_at
+        finished = monotonic()
+        held = (
+            finished - gate_acquired_at
+            if queue_waited_seconds is None
+            else (
+                transaction_ended_at - began_at
+                if transaction_ended_at is not None and began_at is not None
+                else 0.0
+            )
+        )
         active_paths.remove(key)
         gate.release()
         timing = WriteTiming(
             operation, database, waited, held, outcome, queue_waited_seconds or 0.0
         )
+        level = None
         if queue_waited_seconds is not None:
-            _log_queued_write(timing)
+            if held > QUEUED_WRITE_HOLD_LIMIT_SECONDS:
+                level = logging.ERROR
+            elif max(queue_waited_seconds, waited) >= SLOW_WRITE_WARNING_SECONDS:
+                level = logging.WARNING
         elif (elapsed := max(waited, held)) >= SLOW_WRITE_WARNING_SECONDS:
-            log = logger.error if elapsed >= SLOW_WRITE_ERROR_SECONDS else logger.warning
-            log(
-                "SQLite 写事务耗时 operation=%s thread=%s database=%s "
-                "waited_ms=%.1f held_ms=%.1f result=%s",
+            level = logging.ERROR if elapsed >= SLOW_WRITE_ERROR_SECONDS else logging.WARNING
+        if level is not None:
+            connected = connected_at if connected_at is not None else finished
+            began = began_at if began_at is not None else transaction_ended_at or connected
+            ended = body_ended_at if body_ended_at is not None else began
+            transaction_end = transaction_ended_at if transaction_ended_at is not None else ended
+            logger.log(
+                level,
+                "SQLite %s耗时 operation=%s thread=%s database=%s queue_waited_ms=%.1f "
+                "%s=%.1f held_ms=%.1f connection_ms=%.1f begin_ms=%.1f "
+                "body_ms=%.1f finish_ms=%.1f close_ms=%.1f result=%s",
+                "写事务" if queue_waited_seconds is None else "队列写事务",
                 operation,
                 current_thread().name,
                 database,
+                timing.queue_waited_seconds * 1000,
+                "waited_ms" if queue_waited_seconds is None else "gate_waited_ms",
                 waited * 1000,
                 held * 1000,
+                (connected - gate_acquired_at) * 1000,
+                (began - connected) * 1000,
+                (ended - began) * 1000,
+                (transaction_end - ended) * 1000,
+                (finished - transaction_end) * 1000,
                 outcome,
             )
         _notify_write_timing(timing)
-
-
-def _log_queued_write(timing: WriteTiming) -> None:
-    if timing.held_seconds > QUEUED_WRITE_HOLD_LIMIT_SECONDS:
-        log = logger.error
-    elif max(timing.queue_waited_seconds, timing.waited_seconds) >= SLOW_WRITE_WARNING_SECONDS:
-        log = logger.warning
-    else:
-        return
-    log(
-        "SQLite 队列写事务耗时 operation=%s thread=%s database=%s "
-        "queue_waited_ms=%.1f gate_waited_ms=%.1f held_ms=%.1f result=%s",
-        timing.operation,
-        current_thread().name,
-        timing.database,
-        timing.queue_waited_seconds * 1000,
-        timing.waited_seconds * 1000,
-        timing.held_seconds * 1000,
-        timing.result,
-    )
 
 
 @contextmanager

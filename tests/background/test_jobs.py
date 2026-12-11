@@ -1,6 +1,7 @@
 """后台任务表、优先级、租约、恢复、取消和重试。"""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import timedelta
 
@@ -14,6 +15,7 @@ from aureus.background import (
     JobState,
 )
 from aureus.common import AureusPaths, ManualClock
+from aureus.common.sqlite import add_write_timing_observer, remove_write_timing_observer
 from aureus.core.migrations import current_version, target_version
 
 
@@ -191,3 +193,23 @@ def test_job_lease_can_be_renewed(paths: AureusPaths, clock: ManualClock) -> Non
     assert queue.recover(clock.now().timestamp()) == 0
     clock.advance(timedelta(seconds=0.5))
     assert queue.recover(clock.now().timestamp()) == 1
+
+
+def test_claim_empty_expired_and_concurrent(paths: AureusPaths, clock: ManualClock) -> None:
+    queue = JobQueue(paths.database_file, clock)
+    now = clock.now().timestamp()
+    timings = []
+    observer = timings.append
+    add_write_timing_observer(observer)
+    try:
+        assert queue.claim("idle", now, 10) is None
+        assert not timings
+    finally:
+        remove_write_timing_observer(observer)
+    job_id = queue.enqueue("candidate", priority=PRIORITY_BACKGROUND, payload={})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = list(pool.map(lambda owner: queue.claim(owner, now, 10), ("one", "two")))
+    assert [job.id for job in jobs if job is not None] == [job_id]
+    assert queue.claim("recover", now + 10, 10) is None
+    recovered = queue.claim("retry", now + 11, 10)
+    assert recovered is not None and recovered.id == job_id and recovered.attempts == 2
