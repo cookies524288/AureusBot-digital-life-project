@@ -7,7 +7,7 @@ export const textMemoryKey = queryKeys.textMemory
 export const textCatalogKey = [...textMemoryKey, 'records'] as const
 export const textPageSize = 12
 export const historyPageSize = 20
-export const categories = { paragraphs: '段落', relations: '关系', fact_claims: '事实', episodes: '情景记忆', experiences: '其他经历' } as const
+export const categories = { paragraphs: '段落', episodes: '情景记忆', fact_claims: '事实' } as const
 export type Category = keyof typeof categories
 type SourceKeyPart = string | number | Record<string, string>
 
@@ -15,7 +15,7 @@ export interface MemorySource { instance: string; role: string; table: string; k
 interface Evidence { kind: string; reference?: string; source?: MemorySource | null; status?: string | null }
 interface MemoryState { is_enabled: boolean; is_removed: boolean; is_frozen?: boolean; is_protected?: boolean }
 export interface TextMemory extends MemoryState {
-  kind: 'history' | 'live' | 'summary'
+  kind: 'history' | 'live' | 'summary' | 'summary_delta'
   entry_id: number
   labels: [Category]
   text: string
@@ -63,7 +63,7 @@ export function sourceKey({ instance, role, table, key }: MemorySource) {
 
 export function memoryId({ kind, entry_id }: TextMemory) { return `${kind}-${entry_id}` }
 export function isGuided(item: TextMemory) {
-  return item.kind === 'summary' || ['fact_claims', 'relations', 'episodes'].includes(item.source?.table ?? '')
+  return item.kind === 'summary' || item.kind === 'summary_delta' || ['fact_claims', 'relations', 'episodes', 'summary_deltas'].includes(item.source?.table ?? '')
 }
 
 export function displayText(text?: string | null) {
@@ -102,4 +102,20 @@ export function lifecycleHistory(source: MemorySource, offset: number, signal: A
 
 export function changeLifecycle(plan: string, operation: 'apply' | 'undo', signal: AbortSignal) {
   return apiData<{ status: 'applied' | 'undone' }>(`${maintenance}/${encodeURIComponent(plan)}/${operation}`, { method: 'POST', signal })
+}
+
+export type CardAction = 'correct' | 'enable' | 'disable' | 'remove' | 'restore'
+
+export async function writeMemory(item: TextMemory, action: CardAction, signal: AbortSignal, text?: string) {
+  if (isGuided(item)) {
+    if (!item.source) throw new Error('缺少可核验的记忆来源。')
+    const plan = await previewLifecycle(item.source, action, text, signal)
+    return changeLifecycle(plan.plan_id, 'apply', signal)
+  }
+  if (action === 'remove' || action === 'restore') return setTextRemoved([item], action === 'remove', signal)
+  if (action === 'correct') {
+    if (!text?.trim()) throw new Error('请填写记忆正文。')
+    return updateText(item, { text }, signal)
+  }
+  return updateText(item, { is_enabled: action === 'enable' }, signal)
 }

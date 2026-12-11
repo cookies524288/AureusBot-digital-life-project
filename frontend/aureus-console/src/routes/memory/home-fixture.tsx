@@ -6,8 +6,7 @@ import { refreshAuth, useAuth } from '../../lib/auth'
 import { queryClient } from '../../lib/query'
 import '../../styles.css'
 import MemoryHome from './home'
-import MemoryInspectionView from './inspection'
-import { MEMORY_INSPECTION_PATH, PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './paths'
+import { PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './paths'
 import ProfileMaintenanceView from './profiles'
 import TextMemoryRoute from './text-route'
 
@@ -25,7 +24,6 @@ function Frame() {
 const root = createRootRoute({ component: Frame })
 const router = createRouter({ routeTree: root.addChildren([
   createRoute({ getParentRoute: () => root, path: fixture, component: MemoryHome }),
-  createRoute({ getParentRoute: () => root, path: MEMORY_INSPECTION_PATH, component: MemoryInspectionView }),
   createRoute({ getParentRoute: () => root, path: TEXT_MEMORY_PATH, component: TextMemoryRoute }),
   createRoute({ getParentRoute: () => root, path: PROFILE_MAINTENANCE_PATH, component: ProfileMaintenanceView }),
 ]) })

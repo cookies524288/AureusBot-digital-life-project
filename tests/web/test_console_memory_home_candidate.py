@@ -7,10 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from aureus.common import ManualClock
-from aureus.heartbeat.events import EVENT_DIARY_WRITTEN
-from aureus.memory import MemoryEntry
-from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
+from aureus.memory import HistoricalMemory, MemorySource
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
 from tests.web.test_console_memory_pictures import _picture_service
@@ -51,7 +48,7 @@ def home_assets(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_memory_home_opens_text_only_and_preserves_inspection_navigation(
+def test_memory_home_opens_text_only_and_opens_card_navigation(
     tmp_path: Path, home_assets: Path, width: int
 ) -> None:
     with (
@@ -59,18 +56,15 @@ def test_memory_home_opens_text_only_and_preserves_inspection_navigation(
         _console_browser(tmp_path / "chrome", service.origin, width, 844) as browser,
         httpx.Client(base_url=service.origin, trust_env=False) as client,
     ):
-        timeline = TimelineDatabase(tmp_path / "pictures.sqlite", ManualClock(NOW))
-        timeline.open()
-        try:
-            timeline.append(
-                EVENT_DIARY_WRITTEN,
-                "合成主页首读正文",
-                ActorType.ME,
-                visibility=VisibilityScope.USER_ONLY,
-            )
-            service.memory.index_more(20, lambda record: MemoryEntry("合成角色", record.content))
-        finally:
-            timeline.close()
+        service.memory.publish(
+            [
+                HistoricalMemory(
+                    MemorySource("synthetic", "memory", "paragraphs", (1,)),
+                    "合成主页首读正文",
+                    recorded_at=NOW,
+                )
+            ]
+        )
         assert client.post("/api/login", json={"password": GOOD}).is_success
         browser.command(
             "Network.setCookie",
@@ -89,9 +83,11 @@ if (first.pathname !== '/api/resources/memory' || first.searchParams.get('offset
     first.searchParams.get('q') !== '') throw Error(`错误初次查询: ${memoryReads}`);
 const expected = {
   图片记忆:'/memory/images', 记忆流:'/memory/flow', 导入导出:'/memory/transfer',
-  记忆检修:'/memory/inspection', 记忆移除:'/memory/operations', 文字记忆:'/memory/text',
+  文字记忆:'/memory/text',
   人物画像:'/memory/profiles', 关系图:'/memory/graph',
 };
+if (document.querySelector('main a[href="/memory/inspection"], main a[href="/memory/operations"]'))
+  throw Error('仍显示旧入口');
 for (const [title, path] of Object.entries(expected)) {
   const anchor = link(path);
   if (anchor?.textContent !== title) throw Error(`错误入口: ${title}`);
@@ -101,13 +97,6 @@ for (const [title, path] of Object.entries(expected)) {
 await sleep(150);
 if (memoryReads.length !== 1) throw Error(`离屏入口预取: ${memoryReads}`);
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('整页横向溢出');
-link('/memory/inspection').click();
-await wait(() => text('核对本地文字索引'), '真实检修页面');
-if (memoryReads.length !== 1) throw Error('检修未点击即扫描');
-button('只读检修').click();
-await wait(() => text('覆盖') || text('零异常不代表全库完整'), '真实检修结果');
-if (memoryReads.filter(path => path === '/api/resources/memory/inspection').length !== 1)
-  throw Error('检修应仅点击后读取一次');
 document.querySelector('main a[href="/memory/text"]').click();
 await wait(() => location.pathname === '/memory/text' && document.activeElement.type === 'search'
   && (document.activeElement.getAttribute('aria-label') || '')
@@ -116,8 +105,6 @@ button('返回候选主页').click();
 await wait(() => heading('长期记忆') && text('合成主页首读正文'), '缓存返回主页');
 if (memoryReads.filter(path => path.startsWith('/api/resources/memory?')).length !== 1)
   throw Error('子页与主页未复用同一文字缓存');
-link('/memory/inspection').click();
-await wait(() => text('核对本地文字索引'), '返回检修');
 document.querySelector('main a[href="/memory/profiles"]').click();
 await wait(() => location.pathname === '/memory/profiles' &&
   document.activeElement.type === 'search' &&

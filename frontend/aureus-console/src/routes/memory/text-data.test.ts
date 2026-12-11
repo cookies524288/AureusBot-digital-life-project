@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import {
   browseText, changeLifecycle, displayText, isGuided, previewLifecycle, readSummary, setTextRemoved,
-  sourceKey, updateText, type MemorySource, type TextMemory,
+  sourceKey, updateText, writeMemory, categories, type MemorySource, type TextMemory,
 } from './text-data'
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -59,4 +59,31 @@ test('展示去来源前缀但不篡改原文；事实、关系、情景和会�
     expect(isGuided({ ...item, source: { ...source, table } })).toBe(true)
   }
   expect(isGuided({ ...item, kind: 'summary' })).toBe(true)
+})
+
+
+test('三类卡片通过现有写入接口编辑启停和删除', async () => {
+  const fetch = transport()
+  const signal = new AbortController().signal
+  expect(Object.keys(categories)).toEqual(['paragraphs', 'episodes', 'fact_claims'])
+  await writeMemory(item, 'disable', signal)
+  expect(JSON.parse(fetch.mock.lastCall![1].body)).toEqual({kind: 'history', entry_id: 7, is_enabled: false})
+  await writeMemory(item, 'remove', signal)
+  expect(fetch.mock.lastCall![0]).toBe('/api/resources/memory/batch')
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({plan_id: 'plan'})))
+  const fact = {...item, source: {...source, table: 'fact_claims'}}
+  await writeMemory(fact, 'correct', signal, '已修订事实')
+  expect(fetch.mock.calls.at(-2)![0]).toBe('/api/resources/memory/maintenance/preview')
+  expect(fetch.mock.lastCall![0]).toBe('/api/resources/memory/maintenance/plan/apply')
+})
+
+test('运行时段落走生命周期维护', async () => {
+  const fetch = transport()
+  const signal = new AbortController().signal
+  const paragraph: TextMemory = {...item, kind: 'summary_delta', source: {...source, table: 'summary_deltas'}}
+  expect(isGuided(paragraph)).toBe(true)
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({plan_id: 'runtime'})))
+  await writeMemory(paragraph, 'disable', signal)
+  expect(JSON.parse(fetch.mock.calls.at(-2)![1].body).action).toBe('disable')
+  expect(fetch.mock.lastCall![0]).toBe('/api/resources/memory/maintenance/runtime/apply')
 })

@@ -123,39 +123,35 @@ await wait(() => document.activeElement === search(), '聚焦搜索');
 button('下一页').click(); await wait(() => text('第 2 / 5 页'), '下一页');
 const jump = document.querySelector('[inputmode=numeric]');
 fill(jump, '1'); await sleep(16); jump.form.requestSubmit(); await wait(ready, '页码回车');
-row('段落原文 00').querySelector('button').click();
-(await wait(() => button('修正'), '普通详情')).click();
+row('段落原文 00').querySelector('[aria-label=编辑记忆]').click();
 fill(await wait(() => dialog()?.querySelector('textarea'), '修正表单'), '真实接口修正');
-await sleep(16); button('保存修正').click();
-await wait(() => !dialog() && row('真实接口修正') && text('已保存 1 条'), '真实保存回执');
+await sleep(16); button('保存').click();
+await wait(() => !dialog() && row('真实接口修正') && text('记忆已保存'), '真实保存回执');
 row('真实接口修正').querySelector('button').click();
 (await wait(() => button('图谱'), '图谱入口')).click();
 await wait(() => document.querySelector('[data-graph-query="合成段落"]'), '旧式首词预填回调');
-row('事实原文').querySelector('button').click();
-(await wait(() => button('修正正文'), '事实检修')).click();
-fill(await wait(() => dialog()?.querySelector('textarea'), '检修草稿'), '已检修事实');
-await sleep(16); button('生成预览').click();
-await wait(() => button('确认修正正文') && dialog().innerText.includes('原件版本'), '原件预览');
-button('确认修正正文').click();
-await wait(() => row('已检修事实') && button('撤销本次操作'), '检修回执');
-button('撤销本次操作').click();
-await wait(() => row('事实原文') && dialog()?.innerText.includes('已撤销'), '真实撤销');
-button('关闭').click(); await wait(() => !dialog(), '关闭检修');
-row('关系原文').querySelector('button').click();
-(await wait(() => button('冻结关系'), '关系检修')).click();
-(await wait(() => button('生成预览'), '冻结表单')).click();
-(await wait(() => button('确认冻结关系'), '冻结预览')).click();
-await wait(() => button('撤销本次操作'), '冻结回执');
-button('返回详情').click(); await wait(() => button('解除冻结'), '冻结后状态');
-if (button('移除') || button('停用召回')) throw Error('冻结关系还允许移除或停用');
-button('关闭').click();
+row('事实原文').querySelector('[aria-label=编辑记忆]').click();
+fill(await wait(() => dialog()?.querySelector('textarea'), '事实编辑'), '已编辑事实');
+await sleep(16); button('保存').click();
+await wait(() => !dialog() && row('已编辑事实'), '事实写入');
+checkbox('显示停用').click();
+const toggle = () => row('已编辑事实')?.querySelector('[role=switch]');
+(await wait(toggle, '事实开关')).click(); await wait(() => toggle() && !toggle().checked, '停用');
+await wait(() => !toggle().disabled, '停用已保存');
+toggle().click(); await wait(() => toggle()?.checked && !toggle().disabled, '启用');
+row('已编辑事实').querySelector('[aria-label=删除记忆]').click();
+(await wait(() => button('确认删除'), '确认单条删除')).click();
+await wait(() => !dialog() && !row('已编辑事实'), '删除');
+checkbox('查看已移除').click(); await wait(() => row('已编辑事实'), '已删除列表');
+button('恢复').click(); (await wait(() => button('确认恢复'), '恢复确认')).click();
+await wait(() => !dialog() && !row('已编辑事实'), '恢复成功');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('窄屏溢出');
 """,
         )
         assert (
             client.get("/api/resources/memory", params={"q": "真实接口修正"}).json()["total"] == 1
         )
-        assert client.get("/api/resources/memory", params={"q": "事实原文"}).json()["total"] == 1
+        assert client.get("/api/resources/memory", params={"q": "已编辑事实"}).json()["total"] == 1
 
 
 def test_text_candidate_live_permissions_and_off_page_reads(
@@ -181,8 +177,7 @@ def test_text_candidate_live_permissions_and_off_page_reads(
             INPUT
             + """
 await wait(ready, '首读'); window.readCount = memoryReads;
-row('段落原文 00').querySelector('button').click();
-(await wait(() => button('修正'), '修正详情')).click();
+row('段落原文 00').querySelector('[aria-label=编辑记忆]').click();
 fill(await wait(() => dialog()?.querySelector('textarea'), '草稿'), '不丢草稿');
 """,
         )

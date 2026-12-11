@@ -67,3 +67,5 @@ dialog.console-text-dialog { width: min(46rem, calc(100% - 2rem)); max-height: 9
 @media(max-width:640px) {
   .console-memory-text-page { gap: var(--space-xs-plus); }
 }
+.console-text-card-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; max-width:9rem; gap:var(--space-2xs); }
+@media (max-width:640px) { .console-text-card-actions { max-width:6rem; } }

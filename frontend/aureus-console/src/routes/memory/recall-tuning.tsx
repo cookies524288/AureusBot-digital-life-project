@@ -158,7 +158,7 @@ export function RecallTuning({ back }: { back: () => void }) {
   }
 
   return <section className="console-memory-home console-memory-subpage" aria-label="检索调优">
-    <MemoryPageHeader current="inspection" subtitle="检索调优" />
+    <MemoryPageHeader current="text" subtitle="检索调优" />
     <section className="console-memory-panel console-audit" aria-labelledby="tuning-title">
       <h2 ref={title} tabIndex={-1} id="tuning-title">检索调优</h2>
     <div><Button type="button" onClick={back} disabled={applying}>返回记忆检修</Button></div>

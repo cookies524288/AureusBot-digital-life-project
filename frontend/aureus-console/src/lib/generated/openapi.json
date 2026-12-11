@@ -11180,7 +11180,7 @@
             "name": "include_versions",
             "required": false,
             "schema": {
-              "default": false,
+              "default": true,
               "title": "Include Versions",
               "type": "boolean"
             }

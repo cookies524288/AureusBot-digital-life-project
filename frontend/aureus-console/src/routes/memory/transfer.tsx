@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, Field, FilePicker, Input, Select } from '../../ui'
+import { Button, Disclosure, Field, FilePicker, Input, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryClient, queryKeys } from '../../lib/query'
 import { beginActiveRequest } from '../../lib/wait'
@@ -12,6 +12,8 @@ import {
   previewBundleExport, setBundleInstalled, transferCategoryLabels,
   type BundleExportPreview, type BundleExportSelection, type BundleInstallation,
 } from './transfer-data'
+import { CorpusMaintenance } from './corpus'
+import './audit.css'
 import { transferError, useTransferUpload } from './transfer-upload'
 import { MemoryPageHeader } from './memory-page'
 import '../console-pages.css'
@@ -330,6 +332,7 @@ function BundleExportCard() {
 }
 
 export default function MemoryTransferView() {
+  const [corpusOpen, setCorpusOpen] = useState(false)
   return <section className="console-memory-home console-transfer-page" aria-label="导入导出">
     <MemoryPageHeader current="transfer" subtitle="导入导出" />
     <section className="console-transfer" aria-labelledby="transfer-title">
@@ -352,6 +355,10 @@ export default function MemoryTransferView() {
         </section>
         <MemeWikiImportCard />
       </div>
+      <Disclosure summary="学习语料导入导出与完整性预览" open={corpusOpen}
+        onToggle={event => setCorpusOpen(event.currentTarget.open)}>
+        {corpusOpen && <CorpusMaintenance />}
+      </Disclosure>
     </section>
   </section>
 }

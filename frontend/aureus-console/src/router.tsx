@@ -172,13 +172,13 @@ const memoryOperationsRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: MEMORY_OPERATIONS_PATH,
   staticData: wideLayout,
-  component: lazyRouteComponent(() => import('./routes/memory/operations')),
+  component: () => <Navigate to={TEXT_MEMORY_PATH} replace />,
 })
 const memoryInspectionRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: MEMORY_INSPECTION_PATH,
   staticData: wideLayout,
-  component: lazyRouteComponent(() => import('./routes/memory/inspection')),
+  component: () => <Navigate to={TEXT_MEMORY_PATH} replace />,
 })
 // 监控主视图与日志子路由共用同一懒加载组件引用，避免切换时重复挂载或拆分 chunk。
 const monitorComponent = lazyRouteComponent(() => import('./routes/monitor'))

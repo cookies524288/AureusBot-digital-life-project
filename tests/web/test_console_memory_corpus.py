@@ -25,7 +25,7 @@ from tests.web.test_emoji_materials import _png
 from tests.web.test_timeline_api import GOOD, NOW
 
 pytestmark = pytest.mark.browser
-ROUTE = "/memory/inspection"
+ROUTE = "/memory/transfer"
 MONITOR = r"""
 const corpusFetch = window.fetch;
 window.corpusCalls = [];
@@ -113,7 +113,9 @@ def test_console_corpus_packages_confirm_exact_selection_and_unknown_receipt(
             UPLOAD
             + f"const old = {old}; const current = {new};"
             + """
-await wait(() => heading('记忆检修') && button('导入表达方式'), '语料入口');
+await wait(() => heading('导入导出') && document.querySelector('summary'), '导入导出页');
+[...document.querySelectorAll('summary')].at(-1).click();
+await wait(() => button('导入表达方式'), '语料入口');
 if (corpusCalls.length) throw Error('语料打开后抢跑');
 button('导入表达方式').click();
 await wait(() => field(), '打开表达方式表单');
@@ -193,11 +195,11 @@ window.corpusNoReceipt = false; cancel();
             browser,
             """
 button('导出黑话').click(); await wait(() => heading('登录 Aureus'), '导出真实 401');
-if (new URLSearchParams(location.search).get('next') !== '/memory/inspection') throw Error('回跳');
+if (new URLSearchParams(location.search).get('next') !== '/memory/transfer') throw Error('回跳');
 """,
         )
         _form(browser, GOOD)
-        _evaluate(browser, "await wait(() => heading('记忆检修'), '重登回检修');")
+        _evaluate(browser, "await wait(() => heading('导入导出'), '重登回检修');")
 
 
 def test_console_corpus_emoji_register_option_and_read_only_integrity(
@@ -224,6 +226,8 @@ def test_console_corpus_emoji_register_option_and_read_only_integrity(
             UPLOAD
             + f"const material = {package};"
             + """
+await wait(() => heading('导入导出') && document.querySelector('summary'), '导入导出页');
+[...document.querySelectorAll('summary')].at(-1).click();
 await wait(() => button('导入素材集'), '手机语料页');
 if (corpusCalls.length || document.documentElement.scrollWidth > innerWidth)
   throw Error('手机布局');

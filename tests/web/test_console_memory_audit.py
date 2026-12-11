@@ -6,10 +6,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from aureus.common import ManualClock
-from aureus.heartbeat.live import LiveEvent
-from aureus.memory import HistoricalMemory, MemoryEntry, MemoryEvent, MemorySource
-from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
+from aureus.common.sqlite import write_transaction
+from aureus.memory import HistoricalMemory, MemoryEvent, MemorySource
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import _console_browser, _evaluate, _form, _navigate
 from tests.web.test_console_browser import built_console as built_console
@@ -113,7 +111,7 @@ if (new URLSearchParams(location.search).get('next') !== '/memory/flow') throw E
         _evaluate(browser, "await wait(() => heading('记忆流') && text('合成事件 00'), '重登');")
 
 
-def test_console_memory_operations_only_reads_visible_local_audit(
+def test_console_memory_flow_loads_reports_only_when_expanded(
     tmp_path: Path, built_console: None
 ) -> None:
     with (
@@ -121,78 +119,42 @@ def test_console_memory_operations_only_reads_visible_local_audit(
         _console_browser(tmp_path / "chrome", service.origin, 1280, 844) as browser,
         httpx.Client(base_url=service.origin, trust_env=False) as client,
     ):
-        timeline = TimelineDatabase(tmp_path / "pictures.sqlite", ManualClock(NOW))
-        timeline.open()
-        try:
-            visible = timeline.append(
-                "woke_up", "受试移除目标", ActorType.ME, visibility=VisibilityScope.USER_ONLY
-            )
-            hidden = timeline.append(
-                "woke_up", "不可见目标", ActorType.ME, visibility=VisibilityScope.GROUP
-            )
-            assert service.memory.index_more(20, lambda record: MemoryEntry("合成", record.content))
-            for _ in range(7):
-                assert service.memory.set_resources_removed([("live", visible.id)], True)
-                assert service.memory.set_resources_removed([("live", visible.id)], False)
-            assert service.memory.set_resources_removed([("live", hidden.id)], True)
-        finally:
-            timeline.close()
+        with write_transaction(tmp_path / "pictures.sqlite", operation="test.curation") as conn:
+            conn.execute("""CREATE TABLE curation_runs (
+                run_id TEXT, mode TEXT, kind TEXT, scanned INTEGER, merged INTEGER,
+                disabled INTEGER, enriched INTEGER, reverified INTEGER, items TEXT, recorded_at TEXT
+            )""")
         assert client.post("/api/login", json={"password": GOOD}).is_success
-        assert client.get("/api/resources/memory/operations").json()["total"] == 14
         browser.command(
             "Network.setCookie",
             url=service.origin,
             name=SESSION_COOKIE,
             value=client.cookies[SESSION_COOKIE],
         )
-        browser.command("Page.addScriptToEvaluateOnNewDocument", source=MONITOR)
-        _navigate(browser, "/memory/operations")
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+window.reportReads = [];
+const reportFetch = window.fetch;
+window.fetch = (input, options) => {
+  const path = new URL(input instanceof Request ? input.url : input, location.origin).pathname;
+  if (/corrections|curation-reports/.test(path)) reportReads.push(path);
+  return reportFetch(input, options);
+};
+""",
+        )
+        _navigate(browser, "/memory/flow")
         _evaluate(
             browser,
             """
-const rows = () => [...document.querySelectorAll('.console-audit-record')];
-await wait(() => rows().length === 12 && text('第 1 / 2 页'), '可见日志总数');
-if (!rows()[0].innerText.includes('恢复 1 条') || rows().some(row => row.querySelector('button')))
-  throw Error('审计不是恢复目标');
-button('下一页').click(); await wait(() => rows().length === 2 && text('第 2 / 2 页'), '分页');
-document.querySelector('.console-audit a[href="/memory/text"]').click();
-await wait(() => heading('文字记忆') && document.activeElement?.type === 'search', '进入文字目录');
-if (text('不可见目标') || button('恢复所选')) throw Error('进入时不应选中还原目标');
-const find = async () => wait(() => [...document.querySelectorAll('[data-memory-id]')].find(row =>
-  row.textContent.includes('受试移除目标')), '原件在当前可见目录');
-const getRemoved = () => [...document.querySelectorAll('label')].find(label =>
-  label.textContent.includes('查看已移除')).querySelector('input');
-(await find()).querySelector('input').click();
-(await wait(() => button('移除所选'), '选中目标')).click();
-(await wait(() => button('确认移除'), '移除确认')).click();
-await wait(() => text('已移除 1 条') && !document.querySelector('dialog[open]'), '移除回执');
-getRemoved().click(); (await find()).querySelector('input').click();
-(await wait(() => button('恢复所选'), '选中已移除目标')).click();
-(await wait(() => button('确认恢复'), '恢复确认')).click();
-await wait(() => text('已恢复 1 条') && !document.querySelector('dialog[open]'), '恢复回执');
-link('/memory/operations').click();
-await wait(() => rows().length === 12 && text('第 1 / 2 页'), '回到日志');
-button('下一页').click(); await wait(() => rows().length === 4, '两项真实操作已读回');
-window.auditDenied = true;
+await wait(() => heading('记忆流') && document.querySelector('summary.ui-disclosure-summary'),
+  '折叠报告');
+if (reportReads.length) throw Error('折叠状态抢跑查询');
+document.querySelector('summary.ui-disclosure-summary').click();
+await wait(() => text('没有可见的纠错记录') && text('没有策展报告。'), '真实报告回执');
+if (reportReads.length !== 2) throw Error('报告读取次数');
+document.querySelector('summary.ui-disclosure-summary').click();
+await wait(() => !document.querySelector('#corrections-title, #curation-reports-title'),
+  '收起卸载');
 """,
         )
-        assert client.get("/api/resources/memory/operations").json()["total"] == 16
-        service.live.publish(LiveEvent("resources", {"resource": "memory"}))
-        _evaluate(
-            browser,
-            """
-await wait(() => text('合成资源权限撤回') && !document.querySelector('.console-audit-record'),
-  '403 清旧日志');
-window.auditDenied = false;
-""",
-        )
-        service.sessions.revoke_all()
-        _evaluate(
-            browser,
-            """
-button('重新读取').click(); await wait(() => heading('登录 Aureus'), '401');
-if (new URLSearchParams(location.search).get('next') !== '/memory/operations') throw Error('回跳');
-""",
-        )
-        _form(browser, GOOD)
-        _evaluate(browser, "await wait(() => heading('记忆移除') && text('恢复 1 条'), '重登');")

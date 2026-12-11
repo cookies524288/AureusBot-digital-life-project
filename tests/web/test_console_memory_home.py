@@ -112,9 +112,11 @@ return elapsed;
 const initialReads = reads().length;
 const targets = {
   图片记忆:'/memory/images', 记忆流:'/memory/flow', 导入导出:'/memory/transfer',
-  记忆检修:'/memory/inspection', 记忆移除:'/memory/operations', 文字记忆:'/memory/text',
+  文字记忆:'/memory/text',
   人物画像:'/memory/profiles', 关系图:'/memory/graph',
 };
+if (document.querySelector('main a[href="/memory/inspection"], main a[href="/memory/operations"]'))
+  throw Error('仍显示旧入口');
 for (const [title, path] of Object.entries(targets)) {
   const anchor = mainLink(path);
   if (anchor?.textContent !== title) throw Error(`主页入口 ${title}`);
@@ -127,7 +129,7 @@ for (const path of ['/chat', '/people', '/monitor', '/inbox', '/config',
   if (!link(path)) throw Error(`已迁入口或未迁回退丢失 ${path}`);
 }
 const headings = {'/memory/images':'图片记忆', '/memory/flow':'记忆流',
-  '/memory/transfer':'导入导出', '/memory/operations':'记忆移除',
+  '/memory/transfer':'导入导出',
   '/memory/text':'文字记忆', '/memory/profiles':'维护人物画像', '/memory/graph':'关系图'};
 for (const [path, title] of Object.entries(headings)) {
   mainLink(path).click();
@@ -141,16 +143,6 @@ for (const [path, title] of Object.entries(headings)) {
 mainLink('/memory/profiles').click();
 await wait(() => heading('维护人物画像'), '历史返回前的子页');
 history.back(); await wait(home, '浏览器历史返回主页'); await idle();
-mainLink('/memory/inspection').click();
-await wait(() => heading('记忆检修') && button('导入表达方式') && button('完整性预览'),
-  '检修中的语料入口');
-await idle();
-if (memoryCalls.some(call => /inspection|package|integrity-preview/.test(call.path)))
-  throw Error('未主动操作即检修或读语料');
-button('导入表达方式').click();
-await wait(() => document.querySelector('dialog[open] input[type=file]'), '主页可达语料表单');
-button('取消').click(); await wait(() => !document.querySelector('dialog[open]'), '取消语料');
-if (memoryCalls.some(call => /package/.test(call.path))) throw Error('选包前或取消发起语料请求');
 document.querySelector('main a[href="/memory/text"]').click();
 await wait(() => location.pathname === '/memory/text' && document.activeElement.type === 'search',
   '检修维护聚焦');
@@ -243,8 +235,7 @@ window.memoryStatus = 500; button('刷新').click();
 await wait(() => text('合成主页错误 500') && rows().length, '普通错误保留可读资料');
 window.memoryStatus = 0; button('重新读取').click();
 await wait(() => !text('合成主页错误 500'), '手动重试');
-row('段落原文 00').querySelector('button').click();
-(await wait(() => button('修正'), '主页详情')).click();
+row('段落原文 00').querySelector('[aria-label=编辑记忆]').click();
 fill(await wait(() => dialog()?.querySelector('textarea'), '主页编辑草稿'), '合成未保存草稿');
 window.memoryStatus = 403;
 """,
@@ -265,13 +256,14 @@ window.deniedCount = reads().length;
             CONTROLS
             + """
 await sleep(400); if (reads().length !== deniedCount) throw Error('撤权自动重读');
-mainLink('/memory/inspection').click(); await wait(() => heading('记忆检修'), '离开撤权主页');
+mainLink('/memory/transfer').click(); await wait(() => heading('导入导出'), '离开撤权主页');
 link('/memory').click(); await wait(() => text('合成主页错误 403'), '重进仍撤权');
 if (text('段落原文') || text('合成未保存草稿')) throw Error('重进复活撤权资料');
 window.memoryStatus = 0; button('重新读取').click(); await wait(home, '显式恢复授权');
 await idle();
-window.memoryBeforeLeave = reads().length;
-mainLink('/memory/inspection').click(); await wait(() => heading('记忆检修'), '离页停止读取');
+mainLink('/memory/transfer').click();
+await wait(() => heading('导入导出'), '离页停止读取');
+await idle(); window.memoryBeforeLeave = reads().length;
 """,
         )
         service.live.publish(LiveEvent("resources", {"resource": "memory"}))

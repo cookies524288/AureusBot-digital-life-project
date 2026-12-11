@@ -27,6 +27,7 @@ export function parseConsoleDestination(value: unknown): ConsoleDestination | un
 
 export function resolveRootBookmark(hash: string) {
   const page = hash.replace(/^#/, '')
+  if (`/${page}` === MEMORY_OPERATIONS_PATH || `/${page}` === MEMORY_INSPECTION_PATH) return TEXT_MEMORY_PATH
   if (page === 'images') return PICTURE_MEMORY_PATH
   if (page === 'learning') return '/learning'
   const destination = consoleDestinations.find(path => path === `/${page}`)

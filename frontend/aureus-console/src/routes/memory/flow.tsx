@@ -1,11 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { Button, Field, Input, Select } from '../../ui'
+import { Button, Disclosure, Field, Input, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
 import { EmptyState } from '../../ui/EmptyState'
+import { CorrectionOperations } from './correction-operations'
+import { CurationReports } from './curation-reports'
+import './audit.css'
 import { auditPageSize, eventNames, localDateTime, readFlow, type FlowEvent, type FlowFilters } from './audit-data'
 import { AuditPager } from './audit-pager'
 import { displayText, sourceKey } from './text-data'
@@ -32,6 +35,7 @@ function EventDetail({ entry, close, opener }: { entry: FlowEvent; close(): void
 
 export default function MemoryFlowView() {
   const client = useQueryClient()
+  const [reportsOpen, setReportsOpen] = useState(false)
   const [draft, setDraft] = useState(emptyFilters)
   const [selection, setSelection] = useState({ filters: emptyFilters, page: 0 })
   const [preset, setPreset] = useState<{ hours: number; generation: number; draftRevision: number }>()
@@ -134,5 +138,9 @@ export default function MemoryFlowView() {
     </>}
     {current && <EventDetail entry={current} opener={opener} close={() => { setOpened(undefined); setOpener(null) }} />}
     </section>
+    <Disclosure summary="纠错记录与语料报告" open={reportsOpen}
+      onToggle={event => setReportsOpen(event.currentTarget.open)}>
+      {reportsOpen && <><CorrectionOperations /><CurationReports /></>}
+    </Disclosure>
   </section>
 }

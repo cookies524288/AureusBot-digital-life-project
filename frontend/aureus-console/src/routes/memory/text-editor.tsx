@@ -7,14 +7,12 @@ import { runActiveRequest } from '../../lib/wait'
 import { profileTime } from './profile-data'
 import {
   categories, changeLifecycle, displayText, factHash, historyPageSize, isGuided, lifecycleHistory, lifecycleLabels,
-  memoryId, previewLifecycle, readSummary, setTextRemoved, sourceKey, sourceLabel, textMemoryKey, updateText,
-  type LifecycleAction, type LifecyclePlan, type MemorySource, type TextMemory,
+  readSummary, sourceKey, sourceLabel, textMemoryKey, writeMemory,
+  type MemorySource, type TextMemory,
 } from './text-data'
 
-export type TextEditorTarget = { kind: 'detail'; id: string } | { kind: 'correct'; items: TextMemory[] }
-  | { kind: 'remove'; items: TextMemory[]; removed: boolean }
-type EditorMode = { kind: 'detail' } | Exclude<TextEditorTarget, { kind: 'detail' }>
-  | { kind: 'lifecycle'; operation: LifecycleAction; source: MemorySource; initialText: string } | { kind: 'history' }
+export type TextEditorTarget = { id: string; action: 'detail' | 'correct' | 'remove' | 'restore' }
+type EditorMode = TextEditorTarget['action'] | 'history'
 type Run = <Value>(operation: (signal: AbortSignal) => Promise<Value>, apply: (result: Value) => void) => void
 type Change = (message?: string, keepPlan?: boolean) => void
 
@@ -24,22 +22,11 @@ function Fields({ fields }: { fields: Array<[string, string | null | undefined]>
   </div>)}</dl>
 }
 
-function lifecycleActions(item: TextMemory): LifecycleAction[] {
-  if (item.status !== 'active') return []
-  if (item.is_removed) return ['restore']
-  const recall = item.is_enabled ? 'disable' : 'enable'
-  if (item.source?.table !== 'relations') return ['correct', recall, 'remove']
-  return [item.is_frozen ? 'unfreeze' : 'freeze', item.is_protected ? 'unprotect' : 'protect',
-    ...(!item.is_frozen && !item.is_protected ? [recall, 'remove'] as const : [])]
-}
-
-function Details({ item, seeGraph, choose, run, busy, changed, close }: {
-  item: TextMemory; seeGraph?: (search: string) => void; choose: (mode: EditorMode) => void; run: Run
-  busy: boolean; changed: Change; close: () => void
+function Details({ item, seeGraph, choose, close }: {
+  item: TextMemory; seeGraph?: (search: string) => void; choose: (mode: EditorMode) => void; close: () => void
 }) {
   const type = item.kind === 'summary' ? '会话总结事实' : categories[item.labels[0]]
   const isFact = item.labels[0] === 'fact_claims'
-  const guided = isGuided(item)
   const relation = item.source?.table === 'relations'
   const related = [item.actor_label && `人物：${item.actor_label}`, ...(item.evidence ?? []).map(entry =>
     [entry.kind, entry.source ? sourceLabel(entry.source) : entry.reference, entry.status].filter(Boolean).join(' · '))].filter(Boolean).join('\n')
@@ -55,89 +42,13 @@ function Details({ item, seeGraph, choose, run, busy, changed, close }: {
       ['关系状态', relation ? item.is_frozen ? '已冻结' : item.is_protected ? '受保护' : '正常' : null],
     ]} />
     <div className="console-text-controls" role="group" aria-label="记忆操作">
-      {seeGraph && <Button type="button" disabled={busy} onClick={() => {
+      {seeGraph && <Button type="button" onClick={() => {
         close()
         seeGraph((item.actor_label || item.person_key || item.text || '').trim().split(/\s+/)[0].slice(0, 60))
       }}>图谱</Button>}
-      {guided && source ? <>
-        {lifecycleActions(item).map(operation => <Button type="button" key={operation} disabled={busy}
-          onClick={() => choose({ kind: 'lifecycle', operation, source, initialText: displayText(item.text) })}>{lifecycleLabels[operation]}</Button>)}
-        <Button type="button" disabled={busy} onClick={() => choose({ kind: 'history' })}>纠错历史</Button>
-      </> : item.is_removed ? <Button type="button" disabled={busy}
-        onClick={() => choose({ kind: 'remove', items: [item], removed: false })}>恢复</Button> : <>
-        <Button type="button" disabled={busy} onClick={() => choose({ kind: 'correct', items: [item] })}>修正</Button>
-        <Button type="button" disabled={busy} onClick={() => choose({ kind: 'remove', items: [item], removed: true })}>删除</Button>
-        <Button type="button" disabled={busy} onClick={() => run(signal => updateText(item, { is_enabled: !item.is_enabled }, signal), () => {
-          changed(item.is_enabled ? '已停用召回' : '已恢复召回'); close()
-        })}>{item.is_enabled ? '停用召回' : '恢复召回'}</Button>
-      </>}
+      {isGuided(item) && source && <Button onClick={() => choose('history')}>纠错历史</Button>}
     </div>
   </>
-}
-
-function Correct({ items, run, busy, changed, close }: { items: TextMemory[]; run: Run; busy: boolean; changed: Change; close: () => void }) {
-  const [saved, setSaved] = useState(() => items.map(item => displayText(item.text)))
-  const [draft, setDraft] = useState(saved)
-  return <form className="console-text-stack" onSubmit={event => {
-    event.preventDefault()
-    run(async signal => {
-      const confirmed = [...saved]
-      let count = 0
-      try {
-        for (const [index, item] of items.entries()) {
-          if (draft[index] === saved[index]) continue
-          await updateText(item, { text: draft[index] }, signal)
-          confirmed[index] = draft[index]
-          count += 1
-        }
-      } finally {
-        if (count && !signal.aborted) { setSaved(confirmed); changed(`已保存 ${count} 条文字记忆`) }
-      }
-      return count
-    }, () => close())
-  }}>
-    {items.map((item, index) => <label key={memoryId(item)}>{categories[item.labels[0]]}
-      <Textarea required maxLength={20000} rows={5} value={draft[index]} disabled={busy} onChange={event => {
-        const value = event.currentTarget.value
-        setDraft(previous => previous.map((text, position) => position === index ? value : text))
-      }} /></label>)}
-    <Button type="submit" variant="primary" disabled={busy || draft.every((text, index) => text === saved[index])}>保存修正</Button>
-  </form>
-}
-
-function Lifecycle({ initialText, source, operation, visible, busy, run, changed }: {
-  initialText: string; source: MemorySource; operation: LifecycleAction; visible: boolean; busy: boolean; run: Run; changed: Change
-}) {
-  const [draft, setDraft] = useState(initialText)
-  const [plan, setPlan] = useState<LifecyclePlan>()
-  const [status, setStatus] = useState<'applied' | 'undone'>()
-  const label = lifecycleLabels[operation]
-  const recall = (state: LifecyclePlan['state']) => state.is_enabled && !state.is_removed ? '开启' : '关闭'
-  if (plan) return <>
-    {visible && <Fields fields={[
-      ['原件版本', plan.original_version], ['旧值', displayText(plan.before_text)], ['新值', displayText(plan.after_text)],
-      ['影响', `召回${recall(plan.before)} → ${recall(plan.state)}；原件保留`], ['过期时间', profileTime(plan.expires_at)],
-    ]} />}
-    <div className="console-text-controls" role="group" aria-label="纠错计划">
-      {!status && <><Button type="button" disabled={busy} onClick={() => setPlan(undefined)}>返回草稿</Button>
-        <Button type="button" variant="primary" disabled={busy} onClick={() => run(signal => changeLifecycle(plan.plan_id, 'apply', signal), receipt => {
-          setStatus(receipt.status); changed('已执行', true)
-        })}>确认{label}</Button></>}
-      {status === 'applied' && <Button type="button" disabled={busy} onClick={() => run(signal => changeLifecycle(plan.plan_id, 'undo', signal), receipt => {
-        setStatus(receipt.status); changed('已撤销', true)
-      })}>撤销本次操作</Button>}
-    </div>
-    {status && <p role="status">{status === 'applied' ? '已执行' : '已撤销'}</p>}
-  </>
-  return <form className="console-text-stack" onSubmit={event => {
-    event.preventDefault()
-    run(signal => previewLifecycle(source, operation, operation === 'correct' ? draft : undefined, signal), setPlan)
-  }}>
-    <Fields fields={[[ '来源', sourceLabel(source) ]]} />
-    {operation === 'correct' && <Field label="修正正文"><Textarea required rows={6} maxLength={20000} value={draft} disabled={busy}
-      onChange={event => setDraft(event.currentTarget.value)} /></Field>}
-    <Button type="submit" variant="primary" disabled={busy}>生成预览</Button>
-  </form>
 }
 
 function History({ source, run, busy, changed }: { source: MemorySource; run: Run; busy: boolean; changed: Change }) {
@@ -166,12 +77,13 @@ function History({ source, run, busy, changed }: { source: MemorySource; run: Ru
   </>
 }
 
-export function TextEditor({ target, item, close, changed, openGraph }: {
-  target: TextEditorTarget; item?: TextMemory; close: () => void; changed: Change; openGraph?: (search: string) => void
+export function TextEditor({ action, item, close, changed, openGraph }: {
+  action: TextEditorTarget['action']; item: TextMemory; close: () => void; changed: Change; openGraph?: (search: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const controller = useRef<AbortController>(undefined)
-  const [mode, setMode] = useState<EditorMode>(target)
+  const [mode, setMode] = useState<EditorMode>(action)
+  const [draft, setDraft] = useState(displayText(item.text))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [blocked, setBlocked] = useState(false)
@@ -213,9 +125,7 @@ export function TextEditor({ target, item, close, changed, openGraph }: {
       if (!request.signal.aborted) setBusy(false)
     })
   }
-  const label = mode.kind === 'correct' ? '修正记忆' : mode.kind === 'remove' ? (mode.removed ? '移除所选文字记忆' : '恢复所选文字记忆')
-    : mode.kind === 'history' ? '纠错历史' : mode.kind === 'lifecycle' ? lifecycleLabels[mode.operation]
-    : item?.kind === 'summary' ? '会话总结事实' : item ? categories[item.labels[0]] : '文字记忆'
+  const label = { correct: '编辑记忆', remove: '删除记忆', restore: '恢复记忆', history: '纠错历史', detail: categories[item.labels[0]] }[mode]
   function choose(next: EditorMode) { setError(''); setMode(next) }
   return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="ui-dialog console-text-dialog" aria-labelledby="console-text-dialog-title"
     onCancel={event => { event.preventDefault(); if (!busy) close() }}>
@@ -225,22 +135,28 @@ export function TextEditor({ target, item, close, changed, openGraph }: {
       {blocked ? <p>此资料或登录状态已不可用。</p> : summarySource && summary.error
         ? <p role="alert">{summary.error instanceof ApiError && summary.error.status === 404 ? '没有此事实，或当前不可见。' : summary.error.message}</p>
         : summarySource && !detailed ? <p role="status">正在复核事实来源…</p> : <>
-          {mode.kind === 'detail' && detailed && <Details item={detailed} seeGraph={openGraph} run={run} busy={busy} changed={changed} close={close} choose={choose} />}
-          {mode.kind === 'correct' && <Correct items={mode.items} run={run} busy={busy} changed={changed} close={close} />}
-          {mode.kind === 'remove' && <>
-            <p>仅{mode.removed ? '移除' : '恢复'}本页选中的 {mode.items.length} 条文字记忆，不影响其他记录。</p>
-            <p>{mode.removed ? '原件、证据和时间线保留，移除后不再参与召回或导出。' : '恢复仅撤销移除，不会启用原已停用、过期或受限的记录。'}</p>
-            <Button type="button" variant="primary" disabled={busy} onClick={() => run(signal => setTextRemoved(mode.items, mode.removed, signal), receipt => {
-              changed(`已${mode.removed ? '移除' : '恢复'} ${receipt.changed} 条文字记忆`); close()
-            })}>{mode.removed ? '确认移除' : '确认恢复'}</Button>
+          {mode === 'detail' && detailed && <Details item={detailed} seeGraph={openGraph} close={close} choose={choose} />}
+          {mode === 'correct' && <form className="console-text-stack" onSubmit={event => {
+            event.preventDefault()
+            run(signal => writeMemory(item, 'correct', signal, draft), () => { changed('记忆已保存'); close() })
+          }}>
+            <Field label="记忆正文"><Textarea required maxLength={20000} rows={5} value={draft} disabled={busy}
+              onChange={event => setDraft(event.currentTarget.value)} /></Field>
+            <Button type="submit" variant="primary" disabled={busy || !draft.trim() || draft === displayText(item.text)}>保存</Button>
+          </form>}
+          {(mode === 'remove' || mode === 'restore') && <>
+            <p>{displayText(item.text)}</p>
+            <p>{mode === 'remove' ? '删除后将停止召回，可在“查看已移除”中恢复。' : '恢复后沿用这条记忆原有的启停设置。'}</p>
+            <Button variant="primary" disabled={busy} onClick={() => run(signal => writeMemory(item, mode, signal), () => {
+              changed(mode === 'remove' ? '记忆已删除' : '记忆已恢复'); close()
+            })}>{mode === 'remove' ? '确认删除' : '确认恢复'}</Button>
           </>}
-          {mode.kind === 'lifecycle' && <Lifecycle initialText={mode.initialText} source={mode.source} visible={!!detailed}
-            operation={mode.operation} run={run} busy={busy} changed={changed} />}
-          {mode.kind === 'history' && detailed?.source && <History source={detailed.source} run={run} busy={busy} changed={changed} />}
+          {mode === 'history' && detailed?.source && <History source={detailed.source} run={run} busy={busy} changed={changed} />}
+
         </>}
       <div className="console-text-controls">
-        {!blocked && detailed && target.kind === 'detail' && mode.kind !== 'detail' && <Button type="button" disabled={busy} onClick={() => choose({ kind: 'detail' })}>返回详情</Button>}
-        <Button type="button" disabled={busy} onClick={close}>{mode.kind === 'remove' ? '取消' : '关闭'}</Button>
+        {!blocked && detailed && mode === 'history' && <Button type="button" disabled={busy} onClick={() => choose('detail')}>返回详情</Button>}
+        <Button type="button" disabled={busy} onClick={close}>{mode === 'remove' ? '取消' : '关闭'}</Button>
       </div>
     </div>
   </dialog>

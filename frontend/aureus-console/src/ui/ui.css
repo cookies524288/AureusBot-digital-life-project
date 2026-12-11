@@ -729,3 +729,7 @@ dialog::backdrop {
 .ui-tab-list[data-tab-indicator-ready='true'] .ui-tab[aria-selected='true'] {
   background: transparent;
 }
+
+.ui-switch-pixel .ui-switch-track { width:32px; height:18px; border:2px solid var(--rule); border-radius:0; box-shadow:2px 2px var(--rule); }
+.ui-switch-pixel .ui-switch-track::after { width:10px; height:10px; border-radius:0; box-shadow:1px 1px var(--rule); transition-timing-function:steps(3,end); }
+.ui-switch-pixel input:checked + .ui-switch-track::after { transform:translateX(14px); }
