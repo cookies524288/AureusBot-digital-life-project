@@ -153,6 +153,9 @@ async def select_vision_images(
                 digests.add(digest)
                 sender = " ".join((row.sender_name or source.sender_id).split())[:32]
                 label = f"{sender} / {record.timestamp.isoformat(timespec='minutes')}"
+                if attachment.forward_sender:
+                    origin = f"转发引文 · {attachment.forward_sender} · 附件 {position + 1}"
+                    label = f"{origin} / {label}"
                 selected.append(
                     SelectedImage(
                         VisionImage(payload, kind, record.id, label),

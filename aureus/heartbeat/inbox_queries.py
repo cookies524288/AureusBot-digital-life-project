@@ -124,6 +124,8 @@ class InboxImageNote:
 
 def _attachment_data(item: MediaReference) -> tuple[str | bool, ...]:
     base = (item.kind, item.file_id, item.is_emoji)
+    if item.forward_sender:
+        return (*base, item.name, item.forward_sender)
     return (*base, item.name) if item.name else base
 
 
@@ -175,6 +177,10 @@ def _find_visible_message(
 
 def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
     key = _conversation(row)
+    components = json.loads(row["components"])
+    for component in components:
+        if component.get("attachment_indices") is not None:
+            component["attachment_indices"] = tuple(component["attachment_indices"])
     perception = Perception(
         key.platform,
         row["sender_id"],
@@ -189,7 +195,7 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
         source_timestamp=row["source_timestamp"],
         source_message_id=row["source_message_id"],
         attachments=tuple(MediaReference(*value) for value in json.loads(row["attachments"])),
-        components=tuple(MessageComponent(**value) for value in json.loads(row["components"])),
+        components=tuple(MessageComponent(**value) for value in components),
         sender_group_title=row["sender_group_title"],
         sender_group_level=row["sender_group_level"],
     )

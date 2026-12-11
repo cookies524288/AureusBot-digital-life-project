@@ -18,13 +18,20 @@ from aureus.heartbeat import (
     VisibilityScope,
 )
 
-from .qq_rich import card_summary, emoji_id, face_label, file_name, forward_summary
+from .qq_rich import (
+    card_summary,
+    emoji_id,
+    face_label,
+    file_name,
+    forward_card,
+    forward_summary,
+    image_reference,
+)
+from .qq_rich import media_file_id as media_file_id
 
 QQ_CHANNEL_NAME = "qq"
 _ACCOUNT_ID = re.compile(r"[1-9][0-9]{0,19}")
 _MESSAGE_ID = re.compile(r"-?[1-9][0-9]{0,19}")
-# SnowLuma 的动作也接受 URL 和路径，因此只传缓存标识。
-_MEDIA_ID = re.compile(r"[A-Za-z0-9_{}@+=-][A-Za-z0-9_{}@.+=-]{0,255}")
 
 
 def account_id(value: object) -> str | None:
@@ -35,11 +42,6 @@ def account_id(value: object) -> str | None:
 def message_id(value: object) -> str | None:
     """规范 OneBot 事件或发送回执中的消息键。"""
     return _read_id(value, _MESSAGE_ID)
-
-
-def media_file_id(value: object) -> str | None:
-    """只接受可作为 SnowLuma 缓存标识的值。"""
-    return value if isinstance(value, str) and _MEDIA_ID.fullmatch(value) else None
 
 
 def _read_id(value: object, pattern: re.Pattern[str]) -> str | None:
@@ -279,7 +281,10 @@ def read_message_segments(
         if not isinstance(segment, dict) or not isinstance(data := segment.get("data"), dict):
             components.append(MessageComponent("unknown", position))
             continue
-        match segment.get("type"):
+        segment_kind = segment.get("type")
+        if segment_kind == "json" and (card := forward_card(data)) is not None:
+            segment_kind, data = "forward", card
+        match segment_kind:
             case "text" if isinstance(text := data.get("text"), str):
                 parts.append(text)
                 components.append(MessageComponent("text", position, text=text))
@@ -303,28 +308,24 @@ def read_message_segments(
                     MessageComponent("reply", position, target_message_id=target_message)
                 )
             case "image" | "record" | "video" | "file" as kind:
-                index = None
-                file_value = (
-                    data.get("file_id")
-                    or (data.get("id") if kind == "file" else None)
-                    or data.get("file")
-                )
-                if file_id := media_file_id(file_value):
-                    subtype = data.get("sub_type", data.get("subType"))
-                    summary = data.get("summary")
-                    is_emoji = kind == "image" and (
-                        (str(subtype).isdigit() and str(subtype).lstrip("0") not in {"", "4", "9"})
-                        or (isinstance(summary, str) and summary.strip() not in {"", "[图片]"})
+                reference = None
+                if kind == "image":
+                    reference = image_reference(data)
+                else:
+                    file_value = (
+                        data.get("file_id")
+                        or (data.get("id") if kind == "file" else None)
+                        or data.get("file")
                     )
-                    index = len(attachments)
-                    attachments.append(
-                        MediaReference(
+                    if identifier := media_file_id(file_value):
+                        reference = MediaReference(
                             kind,
-                            file_id,
-                            is_emoji,
-                            file_name(data.get("name")) if kind in {"file", "video"} else "",
+                            identifier,
+                            name=file_name(data.get("name")) if kind in {"video", "file"} else "",
                         )
-                    )
+                index = len(attachments) if reference is not None else None
+                if reference is not None:
+                    attachments.append(reference)
                 components.append(
                     MessageComponent(
                         kind,
@@ -349,10 +350,17 @@ def read_message_segments(
                 )
             case "forward":
                 forward_id = media_file_id(data.get("id")) or media_file_id(data.get("resid"))
-                summary = forward_summary(data.get("content", data.get("messages")))
+                start = len(attachments)
+                summary = forward_summary(data.get("content", data.get("messages")), attachments)
                 parts.append(summary)
                 components.append(
-                    MessageComponent("forward", position, text=summary, forward_id=forward_id)
+                    MessageComponent(
+                        "forward",
+                        position,
+                        text=summary,
+                        forward_id=forward_id,
+                        attachment_indices=tuple(range(start, len(attachments))),
+                    )
                 )
             case "json" | "xml":
                 summary = card_summary(data)

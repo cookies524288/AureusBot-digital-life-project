@@ -50,7 +50,7 @@ from .qq_desktop import DesktopError, QQDesktop
 from .qq_directory import QQDirectory
 from .qq_inbox import describe_poke, display_name, group_level, save_delivered
 from .qq_native import allows_route, send_native_action
-from .qq_rich import emoji_id, face_label, short_text
+from .qq_rich import FORWARD_UNAVAILABLE, emoji_id, face_label, short_text
 from .qzone import QzoneChannel
 from .web import HeartbeatHandle
 
@@ -269,7 +269,7 @@ class QQChannel:
         if (
             not self._closing
             and any(
-                item.kind == "forward" and item.forward_id and item.text == "[合并转发]"
+                item.kind == "forward" and item.forward_id and item.text == FORWARD_UNAVAILABLE
                 for item in perception.components
             )
             and len(self._fetching) < _OUTGOING_LIMIT
@@ -321,7 +321,7 @@ class QQChannel:
             if (
                 item.kind == "forward"
                 and item.forward_id
-                and item.text == "[合并转发]"
+                and item.text == FORWARD_UNAVAILABLE
                 and count < 3
             ):
                 if self._transport.socket is not socket or not self._allows_route(route):
@@ -333,14 +333,23 @@ class QQChannel:
                     )
                     segments[item.position] = {
                         "type": "forward",
-                        "data": {"id": item.forward_id, "content": data.get("messages")},
+                        "data": {
+                            "id": item.forward_id,
+                            "content": data.get("messages", data.get("message")),
+                        },
                     }
-                except (OneBotError, OSError, TimeoutError, WebSocketException):
-                    pass
+                except (OneBotError, OSError, TimeoutError, WebSocketException) as error:
+                    logger.warning("QQ 合并转发读取失败（%s）", type(error).__name__)
         if self._transport.socket is socket and self._allows_route(route):
-            content, _, _, _, components = read_message_segments(segments, route.account_id)
+            content, _, _, attachments, components = read_message_segments(
+                segments, route.account_id
+            )
             await self._receive_message(
-                replace(perception, components=components, content=content), route, payload
+                replace(
+                    perception, components=components, content=content, attachments=attachments
+                ),
+                route,
+                payload,
             )
 
     def _poke_cooling_down(self, last: datetime | None) -> bool:

@@ -65,6 +65,7 @@ class MediaReference:
     file_id: str
     is_emoji: bool = False
     name: str = ""
+    forward_sender: str = ""
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,7 @@ class MessageComponent:
     emoji_id: str | None = None
     count: int | None = None
     forward_id: str | None = None
+    attachment_indices: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)

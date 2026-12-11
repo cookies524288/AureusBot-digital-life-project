@@ -33,6 +33,9 @@ class ActionPeer(FakeOneBot):
         super().__init__()
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.originals: dict[str, dict[str, Any]] = {}
+        self.forward_nodes: list[dict[str, Any]] = [
+            {"sender": {"nickname": "回声"}, "message": "苹果换成梨"}
+        ]
         self.writes: list[tuple[str, dict[str, Any]]] = []
         self.media: dict[str, bytes] = {}
         self.failure = ""
@@ -96,7 +99,7 @@ class ActionPeer(FakeOneBot):
                     )
                 continue
             elif method == "get_forward_msg":
-                data = {"messages": [{"sender": {"nickname": "回声"}, "message": "苹果换成梨"}]}
+                data = {"messages": self.forward_nodes}
             else:
                 self.writes.append((method, params))
                 self.seen.set()
@@ -865,3 +868,61 @@ async def test_private_file_only_reads_the_verified_platform_stream(
         ]
         assert streams == ([PLATFORM_URL] if state in {"allowed", "empty"} else [])
         assert not peer.writes
+
+
+@pytest.mark.parametrize("form", ["inline", "forward_id", "json_card"])
+async def test_forward_images_reach_vision_with_original_authors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, form: str
+) -> None:
+    nodes = []
+    for number in range(1, 9):
+        file_id = f"img-{number}"
+        peer.media[file_id] = png(f"#{number:02x}0000")
+        nodes.append(
+            {
+                "sender": {"nickname": f"发言人{number}"},
+                "message": [
+                    {"type": "image", "data": {"file": file_id}},
+                ],
+            }
+        )
+    peer.forward_nodes = nodes
+    if form == "inline":
+        segment = {"type": "forward", "data": {"content": nodes}}
+    elif form == "json_card":
+        card = {
+            "app": "com.tencent.multimsg",
+            "meta": {
+                "detail": {
+                    "resid": "card-8",
+                    "summary": "查看8条转发消息",
+                    "news": [{"text": "仅预览"}],
+                }
+            },
+        }
+        segment = {"type": "json", "data": {"data": json.dumps(card)}}
+    else:
+        segment = {"type": "forward", "data": {"id": "card-8"}}
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        replay.core.heartbeat.update_available_organs(
+            frozenset({"planner", "replyer"}), vision_organs=frozenset({"planner"})
+        )
+        await replay.receive(event(7690, SENDER, "", group=GROUP, message=[segment]))
+        await replay.step()
+        store = replay.core.inbox_store
+        assert store
+        row = store.find_platform_message(KEY, "7690")
+        assert row and row.perception.components[0].attachment_indices == tuple(range(8))
+        assert [i.file_id for i in row.perception.attachments] == list(peer.media)
+        plan = replay.planner.calls[-1][1]
+        prompt = dialogue_text(plan)
+        for number in range(1, 9):
+            assert f"发言人{number}：[图片·附件 {number}]" in prompt
+        assert "仅预览" not in prompt
+        assert len(plan.vision_images) == 3
+        for number, image in zip((8, 7, 6), plan.vision_images, strict=True):
+            assert f"发言人{number} · 附件 {number}" in image.source_label
+            with Image.open(BytesIO(image.data)) as picture:
+                assert picture.getpixel((0, 0)) == (number, 0, 0)
+        lookups = [params for method, params in peer.requests if method == "get_forward_msg"]
+        assert lookups == ([] if form == "inline" else [{"id": "card-8"}])

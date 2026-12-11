@@ -152,6 +152,8 @@ class InboxMedia:
                 )
                 rendered[position] = text
                 if text != "[图片]":
+                    if item.forward_sender:
+                        text = f"[转发引文 · {item.forward_sender} · 附件 {position + 1}] {text}"
                     additions.append(text)
             if not additions:
                 result.append(record)
