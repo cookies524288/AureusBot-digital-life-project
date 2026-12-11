@@ -775,6 +775,7 @@ export interface ApiEndpoints {
       "kind": string;
       "platform": string;
       "recipient_id": string;
+      "sender_id"?: (string) | (null);
       "temporary_group_id"?: (string) | (null);
     };
     response: unknown;

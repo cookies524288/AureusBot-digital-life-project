@@ -4902,6 +4902,24 @@
         "parameters": [
           {
             "in": "query",
+            "name": "sender_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sender Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "platform",
             "required": true,
             "schema": {
