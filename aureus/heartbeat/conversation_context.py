@@ -591,14 +591,19 @@ class ConversationContext:
         key, history = job.history_route, self.platform_history
         if not (
             request.organ_id in self._capabilities.vision_organs
-            and job.selected_images
+            and self.vision.enabled
+            and self.vision.max_images_per_request
+            and job.vision_selection is not None
             and key
             and history
             and self.inbox_store
             and history.permits(key)
         ):
             return request
-        images = await asyncio.to_thread(visible_images, self.inbox_store, key, job.selected_images)
+        selected = await job.vision_selection
+        if not selected:
+            return request
+        images = await asyncio.to_thread(visible_images, self.inbox_store, key, selected)
         return replace(request, vision_images=images) if history.permits(key) else request
 
     async def _targeted_job(self, job: _ReplyJob, plan: Plan) -> _ReplyJob | None:
@@ -644,7 +649,7 @@ class ConversationContext:
         rebuilt = await job.target_builder(target, job.messages)
         return replace(
             rebuilt,
-            selected_images=job.selected_images,
+            vision_selection=job.vision_selection,
             viewport=job.viewport,
             viewport_record_context=job.viewport_record_context,
             history=(

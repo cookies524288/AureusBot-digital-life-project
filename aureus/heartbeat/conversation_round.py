@@ -220,7 +220,7 @@ class _ReplyJob:
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
     image_history: Sequence[TimelineRecord] = ()
-    selected_images: tuple[SelectedImage, ...] = ()
+    vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
     planner_run: "_PlannerRun | None" = None
     emoji_history: Sequence[TimelineRecord] | None = None
     language_scope_key: str | None = None

@@ -3,16 +3,18 @@
 import asyncio
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from aureus.attention import WorkingMemory
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
-from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES
+from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
-from aureus.heartbeat.perception import MessageRoute
+from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage
 from aureus.identity import Identity
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
@@ -324,6 +326,113 @@ async def test_planner_vision_read_runs_while_context_is_enriched(
         assert [image.record_id for image in plan.vision_images] == [message.id, message.id]
     finally:
         release_read.set()
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["silent", "reply", "direct_and_background"])
+async def test_only_visual_calls_wait_for_pictures(tmp_path: Path, mode: str) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "stop.json", clock)
+    planned, plan_returned, described, release = (
+        asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+    )
+    background = mode == "direct_and_background"
+    sent: list[OutgoingMessage] = []
+
+    class GatedOrgans(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                planned.set()
+            if request.organ_id == "vlm":
+                described.set()
+                await release.wait()
+            response = await super().call(request)
+            if request.context.get("task") == "plan":
+                plan_returned.set()
+            return response
+
+    organs = GatedOrgans()
+    if mode == "silent":
+        organs.plan = '{"reply":false,"stay_in_conversation":true}'
+    elif mode in {"reply", "direct_and_background"}:
+        organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+    heart = Heartbeat(
+        clock=clock, timeline=timeline, organs=organs, identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        permissions=PermissionChecker(stop), emergency_stop=stop, inbox_store=store,
+        vision=VisionConfig(max_images_per_request=2, background_descriptions=background),
+    )
+    def acknowledge(message: OutgoingMessage) -> None:
+        if message.kind == MessageKind.REPLY:
+            sent.append(message)
+            assert message.confirm_platform_delivery is not None
+            message.confirm_platform_delivery(f"confirmed-test-reply-{len(sent)}")
+
+    heart.attach_channel("qq", acknowledge, confirms_delivery=True)
+    heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
+    heart.update_available_organs(
+        frozenset({"planner", "replyer", "vlm"}),
+        vision_organs=frozenset({"planner", "replyer"} if background else {"replyer"}),
+    )
+    read_started = asyncio.Event()
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        read_started.set()
+        if not background:
+            await release.wait()
+        return image_bytes(attachment.file_id, size=(8, 4)), "image/png"
+
+    heart.set_inbox_attachment_reader(read)
+    heart.wake_up()
+    try:
+        msg = store.add(Perception(
+            "qq", "owner", "看看这张图", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "example"),
+            attachments=tuple(MediaReference("image", color) for color in ("red", "blue", "green")),
+        ))
+        assert msg is not None
+        heart.on_inbox_message(msg)
+        async with asyncio.timeout(5):
+            await heart.beat()
+            if mode == "reply":
+                await read_started.wait()
+                await plan_returned.wait()
+                assert not release.is_set()
+                release.set()
+            elif mode == "direct_and_background":
+                await planned.wait()
+                await described.wait()
+            await heart.wait_for_thought()
+            await heart.beat()
+            await heart.flush_channel_records()
+            calls = {req.context.get("task"): req for req in organs.requests}
+            assert bool(calls["plan"].vision_images) == background
+            if mode == "silent":
+                assert "reply" not in calls
+            else:
+                assert [pic.record_id for pic in calls["reply"].vision_images] == [msg.id, msg.id]
+            if background:
+                pixels = []
+                for picture in calls["plan"].vision_images:
+                    with Image.open(BytesIO(picture.data)) as decoded:
+                        pixels.append(decoded.getpixel((0, 0)))
+                assert pixels == [(0, 128, 0), (0, 0, 255)]
+                deliveries = timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
+                assert len(deliveries) == 1 and len(sent) == 1
+                assert not release.is_set()
+                release.set()
+                await heart._wait_for_background_images()
+                snapshot = store.get_visible_image(msg.conversation, msg.id, 0)
+                assert snapshot and snapshot[2] == InboxImageNote("vlm", "识别出的内容")
+    finally:
+        planned.set()
+        release.set()
         await heart.shut_down()
         timeline.close()
 

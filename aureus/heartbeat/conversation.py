@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from dataclasses import replace
 
 from aureus.common import (
@@ -101,6 +101,15 @@ def _require_conflict_reply(job: _ReplyJob, plan: Plan | None) -> Plan | None:
 
 
 logger = logging.getLogger(__name__)
+
+
+async def _finish_vision_selection(task: asyncio.Task[tuple[SelectedImage, ...]]) -> None:
+    """回合结束时取消未被视觉器官等待的选图，并收取任务异常。"""
+    if not task.done():
+        task.cancel()
+        await asyncio.wait((task,))
+    if not task.cancelled():
+        task.exception()
 
 
 class ConversationFlow:
@@ -362,6 +371,16 @@ class ConversationFlow:
         job: _ReplyJob,
         register_judgment: Callable[["_PendingJudgment"], None] | None,
     ) -> _ThoughtOutcome:
+        """一次性回合持有按需选图任务，取消时一并收回。"""
+        async with AsyncExitStack() as cleanup:
+            return await self._generate_reply_in_scope(job, register_judgment, cleanup)
+
+    async def _generate_reply_in_scope(
+        self,
+        job: _ReplyJob,
+        register_judgment: Callable[["_PendingJudgment"], None] | None,
+        cleanup: AsyncExitStack,
+    ) -> _ThoughtOutcome:
         """在后台规划、回复；判断从同一份材料并行启动，不回写本轮状态（D110）。"""
         originals = job.messages
         with _time_phase(job, "context_ms"):
@@ -389,6 +408,8 @@ class ConversationFlow:
             vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
             if (
                 self.vision_organs
+                and self.vision.enabled
+                and self.vision.max_images_per_request
                 and job.history_route
                 and self.platform_history
                 and self.inbox_store
@@ -408,6 +429,8 @@ class ConversationFlow:
                     ),
                     name="planner-vision-selection",
                 )
+                cleanup.push_async_callback(_finish_vision_selection, vision_selection)
+                job = replace(job, vision_selection=vision_selection)
             try:
                 if (
                     job.history_route
@@ -444,8 +467,6 @@ class ConversationFlow:
                         self.feedback._start_judgment(job, register_judgment)
                     with _time_phase(job, "memory_recall_ms"):
                         recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
-                if vision_selection is not None:
-                    job = replace(job, selected_images=await vision_selection)
             except BaseException:
                 if vision_selection is not None:
                     vision_selection.cancel()
