@@ -374,7 +374,7 @@
 | 3.235 | D369 | [开发手册与公共资源复用](tasks/3.235-developer-handbook.md) | 已完成 |
 | 3.236 | D370 | [QQ 聊天记录查询](tasks/3.236-qq-chat-history.md) | 已合入，待实机验收 |
 | 3.237 | D371 | [QQ 合并转发阅读](tasks/3.237-qq-forward-reading.md) | 已完成，维护者已验收 |
-| 3.238 | D372 | [长期记忆筛选与卡片维护](tasks/3.238-long-term-memory-filter-and-ui.md) | 实现中 |
+| 3.238 | D372 | [长期记忆筛选与卡片维护](tasks/3.238-long-term-memory-filter-and-ui.md) | 复审通过，待实机验收 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：

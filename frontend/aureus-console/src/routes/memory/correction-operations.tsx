@@ -76,4 +76,3 @@ export function CorrectionOperations() {
       confirmLabel="确认回滚" pending={pending} onConfirm={confirm} onCancel={() => setSelected(undefined)} />
   </section>
 }
-
