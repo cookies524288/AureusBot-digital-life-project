@@ -76,6 +76,7 @@ from aureus.heartbeat.deps import (
 )
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.inbox_images import InboxImageIndex
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.language_runner import (
     learning_evidence_available,
@@ -632,6 +633,13 @@ def open_core(
                 allows_emoji_delivery=heartbeat.allows_emoji_delivery,
                 bot_names=heartbeat.bot_names,
             )
+            if runtime.qq.inbox_media_enabled:
+                qq.attachments.archive = InboxMediaArchive(
+                    paths.database_file, paths.data_dir / "media" / "inbox", the_clock,
+                    max_bytes=runtime.qq.inbox_media_max_bytes,
+                    total_bytes=runtime.qq.inbox_media_total_megabytes * BYTES_PER_MEGABYTE,
+                    retention_days=runtime.qq.media_retention_days,
+                )
             qzone = QzonePlatform(
                 paths.database_file,
                 runtime.qzone,

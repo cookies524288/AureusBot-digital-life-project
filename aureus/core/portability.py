@@ -83,11 +83,19 @@ def _database_copy(database_file: Path) -> bytes:
             copy_path.unlink(missing_ok=True)
 
 
-def _files_under(folder: Path) -> list[Path]:
+def _files_under(folder: Path, *, include_hidden: bool = True) -> list[Path]:
     """文件夹里所有普通文件，按名字排序；文件夹不存在时返回空。"""
     if not folder.is_dir():
         return []
-    return sorted(path for path in folder.rglob("*") if path.is_file())
+    return sorted(
+        path
+        for path in folder.rglob("*")
+        if path.is_file()
+        and (
+            include_hidden
+            or not any(part.startswith(".") for part in path.relative_to(folder).parts)
+        )
+    )
 
 
 def exportable_paths(paths: AureusPaths, *, include_logs: bool) -> list[Path]:
@@ -99,11 +107,17 @@ def exportable_paths(paths: AureusPaths, *, include_logs: bool) -> list[Path]:
     home = paths.home.resolve()
     lock_markers = {paths.home / name for name in LOCK_MARKER_NAMES}
     candidates = [paths.runtime_config_file, paths.identity_file, paths.models_config_file]
-    folders = [paths.diary_dir, paths.memory_dir, paths.skills_dir]
+    folders = [
+        paths.diary_dir,
+        paths.memory_dir,
+        paths.skills_dir,
+    ]
     if include_logs:
         folders.append(paths.log_dir)
     for folder in folders:
         candidates.extend(_files_under(folder))
+    for folder in (paths.inbox_media_dir, paths.avatar_dir):
+        candidates.extend(_files_under(folder, include_hidden=False))
     candidates.extend(_plugin_export_paths(paths.plugins_dir))
     candidates.extend(_theme_export_paths(paths.themes_dir))
     candidates.append(paths.database_file)
@@ -257,7 +271,14 @@ _ALLOWED_FILES = frozenset(
         f"plugins/{PLUGIN_STATE_FILENAME}",
     }
 )
-_ALLOWED_FOLDERS = ("data/diary/", "data/memory/", "data/skills/", "data/logs/")
+_ALLOWED_FOLDERS = (
+    "data/diary/",
+    "data/memory/",
+    "data/skills/",
+    "data/logs/",
+    "data/media/inbox/",
+    "data/avatar/",
+)
 
 
 def _check_member_name(name: str) -> None:

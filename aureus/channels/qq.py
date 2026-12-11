@@ -21,7 +21,6 @@ from aureus.common.async_cleanup import finish_after, wait_for_cleanup
 from aureus.common.image_signatures import image_mime as _image_mime
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat import (
-    MediaReference,
     MessageKind,
     MessageRoute,
     OutgoingMessage,
@@ -42,16 +41,16 @@ from .onebot import (
     decode_reaction_notice,
     decode_recall_notice,
     encode_message,
-    media_file_id,
     message_id,
     read_message_segments,
 )
-from .onebot_transport import OneBotError, OneBotTransport, decode_media_base64
+from .onebot_transport import OneBotError, OneBotTransport
+from .qq_attachments import QQAttachments
 from .qq_desktop import DesktopError, QQDesktop
 from .qq_directory import QQDirectory
 from .qq_inbox import describe_poke, display_name, group_level, save_delivered
 from .qq_native import allows_route, send_native_action
-from .qq_rich import attachment_mime, emoji_id, face_label, platform_media_url, short_text
+from .qq_rich import emoji_id, face_label, short_text
 from .qzone import QzoneChannel
 from .web import HeartbeatHandle
 
@@ -59,8 +58,6 @@ logger = logging.getLogger(__name__)
 # 跨连接保留最近收取的消息，限制进程长期运行的占用。
 _RECENT_MESSAGE_LIMIT = 16_384
 _OUTGOING_LIMIT = 64
-# 转码结果位于单个 WebSocket 帧，编码后需给 OneBot 的 JSON 信封留空间。
-_MP3_LIMIT = 700 * 1024
 
 type _ActionKey = tuple[ConversationKey, str, QQChatAction]
 type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
@@ -109,9 +106,19 @@ class QQChannel:
         )
         self.qzone = QzoneChannel(self._transport)
         self.desktop = QQDesktop(
-            self._transport, self.allows_inbox_conversation, self._save_delivered,
+            self._transport,
+            self.allows_inbox_conversation,
+            self._save_delivered,
             is_owner=self._is_owner,
         )
+        self.attachments = QQAttachments(
+            self._transport,
+            self.desktop,
+            inbox_store,
+            self.allows_inbox_perception,
+            config.inbound_event_queue_limit,
+        )
+        self.read_inbox_attachment = self.attachments.read
         directory = QQDirectory(self._transport, self._clock, config.account_id, self._allows_route)
         self.list_available_groups = directory.list_available_groups
         self.list_available_friends = directory.list_available_friends
@@ -155,6 +162,7 @@ class QQChannel:
 
     async def _drain_sends(self) -> None:
         async with finish_after(self._drain_social_notifications), finish_after(self._disconnect):
+            await self.attachments.close()
             sending = set(self._sending)
             tasks = [
                 *self._fetching.values(),
@@ -188,8 +196,11 @@ class QQChannel:
 
     def _allows_route(self, route: MessageRoute | ConversationKey) -> bool:
         return allows_route(
-            route, self._config.account_id, self._test_group,
-            self._config.allowed_group_id, self._is_owner,
+            route,
+            self._config.account_id,
+            self._test_group,
+            self._config.allowed_group_id,
+            self._is_owner,
         )
 
     def status(self) -> dict[str, bool | str | None]:
@@ -476,107 +487,6 @@ class QQChannel:
             and self._allows_route(route)
         )
 
-    async def read_inbox_attachment(
-        self, perception: Perception, attachment: MediaReference
-    ) -> tuple[bytes, str] | None:
-        """以当前已验证连接取回获准会话里的附件字节和媒体类型。"""
-        socket = self._transport.socket
-        file_id = media_file_id(attachment.file_id)
-        if (
-            socket is None
-            or file_id is None
-            or attachment not in perception.attachments
-            or not self.allows_inbox_perception(perception)
-        ):
-            return None
-        key = ConversationKey.from_perception(perception)
-        store, route = self._inbox_store, perception.route
-
-        def current() -> bool:
-            if self._transport.socket is not socket or not self.allows_inbox_perception(perception):
-                return False
-            row = store.find_platform_message(key, route.message_id) if store and route else None
-            return (
-                row is not None
-                and row.perception.sender_id == perception.sender_id
-                and row.perception.visibility == perception.visibility
-                and attachment in row.perception.attachments
-            )
-
-        if not current():
-            return None
-        try:
-            if attachment.kind == "image":
-                data = await self._transport.download_image(socket, file_id)
-                if current() and (mime := _image_mime(data)):
-                    return data, mime
-            elif attachment.kind == "record":
-                response = await self._transport.call(
-                    socket, "get_record", {"file_id": file_id, "out_format": "mp3"}
-                )
-                data = decode_media_base64(response.get("base64"), _MP3_LIMIT)
-                if (
-                    current()
-                    and data
-                    and (
-                        data.startswith(b"ID3")
-                        or (len(data) >= 4 and data[0] == 255 and data[1] >= 224)
-                    )
-                ):
-                    return data, "audio/mpeg"
-            elif store is not None and route is not None and key.temporary_group_id is None:
-                source = store.find_platform_message(key, route.message_id)
-                if source is None:
-                    return None
-                response = await self.desktop.verified_message_data(socket, key, source)
-                segments = response.get("message")
-                if not isinstance(segments, list):
-                    return None
-                matched = next(
-                    (
-                        segment["data"]
-                        for segment in segments
-                        if isinstance(segment, dict)
-                        and segment.get("type") == attachment.kind
-                        and isinstance(segment.get("data"), dict)
-                        and file_id
-                        in (
-                            segment["data"].get("id"),
-                            segment["data"].get("file_id"),
-                            segment["data"].get("file"),
-                        )
-                    ),
-                    None,
-                )
-                if matched is None or not current():
-                    return None
-                if attachment.kind == "file":
-                    method = "get_group_file_url" if key.kind == "group" else "get_private_file_url"
-                    params = {
-                        "group_id" if key.kind == "group" else "user_id": key.recipient_id,
-                        "file_id": file_id,
-                    }
-                    if key.kind == "private" and (
-                        file_hash := media_file_id(matched.get("file_hash"))
-                    ):
-                        params["file_hash"] = file_hash
-                    matched = await self._transport.call(socket, method, params)
-                url = platform_media_url(matched.get("url"))
-                if url and current():
-                    data = await self._transport.download_platform_media(socket, url)
-                    if current() and (mime := attachment_mime(data, attachment.name)):
-                        return data, mime
-        except (
-            OSError,
-            TimeoutError,
-            WebSocketException,
-            OneBotError,
-            DesktopError,
-            SQLiteError,
-        ) as error:
-            logger.debug("QQ 附件暂不可用（%s）", type(error).__name__)
-        return None
-
     async def _save_inbox(
         self,
         perception: Perception,
@@ -622,6 +532,7 @@ class QQChannel:
             logger.exception("QQ 收件箱写入失败")
             return False
         if message is not None:
+            await self.attachments.enqueue(message)
             if self._on_inbox_message is not None:
                 result = self._on_inbox_message(message)
                 if inspect.isawaitable(result):
@@ -688,8 +599,7 @@ class QQChannel:
         ):
             raise OneBotError("QQ 回址无效")
         if message.qq_action is not None and (
-            not self._config.chat_actions_enabled
-            or message.emoji_digest is not None
+            not self._config.chat_actions_enabled or message.emoji_digest is not None
         ):
             raise OneBotError("此会话未获准发送 QQ 动作")
         if message.quote_source and not self.can_quote_reply(route):
@@ -718,7 +628,11 @@ class QQChannel:
                 raise OneBotError("同一原件的相同动作已在发送或已成功")
         task = asyncio.create_task(
             self._send(
-                socket, message, route, self._last_send.get(conversation), action_key,
+                socket,
+                message,
+                route,
+                self._last_send.get(conversation),
+                action_key,
                 native=native,
             ),
             name="aureus-onebot-send",
@@ -1025,7 +939,8 @@ class QQChannel:
             if message.report_delivery_failure is not None:
                 detail = error.detail if isinstance(error, DesktopError) else str(error)
                 message.report_delivery_failure(
-                    detail if native and isinstance(error, (OneBotError, DesktopError, ValueError))
+                    detail
+                    if native and isinstance(error, (OneBotError, DesktopError, ValueError))
                     else "QQ 未确认这段回复投递成功。"
                 )
             return

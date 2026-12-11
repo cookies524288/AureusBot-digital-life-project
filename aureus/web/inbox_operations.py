@@ -75,6 +75,8 @@ def register_inbox_operations(
     async def known_conversation(key: ConversationKey) -> QQDesktop:
         if desktop is None or store is None or clock is None:
             raise HTTPException(503, "当前运行未接入 QQ 桌面操作。")
+        if key.temporary_group_id is not None:
+            raise HTTPException(403, "临时会话不支持网页 QQ 操作。")
         desktop_service = desktop
         await bridge.run(lambda: desktop_service.ready(key), name="qq.ready")
         if not await asyncio.to_thread(store.list_messages, key, limit=1, visible_to_user=True):

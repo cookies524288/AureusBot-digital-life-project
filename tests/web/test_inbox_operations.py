@@ -131,6 +131,10 @@ async def test_desktop_checks_confirmation_scope_and_echo_before_receipt(tmp_pat
                 qq_avatars=QQAvatars(
                     channel.desktop,
                     clock,
+                    tmp_path / "avatar",
+                    cache_hours=1,
+                    negative_seconds=60,
+                    retention_days=30,
                     transport=httpx.MockTransport(fetch_avatar),
                 ),
             )
@@ -185,7 +189,7 @@ async def test_desktop_checks_confirmation_scope_and_echo_before_receipt(tmp_pat
                     redirect_avatar = True
                     assert (await client.get(direct, params=private)).status_code == 404
                     assert fetches == [avatar_url, avatar_url]
-                    clock.advance(timedelta(minutes=6))
+                    clock.advance(timedelta(hours=2))
                     avatar_url = "https://unlisted.invalid/photo"
                     expired = await client.get(photo, params=SCOPE)
                     assert expired.status_code == 404

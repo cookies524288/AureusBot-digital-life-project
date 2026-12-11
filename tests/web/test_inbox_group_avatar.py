@@ -60,7 +60,15 @@ async def test_inbox_group_avatar_cache_and_access(tmp_path: Path) -> None:
         clock=clock,
         inbox_store=store,
         allows_inbox_conversation=allows,
-        qq_avatars=QQAvatars(channel.desktop, clock, transport=httpx.MockTransport(fetch)),
+        qq_avatars=QQAvatars(
+            channel.desktop,
+            clock,
+            tmp_path / "avatar",
+            cache_hours=1,
+            negative_seconds=60,
+            retention_days=30,
+            transport=httpx.MockTransport(fetch),
+        ),
     )
     try:
         async with httpx.AsyncClient(
@@ -96,8 +104,49 @@ async def test_inbox_group_avatar_cache_and_access(tmp_path: Path) -> None:
 
             revoked = False
             redirect = True
-            clock.advance(timedelta(minutes=6))
+            clock.advance(timedelta(hours=2))
             assert (await client.get(PATH, params=SCOPE)).status_code == 404
             assert fetches == [source, source]
     finally:
         rig.close()
+
+
+@pytest.mark.asyncio
+async def test_avatar_survives_restart_and_temporary_failure(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    channel = QQChannel(QQConfig(), None, Receiver(), lambda _: False)
+    group = ConversationKey(**SCOPE)
+    requests = 0
+
+    def fetch(request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        if requests > 1:
+            raise httpx.ConnectError("模拟断线", request=request)
+        return httpx.Response(
+            200, headers={"Content-Type": "image/png"}, stream=httpx.ByteStream(PNG)
+        )
+
+    def new_service() -> QQAvatars:
+        return QQAvatars(
+            channel.desktop,
+            clock,
+            tmp_path,
+            cache_hours=1,
+            negative_seconds=60,
+            retention_days=2,
+            transport=httpx.MockTransport(fetch),
+        )
+
+    photo = PNG, "image/png"
+    assert await new_service().read_group(group, lambda: True) == photo
+    assert await new_service().read_group(group, lambda: True) == photo
+    assert requests == 1
+    clock.advance(timedelta(hours=2))
+    assert await new_service().read_group(group, lambda: False) is None
+    assert requests == 1
+    assert await new_service().read_group(group, lambda: True) == photo
+    assert requests == 2
+    clock.advance(timedelta(days=3))
+    assert await new_service().read_group(group, lambda: True) is None
+    assert not list(tmp_path.glob("*.avatar"))

@@ -188,7 +188,14 @@ def open_web(
                     if core.qq is not None
                     else None,
                     qq_desktop=core.qq.desktop if core.qq is not None else None,
-                    qq_avatars=QQAvatars(core.qq.desktop, clock)
+                    qq_avatars=QQAvatars(
+                        core.qq.desktop,
+                        clock,
+                        core.paths.data_dir / "avatar" / "remote",
+                        cache_hours=core.settings.runtime.qq.avatar_cache_hours,
+                        negative_seconds=core.settings.runtime.qq.avatar_negative_seconds,
+                        retention_days=core.settings.runtime.qq.media_retention_days,
+                    )
                     if core.qq is not None and flags.qq_avatars_enabled
                     else None,
                     allows_qq_delivery=core.heartbeat.allows_emoji_delivery,

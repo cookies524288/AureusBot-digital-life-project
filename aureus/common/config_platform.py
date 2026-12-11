@@ -251,6 +251,16 @@ class QQConfig(BaseModel):
             readonly_reason="此项只能在本机配置文件修改。",
         ),
     ] = False
+    inbox_media_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    inbox_media_max_bytes: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=8 * 1024 * 1024, ge=1, le=8 * 1024 * 1024
+    )
+    inbox_media_total_megabytes: Annotated[int, FILE_ONLY_FIELD] = Field(
+        default=1024, ge=1, le=1024 * 1024
+    )
+    media_retention_days: Annotated[int, FILE_ONLY_FIELD] = Field(default=30, ge=0, le=3650)
+    avatar_cache_hours: Annotated[int, FILE_ONLY_FIELD] = Field(default=24, ge=1, le=8760)
+    avatar_negative_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(default=300, ge=1, le=86400)
     endpoint: Annotated[
         str,
         meta_field(

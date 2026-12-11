@@ -121,6 +121,8 @@ class AureusPaths:
     memory_dir: Path = field(init=False)  # 记忆
     skills_dir: Path = field(init=False)  # 技能
     chat_assets_dir: Path = field(init=False)
+    inbox_media_dir: Path = field(init=False)
+    avatar_dir: Path = field(init=False)
     snapshots_dir: Path = field(init=False)  # 定期快照
     plugins_dir: Path = field(init=False)  # 本地 UI 插件目录（D229）
     themes_dir: Path = field(init=False)  # 用户材质包（D310）
@@ -148,6 +150,8 @@ class AureusPaths:
             "memory_dir": data_dir / "memory",
             "skills_dir": data_dir / "skills",
             "chat_assets_dir": data_dir / "chat_assets",
+            "inbox_media_dir": data_dir / "media" / "inbox",
+            "avatar_dir": data_dir / "avatar",
             "snapshots_dir": data_dir / "snapshots",
             "plugins_dir": self.home / "plugins",
             "themes_dir": self.home / "themes",
@@ -172,6 +176,8 @@ class AureusPaths:
             self.diary_dir,
             self.memory_dir,
             self.skills_dir,
+            self.inbox_media_dir,
+            self.avatar_dir,
             self.snapshots_dir,
             self.themes_dir,
         )

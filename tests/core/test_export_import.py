@@ -90,6 +90,30 @@ def test_export_import_roundtrips_theme_directory(tmp_path: Path) -> None:
     )
 
 
+def test_export_import_roundtrips_persistent_media(tmp_path: Path) -> None:
+    source = AureusPaths(tmp_path / "source-media")
+    target = AureusPaths(tmp_path / "target-media")
+    populate(source)
+    files = {
+        source.inbox_media_dir / "a" * 0 if False else source.inbox_media_dir / "abc": b"PNG-media",
+        source.avatar_dir / "remote" / "key.image": b"avatar",
+        source.avatar_dir / "remote" / "key.json": b"{}",
+    }
+    for path, data in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    (source.inbox_media_dir / ".partial.tmp").write_bytes(b"ignore")
+    archive = tmp_path / "media.zip"
+    export_data(source, archive, CLOCK)
+    assert "data/media/inbox/abc" in names(archive)
+    assert "data/avatar/remote/key.image" in names(archive)
+    assert "data/avatar/remote/key.json" in names(archive)
+    assert "data/media/inbox/.partial.tmp" not in names(archive)
+    import_data(target, archive, CLOCK)
+    assert (target.inbox_media_dir / "abc").read_bytes() == b"PNG-media"
+    assert (target.avatar_dir / "remote" / "key.image").read_bytes() == b"avatar"
+
+
 def records(paths: AureusPaths) -> list[str]:
     database = TimelineDatabase(paths.database_file)
     database.open()
