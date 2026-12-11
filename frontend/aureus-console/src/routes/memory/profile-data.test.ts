@@ -16,7 +16,7 @@ test('画像目标、默认最新、历史查询和分页使用原 API', async (
   await browseProfiles({ search: '  群名片  ', includeVersions: false, page: 0 }, signal)
   await browseProfiles({ search: '12', includeVersions: true, page: 2 }, signal)
   const params = fetch.mock.calls.map(([path]) => Object.fromEntries(new URL(path as string, 'http://example.invalid').searchParams))
-  expect(params).toEqual([{ q: '群名片', offset: '0', limit: '12' },
+  expect(params).toEqual([{ q: '群名片', offset: '0', limit: '12', include_versions: 'false' },
     { q: '12', offset: '24', limit: '12', include_versions: 'true' }])
   expect(fetch.mock.calls[1][1]).toMatchObject({ signal, credentials: 'same-origin' })
 })

@@ -233,7 +233,11 @@ async def test_local_profile_aliases_reach_only_the_exact_accounts_reply(
         base_url = "/api/resources/profiles"
         primary = f"{base_url}/{profiles['account-a:2']['id']}/aliases"
         prior = f"{base_url}/{profiles['account-a:1']['id']}/aliases"
-        pending = f"{base_url}/{profiles['unmapped:1']['id']}/aliases"
+        pending_record = rig.people.historical_record(
+            "sample", HistoricalKind.PROFILE_SNAPSHOT, "unmapped:1"
+        )
+        assert pending_record is not None
+        pending = f"{base_url}/{pending_record.id}/aliases"
         origin = {"Origin": "http://testserver"}
         web.cookies.clear()
         assert web.get(primary).status_code == 401
@@ -243,7 +247,7 @@ async def test_local_profile_aliases_reach_only_the_exact_accounts_reply(
         assert response.status_code == 200, response.text
         assert response.json()["effective_aliases"] == ["甲原有别名"]
         assert profiles["account-a:2"]["can_edit_aliases"]
-        assert not profiles["unmapped:1"]["can_edit_aliases"]
+        assert "unmapped:1" not in profiles
         assert web.patch(primary, json={"aliases": ["越权"]}).status_code == 403
         assert web.get(pending).status_code == 404
         assert web.patch(pending, json={"aliases": ["不可关联"]}, headers=origin).status_code == 404

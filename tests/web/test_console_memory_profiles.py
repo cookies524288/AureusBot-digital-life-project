@@ -118,6 +118,11 @@ def _publish(people: PeopleDirectory) -> None:
         )
         for version in (1, 2)
     )
+    records.extend(
+        HistoricalRecord(instance="synthetic", kind=HistoricalKind.PROFILE_SNAPSHOT,
+                         source_key=f"other-{i}", subject_key=f"person-{i}", summary=f"近况 {i}")
+        for i in range(1, 14)
+    )
     people.publish_history(records)
 
 
@@ -220,7 +225,7 @@ def test_profile_candidate_search_versions_paging_and_permission(
             + """
 await wait(() => heading('维护人物画像') && button('下一页'), '首读缺少分页');
 if (document.activeElement !== search()) throw Error('直接打开未聚焦搜索');
-if (versions().checked || text('合成画像版本 1')) throw Error('默认错误展示历史');
+if (!versions().checked) throw Error('默认未显示最近三份画像');
 button('下一页').click();
 await wait(() => text('第 2 / 2 页'), '下一页未读取');
 const jump = document.querySelector('[inputmode=numeric]');
@@ -229,7 +234,7 @@ await wait(() => text('第 1 / 2 页'), '跳页没有生效');
 set(search(), '合成群名片'); await sleep(16); search().form.requestSubmit();
 await wait(() => text('合成画像版本 2') && text('第 1 / 1 页'), '未按群名片查询');
 versions().click();
-await wait(() => text('合成画像版本 1'), '历史版本未返回');
+await wait(() => !text('合成画像版本 1') && text('合成画像版本 2'), '只看最新版本未生效');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('手机内容横向溢出');
 """,
         )

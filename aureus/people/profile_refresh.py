@@ -62,7 +62,8 @@ def active_id(event: Row | None) -> int | None:
 def version(conn: Connection, person_id: int, version_id: int | None) -> Row | None:
     """按人物与版本双键读取生成结果。"""
     return conn.execute(
-        "SELECT * FROM people_profile_refresh_versions WHERE person_id=? AND id=?",
+        "SELECT * FROM people_profile_refresh_versions WHERE person_id=? AND id=? "
+        "AND trim(summary) <> ''",
         (person_id, version_id),
     ).fetchone()
 

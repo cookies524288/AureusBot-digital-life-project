@@ -676,15 +676,12 @@ class PeopleDirectory:
         offset: int,
         limit: int,
         *,
-        include_versions: bool = False,
+        include_versions: bool = True,
         refresh_visible: RefreshVisible | None = None,
     ) -> tuple[list[dict[str, object]], int]:
-        """在同一个目录中浏览人物和画像，不合并同名档案。
-
-        人物条目附带账号，网页在旧档案没有名字时按账号显示（D130）。
-        """
+        """只浏览有已绑定画像的人物，按人物限制可见版本数。"""
         with closing(open_connection(self._db_path, read_only=True)) as conn:
-            items, total = history.browse_profile_resources(
+            return history.browse_profile_resources(
                 conn,
                 query,
                 offset,
@@ -692,17 +689,6 @@ class PeopleDirectory:
                 include_versions=include_versions,
                 refresh_visible=refresh_visible or self.profile_refresh_visible,
             )
-            for item in items:
-                if item.get("entry_type") == "person":
-                    item["accounts"] = [
-                        [str(row["platform"]), str(row["account_id"])]
-                        for row in conn.execute(
-                            "SELECT platform, account_id FROM accounts WHERE person_id = ? "
-                            "ORDER BY platform, account_id",
-                            (item["person_id"],),
-                        )
-                    ]
-            return items, total
 
     def profile_alias_details(self, profile_id: int) -> ProfileAliases | None:
         """按画像原件读取别名；未经账号关联的原件没有维护入口。"""

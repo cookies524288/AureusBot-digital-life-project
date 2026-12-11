@@ -10,6 +10,7 @@ from sqlite3 import Connection, Row
 from typing import Literal
 
 from aureus.common import Clock
+from aureus.common.profile_retention import EXPIRE_PROFILE_BODY
 from aureus.common.sqlite import open_connection
 from aureus.memory import MemoryIndex, SummaryScope
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
@@ -92,6 +93,12 @@ class ProfileRefresh:
                 now.isoformat(),
             ),
         ).fetchone()
+        conn.execute(
+            EXPIRE_PROFILE_BODY + " WHERE person_id=? AND summary<>'' AND id NOT IN "
+            "(SELECT id FROM people_profile_refresh_versions WHERE person_id=? "
+            "ORDER BY id DESC LIMIT 3)",
+            (person_id, person_id),
+        )
         live, _ = profiles.state(conn, person_id)
         profiles.event(
             conn,
@@ -156,7 +163,7 @@ class ProfileRefresh:
         *,
         historical: bool = False,
     ) -> bool:
-        if row is None:
+        if row is None or not row["summary"].strip():
             return False
         stored = json.loads(row["facts"])
         facts = self.memory.profile_refresh_facts(
@@ -196,7 +203,11 @@ class ProfileRefresh:
                     "id": current["id"],
                     "summary": current["summary"],
                     "recorded_at": current["recorded_at"],
-                    "can_rollback": bool(live),
+                    "can_rollback": bool(live)
+                    and (
+                        live["previous_id"] is None
+                        or profiles.version(conn, person_id, live["previous_id"]) is not None
+                    ),
                 }
             if (
                 suggestion is not None
@@ -235,6 +246,8 @@ class ProfileRefresh:
                     return False
                 previous = live["previous_id"] if live["action"] != "rollback" else None
                 older = profiles.version(conn, person_id, previous)
+                if previous is not None and older is None:
+                    return False
                 if older is not None and (
                     older["manual_version"] != manual
                     or not self._visible(conn, older, allows, historical=True)

@@ -15,10 +15,10 @@ import { MemoryPageHeader } from './memory-page'
 const pictureIdentity = (item: PictureEntry) => `${item.kind ?? 'inbox'}-${item.id}`
 
 function PictureImage({ item, full = false }: { item: PictureEntry; full?: boolean }) {
-  const source = pictureMedia(item)
+  const source = full || item.digest ? pictureMedia(item) : undefined
   const [failed, setFailed] = useState(false)
   if (!source || failed) return <span className="console-picture-placeholder">
-    {source ? '原图暂不可用' : '原图未归档'}
+    {source ? '原图暂不可用' : '仅有引用'}
   </span>
   return <img src={source} alt={full ? '原图' : ''} loading={full ? 'eager' : 'lazy'} onError={() => setFailed(true)} />
 }
@@ -42,7 +42,7 @@ function PictureDetails({ item, close, similar }: {
         {date && <p><strong>时间：</strong>{date}</p>}
         {source && <p><strong>来源：</strong>{source}</p>}
         {item.status && <p><strong>状态：</strong>{pictureStatus(item.status)}</p>}
-        {!item.digest && <p><strong>原图：</strong>未归档</p>}
+        {!item.digest && <p><strong>归档状态：</strong>仅有引用</p>}
         {item.score !== undefined && <p><strong>相似度：</strong>{item.score.toFixed(3)}</p>}
         {item.kind === 'inbox' && item.score === undefined && <Button type="button" className="console-picture-similar"
           onClick={() => similar(item.id)}>查找相似图片</Button>}

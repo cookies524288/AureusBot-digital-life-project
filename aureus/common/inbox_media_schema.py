@@ -1,5 +1,7 @@
 """D363 收件箱普通图片归档的数据库对象。"""
 
+from sqlite3 import Connection
+
 MEDIA_OBJECTS = {
     ("table", "inbox_media_assets"): """CREATE TABLE inbox_media_assets (
         digest TEXT PRIMARY KEY, mime TEXT NOT NULL, size INTEGER NOT NULL,
@@ -28,3 +30,10 @@ MEDIA_OBJECTS = {
         NEW.direction='recalled' OR json_extract(NEW.attachments, '$[' || position || ']')
             IS NOT json_extract(OLD.attachments, '$[' || position || ']')); END""",
 }
+
+
+def initialize_media_schema(connection: Connection) -> None:
+    """建立普通图片归档表及消息关联。"""
+    for (kind, _), sql in MEDIA_OBJECTS.items():
+        prefix = f"CREATE {kind.upper()} "
+        connection.execute(sql.replace(prefix, prefix + "IF NOT EXISTS ", 1))

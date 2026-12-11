@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 
 from aureus.common import Clock
 from aureus.common.image_signatures import image_mime
-from aureus.common.inbox_media_schema import MEDIA_OBJECTS
+from aureus.common.inbox_media_schema import initialize_media_schema
 from aureus.common.sqlite import write_transaction
 from aureus.heartbeat.inbox_queries import _KEY, _MESSAGES, InboxMessage, _message
 from aureus.heartbeat.perception import MediaReference
@@ -38,9 +38,7 @@ class InboxMediaArchive:
         self._total_bytes = total_bytes
         self._retention = timedelta(days=retention_days)
         with write_transaction(database, operation="inbox.media_schema") as connection:
-            for (kind, _), sql in MEDIA_OBJECTS.items():
-                prefix = f"CREATE {kind.upper()} "
-                connection.execute(sql.replace(prefix, prefix + "IF NOT EXISTS ", 1))
+            initialize_media_schema(connection)
 
     @staticmethod
     def _positions(

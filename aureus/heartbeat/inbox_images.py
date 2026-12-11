@@ -56,12 +56,24 @@ CREATE TABLE IF NOT EXISTS inbox_image_retries (
 )
 """,
 )
-_SOURCE = """
+_SOURCE = f"""
     FROM inbox_image_vectors v
-    JOIN inbox_messages m ON m.id = v.message_id
+    JOIN inbox_messages m ON m.id = v.message_id AND {USER_VISIBLE_INBOX_MESSAGE}
+        AND m.direction != 'recalled'
     JOIN inbox_conversations c ON c.id = m.conversation_id
+    JOIN json_each(m.attachments) attachment ON attachment.key = (
+        SELECT min(candidate.key) FROM json_each(m.attachments) candidate
+        WHERE candidate.value->>'$[0]' = 'image' AND candidate.value->>'$[1]' = v.attachment)
+    LEFT JOIN inbox_media_links link ON link.message_id=m.id AND link.position=attachment.key
+        AND link.file_id=v.attachment
+    LEFT JOIN inbox_media_assets asset ON asset.digest=link.digest AND asset.available
 """
-_PUBLIC_FIELDS = "v.id, v.attachment, m.id AS message_id, m.timestamp, c.name AS conversation"
+_MEDIA_FIELDS = """asset.digest, attachment.key AS position, c.platform, c.account_id,
+    c.kind AS conversation_kind, c.recipient_id,
+    nullif(c.temporary_group_id,'') AS temporary_group_id"""
+_PUBLIC_FIELDS = (
+    f"v.id, v.attachment, m.id AS message_id, m.timestamp, c.name AS conversation, {_MEDIA_FIELDS}"
+)
 _CONVERSATION_KEY = (
     "c.platform = ? AND c.account_id = ? AND c.kind = ? AND c.recipient_id = ? "
     "AND c.temporary_group_id = ?"
@@ -80,9 +92,9 @@ LEFT JOIN inbox_image_vectors v ON v.message_id = p.message_id AND v.attachment 
 GROUP BY c.id, v.space
 """
 PICTURE_REFERENCES = (
-    """
+    f"""
     SELECT 'inbox', v.id, unixepoch(m.timestamp, 'subsec'), c.name, NULL, NULL,
-           v.attachment, m.id, c.name, m.timestamp, NULL
+           v.attachment, m.id, c.name, m.timestamp, {_MEDIA_FIELDS}
 """
     + _SOURCE
 )

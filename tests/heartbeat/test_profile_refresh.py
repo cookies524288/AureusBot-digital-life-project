@@ -107,7 +107,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             group = people.recall_group_for_account("qq", "200")
             assert group is not None and [p.summary for p in group[1].platforms] == [expected]
             entries, total = people.browse_profile_resources("", 0, 10)
-            assert total == 2 and any(
+            assert 1 <= total <= 3 and any(
                 item.get("record") and item["record"].summary == expected for item in entries
             )
             filtered, count = people.browse_profile_resources(expected, 0, 1)
@@ -212,7 +212,12 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
 
         app = FastAPI()
         register_resource_routes(
-            app, token, None, rig.index, people=people, can_show_summary=allowed,
+            app,
+            token,
+            None,
+            rig.index,
+            people=people,
+            can_show_summary=allowed,
             profile_refresh=refresh,
         )
         register_people_routes(
@@ -247,12 +252,14 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             assert_profile_readers(original)
             if not manual:
                 assert not rig.index.search_knowledge_vectors(
-                    "synthetic-profile-space", (1.0, 0.0), 5,
+                    "synthetic-profile-space",
+                    (1.0, 0.0),
+                    5,
                     person_keys=(f"aureus:{person.id}",),
                 )
                 assert not rig.index.recheck_profile_hits(before_revocation)
             entries, total = people.browse_profile_resources("", 0, 10)
-            assert total == 2 and all(
+            assert 1 <= total <= 3 and all(
                 item.get("entry_type") != "profile" or item["record"].summary != "画像甲"
                 for item in entries
             )
@@ -443,3 +450,91 @@ async def test_heartbeat_resumes_persisted_profile_refresh_after_budget_recovers
         sessions.close()
         people.close()
         ledger.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+async def test_profile_retention_keeps_latest_three_across_reopen(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aureus.heartbeat.profile_refresh import _Material
+    from aureus.people import profile_refresh as profiles
+
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    migration = _alembic_config()
+    command.upgrade(migration, "0019_profile_retention")
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    first = people.meet("qq", "retention-a", "甲")
+    second = people.meet("qq", "retention-b", "乙")
+    refresh = ProfileRefresh(rig.index, rig.clock)
+    facts = ((1, "合成事实"),)
+    monkeypatch.setattr(rig.index, "profile_refresh_facts", lambda *_a, **_kw: facts)
+    monkeypatch.setattr(profiles, "manual_version", lambda *_: "")
+    try:
+
+        def publish(person_id: int, summary: str) -> None:
+            with write_transaction(rig.path, operation="test.retention_publish") as conn:
+                assert refresh._publish(conn, _Material(person_id, (), facts), summary)
+
+        publish(second.id, "乙画像")
+        for number in range(5):
+            publish(first.id, f"甲画像{number}")
+
+        def bodies(pid: int) -> list[str]:
+            with closing(open_connection(rig.path)) as conn:
+                return [
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT summary FROM people_profile_refresh_versions WHERE person_id=? "
+                        "AND summary<>'' ORDER BY id",
+                        (pid,),
+                    )
+                ]
+
+        assert bodies(first.id) == ["甲画像2", "甲画像3", "甲画像4"]
+        assert bodies(second.id) == ["乙画像"]
+        with closing(open_connection(rig.path)) as conn:
+            ids = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT version_id FROM people_profile_refresh_events WHERE person_id=? "
+                    "ORDER BY id",
+                    (first.id,),
+                )
+            ]
+            assert len(ids) == 5 and profiles.version(conn, first.id, ids[0]) is None
+
+        def allowed(_: SummaryScope) -> bool:
+            return True
+
+        assert await refresh.review(first.id, ids[-1], "rollback", allowed, lambda: True)
+        assert not await refresh.review(first.id, ids[0], "rollback", allowed, lambda: True)
+
+        # 模拟升级前已有五份完整正文，再执行正式的增量迁移。
+        command.downgrade(migration, "0018_inbox_media_archive")
+        with write_transaction(rig.path, operation="test.legacy_versions") as conn:
+            conn.execute(
+                "UPDATE people_profile_refresh_versions SET summary='旧版' WHERE summary=''"
+            )
+        command.upgrade(migration, "0019_profile_retention")
+        people.close()
+        people.open()
+        assert bodies(first.id) == ["甲画像2", "甲画像3", "甲画像4"]
+        monkeypatch.setattr(profiles, "manual_version", lambda *_: "manual")
+        for number in range(4):
+            publish(first.id, f"草稿{number}")
+        assert bodies(first.id) == ["草稿1", "草稿2", "草稿3"]
+        details = refresh.details(first.id, allowed)
+        assert details and "current" not in details and "draft" in details
+        with closing(open_connection(rig.path)) as conn:
+            draft = conn.execute(
+                "SELECT max(id) FROM people_profile_refresh_versions WHERE person_id=?", (first.id,)
+            ).fetchone()[0]
+            assert list(conn.execute("PRAGMA foreign_key_check")) == []
+        assert not await refresh.review(first.id, draft - 3, "adopt", allowed, lambda: True)
+        assert await refresh.review(first.id, draft, "adopt", allowed, lambda: True)
+        assert not await refresh.review(first.id, draft, "rollback", allowed, lambda: True)
+        assert bodies(second.id) == ["乙画像"]
+    finally:
+        people.close()

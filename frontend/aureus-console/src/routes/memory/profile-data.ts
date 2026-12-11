@@ -49,7 +49,7 @@ export interface ProfilePreview { plan_id: string; choices: Json[]; before: Effe
 
 export function browseProfiles({ search, includeVersions, page }: ProfileSelection, signal: AbortSignal) {
   const params = new URLSearchParams({ q: search.trim(), offset: String(page * profilePageSize), limit: String(profilePageSize) })
-  if (includeVersions) params.set('include_versions', 'true')
+  params.set('include_versions', String(includeVersions))
   return apiData<ProfilePage>(`${root}?${params}`, { signal })
 }
 

@@ -124,7 +124,7 @@ await wait(() => {
   const search = document.querySelector('input[type=search]');
   return search && document.activeElement === search && !search.value;
 }, '空搜索获得焦点');
-if (document.querySelector('input[type=checkbox]').checked) throw Error('默认展示历史版本');
+if (!document.querySelector('input[type=checkbox]').checked) throw Error('默认未展示最近三份画像');
 if (document.querySelectorAll('.console-profile-list article').length !== 12) {
   throw Error('进入时按当前人物过滤或未保留默认分页');
 }
@@ -216,7 +216,7 @@ return {phases: window.peopleFirstPaintPhases,
         _evaluate(browser, OPEN_PROFILES + PROFILES_READY)
         requests = cast(list[str], _evaluate(browser, "return profileReads;"))
         profile_request = next(url for url in requests if "/api/resources/profiles?" in url)
-        assert "q=&" in profile_request and "include_versions" not in profile_request
+        assert "q=&" in profile_request and "include_versions=true" in profile_request
         assert not any("person_id=" in url for url in requests)
         _evaluate(
             browser,

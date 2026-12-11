@@ -24,7 +24,9 @@ def browse_pictures(
     """按原图可用情况筛选，在同一个读取快照查询计数和页面。"""
     projections = []
     if archived:
-        projections.append(PICTURE_ARCHIVE)
+        projections.append(
+            f"SELECT archive.*, NULL, NULL, NULL, NULL, NULL, NULL FROM ({PICTURE_ARCHIVE}) archive"
+        )
     if indexed:
         projections.append(PICTURE_REFERENCES)
     if not projections:
@@ -32,7 +34,8 @@ def browse_pictures(
     combined = " UNION ALL ".join(projections)
     filtered = f"""
         WITH catalog(kind, id, happened, text, source_key, status, attachment, message_id,
-                     conversation, timestamp, digest) AS ({combined}),
+                     conversation, timestamp, digest, position, platform, account_id,
+                     conversation_kind, recipient_id, temporary_group_id) AS ({combined}),
         matching AS (SELECT * FROM catalog
             WHERE (:availability = '' OR (digest IS NOT NULL) = (:availability = 'archived'))
               AND (:query = '' OR instr(lower(text), lower(:query)) > 0

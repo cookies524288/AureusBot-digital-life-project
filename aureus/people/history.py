@@ -167,116 +167,90 @@ def browse_profile_resources(
     offset: int,
     limit: int,
     *,
-    include_versions: bool = False,
+    include_versions: bool = True,
     refresh_visible: RefreshVisible | None = None,
 ) -> tuple[list[dict[str, object]], int]:
-    """浏览人物档案；默认每个人物和平台只展示最新画像版本。"""
+    """浏览人物档案；仅列出已建档人物的最近三份画像。"""
     conn.execute("BEGIN")
     catalog = f"""
         WITH automatic AS (
             SELECT value->>0 AS person_id, value->>1 AS id, value->2 AS record
             FROM json_each(:automatic)
         ), entries AS (
-            SELECT 'person' AS entry_type, person.id, person.name,
-                   person.id AS person_id, NULL AS other_person_id, NULL AS pending_reason,
-                   person.first_seen, NULL AS record,
-                   unixepoch(person.first_seen, 'subsec') AS happened,
-                   0 AS can_edit_aliases, NULL AS row_number FROM people person
-            UNION ALL
-            SELECT 'profile', history.id, person.name, history.person_id, history.other_person_id,
-                   history.pending_reason, NULL, history.record,
+            SELECT history.id, person.name, history.person_id, history.other_person_id,
+                   history.pending_reason, history.record,
                    CASE WHEN json_type(history.record, '$.occurred_at') IN ('real', 'integer')
-                        THEN json_extract(history.record, '$.occurred_at') END,
-                   ({_EDITABLE_PROFILE}),
-                   row_number() OVER (
-                     PARTITION BY history.person_id,
-                       CASE
-                         WHEN history.person_id IS NULL THEN 'unknown:' || history.id
-                         ELSE coalesce(
-                           json_extract(history.record, '$.account[0]'),
-                           json_extract(history.record, '$.original.platform'),
-                           (SELECT CASE WHEN count(DISTINCT owner.platform) = 1
-                                        THEN max(owner.platform) END
-                              FROM accounts owner WHERE owner.person_id = history.person_id),
-                           'unknown:' || history.id
-                         )
-                       END
-                     ORDER BY
-                       CASE history.kind
-                         WHEN 'person_profile_overrides' THEN 2
-                         WHEN 'person_profile_snapshots' THEN 1
-                         ELSE 0
-                       END DESC,
-                       coalesce(json_extract(history.record, '$.profile_version'), -1) DESC,
-                       coalesce(json_extract(history.record, '$.occurred_at'), -1) DESC,
-                       history.id DESC
-                   ) AS row_number
-            FROM people_history history LEFT JOIN people person ON person.id = history.person_id
-            WHERE history.kind IN ('person_profile_snapshots', 'person_profile_overrides',
-                                   'person_profile_alias_overrides')
-                AND NOT history.bundle_disabled
+                        THEN json_extract(history.record, '$.occurred_at') END AS happened,
+                   ({_EDITABLE_PROFILE}) AS can_edit_aliases
+            FROM people_history history JOIN people person ON person.id = history.person_id
+            WHERE history.kind IN ('person_profile_snapshots', 'person_profile_overrides')
+                AND NOT history.bundle_disabled AND history.pending_reason IS NULL
             UNION ALL
-            SELECT 'profile', a.id, person.name, a.person_id, NULL, NULL, NULL, a.record,
-                   json_extract(a.record, '$.occurred_at'), 0, 1
+            SELECT a.id, person.name, a.person_id, NULL, NULL, a.record,
+                   json_extract(a.record, '$.occurred_at'), 0
             FROM automatic a JOIN people person ON a.person_id = person.id
-        ), matching AS (
-            SELECT * FROM entries
-            WHERE :query = '' OR instr(lower(name), lower(:query)) > 0
-                OR instr(lower(record), lower(:query)) > 0 OR CAST(person_id AS TEXT) = :query
+        ), ranked AS (
+            SELECT *, row_number() OVER (PARTITION BY person_id ORDER BY
+                happened DESC NULLS LAST, json_extract(record, '$.profile_version') DESC,
+                abs(id) DESC, id DESC) AS revision FROM entries
         ), visible AS (
-            SELECT * FROM matching
-            WHERE :include_versions = 1 OR entry_type = 'person' OR person_id IS NULL
-                OR (row_number = 1 AND (id < 0 OR NOT EXISTS (
-                    SELECT 1 FROM automatic a WHERE a.person_id=matching.person_id)))
+            SELECT * FROM ranked WHERE revision <= :versions
+                AND (:query = '' OR instr(lower(name), lower(:query)) > 0
+                OR instr(lower(record), lower(:query)) > 0 OR CAST(person_id AS TEXT) = :query)
         )
     """
     automatic = []
     if refresh_visible is not None and profile_refresh.available(conn):
-        person_ids = [
-            row[0]
-            for row in conn.execute("SELECT DISTINCT person_id FROM people_profile_refresh_events")
-        ]
-        for pid, item in profile_refresh.active_summaries(
-            conn, person_ids, visible=refresh_visible
-        ).items():
-            if any(
-                candidate.manual_summary
-                for candidate in _profile_candidates(
-                    conn, pid, 0, use_local_aliases=False, use_local_content=True
+        # 已回退版本和草稿不进入浏览目录，每个发布版本仍复核当前证据授权。
+        versions = conn.execute("""SELECT v.* FROM people_profile_refresh_versions v
+            WHERE trim(v.summary) <> '' AND EXISTS (SELECT 1 FROM people_profile_refresh_events e
+                WHERE e.version_id=v.id AND e.action IN ('publish','adopt'))
+            AND NOT EXISTS (SELECT 1 FROM people_profile_refresh_events e
+                WHERE e.version_id=v.id AND e.action='rollback')
+            ORDER BY v.person_id, v.recorded_at DESC, v.id DESC""")
+        previous_person = None
+        remaining = 0
+        for row in versions:
+            pid = row["person_id"]
+            if previous_person != pid:
+                previous_person = pid
+                remaining = (
+                    0
+                    if any(
+                        candidate.manual_summary
+                        for candidate in _profile_candidates(
+                            conn, pid, 0, use_local_aliases=False, use_local_content=True
+                        )
+                    )
+                    else 3
                 )
-            ):
+            if not remaining or not refresh_visible(conn, row):
                 continue
+            remaining -= 1
             record = HistoricalRecord(
                 instance="aureus",
                 kind=HistoricalKind.PROFILE_SNAPSHOT,
-                source_key=str(item.version_id),
-                summary=item.summary,
-                occurred_at=datetime.fromisoformat(item.recorded_at).timestamp(),
-                profile_version=item.version_id,
+                source_key=str(row["id"]),
+                summary=row["summary"],
+                occurred_at=datetime.fromisoformat(row["recorded_at"]).timestamp(),
+                profile_version=row["id"],
             )
-            automatic.append((pid, -item.version_id, record.model_dump(mode="json")))
+            automatic.append((pid, -row["id"], record.model_dump(mode="json")))
     params = {
         "query": query,
-        "include_versions": int(include_versions),
+        "versions": 3 if include_versions else 1,
         "automatic": json.dumps(automatic, ensure_ascii=False),
         "limit": limit,
         "offset": offset,
     }
     total = conn.execute(catalog + "SELECT count(*) FROM visible", params).fetchone()[0]
     rows = conn.execute(
-        catalog + "SELECT * FROM visible ORDER BY happened DESC NULLS LAST, entry_type, id DESC"
+        catalog + "SELECT * FROM visible ORDER BY happened DESC NULLS LAST, person_id, revision"
         " LIMIT :limit OFFSET :offset",
         params,
     )
     items = [
         {
-            "entry_type": "person",
-            "person_id": row["person_id"],
-            "name": row["name"],
-            "first_seen": row["first_seen"],
-        }
-        if row["entry_type"] == "person"
-        else {
             "entry_type": "profile",
             "name": row["name"],
             "can_edit_aliases": bool(row["can_edit_aliases"]),

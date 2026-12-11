@@ -20,7 +20,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState('')
-  const [selection, setSelection] = useState({ search: '', includeVersions: false, page: 0 })
+  const [selection, setSelection] = useState({ search: '', includeVersions: true, page: 0 })
   const [editing, setEditing] = useState<ProfileEntry>()
   const queryKey = [...profileQueryKey, selection] as const
   const result = useQuery({ queryKey, queryFn: ({ signal }) => browseProfiles(selection, signal) })
@@ -57,7 +57,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
         placeholder="搜索名称、群名片或人物 ID" onChange={event => setDraft(event.currentTarget.value)} />
       <label><Input type="checkbox" checked={selection.includeVersions} onChange={event => {
         select(draft, event.currentTarget.checked, 0)
-      }} />显示历史版本</label>
+      }} />显示最近三份画像</label>
       <Button type="submit" variant="primary">搜索</Button>
     </form>
     {result.isPending && <p role="status">正在读取人物画像…</p>}

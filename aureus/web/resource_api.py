@@ -578,7 +578,7 @@ def register_resource_routes(
         q: Annotated[str, Query(max_length=200)] = "",
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=MAX_SIZE)] = DEFAULT_SIZE,
-        include_versions: bool = False,
+        include_versions: bool = True,
     ) -> dict[str, Any]:
         rows, total = (
             await asyncio.to_thread(

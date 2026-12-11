@@ -1,4 +1,5 @@
 import { apiData } from '../../lib/api'
+import { conversationScope } from '../inbox/inbox-data'
 import { queryKeys } from '../../lib/query'
 
 export const pictureQueryKey = queryKeys.pictures
@@ -15,6 +16,13 @@ export interface PictureEntry {
   source?: { instance?: string; table?: string; kind?: string } | null
   status?: string | null
   attachment?: string | null
+  message_id?: number
+  position?: number | null
+  platform?: string
+  account_id?: string
+  conversation_kind?: string
+  recipient_id?: string
+  temporary_group_id?: string | null
   digest?: string | null
   score?: number
 }
@@ -53,6 +61,11 @@ export function pictureTitle(item: PictureEntry) {
 }
 
 export function pictureMedia(item: PictureEntry) {
+  if (item.platform && item.account_id && item.conversation_kind && item.recipient_id && item.message_id && item.position != null) {
+    const scope = conversationScope({ platform: item.platform, account_id: item.account_id, kind: item.conversation_kind,
+      recipient_id: item.recipient_id, temporary_group_id: item.temporary_group_id ?? null })
+    return `/api/inbox/messages/${item.message_id}/images/${item.position}?${scope}`
+  }
   return item.digest ? `/api/resources/media/${encodeURIComponent(item.digest)}` : undefined
 }
 

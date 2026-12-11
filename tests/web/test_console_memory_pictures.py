@@ -436,7 +436,7 @@ await wait(() => image.naturalWidth === 40, '原图未加载');
             """
 const dialog = () => document.querySelector('dialog[open]');
 await wait(() => dialog()?.innerText.includes('移除归档引用后的合成图片'), '详情元数据须更新');
-if (dialog().querySelector('img') || !dialog().innerText.includes('原图：未归档')) {
+if (dialog().querySelector('img') || !dialog().innerText.includes('归档状态：仅有引用')) {
   throw Error('原图引用消失后继续显示旧图');
 }
 """,

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_images import InboxImageIndex
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.memory import (
@@ -442,6 +443,9 @@ def test_picture_catalog_filters_and_counts_the_unpaged_snapshot(tmp_path: Path)
             return OrganResponse(request.organ_id, "", embeddings=((1.0, 0.0),))
 
         images = InboxImageIndex(path, embed, lambda: True)
+        archive = InboxMediaArchive(
+            path, tmp_path / "inbox", clock, max_bytes=100, total_bytes=1000, retention_days=1
+        )
         for number in range(3):
             attachment = MediaReference("image", f"sample-{number}")
             perception = Perception(
@@ -453,7 +457,10 @@ def test_picture_catalog_filters_and_counts_the_unpaged_snapshot(tmp_path: Path)
                 route=MessageRoute("account", "private", "fixture", str(number)),
                 attachments=(attachment,),
             )
-            inbox.add(perception, conversation_name=f"合成会话{number}")
+            row = inbox.add(perception, conversation_name=f"合成会话{number}")
+            assert row is not None
+            if number == 1:
+                archive.save(row, attachment, b"\x89PNG\r\n\x1a\n" + bytes(8), "image/png")
             images._save(number + 1, f"sample-{number}", "fixture-space", (1.0, 0.0))
 
         async def require_ready() -> str:
@@ -479,11 +486,19 @@ def test_picture_catalog_filters_and_counts_the_unpaged_snapshot(tmp_path: Path)
                 params={"availability": "reference", "limit": 1, "offset": 3},
             ).json()
             emoji_catalog = client.get("/api/resources/media", params={"kind": "emoji"}).json()
-        assert first["total"] == second["total"] == 3
-        assert first["next_offset"] == 1 and second["next_offset"] == 2
-        assert archived_page["total"] == 2 and archived_page["items"][0]["digest"] == archived
+        assert first["total"] == second["total"] == 2
+        assert first["next_offset"] == 1 and second["next_offset"] is None
+        assert archived_page["total"] == 3
+        picture = filtered["items"][0]
+        assert (picture["position"], picture["message_id"], picture["account_id"]) == (
+            0,
+            2,
+            "account",
+        )
+        assert picture["digest"] and picture["conversation_kind"] == "private"
+        assert images.similar(1, 2)[0]["digest"] == picture["digest"]
         assert filtered["total"] == 1 and filtered["items"][0]["kind"] == "inbox"
-        assert beyond["items"] == [] and beyond["total"] == 3 and beyond["next_offset"] is None
+        assert beyond["items"] == [] and beyond["total"] == 2 and beyond["next_offset"] is None
         assert emoji_catalog["capacity"]["candidate_count"] == 0
         assert emoji_catalog["capacity"]["vector_coverage"] is None
     finally:

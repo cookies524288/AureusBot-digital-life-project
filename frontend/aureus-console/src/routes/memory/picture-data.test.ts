@@ -26,3 +26,10 @@ test('图片密度沿用尺寸测量分页，上限100；标题与来源只展�
   expect(pictureMedia({ id: 1, digest: '../bad' })).toBe('/api/resources/media/..%2Fbad')
   expect(pictureSource({ id: 1, source: { instance: 'aureus', table: 'image_assets' } })).toBe('Aureus · 图片资产')
 })
+
+test('收件箱原图使用实际会话和附件位置，迁入图沿用归档地址', () => {
+  const picture = { id: 8, digest: 'abc', message_id: 17, position: 2, platform: 'qq',
+    account_id: 'bot', conversation_kind: 'group', recipient_id: 'a/b' }
+  expect(pictureMedia(picture)).toBe('/api/inbox/messages/17/images/2?platform=qq&account_id=bot&kind=group&recipient_id=a%2Fb')
+  expect(pictureMedia({ ...picture, digest: null })).toBe(pictureMedia(picture))
+})

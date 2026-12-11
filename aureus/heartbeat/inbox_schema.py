@@ -2,6 +2,7 @@
 
 from sqlite3 import Connection
 
+from aureus.common.inbox_media_schema import initialize_media_schema
 from aureus.common.sqlite_script import execute_script
 
 _SCHEMA = """
@@ -120,3 +121,4 @@ def initialize_inbox_schema(database: Connection) -> None:
         database.execute("ALTER TABLE inbox_conversations ADD COLUMN last_read_id INTEGER")
         _migrate_read_range(database)
     execute_script(database, _INDEXES)
+    initialize_media_schema(database)
