@@ -372,7 +372,7 @@
 | 3.224 | D360 | [收件箱原生视口翻页、时间线瘦身、旧消息时效治理与自动引用实时重算](tasks/3.224-inbox-native-viewport-and-timeline-slimming.md) | 待评审 |
 | 3.226 | D145、D340、D345、D355、D360 | [大厅、收件箱和精选工作记忆行为修复](tasks/3.226-conversation-behavior-fixes.md) | 复审通过，待实机验收 |
 | 3.227 | D362 | [后端架构复审与职责收口](tasks/3.227-backend-modularity.md) | 待实现 |
-| 3.228 | D363 | [会话媒体与 QQ 头像持久化](tasks/3.228-persistent-media-cache.md) | 待实现 |
+| 3.228 | D363 | [会话媒体与 QQ 头像持久化](tasks/3.228-persistent-media-cache.md) | 已实现，待实机验收 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
