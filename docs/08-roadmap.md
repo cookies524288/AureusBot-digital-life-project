@@ -374,6 +374,7 @@
 | 3.227 | D362 | [后端架构复审与职责收口](tasks/3.227-backend-modularity.md) | 待实现 |
 | 3.228 | D363 | [会话媒体与 QQ 头像持久化](tasks/3.228-persistent-media-cache.md) | 已实现，待实机验收 |
 | 3.229 | — | [回复链路无声结束与收件箱实时活动刷新](tasks/3.229-reply-chain-silence-and-inbox-live-refresh.md) | 已合入，待实机验收 |
+| 3.230 | D364 | [旧迁移语料与梗百科插件](tasks/3.230-language-and-meme-wiki.md) | 实现中 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
