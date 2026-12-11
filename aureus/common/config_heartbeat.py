@@ -67,7 +67,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             group="emoji",
             order=261,
         ),
-    ] = Field(default=0.25, ge=0, le=1)
+    ] = Field(default=0.30, ge=0, le=1)
     qq_emoji_followup_quiet_seconds: Annotated[
         float,
         meta_field(

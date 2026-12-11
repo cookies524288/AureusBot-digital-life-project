@@ -36,7 +36,7 @@ test('补图阈值保留物理键并迁入通用表情分区', () => {
         'x-aureus-meta': { title: '日志级别', hint: '日志设置。', tab: '', effect: 'live', choice_labels: { INFO: '普通', DEBUG: '调试' }, order: 1 } },
       heartbeat: { $ref: '#/$defs/Heartbeat' },
     }, $defs: { Heartbeat: { properties: {
-      qq_emoji_followup_threshold: { type: 'number', minimum: 0, maximum: 1, default: 0.25,
+      qq_emoji_followup_threshold: { type: 'number', minimum: 0, maximum: 1, default: 0.30,
         'x-aureus-meta': { title: '补图匹配阈值', hint: '补图参数。', tab: 'emoji', group: 'emoji' } },
     } } } },
   }

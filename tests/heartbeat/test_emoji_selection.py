@@ -72,9 +72,15 @@ async def test_followup_uses_followup_threshold(tmp_path: Path) -> None:
     selector.update_spaces(((1, "test"),), ())
     args = (EmojiIntent("庆祝"), (), "用户", ModelPreference.PREFERRED)
     assert await selector.select(*args, has_embedding=True) is None
+    threshold = config.qq_emoji_followup_threshold
+    assert await selector.select(*args, has_embedding=True, tag_threshold=threshold) is None
     assert await selector.select(*args, has_embedding=True, tag_threshold=0.25) == EmojiReplyPart(
         entry.digest
     )
+    score = 0.30
+    assert await selector.select(
+        *args, has_embedding=True, tag_threshold=threshold
+    ) == EmojiReplyPart(entry.digest)
 
 
 @pytest.mark.asyncio

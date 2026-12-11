@@ -846,7 +846,7 @@ confirm.click();
                 "document.documentElement.dataset.font === 'pixel', 'restore all');",
             )
             config = fixture.service.view_runtime()["config"]
-            assert config["heartbeat"]["qq_emoji_followup_threshold"] == 0.25
+            assert config["heartbeat"]["qq_emoji_followup_threshold"] == 0.30
             assert config["log_level"] == "INFO"
             assert config["qq"]["account_id"] == "9000"
             assert browser.evaluate("localStorage.getItem('aureus-font')") is None

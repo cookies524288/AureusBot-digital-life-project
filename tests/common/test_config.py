@@ -1292,7 +1292,7 @@ def test_config_without_probability_loads(tmp_path: Path) -> None:
     write_runtime_config(paths, "[heartbeat]\nqq_emoji_followup_enabled = true\n")
     heartbeat = load_runtime_config(paths).heartbeat
     assert heartbeat.qq_emoji_followup_enabled
-    assert heartbeat.qq_emoji_followup_threshold == 0.25
+    assert heartbeat.qq_emoji_followup_threshold == 0.30
     assert heartbeat.qq_emoji_semantic_threshold == 0.30
 
 
