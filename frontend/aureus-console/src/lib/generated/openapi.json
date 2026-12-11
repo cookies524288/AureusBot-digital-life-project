@@ -183,6 +183,86 @@
         "title": "BundleExportSelection",
         "type": "object"
       },
+      "CatalogSettings": {
+        "additionalProperties": false,
+        "description": "维护者分别选择词库启用与联网同步。",
+        "properties": {
+          "auto_update": {
+            "title": "Auto Update",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "auto_update"
+        ],
+        "title": "CatalogSettings",
+        "type": "object"
+      },
+      "CatalogStatus": {
+        "description": "控制台可见的启停状态与最后一次同步结果。",
+        "properties": {
+          "auto_update": {
+            "default": false,
+            "title": "Auto Update",
+            "type": "boolean"
+          },
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "source": {
+            "default": "https://github.com/beichen24a1/MaiBot-MemeWiki",
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "CatalogStatus",
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "additionalProperties": false,
         "description": "改密码请求。",
@@ -6380,6 +6460,78 @@
           }
         },
         "summary": "Uninstall Marketplace Plugin"
+      }
+    },
+    "/api/memes/catalog": {
+      "get": {
+        "operationId": "catalog_status_api_memes_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalog Status"
+      },
+      "put": {
+        "operationId": "configure_catalog_api_memes_catalog_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Configure Catalog"
+      }
+    },
+    "/api/memes/catalog/update": {
+      "post": {
+        "operationId": "update_catalog_api_memes_catalog_update_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Update Catalog"
       }
     },
     "/api/memes/import": {

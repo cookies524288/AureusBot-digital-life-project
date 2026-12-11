@@ -706,6 +706,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         register_meme_wiki_routes(
             app,
             MemeWiki(resource_database),
+            clock or SystemClock(),
             require_ready,
             _same_http_origin,
         )

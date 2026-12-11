@@ -132,21 +132,27 @@ if (location.pathname !== '/extensions/welcome-panel/home') throw Error('未返�
         _evaluate(
             browser,
             r"""
+(await wait(() => button('已安装'), '缺少已安装标签')).click();
 const sample = '示例观察记录：今天整理了 3 条样例笔记。';
 const card = await wait(() => Array.from(document.querySelectorAll('.plugin-card'))
   .find(node => node.querySelector('h2')?.textContent === '官方只读示例'), '缺少官方插件');
 if (!card.textContent.includes('内置只读') || text(sample)) throw Error('内置状态不符');
 const controls = () => [...card.querySelectorAll('button')].map(button => button.textContent);
-if (controls().join() !== '打开扩展') throw Error('内置插件使用了用户授权控制');
+if (controls().join() !== '详情,打开扩展') throw Error('内置插件使用了用户授权控制');
 const listing = await (await fetch('/api/plugins')).json();
-const builtin = listing.plugins.find(item => item.source === 'builtin');
-if (builtin?.manifest.id !== 'welcome-panel') throw Error('内置来源不符');
-(await wait(() => button('打开扩展'), '缺少打开操作')).click();
+const builtin = listing.plugins.find(item => item.manifest.id === 'welcome-panel');
+if (builtin?.source !== 'builtin') throw Error('内置来源不符');
+card.querySelectorAll('button')[controls().indexOf('打开扩展')].click();
 await wait(() => text(sample), '官方发行模块未渲染');
 const entry = `/plugins/welcome-panel/${builtin.package_sha256}/entry.js`;
 if (!performance.getEntriesByName(location.origin + entry).length) throw Error('未加载快照');
 button('关闭扩展').click();
-await wait(() => button('打开扩展') && !text(sample), '官方插件未关闭');
+await wait(() => !text(sample), '官方插件未关闭');
+const wiki = await wait(() => [...document.querySelectorAll('.plugin-card')]
+  .find(item => item.querySelector('h2')?.textContent === '梗百科'), '未列出梗百科');
+[...wiki.querySelectorAll('button')].find(item => item.textContent === '打开扩展').click();
+await wait(() => document.querySelector('[aria-label="梗百科使用说明"]'), '未加载梗百科快照');
+
 """,
         )
     assert not (plugins / "plugin-state.json").exists()

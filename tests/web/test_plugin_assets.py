@@ -218,7 +218,7 @@ def test_builtin_source_activates_only_its_verified_distribution_bytes(
     client, plugins = plugin_client
     assert client.post("/api/login", json={"password": GOOD}).status_code == 200
     listing = client.get("/api/plugins").json()
-    builtin = next(item for item in listing["plugins"] if item["source"] == "builtin")
+    builtin = next(item for item in listing["plugins"] if item["manifest"]["id"] == "welcome-panel")
     distribution = BUILTIN_PLUGINS_DIR / "welcome-panel"
     assert builtin["manifest"]["id"] == "welcome-panel"
     assert builtin["trusted"] is True
@@ -322,7 +322,7 @@ def test_plugin_manifest_list_isolates_invalid_entries_and_package_changes(
     assert client.post("/api/login", json={"password": GOOD}).status_code == 200
     response = client.get("/api/plugins")
     payload = response.json()
-    assert [item["source"] for item in payload["plugins"]] == ["user", "builtin"]
+    assert [item["source"] for item in payload["plugins"]] == ["user", "builtin", "builtin"]
     assert payload["plugins"][0]["package_changed"] is True
     assert payload["plugins"][0]["trusted"] is False
     assert payload["plugins"][0]["enabled"] is False
@@ -339,7 +339,7 @@ def test_plugin_manifest_rejects_dot_segments(
     manifest_path.write_text(manifest.replace("entry.js", entry), encoding="utf-8")
     assert client.post("/api/login", json={"password": GOOD}).status_code == 200
     response = client.get("/api/plugins")
-    assert [item["source"] for item in response.json()["plugins"]] == ["builtin"]
+    assert [item["source"] for item in response.json()["plugins"]] == ["builtin", "builtin"]
     assert response.json()["errors"][0]["id"] == "synthetic-example"
 
 

@@ -1,3 +1,4 @@
+import { MemeCatalogSettings } from './meme-catalog'
 import { useId, useState } from 'react'
 
 import { Badge, Button, Dialog, Input } from '../../ui'
@@ -230,6 +231,7 @@ export function InstalledPluginDetail({
         <div><dt>启用状态</dt><dd>{plugin.enabled ? '已启用' : '未启用'}</dd></div>
       </>}
     </dl>
+    {plugin.source === 'builtin' && plugin.manifest.id === 'meme-wiki' && <MemeCatalogSettings />}
     <p className="marketplace-digest">整包摘要 <code>{plugin.packageSha256}</code></p>
     <section aria-labelledby="installed-permissions-title">
       <h2 id="installed-permissions-title">界面权限</h2>

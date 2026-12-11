@@ -226,8 +226,13 @@ class PluginContext:
         *,
         callbacks: CallbackRegistry | None = None,
     ) -> None:
+        self._caller = caller
         self.plugin_id = plugin_id
         self.storage = StorageView(caller)
         self.schedule = ScheduleView(caller, callbacks or CallbackRegistry())
         self.http = HttpView(caller)
         self.model = ModelView(caller)
+
+    def refresh_meme_catalog_if_due(self) -> None:
+        """请求宿主在用户启用自动同步且到期时刷新公共梗库。"""
+        self._caller.call("meme-catalog.refresh_if_due", {})

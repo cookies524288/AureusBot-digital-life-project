@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic, sleep
@@ -75,6 +77,11 @@ class _PluginRecord:
     manual_disabled: bool = False
 
 
+def _report_catalog_result(job: Future[object]) -> None:
+    if not job.cancelled() and (error := job.exception()) is not None:
+        logger.warning("公共梗库自动更新失败：%s", error)
+
+
 class _HostCaller(CapabilityCaller):
     """进程内官方插件使用的能力调用器。"""
 
@@ -100,6 +107,7 @@ class PluginBackendHost:
         plugins_dir: Path | None = None,
         plugin_data_dir: Path | None = None,
         model_caller: ModelCaller | None = None,
+        catalog_refresh: Callable[[], object] | None = None,
         http_transport: Any | None = None,
         startup_timeout: float = DEFAULT_STARTUP_TIMEOUT_SECONDS,
         callback_timeout: float = DEFAULT_CALLBACK_TIMEOUT_SECONDS,
@@ -120,6 +128,9 @@ class PluginBackendHost:
         self._model = PluginModelBridge(gateway, model_caller=model_caller)
         self._http = PluginHttpClient(transport=http_transport)
         self._scheduler = PluginScheduler()
+        self._catalog_refresh = catalog_refresh
+        self._catalog_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="meme-catalog")
+        self._catalog_job: Future[object] | None = None
         self._startup_timeout = startup_timeout
         self._callback_timeout = callback_timeout
         self._deactivate_timeout = deactivate_timeout
@@ -166,6 +177,7 @@ class PluginBackendHost:
         with self._lifecycle:
             for record in list(self._records.values()):
                 self._stop_record_locked(record)
+        self._catalog_pool.shutdown(wait=True, cancel_futures=True)
         self._http.close()
 
     def enable(self, plugin_id: str) -> bool:
@@ -546,6 +558,17 @@ class PluginBackendHost:
             elif prefix == "schedule":
                 _require(permissions, "schedule", plugin_id)
                 result = self._schedule_call(plugin_id, method, params)
+            elif method == "meme-catalog.refresh_if_due":
+                _require(permissions, "meme-catalog", plugin_id)
+                if record.spec.source != "builtin" or plugin_id != "meme-wiki":
+                    raise PluginPermissionDenied("只有官方梗百科插件能更新公共镜像。")
+                with self._lock:
+                    if self._closed or self._catalog_refresh is None:
+                        return None
+                    if self._catalog_job is None or self._catalog_job.done():
+                        self._catalog_job = self._catalog_pool.submit(self._catalog_refresh)
+                        self._catalog_job.add_done_callback(_report_catalog_result)
+                result = None
             elif prefix == "http":
                 _require(permissions, "http", plugin_id)
                 result = self._http_call(plugin_id, permissions, method, params)

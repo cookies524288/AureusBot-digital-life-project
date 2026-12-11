@@ -33,6 +33,19 @@ export interface components {
       "preview_digest"?: (string) | (null);
       "source_ids": Array<string>;
     };
+    "CatalogSettings": {
+      "auto_update": boolean;
+      "enabled": boolean;
+    };
+    "CatalogStatus": {
+      "auto_update"?: boolean;
+      "count"?: number;
+      "enabled"?: boolean;
+      "error"?: (string) | (null);
+      "source"?: string;
+      "updated_at"?: (string) | (null);
+      "version"?: (string) | (null);
+    };
     "ChangePasswordRequest": {
       "new_password": string;
       "old_password": string;
@@ -968,6 +981,20 @@ export interface ApiEndpoints {
     body: components["schemas"]["_MarketplaceUninstallRequest"];
     bodyContent: "application/json";
     response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "GET /api/memes/catalog": {
+    response: components["schemas"]["CatalogStatus"];
+    responseContent: "application/json";
+  };
+  "PUT /api/memes/catalog": {
+    body: components["schemas"]["CatalogSettings"];
+    bodyContent: "application/json";
+    response: components["schemas"]["CatalogStatus"];
+    responseContent: "application/json";
+  };
+  "POST /api/memes/catalog/update": {
+    response: components["schemas"]["CatalogStatus"];
     responseContent: "application/json";
   };
   "POST /api/memes/import": {

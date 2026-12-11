@@ -101,6 +101,7 @@ from aureus.memory import (
     LanguageStore,
     MemoryIndex,
 )
+from aureus.memory.meme_catalog import MemeCatalog
 from aureus.memory.meme_wiki import MemeWiki
 from aureus.memory.workbench_id_backfill import (
     EmojiMediaTypeSource,
@@ -517,7 +518,8 @@ def open_core(
                     interests=interests,
                     findings=findings,
                     open_loops=OpenLoopStore(
-                        paths.database_file, the_clock,
+                        paths.database_file,
+                        the_clock,
                         enabled=runtime.heartbeat.open_loops_enabled and not roleplay,
                         max_active=runtime.heartbeat.open_loops_max_active,
                         decay_hours=runtime.heartbeat.open_loops_decay_hours,
@@ -625,6 +627,7 @@ def open_core(
                 test_group=qq_test_group,
                 inbox_store=inbox_store,
                 on_inbox_message=heartbeat.on_inbox_message,
+                archive_command=heartbeat.is_meme_command,
                 on_social_notice=heartbeat.on_social_notice,
                 clock=the_clock,
                 read_emoji=emoji_store.read_sendable,
@@ -635,7 +638,9 @@ def open_core(
             )
             if runtime.qq.inbox_media_enabled:
                 qq.attachments.archive = InboxMediaArchive(
-                    paths.database_file, paths.data_dir / "media" / "inbox", the_clock,
+                    paths.database_file,
+                    paths.data_dir / "media" / "inbox",
+                    the_clock,
                     max_bytes=runtime.qq.inbox_media_max_bytes,
                     total_bytes=runtime.qq.inbox_media_total_megabytes * BYTES_PER_MEGABYTE,
                     retention_days=runtime.qq.media_retention_days,
@@ -658,10 +663,14 @@ def open_core(
             heartbeat.attach_qzone(qzone)
             heartbeat.set_inbox_route_filter(qq.allows_inbox_conversation)
             heartbeat._navigation.register_qq(
-                runtime.qq.account_id, qq.list_available_groups, qq.list_available_friends,
+                runtime.qq.account_id,
+                qq.list_available_groups,
+                qq.list_available_friends,
             )
             heartbeat._navigation.qq_native = QQNativePlatform(
-                qq.send_native_action, qq.verify_group_member, qq.is_friend,
+                qq.send_native_action,
+                qq.verify_group_member,
+                qq.is_friend,
                 heartbeat._navigation.open_private,
                 (OneBotError, DesktopError, DirectoryUnavailableError),
                 qzone.profile_like_receipt,
@@ -734,7 +743,14 @@ def open_core(
             stack.callback(scheduler.stop)
             background = scheduler
             read_models = registry
-        plugin_backends = PluginBackendHost(paths, gateway, clock=the_clock)
+        plugin_backends = PluginBackendHost(
+            paths,
+            gateway,
+            clock=the_clock,
+            catalog_refresh=partial(
+                MemeCatalog(paths.database_file).refresh, the_clock, automatic=True
+            ),
+        )
         stack.callback(plugin_backends.close)
         logger.info(
             "核心已组装：数据根目录 {}，{}器官", paths.home, "假" if fake_organs else "真实"

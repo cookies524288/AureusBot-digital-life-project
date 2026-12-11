@@ -12,7 +12,7 @@ from aureus.common.plugin_scope import PluginPermissions, PluginScopeError
 from aureus.common.plugin_state import package_digest
 
 PLUGIN_ID_PATTERN = r"[a-z0-9][a-z0-9-]{0,63}"
-BUILTIN_PLUGIN_IDS = frozenset({"welcome-panel"})
+BUILTIN_PLUGIN_IDS = frozenset({"welcome-panel", "meme-wiki"})
 BUILTIN_PLUGINS_DIR = Path(__file__).resolve().parents[1] / "builtin_plugins"
 
 
