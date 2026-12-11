@@ -17,6 +17,7 @@ from aureus.heartbeat.conversation_round import _Thought
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.navigation_context import lobby_context, lobby_state
+from aureus.heartbeat.navigation_enter import ENTERED_TASK as ENTERED_TASK
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
 from aureus.heartbeat.navigation_enter import destination, enter
 from aureus.heartbeat.navigation_refresh import natural_lobby_wakeup, note_new_messages
@@ -62,7 +63,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 LOBBY_TASK = "aureus-lobby"
-ENTERED_TASK = "aureus-navigation-conversation"
 
 
 class PlannerNavigation:

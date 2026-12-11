@@ -165,23 +165,8 @@ class BoredomDriveCoordinator:
         self, heartbeat: Heartbeat, *, only: BoredomActionKind | None = None,
     ) -> bool:
         """只有达到读数阈值且当前空闲才选择动作。"""
-        reading, body = heartbeat._reading, heartbeat._body
-        if only is not None and not self.ready(heartbeat, only):
-            return False
-        if (
-            self._attempt is not None
-            or reading is None
-            or body is None
-            or _initiative_busy(heartbeat)
-        ):
-            return False
-        if (
-            not reading.boredom.enabled
-            or not reading.boredom.high
-            or heartbeat._config.roleplay_mode
-        ):
-            return False
-        if reading.sleep.night and not body.config.boredom_allow_at_night:
+        reading = heartbeat._reading
+        if reading is None or not self.ready(heartbeat, only):
             return False
         now = heartbeat._clock.now()
         baseline = await asyncio.to_thread(heartbeat._timeline.get_latest_id)

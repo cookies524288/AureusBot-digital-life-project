@@ -245,18 +245,7 @@ class InboxAttention:
             return False
         if perception.mentioned or self.preempts(perception) or self.is_special(perception):
             return True
-        if perception.route is None or not perception.quoted_message_id:
-            return False
-        key = ConversationKey.from_perception(perception)
-        if not self.allows(key):
-            return False
-        original = self.store.find_platform_message(key, perception.quoted_message_id)
-        return (
-            original is not None
-            and original.direction == "outgoing"
-            and original.perception.sender_id == key.account_id
-            and original.perception.visibility is perception.visibility
-        )
+        return self.is_direct_contact(perception)
 
     def is_direct_contact(self, perception: Perception) -> bool:
         """判断来信是否直接回应本账号，不把普通私聊或特别关心算作互动。"""

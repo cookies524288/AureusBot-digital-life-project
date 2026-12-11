@@ -7,7 +7,11 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from aureus.heartbeat.boredom_drive import BoredomActionKind
-from aureus.heartbeat.boredom_stimulation import STIMULATION_EVENTS, stimulus_action
+from aureus.heartbeat.boredom_stimulation import (
+    STIMULATION_EVENTS,
+    EffectiveActivity,
+    stimulus_action,
+)
 from aureus.heartbeat.events import EVENT_BOREDOM_RELIEVED
 from aureus.heartbeat.heartbeat_idle_tasks import (
     _collect_candidates,
@@ -50,9 +54,9 @@ class IdleImpulseRuntime:
             return True
         kind, baseline, open_loop_id = self._running
         expected = {
-            ImpulseKind.SOCIAL_OUTREACH: "chat_outreach",
-            ImpulseKind.EXPLORE_INTEREST: "explore",
-            ImpulseKind.VISIT_QZONE: "qzone",
+            ImpulseKind.SOCIAL_OUTREACH: EffectiveActivity.CHAT_OUTREACH,
+            ImpulseKind.EXPLORE_INTEREST: EffectiveActivity.EXPLORE,
+            ImpulseKind.VISIT_QZONE: EffectiveActivity.QZONE,
         }.get(kind)
         if expected is not None:
             records = await heartbeat._timeline.async_query(TimelineQuery(
@@ -70,7 +74,10 @@ class IdleImpulseRuntime:
             records = await heartbeat._timeline.async_query(TimelineQuery(
                 since_id=baseline, event_type=EVENT_BOREDOM_RELIEVED, limit=-1,
             ))
-            action = "read_inbox" if kind is ImpulseKind.BOREDOM_LOBBY else "memory_reminisce"
+            action = (
+                EffectiveActivity.READ_INBOX if kind is ImpulseKind.BOREDOM_LOBBY
+                else EffectiveActivity.MEMORY_REMINISCE
+            )
             completed = any(record.metadata.get("action") == action for record in records)
             if not completed and heartbeat._boredom_drive.action is not None:
                 return False
