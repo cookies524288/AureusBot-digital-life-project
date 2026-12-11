@@ -374,7 +374,7 @@
 | 3.232 | D366 | [视觉图片识别并行与规划器直传](tasks/3.232-parallel-vision-input.md) | 完成（维护者已验收） |
 | 3.233 | D367 | [提高自动补发表情的默认语义门槛](tasks/3.233-emoji-followup-threshold.md) | 已完成 |
 | 3.234 | D368 | [空闲活动与聊天疲劳](tasks/3.234-activity-and-fatigue.md) | 已完成 |
-| 3.235 | D369 | [开发手册与公共资源复用](tasks/3.235-developer-handbook.md) | 实施中 |
+| 3.235 | D369 | [开发手册与公共资源复用](tasks/3.235-developer-handbook.md) | 已交付，复审通过 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：

@@ -1,0 +1,51 @@
+# 心跳时间线事件
+
+此页由声明生成。`uv run python scripts/export_handbook.py` 更新。[手册目录](README.md)
+
+`TimelineRecord.event_type` 记录事件种类。心跳生产者与消费者共用[事件常量](../../aureus/heartbeat/events.py)。只有取得[有效活动完成凭据](behavior.md)的事件才会重置全局无聊。
+
+| 持久化标签 | Python 常量 |
+|---|---|
+| `agenda_added` | `EVENT_AGENDA_ADDED` |
+| `agenda_closed` | `EVENT_AGENDA_CLOSED` |
+| `agenda_due` | `EVENT_AGENDA_DUE` |
+| `background_images` | `EVENT_BACKGROUND_IMAGES` |
+| `boredom_relieved` | `EVENT_BOREDOM_RELIEVED` |
+| `boredom_triggered` | `EVENT_BOREDOM_TRIGGERED` |
+| `cognitive_state` | `EVENT_COGNITIVE_STATE` |
+| `context_trimmed` | `EVENT_CONTEXT_TRIMMED` |
+| `diary_failed` | `EVENT_DIARY_FAILED` |
+| `diary_written` | `EVENT_DIARY_WRITTEN` |
+| `emergency_resume` | `EVENT_EMERGENCY_RESUME` |
+| `emergency_stop` | `EVENT_EMERGENCY_STOP` |
+| `empathy` | `EVENT_EMPATHY` |
+| `exploration_result` | `EVENT_EXPLORATION_RESULT` |
+| `exploration_started` | `EVENT_EXPLORATION_STARTED` |
+| `hormone_triggered` | `EVENT_HORMONE_TRIGGERED` |
+| `identity_changed` | `EVENT_IDENTITY_CHANGED` |
+| `initiative_considered` | `EVENT_INITIATIVE_CONSIDERED` |
+| `initiative_result` | `EVENT_INITIATIVE_RESULT` |
+| `inner_monologue` | `EVENT_INNER_MONOLOGUE` |
+| `interest_changed` | `EVENT_INTEREST_CHANGED` |
+| `judgment` | `EVENT_JUDGMENT` |
+| `message` | `EVENT_MESSAGE` |
+| `nightly_reflection` | `EVENT_NIGHTLY_REFLECTION` |
+| `organ_call_abandoned` | `EVENT_ORGAN_CALL_ABANDONED` |
+| `persona_changed` | `EVENT_PERSONA_CHANGED` |
+| `persona_review_failed` | `EVENT_PERSONA_REVIEW_FAILED` |
+| `persona_unchanged` | `EVENT_PERSONA_UNCHANGED` |
+| `planning_interrupted` | `EVENT_PLANNING_INTERRUPTED` |
+| `proactive_shared` | `EVENT_PROACTIVE_SHARED` |
+| `qq_profile_like` | `EVENT_QQ_PROFILE_LIKE` |
+| `qzone_action` | `EVENT_QZONE_ACTION` |
+| `qzone_feed_read` | `EVENT_QZONE_FEED_READ` |
+| `recall_feedback` | `EVENT_RECALL_FEEDBACK` |
+| `recall_reply_delivered` | `EVENT_RECALL_REPLY_DELIVERED` |
+| `reply_declined` | `EVENT_REPLY_DECLINED` |
+| `reply_delivered` | `EVENT_REPLY_DELIVERED` |
+| `reply_delivery_failed` | `EVENT_REPLY_DELIVERY_FAILED` |
+| `reply_reference` | `EVENT_REPLY_REFERENCE` |
+| `self_check` | `EVENT_SELF_CHECK` |
+| `session_note_changed` | `EVENT_SESSION_NOTE_CHANGED` |
+| `shut_down` | `EVENT_SHUT_DOWN` |
+| `woke_up` | `EVENT_WOKE_UP` |

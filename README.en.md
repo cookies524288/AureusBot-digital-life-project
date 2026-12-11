@@ -65,7 +65,7 @@ If a state cannot meet both requirements, it is not implemented.
 | Group | Subsystem | Code name | Summary |
 |---|---|---|---|
 | Who it is | Identity | `identity` | Identity facts and four persona layers: immutable character, mutable character, behavior style, expression style |
-| | Body | `body` | Real body signals: energy, fatigue, stress, need for social contact, sleep |
+| | Body | `body` | Energy, fatigue, stress, global boredom, and sleep |
 | | Hormones | `hormones` | Short-term feelings on a scale of minutes: anger, pleasure, low mood, surprise |
 | | Mood | `mood` | Overall mood on a scale of hours to days |
 | What it has lived through | Timeline | `timeline` | One append-only record of its experiences, summarized into a diary each day |

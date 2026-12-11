@@ -67,7 +67,7 @@ uv run aureus lab list                         # 列出可离线运行的实验
 | 分组 | 子系统 | 代码名 | 一句话 |
 |---|---|---|---|
 | 我是谁 | 身份 | `identity` | 身份事实和四层人设：不变人格、可变人格、行为风格、表达风格 |
-| | 身体 | `body` | 真实的身体感受：精力、疲劳、压力、社交需求、睡眠 |
+| | 身体 | `body` | 反映预算、负荷、故障、空闲与作息的精力、疲劳、压力、全局无聊和睡眠 |
 | | 激素 | `hormones` | 几分钟尺度的短期情绪：怒气、愉悦、低落、惊讶 |
 | | 心情 | `mood` | 几小时到几天的整体基调 |
 | 我的经历 | 时间线 | `timeline` | 唯一一条只追加的经历记录，每天整理成日记 |
@@ -101,6 +101,8 @@ uv run aureus lab list                         # 列出可离线运行的实验
 AureusBot 是独立开发的 MaiBot 衍生项目。来自 MaiBot 的 GPL-3.0 代码用于回复分段与合并、记忆引用格式化、黑话匹配、表达清洗和人物标识映射。长期记忆还复用了 A_Memorix 的有效期筛选、全文检索排序与淡化公式。项目整体采用 AGPL-3.0。[MaiBot 上游](https://github.com/Mai-with-u/MaiBot) · [上游许可证](https://github.com/Mai-with-u/MaiBot/blob/main/LICENSE) · [第三方代码清单](THIRD_PARTY.md) · [AureusBot 许可证](LICENSE)
 
 ## 文档
+
+开发前查[开发手册](docs/handbook/README.md)，可按任务找到后端机制、前端页面与公共组件，以及参数、事件和 HTTP 接口。
 
 ```text
 docs/

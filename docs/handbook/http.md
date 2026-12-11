@@ -1,0 +1,409 @@
+# HTTP 接口
+
+此页由声明生成。`uv run python scripts/export_handbook.py` 更新。[手册目录](README.md)
+
+离线 Web 契约包含 195 条路径、225 个操作。按路径首段检索。参数前缀是来源，`?` 表示可选。请求、响应的结构名可在 [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json) 的 `components.schemas` 或[控制台类型表](../../frontend/aureus-console/src/lib/generated/api-types.ts)中搜索。
+
+返回“未指定”表示契约未描述响应结构。按操作 ID 的前缀可在 [web](../../aureus/web/) 中检索处理函数。WebSocket 见[实时通信](../../aureus/web/chat_socket.py)。
+
+[background](#background) · [chat](#chat) · [config](#config) · [crash](#crash) · [history](#history) · [inbox](#inbox) · [keys](#keys) · [live-round](#live-round) · [login](#login) · [logout](#logout) · [marketplace](#marketplace) · [memes](#memes) · [models](#models) · [monitor](#monitor) · [open-config-folder](#open-config-folder) · [organs](#organs) · [overview](#overview) · [password](#password) · [people](#people) · [plugins](#plugins) · [power](#power) · [prompts](#prompts) · [qq-link](#qq-link) · [qq](#qq) · [qzone](#qzone) · [resources](#resources) · [restart](#restart) · [sessions](#sessions) · [settings](#settings) · [shutdown](#shutdown) · [status](#status) · [terminal](#terminal) · [theme-packs](#theme-packs) · [timeline](#timeline) · [webui](#webui)
+
+## background
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/background/read-models/{name}` | `read_model_api_background_read_models__name__get` | path `name` `string` | — | 200 `application/json` `未指定` |
+| `GET /api/background/status` | `background_status_api_background_status_get` | — | — | 200 `application/json` `未指定` |
+
+## chat
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/chat/typing` | `chat_typing_api_chat_typing_get` | — | — | 200 `application/json` `未指定` |
+
+## config
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/config` | `view_config_api_config_get` | — | — | 200 `application/json` `RuntimeConfigResponse` |
+| `PUT /api/config` | `edit_config_api_config_put` | — | `application/json` `object` | 200 `application/json` `RuntimeEditResponse` |
+| `POST /api/config/restore-default` | `restore_runtime_default_api_config_restore_default_post` | — | `application/json` `object` | 200 `application/json` `RuntimeRestoreResponse` |
+| `POST /api/config/restore-defaults` | `restore_runtime_defaults_api_config_restore_defaults_post` | — | `application/json` `object` | 200 `application/json` `RuntimeRestoreAllResponse` |
+
+## crash
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/crash/ack` | `acknowledge_crash_api_crash_ack_post` | — | — | 200 `application/json` `map<string, boolean>` |
+
+## history
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/history` | `history_api_history_get` | query `limit`? `integer`、query `replies_only`? `boolean`、query `since_id`? `integer / null`、query `before_id`? `integer / null` | — | 200 `application/json` `array<object>` |
+
+## inbox
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/inbox/conversations` | `list_conversations_api_inbox_conversations_get` | — | — | 200 `application/json` `InboxCatalogResponse` |
+| `GET /api/inbox/conversations/avatar` | `read_conversation_avatar_api_inbox_conversations_avatar_get` | query `sender_id`? `string / null`、query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `未指定` |
+| `GET /api/inbox/history-cleanup` | `read_preview_api_inbox_history_cleanup_get` | query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `未指定` |
+| `POST /api/inbox/history-cleanup` | `confirm_api_inbox_history_cleanup_post` | query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | `application/json` `_Confirmation` | 200 `application/json` `未指定` |
+| `GET /api/inbox/messages` | `list_messages_api_inbox_messages_get` | query `before_id`? `integer / null`、query `limit`? `integer`、query `before_source`? `inbox / timeline`、query `page`? `integer / null`、query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `InboxThreadResponse` |
+| `GET /api/inbox/messages/{identifier}/avatar` | `read_avatar_api_inbox_messages__identifier__avatar_get` | path `identifier` `integer`、query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `未指定` |
+| `GET /api/inbox/messages/{identifier}/images/{position}` | `read_image_api_inbox_messages__identifier__images__position__get` | path `identifier` `integer`、path `position` `integer`、query `view`? `image / description`、query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `未指定` |
+| `GET /api/inbox/operations` | `operation_status_api_inbox_operations_get` | query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `map<string, boolean / string>` |
+| `POST /api/inbox/operations/file` | `upload_file_api_inbox_operations_file_post` | query `name` `string`、query `confirmed` `string`、query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `map<string, string>` |
+| `POST /api/inbox/operations/poke` | `send_poke_api_inbox_operations_poke_post` | query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | `application/json` `PokeOperation` | 200 `application/json` `map<string, boolean>` |
+| `POST /api/inbox/operations/text` | `send_text_api_inbox_operations_text_post` | query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | `application/json` `TextOperation` | 200 `application/json` `map<string, string>` |
+| `GET /api/inbox/typing` | `inbox_typing_api_inbox_typing_get` | query `platform` `string`、query `account_id` `string`、query `kind` `string`、query `recipient_id` `string`、query `temporary_group_id`? `string / null` | — | 200 `application/json` `未指定` |
+| `GET /api/inbox/uncategorized` | `list_uncategorized_api_inbox_uncategorized_get` | query `source` `timeline / imported`、query `before_id`? `integer / null`、query `limit`? `integer`、query `page`? `integer / null` | — | 200 `application/json` `object` |
+
+## keys
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/keys` | `view_keys_api_keys_get` | — | — | 200 `application/json` `object` |
+| `POST /api/keys` | `create_key_api_keys_post` | — | — | 200 `application/json` `object` |
+| `PUT /api/keys` | `edit_key_api_keys_put` | — | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/keys/remove` | `remove_key_api_keys_remove_post` | — | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/keys/rename` | `rename_key_api_keys_rename_post` | — | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/keys/update` | `update_key_api_keys_update_post` | — | — | 200 `application/json` `map<string, boolean>` |
+
+## live-round
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/live-round` | `live_round_api_live_round_get` | query `conversation`? `string / null` | — | 200 `application/json` `object` |
+
+## login
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/login` | `login_api_login_post` | — | `application/json` `LoginRequest` | 200 `application/json` `LoginResponse` |
+
+## logout
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/logout` | `logout_api_logout_post` | — | — | 200 `application/json` `OkResponse` |
+
+## marketplace
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/marketplace` | `list_marketplace_api_marketplace_get` | — | — | 200 `application/json` `object` |
+| `POST /api/marketplace/{plugin_id}/install` | `install_marketplace_plugin_api_marketplace__plugin_id__install_post` | path `plugin_id` `string` | `application/json` `_MarketplaceInstallRequest` | 200 `application/json` `object` |
+| `POST /api/marketplace/{plugin_id}/uninstall` | `uninstall_marketplace_plugin_api_marketplace__plugin_id__uninstall_post` | path `plugin_id` `string` | `application/json` `_MarketplaceUninstallRequest` | 200 `application/json` `object` |
+
+## memes
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/memes/catalog` | `catalog_status_api_memes_catalog_get` | — | — | 200 `application/json` `CatalogStatus` |
+| `PUT /api/memes/catalog` | `configure_catalog_api_memes_catalog_put` | — | `application/json` `CatalogSettings` | 200 `application/json` `CatalogStatus` |
+| `POST /api/memes/catalog/update` | `update_catalog_api_memes_catalog_update_post` | — | — | 200 `application/json` `CatalogStatus` |
+| `POST /api/memes/import` | `import_memes_api_memes_import_post` | query `format` `json / csv` | — | 200 `application/json` `map<string, integer>` |
+
+## models
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/models` | `view_models_api_models_get` | — | — | 200 `application/json` `object` |
+| `PUT /api/models` | `edit_models_api_models_put` | — | — | 200 `application/json` `object` |
+| `POST /api/models/catalog` | `catalog_api_models_catalog_post` | — | — | 200 `application/json` `map<string, array<string>>` |
+| `POST /api/models/provider-test` | `test_provider_api_models_provider_test_post` | — | — | 200 `application/json` `map<string, integer>` |
+| `POST /api/models/test` | `test_model_api_models_test_post` | — | — | 200 `application/json` `object` |
+
+## monitor
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/monitor/issues` | `issues_api_monitor_issues_get` | query `hours`? `integer`、query `level`? `string / error / warn`、query `source`? `string / model / channel / background / startup`、query `limit`? `integer` | — | 200 `application/json` `MonitorIssuesResponse` |
+| `GET /api/monitor/pseudo-cli` | `pseudo_cli_api_monitor_pseudo_cli_get` | — | — | 200 `application/json` `PseudoCliSnapshotResponse` |
+
+## open-config-folder
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/open-config-folder` | `open_config_folder_api_open_config_folder_post` | — | — | 200 `application/json` `map<string, boolean>` |
+
+## organs
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/organs/{organ}/index-progress` | `read_index_progress_api_organs__organ__index_progress_get` | path `organ` `string` | — | 200 `application/json` `IndexProgressResponse` |
+| `GET /api/organs/{organ}/planner-tools` | `view_planner_tools_api_organs__organ__planner_tools_get` | path `organ` `string` | — | 200 `application/json` `PlannerToolsResponse` |
+| `GET /api/organs/{organ}/prompt-preview` | `preview_prompt_api_organs__organ__prompt_preview_get` | path `organ` `string` | — | 200 `application/json` `PromptPreviewResponse` |
+
+## overview
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/overview` | `overview_api_overview_get` | — | — | 200 `application/json` `OverviewResponse` |
+
+## password
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/password` | `change_password_api_password_post` | — | `application/json` `ChangePasswordRequest` | 200 `application/json` `OkResponse` |
+
+## people
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/people/overview` | `overview_api_people_overview_get` | — | — | 200 `application/json` `object` |
+| `POST /api/people/robots` | `robot_add_api_people_robots_post` | — | `application/json` `VerifiedRobot` | 200 `application/json` `object` |
+| `GET /api/people/{person_id}` | `detail_api_people__person_id__get` | path `person_id` `integer` | — | 200 `application/json` `object` |
+| `DELETE /api/people/{person_id}/links` | `remove_link_api_people__person_id__links_delete` | path `person_id` `integer`、query `platform` `string`、query `account_id` `string` | — | 200 `application/json` `object` |
+| `POST /api/people/{person_id}/links` | `add_link_api_people__person_id__links_post` | path `person_id` `integer` | `application/json` `AccountLinkChange` | 200 `application/json` `object` |
+| `POST /api/people/{person_id}/profile-refresh/{version_id}/{action}` | `review_profile_refresh_api_people__person_id__profile_refresh__version_id___action__post` | path `person_id` `integer`、path `version_id` `integer`、path `action` `adopt / ignore / rollback` | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/people/{person_id}/robot` | `robot_change_api_people__person_id__robot_post` | path `person_id` `integer` | `application/json` `RobotChange` | 200 `application/json` `object` |
+| `POST /api/people/{person_id}/special` | `set_special_api_people__person_id__special_post` | path `person_id` `integer` | `application/json` `SpecialChange` | 200 `application/json` `object` |
+| `POST /api/people/{person_id}/threads` | `add_thread_api_people__person_id__threads_post` | path `person_id` `integer` | `application/json` `ThreadChange` | 200 `application/json` `map<string, integer>` |
+| `DELETE /api/people/{person_id}/threads/{thread_id}` | `close_thread_api_people__person_id__threads__thread_id__delete` | path `person_id` `integer`、path `thread_id` `integer`、query `fulfilled`? `boolean` | — | 200 `application/json` `map<string, boolean>` |
+
+## plugins
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/plugins` | `list_plugins_api_plugins_get` | — | — | 200 `application/json` `map<string, array<object>>` |
+| `POST /api/plugins/{plugin_id}/activate` | `activate_plugin_api_plugins__plugin_id__activate_post` | path `plugin_id` `string` | `application/json` `_PluginActivation` | 200 `application/json` `object` |
+| `POST /api/plugins/{plugin_id}/confirm` | `confirm_plugin_api_plugins__plugin_id__confirm_post` | path `plugin_id` `string` | `application/json` `_PluginConfirmation` | 200 `application/json` `object` |
+| `POST /api/plugins/{plugin_id}/enabled` | `set_plugin_enabled_api_plugins__plugin_id__enabled_post` | path `plugin_id` `string` | `application/json` `_PluginEnabledRequest` | 200 `application/json` `object` |
+
+## power
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/power/{action}` | `power_api_power__action__post` | path `action` `string` | — | 200 `application/json` `map<string, boolean>` |
+
+## prompts
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/prompts` | `list_prompts_api_prompts_get` | — | — | 200 `application/json` `object` |
+| `DELETE /api/prompts/{key}` | `reset_prompt_api_prompts__key__delete` | path `key` `string` | — | 200 `application/json` `object` |
+| `PUT /api/prompts/{key}` | `save_prompt_api_prompts__key__put` | path `key` `string` | `application/json` `PromptUpdate` | 200 `application/json` `object` |
+
+## qq-link
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `DELETE /api/qq-link` | `revoke_link_api_qq_link_delete` | — | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/qq-link` | `issue_link_api_qq_link_post` | — | `application/json` `QQLinkRequest` | 200 `application/json` `map<string, string / integer>` |
+| `POST /api/qq-link/confirm` | `confirm_link_api_qq_link_confirm_post` | — | — | 200 `application/json` `map<string, string>` |
+
+## qq
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/qq/status` | `read_qq_status_api_qq_status_get` | — | — | 200 `application/json` `map<string, boolean / string / null>` |
+
+## qzone
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/qzone/status` | `read_qzone_status_api_qzone_status_get` | — | — | 200 `application/json` `object` |
+
+## resources
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/resources/emoji` | `upload_emoji_api_resources_emoji_post` | — | — | 200 `application/json` `map<string, string / boolean>` |
+| `PATCH /api/resources/emoji/batch` | `batch_emoji_api_resources_emoji_batch_patch` | — | `application/json` `ResourceRemoval` | 200 `application/json` `map<string, boolean>` |
+| `POST /api/resources/emoji/integrity-preview` | `preview_emoji_integrity_api_resources_emoji_integrity_preview_post` | — | — | 200 `application/json` `EmojiIntegrityPreview` |
+| `POST /api/resources/emoji/materials/export` | `export_package_api_resources_emoji_materials_export_post` | — | `application/json` `_ExportSelection` | 200 `application/json` `未指定` |
+| `POST /api/resources/emoji/materials/import` | `import_package_api_resources_emoji_materials_import_post` | query `register`? `boolean`、query `confirmed`? `string / null` | — | 200 `application/json` `object` |
+| `POST /api/resources/emoji/replacement/confirm` | `confirm_emoji_replacement_api_resources_emoji_replacement_confirm_post` | — | `application/json` `EmojiReplacementConfirm` | 200 `application/json` `map<string, boolean>` |
+| `GET /api/resources/emoji/replacement/{incoming}` | `preview_emoji_replacement_api_resources_emoji_replacement__incoming__get` | path `incoming` `string`、query `offset`? `integer` | — | 200 `application/json` `object` |
+| `POST /api/resources/emoji/replacement/{incoming}/suggest` | `propose_emoji_replacement_api_resources_emoji_replacement__incoming__suggest_post` | path `incoming` `string` | — | 200 `application/json` `object` |
+| `GET /api/resources/emoji/thumbnail-cache` | `emoji_thumbnail_cache_api_resources_emoji_thumbnail_cache_get` | — | — | 200 `application/json` `map<string, boolean / integer>` |
+| `PATCH /api/resources/emoji/{digest}` | `update_emoji_api_resources_emoji__digest__patch` | path `digest` `string` | `application/json` `EmojiUpdate` | 200 `application/json` `map<string, boolean>` |
+| `PATCH /api/resources/emoji/{digest}/review` | `review_emoji_api_resources_emoji__digest__review_patch` | path `digest` `string` | `application/json` `EmojiReviewUpdate` | 200 `application/json` `EmojiReviewResult` |
+| `GET /api/resources/images` | `browse_images_api_resources_images_get` | query `before`? `integer / null`、query `similar_to`? `integer / null`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `GET /api/resources/learning` | `browse_learning_api_resources_learning_get` | query `kind`? `LanguageKind`、query `recall`? ` / enabled / disabled`、query `jargon_status`? `JargonStatus / null`、query `shared`? `boolean`、query `removed`? `boolean`、query `conversation_key`? `string`、query `origin_conversation_key`? `string`、query `authorized_conversation_key`? `string`、query `q`? `string`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `PATCH /api/resources/learning` | `update_learning_api_resources_learning_patch` | — | `application/json` `LearningUpdate` | 200 `application/json` `map<string, boolean>` |
+| `POST /api/resources/learning` | `add_learning_api_resources_learning_post` | — | `application/json` `LearningCreate` | 201 `application/json` `map<string, string>` |
+| `PATCH /api/resources/learning/batch` | `batch_learning_api_resources_learning_batch_patch` | — | `application/json` `LearningBatch` | 200 `application/json` `map<string, boolean>` |
+| `GET /api/resources/learning/clusters` | `read_clusters_api_resources_learning_clusters_get` | query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/learning/clusters/detail` | `read_detail_api_resources_learning_clusters_detail_get` | query `location`? `string`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/learning/clusters/grants` | `selection_api_resources_learning_clusters_grants_get` | query `entry_key` `string` | — | 200 `application/json` `未指定` |
+| `PUT /api/resources/learning/clusters/grants` | `update_api_resources_learning_clusters_grants_put` | — | — | 200 `application/json` `未指定` |
+| `PATCH /api/resources/learning/jargon/classification` | `classify_jargons_api_resources_learning_jargon_classification_patch` | — | `application/json` `JargonClassification` | 200 `application/json` `map<string, integer / JargonStatus>` |
+| `GET /api/resources/learning/origins` | `list_learning_origins_api_resources_learning_origins_get` | — | — | 200 `application/json` `object` |
+| `GET /api/resources/learning/package/{kind}` | `export_package_api_resources_learning_package__kind__get` | path `kind` `LanguageKind` | — | 200 `application/json` `未指定` |
+| `POST /api/resources/learning/package/{kind}` | `preview_or_import_api_resources_learning_package__kind__post` | path `kind` `LanguageKind`、query `confirmed`? `string / null` | — | 200 `application/json` `map<string, string / integer / null>` |
+| `GET /api/resources/learning/quality` | `browse_api_resources_learning_quality_get` | query `offset`? `integer`、query `limit`? `integer`、query `scope`? `string`、query `status`? `ExpressionQualityStatus / null`、query `start`? `date / null`、query `end`? `date / null` | — | 200 `application/json` `未指定` |
+| `POST /api/resources/learning/quality/{identifier}` | `maintain_api_resources_learning_quality__identifier__post` | path `identifier` `integer` | `application/json` `QualityOperation` | 200 `application/json` `未指定` |
+| `GET /api/resources/learning/scope` | `list_learning_scope_targets_api_resources_learning_scope_get` | — | — | 200 `application/json` `object` |
+| `POST /api/resources/learning/scope` | `update_learning_scope_api_resources_learning_scope_post` | — | `application/json` `LearningScopeUpdate` | 200 `application/json` `object` |
+| `GET /api/resources/learning/vector-spaces` | `list_spaces_api_resources_learning_vector_spaces_get` | — | — | 200 `application/json` `未指定` |
+| `POST /api/resources/learning/vector-spaces/backfill` | `start_api_resources_learning_vector_spaces_backfill_post` | — | `application/json` `StartBackfill` | 202 `application/json` `未指定` |
+| `DELETE /api/resources/learning/vector-spaces/backfill/{job}` | `cancel_api_resources_learning_vector_spaces_backfill__job__delete` | path `job` `string` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/media` | `browse_media_api_resources_media_get` | query `kind`? `emoji / image_assets`、query `q`? `string`、query `offset`? `integer`、query `limit`? `integer`、query `status`? ` / registered / unregistered / known / unknown / banned`、query `removed`? `boolean`、query `format`? `EmojiFormat`、query `sort`? `recent / most_used / most_collected / last_used`、query `review`? `aureus__memory__emoji_types__EmojiReview / string` | — | 200 `application/json` `object` |
+| `GET /api/resources/media/{digest}` | `read_media_api_resources_media__digest__get` | path `digest` `string`、query `kind`? `emoji / image_assets` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory` | `browse_memory_api_resources_memory_get` | query `kind`? `all / history / live`、query `category`? ` / messages / experiences / paragraphs / relations / fact_claims / episodes`、query `recall`? ` / enabled / disabled`、query `removed`? `boolean`、query `source_table`? `string`、query `q`? `string`、query `status`? ` / active / inactive / conflicted / superseded / retracted / deleted / missing`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `PATCH /api/resources/memory` | `update_memory_api_resources_memory_patch` | — | `application/json` `MemoryUpdate` | 200 `application/json` `map<string, boolean>` |
+| `PATCH /api/resources/memory/batch` | `update_memory_batch_api_resources_memory_batch_patch` | — | `application/json` `MemoryBatch` | 200 `application/json` `map<string, integer>` |
+| `GET /api/resources/memory/bundles` | `installations_api_resources_memory_bundles_get` | query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `未指定` |
+| `POST /api/resources/memory/bundles` | `install_api_resources_memory_bundles_post` | query `mode`? `merge / restore` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/bundles/export` | `legacy_export_api_resources_memory_bundles_export_get` | — | — | 200 `application/json` `未指定` |
+| `POST /api/resources/memory/bundles/export` | `generate_export_api_resources_memory_bundles_export_post` | — | `application/json` `BundleExportSelection` | 200 `application/json` `未指定` |
+| `POST /api/resources/memory/bundles/export-preview` | `preview_export_api_resources_memory_bundles_export_preview_post` | — | `application/json` `BundleExportSelection` | 200 `application/json` `未指定` |
+| `POST /api/resources/memory/bundles/preview` | `preview_api_resources_memory_bundles_preview_post` | — | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/bundles/sources` | `export_sources_api_resources_memory_bundles_sources_get` | — | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/bundles/{installation_id}/download` | `download_api_resources_memory_bundles__installation_id__download_get` | path `installation_id` `string` | — | 200 `application/json` `未指定` |
+| `POST /api/resources/memory/bundles/{installation_id}/{action}` | `set_installed_api_resources_memory_bundles__installation_id___action__post` | path `installation_id` `string`、path `action` `uninstall / restore` | — | 200 `application/json` `map<string, boolean>` |
+| `GET /api/resources/memory/corrections` | `corrections_api_resources_memory_corrections_get` | query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `POST /api/resources/memory/corrections/{operation_id}/rollback` | `rollback_api_resources_memory_corrections__operation_id__rollback_post` | path `operation_id` `string` | — | 200 `application/json` `map<string, boolean>` |
+| `GET /api/resources/memory/curation-reports` | `reports_api_resources_memory_curation_reports_get` | query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/facts/detail` | `browse_summary_fact_api_resources_memory_facts_detail_get` | query `source` `string` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/flow` | `memory_flow_api_resources_memory_flow_get` | query `offset`? `integer`、query `limit`? `integer`、query `event_type`? `MemoryEventType / null`、query `conversation`? `string`、query `start`? `date-time / null`、query `end`? `date-time / null`、query `hours`? `integer / null` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/graph` | `read_graph_api_resources_memory_graph_get` | query `q`? `string`、query `neighbor_of`? `string / null`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/graph/access` | `graph_access_api_resources_memory_graph_access_get` | — | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/graph/detail` | `read_detail_api_resources_memory_graph_detail_get` | query `source`? `string` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/graph/grants` | `list_grants_api_resources_memory_graph_grants_get` | — | — | 200 `application/json` `未指定` |
+| `PUT /api/resources/memory/graph/grants/{batch_id}` | `set_grants_api_resources_memory_graph_grants__batch_id__put` | path `batch_id` `string` | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/inspection` | `read_inspection_api_resources_memory_inspection_get` | — | — | 200 `application/json` `未指定` |
+| `GET /api/resources/memory/maintenance/history` | `history_api_resources_memory_maintenance_history_get` | query `source` `string`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `POST /api/resources/memory/maintenance/preview` | `preview_api_resources_memory_maintenance_preview_post` | — | `application/json` `LifecyclePreview` | 200 `application/json` `object` |
+| `POST /api/resources/memory/maintenance/{plan}/{operation}` | `change_api_resources_memory_maintenance__plan___operation__post` | path `plan` `string`、path `operation` `string` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/operations` | `read_operations_api_resources_memory_operations_get` | query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `未指定` |
+| `POST /api/resources/memory/recall-tuning/apply` | `apply_candidate_api_resources_memory_recall_tuning_apply_post` | — | `application/json` `TuningApply` | 200 `application/json` `object` |
+| `POST /api/resources/memory/recall-tuning/compare` | `compare_candidates_api_resources_memory_recall_tuning_compare_post` | — | `application/json` `TuningSample` | 200 `application/json` `object` |
+| `GET /api/resources/memory/recall-tuning/samples` | `browse_samples_api_resources_memory_recall_tuning_samples_get` | query `q`? `string`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/transfer` | `export_memory_api_resources_memory_transfer_get` | — | — | 200 `application/json` `未指定` |
+| `POST /api/resources/memory/transfer` | `import_memory_api_resources_memory_transfer_post` | — | — | 200 `application/json` `map<string, integer>` |
+| `POST /api/resources/memory/transfer/preview` | `preview_memory_api_resources_memory_transfer_preview_post` | — | — | 200 `application/json` `未指定` |
+| `GET /api/resources/pictures` | `list_pictures_api_resources_pictures_get` | query `q`? `string`、query `availability`? ` / archived / reference`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `object` |
+| `GET /api/resources/profiles` | `browse_profiles_api_resources_profiles_get` | query `q`? `string`、query `offset`? `integer`、query `limit`? `integer`、query `include_versions`? `boolean` | — | 200 `application/json` `object` |
+| `GET /api/resources/profiles/maintenance` | `details_api_resources_profiles_maintenance_get` | query `source` `string` | — | 200 `application/json` `object` |
+| `POST /api/resources/profiles/maintenance/preview` | `preview_api_resources_profiles_maintenance_preview_post` | — | `application/json` `ProfilePreview` | 200 `application/json` `object` |
+| `POST /api/resources/profiles/maintenance/{plan}/{operation}` | `change_api_resources_profiles_maintenance__plan___operation__post` | path `plan` `string`、path `operation` `string` | — | 200 `application/json` `map<string, boolean>` |
+| `GET /api/resources/profiles/{profile_id}/aliases` | `get_profile_aliases_api_resources_profiles__profile_id__aliases_get` | path `profile_id` `integer` | — | 200 `application/json` `map<string, array<string> / null>` |
+| `PATCH /api/resources/profiles/{profile_id}/aliases` | `set_profile_aliases_api_resources_profiles__profile_id__aliases_patch` | path `profile_id` `integer` | `application/json` `ProfileAliasUpdate` | 200 `application/json` `map<string, array<string> / null>` |
+
+## restart
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/restart` | `restart_api_restart_post` | — | — | 200 `application/json` `map<string, string>` |
+
+## sessions
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/sessions/{scope_key}/notes` | `add_api_sessions__scope_key__notes_post` | path `scope_key` `string` | `application/json` `NoteBody` | 200 `application/json` `object` |
+| `POST /api/sessions/{scope_key}/notes/rollback` | `rollback_api_sessions__scope_key__notes_rollback_post` | path `scope_key` `string` | `application/json` `RollbackBody` | 200 `application/json` `object` |
+| `DELETE /api/sessions/{scope_key}/notes/{note_id}` | `remove_api_sessions__scope_key__notes__note_id__delete` | path `scope_key` `string`、path `note_id` `integer` | — | 200 `application/json` `object` |
+| `PUT /api/sessions/{scope_key}/notes/{note_id}` | `update_api_sessions__scope_key__notes__note_id__put` | path `scope_key` `string`、path `note_id` `integer` | `application/json` `NoteBody` | 200 `application/json` `object` |
+| `GET /api/sessions/{scope_key}/settings` | `read_api_sessions__scope_key__settings_get` | path `scope_key` `string` | — | 200 `application/json` `object` |
+| `PUT /api/sessions/{scope_key}/settings` | `save_api_sessions__scope_key__settings_put` | path `scope_key` `string` | `application/json` `SettingsBody` | 200 `application/json` `object` |
+
+## settings
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/settings` | `view_api_settings_get` | — | — | 200 `application/json` `object` |
+| `PUT /api/settings` | `edit_api_settings_put` | — | `application/json` `EditRequest` | 200 `application/json` `object` |
+| `POST /api/settings/locks/restore-default` | `restore_lock_api_settings_locks_restore_default_post` | — | `application/json` `RestoreLockRequest` | 200 `application/json` `map<string, boolean>` |
+| `POST /api/settings/rollback` | `roll_back_api_settings_rollback_post` | — | `application/json` `RollbackRequest` | 200 `application/json` `object` |
+
+## shutdown
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/shutdown` | `shutdown_api_shutdown_post` | — | — | 200 `application/json` `OkResponse` |
+
+## status
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/status` | `status_api_status_get` | — | — | 200 `application/json` `SessionStatusResponse` |
+
+## terminal
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/terminal/open` | `show_terminal_api_terminal_open_post` | — | — | 200 `application/json` `map<string, boolean>` |
+
+## theme-packs
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/theme-packs` | `list_packs_api_theme_packs_get` | — | — | 200 `application/json` `ThemePackCatalogResponse` |
+| `GET /api/theme-packs/active` | `read_active_api_theme_packs_active_get` | — | — | 200 `application/json` `ActiveThemePackResponse` |
+| `PUT /api/theme-packs/active` | `activate_api_theme_packs_active_put` | — | `application/json` `ThemePackActivation` | 200 `application/json` `ActiveThemePackResponse` |
+| `POST /api/theme-packs/import` | `import_pack_api_theme_packs_import_post` | — | `multipart/form-data` `Body_import_pack_api_theme_packs_import_post` | 200 `application/json` `ThemePackMetadata` |
+| `GET /api/theme-packs/template.zip` | `download_template_api_theme_packs_template_zip_get` | — | — | 200 `application/zip` `binary` |
+| `DELETE /api/theme-packs/{pack_id}` | `delete_pack_api_theme_packs__pack_id__delete` | path `pack_id` `string` | — | 204 空 |
+
+## timeline
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `GET /api/timeline` | `view_timeline_api_timeline_get` | query `hours`? `string`、query `before_id`? `string / null`、query `since_id`? `string / null`、query `limit`? `string`、query `types`? `string`、query `conversation`? `string / null`、query `include_reply_monologues`? `boolean` | — | 200 `application/json` `object` |
+| `GET /api/timeline/{reply_id}/recall-feedback` | `read_feedback_api_timeline__reply_id__recall_feedback_get` | path `reply_id` `integer` | — | 200 `application/json` `array<map<string, string / null>>` |
+| `PATCH /api/timeline/{reply_id}/recall-feedback` | `write_feedback_api_timeline__reply_id__recall_feedback_patch` | path `reply_id` `integer` | `application/json` `RecallFeedbackUpdate` | 200 `application/json` `map<string, Rating / null>` |
+
+## webui
+
+| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/webui/emoji/batch/delete` | `batch_delete_emoji_api_webui_emoji_batch_delete_post` | — | `application/json` `EmojiBatch` | 200 `application/json` `object` |
+| `POST /api/webui/emoji/batch/upload` | `batch_upload_emoji_api_webui_emoji_batch_upload_post` | — | — | 200 `application/json` `object` |
+| `GET /api/webui/emoji/list` | `emojis_api_webui_emoji_list_get` | query `page`? `integer`、query `page_size`? `integer`、query `search`? `string`、query `is_registered`? `boolean / null`、query `is_banned`? `boolean / null`、query `status`? `string / null`、query `format`? `string / null`、query `sort_by`? `recent / most_used / most_collected / last_used`、query `sort_order`? `asc / desc`、query `review`? `approved / rejected / unreviewed / null`、query `removed`? `boolean` | — | 200 `application/json` `object` |
+| `GET /api/webui/emoji/stats/summary` | `emoji_stats_api_webui_emoji_stats_summary_get` | — | — | 200 `application/json` `object` |
+| `GET /api/webui/emoji/stats/vector-coverage` | `emoji_vector_coverage_api_webui_emoji_stats_vector_coverage_get` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/emoji/thumbnail-cache/cleanup` | `thumbnail_cache_cleanup_api_webui_emoji_thumbnail_cache_cleanup_post` | — | — | 200 `application/json` `object` |
+| `DELETE /api/webui/emoji/thumbnail-cache/clear` | `thumbnail_cache_clear_api_webui_emoji_thumbnail_cache_clear_delete` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/emoji/thumbnail-cache/preheat` | `thumbnail_cache_preheat_api_webui_emoji_thumbnail_cache_preheat_post` | query `limit`? `integer` | — | 200 `application/json` `object` |
+| `GET /api/webui/emoji/thumbnail-cache/stats` | `thumbnail_cache_stats_api_webui_emoji_thumbnail_cache_stats_get` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/emoji/upload` | `upload_emoji_api_webui_emoji_upload_post` | — | `multipart/form-data` `Body_upload_emoji_api_webui_emoji_upload_post` | 200 `application/json` `object` |
+| `DELETE /api/webui/emoji/{identifier}` | `delete_emoji_api_webui_emoji__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `GET /api/webui/emoji/{identifier}` | `emoji_api_webui_emoji__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `PATCH /api/webui/emoji/{identifier}` | `update_emoji_api_webui_emoji__identifier__patch` | path `identifier` `integer` | `application/json` `EmojiFields` | 200 `application/json` `object` |
+| `POST /api/webui/emoji/{identifier}/ban` | `ban_emoji_api_webui_emoji__identifier__ban_post` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `POST /api/webui/emoji/{identifier}/register` | `register_emoji_api_webui_emoji__identifier__register_post` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `PATCH /api/webui/emoji/{identifier}/review` | `review_emoji_api_webui_emoji__identifier__review_patch` | path `identifier` `integer` | `application/json` `aureus__web__learning_workbench_api__EmojiReview` | 200 `application/json` `object` |
+| `GET /api/webui/emoji/{identifier}/thumbnail` | `media_api_webui_emoji__identifier__thumbnail_get` | path `identifier` `integer`、query `original`? `boolean` | — | 200 `application/json` `未指定` |
+| `POST /api/webui/expression/` | `create_expression_api_webui_expression__post` | — | `application/json` `ExpressionFields` | 200 `application/json` `object` |
+| `POST /api/webui/expression/batch/delete` | `remove_api_webui_expression_batch_delete_post` | — | `application/json` `LanguageBatch` | 200 `application/json` `object` |
+| `GET /api/webui/expression/chat-targets` | `chats_api_webui_expression_chat_targets_get` | — | — | 200 `application/json` `object` |
+| `GET /api/webui/expression/chats` | `chats_api_webui_expression_chats_get` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/expression/clear` | `clear_api_webui_expression_clear_post` | — | `application/json` `map<string, string>` | 200 `application/json` `object` |
+| `GET /api/webui/expression/clusters` | `workbench_list_api_webui_expression_clusters_get` | query `offset`? `integer`、query `limit`? `integer`、query `search`? `string` | — | 200 `application/json` `未指定` |
+| `GET /api/webui/expression/clusters/{cluster_id}/members` | `workbench_members_api_webui_expression_clusters__cluster_id__members_get` | path `cluster_id` `integer`、query `profile_marker` `string`、query `offset`? `integer`、query `limit`? `integer` | — | 200 `application/json` `未指定` |
+| `POST /api/webui/expression/export` | `export_api_webui_expression_export_post` | — | `application/json` `LanguageExport` | 200 `application/json` `未指定` |
+| `GET /api/webui/expression/groups` | `groups_api_webui_expression_groups_get` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/expression/import` | `import_entries_api_webui_expression_import_post` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/expression/legacy-import/import` | `legacy_import_api_webui_expression_legacy_import_import_post` | — | `application/json` `LegacyConfirmation` | 200 `application/json` `object` |
+| `POST /api/webui/expression/legacy-import/preview` | `legacy_path_preview_api_webui_expression_legacy_import_preview_post` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/expression/legacy-import/preview-file` | `legacy_preview_api_webui_expression_legacy_import_preview_file_post` | — | `multipart/form-data` `Body_legacy_preview_api_webui_expression_legacy_import_preview_file_post` | 200 `application/json` `object` |
+| `GET /api/webui/expression/list` | `listing_api_webui_expression_list_get` | query `page`? `integer`、query `page_size`? `integer`、query `search`? `string`、query `chat_id`? `string`、query `session_id`? `string`、query `chat_ids`? `array<string> / null`、query `session_ids`? `array<string> / null`、query `sort_by`? `time / time_asc / created / created_asc`、query `jargon_status`? `string / null`、query `is_jargon`? `boolean / null`、query `is_global`? `boolean / null`、query `is_complete`? `boolean / null`、query `removed`? `boolean` | — | 200 `application/json` `object` |
+| `GET /api/webui/expression/runtime/vectors/spaces` | `workbench_list_api_webui_expression_runtime_vectors_spaces_get` | — | — | 200 `application/json` `未指定` |
+| `GET /api/webui/expression/stats/summary` | `stats_api_webui_expression_stats_summary_get` | — | — | 200 `application/json` `object` |
+| `GET /api/webui/expression/vector-build-progress` | `workbench_progress_api_webui_expression_vector_build_progress_get` | — | — | 200 `application/json` `未指定` |
+| `DELETE /api/webui/expression/{identifier}` | `delete_api_webui_expression__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `GET /api/webui/expression/{identifier}` | `detail_api_webui_expression__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `PATCH /api/webui/expression/{identifier}` | `update_expression_api_webui_expression__identifier__patch` | path `identifier` `integer` | `application/json` `ExpressionFields` | 200 `application/json` `object` |
+| `POST /api/webui/jargon/` | `create_jargon_api_webui_jargon__post` | — | `application/json` `JargonFields` | 200 `application/json` `object` |
+| `POST /api/webui/jargon/batch/delete` | `remove_api_webui_jargon_batch_delete_post` | — | `application/json` `LanguageBatch` | 200 `application/json` `object` |
+| `POST /api/webui/jargon/batch/set-jargon` | `classify_api_webui_jargon_batch_set_jargon_post` | — | `application/json` `JargonBatch` | 200 `application/json` `object` |
+| `GET /api/webui/jargon/chat-targets` | `chats_api_webui_jargon_chat_targets_get` | — | — | 200 `application/json` `object` |
+| `GET /api/webui/jargon/chats` | `chats_api_webui_jargon_chats_get` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/jargon/clear` | `clear_api_webui_jargon_clear_post` | — | `application/json` `map<string, string>` | 200 `application/json` `object` |
+| `POST /api/webui/jargon/export` | `export_api_webui_jargon_export_post` | — | `application/json` `LanguageExport` | 200 `application/json` `未指定` |
+| `GET /api/webui/jargon/groups` | `groups_api_webui_jargon_groups_get` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/jargon/import` | `import_entries_api_webui_jargon_import_post` | — | — | 200 `application/json` `object` |
+| `GET /api/webui/jargon/list` | `listing_api_webui_jargon_list_get` | query `page`? `integer`、query `page_size`? `integer`、query `search`? `string`、query `chat_id`? `string`、query `session_id`? `string`、query `chat_ids`? `array<string> / null`、query `session_ids`? `array<string> / null`、query `sort_by`? `time / time_asc / created / created_asc`、query `jargon_status`? `string / null`、query `is_jargon`? `boolean / null`、query `is_global`? `boolean / null`、query `is_complete`? `boolean / null`、query `removed`? `boolean` | — | 200 `application/json` `object` |
+| `GET /api/webui/jargon/stats/summary` | `stats_api_webui_jargon_stats_summary_get` | — | — | 200 `application/json` `object` |
+| `DELETE /api/webui/jargon/{identifier}` | `delete_api_webui_jargon__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `GET /api/webui/jargon/{identifier}` | `detail_api_webui_jargon__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `object` |
+| `PATCH /api/webui/jargon/{identifier}` | `update_jargon_api_webui_jargon__identifier__patch` | path `identifier` `integer` | `application/json` `JargonFields` | 200 `application/json` `object` |
+| `POST /api/webui/learning/text/extract` | `extract_api_webui_learning_text_extract_post` | — | `application/json` `ExtractText` | 200 `application/json` `object` |
+| `POST /api/webui/learning/text/prepare` | `prepare_api_webui_learning_text_prepare_post` | — | `application/json` `PrepareText` | 200 `application/json` `object` |
+| `POST /api/webui/session/disable-language` | `disable_session_language_api_webui_session_disable_language_post` | — | `application/json` `SessionLanguageDisable` | 200 `application/json` `object` |
+| `GET /api/webui/workbench-ids/status` | `workbench_ids_status_api_webui_workbench_ids_status_get` | — | — | 200 `application/json` `object` |
