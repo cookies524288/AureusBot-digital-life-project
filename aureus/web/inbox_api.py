@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import datetime, timedelta
+from hashlib import sha256
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
@@ -33,6 +34,7 @@ ROUTE_CACHE_SECONDS = 60.0
 MEDIA_CACHE_SECONDS = 30
 _MEDIA_HEADERS = {
     "Cache-Control": f"private, max-age={MEDIA_CACHE_SECONDS}",
+    "Vary": "Cookie",
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",
 }
@@ -63,6 +65,23 @@ def register_inbox_routes(
     bridge = bridge if bridge is not None else SameLoopBridge()
     route_clock = clock or SystemClock()
     route_cache: tuple[datetime, RouteList] | None = None
+
+    def avatar_response(media: tuple[bytes, str], if_none_match: str | None) -> Response:
+        """以本地文件内容生成稳定验证器，命中条件请求时省去图片响应体。"""
+        digest = sha256(media[0]).hexdigest()
+        etag = f'"{digest}"'
+        headers = {**_MEDIA_HEADERS, "ETag": etag}
+        if _etag_matches(if_none_match, etag):
+            return Response(status_code=304, headers=headers)
+        return Response(media[0], media_type=media[1], headers=headers)
+
+    def _etag_matches(header: str | None, etag: str) -> bool:
+        if not header:
+            return False
+        return any(
+            value == "*" or value.removeprefix("W/") == etag
+            for value in (part.strip() for part in header.split(","))
+        )
 
     async def cached_routes() -> RouteList:
         nonlocal route_cache
@@ -293,13 +312,16 @@ def register_inbox_routes(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
         key: Annotated[ConversationKey, Depends(conversation_key)],
+        sender_id: Annotated[str | None, Query(min_length=1, max_length=20)] = None,
     ) -> Response:
-        unavailable = HTTPException(404, "这个群没有可读取的 QQ 头像。", headers=_MEDIA_UNAVAILABLE)
+        unavailable = HTTPException(
+            404, "这个会话没有可读取的 QQ 头像。", headers=_MEDIA_UNAVAILABLE
+        )
         if (
             request.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")
             or key.platform != "qq"
-            or key.kind != "group"
-            or key.temporary_group_id is not None
+            or (sender_id is None and (key.kind != "group" or key.temporary_group_id is not None))
+            or (sender_id is not None and not sender_id.isdecimal())
             or avatars is None
             or store is None
         ):
@@ -320,12 +342,30 @@ def register_inbox_routes(
 
         if not await asyncio.to_thread(visible):
             raise unavailable
-        avatar = await bridge.call(
-            lambda: avatar_service.read_group(key, authorized), name="qq.group_avatar"
-        )
+        if sender_id is None:
+            avatar = await bridge.call(
+                lambda: avatar_service.read_group(key, authorized), name="qq.group_avatar"
+            )
+        else:
+            if key.kind == "private" and sender_id not in {key.account_id, key.recipient_id}:
+                raise unavailable
+            message = await asyncio.to_thread(store.find_visible_avatar_message, key, sender_id)
+            if message is None:
+                raise unavailable
+            avatar = await bridge.call(
+                lambda: avatar_service.read(message, authorized), name="qq.avatar"
+            )
+            if avatar is not None:
+                current = await asyncio.to_thread(store.find_visible_avatar_message, key, sender_id)
+                if (
+                    current is None
+                    or current.id != message.id
+                    or current.perception.sender_id != sender_id
+                ):
+                    raise unavailable
         if avatar is None or not await asyncio.to_thread(visible):
             raise unavailable
-        return Response(avatar[0], media_type=avatar[1], headers=_MEDIA_HEADERS)
+        return avatar_response(avatar, request.headers.get("If-None-Match"))
 
     @app.get("/api/inbox/uncategorized")
     async def list_uncategorized(

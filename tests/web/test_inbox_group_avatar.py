@@ -91,6 +91,7 @@ async def test_inbox_group_avatar_cache_and_access(tmp_path: Path) -> None:
             assert avatar.status_code == 200
             assert avatar.content == PNG
             assert avatar.headers["cache-control"] == "private, max-age=30"
+            assert avatar.headers["vary"] == "Cookie"
             assert avatar.headers["cross-origin-resource-policy"] == "same-origin"
             assert (await client.get(PATH, params=SCOPE)).content == PNG
             source = "https://p.qlogo.cn/gh/4200/4200/640"

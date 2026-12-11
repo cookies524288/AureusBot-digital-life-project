@@ -212,6 +212,26 @@ class InboxQueries:
 
     _path: Path
 
+    def find_visible_avatar_message(
+        self, conversation: ConversationKey, sender_id: str
+    ) -> InboxMessage | None:
+        """查找当前可见会话中可代表指定成员头像的原件。"""
+        if not sender_id:
+            return None
+        with closing(open_connection(self._path, read_only=True)) as database:
+            row = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY} AND {USER_VISIBLE_INBOX_MESSAGE}
+                    AND m.sender_id = ? AND (m.direction IN ('incoming', 'archived')
+                        OR (m.direction = 'outgoing' AND m.sender_id = c.account_id))
+                    AND m.direction != 'notice' AND m.direction != 'recalled'
+                    ORDER BY m.id DESC LIMIT 1""",
+                (*conversation.parameters(), sender_id),
+            ).fetchone()
+        message = _message(row) if row is not None else None
+        if message is None or message.perception.sender_id != sender_id:
+            return None
+        return message
+
     def find_platform_message(
         self,
         conversation: ConversationKey,
