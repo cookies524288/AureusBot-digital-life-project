@@ -1,0 +1,155 @@
+"""D375 假时钟、临时词库与真实独白写入路径。"""
+
+from datetime import timedelta
+from random import Random
+from unittest.mock import Mock
+
+import pytest
+
+from aureus.agenda.open_loops import OpenLoopStore
+from aureus.common import HeartbeatConfig
+from aureus.heartbeat import association_material as material
+from aureus.heartbeat.associative_thoughts import suggestion
+from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
+from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.monologue import GlobalMonologueBuffer
+from aureus.heartbeat.navigation_context import lobby_context
+from aureus.memory import LanguageKind, LanguageStore, parse_delta
+from aureus.memory.language_store import LanguageContent
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
+from tests.agenda.test_open_loops import database as database
+from tests.heartbeat.test_initiative_flow import Env
+from tests.heartbeat.test_initiative_flow import env as env
+from tests.heartbeat.test_memory_summary import Rig, _answer
+from tests.heartbeat.test_memory_summary import rig as rig
+
+
+def test_pairs_respect_origin_and_prefer_different_topics() -> None:
+    group = ConversationKey("qq", "100", "group", "300")
+    private = ConversationKey("qq", "100", "private", "301")
+    first = material.Material("a", "刚买的新键盘", group, frozenset({"1"}))
+    overlap = material.Material("b", "同源消息", group, frozenset({"1"}))
+    alike = material.Material("c", "那个新键盘如何？", group)
+    other = material.Material("d", "坐船游湖", None)
+    secret = material.Material("e", "私聊消息", private)
+    assert material.choose_pair([first, secret, overlap], (), Random(7)) is None
+    result = material.choose_pair([first, alike, other], (), Random(7))
+    assert result and other in result
+    assert (
+        material.choose_pair([first, other], [material.pair_key(first, other)], Random(7)) is None
+    )
+
+
+def test_suggestion_preserves_unstructured_text() -> None:
+    text = "好巧，像我昨天读到的那句诗。\n再想想。"
+    response = OrganResponse(
+        "planner",
+        text,
+        tool_calls=(
+            ToolCall("remember_conversation_wish", "wish", {"intent": [], "importance": "?"}),
+        ),
+    )
+    assert suggestion(response).thought == text
+    assert suggestion(response).intent is None
+    assert suggestion(OrganResponse("planner", "  ")).thought == ""
+
+
+@pytest.mark.asyncio
+async def test_fact_selection_and_profile_lookup(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    rig.index.summary_person_for_claim = lambda *_: 17
+    rig.add("m1", "我住在晴桂巷。")
+    rig.add("m2", "合成上下文")
+    window = rig.window()
+    delta = parse_delta(_answer("晴桂巷", "我住在晴桂巷。"), window)
+    assert await rig.index.async_commit_summary(window, delta, rig.source.check_window)
+    [fact] = rig.index.association_material(Random(1), 32)
+    selected = material.memory_material(fact)
+    assert selected and selected.person_id == 17 and selected.scope == rig.key
+    host = Mock()
+    host._memory.index = rig.index
+    host._clock = rig.clock
+    host._people.visible_profile_sections.return_value = ["喜欢园艺"]
+    assert "喜欢园艺" in material.profile_context(host, (selected, selected), rig.key)
+    host._people.visible_profile_sections.assert_called_once()
+    assert material.pair_current(host, (selected, selected))
+    rig.index.summary_scope_allowed = lambda _: False
+    assert not material.pair_current(host, (selected, selected))
+
+
+@pytest.mark.asyncio
+async def test_beat_writes_scoped_monologue_and_wish(
+    env: Env, database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = env.build(heartbeat=HeartbeatConfig(lobby_idle_wakeup_minutes=0))
+    host = harness.heartbeat
+    language = LanguageStore(database, clock=env.clock)
+    language.open()
+    host._language = language
+    store = OpenLoopStore(database, env.clock)
+    host._open_loop_runtime.store = store
+    route = ConversationKey("qq", "100", "group", "300")
+    host.attach_channel("qq", harness.sent.append)
+    host.update_available_organs(frozenset({"planner"}))
+    key = language.add_entry(
+        LanguageKind.JARGON,
+        LanguageContent("钓星星", "看星图"),
+        origin_scope=route.language_scope_key(),
+        recorded_at=env.clock.now(),
+    )
+    language.add_entry(LanguageKind.JARGON, LanguageContent("扣帽子", "帽子收藏"))
+    requests = []
+
+    async def planner(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse(
+            "planner",
+            "帽檐下也能看星星。",
+            tool_calls=(
+                ToolCall(
+                    "remember_conversation_wish",
+                    "wish",
+                    {"intent": "想问", "wish": "问星图画好了吗", "importance": 5},
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(env.organs, "call", planner)
+    await host.beat()
+    await host.wait_for_thought()
+    await host.beat()
+    [request] = requests
+    assert request.model_preference == ModelPreference.CHEAPEST
+    assert "钓星星" in request.prompt and "扣帽子" in request.prompt
+    [idea] = harness.records(EVENT_INNER_MONOLOGUE)
+    [item] = store.list_active(all_scopes=True)
+    assert item.thought_record_id == idea.id and item.importance == 5 and item.intent == "ask"
+    assert item.target_scope == idea.metadata["target_scope"] == route.language_scope_key()
+    recovered = GlobalMonologueBuffer()
+    recovered.restore(harness.timeline, env.clock.now(), max_age_seconds=7200)
+    assert idea.content in recovered.format_for_replyer(
+        env.clock.now(), max_age_seconds=7200, scope=route.language_scope_key()
+    )
+    assert idea.content not in recovered.format_for_replyer(env.clock.now(), max_age_seconds=7200)
+    assert idea.content not in (await lobby_context(host, env.clock.now()))[1]
+    env.clock.advance(timedelta(minutes=1))
+    host._associations.maybe_start(host)
+    assert host._thought is None
+    await host._associations.run(host)
+    assert len(requests) == 1
+    env.clock.advance(timedelta(hours=7))
+    await host._associations.run(host)
+    assert len(requests) == 2 and len(harness.records(EVENT_INNER_MONOLOGUE)) == 2
+    assert len(store.list_active(all_scopes=True)) == 1
+
+    async def revoke(request: OrganRequest) -> OrganResponse:
+        assert language.update_entry(LanguageKind.JARGON, key, None, False)
+        return OrganResponse("planner", "被撤回的素材")
+
+    env.clock.advance(timedelta(hours=7))
+    monkeypatch.setattr(env.organs, "call", revoke)
+    await host._associations.run(host)
+    assert len(harness.records(EVENT_INNER_MONOLOGUE)) == 2
+    host._config = host._config.model_copy(update={"associative_thoughts_enabled": False})
+    host._associations.maybe_start(host)
+    assert host._thought is None

@@ -353,7 +353,7 @@ class PlannerToolOptions:
     qzone_only: bool = False
     subagent: bool = False
     subagent_async: bool = False
-    open_loop_id: int | None = None
+    open_loop_ids: tuple[int, ...] = ()
     viewport_enabled: bool = False
     lobby_exploration: bool = False
     lobby_qzone: bool = False
@@ -528,13 +528,18 @@ def planner_tools(
 ) -> tuple[PlannerTool, ...]:
     """返回当前能力下唯一对外的工具目录。"""
     extras: dict[str, Any] = {}
-    if options.open_loop_id is not None:
+    if options.open_loop_ids:
+        eligible_ids = {str(item): item for item in options.open_loop_ids}
+
+        def eligible_open_loop(value: object) -> int | None:
+            return eligible_ids.get(str(value).strip()) if isinstance(value, (int, str)) else None
+
         extras["open_loop_id"] = (
-            int | None,
+            Annotated[int | None, BeforeValidator(eligible_open_loop)],
             Field(
                 default=None,
                 description="仅当本次发言实际推进这项念头时填写。",
-                json_schema_extra={"enum": [options.open_loop_id, None]},
+                json_schema_extra={"enum": [*options.open_loop_ids, None]},
             ),
         )
     if options.special_contact:
@@ -583,7 +588,7 @@ def planner_tools(
         plan = _reply(arguments)
         if plan is None or (target_ids and plan.target_record_id not in target_ids):
             return None
-        return plan if plan.open_loop_id in (None, options.open_loop_id) else None
+        return plan
 
     if options.agenda:
         extras.update(

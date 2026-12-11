@@ -1,5 +1,6 @@
 """未完之事迁移、容量和时钟衰减。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -19,7 +20,7 @@ NOW = datetime(2026, 12, 8, tzinfo=UTC)
 def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "agenda.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), "0013_open_loops")
+    command.upgrade(_alembic_config(), "head")
     return path
 
 
@@ -94,6 +95,35 @@ def test_duplicate_retains_higher_passion_and_refreshes_metadata(database: Path)
     )
     assert first and updated and first.id == updated.id
     assert (updated.passion, updated.detail, updated.due_at) == (0.9, "新线索", due)
+
+
+def test_preexisting_loop_survives_upgrade_and_same_title_intents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "previous.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0019_profile_retention")
+    with write_transaction(path, operation="test.legacy") as db:
+        db.execute(
+            """INSERT INTO open_loops (title, kind, source, detail, target_scope, passion,
+               status, created_at, last_touched_at) VALUES
+               ('键盘', 'share', 'exploration', 'finding:1', 'chat', 0.7, 'open', ?, ?)""",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+    command.upgrade(_alembic_config(), "head")
+    store = OpenLoopStore(path, ManualClock(NOW))
+    [original] = store.list_active(scope="chat")
+    draft = OpenLoopDraft("键盘", "follow_up", "reflection", target_scope="chat",
+                          intent="ask", importance=5, thought_record_id=7)
+    first = store.add(draft)
+    assert first is not None
+    updated = store.add(replace(draft, importance=2, thought_record_id=8))
+    assert updated is not None
+    assert (updated.id, updated.importance, updated.thought_record_id) == (first.id, 5, 8)
+    said = store.add(replace(draft, intent="say", importance=2))
+    assert list(store.list_active(scope="chat")) == [updated, original, said]
+    assert original.intent is None and original.detail == "finding:1"
+    assert store.list_active(scope="other") == ()
 
 
 @pytest.mark.parametrize("existing", [True, False])

@@ -10,7 +10,7 @@
 | --- | --- |
 | `/`、`/auth` | 根路径进入总览，旧哈希书签由 `resolveRootBookmark` 解释。登录、改密和同源 `next` 回跳使用 `useAuth`、`resolveAuthNext`。[认证](../../frontend/aureus-console/src/lib/auth.ts) · [书签](../../frontend/aureus-console/src/lib/bookmarks.ts) |
 | `/overview` | 总览显示运行快照、轮次、规划器视口和子代理进度。状态摘要读取 `state_text`，疲劳、无聊和最近有效活动使用后端快照。[总览](../../frontend/aureus-console/src/routes/overview.tsx) |
-| `/monitor`、`/monitor/logs` | 状态与日志共用懒加载组件。`monitorKeys.status`、`pseudoCli` 用于状态；`monitorKeys.logs(filter)` 按 `hours`、`level`、`source` 缓存日志。[路径](../../frontend/aureus-console/src/routes/monitor/paths.ts) · [取数](../../frontend/aureus-console/src/routes/monitor/monitor-data.ts) |
+| `/monitor`、`/monitor/logs` | 状态与日志共用懒加载组件。观察页的「待办事项」卡片随 `monitorKeys.status` 刷新，从总览的 `thought_todos` 读取当前允许查看的想说、想问事项，按重要度显示前三项，展开可看其余事项、来源独白、创建时间和适用范围。`pseudoCli` 用于规划器当前视口；`monitorKeys.logs(filter)` 按 `hours`、`level`、`source` 缓存日志。[观察页卡片](../../frontend/aureus-console/src/routes/monitor/monitor-view.tsx) · [取数](../../frontend/aureus-console/src/routes/monitor/monitor-data.ts) |
 | `/timeline`、`/chat` | 时间线查看事件和轮次；网页私聊通过实时连接接收消息与回执。二者使用全宽布局。[时间线](../../frontend/aureus-console/src/routes/timeline.tsx) · [聊天](../../frontend/aureus-console/src/routes/chat/index.tsx) |
 | `/inbox` | QQ 合并转发在聊天详情内显示节点文本和图片，图片沿用本条消息的附件权限。平台目录、聊天详情、活动和会话设置共用 `ConversationKey`。通过 `conversationId(entry)` 生成前端标识，通过 `conversationScope(key)` 编码会话范围。[收件箱](../../frontend/aureus-console/src/routes/inbox/index.tsx) · [会话数据](../../frontend/aureus-console/src/routes/inbox/inbox-data.ts) |
 | `/people`、`/memory/profiles` | 人际页通过 `peopleTab=special/robots/others` 浏览和维护人物；画像页仅列已建档人物，默认显示每人最近三份画像。[人际](../../frontend/aureus-console/src/routes/people/index.tsx) · [画像](../../frontend/aureus-console/src/routes/memory/profiles.tsx) |

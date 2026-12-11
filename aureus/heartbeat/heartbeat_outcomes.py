@@ -17,6 +17,7 @@ from aureus.heartbeat import (
     language_runner,
 )
 from aureus.heartbeat import persona_growth_runner as growth
+from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
 from aureus.heartbeat.conversation import (
     _person_id_of,
     _Thought,
@@ -276,7 +277,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     if thought.task.get_name() == "aureus-qzone-visit":
         self._navigation.resume_lobby_action(thought.lobby_action_continuation, "空间访问已结束。")
         return
-    if thought.task.get_name() == "aureus-boredom-reminisce":
+    if thought.task.get_name() in ("aureus-boredom-reminisce", ASSOCIATION_TASK):
         return
     if thought.initiative is not None:
         await self._collect_initiative(thought, outcome)

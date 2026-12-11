@@ -100,6 +100,8 @@ config_version = 1
 # 最近 3 条内心独白全局共用，默认 2 小时淡出。
 # 是否保留和注入最近三条历史独白。关闭后，Planner 的本次回复独白仍会交给 Replyer。
 # inner_monologue_enabled = true
+# associative_thoughts_enabled = true
+# associative_thought_interval_minutes = 30
 # inner_monologue_max_age_seconds = 7200
 # Planner 大结果预览按字符计，较早工具结果在阈值触发时批量折叠。
 # planner_deferred_tools_enabled = true

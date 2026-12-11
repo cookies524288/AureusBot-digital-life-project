@@ -436,6 +436,7 @@ class ConversationContext:
         job = _ReplyJob(
             strategy=strategy,
             session_scope=session_scope,
+            scoped_thought_context=bool(frozen_history and frozen_history.scoped_thought_context),
             session_context=session_context,
             history=history,
             image_history=image_history,
@@ -536,10 +537,17 @@ class ConversationContext:
                     limit=3,
                 )
             )
+            monologues = [
+                row for row in monologues
+                if row.metadata.get("target_scope") in (None, session_scope)
+            ]
             if monologues:
                 tails = "\n".join(record.content for record in monologues)
                 job = replace(
                     job,
+                    scoped_thought_context=any(
+                        row.metadata.get("target_scope") for row in monologues
+                    ),
                     working_context="\n".join(
                         part
                         for part in (job.working_context, "【最近的三条内心独白】\n" + tails)

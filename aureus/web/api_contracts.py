@@ -182,6 +182,19 @@ class LastImpulseSnapshot(BaseModel):
     reason: str
 
 
+class ThoughtTodoSummary(BaseModel):
+    """观察页中当前获准查看的联想待办。"""
+
+    id: int
+    title: str
+    intent: Literal["say", "ask"]
+    importance: int = Field(ge=1, le=5)
+    thought_excerpt: str
+    thought_record_id: int | None
+    created_at: datetime
+    target: str | None
+
+
 class OverviewResponse(BaseModel):
     """总览的核心状态快照。"""
 
@@ -202,6 +215,7 @@ class OverviewResponse(BaseModel):
     subagents: SubagentsSnapshot | None = None
     planner_ui_state: PlannerUiState | None = None
     open_loops: list[OpenLoopSummary] = Field(default_factory=list)
+    thought_todos: list[ThoughtTodoSummary] = Field(default_factory=list)
     last_impulse: LastImpulseSnapshot | None = None
 
 

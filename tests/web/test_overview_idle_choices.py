@@ -23,6 +23,7 @@ def test_idle_choices_project_public_fields_and_refresh_during_cached_overview(
         first = rig.client.get("/api/overview")
         assert first.status_code == 200
         assert first.json()["open_loops"] == []
+        assert first.json()["thought_todos"] == []
         assert first.json()["last_impulse"] is None
 
         loops: list[dict[str, object]] = [
@@ -112,6 +113,17 @@ def test_overview_shows_public_and_authorized_titles_without_private_details(
         )
         assert public is not None and private is not None and inaccessible is not None
 
+        visible_todos = [store.add(OpenLoopDraft(
+            f"合成待办{importance}", "follow_up", "reflection", intent="ask",
+            importance=importance, thought_record_id=43, detail="记得那次聊过望远镜。",
+            target_scope=allowed.language_scope_key(),
+        )) for importance in (2, 5)]
+        denied_todo = store.add(OpenLoopDraft(
+            "合成隐藏待办", "share", "reflection", intent="say", importance=4,
+            thought_record_id=48, detail="合成隐藏独白", target_scope=denied.language_scope_key(),
+        ))
+        assert denied_todo is not None
+
         async def idle_choices_snapshot() -> tuple[list[dict[str, object]], None]:
             return await runtime.overview(lambda key: key == allowed), None
 
@@ -139,5 +151,14 @@ def test_overview_shows_public_and_authorized_titles_without_private_details(
         }
         assert inaccessible.title not in response.text
         assert private.detail not in response.text
+        todos = response.json()["thought_todos"]
+        assert [todo["id"] for todo in todos] == [
+            todo.id for todo in reversed(visible_todos) if todo is not None
+        ]
+        assert [todo["importance"] for todo in todos] == [5, 2]
+        assert todos[0]["thought_excerpt"] == "记得那次聊过望远镜。"
+        assert todos[0]["thought_record_id"] == 43
+        assert todos[0]["target"] == "私聊 allowed-test-peer"
+        assert denied_todo.title not in response.text and denied_todo.detail not in response.text
     finally:
         rig.close()

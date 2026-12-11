@@ -103,16 +103,19 @@ class ConversationFeedback:
                 self._timeline, now, max_age_seconds=self._config.inner_monologue_max_age_seconds
             )
 
-    def _recent_monologues(self, plan: Plan) -> tuple[InnerMonologueEntry, ...]:
+    def _recent_monologues(
+        self, plan: Plan, scope: str | None = None,
+    ) -> tuple[InnerMonologueEntry, ...]:
         if self._config.inner_monologue_enabled:
             return self._monologue.recent(
                 self._clock.now(),
                 max_age_seconds=self._config.inner_monologue_max_age_seconds,
                 reply_event_id=plan.monologue_event_id,
+                scope=scope,
             )
         return ()
 
-    def _monologue_reference(self, plan: Plan) -> str:
+    def _monologue_reference(self, plan: Plan, scope: str | None = None) -> str:
         parts = []
         if self._config.inner_monologue_enabled:
             parts.append(
@@ -120,6 +123,7 @@ class ConversationFeedback:
                     self._clock.now(),
                     max_age_seconds=self._config.inner_monologue_max_age_seconds,
                     reply_event_id=plan.monologue_event_id,
+                    scope=scope,
                 )
             )
         if plan.monologue:
@@ -147,20 +151,28 @@ class ConversationFeedback:
         else:
             label = "私聊"
         turn_id = str(job.round_trace.id if job.round_trace is not None else job.messages[0].id)
-        return await self._write_monologue(turn_id, label, action, text)
+        return await self._write_monologue(
+            turn_id, label, action, text,
+            target_scope=job.session_scope if job.scoped_thought_context else None,
+        )
 
     async def _write_monologue(
-        self, turn_id: str, label: str, action: MonologueAction, text: str
+        self, turn_id: str, label: str, action: MonologueAction, text: str,
+        *, target_scope: str | None = None, sources: tuple[str, ...] = (),
     ) -> int:
         record = await self._timeline.async_append(
             event_type=EVENT_INNER_MONOLOGUE,
             content=text,
             actor_type=ActorType.ME,
             visibility=VisibilityScope.PRIVATE,
-            metadata={"turn_id": turn_id, "action_kind": action, "conversation_label": label},
+            metadata={"turn_id": turn_id, "action_kind": action, "conversation_label": label,
+                      **({"target_scope": target_scope} if target_scope is not None else {}),
+                      **({"association_sources": sources} if sources else {})},
         )
         self._monologue.push(
-            InnerMonologueEntry(turn_id, record.timestamp, label, action, text, record.id)
+            InnerMonologueEntry(
+                turn_id, record.timestamp, label, action, text, record.id, target_scope,
+            )
         )
         return record.id
 

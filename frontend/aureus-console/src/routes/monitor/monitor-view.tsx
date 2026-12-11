@@ -1,4 +1,4 @@
-import { Card, Disclosure, Grid, Inline, Stack } from '../../ui'
+import { Badge, Card, Disclosure, Grid, Inline, Stack } from '../../ui'
 import { useRef, type ReactNode } from 'react'
 import { useOverviewTilt } from '../overview-motion'
 import { formatRecordTime } from '../timeline-data'
@@ -29,6 +29,33 @@ function StatusCard({ title, label, children, full = false }: {
   </Card>
 }
 
+type ThoughtTodo = NonNullable<MonitorStatus['overview']['thought_todos']>[number]
+
+function TodoRow({ todo }: { todo: ThoughtTodo }) {
+  const intentLabel = todo.intent === 'ask' ? '想问' : '想说'
+  return <Disclosure summary={<><Badge tone={todo.importance >= 4 ? 'accent' : 'neutral'}>
+    {todo.importance} 级 · {intentLabel}</Badge>{' '}{todo.title}</>}>
+    <Stack gap="xs">
+      {todo.thought_excerpt && <p>来源念头{todo.thought_record_id && ` #${todo.thought_record_id}`}：{todo.thought_excerpt}</p>}
+      <p>适用范围：{todo.target ?? '不限会话'}</p>
+      <p>待开口 · <time dateTime={todo.created_at}>{formatRecordTime(todo.created_at)}</time> 创建</p>
+    </Stack>
+  </Disclosure>
+}
+
+const todoPreviewLimit = 3
+
+function TodoCard({ todos }: { todos: ThoughtTodo[] }) {
+  return <StatusCard title={`待办事项 · ${todos.length}`} label="待办事项">
+    {todos.length ? <Stack gap="sm">
+      {todos.slice(0, todoPreviewLimit).map(todo => <TodoRow key={todo.id} todo={todo} />)}
+      {todos.length > todoPreviewLimit && <Disclosure summary={`其余 ${todos.length - todoPreviewLimit} 项`}>
+        <Stack gap="sm">{todos.slice(todoPreviewLimit).map(todo => <TodoRow key={todo.id} todo={todo} />)}</Stack>
+      </Disclosure>}
+    </Stack> : <p className="monitor-empty">还没有想说或想问的事。</p>}
+  </StatusCard>
+}
+
 export function StatusView({ status }: { status: MonitorStatus }) {
   const { overview, feeds } = status
   const statusContent = useRef<HTMLDivElement>(null)
@@ -50,6 +77,7 @@ export function StatusView({ status }: { status: MonitorStatus }) {
       {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
     </div></StatusCard>
     <ImpulsePanel open_loops={overview.open_loops} />
+    <TodoCard todos={overview.thought_todos ?? []} />
     {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={feed.title}
       label={feed.title}>
       <div className="monitor-feed">

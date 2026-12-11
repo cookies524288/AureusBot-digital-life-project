@@ -2321,6 +2321,13 @@
             "title": "Thinking",
             "type": "boolean"
           },
+          "thought_todos": {
+            "items": {
+              "$ref": "#/components/schemas/ThoughtTodoSummary"
+            },
+            "title": "Thought Todos",
+            "type": "array"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -3980,6 +3987,76 @@
           "icons"
         ],
         "title": "ThemePackMetadata",
+        "type": "object"
+      },
+      "ThoughtTodoSummary": {
+        "description": "观察页中当前获准查看的联想待办。",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "importance": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Importance",
+            "type": "integer"
+          },
+          "intent": {
+            "enum": [
+              "say",
+              "ask"
+            ],
+            "title": "Intent",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "thought_excerpt": {
+            "title": "Thought Excerpt",
+            "type": "string"
+          },
+          "thought_record_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thought Record Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "intent",
+          "importance",
+          "thought_excerpt",
+          "thought_record_id",
+          "created_at",
+          "target"
+        ],
+        "title": "ThoughtTodoSummary",
         "type": "object"
       },
       "ThreadChange": {

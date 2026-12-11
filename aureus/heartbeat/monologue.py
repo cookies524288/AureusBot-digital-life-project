@@ -9,7 +9,7 @@ from typing import Literal
 from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
-MonologueAction = Literal["tool", "reply", "wait", "stop"]
+MonologueAction = Literal["tool", "reply", "wait", "stop", "association"]
 _HEADING = "【你刚才的内心独白（仅你自己知道，没有说出口，不要直接复述或念出来）】"
 
 
@@ -23,6 +23,7 @@ class InnerMonologueEntry:
     action_kind: MonologueAction
     text: str
     event_id: int | None = None
+    target_scope: str | None = None
 
 
 class GlobalMonologueBuffer:
@@ -38,7 +39,8 @@ class GlobalMonologueBuffer:
         self._entries.append(entry)
 
     def recent(
-        self, now: datetime, *, max_age_seconds: int, reply_event_id: int | None = None
+        self, now: datetime, *, max_age_seconds: int, reply_event_id: int | None = None,
+        scope: str | None = None,
     ) -> tuple[InnerMonologueEntry, ...]:
         """返回有效条目，已有本次回复独白时为其预留一条。"""
         cutoff = now - timedelta(seconds=max_age_seconds)
@@ -46,6 +48,7 @@ class GlobalMonologueBuffer:
             entry
             for entry in self._entries
             if cutoff <= entry.recorded_at <= now
+            and entry.target_scope in (None, scope)
             and (reply_event_id is None or entry.event_id != reply_event_id)
         )
         limit = self.MAX_ENTRIES if reply_event_id is None else self.MAX_ENTRIES - 1
@@ -74,14 +77,18 @@ class GlobalMonologueBuffer:
                         record.metadata["action_kind"],
                         record.content,
                         record.id,
+                        record.metadata.get("target_scope"),
                     )
                 )
 
     def format_for_replyer(
-        self, now: datetime, *, max_age_seconds: int, reply_event_id: int | None = None
+        self, now: datetime, *, max_age_seconds: int, reply_event_id: int | None = None,
+        scope: str | None = None,
     ) -> str:
         """产生独立于聊天消息的内部参考块。"""
-        entries = self.recent(now, max_age_seconds=max_age_seconds, reply_event_id=reply_event_id)
+        entries = self.recent(
+            now, max_age_seconds=max_age_seconds, reply_event_id=reply_event_id, scope=scope,
+        )
         lines = [
             f"- {entry.recorded_at.isoformat()} "
             f"{json.dumps(entry.conversation_label, ensure_ascii=False)} "

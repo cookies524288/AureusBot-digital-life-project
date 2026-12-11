@@ -254,6 +254,12 @@ class HeartbeatPlanningConfig(BaseModel):
     ] = Field(default=0, ge=0, le=20)
     # Planner 工具循环上限（D158）；第 1 小步仍保持每轮单工具行为。
     inner_monologue_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    associative_thoughts_enabled: Annotated[
+        bool, meta_field("空闲联想", "空闲时从记忆和黑话中联想念头。", "heartbeat")
+    ] = True
+    associative_thought_interval_minutes: Annotated[
+        int, meta_field("联想间隔", "两次空闲联想取材之间至少相隔的分钟数。", "heartbeat")
+    ] = Field(default=30, ge=1, le=1440)
     inner_monologue_max_age_seconds: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=7200, ge=300, le=86400
     )

@@ -532,7 +532,7 @@ class ConversationDelivery:
                     ]
                 ),
                 recall=recall_text,
-                inner_monologue=self._feedback._monologue_reference(plan),
+                inner_monologue=self._feedback._monologue_reference(plan, job.session_scope),
                 intent="" if plan.monologue else plan.intent,
                 plan_reason="" if plan.monologue else plan.reason,
                 addressed_to_me=plan.addressed_to_me,

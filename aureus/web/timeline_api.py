@@ -34,6 +34,7 @@ from aureus.web.api_contracts import (
     PlannerUiState,
     PseudoCliSnapshotResponse,
     SubagentsSnapshot,
+    ThoughtTodoSummary,
     VitalSignsSnapshot,
 )
 from aureus.web.core_bridge import Bridge, SameLoopBridge
@@ -374,9 +375,14 @@ async def _read_overview_core(
         open_loops, impulse = (
             await read_idle_choices() if read_idle_choices is not None else ([], None)
         )
+    other_loops = [item for item in open_loops if item.get("intent") is None]
     fields["open_loops"] = [
-        OpenLoopSummary.model_validate(item) for item in open_loops[:OVERVIEW_OPEN_LOOP_LIMIT]
+        OpenLoopSummary.model_validate(item) for item in other_loops[:OVERVIEW_OPEN_LOOP_LIMIT]
     ]
+    todos = [
+        ThoughtTodoSummary.model_validate(item) for item in open_loops if item.get("intent")
+    ]
+    fields["thought_todos"] = sorted(todos, key=lambda todo: (-todo.importance, -todo.id))
     fields["last_impulse"] = (
         LastImpulseSnapshot.model_validate(impulse, from_attributes=True)
         if impulse is not None

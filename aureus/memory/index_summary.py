@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from random import Random
 from typing import Any
 
 from aureus.common.sqlite import (
@@ -446,6 +447,32 @@ class MemorySummaryIndex(MemoryIndexStore):
                     conn, check, allows, since=now - timedelta(hours=24), through=now
                 )
             )
+
+    def association_material(self, random: Random, limit: int) -> tuple[HistoricalMemory, ...]:
+        """在有限的随机事实窗口内核验证据、会话授权及人物归属。"""
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        if allows is None or check is None:
+            return ()
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            last = conn.execute("SELECT max(id) FROM memory_summary_facts").fetchone()[0]
+            if not last:
+                return ()
+            start = random.randint(1, max(1, last - limit + 1))
+            sources = tuple(
+                MemorySource("aureus", "memory", "summary_facts", (row[0],))
+                for row in conn.execute(
+                    "SELECT id FROM memory_summary_facts WHERE id>=? ORDER BY id LIMIT ?",
+                    (start, limit),
+                )
+            )
+            selected = {source.encode() for source in sources}
+            return tuple(
+                fact for _, fact in knowledge_summaries(
+                    conn, check, allows, sources=sources,
+                    person_for_claim=self.summary_person_for_claim,
+                ) if fact.source.encode() in selected
+            ) if selected else ()
 
     def reflection_sources_current(self, encoded: Sequence[str]) -> bool:
         """原取材窗口已经结束，只复核所引来源是否至少有一个仍可用。"""

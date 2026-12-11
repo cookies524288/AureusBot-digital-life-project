@@ -427,7 +427,8 @@ class ConversationRecall:
                 recheck=lambda: self._require_current_recall(job, recall),
                 selected_keys=selected_keys,
                 context_hint="\n".join(
-                    entry.text for entry in self._feedback._recent_monologues(plan)
+                    entry.text
+                    for entry in self._feedback._recent_monologues(plan, job.session_scope)
                 ),
                 energy_tier=job.strategy.effective_tier,
                 model_preference=job.strategy.model_preference,

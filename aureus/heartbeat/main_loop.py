@@ -63,6 +63,8 @@ from aureus.heartbeat import (
 )
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
+from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
+from aureus.heartbeat.associative_thoughts import AssociativeThoughts
 from aureus.heartbeat.boredom_drive import BoredomDriveCoordinator
 from aureus.heartbeat.boredom_stimulation import BoredomStimulation
 from aureus.heartbeat.conversation import (
@@ -533,6 +535,7 @@ class Heartbeat:
             clock=clock,
         )
         self._boredom_drive = BoredomDriveCoordinator()
+        self._associations = AssociativeThoughts()
         self._open_loop_runtime, self._impulses = heartbeat_rounds.build_idle_choices(
             config,
             deps.social.open_loops,
@@ -848,7 +851,7 @@ class Heartbeat:
         if (
             self._unanswered
             and self._thought is not None
-            and self._thought.task.get_name() == "aureus-qzone-visit"
+            and self._thought.task.get_name() in ("aureus-qzone-visit", ASSOCIATION_TASK)
         ):
             self._thought.task.cancel()
         await heartbeat_rounds.start_round_tasks(self)
@@ -857,6 +860,7 @@ class Heartbeat:
             await self._maybe_start_persona_review()
         self._maybe_consolidate_memory()
         self._maybe_refresh_profiles()
+        self._associations.maybe_start(self)
         if self._social_observer is not None:
             self._social_observer.tick(
                 can_use_model="fast_model" in self._available_organs

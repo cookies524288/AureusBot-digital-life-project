@@ -429,7 +429,7 @@ class LLMOrgan:
                     assert media is not None
                     kwargs["file"] = _SpeechFile(media)
                 result = await self._request(
-                    route, kwargs, messages, attempts, extra_bytes, tool_names
+                    route, kwargs, messages, attempts, extra_bytes, tool_names, request.free_thought
                 )
                 return *result, images_sent
             except _RouteFailureError as failure:
@@ -453,11 +453,13 @@ class LLMOrgan:
         attempts: list[CallAttempt],
         extra_bytes: int,
         tool_names: set[str],
+        free_thought: bool = False,
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
         """原有 D127 空流回退；首包超时不是空回复，不在这里回退。"""
         empty_stream_reason: str
         try:
-            return await self._complete(route, kwargs, messages, attempts, extra_bytes, tool_names)
+            return await self._complete(route, kwargs, messages, attempts, extra_bytes, tool_names,
+                                        free_thought)
         except _RouteFailureError as failure:
             if not kwargs.get("stream") or not failure.empty_reply:
                 raise
@@ -467,7 +469,7 @@ class LLMOrgan:
         }
         try:
             return await self._complete(
-                route, retry_kwargs, messages, attempts, extra_bytes, tool_names
+                route, retry_kwargs, messages, attempts, extra_bytes, tool_names, free_thought
             )
         except _RouteFailureError as failure:
             reason = (
@@ -485,12 +487,13 @@ class LLMOrgan:
         attempts: list[CallAttempt],
         extra_bytes: int,
         tool_names: set[str],
+        free_thought: bool = False,
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
         """只尝试一个真实请求；失败、取消也把这次用量交给网关。"""
         with self._circuit_breaker.attempt(self.organ_id, route) as permit:
             try:
                 outcome = await self._complete_request(
-                    route, kwargs, messages, attempts, extra_bytes, tool_names
+                    route, kwargs, messages, attempts, extra_bytes, tool_names, free_thought
                 )
             except _RouteFailureError:
                 permit.succeeded = False
@@ -506,6 +509,7 @@ class LLMOrgan:
         attempts: list[CallAttempt],
         extra_bytes: int,
         tool_names: set[str],
+        free_thought: bool = False,
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
         tools = ToolCallCollector(tool_names) if tool_names else None
         reasoning_only = False
@@ -578,13 +582,13 @@ class LLMOrgan:
                 usage.prompt_tokens if usage.known else None,
                 usage.cached_tokens if usage.cache_reported else None,
             )
-        if text is None and tool_calls == ():
+        if text is None and tool_calls == () and (not free_thought or reasoning_only):
             # 已经用掉了 token 却没有可用内容（比如推理模型把 token 都花在
             # 思考上），这次请求照样要记账。D132：非流式空响应重试一次。
             reason = REASONING_ONLY_REASON if reasoning_only else EMPTY_REPLY_REASON
             attempts.append(self._attempt(route, usage, reason))
             raise _RouteFailureError(reason, retryable=True, empty_reply=True)
-        suggestion = (text or "") if tool_calls is not None else ""
+        suggestion = (text or "") if tool_calls is not None or free_thought else ""
         return suggestion, tool_calls, self._attempt(route, usage)
 
     def _build_response(

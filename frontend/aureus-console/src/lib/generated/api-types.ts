@@ -359,6 +359,7 @@ export interface components {
       "state_text": string;
       "subagents"?: (components["schemas"]["SubagentsSnapshot"]) | (null);
       "thinking": boolean;
+      "thought_todos"?: Array<components["schemas"]["ThoughtTodoSummary"]>;
       "version": string;
       "vital_signs"?: (components["schemas"]["VitalSignsSnapshot"]) | (null);
       "working_memory_capacity": (number) | (null);
@@ -618,6 +619,16 @@ export interface components {
       "name": string;
       "schema_version": 1;
       "version": string;
+    };
+    "ThoughtTodoSummary": {
+      "created_at": string;
+      "id": number;
+      "importance": number;
+      "intent": "say" | "ask";
+      "target": (string) | (null);
+      "thought_excerpt": string;
+      "thought_record_id": (number) | (null);
+      "title": string;
     };
     "ThreadChange": {
       "record_id": number;

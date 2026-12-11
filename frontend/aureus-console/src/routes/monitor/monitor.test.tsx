@@ -79,6 +79,27 @@ test('剩余读数和最近活动只出现在状态摘要内', () => {
   expect(markup).not.toContain('生命节律与活力')
 })
 
+test('待办与激素并列，标记重要度、收起来源并保留其余条目', () => {
+  const empty = renderToStaticMarkup(<StatusView status={status} />)
+  expect(empty).toContain('还没有想说或想问的事')
+  const todos = [5, 4, 3, 1].map((importance, index) => ({
+    id: index + 1, title: `事情 ${index + 1}`, intent: index ? 'say' as const : 'ask' as const,
+    importance, thought_record_id: 17, thought_excerpt: '键盘修好了吗',
+    created_at: '2026-12-11T00:00:00Z', target: '群聊 101',
+  }))
+  const markup = renderToStaticMarkup(<StatusView status={{ ...status,
+    overview: { ...status.overview, thought_todos: todos } }} />)
+  expect(markup).toContain('aria-label="激素"')
+  expect(markup).toContain('aria-label="待办事项"')
+  expect(markup).toContain('待办事项 · 4')
+  expect(markup).toMatch(/<summary[^>]*>.*?5 级 · 想问.*?事情 1<\/summary>/)
+  expect(markup).toContain('1 级 · 想说')
+  expect(markup).toContain('其余 1 项')
+  expect(markup).toContain('来源念头 #17：键盘修好了吗')
+  expect(markup).toContain('群聊 101')
+  expect(markup).toContain('待开口')
+})
+
 test('观察状态严格读取旧版四接口，局部失败不吞权限错误', async () => {
   const fetch = vi.fn().mockImplementation(async (path: string) => {
     if (path === '/api/overview') return Response.json(status.overview)

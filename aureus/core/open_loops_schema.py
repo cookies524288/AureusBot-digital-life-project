@@ -33,6 +33,20 @@ CURIOSITY_FINDINGS_TABLE = """CREATE TABLE findings (
     CHECK((shared_at IS NULL) = (shared_record_id IS NULL))
 )"""
 
+THOUGHT_TODO_COLUMNS = (
+    "intent TEXT CHECK(intent IN ('say', 'ask'))",
+    "importance INTEGER NOT NULL DEFAULT 3 CHECK(importance BETWEEN 1 AND 5)",
+    "thought_record_id INTEGER CHECK(intent IS NULL OR thought_record_id IS NOT NULL)",
+)
+THOUGHT_TODO_OBJECTS = {
+    ("table", "open_loops"): OPEN_LOOP_OBJECTS["table", "open_loops"].replace(
+        "closed_at TEXT,", "closed_at TEXT, " + ", ".join(THOUGHT_TODO_COLUMNS) + ","
+    ),
+    ("index", "uq_open_loops_active"): """CREATE UNIQUE INDEX uq_open_loops_active
+        ON open_loops(title, coalesce(target_scope, ''), coalesce(intent, ''))
+        WHERE status = 'open'""",
+}
+
 CURIOSITY_FINDINGS_TRIGGER = """CREATE TRIGGER no_rewrite_findings BEFORE UPDATE ON findings
     WHEN OLD.shared_at IS NOT NULL OR NEW.shared_at IS NULL
       OR OLD.id IS NOT NEW.id OR OLD.interest_id IS NOT NEW.interest_id

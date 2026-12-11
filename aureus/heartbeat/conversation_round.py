@@ -219,6 +219,7 @@ class _ReplyJob:
     social_context: str = ""
     session_context: str = ""
     session_scope: str = ""
+    scoped_thought_context: bool = False
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
     image_history: Sequence[TimelineRecord] = ()
@@ -267,7 +268,7 @@ class _ReplyJob:
     qq_native_allowed: Callable[[], bool] | None = None
     has_platform_source: bool = False
     open_loops_prompt: str = ""
-    open_loop_id: int | None = None
+    open_loop_ids: tuple[int, ...] = ()
     open_loop_operation: (
         Callable[[OpenLoopOperation, Callable[[], bool]], Awaitable[str]] | None
     ) = None

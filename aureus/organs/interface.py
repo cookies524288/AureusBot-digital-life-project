@@ -154,6 +154,7 @@ class OrganRequest:
     tool_history: tuple[ToolExchange, ...] = ()
     vision_images: tuple[VisionImage, ...] = field(default=(), repr=False)
     rerank: RerankRequest | None = None
+    free_thought: bool = False
 
 
 @dataclass(frozen=True)

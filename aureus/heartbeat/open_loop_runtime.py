@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
 
 _PROMPT_LIMIT = 3
-_OVERVIEW_LIMIT = 5
 
 
 class OpenLoopOperation(_Arguments):
@@ -55,10 +54,12 @@ class OpenLoopRuntime:
         )
         if allows is not None:
             rows = tuple(row for row in rows if _in_scope(row, allows))
+        if all_scopes and not lobby:
+            rows = tuple(row for row in rows if not row.intent or row.target_scope in (None, scope))
         if not lobby and not all_scopes:
             rows = tuple(
                 row for row in rows if row.target_scope is not None
-                or row.kind in ("personal", "share", "curiosity")
+                or row.kind in ("personal", "share", "curiosity") or row.intent
             )
         selected = self.selected
         if selected is not None:
@@ -70,12 +71,26 @@ class OpenLoopRuntime:
         if self.store is None:
             return []
         rows = await asyncio.to_thread(self.store.list_active, all_scopes=True)
-        visible = tuple(row for row in rows if _in_scope(row, allows))
-        return [
-            {"id": row.id, "title": label(row, cross_scope=True), "kind": row.kind,
-             "passion": row.passion, "due_at": row.due_at}
-            for row in visible[:_OVERVIEW_LIMIT]
-        ]
+        summaries: list[dict[str, object]] = []
+        for row in rows:
+            if not _in_scope(row, allows):
+                continue
+            summary: dict[str, object] = {
+                "id": row.id, "title": label(row, cross_scope=True), "kind": row.kind,
+                "passion": row.passion, "due_at": row.due_at,
+            }
+            if row.intent is not None:
+                target = (
+                    ConversationKey.from_scope_key(row.target_scope) if row.target_scope else None
+                )
+                summary.update(
+                    intent=row.intent, importance=row.importance, thought_excerpt=row.detail,
+                    thought_record_id=row.thought_record_id, created_at=row.created_at,
+                    target=(f"{'群聊' if target.kind == 'group' else '私聊'} {target.recipient_id}"
+                            if target else None),
+                )
+            summaries.append(summary)
+        return summaries
 
     async def candidate(self, heartbeat: Heartbeat) -> OpenLoop | None:
         """已连接且已获准的有效条目才会进入仲裁。"""
@@ -93,7 +108,7 @@ class OpenLoopRuntime:
             heartbeat._config.plan_organ in heartbeat._available_organs
         )
         return max(
-            (row for row in rows if (
+            (row for row in rows if not row.intent and (
                 curiosity_ready if _is_curiosity(row)
                 else can_open_lobby and _in_scope(row, heartbeat._navigation.allows)
             )),
@@ -138,8 +153,11 @@ class OpenLoopRuntime:
         if operation.item_id is None:
             return "请使用列表中的条目编号。"
         rows = await self.scoped(scope)
-        if operation.item_id not in {item.id for item in rows}:
+        item = next((row for row in rows if row.id == operation.item_id), None)
+        if item is None:
             return "未找到当前范围内的有效条目。"
+        if item.intent and operation.action == "complete":
+            return "这条待办会在对应发言送达后完成。"
         closed = await asyncio.to_thread(
             store.close, operation.item_id, "done" if operation.action == "complete" else "dropped",
             scope=scope, authorized=allowed,
@@ -195,11 +213,26 @@ def prompt_text(
     """渲染有限条目的简短提示，个人与会话范围区分。"""
     if not items:
         return ""
-    lines = [f"#{item.id} {label(item, cross_scope=lobby)}" for item in items]
+    lines = []
+    for item in items:
+        title = item.title
+        if item.intent:
+            if lobby and item.target_scope:
+                target = ConversationKey.from_scope_key(item.target_scope)
+                title = f"相关窗口 {target.platform} {target.kind} {target.recipient_id}"
+            kind = "想问" if item.intent == "ask" else "想说"
+            title = f"{item.importance} 级 · {kind} · {title}"
+        lines.append(f"#{item.id} {title}")
     if selected is not None and selected.id in {item.id for item in items}:
         hint = f"这轮想尝试推进 #{selected.id}。"
         if lobby and selected.target_scope:
             target = ConversationKey.from_scope_key(selected.target_scope)
             hint += f" 对应窗口为 {target.platform} {target.kind} {target.recipient_id}。"
         lines.append(hint)
+    if not lobby and any(item.intent for item in items):
+        lines.append(
+            "若是主动翻聊天，看当地时间、当前话题、相关的人是否在场，以及自己最近说过什么、"
+            "有没有人接话，再决定开口会不会打扰。可以先离开、等一等，或顺着气氛吐槽、"
+            "抽象整活、挑起话题。只在实际提到对应待办时带上其编号。"
+        )
     return "【你最近惦记着的事】\n" + "\n".join(lines)

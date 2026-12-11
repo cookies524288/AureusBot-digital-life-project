@@ -9,6 +9,7 @@ from aureus.core import post_baseline_schema
 from aureus.core.open_loops_schema import (
     CURIOSITY_FINDINGS_TABLE,
     CURIOSITY_FINDINGS_TRIGGER,
+    OPEN_LOOP_OBJECTS,
 )
 
 POST_BASELINE_OBJECTS = post_baseline_schema.POST_BASELINE_OBJECTS
@@ -684,6 +685,7 @@ _RETIRED_TABLE_DEFINITIONS = {
 # CREATE/ALTER statements in the cited commit.  The store owns the repair; the
 # baseline only accepts the shape so the repair can run.
 _LEGACY_TABLE_DEFINITIONS = {
+    **{key: (sql,) for key, sql in OPEN_LOOP_OBJECTS.items()},
     **post_baseline_schema.LEGACY_FOCUS_TABLES,
     ("table", "findings"): (CURIOSITY_FINDINGS_TABLE,),
     ("trigger", "no_rewrite_findings"): (CURIOSITY_FINDINGS_TRIGGER,),

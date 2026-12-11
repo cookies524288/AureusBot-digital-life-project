@@ -15,6 +15,7 @@ from aureus.common.sqlite import open_connection, write_transaction
 type OpenLoopKind = Literal["follow_up", "curiosity", "share", "personal"]
 type OpenLoopSource = Literal["exploration", "reflection", "subagent"]
 type OpenLoopStatus = Literal["open", "done", "dropped"]
+type ThoughtIntent = Literal["say", "ask"]
 
 MAX_OPEN_LOOP_TITLE = 120
 MAX_OPEN_LOOP_DETAIL = 600
@@ -33,6 +34,9 @@ class OpenLoopDraft:
     target_scope: str | None = None
     passion: float = 0.7
     due_at: datetime | None = None
+    intent: ThoughtIntent | None = None
+    importance: int = 3
+    thought_record_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,9 @@ class OpenLoop:
     due_at: datetime | None
     last_touched_at: datetime
     closed_at: datetime | None
+    intent: ThoughtIntent | None = None
+    importance: int = 3
+    thought_record_id: int | None = None
 
 
 class OpenLoopStore:
@@ -96,17 +103,19 @@ class OpenLoopStore:
                 return None
             items = self._active(conn, now)
             previous = next(
-                (item for item in items if item.title == title and item.target_scope == scope),
+                (item for item in items if item.title == title and item.target_scope == scope
+                 and item.intent == draft.intent),
                 None,
             )
             if previous is None:
                 cursor = conn.execute(
                     """INSERT INTO open_loops
                        (title, kind, detail, target_scope, passion, source, status, created_at,
-                        due_at, last_touched_at)
-                       VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)""",
+                        due_at, last_touched_at, intent, importance, thought_record_id)
+                       VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)""",
                     (title, draft.kind, draft.detail, scope, draft.passion, draft.source,
-                     stamp(now), due_at, stamp(now)),
+                     stamp(now), due_at, stamp(now), draft.intent, draft.importance,
+                     draft.thought_record_id),
                 )
                 item_id = cursor.lastrowid
                 for item in items[self._max_active - 1:]:
@@ -115,10 +124,12 @@ class OpenLoopStore:
                 item_id = previous.id
                 conn.execute(
                     "UPDATE open_loops SET passion = ?, last_touched_at = ?, "
-                    "detail = COALESCE(NULLIF(?, ''), detail), due_at = COALESCE(?, due_at) "
+                    "detail = COALESCE(NULLIF(?, ''), detail), due_at = COALESCE(?, due_at), "
+                    "importance = max(importance, ?), "
+                    "thought_record_id = COALESCE(?, thought_record_id) "
                     "WHERE id = ?",
                     (max(previous.passion, draft.passion), stamp(now),
-                     draft.detail, due_at, item_id),
+                     draft.detail, due_at, draft.importance, draft.thought_record_id, item_id),
                 )
             row = conn.execute("SELECT * FROM open_loops WHERE id = ?", (item_id,)).fetchone()
             return _from_row(row)
@@ -158,7 +169,8 @@ class OpenLoopStore:
                 stale.append(item.id)
             else:
                 active.append(replace(item, passion=passion))
-        active.sort(key=lambda item: (item.passion, item.last_touched_at, item.id), reverse=True)
+        active.sort(key=lambda item: (item.importance, item.passion, item.last_touched_at, item.id),
+                    reverse=True)
         return active, stale
 
     @staticmethod
@@ -175,5 +187,5 @@ def _from_row(row: Row) -> OpenLoop:
     return OpenLoop(
         row["id"], row["title"], row["kind"], row["source"], row["detail"], row["target_scope"],
         row["passion"], row["status"], created_at, parse(row["due_at"]), touched_at,
-        parse(row["closed_at"]),
+        parse(row["closed_at"]), row["intent"], row["importance"], row["thought_record_id"],
     )

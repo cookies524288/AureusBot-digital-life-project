@@ -505,15 +505,21 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     if loops.enabled:
         records = await loops.scoped(job.session_scope, all_scopes=True)
         item = loops.selected
-        selected = (
-            item.id
-            if job.navigation_call and item and item.id in {record.id for record in records}
-            else None
+        eligible = tuple(
+            record.id for record in records if job.navigation_call
+            and record.target_scope in (None, job.session_scope)
+            and (record.intent or (item and item.id == record.id))
         )
         job = replace(
             job,
-            open_loops_prompt=prompt_text(records, selected=item),
-            open_loop_id=selected,
+            open_loops_prompt=prompt_text(
+                records, selected=item if item and item.id in eligible else None,
+            ),
+            scoped_thought_context=job.scoped_thought_context or any(
+                record.intent and record.target_scope is not None
+                and record.target_scope == job.session_scope for record in records
+            ),
+            open_loop_ids=eligible,
             open_loop_operation=lambda operation, allowed: loops.operate(
                 operation,
                 job.session_scope,

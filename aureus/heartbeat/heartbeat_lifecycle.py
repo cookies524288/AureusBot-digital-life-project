@@ -423,6 +423,7 @@ def is_background_thought(thought: _Thought) -> bool:
         PROFILE_REFRESH_TASK,
         WORKING_MEMORY_TASK,
         "aureus-qzone-visit",
+        "aureus-associative-thought",
         MEMORY_TASK,
     )
 

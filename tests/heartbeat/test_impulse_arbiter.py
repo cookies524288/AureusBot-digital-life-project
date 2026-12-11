@@ -14,7 +14,7 @@ from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.impulse_arbiter import ImpulseArbiter, ImpulseKind, ImpulseSignals
 from aureus.heartbeat.impulse_runtime import EVENT_IMPULSE_DECIDED, start_idle_impulse
-from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime
+from aureus.heartbeat.open_loop_runtime import OpenLoopOperation, OpenLoopRuntime
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
@@ -66,7 +66,7 @@ async def test_selected_open_loop_closes_only_after_delivered(
     title = "接着聊看星星"
     path = tmp_path / "loop.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), "0013_open_loops")
+    command.upgrade(_alembic_config(), "head")
     stages = []
 
     class Organs(ScriptedOrgans):
@@ -129,6 +129,84 @@ async def test_selected_open_loop_closes_only_after_delivered(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("result", ["stop", "unrelated", "failure", "delivered"])
+async def test_association_only_completes_matching_confirmed_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: str,
+) -> None:
+    path = tmp_path / "loop.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "head")
+    scope = WEB_KEY.language_scope_key()
+    remote = '["qq","bot","group","other",""]'
+    title = "问问键盘修好了吗"
+    stages = []
+
+    class Organs(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "lobby":
+                assert title not in request.prompt and "另一群的细节" not in request.prompt
+                stages.append("lobby")
+                tool = ToolCall("enter_conversation", "enter", {
+                    "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
+                })
+            elif request.organ_id == "planner":
+                assert title in request.prompt and "另一群的细节" not in request.prompt
+                assert "打扰" in request.prompt and "当地时间" in request.prompt
+                stages.append("chat")
+                tool = ToolCall("stop", "stop", {}) if result == "stop" else ToolCall(
+                    "reply", "reply", {
+                        "addressed_to_me": "yes", "monologue": "想聊一句",
+                        "open_loop_id": "编号写错了" if result == "unrelated" else 2,
+                    })
+            else:
+                return OrganResponse("replyer", "今天天气不错" if result == "unrelated" else title)
+            return OrganResponse("planner", "", tool_calls=(tool,))
+
+    rig = make_rig([], tmp_path, None, enabled=False, organs=Organs(None), config=HeartbeatConfig(
+        unified_lobby_wakeup_enabled=False, inner_monologue_enabled=False,
+        typing_delay_enabled=False,
+    ))
+    heart = rig.heartbeat
+    heart.update_available_organs(frozenset({"planner", "replyer"}))
+    store = OpenLoopStore(path, heart._clock)
+    runtime = heart._open_loop_runtime = OpenLoopRuntime(store)
+    store.add(OpenLoopDraft("另一群的细节", "share", "reflection", target_scope=remote,
+                            intent="say", thought_record_id=1))
+    entry = store.add(OpenLoopDraft(title, "follow_up", "reflection", target_scope=scope,
+                                    intent="ask", importance=5, thought_record_id=2))
+    assert entry
+    heart.attach_channel("web", rig.sent.append, confirms_delivery=True)
+    try:
+        assert await runtime.candidate(heart) is None
+        notice = await runtime.operate(OpenLoopOperation(action="complete", item_id=entry.id),
+                                       scope, lambda: True)
+        assert "送达" in notice
+        heart._navigation.open_lobby("无聊翻阅聊天", boredom=True)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert stages == ["lobby", "chat"]
+        assert store.list_active(scope=scope) == (entry,)
+        if result != "stop":
+            [sent] = rig.sent
+            if result == "failure":
+                assert sent.report_delivery_failure
+                sent.report_delivery_failure("合成失败")
+            else:
+                assert sent.confirm_platform_delivery
+                sent.confirm_platform_delivery("delivered")
+            await heart.beat()
+        assert bool(store.list_active(scope=scope)) == (result != "delivered")
+        assert store.list_active(scope=remote)
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
 async def test_disabled_dispatch_preserves_fixed_order() -> None:
     from typing import cast
 
@@ -161,7 +239,7 @@ async def test_disabled_dispatch_preserves_fixed_order() -> None:
 async def test_unfinished_lobby_open_loop_cools_down(tmp_path: Path, monkeypatch):
     path = tmp_path / "loop.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), "0013_open_loops")
+    command.upgrade(_alembic_config(), "head")
     calls: list[str] = []
 
     class Stops(ScriptedOrgans):

@@ -763,6 +763,23 @@ async def test_malformed_tool_call_disables_the_entire_batch_and_keeps_usage(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("malformed", [True, False])
+async def test_free_thought_accepts_optional_tool_fault_or_silence(
+    keys: KeyResolver, malformed: bool,
+) -> None:
+    raw = make_response("今晚去看星星。" if malformed else "", 10, 5)
+    if malformed:
+        raw.choices[0].message.tool_calls = [make_tool_fragment("{", call_id="wish", name="read")]
+    completion = FakeCompletion(raw)
+    response = await make_planner(completion, keys).process(
+        OrganRequest("planner", "合成联想素材", tools=(READ_TOOL,), free_thought=True)
+    )
+    assert response.suggestion == ("今晚去看星星。" if malformed else "")
+    assert response.tool_calls == () and len(completion.calls) == 1
+    assert response.attempts[0].budget_tokens == 15
+
+
+@pytest.mark.asyncio
 async def test_request_without_tools_does_not_forward_schema_or_expose_tool_calls(
     keys: KeyResolver,
 ) -> None:

@@ -449,7 +449,7 @@ class ConversationPlanning:
             options,
             group_play=bool(key and key.kind == "group" and self._config.qq_emoji_play_enabled),
             conversation_wait=job.navigation_call is not None and not is_recheck,
-            open_loop_id=job.open_loop_id,
+            open_loop_ids=job.open_loop_ids,
             qq_conversation=(
                 key.kind if native and key and key.kind in ("group", "private") else None
             ),

@@ -94,6 +94,8 @@
 | 键名 | 类型 | 默认值 | 约束 | 网页 / 生效 | 说明 |
 |---|---|---|---|---|---|
 | `heartbeat.advance_biomodel` | `boolean / null` | `null` | — | 隐藏 / 重启 | — |
+| `heartbeat.associative_thought_interval_minutes` | `integer` | `30` | minimum=1, maximum=1440 | 可编辑 / 重启 | 联想间隔 两次空闲联想取材之间至少相隔的分钟数。 |
+| `heartbeat.associative_thoughts_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 空闲联想 空闲时从记忆和黑话中联想念头。 |
 | `heartbeat.broadcast_cognitive_state` | `boolean` | `true` | — | 可编辑 / 重启 | 状态变化记录 是否把认知状态的变化记进时间线。 |
 | `heartbeat.chat_assets_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 受托发送素材 只发送维护者给当前 QQ 会话放行的普通图片或文件。开启不代表能访问任意本机文件。 |
 | `heartbeat.chat_group_lookup_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 查询 QQ 群 主人私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。 |
