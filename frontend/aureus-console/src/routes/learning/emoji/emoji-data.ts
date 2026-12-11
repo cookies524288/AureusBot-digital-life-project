@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
+import { learningResourceKeys } from '../../../lib/query'
 import { useLearningSearchParams } from '../learning-search'
 import { batchDelete, deleteEmoji, editEmoji, emojiCoverage, emojiDetail, emojiImage, emojiStats, listEmojis,
   reviews, reviewEmoji, setEmojiStatus, sorts, statuses, uploadEmoji, uploadEmojis,
   type Emoji, type Filters, type SingleUploadReceipt, type Status, type Verdict } from './emoji-api'
 
-export const emojiKey = ['learning', 'emoji'] as const
+export const emojiKey = learningResourceKeys.emoji
 const listKey = [...emojiKey, 'list'] as const
 const statsKey = [...emojiKey, 'stats'] as const
 const refreshInterval = 30_000

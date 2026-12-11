@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { learningResourceKeys } from '../../../lib/query'
 import { learningError } from '../api'
 import { extractTextCandidates, importLearningCandidates, mergeCandidates, prepareLearningText, readLearningTargets,
   type LearnedCandidate, type LearningKind } from './text-learning-data'
@@ -24,7 +25,7 @@ export function useTextLearning(kind: LearningKind) {
   const request = useRef<AbortController>(null)
   const stop = useRef(false)
   useEffect(() => () => request.current?.abort(), [])
-  const targets = useQuery({ queryKey: ['learning', kind, 'text-targets'],
+  const targets = useQuery({ queryKey: [...learningResourceKeys[kind], 'text-targets'],
     queryFn: ({ signal }) => readLearningTargets(kind, signal), enabled: task.candidates.length > 0 })
   const validTargetIds = targetIds.filter(id => targets.data?.some(target => target.id === id))
   const targetKey = global ? 'global' : JSON.stringify([...validTargetIds].sort())
@@ -79,7 +80,7 @@ export function useTextLearning(kind: LearningKind) {
       return { key, indices, receipt }
     },
     onSuccess: ({ key, indices, receipt }) => {
-      void client.invalidateQueries({ queryKey: ['learning', kind] })
+      void client.invalidateQueries({ queryKey: learningResourceKeys[kind] })
       const message = `成功导入 ${receipt.imported_count} 条，跳过重复 ${receipt.skipped_count} 条，失败 ${receipt.failed_count} 条。`
       if (receipt.failed_count) { setError(message); return }
       setResult(message)

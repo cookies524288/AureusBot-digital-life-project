@@ -1,8 +1,9 @@
+import { learningResourceKeys } from '../../../lib/query'
 import { apiData, apiFile, jsonPost } from '../../../lib/api'
 import type { ImportReceipt } from '../overview/text-learning-data'
 
 const base = '/api/webui/jargon'
-export const jargonKey = ['learning', 'jargon'] as const
+export const jargonKey = learningResourceKeys.jargon
 export const jargonStatuses = {
   total: '全部状态', confirmed_jargon: '已确认黑话', confirmed_not_jargon: '无黑话',
   manual_jargon: '手动黑话', pending: '待确认', global_count: '全局黑话', complete_count: '推断完成',

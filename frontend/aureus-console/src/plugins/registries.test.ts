@@ -6,6 +6,9 @@ test('route and navigation registration stays in one plugin namespace', () => {
   const registry = new PluginRegistry()
   const route = { pluginId: 'demo', id: 'route', path: '/extensions/demo/home', component: () => null }
   const nav = { pluginId: 'demo', id: 'navigation', href: route.path, label: '示例' }
+  for (const path of ['/monitor/logs', '/memory/inspection']) {
+    expect(() => registry.register('demo', 'routes', { ...route, path })).toThrow(`不能覆盖核心路由：${path}`)
+  }
   for (const path of ['/', '/auth', '/overview', '/chat', '/plugins', '/extensions/other', '/extensions/demo-other/home']) {
     expect(() => registry.register('demo', 'routes', { ...route, path })).toThrow()
     expect(() => registry.register('demo', 'navigation', { ...nav, href: path })).toThrow()

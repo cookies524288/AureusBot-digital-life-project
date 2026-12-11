@@ -7,7 +7,8 @@ import { refreshAuth, useAuth } from './lib/auth'
 import { useStartupPage } from './lib/startup'
 import { isExtensionDestination, isLearningDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
 import { PluginRuntimeProvider } from './plugins/PluginRuntime'
-import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
+import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
+import { MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from './routes/monitor/paths'
 import type { PageFrameProps } from './ui/PageFrame'
 import { parseConsoleSearch, stringifyConsoleSearch, validateLearningSearch } from './routes/learning/learning-search'
 
@@ -127,7 +128,7 @@ const peopleRoute = createRoute({
 })
 const profilesRoute = createRoute({
   getParentRoute: () => protectedRoute,
-  path: '/memory/profiles',
+  path: PROFILE_MAINTENANCE_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/profiles')),
 })
@@ -183,13 +184,13 @@ const memoryInspectionRoute = createRoute({
 const monitorComponent = lazyRouteComponent(() => import('./routes/monitor'))
 const monitorRoute = createRoute({
   getParentRoute: () => protectedRoute,
-  path: '/monitor',
+  path: MONITOR_STATUS_PATH,
   staticData: wideLayout,
   component: monitorComponent,
 })
 const monitorLogsRoute = createRoute({
   getParentRoute: () => protectedRoute,
-  path: '/monitor/logs',
+  path: MONITOR_LOGS_PATH,
   staticData: wideLayout,
   component: monitorComponent,
 })

@@ -1,4 +1,4 @@
-import { isExtensionDestination } from '../lib/bookmarks'
+import { consoleDestinations, isExtensionDestination } from '../lib/bookmarks'
 import type {
   PluginCommand,
   PluginNavigationItem,
@@ -10,10 +10,7 @@ import type {
 
 export type RegistrationKind = keyof PluginRegistrations
 
-const coreRoutes = new Set([
-  '/', '/auth', '/overview', '/timeline', '/chat', '/people', '/memory', '/memory/profiles',
-  '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/plugins',
-])
+const coreRoutes = new Set<string>(['/', '/auth', ...consoleDestinations])
 
 function isExtensionPath(pluginId: string, path: string): boolean {
   const prefix = `/extensions/${pluginId}`

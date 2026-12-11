@@ -1,7 +1,7 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 
 import { ApiError } from './api'
-import { queryKeys } from './query'
+import { learningResourceKeys, queryKeys } from './query'
 import type { LiveEvent } from './ws'
 
 const REFRESH_DELAY_MS = 250
@@ -36,13 +36,13 @@ const topicKeys = new Map<string, readonly QueryKey[]>([
   ['resources', memoryKeys],
   ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.monitor,
     queryKeys.config, queryKeys.models, queryKeys.organs, queryKeys.keys, queryKeys.persona,
-    queryKeys.prompts, queryKeys.people, queryKeys.plugins, ['learning'], ...memoryKeys]],
+    queryKeys.prompts, queryKeys.people, queryKeys.plugins, queryKeys.learning, ...memoryKeys]],
 ])
 
-const learningResourceKeys = new Map<string, readonly QueryKey[]>([
-  ['language', [['learning', 'jargon'], ['learning', 'expression']]],
-  ['expression', [['learning', 'expression']]],
-  ['emoji', [['learning', 'emoji']]],
+const learningEventKeys = new Map<string, readonly QueryKey[]>([
+  ['language', [learningResourceKeys.jargon, learningResourceKeys.expression]],
+  ['expression', [learningResourceKeys.expression]],
+  ['emoji', [learningResourceKeys.emoji]],
 ])
 
 function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
@@ -53,7 +53,7 @@ function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
   if (event.topic === 'resources') {
     const resource = event.data && typeof event.data === 'object' ? (event.data as { resource?: unknown }).resource : undefined
     // 学习资源更新精确失效工作台查询，保持主控制台记忆页与图谱弹窗的原有刷新范围。
-    return typeof resource === 'string' ? learningResourceKeys.get(resource) ?? memoryKeys : memoryKeys
+    return typeof resource === 'string' ? learningEventKeys.get(resource) ?? memoryKeys : memoryKeys
   }
   return topicKeys.get(event.topic)
 }

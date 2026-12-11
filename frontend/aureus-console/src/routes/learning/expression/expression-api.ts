@@ -1,9 +1,10 @@
+import { learningResourceKeys } from '../../../lib/query'
 import { apiData, apiFile, ApiError, jsonPost } from '../../../lib/api'
 
 const endpoint = '/api/webui/expression'
 const qualityPath = '/api/resources/learning/quality'
 const grantPath = '/api/resources/learning/clusters/grants'
-export const expressionKey = ['learning', 'expression'] as const
+export const expressionKey = learningResourceKeys.expression
 export const pageSizes = [10, 20, 50, 100] as const
 export const sortLabels = { time: '最近活跃', time_asc: '最早活跃', created: '最新创建', created_asc: '最早创建' }
 

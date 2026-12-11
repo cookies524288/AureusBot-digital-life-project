@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { learningResourceKeys } from '../../../lib/query'
 import { disableSessionLanguage } from '../api'
 import { useLearningSearchParams } from '../learning-search'
 import {
@@ -153,7 +154,7 @@ export function useExpressionModel() {
       setNotice(result.message)
       await Promise.all([
         refresh(),
-        client.invalidateQueries({ queryKey: ['learning', 'jargon'] }),
+        client.invalidateQueries({ queryKey: learningResourceKeys.jargon }),
       ])
     },
   })

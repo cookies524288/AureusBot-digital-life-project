@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
+import { learningResourceKeys } from '../../../lib/query'
 import { disableSessionLanguage, learningError, saveLearningFile } from '../api'
 import { useLearningSearchParams } from '../learning-search'
 import { exportJargons, importJargons, jargonBatchLimit, jargonFilters, jargonKey, listJargons, markJargons,
@@ -87,7 +88,7 @@ export function useJargon() {
     onSuccess(next, action) {
       setMessage(next)
       if (action.kind !== 'export') void client.invalidateQueries({ queryKey: jargonKey })
-      if (action.kind === 'disable-session') void client.invalidateQueries({ queryKey: ['learning', 'expression'] })
+      if (action.kind === 'disable-session') void client.invalidateQueries({ queryKey: learningResourceKeys.expression })
       if (action.kind === 'delete' || action.kind === 'mark' || action.kind === 'disable-session') setSelected(new Set())
       if (action.kind === 'save' || action.kind === 'delete' || action.kind === 'disable-session' || action.kind === 'export' || action.kind === 'import') setDialog(undefined)
     },

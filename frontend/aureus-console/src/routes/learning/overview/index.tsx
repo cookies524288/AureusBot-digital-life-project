@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 
+import { learningResourceKeys } from '../../../lib/query'
 import { Button, ButtonGroup, Card, Inline, NoticeSurface, Progress, Stack } from '../../../ui'
 import { learningError, readWorkbenchIds, workbenchIdsKey } from '../api'
 import { useLearningSearchParams } from '../learning-search'
@@ -23,8 +24,8 @@ export function WorkbenchIdStatus() {
     if (!result.data) return
     if (result.data.finished && wasRunning.current) {
       wasRunning.current = false
-      for (const resource of ['emoji', 'expression', 'jargon']) {
-        void client.invalidateQueries({ queryKey: ['learning', resource] })
+      for (const queryKey of Object.values(learningResourceKeys)) {
+        void client.invalidateQueries({ queryKey })
       }
     } else if (!result.data.finished) wasRunning.current = true
   }, [client, result.data])

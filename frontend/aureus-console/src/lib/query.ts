@@ -3,6 +3,7 @@ import { QueryCache, QueryClient } from '@tanstack/react-query'
 import { ApiError } from './api'
 
 export const queryKeys = {
+  learning: ['learning'],
   overview: ['overview'],
   timeline: ['timeline'],
   inbox: ['inbox'],
@@ -20,6 +21,12 @@ export const queryKeys = {
   textMemory: ['memory', 'text'],
   memoryFlow: ['memory', 'flow'],
   memoryOperations: ['memory', 'operations'],
+} as const
+
+export const learningResourceKeys = {
+  emoji: [...queryKeys.learning, 'emoji'],
+  expression: [...queryKeys.learning, 'expression'],
+  jargon: [...queryKeys.learning, 'jargon'],
 } as const
 
 export function createConsoleQueryClient() {

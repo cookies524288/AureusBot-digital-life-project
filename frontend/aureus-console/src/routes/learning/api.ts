@@ -1,3 +1,4 @@
+import { queryKeys } from '../../lib/query'
 import { ApiError, apiData, jsonPost } from '../../lib/api'
 
 export interface WorkbenchIdsStatus {
@@ -22,7 +23,7 @@ export async function disableSessionLanguage(scope: string): Promise<SessionLang
   return result
 }
 
-export const workbenchIdsKey = ['learning', 'overview', 'workbench-ids'] as const
+export const workbenchIdsKey = [...queryKeys.learning, 'overview', 'workbench-ids'] as const
 export const readWorkbenchIds = (signal?: AbortSignal) =>
   apiData<WorkbenchIdsStatus>('/api/webui/workbench-ids/status', { signal })
 

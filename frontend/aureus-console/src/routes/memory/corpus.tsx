@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { learningResourceKeys } from '../../lib/query'
 import { Button, Input } from '../../ui'
 import {
   exportLanguage, importCorpus, inspectIntegrity, previewCorpus,
@@ -86,7 +87,7 @@ function ImportDialog({ kind, close }: { kind: CorpusKind; close: () => void }) 
             : `导入完成：新增 ${receipt.added} 条，跳过 ${receipt.skipped} 条，可参与召回 ${receipt.can_recall} 条。`
         setState({ phase: 'idle', message })
         setImported(true)
-        void client.invalidateQueries({ queryKey: ['learning', kind] })
+        void client.invalidateQueries({ queryKey: learningResourceKeys[kind] })
       }
     } catch (error) {
       if (!request.signal.aborted) setState({ phase: 'error', message: `无法确认是否已导入：${transferError(error)}` })

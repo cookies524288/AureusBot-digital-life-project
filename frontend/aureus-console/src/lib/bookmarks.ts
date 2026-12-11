@@ -1,9 +1,10 @@
-import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH } from '../routes/memory/paths'
+import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, MEMORY_TRANSFER_PATH, PICTURE_MEMORY_PATH, PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from '../routes/memory/paths'
+import { MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from '../routes/monitor/paths'
 
 export const consoleDestinations = [
-  '/overview', '/timeline', '/chat', '/people', MEMORY_HOME_PATH, '/memory/profiles', PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH,
+  '/overview', '/timeline', '/chat', '/people', MEMORY_HOME_PATH, PROFILE_MAINTENANCE_PATH, PICTURE_MEMORY_PATH, TEXT_MEMORY_PATH,
   GRAPH_MEMORY_PATH, MEMORY_TRANSFER_PATH, MEMORY_FLOW_PATH, MEMORY_OPERATIONS_PATH, MEMORY_INSPECTION_PATH,
-  '/monitor', '/monitor/logs', '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/plugins',
+  MONITOR_STATUS_PATH, MONITOR_LOGS_PATH, '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/plugins',
 ] as const
 
 type ExtensionDestination = `/extensions/${string}`
