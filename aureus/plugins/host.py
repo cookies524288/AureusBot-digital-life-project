@@ -107,7 +107,6 @@ class PluginBackendHost:
         plugins_dir: Path | None = None,
         plugin_data_dir: Path | None = None,
         model_caller: ModelCaller | None = None,
-        catalog_refresh: Callable[[], object] | None = None,
         http_transport: Any | None = None,
         startup_timeout: float = DEFAULT_STARTUP_TIMEOUT_SECONDS,
         callback_timeout: float = DEFAULT_CALLBACK_TIMEOUT_SECONDS,
@@ -128,7 +127,7 @@ class PluginBackendHost:
         self._model = PluginModelBridge(gateway, model_caller=model_caller)
         self._http = PluginHttpClient(transport=http_transport)
         self._scheduler = PluginScheduler()
-        self._catalog_refresh = catalog_refresh
+        self._catalog_refresh: Callable[[], object] | None = None
         self._catalog_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="meme-catalog")
         self._catalog_job: Future[object] | None = None
         self._startup_timeout = startup_timeout
@@ -144,6 +143,10 @@ class PluginBackendHost:
         self._startup_thread: threading.Thread | None = None
         self._running = False
         self._closed = False
+
+    def bind_catalog_refresh(self, refresh: Callable[[], object]) -> None:
+        """在启动插件前绑定维护者授权的词库同步能力。"""
+        self._catalog_refresh = refresh
 
     def bind_core_loop(self, loop: Any) -> None:
         """登记 worker 核心循环，供 model 能力回到核心。"""

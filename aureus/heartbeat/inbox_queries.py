@@ -212,6 +212,25 @@ class InboxQueries:
 
     _path: Path
 
+    def find_platform_message(
+        self,
+        conversation: ConversationKey,
+        platform_message_id: str,
+        *,
+        archived_command: bool = False,
+    ) -> InboxMessage | None:
+        """按完整会话查入站或确已送达的原件，不推进已读水位。"""
+        if not platform_message_id:
+            return None
+        with closing(open_connection(self._path, read_only=True)) as database:
+            row = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY} AND m.message_id = ?
+                    AND (m.direction IN ('incoming', 'outgoing')
+                         OR (? AND m.direction = 'archived'))""",
+                (*conversation.parameters(), platform_message_id, archived_command),
+            ).fetchone()
+        return _message(row) if row is not None else None
+
     def history_revision(self, conversation: ConversationKey) -> int:
         """返回指定会话的原件撤回或清理版本。"""
         with closing(open_connection(self._path, read_only=True)) as database:

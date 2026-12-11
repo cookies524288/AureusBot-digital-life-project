@@ -7,7 +7,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from aureus.memory.meme_wiki import MemeWiki
 from aureus.web.meme_wiki_api import register_meme_wiki_routes
 from tests.plugins.helpers import CLOCK
 
@@ -22,7 +21,7 @@ def test_catalog_status_settings_and_update_error(
 
     register_meme_wiki_routes(
         app,
-        MemeWiki(tmp_path / "aureus.db"),
+        tmp_path / "aureus.db",
         CLOCK,
         ready,
         lambda req: req.headers.get("origin") == "http://testserver",

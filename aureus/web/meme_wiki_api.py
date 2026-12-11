@@ -4,6 +4,7 @@ import asyncio
 import csv
 from collections.abc import Awaitable, Callable
 from io import StringIO
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -26,13 +27,14 @@ class CatalogSettings(BaseModel):
 
 def register_meme_wiki_routes(
     app: FastAPI,
-    wiki: MemeWiki,
+    database: Path,
     clock: Clock,
     require_ready: Callable[..., Awaitable[str]],
     same_origin: Callable[[Request], bool],
 ) -> None:
     """接收维护者直接上传的 JSON 或 CSV。"""
-    catalog = MemeCatalog(wiki.db_path)
+    wiki = MemeWiki(database)
+    catalog = MemeCatalog(database)
 
     @app.get("/api/memes/catalog")
     def catalog_status(_token: Annotated[str, Depends(require_ready)]) -> CatalogStatus:

@@ -9,7 +9,8 @@ from tests.plugins.helpers import make_host
 
 def test_builtin_catalog_schedules_worker_check(tmp_path: Path) -> None:
     triggered = Event()
-    host = make_host(AureusPaths(tmp_path), catalog_refresh=triggered.set)
+    host = make_host(AureusPaths(tmp_path))
+    host.bind_catalog_refresh(triggered.set)
     try:
         host.start()
         assert triggered.wait(5)

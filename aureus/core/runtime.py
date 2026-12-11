@@ -75,6 +75,7 @@ from aureus.heartbeat.deps import (
     HeartbeatSocialDeps,
 )
 from aureus.heartbeat.diary_runner import DiaryTracker
+from aureus.heartbeat.heartbeat_channels import is_meme_command
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import InboxStore
@@ -627,7 +628,6 @@ def open_core(
                 test_group=qq_test_group,
                 inbox_store=inbox_store,
                 on_inbox_message=heartbeat.on_inbox_message,
-                archive_command=heartbeat.is_meme_command,
                 on_social_notice=heartbeat.on_social_notice,
                 clock=the_clock,
                 read_emoji=emoji_store.read_sendable,
@@ -636,6 +636,7 @@ def open_core(
                 allows_emoji_delivery=heartbeat.allows_emoji_delivery,
                 bot_names=heartbeat.bot_names,
             )
+            qq.archive_command = partial(is_meme_command, heartbeat)
             if runtime.qq.inbox_media_enabled:
                 qq.attachments.archive = InboxMediaArchive(
                     paths.database_file,
@@ -743,13 +744,9 @@ def open_core(
             stack.callback(scheduler.stop)
             background = scheduler
             read_models = registry
-        plugin_backends = PluginBackendHost(
-            paths,
-            gateway,
-            clock=the_clock,
-            catalog_refresh=partial(
-                MemeCatalog(paths.database_file).refresh, the_clock, automatic=True
-            ),
+        plugin_backends = PluginBackendHost(paths, gateway, clock=the_clock)
+        plugin_backends.bind_catalog_refresh(
+            partial(MemeCatalog(paths.database_file).refresh, the_clock, automatic=True)
         )
         stack.callback(plugin_backends.close)
         logger.info(

@@ -50,7 +50,6 @@ from aureus.heartbeat.memory_summary_source import VISIBLE_SUMMARY_SCOPES, WEB_P
 from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.memory.imported_messages import ImportedPlatformHistory
-from aureus.memory.meme_wiki import MemeWiki
 from aureus.people import (
     LINK_COMMAND,
     LINK_LIFETIME,
@@ -705,7 +704,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     if resource_database is not None:
         register_meme_wiki_routes(
             app,
-            MemeWiki(resource_database),
+            resource_database,
             clock or SystemClock(),
             require_ready,
             _same_http_origin,
