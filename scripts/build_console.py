@@ -213,6 +213,9 @@ def compare_console_bundles(reference: Path, bundle: Path) -> int:
 
 def check_console_bundle(source: Path, bundle: Path) -> int:
     """独立重建并逐项比对，绝不替换待验收的发布包。"""
+    from scripts.console_notices import console_notices
+
+    console_notices(source, bundle.with_name("console-NOTICES.txt"))
     with TemporaryDirectory(prefix=".console-check-", dir=bundle.parent) as directory:
         rebuilt = Path(directory) / "bundle"
         build_console_bundle(source, rebuilt)
@@ -241,4 +244,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if not __package__:
+        sys.path.insert(0, str(PROJECT_ROOT))
     raise SystemExit(main())

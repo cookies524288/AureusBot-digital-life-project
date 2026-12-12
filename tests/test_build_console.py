@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import build_console, check
+from scripts import build_console, check, console_notices
 
 
 def _bundle(path: Path) -> None:
@@ -223,6 +223,7 @@ def test_check_compares_source_without_publishing(
     monkeypatch.setattr(build_console, "CONSOLE_BUNDLE", bundle)
     monkeypatch.setattr(build_console.shutil, "which", lambda name: name)
     monkeypatch.setattr(sys, "argv", ["build_console.py", "--check"])
+    monkeypatch.setattr(console_notices, "console_notices", lambda *_: None)
 
     def simulate(command: list[str], cwd: Path) -> None:
         assert cwd == source
@@ -258,6 +259,21 @@ def test_check_compares_source_without_publishing(
     assert build_console.main() == int(bool(error))
     assert snapshot() == before
     assert error in capsys.readouterr().err
+
+
+def test_notice_errors_block_rebuild_but_not_verify_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bundle = tmp_path / "console"
+    _bundle(bundle)
+    monkeypatch.setattr(build_console, "CONSOLE_SOURCE", tmp_path)
+    monkeypatch.setattr(build_console, "CONSOLE_BUNDLE", bundle)
+    monkeypatch.setattr(build_console, "build_console_bundle", lambda *_: pytest.fail("不得重建"))
+    monkeypatch.setattr(sys, "argv", ["build_console.py", "--check"])
+    assert build_console.main() == 1
+    assert "package-lock.json" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "argv", ["build_console.py", "--verify-only"])
+    assert build_console.main() == 0
 
 
 def test_check_and_verify_only_are_exclusive(monkeypatch: pytest.MonkeyPatch) -> None:

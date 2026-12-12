@@ -1,6 +1,6 @@
 # 第三方代码清单
 
-移植（复制过来再改）的代码都登记在这里；只依赖的库见 `pyproject.toml` 和 `uv.lock`。规则见 docs/11-dev-guide.md 第 1.3 节：移植的文件开头也要注明来源、原许可证和改动。
+移植（复制过来再改）的代码登记在下表。Python 依赖见 `pyproject.toml` 和 `uv.lock`；控制台依赖与通知见文末。规则见 docs/11-dev-guide.md 第 1.3 节：移植的文件开头也要注明来源、原许可证和改动。
 
 | 本项目的文件 | 来源 | 原许可证 | 我们改了什么 |
 |---|---|---|---|
@@ -95,3 +95,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## 新控制台 npm 运行依赖
+
+控制台直接及传递运行依赖的包名、版本、许可证标识和完整通知正文见随包文件 [console-NOTICES.txt](aureus/web/static/console-NOTICES.txt)。范围是 `frontend/aureus-console/package-lock.json` 中的非开发依赖，不代表每个包的全部代码都进入了浏览器产物。图标和字体通知另见 [Lucide](aureus/web/static/lucide-LICENSE.txt) 和 [Ark Pixel](aureus/web/static/ark-pixel-OFL.txt)。
+
+在已按锁文件安装前端依赖的源码目录运行 `uv run --no-sync python scripts/console_notices.py`，离线核对各包的 `package.json` 和 `LICENSE`；相同正文合并列出。依赖变动并核实许可后追加 `--write` 更新通知。`scripts/build_console.py --check` 在重建前执行同一检查。此通知不能替代对应源码交付。
