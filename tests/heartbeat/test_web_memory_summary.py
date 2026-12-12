@@ -14,7 +14,7 @@ from aureus.heartbeat.memory_summary_source import (
 )
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.reply_records import delivery_callbacks
-from aureus.memory import MemoryIndex, parse_delta
+from aureus.memory import MemoryEvidence, MemoryIndex, MemorySource, parse_delta
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 
 
@@ -151,8 +151,18 @@ def test_web_and_qq_consume_separate_originals_and_recall_only_same_scope(tmp_pa
         assert index.search(["海桐馆"], (), 3, summary_scope=scope) == []
         assert index.search(["海桐馆"], (), 3) == []
         hits = index.search(["海桐馆"], (), 3, summary_scope=WEB_PRIVATE_SCOPE)
-        assert len(hits) == 1 and hits[0].evidence[0].reference == user.message_id
-        assert hits[0].text != user.content
+        expected = {
+            "summary_facts": "星舟项目的演练地点选定为海桐馆。",
+            "summary_deltas": "此次演练将于海桐馆举行，安排已确定。",
+        }
+        original = MemorySource(
+            "aureus", "platform", "timeline", (*WEB_PRIVATE_SCOPE, user.sequence, user.message_id)
+        )
+        assert len(hits) == len(expected)
+        for hit in hits:
+            assert hit.source is not None and hit.text == expected.pop(hit.source.table)
+            assert hit.evidence == (MemoryEvidence("platform_message", user.message_id, original),)
+            assert hit.text != user.content
         source.web_enabled = lambda: False
         assert index.search(["海桐馆"], (), 3, summary_scope=WEB_PRIVATE_SCOPE) == []
     finally:
