@@ -338,24 +338,31 @@ return {
         _assert_depth(plugins["command"], "插件命令")
 
         # 学习：工作台加载失败的重试有立体感。
-        _navigate(browser, "/learning")
-        _evaluate(
-            browser, "await wait(() => document.querySelector('.learning-host-page'), '学习页');"
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+const nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (url.pathname === '/api/webui/workbench-ids/status') {
+    return Promise.resolve(Response.json({detail:'合成状态读取失败'}, {status:500}));
+  }
+  return nativeFetch(input, init);
+};
+""",
         )
+        _navigate(browser, "/learning")
         learning = cast(
-            dict[str, str],
+            str,
             _evaluate(
                 browser,
-                PROBE
-                + """
-return {
-  retry: probe('learning-host-page',
-    '<div class="console-page-error"><button class="ui-btn">重新加载学习工作台</button></div>', 'button'),
-};
+                """
+const retry = await wait(() => button('重新读取整理状态'), '工作台状态重试');
+return getComputedStyle(retry).boxShadow;
 """,
             ),
         )
-        _assert_depth(learning["retry"], "学习页重试")
+        _assert_depth(learning, "学习页重试")
 
         # 设置：紧凑 QQ 设置的普通动作按钮有立体感，搜索结果和分区导航扁平；
         # 完整设置的恢复默认弹窗按钮使用共享部件。

@@ -90,14 +90,15 @@ def test_learning_emoji_native_approval_thumbnail_and_maintenance(
         _evaluate(
             browser,
             """
-await wait(() => button('合成表情示例'), '表情列表加载');
-const tile = document.querySelector('[aria-label="查看表情包 #17"]');
+const card = await wait(() => [...document.querySelectorAll('[aria-label="表情包 #17"]')]
+  .find(item => item.innerText.includes('合成表情示例')), '表情列表加载');
+const tile = card.querySelector('button[aria-label="查看表情包 #17"]');
 tile.scrollIntoView({block:'center'});
 const image = await wait(() => tile.querySelector('img')?.naturalWidth && tile.querySelector('img'),
   '收到 202 后重新加载缩略图');
 if (emojiFixture.thumbnailReads !== 2) throw Error('缩略图请求数量错误');
 if (!image.src.startsWith('blob:')) throw Error('未使用缩略图预览地址');
-button('通过').click();
+card.querySelector('button[aria-label="通过表情包 #17"]:enabled').click();
 await wait(() => text('已审核、待登记：登记容量已满。'), '审批保留登记结果');
 const call = emojiFixture.calls.find(call => call.path.endsWith('/review'));
 if (call?.method !== 'PATCH' || call.body.verdict !== 'approved') throw Error('审批请求错误');

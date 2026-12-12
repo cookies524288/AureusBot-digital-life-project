@@ -1,4 +1,4 @@
-"""仅测试临时挂载的人际候选，生产路由仍由旧入口承接。"""
+"""通过独立人际页夹具验证分类切换与真实编辑回执。"""
 
 import os
 import socket
@@ -136,6 +136,13 @@ def test_people_candidate_with_ready_cookie_and_real_edit_receipts(
             """
 const dialog = () => document.querySelector('dialog[open]');
 const click = async label => (await wait(() => button(label), `按钮：${label}`)).click();
+const groupTab = name => [...document.querySelectorAll('[role="tab"]')]
+  .find(tab => tab.innerText.startsWith(`${name} · `));
+const selectGroup = async name => {
+  (await wait(() => groupTab(name), `分类：${name}`)).click();
+  await wait(() => groupTab(name)?.getAttribute('aria-selected') === 'true' &&
+    document.querySelector(`section[aria-label="${name}"]`), `显示分类：${name}`);
+};
 const cardText = label => button(label)?.closest('li').innerText;
 const open = async title => {
   await click(title);
@@ -151,7 +158,7 @@ const fill = (field, value) => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
   field.dispatchEvent(new Event('input', {bubbles:true}));
 };
-await wait(() => button('合成主人') && button('visitor'), '概览');
+await wait(() => button('合成主人') && groupTab('机器人'), '概览');
 const readDetails = entry => /\\/api\\/people\\/\\d+$/.test(entry.name);
 if (performance.getEntriesByType('resource').some(readDetails)) throw Error('预读了人物详情');
 await open('合成主人');
@@ -160,6 +167,7 @@ if (!dialog().innerText.includes('只能通过验证码绑定') || dialog().quer
 }
 await click('关闭');
 await wait(() => !dialog(), '关闭主人详情');
+await selectGroup('机器人');
 await open('visitor');
 const form = dialog().querySelector('form');
 fill(form.querySelector('[aria-label="关联平台"]'), 'test');
@@ -176,15 +184,18 @@ await wait(() => dialog() && !dialog().innerText.includes('web:linked-fixture'),
 await click('验证机器人');
 const verifiedMark = '维护者标记 · 已验证';
 await wait(() => !dialog() && cardText('visitor')?.includes(verifiedMark), '验证机器人回执');
-const inGroup = (group, name) => document.querySelector(`#people-${group} + ul`)?.innerText
-  .includes(name);
+await selectGroup('其他用户');
 await open('friend');
 await click('加入特别关心');
-await wait(() => !dialog() && inGroup('special', 'friend'), '加入特别关心回执');
+await wait(() => !dialog() && !button('friend'), '移出其他用户');
+await selectGroup('特别关心');
 await open('friend');
 await click('移出特别关心');
-await wait(() => !dialog() && inGroup('others', 'friend'), '移出特别关心回执');
+await wait(() => !dialog() && !button('friend'), '移出特别关心回执');
+await selectGroup('其他用户');
+await wait(() => button('friend'), '重新显示在其他用户');
 await click('深色主题');
+await selectGroup('机器人');
 await click('登记已验证机器人');
 const registration = await wait(() => dialog()?.querySelector('form'), '登记表单');
 const [platform, account] = registration.querySelectorAll('input');
@@ -192,13 +203,15 @@ if (platform.value !== 'qq') throw Error('登记平台默认值不符');
 fill(account, 'registered-fixture');
 if (dialog().scrollWidth > dialog().clientWidth) throw Error('登记弹窗横向溢出');
 await click('确认登记');
-const registered = () => [...document.querySelectorAll('#people-robots + ul li')].some(card =>
-  card.textContent.includes('qq:registered-fixture') && card.innerText.includes(verifiedMark));
+const registered = () => [...document.querySelectorAll('section[aria-label="机器人"] ul li')]
+  .some(card => card.textContent.includes('qq:registered-fixture') &&
+    card.innerText.includes(verifiedMark));
 await wait(() => !dialog() && registered(), '登记回执');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('横向溢出');
 const search = document.querySelector('input[type=search]');
 fill(search, 'visitor');
-await wait(() => button('visitor') && !button('合成主人'), '客户端搜索');
+await wait(() => button('visitor') && !registered() && !button('robot') &&
+  groupTab('特别关心').innerText === '特别关心 · 0', '客户端搜索');
 await click('离开人际');
 await click('进入人际');
 await wait(() => document.querySelector('input[type=search]')?.value === 'visitor', '重入保留搜索');

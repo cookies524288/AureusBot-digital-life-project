@@ -10,7 +10,7 @@ from tests.web.settings_console_target import settings_console
 from tests.web.test_console_browser import _console_browser, _evaluate, _form, _navigate
 from tests.web.test_console_models_candidate import models_service
 from tests.web.test_console_organs_candidate import _service as organ_service
-from tests.web.test_inbox_candidate_browser import app_fixture, settings_value
+from tests.web.test_inbox_candidate_browser import app_fixture, open_settings, settings_value
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
@@ -51,14 +51,15 @@ def test_settings_field_error_links_to_input_and_clears(tmp_path: Path) -> None:
         settings_console(api_origin, tmp_path / "source") as origin,
         _console_browser(tmp_path / "browser", origin, 1280, 800) as browser,
     ):
-        _navigate(browser, "/config?focus=qq", location="/auth")
+        _navigate(browser, "/inbox")
         _form(browser, GOOD)
-        _evaluate(browser, "(await wait(() => button('QQ 设置'), 'QQ分区')).click();")
+        open_settings(browser, 1280)
         settings_value(browser, "随机贴表情白名单", "01")
         error_id = _evaluate(
             browser,
             """
-const field = await wait(() => document.querySelector('input[aria-invalid=true]'), '校验的输入框');
+const field = await wait(() => document.querySelector(
+  'input[aria-label="随机贴表情白名单"][aria-invalid=true]'), '校验的输入框');
 const errorId = field.getAttribute('aria-describedby').split(' ').find(id => id.endsWith('-error'));
 if (!document.getElementById(errorId)?.textContent.trim()) throw Error('关联错误说明缺失');
 return errorId;
@@ -110,12 +111,13 @@ window.fetch = async (...args) => {
 (await wait(() => document.querySelector('[aria-label="进入 QQ 会话"]'), '平台')).click();
 await wait(() => document.querySelector('.inbox-thread-heading h2'), '会话标题');
 const threadTitle = document.querySelector('.inbox-thread-heading h2');
-const back = [...document.querySelectorAll('button')]
- .find(node => node.textContent === '返回会话列表');
+const back = document.querySelector('button[aria-label="返回会话列表"]');
 const scroll = document.querySelector('.inbox-message-scroll');
+const bounds = back.getBoundingClientRect();
 return {full:threadTitle.title === threadTitle.textContent && threadTitle.title.length >= 300,
  titleHeight:threadTitle.getBoundingClientRect().height,
- back:back.getBoundingClientRect().bottom < innerHeight,
+ back:bounds.width > 0 && bounds.height > 0 && bounds.top >= 0 && bounds.bottom < innerHeight
+   && bounds.left >= 0 && bounds.right <= innerWidth && !back.disabled,
  messageHeight:scroll.getBoundingClientRect().height,
  overflow:document.documentElement.scrollWidth > innerWidth};
 """,

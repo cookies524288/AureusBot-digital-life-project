@@ -88,7 +88,6 @@ return globalDensity;
 """,
         ) == ["spacious", "spacious"]
 
-        # 动画结束后骨架会被隐藏，先在显示时测量，再测可操作的正文。
         routes = cast(
             list[dict[str, float]],
             _evaluate(
@@ -103,9 +102,12 @@ const viewport = route.parentElement;
 const skeleton = document.querySelector('.console-route-skeleton');
 const visit = async (path, width, bleed = false) => {
   link(path).click();
-  await wait(() => location.pathname === path && !skeleton.hidden, `${path} 骨架`);
-  const loading = metrics(skeleton.querySelector('.console-route-skeleton-content'));
-  const loadingTitle = metrics(skeleton.querySelector('.console-route-skeleton-title'));
+  await wait(() => location.pathname === path && route.dataset.page === path.slice(1)
+    && route.inert && !route.hasAttribute('data-route-waiting')
+    && route.getAnimations({subtree:true}).some(animation => animation.effect.getKeyframes()
+      .some(frame => frame.filter?.includes('blur('))), `${path} 对焦入场`);
+  if (!skeleton.hidden) throw Error(`${path} 入场时不应叠加骨架`);
+  const entering = metrics(route.firstElementChild);
   await wait(() => !route.inert && skeleton.hidden
     && getComputedStyle(skeleton).display === 'none', `${path} 正文`);
   const layoutMatches = [route, skeleton].every(frame => frame.classList.contains('ui-page-frame')
@@ -114,13 +116,14 @@ const visit = async (path, width, bleed = false) => {
     throw Error(`${path} 版心档位错误`);
   }
   const content = metrics(route.firstElementChild);
-  if (Math.abs(content.x - loading.x) > 1 || Math.abs(content.width - loading.width) > 1) {
-    throw Error(`${path} 骨架与正文错位 ${JSON.stringify({loading, content})}`);
+  if (Math.abs(content.x - entering.x) > 1 || Math.abs(content.width - entering.width) > 1) {
+    throw Error(`${path} 入场前后正文错位 ${JSON.stringify({entering, content})}`);
   }
   if (bleed) {
     const title = metrics(route.querySelector('h1'));
-    if (Math.abs(title.x - loadingTitle.x) > 1) {
-      throw Error(`${path} 骨架与标题错位 ${JSON.stringify({loadingTitle, title})}`);
+    const inset = parseFloat(getComputedStyle(route.querySelector('h1').parentElement).paddingLeft);
+    if (inset <= 0 || Math.abs(title.x - content.x - inset) > 1) {
+      throw Error(`${path} 全宽标题错位 ${JSON.stringify({content, title, inset})}`);
     }
   }
   const outer = metrics(viewport);

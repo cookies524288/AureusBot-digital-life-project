@@ -19,6 +19,7 @@ from tests.web.test_console_browser import (
 from tests.web.test_inbox_candidate_browser import activate as activate_settings
 from tests.web.test_inbox_candidate_browser import (
     app_fixture,
+    open_settings,
     settings_value,
 )
 from tests.web.test_inbox_candidate_browser import (
@@ -69,28 +70,23 @@ def test_full_config_qq_workflow_preserves_save_and_challenge(
     ):
         _navigate(browser, "/config")
         _form(browser, GOOD)
-        _evaluate(browser, "await wait(() => button('QQ 设置'), '登录后设置分区');")
+        _evaluate(browser, "await wait(() => button('心跳与回复'), '登录后设置分区');")
         _navigate(browser, "/config?focus=qq", location="/config")
         _evaluate(
             browser,
             """
-await wait(() => button('QQ 设置')?.getAttribute('aria-current') === 'true', '深链选中 QQ');
+await wait(() => text('该设置已移至收件箱的平台设置'), '旧 QQ 深链迁移提示');
 if (location.search !== '?focus=qq') throw Error('深链参数未保留');
+if (button('QQ 设置') || document.querySelector('.qq-settings-save')) throw Error('QQ 分区重复');
 """,
         )
-        initial_tab = cast(
-            dict[str, Any],
-            _evaluate(
-                browser,
-                """
-return {selected:document.querySelector('.config-sections [aria-current=true]')?.innerText || null,
-  tabs:[...document.querySelectorAll('.config-sections button')].map(button=>[
-    button.innerText,button.getAttribute('aria-current')])};
+        _navigate(browser, "/config?focus=heartbeat.split_reply_enabled", location="/config")
+        _evaluate(
+            browser,
+            """
+await wait(() => button('心跳与回复')?.getAttribute('aria-current') === 'true'
+  && document.activeElement?.getAttribute('aria-label') === '分条回复', '深链选中并定位字段');
 """,
-            ),
-        )
-        assert initial_tab["selected"] and initial_tab["selected"].startswith("QQ 设置"), (
-            initial_tab
         )
         search_contract = _evaluate(
             browser,
@@ -143,51 +139,18 @@ return {open:summary.parentElement.open,marker:getComputedStyle(summary).listSty
             "await wait(() => !document.querySelector('.full-config-settings .cfg-tech').open,"
             " '空格折叠技术信息');",
         )
-        _evaluate(
-            browser, "await wait(() => document.querySelector('.qq-settings-save'), 'QQ底栏');"
-        )
-        bounds = cast(
-            dict[str, Any],
+        side, body = cast(
+            list[float],
             _evaluate(
                 browser,
-                """
-const side=document.querySelector('.config-sidebar').getBoundingClientRect();
-const body=document.querySelector('.qq-settings-detail-column').getBoundingClientRect();
-const footer=document.querySelector('.qq-settings-save').getBoundingClientRect();
-return {side:[side.x,side.y,side.width,side.height],body:[body.x,body.y,body.width,body.height],
-  footer:[footer.x,footer.y,footer.width,footer.height],page:document.querySelector('.full-config-workarea').getBoundingClientRect().toJSON()};
-""",
+                "return ['.config-sidebar', '.qq-settings-detail-column'].map(selector => "
+                "document.querySelector(selector).getBoundingClientRect().width);",
             ),
         )
-        if width < 821:
-            assert bounds["side"][2] == bounds["body"][2]
-        else:
-            assert bounds["side"][2] == 220
-        assert bounds["footer"][1] >= bounds["body"][1]
+        assert side == (body if width < 821 else 220)
         assert fixture.config_writes == []
-        coverage = cast(
-            dict[str, Any],
-            _evaluate(
-                browser,
-                """
-const fields=document.querySelector('.qq-settings-fields');
-fields.scrollTop=fields.scrollHeight;
-await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-const rows=fields.querySelectorAll('.qq-setting-row');
-const last=rows[rows.length-1];
-const footer=document.querySelector('#cf-qq-footer,.qq-settings-save');
-const rect=node=>{const {top,bottom}=node.getBoundingClientRect();return {top,bottom}};
-return {last:rect(last),footer:rect(footer),clientHeight:fields.clientHeight,
-  scrollHeight:fields.scrollHeight,scrollTop:fields.scrollTop};
-""",
-            ),
-        )
-        assert coverage["last"]["bottom"] <= coverage["footer"]["top"] + 1, coverage
-        assert coverage["scrollHeight"] > coverage["clientHeight"], coverage
-        activate_settings(browser, "心跳与回复")
         settings_value(browser, "分条回复", False)
-        activate_settings(browser, "QQ 设置")
-        assert browser.evaluate("document.querySelector('[aria-label=\"启用 QQ 通道\"]').disabled")
+        activate_settings(browser, "表情与斗图")
         settings_value(browser, "正文后补发表情", True)
         assert browser.evaluate("document.querySelector('[aria-label=\"正文后补发表情\"]').checked")
         activate_settings(browser, "保存")
@@ -212,12 +175,37 @@ const confirm = await wait(() => [...document.querySelectorAll('dialog[open] but
 confirm.click();
 """,
         )
-        _evaluate(browser, "await wait(() => text('未保存 0 项'), '撤销QQ草稿');")
+        _evaluate(browser, "await wait(() => text('未保存 0 项'), '撤销表情草稿');")
         assert browser.evaluate("document.querySelector('[aria-label=\"正文后补发表情\"]').checked")
+        _evaluate(browser, "link('/inbox').click();")
+        open_settings(browser, width)
+        coverage = cast(
+            dict[str, Any],
+            _evaluate(
+                browser,
+                """
+const footer = await wait(() => document.querySelector('.qq-settings-save'), 'QQ 底栏');
+const route = footer.closest('.console-route');
+route.scrollTo({top:route.scrollHeight, behavior:'instant'});
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const rows = document.querySelectorAll('.qq-settings-fields .qq-setting-row');
+const rect = node => {const {top,bottom}=node.getBoundingClientRect();return {top,bottom}};
+return {last:rect(rows[rows.length-1]),footer:rect(footer),viewport:rect(route),
+  clientHeight:route.clientHeight,scrollHeight:route.scrollHeight};
+""",
+            ),
+        )
+        assert coverage["last"]["bottom"] <= coverage["footer"]["top"] + 1, coverage
+        assert coverage["last"]["bottom"] > coverage["viewport"]["top"], coverage
+        assert coverage["footer"]["bottom"] <= coverage["viewport"]["bottom"] + 1, coverage
+        assert coverage["scrollHeight"] > coverage["clientHeight"], coverage
+        assert browser.evaluate("document.querySelector('[aria-label=\"启用 QQ 通道\"]').disabled")
+        assert not browser.evaluate("!!document.querySelector('[aria-label=\"正文后补发表情\"]')")
         activate_settings(browser, "打开配置文件夹")
         _evaluate(browser, "await wait(() => text('已打开配置文件夹。'), 'QQ页的全局工具');")
         assert fixture.folder_requests == 1
         settings_value(browser, "平台会话 QQ 头像", False)
+        _evaluate(browser, "link('/config').click();")
         activate_settings(browser, "心跳与回复")
         assert browser.evaluate("!document.querySelector('.qq-settings-save')")
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 1
@@ -232,10 +220,13 @@ confirm.click();
         )
         assert fixture.config_writes[-1][1]["changes"] == {"web": {"qq_avatars_enabled": False}}
         assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is False
-        activate_settings(browser, "QQ 设置")
         toolbar_password = "document.querySelector('.config-toolbar input[type=password]')"
         assert browser.evaluate(f"{toolbar_password} === null")
+        _evaluate(browser, "link('/inbox').click();")
+        open_settings(browser, width)
         settings_value(browser, "平台会话 QQ 头像", True)
+        _evaluate(browser, "link('/config').click();")
+        activate_settings(browser, "表情与斗图")
         settings_value(browser, "正文后补发表情", False)
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 1
         assert browser.evaluate(f"{toolbar_password} !== null")
@@ -269,6 +260,8 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
             "password_sections": ["safety", "web"],
         }
         assert browser.evaluate(f"{toolbar_password} === null")
+        _evaluate(browser, "link('/inbox').click();")
+        open_settings(browser, width)
         settings_value(browser, "本人的 QQ 号", "123456")
         activate_settings(browser, "生成验证码")
         command = _evaluate(

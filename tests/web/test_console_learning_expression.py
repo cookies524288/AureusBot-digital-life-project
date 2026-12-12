@@ -20,6 +20,8 @@ const expressionFixture = window.expressionFixture = {
     chat_id:'synthetic', chat_name:'合成会话', last_active_time:1, create_date:1,
     checked:false, modified_by:null, is_enabled:true}],
   writes: [], release: null,
+  total: () => [...document.querySelectorAll('dt')]
+    .find(label => label.innerText === '全部表达')?.nextElementSibling?.innerText,
 };
 window.fetch = async (input, options) => {
   const path = new URL(input instanceof Request ? input.url : input, location.origin).pathname;
@@ -70,7 +72,7 @@ def test_learning_expression_pending_save_and_live_refresh(
         _evaluate(
             browser,
             """
-await wait(() => text('原始合成表达') && text('全部 1 条'), '表达列表与统计');
+await wait(() => text('原始合成表达') && expressionFixture.total() === '1', '表达列表与统计');
 (await wait(() => document.querySelector('button[aria-label="编辑表达 1"]:not([disabled])'),
   '表达编辑入口')).click();
 const field = await wait(() => [...document.querySelectorAll('dialog[open] textarea')]
@@ -117,6 +119,7 @@ return expressionFixture.writes;
         _evaluate(
             browser,
             """
-await wait(() => text('后台合成表达') && text('全部 2 条'), '实时事件刷新列表和统计');
+await wait(() => text('后台合成表达') && expressionFixture.total() === '2',
+  '实时事件刷新列表和统计');
 """,
         )
