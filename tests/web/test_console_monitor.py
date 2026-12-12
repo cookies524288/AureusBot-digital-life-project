@@ -186,6 +186,7 @@ try {
   await overview(); await status(); await logs();
   const expected = [
     '/api/overview',
+    '/api/monitor/pseudo-cli',
     '/api/timeline?hours=72&limit=10&types=hormone_triggered%2Cjudgment',
     '/api/timeline?hours=24&limit=12',
     '/api/timeline?hours=720&limit=6&types=persona_changed%2Cidentity_changed',

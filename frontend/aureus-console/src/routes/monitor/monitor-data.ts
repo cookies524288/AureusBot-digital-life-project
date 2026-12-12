@@ -1,12 +1,13 @@
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { typedGet, type EndpointResponse } from '../../lib/typed-api'
-import { readTimeline, type TimelinePage } from '../timeline-data'
+import { readTimeline } from '../timeline-data'
 
 export const MONITOR_SAMPLE_MS = 10_000
 
 export const monitorKeys = {
   status: ['monitor', 'status'],
+  feed: (id: StatusFeed['id']) => ['monitor', 'status', id] as const,
   pseudoCli: ['monitor', 'pseudo-cli'],
   issues: ['monitor', 'issues'],
   logs: (filter: IssueFilter) => ['monitor', 'issues', filter.hours, filter.level, filter.source] as const,
@@ -30,7 +31,7 @@ export const initialIssueFilter: IssueFilter = { hours: 24, level: '', source: '
 
 export type IssuesPage = EndpointResponse<'GET /api/monitor/issues'>
 export type Issue = IssuesPage['items'][number]
-type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
+export type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
   'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text'
   | 'open_loops' | 'thought_todos'>
 
@@ -42,10 +43,7 @@ export const statusFeeds = [
     empty: '最近 30 天人设没有变化。' },
 ] as const
 
-export interface MonitorStatus {
-  overview: MonitorOverview
-  feeds: ({ data: TimelinePage; error?: never } | { error: string; data?: never })[]
-}
+export type StatusFeed = typeof statusFeeds[number]
 
 export function permissionDenied(error: unknown) {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
@@ -67,21 +65,18 @@ export async function readIssues(filter: IssueFilter, signal: AbortSignal): Prom
   return result
 }
 
-export async function readMonitorStatus(signal: AbortSignal): Promise<MonitorStatus> {
+export async function readMonitorOverview(signal: AbortSignal): Promise<MonitorOverview> {
   const auth = getAuth()
-  const [overview, ...feeds] = await Promise.all([
-    typedGet('/api/overview', { signal }),
-    ...statusFeeds.map(async feed => {
-      try {
-        return { data: await readTimeline(feed.hours, feed.limit, signal, feed.types) }
-      } catch (error) {
-        if (signal.aborted || permissionDenied(error)) throw error
-        return { error: errorMessage(error) }
-      }
-    }),
-  ])
+  const overview = await typedGet('/api/overview', { signal })
   ensureCurrent(signal, auth)
-  return { overview, feeds }
+  return overview
+}
+
+export async function readMonitorFeed(feed: StatusFeed, signal: AbortSignal) {
+  const auth = getAuth()
+  const result = await readTimeline(feed.hours, feed.limit, signal, feed.types)
+  ensureCurrent(signal, auth)
+  return result
 }
 
 export function issueNotices(data: Pick<IssuesPage, 'enabled' | 'items' | 'log_readable' | 'truncated'>) {

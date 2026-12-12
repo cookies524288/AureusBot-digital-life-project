@@ -242,9 +242,11 @@ export default function Overview() {
   const recent = useQuery({ queryKey: recentKey,
     queryFn: ({ signal }) => readTimeline(24, recentLimit, signal, '', undefined, true),
     refetchInterval: overviewSampleMs });
-  const data = accessRevoked(snapshot.error) ? undefined : snapshot.data;
-  useInitialReadWait(snapshot.isFetching || recent.isFetching, data !== undefined && recent.data !== undefined);
-  const traceActive = Boolean(data && !data.maintenance_paused && (data.thinking || data.background_images_running));
+  const visible = accessRevoked(snapshot.error) ? undefined : snapshot.data;
+  const timeline = accessRevoked(recent.error) ? undefined : recent.data;
+  useInitialReadWait(snapshot.isFetching, visible !== undefined);
+  useInitialReadWait(recent.isFetching, timeline !== undefined);
+  const traceActive = Boolean(visible && !visible.maintenance_paused && (visible.thinking || visible.background_images_running));
   const live = useQuery({ queryKey: roundKey,
     queryFn: ({ signal }) => readLiveRound(signal), enabled: traceActive, staleTime: 0,
     refetchInterval: query => traceActive && !accessRevoked(query.state.error) && query.state.data?.active !== false
@@ -258,15 +260,13 @@ export default function Overview() {
       void client.cancelQueries({ queryKey: roundKey, exact: true });
     }
   }, [client, traceActive]);
-  const visible = data;
-  const records = accessRevoked(recent.error) ? undefined : recent.data?.records;
+  const records = timeline?.records;
   const signal = visible?.maintenance_paused ? 'paused' : visible?.thinking === true ? 'thinking' : visible?.thinking === false ? 'idle' : 'unknown';
   const state = { paused: '已关机', thinking: '正在想', idle: '空闲', unknown: '状态未知' }[signal];
   const stateLines = visible?.state_text.split('\n').map(line => line.trim()).filter(Boolean) ?? [];
   const percent = visible?.energy_level === null ? null : visible?.energy_level === undefined ? undefined : Math.round(visible.energy_level * 100);
-  function refresh() {
-    void runActiveRequest(() => Promise.all([snapshot.refetch(), recent.refetch()]));
-  }
+  const refreshSnapshot = () => void runActiveRequest(() => snapshot.refetch());
+  const refreshRecent = () => void runActiveRequest(() => recent.refetch());
   return <section ref={page} className="console-overview-page" aria-labelledby="console-overview-title">
     <header className="ov-head"><div><h1 id="console-overview-title">总览</h1>
       <Inline className="ov-meta">
@@ -276,30 +276,36 @@ export default function Overview() {
       <Inline className="ov-controls" wrap={false}><ThemeToggle /></Inline>
     </header>
     {visible?.restart_required && <p className="console-page-banner">配置已修改，重启后生效。</p>}
-    {Boolean(snapshot.error) && <div className="console-page-error" role="alert">
-      <p>{displayError(snapshot.error)}</p><Button type="button" onClick={refresh}>重试</Button>
-    </div>}
     <Grid className="ov-grid" gap="lg">
       <div className="ov-cols">
         <div className="ov-col">
-          <OverviewTile><div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>
-            <div className="ov-readout" role="status" aria-atomic="true">{state}</div></div></div>
-            <div className="ov-task"><span>当前任务</span><strong>{visible?.maintenance_paused ? '—' : visible ? visible.current_task || '待机' : '—'}</strong></div>
-            {snapshot.isPending && <p role="status">正在读取运行状态…</p>}
+          <OverviewTile><Inline justify="between" wrap={false}>
+            <div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>
+              <div className="ov-readout" role="status" aria-atomic="true">{snapshot.isPending ? '读取中…' : state}</div></div></div>
+            {!snapshot.error && <span className="ov-period"><Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh"
+              aria-label="刷新运行状态" title="刷新运行状态" onClick={refreshSnapshot} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></Button></span>}
+          </Inline>
+            {visible && <div className="ov-task"><span>当前任务</span><strong>{visible.maintenance_paused ? '—' : visible.current_task || '待机'}</strong></div>}
+            {snapshot.error && <div className="console-page-error" role="alert">
+              <p>{displayError(snapshot.error)}</p><Button onClick={refreshSnapshot} disabled={snapshot.isFetching}>重试运行状态</Button>
+            </div>}
           </OverviewTile>
           <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="callDetail" />调用详情</h2>
             <span className="ov-period">最新一轮</span></Inline><div className="ov-call-body">
             {recent.isPending && <p role="status">正在读取活动…</p>}
-            {recent.error && <p role="alert">{displayError(recent.error)}</p>}
+            {recent.error && !records && <p className="console-page-muted">近期记录读取失败，可在最近动态中重试。</p>}
             {traceActive && live.error && (accessRevoked(live.error) || liveFailures >= liveRoundFailureThreshold)
               && <p role="alert">调用详情暂时无法更新：{displayError(live.error)}</p>}
-            {records && <RoundFlow records={records} replyMonologues={recent.error ? undefined : recent.data?.reply_monologues}
+            {records && <RoundFlow records={records} replyMonologues={timeline.reply_monologues}
               live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
           </div></OverviewTile>
           <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
-            <Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh" type="button" aria-label="刷新总览" title="刷新总览" onClick={refresh} disabled={snapshot.isFetching}><ShellIcon name="refresh" /></Button></span></Inline>
+            {!recent.error && <Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh"
+              aria-label="刷新最近动态" title="刷新最近动态" onClick={refreshRecent} disabled={recent.isFetching}><ShellIcon name="refresh" /></Button>}</span></Inline>
             {recent.isPending && <p role="status">正在读取动态…</p>}
-            {recent.error && <p role="alert">{displayError(recent.error)}</p>}
+            {recent.error && <div className="console-page-error" role="alert">
+              <p>{displayError(recent.error)}</p><Button onClick={refreshRecent} disabled={recent.isFetching}>重试最近动态</Button>
+            </div>}
             {records && (records.length ? <ul className="ov-activity">{records.slice(-3).reverse().map(record => <li key={record.id}>
               <span>{eventName(record)}</span><time dateTime={record.time}>{formatRecordTime(record.time)}</time>
             </li>)}</ul> : <p className="ov-empty">近 24 小时没有动态</p>)}

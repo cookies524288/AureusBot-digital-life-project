@@ -216,6 +216,82 @@ return {x:rect.left+8,y:rect.top+8};
     _evaluate(page, "await wait(() => document.querySelector('dialog:modal'), '重新打开确认框');")
 
 
+def test_overview_reveals_and_retries_sections_independently(page: Browser) -> None:
+    page.command(
+        "Page.addScriptToEvaluateOnNewDocument",
+        source="""
+const send = window.fetch.bind(window);
+window.reads = {snapshot: [], recent: []};
+window.fetch = (path, options) => {
+  const url = new URL(path, location.href);
+  if (url.pathname === '/api/overview') {
+    return new Promise(resolve => reads.snapshot.push(resolve));
+  }
+  if (url.pathname === '/api/timeline') {
+    if (location.pathname === '/timeline') {
+      return new Promise(resolve => { window.releaseTimeline = resolve; })
+        .then(() => send(path, options));
+    }
+    return new Promise(resolve => reads.recent.push(resolve));
+  }
+  return send(path, options);
+};
+""",
+    )
+    _navigate(page, "/overview")
+    _evaluate(
+        page,
+        """
+const ready = () => document.querySelector('.console-route:not([data-route-waiting]):not([inert])');
+const refreshRecent = () => document.querySelector('button[aria-label="刷新最近动态"]:enabled');
+const records = content => Response.json({records: [{id: 1, actor: 'user', event_type: 'message',
+  content, metadata: {}, time: '2026-01-01T00:00:00Z'}]});
+const timeout = detail => Response.json({detail}, {status: 504});
+await wait(() => reads.snapshot.length && reads.recent.length && ready() &&
+  !document.querySelector('#startup-shell') && text('正在读取动态'), '两区首读期间开壳');
+reads.recent[0](records('首条合成消息'));
+await wait(() => text('首条合成消息') && refreshRecent(), '总览快照挂起时动态可操作');
+refreshRecent().click();
+await wait(() => reads.recent.length === 2, '刷新最近动态');
+reads.recent[1](timeout('动态超时'));
+await wait(() => text('首条合成消息') && text('动态超时') && button('重试最近动态'),
+  '刷新失败保留动态');
+button('重试最近动态').click();
+await wait(() => reads.recent.length === 3, '单独重试动态');
+if (reads.snapshot.length !== 1) throw Error('动态重试重复请求快照');
+reads.snapshot[0](timeout('状态超时'));
+await wait(() => text('状态超时') && button('重试运行状态'), '运行状态独立报错');
+button('重试运行状态').click();
+await wait(() => reads.snapshot.length === 2, '单独重试快照');
+if (reads.recent.length !== 3) throw Error('快照重试重复请求动态');
+reads.snapshot[1](Response.json({thinking: false, state_text: '合成运行状态'}));
+await wait(() => text('合成运行状态') && !text('状态超时'), '动态挂起时恢复运行状态');
+reads.recent[2](records('重试后的合成消息'));
+await wait(() => text('重试后的合成消息') && !text('动态超时') && refreshRecent(), '动态恢复');
+refreshRecent().click();
+await wait(() => reads.recent.length === 4, '动态权限复核');
+reads.recent[3](Response.json({detail: '不可读取动态'}, {status: 403}));
+await wait(() => text('不可读取动态') && !text('重试后的合成消息') && text('合成运行状态'),
+  '撤权清除动态');
+button('重试最近动态').click();
+await wait(() => reads.recent.length === 5, '撤权后重试');
+reads.recent[4](timeout('重试超时'));
+await wait(() => text('重试超时') && !text('重试后的合成消息'), '重试超时仍隐藏已撤权记录');
+link('/monitor').click();
+await wait(() => reads.snapshot.length === 3 && ready()?.dataset.page === 'monitor',
+  '观察页在快照挂起时入场');
+link('/timeline').click();
+await wait(() => window.releaseTimeline, '时间线首读');
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+if (!document.querySelector('.console-route[data-route-waiting][inert]')) {
+  throw Error('时间线绕过了整页首读等待');
+}
+releaseTimeline();
+await wait(() => ready() && text('合成控制台活动记录'), '时间线完成后入场');
+""",
+    )
+
+
 def test_route_top_down_blur_and_reduced_motion(page: Browser) -> None:
     result = _evaluate(
         page,

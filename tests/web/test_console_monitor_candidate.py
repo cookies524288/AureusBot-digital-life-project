@@ -88,6 +88,9 @@ def monitor_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @dataclass
 class IssueControl:
     response_status: int = 200
+    overview_status: int = 200
+    persona_status: int = 200
+    delay_overview: bool = False
     delay_warn: bool = False
     started: Event = field(default_factory=Event)
     release: Event = field(default_factory=Event)
@@ -127,6 +130,21 @@ def _monitor_service(
         async def synthetic_failures(
             request: Request, call_next: RequestResponseEndpoint
         ) -> Response:
+            if request.url.path == "/api/overview" and control.overview_status != 200:
+                if control.delay_overview:
+                    control.started.set()
+                    await asyncio.sleep(10)
+                    control.release.set()
+                return JSONResponse({"detail": "合成状态超时"}, status_code=control.overview_status)
+            if (
+                request.url.path == "/api/timeline"
+                and request.query_params.get("hours") == "720"
+                and control.persona_status != 200
+            ):
+                return JSONResponse(
+                    {"detail": f"合成人设读取失败 {control.persona_status}"},
+                    status_code=control.persona_status,
+                )
             if request.url.path == "/api/monitor/issues":
                 if control.delay_warn and request.query_params.get("level") == "warn":
                     control.started.set()
@@ -345,3 +363,102 @@ if (document.documentElement.scrollWidth > innerWidth) throw Error('手机状态
         )
         screenshot = tmp_path / "monitor-status-390.png"
         screenshot.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))
+
+
+def test_monitor_independent_reads_retry_and_revocation(
+    tmp_path: Path, monitor_bundle: Path
+) -> None:
+    with (
+        _monitor_service(tmp_path, monitor_bundle) as (origin, _rig, control),
+        _console_browser(tmp_path / "chrome", origin, 390, 800) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=INSTRUMENT)
+        control.overview_status = 504
+        control.delay_overview = True
+        control.persona_status = 503
+        _navigate(browser, "/monitor")
+        assert control.started.wait(5)
+        _evaluate(
+            browser,
+            """
+window.feedText = label =>
+  document.querySelector(`[role=region][aria-label="${label}"]`)?.innerText;
+window.retry = label => document.querySelector(`button[aria-label="重试${label}"]:enabled`);
+await wait(() => feedText('激素')?.includes('合成判断')
+  && feedText('最近活动')?.includes('合成判断')
+  && feedText('人设变化')?.includes('合成人设读取失败 503'), '各时间线独立完成');
+if (!text('正在读取运行状态') || text('合成观察任务')) throw Error('总览等待状态错误');
+""",
+        )
+        control.persona_status = 200
+        _evaluate(
+            browser,
+            """
+const before = monitorReads.length;
+retry('人设变化').click();
+await wait(() => feedText('人设变化')?.includes('合成人设变化'), '总览挂起时只重试人设');
+if (!text('正在读取运行状态') || monitorReads.length !== before + 1 ||
+    !monitorReads.at(-1).includes('hours=720')) throw Error('人设重试范围错误');
+""",
+        )
+        assert control.release.wait(12)
+        _evaluate(
+            browser, "await wait(() => text('合成状态超时') && retry('运行状态'), '总览超时');"
+        )
+        control.overview_status = 200
+        control.delay_overview = False
+        _evaluate(
+            browser,
+            """
+const before = monitorReads.length;
+retry('运行状态').click();
+await wait(() => text('合成观察任务') && button('刷新状态'), '总览恢复');
+if (monitorReads.length !== before + 1 || monitorReads.at(-1) !== '/api/overview') {
+  throw Error('总览重试重复请求时间线');
+}
+if (!feedText('人设变化').includes('合成人设变化') || !feedText('待办事项')) {
+  throw Error('数据丢失');
+}
+""",
+        )
+        control.persona_status = 503
+        _evaluate(
+            browser,
+            """
+monitorTick();
+await wait(() => feedText('人设变化').includes('合成人设读取失败 503'), '普通刷新失败');
+if (!feedText('人设变化').includes('合成人设变化')) throw Error('普通失败丢弃可用时间线');
+""",
+        )
+        control.persona_status = 403
+        _evaluate(
+            browser,
+            """
+retry('人设变化').click();
+await wait(() => feedText('人设变化').includes('合成人设读取失败 403'), '时间线撤权');
+if (feedText('人设变化').includes('合成人设变化')) throw Error('撤权后保留时间线');
+""",
+        )
+        control.persona_status = 504
+        _evaluate(
+            browser,
+            """
+retry('人设变化').click();
+await wait(() => feedText('人设变化').includes('合成人设读取失败 504'), '撤权后重试失败');
+if (feedText('人设变化').includes('合成人设变化')) throw Error('撤权后失败恢复旧数据');
+button('日志').click();
+await wait(() => text('回复投递失败') && monitorRefresh(), '切换日志');
+button('状态').click();
+await wait(() => feedText('人设变化')?.includes('合成人设读取失败 504'), '切回状态');
+if (feedText('人设变化').includes('合成人设变化')) throw Error('切页恢复已撤权数据');
+if (!text('合成观察任务') || !feedText('激素').includes('合成判断')) throw Error('其余分区丢失');
+""",
+        )

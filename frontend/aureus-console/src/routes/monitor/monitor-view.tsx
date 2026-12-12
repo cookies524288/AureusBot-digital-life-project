@@ -1,9 +1,9 @@
 import { Badge, Card, Disclosure, Grid, Inline, Stack } from '../../ui'
 import { useRef, type ReactNode } from 'react'
 import { useOverviewTilt } from '../overview-motion'
-import { formatRecordTime } from '../timeline-data'
+import { formatRecordTime, type TimelinePage } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
-import { issueLevels, issueSources, statusFeeds, type Issue, type MonitorStatus } from './monitor-data'
+import { issueLevels, issueSources, type Issue, type MonitorOverview, type StatusFeed } from './monitor-data'
 import { GradientMeter } from './gradient-meter'
 import { ImpulsePanel } from '../impulse-panel'
 
@@ -29,7 +29,7 @@ function StatusCard({ title, label, children, full = false }: {
   </Card>
 }
 
-type ThoughtTodo = NonNullable<MonitorStatus['overview']['thought_todos']>[number]
+type ThoughtTodo = NonNullable<MonitorOverview['thought_todos']>[number]
 
 function TodoRow({ todo }: { todo: ThoughtTodo }) {
   const intentLabel = todo.intent === 'ask' ? '想问' : '想说'
@@ -56,13 +56,18 @@ function TodoCard({ todos }: { todos: ThoughtTodo[] }) {
   </StatusCard>
 }
 
-export function StatusView({ status }: { status: MonitorStatus }) {
-  const { overview, feeds } = status
+export function StatusView({ children }: { children: ReactNode }) {
   const statusContent = useRef<HTMLDivElement>(null)
   useOverviewTilt(statusContent)
+  return <Stack ref={statusContent} className="monitor-status-content">
+    <Grid className="monitor-status-grid">{children}</Grid>
+  </Stack>
+}
+
+export function OverviewCards({ overview }: { overview: MonitorOverview }) {
   const energy = overview.energy_level
   const energyText = energy == null ? '不限' : `${Math.round(energy * 100)}%`
-  return <Stack ref={statusContent} className="monitor-status-content"><Grid className="monitor-status-grid">
+  return <>
     <StatusCard title="运行状态" label="运行状态"><Inline className="monitor-readout" wrap={false}>
       <span className={`monitor-state-dot${!overview.thinking && !overview.maintenance_paused ? ' ui-anim-status-pulse' : ''}`} data-busy={overview.thinking && !overview.maintenance_paused}
         data-paused={overview.maintenance_paused || undefined} aria-hidden="true" />
@@ -78,16 +83,19 @@ export function StatusView({ status }: { status: MonitorStatus }) {
     </div></StatusCard>
     <ImpulsePanel open_loops={overview.open_loops} />
     <TodoCard todos={overview.thought_todos ?? []} />
-    {statusFeeds.map((feed, index) => <StatusCard key={feed.id} title={feed.title}
-      label={feed.title}>
-      <div className="monitor-feed">
-      {feeds[index].error !== undefined ? <p role="alert" className="monitor-empty monitor-error">{feeds[index].error}</p>
-        : feeds[index].data!.records.length ? [...feeds[index].data!.records].reverse().map(record =>
-          <TimelineItem key={record.id} record={record.visibility === 'private' ? { ...record, visibility: 'user_only' } : record}
-            inContext={false} feedbackId={record.recall_feedback_reply_id
-              ?? (record.recall_feedback_available ? record.id : null)} />) : <p className="monitor-empty">{feed.empty}</p>}
-      </div>
-    </StatusCard>)}
-    </Grid>
-  </Stack>
+  </>
+}
+
+export function FeedCard({ feed, data, notice }: {
+  feed: StatusFeed; data?: TimelinePage; notice: ReactNode
+}) {
+  return <StatusCard title={feed.title} label={feed.title}>
+    {notice}
+    {data && <div className="monitor-feed">
+      {data.records.length ? [...data.records].reverse().map(record =>
+        <TimelineItem key={record.id} record={record.visibility === 'private' ? { ...record, visibility: 'user_only' } : record}
+          inContext={false} feedbackId={record.recall_feedback_reply_id
+            ?? (record.recall_feedback_available ? record.id : null)} />) : <p className="monitor-empty">{feed.empty}</p>}
+    </div>}
+  </StatusCard>
 }

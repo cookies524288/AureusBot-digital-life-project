@@ -25,6 +25,7 @@ import { useSmoothScrolling } from './ui/motion/smooth-scroll'
 import { trackScrollbarEdge } from './shell-scrollbar'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { MEMORY_HOME_PATH } from './routes/memory/paths'
+import { MONITOR_STATUS_PATH } from './routes/monitor/paths'
 
 export { initializeTheme }
 
@@ -108,6 +109,9 @@ export function ConsoleShell() {
     if (pathname !== resolvedPathname) return
     collapseNav()
     page.scrollTo({ top: 0, behavior: 'instant' })
+    if (pathname === '/overview' || pathname === MONITOR_STATUS_PATH) {
+      return revealReadyRoute({ page, skeleton }, () => true, () => () => {}, openStartupShell)
+    }
     return revealReadyRoute({ page, skeleton }, () => !hasInitialReads() && queries.isFetching({
       type: 'active', predicate: query => query.state.data === undefined,
     }) === 0, onChange => {

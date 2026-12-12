@@ -1,0 +1,1 @@
+import{j as s,ad as e}from"./index-Bl_h2aVW.js";function r({pixel:i,className:t,...a}){return s.jsxs("label",{className:e(i?"ui-switch ui-switch-pixel":"ui-switch",t),children:[s.jsx("input",{...a,type:"checkbox",role:"switch"}),s.jsx("span",{className:"ui-switch-track","aria-hidden":"true"})]})}export{r as S};

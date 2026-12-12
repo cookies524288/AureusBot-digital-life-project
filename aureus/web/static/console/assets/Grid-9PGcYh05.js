@@ -1,0 +1,1 @@
+import{j as o,ad as m}from"./index-Bl_h2aVW.js";function l({columns:s,minItemWidth:a,gap:i="md",className:t,style:d,...r}){const e={...d,"--ui-grid-item-width":a??"16em"};return o.jsx("div",{...r,className:m("ui-grid",t),"data-gap":i,"data-columns":a?void 0:s,style:e})}export{l as G};

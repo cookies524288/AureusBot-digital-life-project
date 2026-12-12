@@ -3,10 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { ApiError } from '../../lib/api'
 import { createConsoleQueryClient } from '../../lib/query'
-import type { TimelinePage } from '../timeline-data'
-import { initialIssueFilter, issueNotices, monitorKeys, readIssues, readMonitorStatus,
-  type Issue, type MonitorStatus } from './monitor-data'
-import { IssueCard, StatusView } from './monitor-view'
+import { initialIssueFilter, issueNotices, monitorKeys, readIssues, readMonitorFeed, readMonitorOverview,
+  statusFeeds, type Issue, type MonitorOverview } from './monitor-data'
+import { IssueCard, OverviewCards } from './monitor-view'
 import { monitorDestination } from './paths'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -16,11 +15,8 @@ const issue: Issue = {
   impact: '可能延迟', suggestion: '检查通道', module: 'safe.module', function: 'send', count: 3,
   first_seen: '2026-11-30T00:00:00Z', last_seen: '2026-11-30T01:00:00Z', samples: ['原始私有异常不显示'],
 }
-const emptyPage: TimelinePage = { summary: {}, records: [], next_before_id: null, since_id: 0,
-  has_more: false, context: { message_limit: 0, boundary_id: null } }
-const status: MonitorStatus = {
-  overview: { thinking: false, maintenance_paused: false, current_task: '', energy_level: 0, energy_tier: '', state_text: '第一行\n\n第二行' },
-  feeds: [{ data: emptyPage }, { error: '合成读取失败' }, { data: emptyPage }],
+const overview: MonitorOverview = {
+  thinking: false, maintenance_paused: false, current_task: '', energy_level: 0, energy_tier: '', state_text: '第一行\n\n第二行',
 }
 
 test('旧日志书签精确指向日志，未知子路径不降级状态页', () => {
@@ -48,29 +44,25 @@ test('未装配、空列表、不可读与截断分别显示真实状态', () =>
   expect(issueNotices({ ...base, truncated: true })).toContain('最多 100 组')
 })
 
-test('状态展示零能量、无限能量、当前任务与局部读取失败', () => {
-  const zero = renderToStaticMarkup(<StatusView status={status} />)
+test('状态展示零能量、无限能量与当前任务', () => {
+  const zero = renderToStaticMarkup(<OverviewCards overview={overview} />)
   expect(zero).toContain('0%')
   expect(zero.replace(/<[^>]+>/g, '')).toContain('当前任务：待机')
   expect(zero).toContain('第一行')
   expect(zero).toContain('第二行')
-  expect(zero).toContain('合成读取失败')
-  const unlimited = renderToStaticMarkup(<StatusView status={{ ...status,
-    overview: { ...status.overview, thinking: true, current_task: '合成任务', energy_level: null } }} />)
+  const unlimited = renderToStaticMarkup(<OverviewCards overview={{ ...overview,
+    thinking: true, current_task: '合成任务', energy_level: null }} />)
   expect(unlimited).toContain('不限')
   expect(unlimited).toContain('正在想')
   expect(unlimited).toContain('合成任务')
   expect(unlimited).not.toContain('暂未提供身体信号曲线')
-  const paused = renderToStaticMarkup(<StatusView status={{ ...status,
-    overview: { ...status.overview, thinking: false, maintenance_paused: true } }} />)
+  const paused = renderToStaticMarkup(<OverviewCards overview={{ ...overview, maintenance_paused: true }} />)
   expect(paused).toContain('维护暂停中')
 })
 
 test('剩余读数和最近活动只出现在状态摘要内', () => {
   const lines = ['疲劳 0%，全局无聊值 68%', '当前兴致（心流）已关闭', '最近解闷：翻阅收件箱 · 刚刚']
-  const markup = renderToStaticMarkup(<StatusView status={{ ...status, overview: {
-    ...status.overview, state_text: lines.join('\n'),
-  } }} />)
+  const markup = renderToStaticMarkup(<OverviewCards overview={{ ...overview, state_text: lines.join('\n') }} />)
   const summary = markup.split('aria-label="状态摘要"')[1]?.split('</article>')[0]
   for (const line of lines) {
     expect(summary).toContain(line)
@@ -79,17 +71,15 @@ test('剩余读数和最近活动只出现在状态摘要内', () => {
   expect(markup).not.toContain('生命节律与活力')
 })
 
-test('待办与激素并列，标记重要度、收起来源并保留其余条目', () => {
-  const empty = renderToStaticMarkup(<StatusView status={status} />)
+test('待办标记重要度、收起来源并保留其余条目', () => {
+  const empty = renderToStaticMarkup(<OverviewCards overview={overview} />)
   expect(empty).toContain('还没有想说或想问的事')
   const todos = [5, 4, 3, 1].map((importance, index) => ({
     id: index + 1, title: `事情 ${index + 1}`, intent: index ? 'say' as const : 'ask' as const,
     importance, thought_record_id: 17, thought_excerpt: '键盘修好了吗',
     created_at: '2026-12-11T00:00:00Z', target: '群聊 101',
   }))
-  const markup = renderToStaticMarkup(<StatusView status={{ ...status,
-    overview: { ...status.overview, thought_todos: todos } }} />)
-  expect(markup).toContain('aria-label="激素"')
+  const markup = renderToStaticMarkup(<OverviewCards overview={{ ...overview, thought_todos: todos }} />)
   expect(markup).toContain('aria-label="待办事项"')
   expect(markup).toContain('待办事项 · 4')
   expect(markup).toMatch(/<summary[^>]*>.*?5 级 · 想问.*?事情 1<\/summary>/)
@@ -102,19 +92,23 @@ test('待办与激素并列，标记重要度、收起来源并保留其余条�
 
 test('观察状态严格读取旧版四接口，局部失败不吞权限错误', async () => {
   const fetch = vi.fn().mockImplementation(async (path: string) => {
-    if (path === '/api/overview') return Response.json(status.overview)
+    if (path === '/api/overview') return Response.json(overview)
     if (path.includes('limit=12')) return Response.json({ detail: '合成后台繁忙' }, { status: 503 })
     return Response.json({ records: [] })
   })
   vi.stubGlobal('fetch', fetch)
-  const result = await readMonitorStatus(new AbortController().signal)
+  const { signal } = new AbortController()
+  expect(await readMonitorOverview(signal)).toEqual(overview)
+  const results = await Promise.allSettled(statusFeeds.map(feed => readMonitorFeed(feed, signal)))
   expect(fetch.mock.calls.map(([path]) => path)).toEqual([
     '/api/overview', '/api/timeline?hours=72&limit=10&types=hormone_triggered%2Cjudgment',
     '/api/timeline?hours=24&limit=12', '/api/timeline?hours=720&limit=6&types=persona_changed%2Cidentity_changed',
   ])
-  expect(result.feeds[1].error).toBe('合成后台繁忙')
+  expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
+  expect(results[1]).toMatchObject({ reason: { message: '合成后台繁忙' } })
   fetch.mockImplementation(async () => Response.json({ detail: '撤权' }, { status: 403 }))
-  await expect(readMonitorStatus(new AbortController().signal)).rejects.toMatchObject({ status: 403 })
+  await expect(readMonitorFeed(statusFeeds[1], signal)).rejects.toMatchObject({ status: 403 })
+  await expect(readMonitorOverview(signal)).rejects.toMatchObject({ status: 403 })
 })
 
 test('日志请求使用真实筛选并按完整筛选隔离缓存，拒绝保留旧数据', async () => {

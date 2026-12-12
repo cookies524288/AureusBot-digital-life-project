@@ -26,6 +26,8 @@
 
 ## 请求和缓存
 
+`/overview` 和 `/monitor` 在路由组件就绪后入场。总览快照、近期记录分别加载，观察页用 `monitorKeys.status` 读取总览，用 `monitorKeys.feed(id)` 分开读取三组时间线。局部重试只刷新失败区域。`/monitor/logs` 等页面仍等待首次读取完成。[入场控制](../../frontend/aureus-console/src/Shell.tsx) · [观察页数据](../../frontend/aureus-console/src/routes/monitor/monitor-data.ts)
+
 | 机制 | 入口和参数 |
 | --- | --- |
 | HTTP 契约 | 契约齐全的 JSON 接口优先 `typedGet(path, options)`、`typedPost/Put/Patch(path, body, options)`、`typedDelete(path, options)`；`options.path` 提供模板参数，`options.query` 提供查询字段，`signal` 取消过期页面请求。响应和请求体类型通过 `EndpointResponse<'GET /…'>` 与 `EndpointBody<'POST /…'>` 获取。[类型化请求](../../frontend/aureus-console/src/lib/typed-api.ts) · [生成类型](../../frontend/aureus-console/src/lib/generated/api-types.ts) |

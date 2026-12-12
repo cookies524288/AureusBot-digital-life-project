@@ -1,33 +1,49 @@
 import { Button, PageHeader, Select } from '../../ui'
-import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { errorMessage, initialIssueFilter, issueLevels, issueNotices, issueSources, MONITOR_SAMPLE_MS,
-  monitorKeys, permissionDenied, readIssues, readMonitorStatus, readPseudoCli, type IssueFilter } from './monitor-data'
-import { IssueCard, StatusView } from './monitor-view'
+  monitorKeys, permissionDenied, readIssues, readMonitorFeed, readMonitorOverview, readPseudoCli,
+  statusFeeds, type IssueFilter, type StatusFeed } from './monitor-data'
+import { FeedCard, IssueCard, OverviewCards, StatusView } from './monitor-view'
 import { PseudoCliPanel } from './pseudo-cli-panel'
 import { MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from './paths'
 import '../console-pages.css'
 import './monitor.css'
 
-function StatusPanel() {
-  const query = useQuery({ queryKey: monitorKeys.status, queryFn: ({ signal }) => readMonitorStatus(signal),
+function useMonitorQuery<Data>(queryKey: QueryKey, read: (signal: AbortSignal) => Promise<Data>, label: string) {
+  const query = useQuery({ queryKey, queryFn: ({ signal }) => read(signal),
     staleTime: MONITOR_SAMPLE_MS,
     refetchInterval: query => permissionDenied(query.state.error) ? false : MONITOR_SAMPLE_MS })
   const data = permissionDenied(query.error) ? undefined : query.data
-  const pseudo = useQuery({ queryKey: monitorKeys.pseudoCli, queryFn: ({ signal }) => readPseudoCli(signal),
-    staleTime: MONITOR_SAMPLE_MS, refetchInterval: query => permissionDenied(query.state.error) ? false : MONITOR_SAMPLE_MS })
-  const viewport = permissionDenied(pseudo.error) ? undefined : pseudo.data
   useInitialReadWait(query.isFetching, data !== undefined)
+  const refresh = () => void runActiveRequest(() => query.refetch())
+  const notice = query.isPending ? <p role="status">正在读取{label}…</p> : query.error &&
+    <div className="console-page-error" role="alert">
+      <p>{label}刷新失败。{errorMessage(query.error)}</p>
+      <Button size="sm" type="button" aria-label={`重试${label}`} disabled={query.isFetching} onClick={refresh}>重试</Button>
+    </div>
+  return { data, notice, refresh, isFetching: query.isFetching, error: query.error }
+}
+
+function FeedPanel({ feed }: { feed: StatusFeed }) {
+  const { data, notice } = useMonitorQuery(monitorKeys.feed(feed.id), signal => readMonitorFeed(feed, signal), feed.title)
+  return <FeedCard feed={feed} data={data} notice={notice} />
+}
+
+function StatusPanel() {
+  const overview = useMonitorQuery(monitorKeys.status, readMonitorOverview, '运行状态')
+  const pseudo = useMonitorQuery(monitorKeys.pseudoCli, readPseudoCli, '伪 CLI 视野')
   return <div id="monitor-status-panel" role="tabpanel" aria-labelledby="monitor-status-tab">
-    {query.isPending && <p role="status">正在读取状态…</p>}
-    {query.error && <p role="alert" className="monitor-error">{errorMessage(query.error)}</p>}
-    {pseudo.error && <p role="alert" className="monitor-error">伪 CLI 视野读取失败。{errorMessage(pseudo.error)}</p>}
-    {pseudo.isPending && <p role="status">正在读取伪 CLI 视野…</p>}
-    {viewport && <PseudoCliPanel snapshot={viewport} />}
-    {data && <StatusView status={data} />}
+    {pseudo.notice}
+    {pseudo.data && <PseudoCliPanel snapshot={pseudo.data} />}
+    {overview.notice}
+    <StatusView>
+      {overview.data && <OverviewCards overview={overview.data} />}
+      {statusFeeds.map(feed => <FeedPanel key={feed.id} feed={feed} />)}
+    </StatusView>
   </div>
 }
 
@@ -35,14 +51,11 @@ function LogsPanel() {
   const client = useQueryClient()
   const { data: filter } = useQuery({ queryKey: monitorKeys.filter, queryFn: () => initialIssueFilter,
     enabled: false, initialData: initialIssueFilter, gcTime: Infinity })
-  const query = useQuery({ queryKey: monitorKeys.logs(filter), queryFn: ({ signal }) => readIssues(filter, signal),
-    staleTime: MONITOR_SAMPLE_MS,
-    refetchInterval: query => permissionDenied(query.state.error) ? false : MONITOR_SAMPLE_MS })
-  const data = permissionDenied(query.error) ? undefined : query.data
-  useInitialReadWait(query.isFetching, data !== undefined)
+  const { data, notice, refresh, isFetching, error } = useMonitorQuery(monitorKeys.logs(filter),
+    signal => readIssues(filter, signal), '日志')
   useEffect(() => {
-    if (permissionDenied(query.error)) client.removeQueries({ queryKey: monitorKeys.issues, type: 'inactive' })
-  }, [client, query.error])
+    if (permissionDenied(error)) client.removeQueries({ queryKey: monitorKeys.issues, type: 'inactive' })
+  }, [client, error])
   const update = (patch: Partial<IssueFilter>) => client.setQueryData(monitorKeys.filter, { ...filter, ...patch })
   return <div id="monitor-logs-panel" role="tabpanel" aria-labelledby="monitor-logs-tab">
     <div className="monitor-filters">
@@ -55,11 +68,9 @@ function LogsPanel() {
       <label>来源<Select size="sm" value={filter.source} onChange={event => update({ source: event.target.value as IssueFilter['source'] })}>
         <option value="">全部</option>{Object.entries(issueSources).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </Select></label>
-      <Button type="button" disabled={query.isFetching} aria-label="刷新日志"
-        onClick={() => void runActiveRequest(() => query.refetch())}>刷新</Button>
+      <Button type="button" disabled={isFetching} aria-label="刷新日志" onClick={refresh}>刷新</Button>
     </div>
-    {query.isPending && <p role="status">正在读取日志…</p>}
-    {query.error && <p role="alert" className="monitor-error">日志刷新失败。{errorMessage(query.error)}</p>}
+    {notice}
     {data && <><p role="status">{issueNotices(data)}</p>
       <div className="monitor-issues">{data.items.map(issue => <IssueCard key={issue.key} issue={issue} />)}</div></>}
   </div>
