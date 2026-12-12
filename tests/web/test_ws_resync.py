@@ -22,8 +22,7 @@ from aureus.heartbeat.live import (
     LiveEventHub,
 )
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
-from aureus.web import server as web_server
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, chat_socket, create_app
 
 START = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 GOOD = "correct horse"
@@ -78,8 +77,8 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
 
 def test_ws_dropped_event_sends_resync(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """队列放不下事件时改发一次 resync，多处丢弃也只合并成一条。"""
-    monkeypatch.setattr(web_server, "OUTBOX_LIMIT", 2)
-    monkeypatch.setattr(web_server, "LIVE_OUTBOX_RESERVE", 1)
+    monkeypatch.setattr(chat_socket, "OUTBOX_LIMIT", 2)
+    monkeypatch.setattr(chat_socket, "LIVE_OUTBOX_RESERVE", 1)
     rig.log_in()
     with (
         rig.client as client,
@@ -116,7 +115,7 @@ def test_live_hub_resume_publishes_resync() -> None:
 
 def test_ws_server_ping_interval(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """订阅了事件的连接会定期收到 ping；ping 不带数据，也不触发页面刷新。"""
-    monkeypatch.setattr(web_server, "WS_PING_INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(chat_socket, "WS_PING_INTERVAL_SECONDS", 0.05)
     rig.log_in()
     with rig.client.websocket_connect("/ws?events=1", headers=SAME_ORIGIN) as socket:
         message = socket.receive_json()
