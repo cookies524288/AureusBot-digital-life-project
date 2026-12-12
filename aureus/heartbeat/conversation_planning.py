@@ -44,6 +44,7 @@ from aureus.heartbeat.people_context import format_candidate_social_context
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
+from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens, tool_directory
 from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
 from aureus.heartbeat.planner_tools import (
@@ -63,7 +64,6 @@ from aureus.heartbeat.recall import (
     format_recall_hits,
 )
 from aureus.heartbeat.reply_strategy import ReplyStrategy
-from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.subagent_manager import SubagentManager
@@ -77,10 +77,7 @@ from aureus.organs import (
     join_prompt,
 )
 from aureus.safety import CallRejectedError
-from aureus.timeline import (
-    ActorType,
-    VisibilityScope,
-)
+from aureus.timeline import VisibilityScope
 
 logger = logging.getLogger(__name__)
 
@@ -189,17 +186,14 @@ class ConversationPlanning:
             subagent=self._config.planner_subagent_enabled,
             chat_rechecks=True,
             lobby_exploration=(
-                not self._config.roleplay_mode
-                and self._capabilities.exploration_available()
+                not self._config.roleplay_mode and self._capabilities.exploration_available()
             ),
             lobby_qzone=qzone is not None and qzone.config.browse_enabled,
         )
         tools = tuple(
             tool
             for tool in planner_tools(options, slimming=True)
-            if tool.name in {
-                "stop", "wait", "subagent", "start_exploration", "visit_qzone"
-            }
+            if tool.name in {"stop", "wait", "subagent", "start_exploration", "visit_qzone"}
         )
         return tools + navigation_tools(platforms, lobby=True)
 
@@ -247,10 +241,12 @@ class ConversationPlanning:
             prompt,
             context={"task": "lobby"},
             model_preference=strategy.model_preference,
-            system_context=join_prompt([
-                system_context,
-                "你正在聊天软件大厅。查看目录并决定进入会话、等待或休息。",
-            ]),
+            system_context=join_prompt(
+                [
+                    system_context,
+                    "你正在聊天软件大厅。查看目录并决定进入会话、等待或休息。",
+                ]
+            ),
         )
 
         async def no_memory(_words: tuple[str, ...], _limit: int | None) -> None:
@@ -293,7 +289,8 @@ class ConversationPlanning:
                     with_monologue=False,
                     subagent_dispatch=SubagentDispatch(
                         navigate=navigation,
-                        continuation=continuation, screen=screen,
+                        continuation=continuation,
+                        screen=screen,
                         run=delegate if self._config.planner_subagent_enabled else None,
                         record_activity=record_activity,
                     ),
@@ -510,6 +507,12 @@ class ConversationPlanning:
                 job.viewport.snapshot = screen
                 job.viewport.page = job.viewport_page
         viewport_mode = bool(page_text)
+        notes = None
+        if options.session_notes:
+            assert self._session_settings is not None
+            notes = PlannerSessionNotes(
+                self._session_settings, job.session_scope, job.messages, self._call
+            )
         prompt = build_plan_prompt(
             () if viewport_mode else job.history,
             "当前页面消息见下方伪 CLI 窗口。" if viewport_mode else job.messages,
@@ -570,11 +573,17 @@ class ConversationPlanning:
             job,
             organ_id=organ_id,
             task="plan",
-            prompt=join_prompt([
-                *additions, prompt, job.dynamic_context,
-                job.planner_emotion_context,
-                job.expression.flow.prompt_text(), page_text, trigger,
-            ]),
+            prompt=join_prompt(
+                [
+                    *additions,
+                    prompt,
+                    job.dynamic_context,
+                    job.planner_emotion_context,
+                    job.expression.flow.prompt_text(),
+                    page_text,
+                    trigger,
+                ]
+            ),
             system_context=planner_context,
         )
         request = replace(request, stream=self._config.planner_message_steering)
@@ -618,7 +627,8 @@ class ConversationPlanning:
             if heuristic and heuristic.profiles and key and self._recall._can_recall_profiles():
                 window = job.window_people
                 allowed = tuple(
-                    item for item in heuristic.profiles
+                    item
+                    for item in heuristic.profiles
                     if window is None or item.person_id in window
                 )
                 profiles = await asyncio.to_thread(
@@ -626,9 +636,13 @@ class ConversationPlanning:
                 )
                 if profiles and self._recall._route_allowed_for_recall(key):
                     block, _, _ = format_heuristic_recall(
-                        heuristic.words, HeuristicRecallPayload(profiles=profiles), self._timezone,
+                        heuristic.words,
+                        HeuristicRecallPayload(profiles=profiles),
+                        self._timezone,
                         min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
-                        - len(jargon) - len(job.working_context) - len(heuristic_recall),
+                        - len(jargon)
+                        - len(job.working_context)
+                        - len(heuristic_recall),
                     )
                     if block:
                         request = replace(request, prompt=join_prompt([request.prompt, block]))
@@ -674,26 +688,6 @@ class ConversationPlanning:
         actions = trace.actions if trace is not None else []
         first_action = len(actions)
 
-        note_scope = job.session_scope
-        note_evidence = {
-            f"m{record.id}": record.content
-            for record in job.messages
-            if record.actor_type in (ActorType.USER, ActorType.PERSON)
-        }
-
-        async def change_note(note: NoteChange, *, current: Callable[[], bool]) -> str:
-            store = self._session_settings
-            assert store is not None
-            if not current():
-                return "会话已失去本轮规划权限。"
-            try:
-                result = await store.bot_change(
-                    note_scope, note, note_evidence, self._call, current=current
-                )
-            except NoteRejectedError as error:
-                return str(error)
-            return json.dumps(result, ensure_ascii=False)
-
         try:
 
             def synchronous_authorized() -> bool:
@@ -701,9 +695,7 @@ class ConversationPlanning:
                     return still_authorized()
                 return planning_current()
 
-            foreground_note = (
-                partial(change_note, current=planning_current) if options.session_notes else None
-            )
+            foreground_note = notes.bind(planning_current) if notes is not None else None
 
             loop_operation = job.open_loop_operation
 
@@ -751,11 +743,7 @@ class ConversationPlanning:
                     retrieve=retrieve_memory,
                     read_history=read_scoped_history if child_options.platform_history else None,
                     chat_lookup=chat_lookup if child_options.chat_operations else None,
-                    session_note=(
-                        partial(change_note, current=delegate_authorized)
-                        if child_options.session_notes
-                        else None
-                    ),
+                    session_note=notes.bind(delegate_authorized) if notes is not None else None,
                 )
                 work = partial(
                     self._subagent.run,
@@ -809,8 +797,10 @@ class ConversationPlanning:
                 memory = self._context._focus_memory
                 if memory is not None and self._config.focus_working_memory_enabled:
                     await memory.record_activity(
-                        "tool", name,
-                        scope_label=job.session_scope, now=self._clock.now(),
+                        "tool",
+                        name,
+                        scope_label=job.session_scope,
+                        now=self._clock.now(),
                     )
 
             async def navigate(request: NavigationRequest) -> str | Plan:

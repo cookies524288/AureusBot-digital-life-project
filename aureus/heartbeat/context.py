@@ -19,6 +19,7 @@ from aureus.common.limits import MAX_FINDING_CHARS
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat.dialogue_format import _dialogue_line, _dialogue_lines, _one_line
 from aureus.heartbeat.downtime import Downtime
+from aureus.heartbeat.planner_session_notes import note_evidence_ref
 from aureus.heartbeat.planner_slimming import estimate_tokens, trim_history
 from aureus.heartbeat.planner_tools import PlannerTool, PlannerToolOptions, planner_tools
 from aureus.heartbeat.planning import ReplyLength
@@ -743,8 +744,8 @@ def build_plan_prompt(
             if target_record_ids and record.id not in target_record_ids:
                 continue
             line = _dialogue_line(record, user_name, timezone)
-            if with_session_notes and record.actor_type in (ActorType.USER, ActorType.PERSON):
-                line = f"[来信编号 m{record.id}] {line}"
+            if with_session_notes and (reference := note_evidence_ref(record)) is not None:
+                line = f"[来信编号 {reference}] {line}"
             if target_record_ids:
                 line = f"候选记录 {record.id} {line}"
             lines.append(line)
@@ -768,8 +769,7 @@ def build_plan_prompt(
             ),
             slimming=True,
         )
-    parts.extend((_PLAN_TASK.fill(), _PLAN_INSTRUCTION.fill()))
-    parts.append(_PLAN_REPLY_MONOLOGUE.fill())
+    parts.extend((_PLAN_TASK.fill(), _PLAN_INSTRUCTION.fill(), _PLAN_REPLY_MONOLOGUE.fill()))
     if with_monologue:
         parts.append(_PLAN_MONOLOGUE.fill())
     parts.append(
