@@ -376,8 +376,8 @@
 | 3.240 | D374 | [运行时重复告警与延迟修复](tasks/3.240-runtime-failures.md) | 验收通过 |
 | 3.241 | D375、D376 | [空闲联想、内心独白与观察页待办事项](tasks/3.241-associative-thoughts.md) | 验收通过 |
 | 3.242 | D377 | [总览和观察页分区加载与焦点批读](tasks/3.242-responsive-console.md) | 验收通过 |
-| 3.243 | D378 | [高优先级跨会话插队与恢复](tasks/3.243-priority-session-stack.md) | 验收通过 |
-| 3.244 | D379 | [模型按配置重试](tasks/3.244-model-retry.md) | 离线验收通过，待实机验收 |
+| 3.243、3.244 | D378、D379 | [高优先级跨会话插队与恢复](tasks/3.243-priority-session-stack.md)、[模型按配置重试](tasks/3.244-model-retry.md) | 用户验收通过 |
+| 3.245 | D380 | [对话疲劳](tasks/3.245-chat-fatigue.md) | 离线验收通过，待实机验收 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：

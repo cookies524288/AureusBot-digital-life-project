@@ -17,7 +17,11 @@ from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.feedback import COMMITMENT_KEPT, Outcome
 from aureus.heartbeat import build_prompt_scenes, registered_templates
-from aureus.heartbeat.events import EVENT_QQ_PROFILE_LIKE, EVENT_RECALL_REPLY_DELIVERED
+from aureus.heartbeat.events import (
+    EVENT_QQ_PROFILE_LIKE,
+    EVENT_RECALL_REPLY_DELIVERED,
+    EVENT_REPLY_DELIVERED,
+)
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.memory import (
     HistoricalMemory,
@@ -29,7 +33,6 @@ from aureus.memory import (
     MemorySource,
 )
 from aureus.organs import (
-    CallAttempt,
     KeyResolver,
     LLMOrgan,
     OrganBus,
@@ -41,7 +44,7 @@ from aureus.organs import (
 )
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
-from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot, event
+from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot, event, mention_bot
 from tests.organs.test_llm_adapter import FakeCompletion, fixed_counter, make_config, make_response
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
@@ -609,14 +612,17 @@ async def test_group_replay_same_input_changes_timing_with_fatigue(
     async with open_replay(
         tmp_path, monkeypatch, clock, fatigue=fatigue, cortisol=cortisol
     ) as replay:
-        attempt = CallAttempt(
-            model="test", provider="test", prompt_tokens=10, completion_tokens=5, succeeded=True
-        )
-        # 这些调用发生在 10 分钟前：先衰减到四分之一，再扣掉 30 次免费额度后仍偏高。
-        for _ in range(400):
-            replay.core.ledger.record("replyer", [attempt])
+        for reply_id in range(1, 13):
+            replay.core.timeline.append(
+                EVENT_REPLY_DELIVERED, "合成聊天送达", ActorType.ME,
+                metadata={"reply_id": reply_id},
+            )
         replay.planner.plan = {"reply": True, "intent": "回应群聊"}
-        await replay.receive(event(301, 2300, "这周有人参加活动吗？", group=GROUP))
+        await replay.receive(
+            event(
+                301, 2300, mention_bot("你参加活动吗？"), group=GROUP, time=int(START.timestamp())
+            )
+        )
         await replay.step()
         if delay:
             assert replay.planner.calls == replay.replyer.calls == []
@@ -627,13 +633,19 @@ async def test_group_replay_same_input_changes_timing_with_fatigue(
             clock.advance(timedelta(seconds=1))
             await replay.step()
         await replay.assert_sent()
-        question, answer = replay.records()
+        await replay.wait_for_archived()
+        [answer] = replay.records()
+        assert replay.core.inbox_store is not None
+        question = replay.core.inbox_store.find_platform_message(
+            ConversationKey("qq", str(ACCOUNT), "group", str(GROUP)), "301"
+        )
+        assert question is not None
         expected = START + timedelta(seconds=delay)
         assert question.timestamp == START
         assert (
             answer.timestamp == replay.planner.calls[0][0] == replay.replyer.calls[0][0] == expected
         )
-        assert answer.metadata["in_reply_to"] == [question.id]
+        assert answer.metadata["in_reply_to_inbox_ids"] == [question.id]
 
 
 async def test_group_replay_language_learned_in_private_survives_restart(

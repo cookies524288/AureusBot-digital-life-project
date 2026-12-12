@@ -191,7 +191,14 @@ async def _run_scenario(
     timeline = TimelineDatabase(database_path, clock)
     organ_bus = OrganBus()
     organ_bus.register(TokenOrgan(tokens_per_call))
-    body = Body(BodyConfig(energy_enabled=energy_enabled), monthly_limit, ledger, clock, calendar)
+    body = Body(
+        BodyConfig(energy_enabled=energy_enabled),
+        monthly_limit,
+        ledger,
+        clock,
+        calendar,
+        timeline=timeline,
+    )
     gateway = SafetyGateway(
         organ_bus,
         ledger,

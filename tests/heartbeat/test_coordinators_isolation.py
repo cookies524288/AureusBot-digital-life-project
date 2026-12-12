@@ -49,6 +49,7 @@ async def test_nightly_reflection_uses_queued_material(clock: ManualClock, tmp_p
         ledger,
         clock,
         calendar,
+        timeline=TimelineDatabase(path, clock),
     )
     timeline = TimelineDatabase(path, clock)
     timeline.open()

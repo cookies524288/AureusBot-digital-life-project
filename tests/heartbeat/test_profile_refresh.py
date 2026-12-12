@@ -337,7 +337,7 @@ async def test_heartbeat_resumes_persisted_profile_refresh_after_budget_recovers
     calendar = BudgetCalendar(UTC)
     ledger = Ledger(rig.path, rig.clock, calendar=calendar)
     ledger.open()
-    body = Body(BodyConfig(), None, ledger, rig.clock, calendar)
+    body = Body(BodyConfig(), None, ledger, rig.clock, calendar, timeline=rig.timeline)
     energy = blocked_energy
     monkeypatch.setattr(body, "read_energy", lambda: energy)
     people = PeopleDirectory(rig.path, rig.clock)

@@ -103,6 +103,7 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
         ledger,
         rig.clock,
         calendar,
+        timeline=rig.timeline,
     )
     requests: list[OrganRequest] = []
     reflection_text = "读到一半，周五前继续。"

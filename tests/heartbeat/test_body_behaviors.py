@@ -26,12 +26,14 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
+    ActorType,
     TimelineDatabase,
     TimelineQuery,
     TimelineRecord,
@@ -76,6 +78,10 @@ class Rig:
     organs: RecordingOrgans
     heartbeat: Heartbeat
     sent: list[OutgoingMessage] = field(default_factory=list)
+
+    def record_deliveries(self, count: int) -> None:
+        for _ in range(count):
+            self.timeline.append(EVENT_REPLY_DELIVERED, "合成送达", ActorType.ME)
 
     def record_calls(self, count: int, *, succeeded: bool = True) -> None:
         attempt = CallAttempt(
@@ -156,7 +162,7 @@ def make_rig(
         permissions=PermissionChecker(emergency_stop),
         emergency_stop=emergency_stop,
         timezone=UTC,
-        body=Body(config, monthly_token_limit, ledger, clock, CALENDAR),
+        body=Body(config, monthly_token_limit, ledger, clock, CALENDAR, timeline=timeline),
     )
     rig = Rig(clock, ledger, timeline, organs, heartbeat)
     heartbeat.attach_channel(CHANNEL, rig.sent.append)
@@ -172,7 +178,7 @@ async def test_high_fatigue_holds_the_reply_then_answers_all_messages_together(
     made: list[Rig], tmp_path: Path
 ) -> None:
     rig = make_rig(made, tmp_path)
-    rig.record_calls(90)  # 扣掉免费额度后满额，20 秒的衰减也仍偏高
+    rig.record_deliveries(6)
     rig.say("在吗")
     await rig.beat()
     assert rig.organs.requests == []  # 先等着
@@ -206,7 +212,7 @@ async def test_high_fatigue_user_message_replies_immediately(
     try:
         people.ensure_user("阿明", [(CHANNEL, "local")])
         rig.heartbeat._people = people
-        rig.record_calls(90)
+        rig.record_deliveries(6)
         rig.say("在吗")
         await rig.beat()
         assert rig.heartbeat.is_thinking is override
@@ -222,7 +228,7 @@ async def test_high_fatigue_user_message_replies_immediately(
 
 async def test_normal_fatigue_replies_at_once(made: list[Rig], tmp_path: Path) -> None:
     rig = make_rig(made, tmp_path)
-    rig.record_calls(5)
+    rig.record_deliveries(1)
     rig.say("在吗")
     await rig.beat()
     assert rig.heartbeat.is_thinking
@@ -234,7 +240,7 @@ async def test_disabled_fatigue_replies_at_once_even_when_busy(
     made: list[Rig], tmp_path: Path
 ) -> None:
     rig = make_rig(made, tmp_path, fatigue_enabled=False)
-    rig.record_calls(200)
+    rig.record_deliveries(6)
     rig.say("在吗")
     await rig.beat()
     assert rig.heartbeat.is_thinking
@@ -247,7 +253,7 @@ async def test_busy_group_yields_and_resumes_after_rest(
     made: list[Rig], tmp_path: Path, enabled: bool,
 ) -> None:
     rig = make_rig(made, tmp_path, fatigue_enabled=enabled, fatigue_batch_seconds=0)
-    rig.record_calls(12)
+    rig.record_deliveries(4)
 
     def group_message(text: str, *, mentioned: bool = False) -> None:
         assert rig.heartbeat.submit(Perception(
@@ -463,7 +469,8 @@ async def test_reply_context_carries_the_body_state_matching_the_ledger(
     made: list[Rig], tmp_path: Path
 ) -> None:
     rig = make_rig(made, tmp_path, monthly_token_limit=3_000_000)
-    rig.record_calls(120)  # 扣掉免费额度后满额，20 秒的衰减也仍是 100%
+    rig.record_deliveries(6)
+    rig.record_calls(120)
     rig.record_calls(3, succeeded=False)
     rig.say("你现在怎么样？")
     await rig.beat()
@@ -472,7 +479,7 @@ async def test_reply_context_carries_the_body_state_matching_the_ledger(
 
     context = dialogue_text(rig.organs.requests[0])
     assert "【身体状态】" in context
-    assert "最近 30 分钟调用 123 次" in context
+    assert "6 轮" in context
     assert "疲劳 100%（偏高）" in context
     assert "失败了 3 次" in context
     assert "模型服务 503" in context

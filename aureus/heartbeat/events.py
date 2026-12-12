@@ -1,5 +1,7 @@
 """心跳写进时间线的事件类型（D41）。"""
 
+from aureus.timeline.events import EVENT_REPLY_DELIVERED as EVENT_REPLY_DELIVERED
+
 # 一条对话消息：用户说的，或者它说的。
 EVENT_MESSAGE = "message"
 # 醒来：metadata 里有停机时长（第 5 条）。
@@ -26,7 +28,6 @@ EVENT_REPLY_REFERENCE = "reply_reference"
 EVENT_PLANNING_INTERRUPTED = "planning_interrupted"
 EVENT_CONTEXT_TRIMMED = "context_trimmed"
 EVENT_BACKGROUND_IMAGES = "background_images"
-EVENT_REPLY_DELIVERED = "reply_delivered"
 EVENT_REPLY_DELIVERY_FAILED = "reply_delivery_failed"
 EVENT_RECALL_REPLY_DELIVERED = "recall_reply_delivered"
 EVENT_RECALL_FEEDBACK = "recall_feedback"

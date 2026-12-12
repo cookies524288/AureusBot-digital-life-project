@@ -124,7 +124,7 @@ def make_rig(
         permissions=PermissionChecker(emergency_stop),
         emergency_stop=emergency_stop,
         timezone=UTC,
-        body=Body(config, None, ledger, clock, CALENDAR),
+        body=Body(config, None, ledger, clock, CALENDAR, timeline=timeline),
         samples=store if with_store else None,
     )
     heartbeat.attach_channel(CHANNEL, lambda message: None)

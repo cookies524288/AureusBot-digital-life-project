@@ -21,7 +21,10 @@ async def test_platform_summary_respects_gates(tmp_path: Path, gate: str) -> Non
     ledger.open()
     try:
         env.clock.advance(timedelta(hours=3))  # 测试时钟从当地 20 点进入夜间。
-        body = Body(BodyConfig(night_start_hour=23), 1000, ledger, env.clock, env.calendar)
+        body = Body(
+            BodyConfig(night_start_hour=23), 1000, ledger, env.clock, env.calendar,
+            timeline=env.timeline,
+        )
         if gate == "overdraft":
             ledger.record("replyer", [CallAttempt("offline", "fixture", 1000, 0)])
         assert body.read_sleep().night

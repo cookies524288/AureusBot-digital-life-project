@@ -1,6 +1,6 @@
 """疲劳、压力、睡眠：把真实来源算成读数（04 号文档第 5 节，D57）。
 
-和精力一样是纯计算：数字由 Body 从账本和时钟取好传进来，这里不读任何状态。
+和精力一样是纯计算：数据由 Body 从账本、时间线和时钟取好传进来。
 关掉的信号返回 enabled=False 的读数，数字归零、不算偏高，调用方不用另外判断开关；
 但显示的地方要看 enabled，关掉的信号不能说成「正常」。
 """
@@ -14,6 +14,7 @@ from aureus.common import BodyConfig
 
 # 自检通知里最多列几条失败原因：够定位问题，又不会刷屏。
 MAX_FAILURE_REASONS = 3
+FATIGUE_POINTS_PER_CHAT = 3
 
 
 @dataclass(frozen=True)
@@ -45,14 +46,14 @@ def compute_global_boredom(
 
 @dataclass(frozen=True)
 class FatigueReading:
-    """疲劳：最近一段时间调用得有多密（D57，D190）。"""
+    """疲劳：最近一段时间聊天得有多密（D380）。"""
 
     enabled: bool
     # [0, 1]；有效负荷超过免费额度后，按满额次数换算，超过 1 按 1 算。
     level: float = 0.0
-    # 窗口里的原始调用次数（成功失败都算）。
+    # 窗口里的成功聊天轮数，保留原字段名。
     calls_in_window: int = 0
-    # 按调用时间衰减后的有效负荷；前 fatigue_free_calls 次不增加疲劳。
+    # 按聊天送达时间衰减后的负荷点数。
     effective_calls: float = 0.0
     high: bool = False
 
@@ -82,26 +83,27 @@ class SleepReading:
 
 
 def compute_fatigue(
-    call_times: Sequence[datetime], now: datetime, config: BodyConfig
+    delivery_times: Sequence[datetime], now: datetime, config: BodyConfig
 ) -> FatigueReading:
-    """按窗口里每次调用的时间衰减算疲劳（D190）。
+    """按窗口里每轮聊天的最后送达时间衰减算疲劳（D380）。
 
-    最近 fatigue_window_minutes 分钟内每次调用的权重是
-    `0.5 ** (距今分钟 / fatigue_decay_half_life_minutes)`；窗口外的调用不进入计算。
-    时钟倒退时未来时间按 0 分钟处理，权重最多是 1，不会出现负年龄或 NaN。
+    窗口内每轮聊天贡献 `3 * 0.5 ** (距今分钟 / fatigue_decay_half_life_minutes)` 点。
+    时钟倒退时未来时间按 0 分钟处理，每轮最多 3 点。
 
-    关了开关时返回 enabled=False 的读数，不读调用时间。
+    关了开关时返回 enabled=False 的读数，不读送达时间。
     """
     if not config.fatigue_enabled:
         return FatigueReading(enabled=False)
     effective_calls = 0.0
     calls_in_window = 0
-    for call_time in call_times:
-        age_minutes = max((now - call_time).total_seconds() / 60.0, 0.0)
+    for delivery_time in delivery_times:
+        age_minutes = max((now - delivery_time).total_seconds() / 60.0, 0.0)
         if age_minutes > config.fatigue_window_minutes:
             continue
         calls_in_window += 1
-        effective_calls += 0.5 ** (age_minutes / config.fatigue_decay_half_life_minutes)
+        effective_calls += FATIGUE_POINTS_PER_CHAT * 0.5 ** (
+            age_minutes / config.fatigue_decay_half_life_minutes
+        )
     level = min(
         max(
             (effective_calls - config.fatigue_free_calls) / config.fatigue_full_calls,

@@ -264,6 +264,7 @@ async def test_sleep_consolidation_keeps_messages_out_of_legacy_sorting(
             ledger,
             env.clock,
             env.calendar,
+            timeline=env.timeline,
         )
         rig = env.build(config, body=body)
         rig.update_available_organs(frozenset({"summarizer"}))
@@ -924,6 +925,7 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
             ledger,
             env.clock,
             env.calendar,
+            timeline=env.timeline,
         )
         tier = EnergyTier.LOW if scenario == "low" else EnergyTier.NORMAL
         monkeypatch.setattr(body, "read_energy", lambda: EnergyReading(tier))

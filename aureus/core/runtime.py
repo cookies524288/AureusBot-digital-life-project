@@ -354,7 +354,12 @@ def open_core(
         body: Body | None = None
         if not roleplay:
             body = Body(
-                runtime.body, runtime.safety.monthly_token_limit, ledger, the_clock, calendar
+                runtime.body,
+                runtime.safety.monthly_token_limit,
+                ledger,
+                the_clock,
+                calendar,
+                timeline=timeline,
             )
         else:
             logger.warning("扮演模式已开启：身体信号全部关闭，只在提示词里写「你有精力和心情」。")

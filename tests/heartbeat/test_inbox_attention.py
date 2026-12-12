@@ -34,7 +34,7 @@ from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan, ReplyLength
 from aureus.heartbeat.reply_sources import reply_sources
 from aureus.identity import Identity
-from aureus.organs import CallAttempt, ModelPreference, OrganRequest, OrganResponse, ToolCall
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
@@ -1654,7 +1654,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             emergency_stop=stop,
             people=people,
             inbox_store=store,
-            body=Body(BodyConfig(), None, ledger, clock, calendar),
+            body=Body(BodyConfig(), None, ledger, clock, calendar, timeline=timeline),
             timezone=UTC,
         )
         sent: list[OutgoingMessage] = []
@@ -1849,7 +1849,10 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
-        body=Body(BodyConfig(stress_enabled=False), None, ledger, clock, BudgetCalendar(UTC)),
+        body=Body(
+            BodyConfig(stress_enabled=False), None, ledger, clock, BudgetCalendar(UTC),
+            timeline=timeline,
+        ),
     )
     sent: list[OutgoingMessage] = []
     heart.attach_channel("qq", sent.append)
@@ -1891,11 +1894,8 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         assert inbox.active_conversation == original_key
 
         if fatigued:
-            attempt = CallAttempt(
-                model="m", provider="p", prompt_tokens=10, completion_tokens=5, succeeded=True
-            )
-            for _ in range(90):
-                ledger.record("replyer", [attempt])
+            for _ in range(4):
+                timeline.append(EVENT_REPLY_DELIVERED, "合成送达", ActorType.ME)
 
         receive("普通来信", group="three")
         receive("在吗", group="two", mentioned=True)

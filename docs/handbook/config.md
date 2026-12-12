@@ -285,12 +285,12 @@
 | `body.energy_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 精力调节 是否根据剩余额度调节活动。 |
 | `body.fatigue_batch_seconds` | `number` | `20.0` | minimum=0 | 可编辑 / 重启 | 疲劳合并等待（秒） 疲劳时等多少秒，把收到的消息合在一起回。 |
 | `body.fatigue_batch_user_override` | `boolean` | `true` | — | 可编辑 / 重启 | 用户来信跳过疲劳合并 绑定用户来信可立即开始回复。 |
-| `body.fatigue_decay_half_life_minutes` | `number` | `8.0` | maximum=1440, exclusiveMinimum=0 | 可编辑 / 重启 | 疲劳恢复半衰期（分钟） 停止模型调用后，每过这么久负荷减半；范围大于 0 到 1440 分钟，默认 8。 |
-| `body.fatigue_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 疲劳调节 是否根据近期调用情况计算疲劳。 |
-| `body.fatigue_free_calls` | `integer` | `4` | minimum=0, maximum=1000 | 可编辑 / 重启 | 疲劳免费调用次数 前这么多次有效调用不增加疲劳；范围 0–1000，默认 4。 |
-| `body.fatigue_full_calls` | `integer` | `12` | minimum=1 | 可编辑 / 重启 | 满疲劳调用数 有效负荷超过免费额度后，再满这么多次算达到满疲劳。 |
+| `body.fatigue_decay_half_life_minutes` | `number` | `8.0` | maximum=1440, exclusiveMinimum=0 | 可编辑 / 重启 | 疲劳恢复半衰期（分钟） 每轮聊天产生的负荷每过这么久减半。范围大于 0 到 1440 分钟，默认 8。 |
+| `body.fatigue_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 疲劳调节 按近期成功送达的聊天回复计算疲劳，每轮计 3 点。 |
+| `body.fatigue_free_calls` | `integer` | `4` | minimum=0, maximum=1000 | 可编辑 / 重启 | 疲劳免计点数 从衰减后的负荷中扣除这么多点。范围 0–1000，默认 4。 |
+| `body.fatigue_full_calls` | `integer` | `12` | minimum=1 | 可编辑 / 重启 | 满疲劳点数 扣除免计点数后，剩余负荷达到这么多点时疲劳为 100%。 |
 | `body.fatigue_high_at` | `number` | `0.65` | maximum=1, exclusiveMinimum=0 | 可编辑 / 重启 | 高疲劳门槛 疲劳值达到多少算偏高。 |
-| `body.fatigue_window_minutes` | `integer` | `30` | minimum=1 | 可编辑 / 重启 | 疲劳统计时段（分钟） 计算疲劳时回看最近多少分钟。 |
+| `body.fatigue_window_minutes` | `integer` | `30` | minimum=1 | 可编辑 / 重启 | 疲劳统计时段（分钟） 计算疲劳时回看最近多少分钟的聊天回复。 |
 | `body.flow_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 会话心流 从近期连续互动计算该会话的兴致。 |
 | `body.flow_half_life_minutes` | `number` | `12.0` | maximum=1440, exclusiveMinimum=0 | 可编辑 / 重启 | 心流半衰期（分钟） 停止互动后，兴致降到一半所需的时间。 |
 | `body.flow_high_at` | `number` | `0.6` | maximum=1, exclusiveMinimum=0 | 可编辑 / 重启 | 高心流门槛 兴致达到该比例时视为偏高。 |

@@ -147,7 +147,9 @@ class Env:
             emergency_stop=stop,
             timezone=UTC,
             body=Body(
-                body or BodyConfig(sleep_enabled=False), monthly_limit, ledger, self.clock, CALENDAR
+                body or BodyConfig(sleep_enabled=False), monthly_limit, ledger, self.clock,
+                CALENDAR,
+                timeline=timeline,
             ),
             people=self.people,
             feedback=self.feedback,

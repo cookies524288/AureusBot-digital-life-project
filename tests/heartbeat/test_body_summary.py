@@ -22,7 +22,7 @@ LIMITED = EnergyReading(
 CALM = BodyReading(
     energy=LIMITED,
     fatigue=FatigueReading(
-        enabled=True, level=0.8, calls_in_window=48, effective_calls=13.6, high=True
+        enabled=True, level=0.8, calls_in_window=5, effective_calls=13.6, high=True
     ),
     stress=StressReading(
         enabled=True,
@@ -44,7 +44,7 @@ def test_summary_states_the_real_numbers_and_reasons() -> None:
     assert "已用 650,000" in text
     assert "本月还剩 12,000,000 token、12 天" in text
     assert "疲劳 80%（偏高）" in text
-    assert "最近 30 分钟调用 48 次，折算负荷 13.6 次；前 4 次不计入疲劳" in text
+    assert "最近 30 分钟成功送达 5 轮聊天回复，折算负荷 13.6 点，前 4 点不计入疲劳" in text
     assert "压力 5%（不高）" in text
     assert "最近 20 次调用失败了 1 次" in text
     assert "排队" not in text
@@ -56,12 +56,12 @@ def test_fatigue_percentage_comes_from_the_effective_load_not_the_raw_count() ->
     reading = replace(
         CALM,
         fatigue=FatigueReading(
-            enabled=True, level=0.35, calls_in_window=48, effective_calls=8.2, high=False
+            enabled=True, level=0.35, calls_in_window=5, effective_calls=8.2, high=False
         ),
     )
     text = describe_body_state(reading, CONFIG)
     assert "疲劳 35%（不高）" in text
-    assert "最近 30 分钟调用 48 次，折算负荷 8.2 次；前 4 次不计入疲劳" in text
+    assert "最近 30 分钟成功送达 5 轮聊天回复，折算负荷 8.2 点，前 4 点不计入疲劳" in text
 
 
 def test_summary_tells_the_model_to_be_truthful_and_not_to_act() -> None:

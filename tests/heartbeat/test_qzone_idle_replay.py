@@ -234,6 +234,7 @@ async def test_boredom_qzone_clears_after_confirmed_browse(
             ledger,
             rig.clock,
             calendar,
+            timeline=heartbeat._timeline,
         )
         heartbeat._boredom_stimulation.enabled = True
         if unified:
@@ -391,6 +392,7 @@ async def test_idle_qzone_post_audits_budget_block_or_platform_rejection(
             ledger,
             rig.clock,
             calendar,
+            timeline=rig.heartbeat._timeline,
         )
         monkeypatch.setattr(rig.heartbeat, "_body", body)
 

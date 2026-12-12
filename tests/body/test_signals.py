@@ -13,6 +13,7 @@ from aureus.common import BodyConfig, BudgetCalendar, ManualClock
 from aureus.organs import CallAttempt
 from aureus.organs.llm_adapter import CALL_CANCELLED_REASON
 from aureus.safety import Ledger
+from aureus.timeline import ActorType, TimelineDatabase
 
 START = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 CALENDAR = BudgetCalendar(UTC)
@@ -22,43 +23,43 @@ DEFAULTS = BodyConfig()
 # ---------- 疲劳 ----------
 
 
-def fresh_calls(count: int, at: datetime = START) -> list[datetime]:
-    """同一时刻的若干次调用：年龄都是 0，权重都是 1。"""
+def fresh_rounds(count: int, at: datetime = START) -> list[datetime]:
+    """同一时刻送达的若干轮回复，每轮 3 点。"""
     return [at] * count
 
 
 def test_fatigue_stays_at_zero_within_the_free_warmup_quota() -> None:
-    for count in (0, 4):
-        reading = compute_fatigue(fresh_calls(count), START, DEFAULTS)
-        assert (reading.level, reading.effective_calls, reading.high) == (0.0, count, False)
+    for count in (0, 1):
+        reading = compute_fatigue(fresh_rounds(count), START, DEFAULTS)
+        assert (reading.level, reading.effective_calls, reading.high) == (0.0, 3 * count, False)
 
 
 def test_fatigue_starts_rising_after_the_free_quota() -> None:
-    reading = compute_fatigue(fresh_calls(5), START, DEFAULTS)
-    assert reading.effective_calls == pytest.approx(5)
-    assert reading.level == pytest.approx(1 / 12)
+    reading = compute_fatigue(fresh_rounds(2), START, DEFAULTS)
+    assert reading.effective_calls == pytest.approx(6)
+    assert reading.level == pytest.approx(2 / 12)
     assert not reading.high
 
 
 def test_fatigue_scales_with_effective_load_and_caps_at_one() -> None:
-    assert compute_fatigue(fresh_calls(10), START, DEFAULTS).level == pytest.approx(0.5)
-    assert compute_fatigue(fresh_calls(16), START, DEFAULTS).level == pytest.approx(1.0)
-    assert compute_fatigue(fresh_calls(600), START, DEFAULTS).level == 1.0
+    assert compute_fatigue(fresh_rounds(3), START, DEFAULTS).level == pytest.approx(5 / 12)
+    assert compute_fatigue(fresh_rounds(6), START, DEFAULTS).level == 1.0
 
 
-def test_fatigue_crosses_high_threshold_at_twelve_fresh_calls() -> None:
-    just_below = compute_fatigue(fresh_calls(11), START, DEFAULTS)
-    at_threshold = compute_fatigue(fresh_calls(12), START, DEFAULTS)
+def test_fatigue_crosses_high_threshold_at_four_fresh_rounds() -> None:
+    just_below = compute_fatigue(fresh_rounds(3), START, DEFAULTS)
+    at_threshold = compute_fatigue(fresh_rounds(4), START, DEFAULTS)
     assert (just_below.high, at_threshold.high) == (False, True)
+    assert (at_threshold.calls_in_window, at_threshold.effective_calls) == (4, 12.0)
 
 
 def test_call_weight_halves_every_half_life() -> None:
-    at_eight = compute_fatigue(fresh_calls(16), START + timedelta(minutes=8), DEFAULTS)
-    assert at_eight.effective_calls == pytest.approx(8)
-    assert at_eight.level == pytest.approx((8 - 4) / 12)
+    at_eight = compute_fatigue(fresh_rounds(4), START + timedelta(minutes=8), DEFAULTS)
+    assert at_eight.effective_calls == pytest.approx(6)
+    assert at_eight.level == pytest.approx(2 / 12)
 
-    at_sixteen = compute_fatigue(fresh_calls(16), START + timedelta(minutes=16), DEFAULTS)
-    assert at_sixteen.effective_calls == pytest.approx(4)
+    at_sixteen = compute_fatigue(fresh_rounds(4), START + timedelta(minutes=16), DEFAULTS)
+    assert at_sixteen.effective_calls == pytest.approx(3)
     assert (at_sixteen.level, at_sixteen.high) == (0.0, False)
 
 
@@ -71,32 +72,32 @@ def test_fatigue_uses_each_call_time_and_ignores_calls_outside_the_window() -> N
     ]
     reading = compute_fatigue(call_times, START, DEFAULTS)
     assert reading.calls_in_window == 3
-    assert reading.effective_calls == pytest.approx(1 + 0.5 + 0.25)
-    assert reading.level == 0.0
+    assert reading.effective_calls == pytest.approx(3 * (1 + 0.5 + 0.25))
+    assert reading.level == pytest.approx(1.25 / 12)
 
 
 def test_calls_just_at_the_window_boundary_still_count() -> None:
     reading = compute_fatigue([START - timedelta(minutes=30)], START, DEFAULTS)
     assert reading.calls_in_window == 1
-    assert reading.effective_calls == pytest.approx(0.5**(30 / 8))
+    assert reading.effective_calls == pytest.approx(3 * 0.5**(30 / 8))
 
 
 def test_future_calls_are_treated_as_fresh_and_never_negative_or_nan() -> None:
-    reading = compute_fatigue(fresh_calls(2, at=START + timedelta(minutes=10)), START, DEFAULTS)
+    reading = compute_fatigue(fresh_rounds(2, at=START + timedelta(minutes=10)), START, DEFAULTS)
     assert reading.calls_in_window == 2
-    assert reading.effective_calls == pytest.approx(2)
-    assert reading.level == 0.0
+    assert reading.effective_calls == pytest.approx(6)
+    assert reading.level == pytest.approx(2 / 12)
 
 
 def test_free_quota_can_exceed_the_full_scale() -> None:
     # 允许配置，行为是「更晚才开始疲劳」，不会偷偷夹到 full。
     config = BodyConfig(fatigue_free_calls=60, fatigue_full_calls=60)
-    assert compute_fatigue(fresh_calls(60), START, config).level == 0.0
-    assert compute_fatigue(fresh_calls(61), START, config).level == pytest.approx(1 / 60)
+    assert compute_fatigue(fresh_rounds(20), START, config).level == 0.0
+    assert compute_fatigue(fresh_rounds(21), START, config).level == pytest.approx(3 / 60)
 
 
 def test_disabled_fatigue_reads_zero_and_never_high() -> None:
-    reading = compute_fatigue(fresh_calls(1000), START, BodyConfig(fatigue_enabled=False))
+    reading = compute_fatigue(fresh_rounds(1000), START, BodyConfig(fatigue_enabled=False))
     assert (reading.enabled, reading.level, reading.calls_in_window) == (False, 0.0, 0)
     assert reading.high is False
 
@@ -186,8 +187,23 @@ def ledger(tmp_path: Path, clock: ManualClock) -> Iterator[Ledger]:
     opened.close()
 
 
-def make_body(ledger: Ledger, clock: ManualClock, **config: object) -> Body:
-    return Body(BodyConfig(**config), None, ledger, clock, CALENDAR)  # pyright: ignore[reportArgumentType]
+@pytest.fixture
+def timeline(tmp_path: Path, clock: ManualClock) -> Iterator[TimelineDatabase]:
+    opened = TimelineDatabase(tmp_path / "aureus.db", clock)
+    opened.open()
+    yield opened
+    opened.close()
+
+
+def make_body(
+    ledger: Ledger, clock: ManualClock, timeline: TimelineDatabase, **config: object
+) -> Body:
+    body_config = BodyConfig.model_validate(config)
+    return Body(body_config, None, ledger, clock, CALENDAR, timeline=timeline)
+
+
+def deliver(timeline: TimelineDatabase, reply_id: int) -> None:
+    timeline.append("reply_delivered", "合成回执", ActorType.ME, metadata={"reply_id": reply_id})
 
 
 def record_call(ledger: Ledger, *, succeeded: bool = True, reason: str | None = None) -> None:
@@ -198,41 +214,49 @@ def record_call(ledger: Ledger, *, succeeded: bool = True, reason: str | None = 
     ledger.record("replyer", [attempt])
 
 
-def test_fatigue_counts_only_calls_inside_the_window(ledger: Ledger, clock: ManualClock) -> None:
-    for _ in range(3):
-        record_call(ledger)  # 12:00
+def test_fatigue_counts_only_rounds_inside_the_window(
+    ledger: Ledger, clock: ManualClock, timeline: TimelineDatabase
+) -> None:
+    deliver(timeline, 1)
     clock.advance(timedelta(minutes=20))
-    record_call(ledger)  # 12:20
-    body = make_body(ledger, clock)
+    deliver(timeline, 2)
+    body = make_body(ledger, clock, timeline)
 
     clock.advance(timedelta(minutes=15))  # 12:35：窗口是 12:05 之后
     reading = body.read_fatigue()
     assert reading.calls_in_window == 1
-    assert reading.effective_calls == pytest.approx(0.5**(15 / 8))  # 12:20 的调用过了 15 分钟
+    assert reading.effective_calls == pytest.approx(3 * 0.5**(15 / 8))
     clock.advance(timedelta(minutes=30))  # 13:05：全都出窗口了
     reading = body.read_fatigue()
     assert (reading.calls_in_window, reading.effective_calls) == (0, 0.0)
 
 
-def test_fatigue_uses_the_ledger_call_times_for_decay(ledger: Ledger, clock: ManualClock) -> None:
-    for _ in range(16):
-        record_call(ledger)  # 12:00
-    body = make_body(ledger, clock)
-
-    clock.advance(timedelta(minutes=16))
+def test_fatigue_uses_only_latest_successful_delivery_in_a_round(
+    ledger: Ledger, clock: ManualClock, timeline: TimelineDatabase
+) -> None:
+    deliver(timeline, 1)
+    clock.advance(timedelta(minutes=8))
+    deliver(timeline, 1)
+    record_call(ledger, succeeded=False, reason="503")
+    record_call(ledger)
+    timeline.append("reply_delivery_failed", "发送失败", ActorType.SYSTEM, metadata={"reply_id": 2})
+    timeline.append(
+        "reply_delivered", "附属回应", ActorType.ME, metadata={"social_action": "reaction"}
+    )
+    body = make_body(ledger, clock, timeline)
     reading = body.read_fatigue()
-
-    assert reading.calls_in_window == 16
-    assert reading.effective_calls == pytest.approx(16 * 0.25)
+    assert (reading.calls_in_window, reading.effective_calls) == (1, 3.0)
     assert (reading.level, reading.high) == (0.0, False)
 
 
-def test_stress_reads_recent_outcomes_from_the_ledger(ledger: Ledger, clock: ManualClock) -> None:
+def test_stress_reads_recent_outcomes_from_the_ledger(
+    ledger: Ledger, clock: ManualClock, timeline: TimelineDatabase
+) -> None:
     for _ in range(10):
         record_call(ledger)
     for _ in range(4):
         record_call(ledger, succeeded=False, reason="模型服务 503")
-    body = make_body(ledger, clock)
+    body = make_body(ledger, clock, timeline)
 
     reading = body.read_stress()
 
@@ -241,13 +265,15 @@ def test_stress_reads_recent_outcomes_from_the_ledger(ledger: Ledger, clock: Man
     assert reading.recent_failure_reasons == ("模型服务 503",)
 
 
-def test_cancelled_calls_do_not_raise_stress(ledger: Ledger, clock: ManualClock) -> None:
+def test_cancelled_calls_do_not_raise_stress(
+    ledger: Ledger, clock: ManualClock, timeline: TimelineDatabase
+) -> None:
     # D152：取消的调用照常记账（可能已经花了 token），但不算失败，也不进失败原因。
     for _ in range(10):
         record_call(ledger)
     for _ in range(5):
         record_call(ledger, succeeded=True, reason=CALL_CANCELLED_REASON)
-    body = make_body(ledger, clock)
+    body = make_body(ledger, clock, timeline)
 
     reading = body.read_stress()
 
@@ -256,17 +282,23 @@ def test_cancelled_calls_do_not_raise_stress(ledger: Ledger, clock: ManualClock)
     assert reading.recent_failure_reasons == ()
 
 
-def test_night_uses_the_calendar_time_zone(ledger: Ledger) -> None:
+def test_night_uses_the_calendar_time_zone(ledger: Ledger, timeline: TimelineDatabase) -> None:
     # UTC 20:00 在上海是次日凌晨 4 点（夜间），在 UTC 是晚上 8 点（不是夜间）。
     clock = ManualClock(datetime(2026, 11, 10, 20, 0, tzinfo=UTC))
-    shanghai = Body(BodyConfig(), None, ledger, clock, BudgetCalendar(ZoneInfo("Asia/Shanghai")))
-    utc = Body(BodyConfig(), None, ledger, clock, CALENDAR)
+    shanghai = Body(
+        BodyConfig(), None, ledger, clock, BudgetCalendar(ZoneInfo("Asia/Shanghai")),
+        timeline=timeline,
+    )
+    utc = Body(BodyConfig(), None, ledger, clock, CALENDAR, timeline=timeline)
     assert (shanghai.read_sleep().night, utc.read_sleep().night) == (True, False)
 
 
-def test_disabled_signals_do_not_touch_the_ledger(ledger: Ledger, clock: ManualClock) -> None:
-    body = make_body(ledger, clock, fatigue_enabled=False, stress_enabled=False)
+def test_disabled_signals_do_not_touch_stores(
+    ledger: Ledger, clock: ManualClock, timeline: TimelineDatabase
+) -> None:
+    body = make_body(ledger, clock, timeline, fatigue_enabled=False, stress_enabled=False)
     ledger.close()  # 账本关了：读它会抛异常
+    timeline.close()
 
     reading = body.read()
 
@@ -274,9 +306,12 @@ def test_disabled_signals_do_not_touch_the_ledger(ledger: Ledger, clock: ManualC
     assert not reading.stress.enabled
 
 
-def test_read_bundles_all_four_signals(ledger: Ledger, clock: ManualClock) -> None:
+def test_read_bundles_all_four_signals(
+    ledger: Ledger, clock: ManualClock, timeline: TimelineDatabase
+) -> None:
     record_call(ledger)
-    reading = make_body(ledger, clock).read()
+    deliver(timeline, 1)
+    reading = make_body(ledger, clock, timeline).read()
     assert reading.fatigue.calls_in_window == 1
     assert reading.stress.failed_calls == 0
     assert reading.energy.tier.value == "不限"

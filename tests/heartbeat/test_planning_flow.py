@@ -173,7 +173,7 @@ def make_rig(
         permissions=PermissionChecker(emergency_stop),
         emergency_stop=emergency_stop,
         timezone=UTC,
-        body=Body(BodyConfig(), MONTHLY_LIMIT, ledger, clock, CALENDAR),
+        body=Body(BodyConfig(), MONTHLY_LIMIT, ledger, clock, CALENDAR, timeline=timeline),
     )
     rig = Rig(ledger, timeline, organs, beating)
     beating.attach_channel(CHANNEL, sink or rig.sent.append)

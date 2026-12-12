@@ -69,7 +69,9 @@ class Rig:
     bus: OrganBus
 
     def body(self, limit: int | None = LIMIT, **config: Any) -> Body:
-        return Body(BodyConfig(**config), limit, self.ledger, self.clock, CALENDAR)
+        return Body(
+            BodyConfig(**config), limit, self.ledger, self.clock, CALENDAR, timeline=self.timeline
+        )
 
     def gateway(self, body: Body | None, limit: int | None = LIMIT) -> SafetyGateway:
         return SafetyGateway(

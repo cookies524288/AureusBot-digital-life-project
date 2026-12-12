@@ -24,6 +24,7 @@ from aureus.common import Clock, SystemClock
 from aureus.common.clock import ensure_aware
 from aureus.common.sqlite import enable_wal, open_connection, write_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
+from aureus.timeline.events import EVENT_REPLY_DELIVERED
 from aureus.timeline.models import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -549,6 +550,31 @@ class TimelineDatabase:
             )
             for stamp, kind, organ, reason, channel in rows
         ]
+
+    def chat_delivery_times_since(self, start: datetime) -> list[datetime]:
+        """每轮实际送达的聊天取最后一段时间，只读取统计需要的列（D380）。"""
+        rows = self._connection().execute(
+            """WITH delivered AS (
+                   SELECT id, timestamp,
+                          CASE WHEN json_valid(metadata) THEN metadata END AS details
+                   FROM timeline WHERE timestamp >= ? AND event_type = ? AND actor_type = ?
+               ), replies AS (
+                   SELECT id, timestamp,
+                          CASE WHEN json_type(details, '$.reply_id') = 'integer'
+                               THEN json_extract(details, '$.reply_id') END AS reply_id
+                   FROM delivered WHERE json_type(details, '$.social_action') IS NULL
+               )
+               SELECT MAX(replies.timestamp) AS delivered_at
+               FROM replies LEFT JOIN timeline AS draft ON draft.id = replies.reply_id
+               WHERE CASE WHEN json_valid(draft.metadata) THEN
+                   json_extract(draft.metadata, '$.optional_action') IS NOT TRUE
+                   AND json_type(draft.metadata, '$.typo_correction') IS NULL
+                   AND json_extract(draft.metadata, '$.qq_action') IS NOT 'follow_recall'
+               ELSE TRUE END
+               GROUP BY replies.reply_id, CASE WHEN replies.reply_id IS NULL THEN replies.id END""",
+            (ensure_aware(start).isoformat(), EVENT_REPLY_DELIVERED, ActorType.ME.value),
+        )
+        return [datetime.fromisoformat(stamp) for (stamp,) in rows]
 
     def query(self, query: TimelineQuery) -> list[TimelineRecord]:
         """查询时间线记录。

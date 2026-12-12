@@ -46,38 +46,38 @@ class BodyConfig(BaseModel):
         float, meta_field("透支保护门槛", "剩余精力低于这个比例时启动透支保护。", "body", order=119)
     ] = Field(default=0.05, ge=0, le=1)
 
-    # 疲劳（04 号文档第 5 节，D57、D190）：来自最近一段时间的器官调用时间，
-    # 按半衰期折算成有效负荷；前 fatigue_free_calls 次有效调用不增加疲劳。
     fatigue_enabled: Annotated[
-        bool, meta_field("疲劳调节", "是否根据近期调用情况计算疲劳。", "body", order=120)
+        bool,
+        meta_field(
+            "疲劳调节", "按近期成功送达的聊天回复计算疲劳，每轮计 3 点。", "body", order=120
+        ),
     ] = True
-    # 看最近多少分钟的调用。
     fatigue_window_minutes: Annotated[
-        int, meta_field("疲劳统计时段（分钟）", "计算疲劳时回看最近多少分钟。", "body", order=121)
+        int,
+        meta_field(
+            "疲劳统计时段（分钟）", "计算疲劳时回看最近多少分钟的聊天回复。", "body", order=121
+        ),
     ] = Field(default=30, ge=1)
-    # 有效负荷超过免费额度后，再满这么多次，疲劳就是 100%。
     fatigue_full_calls: Annotated[
         int,
         meta_field(
-            "满疲劳调用数", "有效负荷超过免费额度后，再满这么多次算达到满疲劳。", "body", order=122
+            "满疲劳点数", "扣除免计点数后，剩余负荷达到这么多点时疲劳为 100%。", "body", order=122
         ),
     ] = Field(default=12, ge=1)
-    # 免费额度按有效调用计：前这么多次有效调用不增加疲劳（D190）。
     fatigue_free_calls: Annotated[
         int,
         meta_field(
-            "疲劳免费调用次数",
-            "前这么多次有效调用不增加疲劳；范围 0–1000，默认 4。",
+            "疲劳免计点数",
+            "从衰减后的负荷中扣除这么多点。范围 0–1000，默认 4。",
             "body",
             order=123,
         ),
     ] = Field(default=4, ge=0, le=1000)
-    # 每次调用的权重按 0.5 ** (距今分钟 / 这个半衰期) 衰减；越短恢复越快（D190）。
     fatigue_decay_half_life_minutes: Annotated[
         float,
         meta_field(
             "疲劳恢复半衰期（分钟）",
-            "停止模型调用后，每过这么久负荷减半；范围大于 0 到 1440 分钟，默认 8。",
+            "每轮聊天产生的负荷每过这么久减半。范围大于 0 到 1440 分钟，默认 8。",
             "body",
             order=124,
         ),

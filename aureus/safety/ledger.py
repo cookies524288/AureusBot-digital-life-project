@@ -289,7 +289,7 @@ class Ledger:
         return int(row["used"])
 
     def calls_since(self, moment: datetime) -> int:
-        """从某个时刻起（含）发出过多少次模型请求，成功失败都算（身体的疲劳用）。
+        """从某个时刻起（含）发出过多少次模型请求，成功失败都算。
 
         Raises:
             RuntimeError: 账本没有打开。
@@ -304,7 +304,7 @@ class Ledger:
         return int(row["calls"])
 
     def call_times_since(self, moment: datetime) -> list[datetime]:
-        """从某个时刻起（含）每次模型请求的时间，按时间升序（身体的疲劳用，D190）。
+        """从某个时刻起（含）每次模型请求的时间，按时间升序。
 
         只查时间列、不读账本其它内容；时间用和 `calls_since` 相同的格式比较。
 

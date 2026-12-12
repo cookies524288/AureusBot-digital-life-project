@@ -105,7 +105,7 @@ class Env:
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=UTC,
-            body=Body(BodyConfig(), MONTHLY_LIMIT, ledger, self.clock, CALENDAR),
+            body=Body(BodyConfig(), MONTHLY_LIMIT, ledger, self.clock, CALENDAR, timeline=timeline),
             judge=JudgeConfig(enabled=True),
             people=people,
             hormones=hormones,

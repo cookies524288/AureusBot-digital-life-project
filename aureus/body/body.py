@@ -1,6 +1,6 @@
 """身体 Body：读真实来源，算出身体信号（04 号文档，D56）。
 
-信号有精力、疲劳、压力、睡眠、全局无聊。身体只读：账本和时钟是它的来源，
+信号有精力、疲劳、压力、睡眠、全局无聊。身体只读：账本、时间线和时钟是它的来源，
 它不写任何状态。同时它是安全网关的「精力闸门」：每日额度花完后，可选的调用被拒绝，
 回应用户的不受影响。
 """
@@ -23,6 +23,7 @@ from aureus.body.signals import (
 from aureus.common import BodyConfig, BudgetCalendar, Clock
 from aureus.organs import CallPurpose
 from aureus.safety import Ledger
+from aureus.timeline import TimelineDatabase
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +49,10 @@ class Body:
         ledger: Ledger,
         clock: Clock,
         calendar: BudgetCalendar,
+        *,
+        timeline: TimelineDatabase,
     ) -> None:
-        """创建身体。账本要由调用方先打开。
+        """创建身体。账本和时间线要由调用方先打开。
 
         Args:
             config: 各信号的开关和参数。
@@ -57,10 +60,12 @@ class Body:
             ledger: 用量的来源。
             clock: 时钟，所有时间都从它取。
             calendar: 一天和一个月的边界，必须和账本用同一个。
+            timeline: 聊天投递的来源。
         """
         self._config = config
         self._monthly_token_limit = monthly_token_limit
         self._ledger = ledger
+        self._timeline = timeline
         self._clock = clock
         self._calendar = calendar
         self._started_at = clock.now()
@@ -81,7 +86,7 @@ class Body:
             last_stimulation_at: 上一次从时间线确认的有效活动时刻（D338）。
 
         Raises:
-            Exception: 账本读不了时原样抛出，理由同 read_energy。
+            Exception: 账本或时间线读不了时原样抛出，理由同 read_energy。
         """
         now = self._clock.now()
         local_now = now.astimezone(self._calendar.timezone)
@@ -97,13 +102,13 @@ class Body:
         )
 
     def read_fatigue(self) -> FatigueReading:
-        """读疲劳：最近一个窗口里每次调用的时间，按半衰期折算成有效负荷（账本，D190）。"""
+        """按最近成功送达的聊天回复及其时刻算疲劳（D380）。"""
         now = self._clock.now()
         if not self._config.fatigue_enabled:
             return compute_fatigue((), now, self._config)
         window = timedelta(minutes=self._config.fatigue_window_minutes)
-        call_times = self._ledger.call_times_since(now - window)
-        return compute_fatigue(call_times, now, self._config)
+        delivery_times = self._timeline.chat_delivery_times_since(now - window)
+        return compute_fatigue(delivery_times, now, self._config)
 
     def read_boredom(self, last_stimulation_at: datetime | None) -> GlobalBoredomReading:
         """单独重算无聊值，避免重复查询其他身体信号的账本。"""

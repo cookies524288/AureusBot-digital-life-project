@@ -14,13 +14,14 @@ from aureus.heartbeat.chat_plugins import ChatPluginTools
 from aureus.heartbeat.events import (
     EVENT_BOREDOM_RELIEVED,
     EVENT_BOREDOM_TRIGGERED,
+    EVENT_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERY_FAILED,
 )
 from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, WEB_KEY
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
-from aureus.organs import CallAttempt, OrganRequest, OrganResponse, ToolCall
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, finish, submit
 from tests.heartbeat.test_initiative_flow import env as test_env
@@ -276,8 +277,9 @@ async def test_high_fatigue_chooses_private_reminiscence_and_rotates(test_env: E
         visibility=VisibilityScope.PRIVATE,
     )
     await heartbeat.beat()
-    test_env.clock.advance(timedelta(minutes=20))
-    rig.ledger.record("planner", [CallAttempt("m", "p", prompt_tokens=10, completion_tokens=1)])
+    rig.timeline.append(EVENT_REPLY_DELIVERED, "合成送达", ActorType.ME)
+    await heartbeat.beat()
+    test_env.clock.advance(timedelta(minutes=8))
     await heartbeat.beat()
     assert heartbeat._reading is not None and heartbeat._reading.fatigue.high
     ranked = heartbeat._boredom_drive.rank(high_fatigue=True, now=test_env.clock.now())

@@ -62,7 +62,10 @@ async def test_policy_fault_counts_once_in_body_stress(harness: Harness) -> None
     )
     with pytest.raises(OrganCallError, match="英文风控报错"):
         await gateway.call(OrganRequest("replyer", "合成来信", context={"task": "reply"}))
-    body = Body(BodyConfig(), None, harness.ledger, harness.clock, BudgetCalendar(UTC))
+    body = Body(
+        BodyConfig(), None, harness.ledger, harness.clock, BudgetCalendar(UTC),
+        timeline=harness.timeline,
+    )
     assert body.read_stress().failed_calls == 1
     [event] = harness.events(EVENT_CALL_FAILED)
     assert "英文风控报错" in event.content

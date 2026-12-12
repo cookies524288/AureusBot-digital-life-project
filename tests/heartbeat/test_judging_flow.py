@@ -205,7 +205,7 @@ def make_rig(
         permissions=PermissionChecker(emergency_stop),
         emergency_stop=emergency_stop,
         timezone=UTC,
-        body=Body(BodyConfig(), MONTHLY_LIMIT, ledger, clock, CALENDAR),
+        body=Body(BodyConfig(), MONTHLY_LIMIT, ledger, clock, CALENDAR, timeline=timeline),
         judge=JudgeConfig(
             enabled=enabled, timeout_seconds=timeout_seconds, context_messages=context_messages
         ),
