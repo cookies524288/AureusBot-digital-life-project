@@ -6,14 +6,19 @@
 
 用法：`uv run python scripts/bench_web_load.py --workdir E:/somewhere --duration 60`。
 第二次运行同一个 `--workdir` 会沿用已有假数据，只重新压测。
+分窗模式在上述命令中替换时长，并指定全新报告路径：
+短测：`--duration 6 --window-seconds 2 --jsonl-report short.jsonl`。
+24 小时：`--duration 86400 --window-seconds 60 --jsonl-report day.jsonl`。
 """
 
 import argparse
 import asyncio
 import json
 import logging
+import math
 import random
 import time
+import tracemalloc
 from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager, suppress
@@ -22,6 +27,8 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from typing import TextIO
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI
@@ -672,6 +679,7 @@ async def _background_writer(
 
 def _inbox_writer(inbox: InboxStore) -> Callable[[], object]:
     """每 100 毫秒写入一条收件箱消息，模拟心跳处理来信。"""
+    run_id = uuid4().hex
     counter = Counter()
 
     def write() -> object:
@@ -689,7 +697,7 @@ def _inbox_writer(inbox: InboxStore) -> Callable[[], object]:
                     account_id=key.account_id,
                     kind=key.kind,
                     recipient_id=key.recipient_id,
-                    message_id=f"bench-background-{number}",
+                    message_id=f"bench-background-{run_id}-{number}",
                 ),
             ),
             sender_name="后台合成用户",
@@ -701,6 +709,7 @@ def _inbox_writer(inbox: InboxStore) -> Callable[[], object]:
 
 def _language_writer(language: LanguageStore) -> Callable[[], object]:
     """每 2 秒写一次语言观察。"""
+    run_id = uuid4().hex
     counter = Counter()
 
     def write() -> object:
@@ -709,7 +718,7 @@ def _language_writer(language: LanguageStore) -> Callable[[], object]:
         return language.observe(
             [
                 LanguageSample(
-                    source_key=f"bench-observation-{number}",
+                    source_key=f"bench-observation-{run_id}-{number}",
                     record_id=number,
                     speaker="后台合成用户",
                     content=f"后台合成观察 {number}",
@@ -759,8 +768,59 @@ def _timeline_writer(timeline: TimelineDatabase) -> Callable[[], object]:
     return write
 
 
+@dataclass
+class WindowReport:
+    """每个窗口只保留当窗样本，报告刷盘后复用采样容器。"""
+
+    stream: TextIO
+    seconds: int
+    scale: Scale
+    expected_windows: int
+    number: int = 0
+
+    def write(
+        self,
+        environment: BenchEnvironment,
+        endpoints: list[Endpoint],
+        stats: RequestStats,
+        writes: WriteStats,
+        elapsed: float,
+        no_writers: bool,
+    ) -> None:
+        """每窗单独验收，缺样或请求失败则保留证据并退出。"""
+        self.number += 1
+        missing = [item.name for item in endpoints if not stats.durations.get(item.name)]
+        with writes._lock:
+            payload = report_payload(
+                stats, writes, scale=self.scale, duration=elapsed, no_writers=no_writers
+            )
+            writes.counts.clear()
+            writes.max_waited.clear()
+            writes.max_held.clear()
+        payload.update(
+            window=self.number,
+            expected_windows=self.expected_windows,
+            window_seconds=self.seconds,
+            missing_endpoints=missing,
+            active_tasks=len(asyncio.all_tasks()),
+            python_heap_bytes=tracemalloc.get_traced_memory()[0],
+            database_bytes=environment.paths.database_file.stat().st_size,
+            ok=bool(endpoints) and not missing and not stats.failures,
+        )
+        self.stream.write(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n")
+        self.stream.flush()
+        if not payload["ok"]:
+            raise RuntimeError(f"第 {self.number} 窗缺样 {missing}，请求失败 {stats.failures}")
+        stats.durations.clear()
+        stats.failures.clear()
+
+
 async def run_bench(
-    environment: BenchEnvironment, duration: float, *, no_writers: bool = False
+    environment: BenchEnvironment,
+    duration: float,
+    *,
+    no_writers: bool = False,
+    windows: WindowReport | None = None,
 ) -> tuple[RequestStats, WriteStats]:
     """同时跑请求和后台写入，收集两张表的数据。"""
     stats = RequestStats()
@@ -788,7 +848,8 @@ async def run_bench(
             add_write_timing_observer(write_stats.record)
             observing = True
 
-            deadline = time.perf_counter() + duration
+            start = time.perf_counter()
+            deadline = start + duration
             stop = asyncio.Event()
             background = []
             if not no_writers:
@@ -813,9 +874,27 @@ async def run_bench(
                         )
                 for interval, action in background:
                     group.create_task(_background_writer(stop, interval, action))
-                await asyncio.sleep(duration)
+                previous = start
+                if windows is not None:
+                    for offset in range(windows.seconds, int(duration), windows.seconds):
+                        await asyncio.sleep(start + offset - time.perf_counter())
+                        now = time.perf_counter()
+                        windows.write(
+                            environment, endpoints, stats, write_stats, now - previous, no_writers
+                        )
+                        previous = now
+                await asyncio.sleep(deadline - time.perf_counter())
                 # 让在途请求自己跑完，避免取消把最后一条误记成 500；写门闩上限保证不会无限等。
                 stop.set()
+            if windows is not None:
+                windows.write(
+                    environment,
+                    endpoints,
+                    stats,
+                    write_stats,
+                    time.perf_counter() - previous,
+                    no_writers,
+                )
     finally:
         if observing:
             remove_write_timing_observer(write_stats.record)
@@ -899,6 +978,7 @@ def report_payload(
             "count": len(samples),
             "p50_ms": linear_percentile(samples, 0.5),
             "p95_ms": linear_percentile(samples, 0.95),
+            "p99_ms": linear_percentile(samples, 0.99),
             "max_ms": max(samples),
             "non_2xx": stats.failures[name],
         }
@@ -969,13 +1049,15 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="把本次压测结果另存为 JSON，供发布门禁读取",
     )
+    parser.add_argument("--window-seconds", type=int, help="耐久采样窗口秒数，须整除压测时长")
+    parser.add_argument("--jsonl-report", type=Path, help="每窗追加一行的全新报告路径")
     return parser.parse_args(arguments)
 
 
 def main(arguments: list[str] | None = None) -> int:
     """生成假数据并压测；数据只在 --workdir，不碰真实数据根目录。"""
     args = parse_args(arguments)
-    if args.duration <= 0:
+    if not math.isfinite(args.duration) or args.duration <= 0:
         raise ValueError("--duration 必须大于 0")
     if args.expressions < 1 or args.jargons < 1 or args.emojis < 2:
         raise ValueError("--expressions、--jargons 至少 1，--emojis 至少 2")
@@ -992,6 +1074,29 @@ def main(arguments: list[str] | None = None) -> int:
         min(args.vectors, args.expressions),
         args.seed,
     )
+    if args.window_seconds is not None or args.jsonl_report is not None:
+        if args.serial or args.json_report or not args.jsonl_report or not args.window_seconds:
+            raise ValueError(
+                "分窗模式须同时指定 --window-seconds 和 --jsonl-report，不能混用其他模式"
+            )
+        if args.window_seconds < 1 or args.duration % args.window_seconds:
+            raise ValueError("--window-seconds 必须为整除压测时长的正整数")
+        args.jsonl_report.parent.mkdir(parents=True, exist_ok=True)
+        with args.jsonl_report.open("x", encoding="utf-8", newline="\n") as stream:
+            windows = WindowReport(
+                stream, args.window_seconds, scale, int(args.duration / args.window_seconds)
+            )
+            with open_environment(args.workdir, scale) as environment:
+                tracemalloc.start()
+                try:
+                    asyncio.run(
+                        run_bench(
+                            environment, args.duration, no_writers=args.no_writers, windows=windows
+                        )
+                    )
+                finally:
+                    tracemalloc.stop()
+        return 0
     with open_environment(args.workdir, scale) as environment:
         if args.serial:
             print(
