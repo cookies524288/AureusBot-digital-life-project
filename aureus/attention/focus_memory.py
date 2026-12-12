@@ -126,6 +126,9 @@ class FocusMemory:
         self.store = store
         self.timeline = timeline
         self.inbox_store = inbox_store
+        self.project_many: (
+            Callable[[Sequence[TimelineRecord]], Awaitable[list[TimelineRecord]]] | None
+        ) = None
         self._compact_retry_at: datetime | None = None
         self._selection_retry_at: datetime | None = None
         self._compact_lock = asyncio.Lock()
@@ -323,9 +326,12 @@ class FocusMemory:
     async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""
         timeline_ids = [record_id for source, record_id in keys if source == "timeline"]
-        timeline_records = await self.timeline.async_read(
-            lambda: {identifier: self.timeline.get(identifier) for identifier in timeline_ids}
-        )
+        timeline_records: dict[int, TimelineRecord] = {}
+        if timeline_ids:
+            records = await self.timeline.async_read(self.timeline.get_many, timeline_ids)
+            if self.project_many is not None:
+                records = await self.project_many(records)
+            timeline_records = {record.id: record for record in records}
         inbox_ids = [record_id for source, record_id in keys if source == "inbox"]
         inbox_records: dict[int, TimelineRecord] = {}
         if inbox_ids and self.inbox_store is not None:

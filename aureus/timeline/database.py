@@ -672,6 +672,14 @@ class TimelineDatabase:
             return None
         return self._record_from_row(row)
 
+    def get_many(self, identifiers: Iterable[int]) -> list[TimelineRecord]:
+        """一次读取指定编号中存在的记录，不保证顺序。"""
+        rows = self._connection().execute(
+            "SELECT * FROM timeline WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(identifiers)),),
+        )
+        return [self._record_from_row(row) for row in rows]
+
     def find_inbox_message(self, inbox_message_id: int) -> TimelineRecord | None:
         """按收件箱序号取已写入的时间线消息；只读，走表达式索引。"""
         if type(inbox_message_id) is not int:

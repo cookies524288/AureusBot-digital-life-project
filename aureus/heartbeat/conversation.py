@@ -207,6 +207,8 @@ class ConversationFlow:
         )
         self.context._focus_memory = deps.memory.focus_memory
         self.chat_history = self.context.chat_history
+        if deps.memory.focus_memory is not None:
+            deps.memory.focus_memory.project_many = self.chat_history.project_many
         if working_memory is not None:
             working_memory.project = self.chat_history.project
             working_memory.project_many = self.chat_history.project_many
