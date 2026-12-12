@@ -45,6 +45,7 @@ VISIBILITY = VisibilityScope.GROUP
         "other_query_revoked",
         "expression_revoked",
         "before_first_call",
+        "paragraph_revoked_before_first_call",
     ],
 )
 async def test_private_fact_reaches_group_planner_and_replyer(
@@ -62,7 +63,8 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         consolidation_extract_enabled=True,
         heuristic_recall_enabled=automatic,
     )
-    if automatic and mode != "automatic_default":
+    paragraph_only = mode == "paragraph_revoked_before_first_call"
+    if automatic and mode != "automatic_default" and not paragraph_only:
         config = config.model_copy(update={"heuristic_fact_max_results": 1})
     index = MemoryIndex(path, timeline, clock, config=config)
     index.open()
@@ -70,6 +72,7 @@ async def test_private_fact_reaches_group_planner_and_replyer(
     allowed = {private, KEY}
     original = "每回拍照时我最爱用的是远晴镜头。"
     fact = "阿禾的常用摄影器材是远晴镜头。"
+    paragraph = "阿禾谈起远晴镜头。" if paragraph_only else "阿禾分享了最近的拍摄心得。"
     ordinary = "远晴镜头与竹质三脚架的保养记录"
     planner_reference = "规划器产出的合成回复参考"
     private_message = Perception(
@@ -138,14 +141,17 @@ async def test_private_fact_reaches_group_planner_and_replyer(
     heart.attach_channel("qq", lambda outgoing: None)
     heart.set_inbox_route_filter(lambda key: key in allowed)
     search = index.search
+    recalled: list[str] = []
 
     def search_and_revoke(words: Sequence[str], *args: Any, **kwargs: Any) -> list[MemoryHit]:
         if mode == "other_query_revoked" and tuple(words) == ("竹质三脚架",):
             allowed.remove(private)
-        return search(words, *args, **kwargs)
+        hits = search(words, *args, **kwargs)
+        recalled.extend(hit.text for hit in hits if hit.requires_summary_recheck)
+        return hits
 
     async def jargon_reference(_job: object, selected_keys: list[str] | None = None) -> str:
-        if mode == "before_first_call":
+        if mode == "before_first_call" or paragraph_only:
             allowed.discard(private)
         return "合成黑话参考"
 
@@ -168,7 +174,7 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         window = source.next_window(1)
         assert window is not None
         proposal = {
-            "summary": fact,
+            "summary": paragraph,
             "entities": [],
             "relations": [],
             "facts": [
@@ -205,7 +211,11 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         await heart.wait_for_thought()
         await heart.beat()
         names = [request.organ_id for request in requests]
-        if mode == "other_query_revoked":
+        if paragraph_only:
+            assert set(recalled) == {paragraph}
+            assert private not in allowed
+            assert names == []
+        elif mode == "other_query_revoked":
             assert names == ["planner"]
         else:
             expected = ["planner", "planner"]

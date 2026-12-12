@@ -9,6 +9,7 @@ import pytest
 from aureus.body import Body
 from aureus.common import BodyConfig, HeartbeatConfig, HormonesConfig, JudgeConfig, ManualClock
 from aureus.heartbeat import Heartbeat
+from aureus.heartbeat.planner_arguments import MISSING_TOOL_CALLS_FEEDBACK
 from aureus.hormones import HormoneKind, Hormones, HormoneTrigger
 from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse
@@ -205,13 +206,15 @@ async def test_cold_shoulder_limit_does_not_force_a_reply_without_a_valid_plan(e
     rig, _ = env.build(
         [_judgment(1.0), _judgment(0.0), calm],
         config=ANGRY,
-        plans=[reply, DECLINE, "无法解析"],
+        plans=[reply, DECLINE] + ["无法解析"] * 3,
     )
     await rig.exchange("骂你骂你")
     await rig.exchange("再骂你")
     await rig.exchange("还骂你")
 
-    assert rig.organ_ids().count("planner") == 3
+    planners = [request for request in rig.organs.requests if request.organ_id == "planner"]
+    feedback = [request.prompt.count(MISSING_TOOL_CALLS_FEEDBACK) for request in planners]
+    assert feedback == [0, 0, 0, 1, 1]
     assert len(rig.records(EVENT_REPLY_DECLINED)) == 1
     assert len(rig.replies()) == 1
 

@@ -29,6 +29,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERY_FAILED,
 )
+from aureus.heartbeat.planner_arguments import MISSING_TOOL_CALLS_FEEDBACK
 from aureus.identity import Identity
 from aureus.organs import (
     CallAttempt,
@@ -364,6 +365,10 @@ async def test_low_energy_review_silence_or_repeat_rejection_does_not_send(
     await rig.exchange("今天面试被拒了")
 
     expected = ["planner", "replyer", "planner"]
+    if second_plan == "坏格式":
+        expected.append("planner")
+        assert MISSING_TOOL_CALLS_FEEDBACK not in rig.organs.requests[2].prompt
+        assert rig.organs.requests[3].prompt.count(MISSING_TOOL_CALLS_FEEDBACK) == 1
     if second_plan == REVISED_PLAN:
         expected.extend(("replyer", "planner"))
     assert rig.organ_ids() == expected
@@ -448,10 +453,14 @@ async def test_group_prompt_keeps_speaker_persona_and_silence(
 async def test_a_broken_planner_keeps_silent(
     made: list[Rig], tmp_path: Path, planner_outcome: str | BaseException
 ) -> None:
-    rig = make_rig(made, tmp_path, planner=[planner_outcome])
+    attempts = 3 if isinstance(planner_outcome, str) else 1
+    rig = make_rig(made, tmp_path, planner=[planner_outcome] * attempts)
     await rig.exchange("在吗")
 
-    assert rig.organ_ids() == ["planner"]
+    assert rig.organ_ids() == ["planner"] * attempts
+    assert MISSING_TOOL_CALLS_FEEDBACK not in rig.organs.requests[0].prompt
+    for request in rig.organs.requests[1:]:
+        assert request.prompt.count(MISSING_TOOL_CALLS_FEEDBACK) == 1
     assert rig.sent == []
     assert rig.my_messages() == []
 
