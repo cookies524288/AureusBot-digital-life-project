@@ -77,6 +77,21 @@ def _snapshot(
     )
 
 
+def test_overview_limits_regular_contacts_before_robots_and_extras(
+    directory: PeopleDirectory,
+) -> None:
+    extra = directory.meet("qq", "extra")
+    robot = directory.meet("qq", "robot")
+    omitted = directory.meet("qq", "omitted")
+    newest = directory.meet("qq", "newest")
+    directory.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
+
+    rows = directory.overview(limit=1, extra_ids=iter([extra.id, robot.id, newest.id, extra.id]))
+    assert [row.person for row in rows] == [newest, robot, extra]
+    assert rows[1].robot is not None and rows[1].robot.verified
+    assert [row.person for row in directory.overview(limit=None)] == [newest, omitted, robot, extra]
+
+
 def test_overview_profile_summary_batch(directory: PeopleDirectory, tmp_path: Path) -> None:
     directory.publish_history(
         [

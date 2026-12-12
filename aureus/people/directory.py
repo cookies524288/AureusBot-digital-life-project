@@ -11,7 +11,6 @@ from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
-from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
@@ -26,6 +25,7 @@ from aureus.people.history import (
     HistoricalRecord,
     PeopleError,
 )
+from aureus.people.person import Person, PersonKind, PersonOverview, RobotMark
 from aureus.people.profile_aliases import ProfileAliases
 from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
 from aureus.people.profile_refresh import RefreshVisible
@@ -41,25 +41,7 @@ def _temporary_name(platform: str, account_id: str) -> str:
     return f"{label.upper()} {account_id}" if label else account_id
 
 
-class PersonKind(StrEnum):
-    """这个人是谁。"""
-
-    USER = "user"  # 用户本人，只有一个
-    CONTACT = "contact"  # 其他人
-
-
 MarkSource = Literal["planner", "maintainer"]
-
-
-@dataclass(frozen=True)
-class RobotMark:
-    """当前人物级机器人标记（D167）。"""
-
-    person_id: int
-    marked_at: datetime
-    marked_by: str
-    verified: bool
-    reason: str
 
 
 @dataclass(frozen=True)
@@ -71,42 +53,6 @@ class PersonAccountLink:
     account_id: str
     owner_person_id: int
     owner_name: str
-
-
-@dataclass(frozen=True)
-class Person:
-    """一份人物档案。"""
-
-    id: int
-    kind: PersonKind
-    # 用户是身份配置里的称呼；其他人优先用来信显示名，没有时是临时称呼（D130）。
-    name: str
-    first_seen: datetime
-
-    @property
-    def is_user(self) -> bool:
-        """是不是用户本人。"""
-        return self.kind is PersonKind.USER
-
-
-@dataclass(frozen=True)
-class PersonOverview:
-    """人物概览一行需要的资料；不包含完整分平台画像（3.131）。
-
-    ``affinity`` 与旧卡片一致：用户没有变化时是用户初值，联系人没有变化时是陌生人
-    初值；``affinity_recorded`` 只表示该联系人有没有真实的好感变化记录，用来决定
-    是否进入「其他用户」分组。``linked_accounts`` 是关联组内全部账号的并集，
-    只用于计算账号数和平台数，不把别人的字段带到卡片上。
-    """
-
-    person: Person
-    accounts: tuple[tuple[str, str], ...]
-    linked_accounts: tuple[tuple[str, str], ...]
-    profile_summary: str
-    has_history: bool
-    affinity: float | None
-    affinity_recorded: bool
-    robot: RobotMark | None
 
 
 class PeopleDirectory:
@@ -894,127 +840,14 @@ class PeopleDirectory:
         now = self._clock.now().timestamp()
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
-            people = self._overview_people(conn, limit, extras)
-            if not people:
-                return []
-            root_of, members_by_root = overview_queries.link_groups(conn)
-            person_ids = [person.id for person, _ in people]
-            member_ids = set(person_ids)
-            for person_id in person_ids:
-                root = root_of.get(person_id, person_id)
-                member_ids.update(members_by_root.get(root, ()))
-            accounts = overview_queries.accounts(conn, sorted(member_ids))
-            with_history = overview_queries.with_history(conn, person_ids)
-            summaries = overview_queries.summaries(
+            return overview_queries.read_overview(
                 conn,
-                person_ids,
-                root_of,
-                members_by_root,
-                now,
-                refresh_visible or self.profile_refresh_visible,
+                limit=limit,
+                extra_ids=extras,
+                affinity=affinity,
+                now=now,
+                refresh_visible=refresh_visible or self.profile_refresh_visible,
             )
-            affinities, recorded = self._overview_affinity(conn, people, affinity)
-            result: list[PersonOverview] = []
-            for person, robot in people:
-                root = root_of.get(person.id, person.id)
-                linked: set[tuple[str, str]] = set()
-                for member in members_by_root.get(root, (person.id,)):
-                    linked.update(accounts.get(member, ()))
-                result.append(
-                    PersonOverview(
-                        person=person,
-                        accounts=accounts.get(person.id, ()),
-                        linked_accounts=tuple(sorted(linked)),
-                        profile_summary=summaries.get(person.id, ""),
-                        has_history=person.id in with_history,
-                        affinity=affinities.get(person.id),
-                        affinity_recorded=person.id in recorded,
-                        robot=robot,
-                    )
-                )
-            return result
-
-    @staticmethod
-    def _overview_people(
-        conn: sqlite3.Connection, limit: int | None, extra_ids: Sequence[int]
-    ) -> list[tuple[Person, RobotMark | None]]:
-        placeholders = ", ".join("?" for _ in extra_ids)
-        top_limit = "" if limit is None else "LIMIT ?"
-        rows = conn.execute(
-            f"""
-            WITH top AS (
-                SELECT id FROM people
-                ORDER BY kind='user' DESC, first_seen DESC, id DESC
-                {top_limit}
-            )
-            SELECT people.id, people.kind, people.name, people.first_seen,
-                   mark.marked_at, mark.marked_by, mark.verified, mark.reason
-            FROM (
-                SELECT id, 0 AS extra FROM top
-                UNION ALL
-                SELECT person_id, 1 FROM robot_marks
-                WHERE person_id NOT IN (SELECT id FROM top)
-                UNION ALL
-                SELECT id, 2 FROM people
-                WHERE id IN ({placeholders})
-                  AND id NOT IN (SELECT id FROM top)
-                  AND id NOT IN (SELECT person_id FROM robot_marks)
-            ) chosen
-            JOIN people ON people.id = chosen.id
-            LEFT JOIN robot_marks mark ON mark.person_id = people.id
-            ORDER BY chosen.extra, people.kind='user' DESC, people.first_seen DESC,
-                     people.id DESC
-            """,
-            ((*extra_ids,) if limit is None else (limit, *extra_ids)),
-        ).fetchall()
-        result: list[tuple[Person, RobotMark | None]] = []
-        for row in rows:
-            mark = (
-                RobotMark(
-                    int(row["id"]),
-                    datetime.fromisoformat(row["marked_at"]),
-                    str(row["marked_by"]),
-                    bool(row["verified"]),
-                    str(row["reason"]),
-                )
-                if row["marked_at"] is not None
-                else None
-            )
-            result.append(
-                (
-                    Person(
-                        id=int(row["id"]),
-                        kind=PersonKind(row["kind"]),
-                        name=str(row["name"]),
-                        first_seen=datetime.fromisoformat(row["first_seen"]),
-                    ),
-                    mark,
-                )
-            )
-        return result
-
-    @staticmethod
-    def _overview_affinity(
-        conn: sqlite3.Connection,
-        people: Sequence[tuple[Person, RobotMark | None]],
-        affinity: AffinityBook | None,
-    ) -> tuple[dict[int, float], set[int]]:
-        if affinity is None:
-            return {}, set()
-        values = affinity.current_many(conn, [person.id for person, _ in people])
-        user_ids = {person.id for person, _ in people if person.is_user}
-        recorded = set(values) - user_ids
-        filled: dict[int, float] = {}
-        for person, _ in people:
-            value = values.get(person.id)
-            if value is None:
-                value = (
-                    affinity.config.user_initial_affinity
-                    if person.is_user
-                    else affinity.config.stranger_affinity
-                )
-            filled[person.id] = value
-        return filled, recorded
 
     def visible_profile_sections(
         self, person_id: int, *, refresh_visible: RefreshVisible | None = None
