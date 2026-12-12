@@ -36,6 +36,10 @@ def test_release_is_opt_in_and_appends_the_gate() -> None:
     daily = build_checks("daily")
     released = build_checks("daily", release=True)
     assert not any(name.startswith("发布门禁") for name, _command in daily)
+    wheel = [sys.executable, str(check.PROJECT_ROOT / "scripts" / "check_wheel.py")]
+    assert all(command != wheel for _, command in daily)
+    assert released[:-2] == daily
+    assert released[-2][1] == wheel
     name, command = released[-1]
     assert name == "发布门禁（release_gate）"
     assert any(
@@ -43,6 +47,21 @@ def test_release_is_opt_in_and_appends_the_gate() -> None:
         for item in command
     )
     assert "--strict" in command
+
+
+def test_failed_wheel_check_fails_release(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commands: list[list[str]] = []
+
+    def run(_name: str, command: list[str]) -> bool:
+        commands.append(command)
+        return str(check.PROJECT_ROOT / "scripts" / "check_wheel.py") not in command
+
+    monkeypatch.setattr(check, "run", run)
+    assert main(["--release"]) == 1
+    assert "--strict" in commands[-1]
+    assert "未通过：安装包（check_wheel）" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("arguments", [[], ["--release"]])

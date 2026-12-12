@@ -250,9 +250,13 @@ DAILY_RESET_HOUR = 4
 | `uv run python scripts/check.py` / `--daily` | 日常入口：静态检查 + 不依赖真实浏览器/本机回环服务/独立系统子进程的确定性测试 |
 | `uv run python scripts/check.py --all` | 完整门禁：相同静态检查 + 每条 pytest 测试；发布前运行，包含浏览器、合成回环 OneBot 和 CLI/系统工具子进程 |
 | `uv run python scripts/check.py --integration` | 相同静态检查 + 只运行标记的补充测试 |
-| `uv run python scripts/check.py --release` | 在所选套件后追加严格发布门禁：干净提交、合成数据后端压测、串行单用户列表、新壳浏览器刷新/切页/点击、临时空库迁移；默认日常入口不变 |
+| `uv run python scripts/check.py --release` | 在所选套件后追加离线安装包检查和严格发布门禁：干净提交、合成数据后端压测、串行单用户列表、新壳浏览器刷新/切页/点击、临时空库迁移；默认日常入口不变 |
 
 `browser`、`qq_integration`、`cli_integration` 只标记实际需要浏览器、回环服务或独立进程的测试。pytest 模拟 DOM、FastAPI `TestClient`、`httpx.MockTransport` 等不跨这些边界的测试仍留在日常套件。集成测试使用本地浏览器和合成回环 OneBot，不需要真实 QQ、外网或凭据。完整套件不受 pytest 标记过滤。三个套件入口均可加 `--collect-only`，此时只列出测试 ID，不执行静态检查或测试；`--collect-only` 不与 `--release` 同用。
+
+**安装包核验（D381）**：在干净的候选提交中运行 `uv run --no-sync python scripts/check_wheel.py`，要求本机已缓存构建依赖。它在临时目录离线构建 Python 安装包（wheel），核对运行代码、静态资源、数据库迁移、主许可证与第三方代码清单。也可在命令末尾传入一个待发 `.whl` 文件的路径，只检查该文件。验收以待发文件为准，保留提交号、包的 SHA-256 摘要和检查结果。离线构建成功不代表目标机器已具备运行依赖。
+
+**交付放行**：在干净 Windows 环境用待发包和实际交付的依赖安装，离开源码目录核对加载位置；用合成数据验证新建、从支持的旧版本升级、中断后恢复、重新打开，以及控制台资源加载。按发行方式核对 [项目许可证](../LICENSE)、[第三方清单](../THIRD_PARTY.md)、依赖及素材授权，落实对应源码获取与通知义务。不能以包内存在许可证代替合规审查。保存各步骤结果与同一候选的严格报告；有失败或缺证据就不放行。
 
 **后端分窗耐久验证（D382）**：在独立新目录运行 `uv run python -m scripts.bench_web_load --workdir .bench/soak-day1 --duration 86400 --window-seconds 60 --jsonl-report .bench/soak-day1.jsonl`。先用 `--duration 120` 和另一组新路径试跑。窗口秒数须整除总时长，报告每行一窗，不覆盖旧报告；长测前确认磁盘空间。缺失端点或非 2xx 会失败。检查退出码、每窗 `ok`、连续窗号及末窗等于 `expected_windows`，中断留下的不完整报告不能验收。
 

@@ -103,6 +103,12 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
     if release:
         checks.append(
             (
+                "安装包（check_wheel）",
+                [sys.executable, str(PROJECT_ROOT / "scripts" / "check_wheel.py")],
+            )
+        )
+        checks.append(
+            (
                 "发布门禁（release_gate）",
                 [
                     sys.executable,
