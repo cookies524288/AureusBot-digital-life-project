@@ -51,6 +51,8 @@
 
 空闲心跳按 `heartbeat.associative_thought_interval_minutes` 检查联想机会，开关为 `heartbeat.associative_thoughts_enabled`。规划器可自由写独白或沉默，也可随同独白建议一条想说或想问的事项。独白进入私有时间线，受限素材生成的独白和事项沿用会话范围。观察页按重要度展示待办，翻群时结合话题与打扰成本选择是否使用；对应发言确认送达后结算。[联想生成](../../aureus/heartbeat/associative_thoughts.py) · [待办与回执](../../aureus/heartbeat/open_loop_runtime.py)
 
+来源会话不明的迁入记忆和黑话也可作为联想素材。观察页显示由它们产生的待办，属于仅供自己回想的事项。相关独白和事项不进入大厅或聊天提示。[取材与来源范围](../../aureus/heartbeat/association_material.py)
+
 `EffectiveActivity` 是持久化到时间线的完成标签。工具请求、冲动候选、`boredom_triggered` 只说明有意尝试；重置无聊时刻所需证据如下。[标签与原件映射](../../aureus/heartbeat/boredom_stimulation.py) · [事件常量](../../aureus/heartbeat/events.py)
 
 | 枚举成员 | 稳定值 | 何时成立 |
