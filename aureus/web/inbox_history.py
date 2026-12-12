@@ -108,7 +108,7 @@ def timeline_page(
     for _ in range(LEGACY_SCAN_BATCHES):
         remaining = limit - len(rows)
         batch_size = max(remaining, min(skip + remaining, LEGACY_SCAN_SIZE))
-        page = history.page(scope, before_id=before_id, limit=batch_size)
+        page = history.page(scope, before_id=before_id, limit=batch_size, received_only=True)
         identifiers = [row.metadata.get("message_id") for row in page]
         canonical = store.existing_message_ids(
             key, (value for value in identifiers if isinstance(value, str) and value)

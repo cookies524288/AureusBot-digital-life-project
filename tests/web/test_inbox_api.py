@@ -279,7 +279,10 @@ class _CappedHistory:
         self.highest = highest
         self.calls: list[tuple[int | None, int]] = []
 
-    def page(self, _route: object, *, before_id: int | None, limit: int) -> list[TimelineRecord]:
+    def page(
+        self, _route: object, *, before_id: int | None, limit: int, received_only: bool
+    ) -> list[TimelineRecord]:
+        assert received_only
         self.calls.append((before_id, limit))
         end = before_id if before_id is not None else self.highest + 1
         return [
@@ -549,6 +552,60 @@ def test_legacy_history_pages_across_live_boundary_without_guessing(tmp_path: Pa
         assert catalog["archives"][0]["archive"] == "timeline"
         legacy = rig.client.get(UNCATEGORIZED, params={"source": "timeline"}).json()
         assert [row["content"] for row in legacy["messages"]] == ["未归类"]
+    finally:
+        rig.close()
+
+
+def test_linked_qq_private_history_never_lists_own_reply_as_incoming(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    key = ConversationKey("qq", "1", "private", "3")
+    rig = ConfigRig(
+        tmp_path, inbox_store=store, allows_inbox_conversation=lambda other: other == key
+    )
+    route = {
+        "channel": "qq",
+        "account_id": "1",
+        "message_type": "private",
+        "recipient_id": "3",
+        "temporary_group_id": None,
+    }
+    try:
+        rig.log_in()
+        rig.timeline.append(
+            "message",
+            "绑定用户来信",
+            ActorType.USER,
+            "3",
+            VisibilityScope.USER_ONLY,
+            metadata={**route, "message_id": "10", "trust": "verified_user"},
+        )
+        rig.timeline.append(
+            "message",
+            "己方草稿",
+            ActorType.ME,
+            visibility=VisibilityScope.USER_ONLY,
+            metadata={**route, "to_user": True},
+        )
+        store.add_delivered(
+            Perception(
+                "qq",
+                "1",
+                "已投递回复",
+                VisibilityScope.USER_ONLY,
+                TrustLevel.VERIFIED_USER,
+                route=MessageRoute("1", "private", "3", "11"),
+            ),
+            sender_name="Bot",
+        )
+        params = {"platform": "qq", "account_id": "1", "kind": "private", "recipient_id": "3"}
+        page = rig.client.get(MESSAGES, params=params).json()
+        assert [
+            (row["source"], row["direction"], row["platform_message_id"], row["content"])
+            for row in page["messages"]
+        ] == [
+            ("inbox", "outgoing", "11", "已投递回复"),
+            ("timeline", "incoming", "10", "绑定用户来信"),
+        ]
     finally:
         rig.close()
 
