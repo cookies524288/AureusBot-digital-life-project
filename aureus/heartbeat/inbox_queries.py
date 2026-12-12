@@ -377,6 +377,47 @@ class InboxQueries:
                 ).fetchone()[0]
             )
 
+    def message_high_water(self) -> int:
+        """原件清理后仍保持递增的收件箱序号。"""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return database.execute(
+                "SELECT high_water FROM inbox_message_sequence WHERE id=1"
+            ).fetchone()[0]
+
+    def has_dialogue_response(
+        self,
+        conversation: ConversationKey,
+        sender_id: str,
+        visibility: VisibilityScope,
+        *,
+        after_id: int | None,
+        delivered: datetime,
+        until: datetime,
+    ) -> bool:
+        """只认实际到达的可信入站原件；旧锚点无水位，无法证明同刻的先后。"""
+        comparison = ">" if after_id is None else ">="
+        with closing(open_connection(self._path, read_only=True)) as database:
+            return (
+                database.execute(
+                    f"""SELECT 1 FROM inbox_messages m JOIN inbox_conversations c
+                    ON m.conversation_id = c.id WHERE {_KEY} AND m.id > ?
+                    AND m.direction = 'incoming' AND m.sender_id = ? AND m.sender_id != c.account_id
+                    AND m.visibility = ? AND m.trust IN (?, ?)
+                    AND m.received_at {comparison} ? AND m.received_at <= ? LIMIT 1""",
+                    (
+                        *conversation.parameters(),
+                        after_id or 0,
+                        sender_id,
+                        visibility,
+                        TrustLevel.VERIFIED_USER,
+                        TrustLevel.VERIFIED_CONTACT,
+                        delivered.astimezone(UTC).isoformat(),
+                        until.astimezone(UTC).isoformat(),
+                    ),
+                ).fetchone()
+                is not None
+            )
+
     def global_history_revision(self) -> int:
         """返回所有会话原件撤回或清理的最大序号。"""
         with closing(open_connection(self._path, read_only=True)) as database:

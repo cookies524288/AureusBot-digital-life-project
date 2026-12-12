@@ -31,7 +31,7 @@ from aureus.heartbeat.conversation_round import (
     _SummaryRecallChangedError,
     _time_phase,
 )
-from aureus.heartbeat.dialogue_format import planning_trigger
+from aureus.heartbeat.dialogue_format import planning_trigger, viewport_messages
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallPayload,
@@ -515,7 +515,11 @@ class ConversationPlanning:
             )
         prompt = build_plan_prompt(
             () if viewport_mode else job.history,
-            "当前页面消息见下方伪 CLI 窗口。" if viewport_mode else job.messages,
+            viewport_messages(
+                "当前页面消息见下方伪 CLI 窗口。", job.messages, job.user_name, self._timezone
+            )
+            if viewport_mode
+            else job.messages,
             job.user_name,
             self._timezone,
             with_agenda=options.agenda,

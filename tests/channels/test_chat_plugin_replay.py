@@ -19,7 +19,7 @@ from aureus.memory.meme_catalog import MemeCatalog
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.channels import test_qq_behavior_replay as scenarios
-from tests.channels.test_native_chat_actions import ActionPeer, choose, png, settle
+from tests.channels.test_native_chat_actions import ActionPeer, native_step, png, settle
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.memory.test_meme_catalog import release, upstream
@@ -266,10 +266,9 @@ async def test_forwarded_words_do_not_authorize_writes_even_from_the_owner(
             )
             == previous
         )
-        choose(replay, "send_asset", name="说明.txt")
         await replay.receive(event(5644, 2522, "", message=shared))
-        await replay.step()
-        await settle(replay)
+        detail = await native_step(replay, "qq_send_asset", "failed", name="说明.txt")
+        assert "转发或卡片里的引文不是当前发件人的素材请求" in detail
         assert not peer.writes and not replay.records("reply_delivered")
         own_text = {"type": "text", "data": {"text": "这是我自己的请求，请帮我提醒讨论群。"}}
         quote = {"type": "reply", "data": {"id": "5644"}}
@@ -366,15 +365,11 @@ async def test_removing_an_asset_after_read_prevents_image_and_file_delivery(
             return classify(data)
 
         monkeypatch.setattr(qq_module, "_image_mime", revoke_after_read)
-        choose(replay, "send_asset", name=name)
         await replay.receive(event(5630, 2520, "把素材给我", group=GROUP))
-        await replay.step()
-        await settle(replay)
+        detail = await native_step(replay, "qq_send_asset", "failed", name=name)
+        assert "当前会话已无该素材授权" in detail
         assert not asset.exists() and not peer.writes
-        assert (
-            not replay.records("reply_delivered")
-            and len(replay.records("reply_delivery_failed")) == 1
-        )
+        assert not replay.records("reply_delivered") and not replay.records("reply_delivery_failed")
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
@@ -521,12 +516,13 @@ async def test_timed_followup_feedback_requires_confirmed_text_delivery(
         await replay.core.heartbeat.flush_channel_records()
         assert not replay.records("dialogue_feedback_delivered")
 
+        previous_thoughts = len(replay.records(EVENT_INNER_MONOLOGUE))
         clock.advance(timedelta(seconds=11))
         await replay.step()
         [recheck] = replay.records("chat_recheck")
         assert recheck.metadata["kind"] == "followup"
         if result == "declined":
-            [thought] = replay.records(EVENT_INNER_MONOLOGUE)
+            [thought] = replay.records(EVENT_INNER_MONOLOGUE)[previous_thoughts:]
             assert thought.content == monologue and thought.visibility is VisibilityScope.PRIVATE
             assert replay.fake.messages.empty()
         else:
@@ -547,10 +543,18 @@ async def test_timed_followup_feedback_requires_confirmed_text_delivery(
         assert expectation is not None and expectation.outcome is Outcome.UNKNOWN
         assert anchor.metadata["recipient"] == "2506"
         if result == "answered":
-            await replay.receive(event(5411, 2506, "另一会话的来信", group=GROUP + 1))
+            clock.advance(timedelta(seconds=1))
+            await replay.receive(
+                event(
+                    5411, 2506, "另一会话的来信", group=GROUP + 1, time=int(clock.now().timestamp())
+                )
+            )
             await replay.step()
             assert feedback.pending_dialogue() == [expectation]
-            await replay.receive(event(5412, 2506, "我听到了，谢谢", group=GROUP))
+            clock.advance(timedelta(seconds=1))
+            await replay.receive(
+                event(5412, 2506, "我听到了，谢谢", group=GROUP, time=int(clock.now().timestamp()))
+            )
         else:
             clock.advance(timedelta(seconds=window))
         await replay.step()
@@ -571,7 +575,7 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
         await replay.receive(event(5500, 2511, "一起商量截止时间", group=GROUP))
         await replay.step()
         topic = "私下约定的蓝色门牌提示"
-        reference = f"参考主人叮嘱：{topic}；只回答当前群聊的问题。"
+        monologue = f"我想参考主人叮嘱：{topic}；只回答当前群聊的问题。"
         saved = await query_from_chat(
             replay,
             monkeypatch,
@@ -584,16 +588,16 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
         )
         assert "已登记" in saved and topic not in saved
         previous_rounds = len(replay.records("reply_reference"))
+        previous_thoughts = len(replay.records(EVENT_INNER_MONOLOGUE))
         seen = []
 
         async def decide(request: OrganRequest) -> OrganResponse:
-            seen.append(topic in dialogue_text(request))
+            prompt = dialogue_text(request)
+            seen.append("【主人限时叮嘱·仅供本轮参考】" in prompt and topic in prompt)
             reply = len(seen) in (2, 3)
             return plan_response(
                 request,
-                {"reply": True, "intent": topic, "reply_reference": reference}
-                if reply
-                else {"reply": False},
+                {"reply": True, "monologue": monologue} if reply else {"reply": False},
             )
 
         monkeypatch.setattr(replay.planner, "process", decide)
@@ -605,7 +609,7 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
                 sent = await asyncio.wait_for(replay.fake.messages.get(), 2)
                 assert sent["group_id"] == str(GROUP)
                 assert sent["message"] == [{"type": "text", "data": {"text": "收到。"}}]
-                await asyncio.gather(*channel._sending)
+                await settle(replay)
         assert seen == [True, True, True, False]
         assert (
             len(replay.records("reply_delivered"))
@@ -613,21 +617,23 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             == 1
         )
         rounds = replay.records("reply_reference")[previous_rounds:]
-        assert [
-            [action["reference"] for action in row.metadata["actions"] if "reference" in action]
-            for row in rounds
-        ] == [[], [reference], [reference], []]
+        first, second = replay.records(EVENT_INNER_MONOLOGUE)[previous_thoughts:]
+        assert first.id != second.id
+        assert [row.metadata.get("reply_monologue_event_id") for row in rounds] == [
+            None,
+            first.id,
+            second.id,
+            None,
+        ]
         recorded_reply_ids = {row.id for row in rounds[1:3]}
         for row in replay.core.timeline.query(TimelineQuery()):
-            metadata = row.metadata.copy()
             if row.id in recorded_reply_ids:
                 assert row.visibility == VisibilityScope.GROUP
-                assert metadata["recipient_id"] == str(GROUP)
-                for action in metadata.pop("actions", []):
-                    evidence = action.copy()
-                    if (evidence.get("action"), evidence.get("status")) == ("reply", "completed"):
-                        evidence.pop("reference", None)
-                    assert topic not in str(evidence)
-            assert topic not in str(metadata)
-            assert topic not in row.content
+                assert row.metadata["recipient_id"] == str(GROUP)
+            assert topic not in str(row.metadata)
+            if row.id in {first.id, second.id}:
+                assert row.visibility is VisibilityScope.PRIVATE
+                assert row.content == monologue
+            else:
+                assert topic not in row.content
         assert replay.fake.messages.empty()

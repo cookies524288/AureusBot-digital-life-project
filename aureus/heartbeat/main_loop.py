@@ -330,8 +330,8 @@ class Heartbeat:
         self._agenda = agenda
         self._feedback = feedback
         feedback_hormones = FeedbackHormones(hormones, mood, timeline, clock)
-        self._dialogue_feedback = (
-            DialogueFeedback(feedback, timeline, clock, feedback_hormones) if feedback else None
+        self._dialogue_feedback = feedback and DialogueFeedback(
+            feedback, timeline, clock, feedback_hormones, inbox_store
         )
         self._agenda_hooks = AgendaHooks(
             agenda, timeline, clock, feedback, timezone, feedback_hormones

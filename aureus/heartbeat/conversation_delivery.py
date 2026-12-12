@@ -41,6 +41,7 @@ from aureus.heartbeat.conversation_round import (
     _time_phase,
     _trace_action,
 )
+from aureus.heartbeat.dialogue_format import viewport_messages
 from aureus.heartbeat.emoji_followups import StartSelection
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.events import (
@@ -480,7 +481,12 @@ class ConversationDelivery:
         used_jargon: list[str] = []
         used_expressions: list[str] = []
         messages = (
-            (job.viewport.snapshot.body_text or "当前页没有消息。")
+            viewport_messages(
+                job.viewport.snapshot.body_text or "当前页没有消息。",
+                job.messages,
+                job.user_name,
+                self._timezone,
+            )
             if job.viewport is not None
             else job.messages
         )

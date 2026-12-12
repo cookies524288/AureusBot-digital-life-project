@@ -568,6 +568,10 @@ async def dispatch_planner_tools[Recall](
                         if isinstance(result, QQNativeResult):
                             reason = "" if result.status == "completed" else result.detail
                             record_tool_status(name, finish_tool, result.status, reason)
+                            if name == "qq_recall" and result.status == "completed":
+                                for pending_call in selected[index + 1 :]:
+                                    mark_not_run(pending_call, "撤回已确认，本轮上下文已失效")
+                                return None, None
                             query_calls.append(call)
                             query_results.append(ToolResult(call.call_id, result.detail))
                             continue

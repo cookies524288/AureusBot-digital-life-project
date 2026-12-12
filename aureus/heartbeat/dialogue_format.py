@@ -119,3 +119,22 @@ def _dialogue_lines(
         if isinstance(records, str)
         else "\n".join(_dialogue_line(record, user_name, timezone) for record in records)
     )
+
+
+def viewport_messages(
+    body: str, records: Sequence[TimelineRecord], user_name: str, timezone: tzinfo | None
+) -> str:
+    """只在当前页正文之外补入本轮已核验的 QQ 通知。"""
+    notices = [
+        record
+        for record in records
+        if record.metadata.get("channel") == "qq"
+        and "inbox_message_id" not in record.metadata
+        and (
+            record.metadata.get("qq_social_notice") == "reaction"
+            or str(record.metadata.get("message_id")).startswith("poke:")
+        )
+    ]
+    if not notices:
+        return body
+    return f"{body}\n\n[本轮通知]\n{_dialogue_lines(notices, user_name, timezone)}"

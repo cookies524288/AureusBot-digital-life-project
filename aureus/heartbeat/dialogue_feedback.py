@@ -8,12 +8,18 @@ from aureus.feedback import PRIOR_CONFIDENCE, FeedbackRecord, FeedbackStore, Out
 from aureus.feedback.store import DIALOGUE_CATEGORIES
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import TrustLevel
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    VisibilityScope,
+)
 
 
 class DialogueFeedback:
-    """反馈持久化到既有账本；重启后按时间线继续观察。"""
+    """反馈持久化到既有账本；重启后按送达锚点继续观察。"""
 
     def __init__(
         self,
@@ -21,9 +27,11 @@ class DialogueFeedback:
         timeline: TimelineDatabase,
         clock: Clock,
         feedback_hormones: FeedbackHormones | None = None,
+        inbox: InboxStore | None = None,
     ) -> None:
         self._store, self._timeline, self._clock = store, timeline, clock
         self._feedback_hormones = feedback_hormones
+        self._inbox = inbox
 
     async def delivered(
         self,
@@ -35,11 +43,14 @@ class DialogueFeedback:
         conversation_kind: str | None,
         person_account: str,
         visibility: VisibilityScope,
+        temporary_group_id: str | None = None,
     ) -> None:
         """登记实际对外送达的行动、对方和完整平台路由。"""
         if self._store.dialogue_window_seconds is None or category not in DIALOGUE_CATEGORIES:
             return
-        reading = await asyncio.to_thread(self._store.confidence, category)
+        water = None
+        if channel == "qq" and self._inbox is not None:
+            water = await asyncio.to_thread(self._inbox.message_high_water)
         anchor = await self._timeline.async_append(
             "dialogue_feedback_delivered",
             "对话反馈观察开始",
@@ -51,11 +62,14 @@ class DialogueFeedback:
                     "account_id": account_id,
                     "recipient_id": recipient,
                     "message_type": conversation_kind,
+                    "temporary_group_id": temporary_group_id,
                 },
+                "inbox_water": water,
                 "recipient": person_account,
                 "visibility": visibility.value,
             },
         )
+        reading = await asyncio.to_thread(self._store.confidence, category)
         expected = reading.value if reading.value is not None else PRIOR_CONFIDENCE
         await asyncio.to_thread(self._store.record_expectation, category, expected, anchor.id)
 
@@ -70,6 +84,26 @@ class DialogueFeedback:
             if anchor is None:
                 continue
             until = anchor.timestamp + timedelta(seconds=seconds)
+            route = anchor.metadata["route"]
+            if route["channel"] == "qq" and self._inbox is not None:
+                found = self._inbox.has_dialogue_response(
+                    ConversationKey(
+                        route["channel"],
+                        route["account_id"],
+                        route["message_type"],
+                        route["recipient_id"],
+                        route.get("temporary_group_id"),
+                    ),
+                    anchor.metadata["recipient"],
+                    VisibilityScope(anchor.metadata["visibility"]),
+                    after_id=anchor.metadata.get("inbox_water"),
+                    delivered=anchor.timestamp,
+                    until=min(until, now),
+                )
+                if found or now >= until:
+                    outcome = Outcome.SUCCESS if found else Outcome.FAILURE
+                    settled.append(self._store.record_outcome(item.id, outcome))
+                continue
             since = anchor.id
             found = False
             while True:

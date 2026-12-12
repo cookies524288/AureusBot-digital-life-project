@@ -284,6 +284,7 @@ def _send_reply_part(
                 account_id=route.account_id if route else None,
                 recipient=route.recipient_id if route else None,
                 conversation_kind=route.kind if route else None,
+                temporary_group_id=route.temporary_group_id if route else None,
                 person_account=target.sender_id,
                 visibility=target.visibility,
             )
@@ -543,6 +544,7 @@ def _after_reply_delivery(
                 account_id=route.account_id if route else None,
                 recipient=route.recipient_id if route else None,
                 conversation_kind=route.kind if route else None,
+                temporary_group_id=route.temporary_group_id if route else None,
                 person_account=target.sender_id,
                 visibility=target.visibility,
             )
@@ -732,6 +734,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
                         account_id=route.account_id if route else None,
                         recipient=route.recipient_id if route else None,
                         conversation_kind=route.kind if route else None,
+                        temporary_group_id=route.temporary_group_id if route else None,
                         person_account=destination.sender_id,
                         visibility=destination.visibility,
                     )

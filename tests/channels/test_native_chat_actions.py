@@ -13,13 +13,16 @@ import pytest
 from PIL import Image
 from websockets.asyncio.server import ServerConnection
 
+from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
+from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.perception import MessageKind, OutgoingMessage, QQChatAction
+from aureus.heartbeat.pseudo_cli import ViewportPage, sync_viewport_page
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from tests.channels import test_qq_behavior_replay as scenarios
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
-from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
@@ -137,12 +140,76 @@ async def settle(replay: Replay) -> None:
     await replay.core.heartbeat.flush_channel_records()
 
 
-def choose(replay: Replay, kind: str, **arguments: Any) -> None:
-    replay.planner.plan = {
-        "reply": True,
-        "intent": "按当前真实消息回应",
-        "qq_action": {"kind": kind, **arguments},
-    }
+async def native_step(
+    replay: Replay,
+    tool_name: str,
+    status: str,
+    *,
+    history_query: ToolCall | None = None,
+    **arguments: Any,
+) -> str:
+    results: list[str] = []
+    requests: list[OrganRequest] = []
+    completes_recall = tool_name == "qq_recall" and status == "completed"
+
+    async def plan(request: OrganRequest) -> OrganResponse:
+        assert request.context["task"] == "plan"
+        requests.append(request)
+        if not request.tool_history and history_query:
+            call = history_query
+        elif not request.tool_history:
+            call = ToolCall(tool_name, "native", arguments)
+        elif request.tool_history[-1].results[0].call_id == "images":
+            [row] = json.loads(request.tool_history[-1].results[0].content)["messages"]
+            assert row["id"] == replay.incoming("7401").id
+            arguments.setdefault("target_record_id", row["id"])
+            call = ToolCall(tool_name, "native", arguments)
+        else:
+            [result] = request.tool_history[-1].results
+            assert result.call_id == "native"
+            results.append(result.content)
+            call = ToolCall("stop", "done", {})
+        calls = (
+            (call, ToolCall("qq_send_face", "later", {"face_id": 0}))
+            if completes_recall
+            else (call,)
+        )
+        return OrganResponse("planner", "", tool_calls=calls)
+
+    before = len(replay.records("reply_reference"))
+    interruptions = len(replay.records(EVENT_PLANNING_INTERRUPTED))
+    delivered = replay.records("reply_delivered")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(replay.planner, "process", plan)
+        await replay.step()
+        await settle(replay)
+    references = replay.records("reply_reference")[before:]
+    assert replay.records("reply_delivered") == delivered
+    interrupted = replay.records(EVENT_PLANNING_INTERRUPTED)[interruptions:]
+    if completes_recall:
+        [interruption] = interrupted
+        assert not references and not results and len(requests) == 1
+        assert interruption.metadata["actions"] == [
+            {"action": "qq_recall", "status": "requested"},
+            {"action": "qq_recall", "status": "completed"},
+            {
+                "action": "qq_send_face",
+                "status": "not_run",
+                "reason": "撤回已确认，本轮上下文已失效",
+            },
+        ]
+        return interruption.content
+    assert not interrupted
+    if tool_name == "qq_poke" and "user_id" in arguments and status == "completed":
+        assert dialogue_text(requests[0]).count("这是一种友好的弱提醒方式") == 1
+    assert len(references) == 1, (tool_name, status, results)
+    [reference] = references
+    actions = [item for item in reference.metadata["actions"] if item["action"] == tool_name]
+    assert [item["status"] for item in actions] == ["requested", status]
+    [detail] = results
+    if status == "failed":
+        assert actions[-1]["reason"] == detail
+    return detail
 
 
 async def until(check: Callable[[], bool]) -> None:
@@ -166,14 +233,9 @@ async def test_native_action_is_one_platform_request_without_fake_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, kind: str, group: int | None
 ) -> None:
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
-        arguments = (
-            {"emoji_id": "76" if kind == "react" else "0"} if kind in {"react", "face"} else {}
-        )
-        choose(replay, kind, **arguments)
         await replay.receive(event(7101, SENDER, "收到这张卡了吗？", group=group))
-        await replay.step()
-        await settle(replay)
         if kind == "face":
+            detail = await native_step(replay, "qq_send_face", "completed", face_id=0)
             assert peer.writes == [
                 (
                     "send_msg",
@@ -184,10 +246,24 @@ async def test_native_action_is_one_platform_request_without_fake_text(
                     },
                 )
             ]
-            assert replay.records("reply_delivered")[0].metadata["message_id"] == "-6001"
+            assert detail == "QQ 已确认动作，消息号 -6001。"
         elif group is None:
+            if kind == "poke":
+                detail = await native_step(replay, "qq_poke", "rejected", user_id=str(SENDER + 1))
+                assert detail == "私聊动作只能选择当前对方。"
+            else:
+                replay.planner.plan = {"reply": True, "mention_target": True}
+                await replay.step()
+                await settle(replay)
             assert not peer.writes and not replay.records("reply_delivered")
         else:
+            target = replay.incoming("7101").id
+            if kind == "react":
+                detail = await native_step(
+                    replay, "qq_react", "completed", target_record_id=target, emoji_id="76"
+                )
+            else:
+                detail = await native_step(replay, "qq_poke", "completed", target_record_id=target)
             assert peer.writes == (
                 [("send_poke", {"group_id": str(group), "user_id": str(SENDER)})]
                 if kind == "poke"
@@ -198,10 +274,7 @@ async def test_native_action_is_one_platform_request_without_fake_text(
                     "get_group_member_info",
                     {"group_id": str(GROUP), "user_id": str(SENDER), "no_cache": True},
                 ) in peer.requests
-            assert (
-                len(replay.records("reply_delivered")) == 1
-                and "message_id" not in replay.records("reply_delivered")[0].metadata
-            )
+            assert detail == "QQ 已确认动作。"
         assert not replay.replyer.calls
 
 
@@ -219,15 +292,37 @@ async def test_unsupported_reaction_records_an_explicit_local_failure(
     reason: str,
 ) -> None:
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
-        choose(replay, "react", emoji_id=emoji)
         await replay.receive(event(-7101, SENDER, "合成贴表情原件", group=group))
-        await replay.step()
-        await settle(replay)
+        key = KEY if group else ConversationKey("qq", str(ACCOUNT), "private", str(SENDER))
+        detail = await native_step(
+            replay,
+            "qq_react",
+            "rejected",
+            target_record_id=replay.incoming("-7101", key).id,
+            emoji_id=emoji,
+        )
+        assert ("emoji_id" if group else "未启用") in detail
 
         assert peer.writes == []
         assert not replay.records("reply_delivered") and not replay.replyer.calls
-        (failure,) = replay.records("reply_delivery_failed")
-        assert reason in failure.content
+        qq, store = replay.core.qq, replay.core.inbox_store
+        assert qq and store
+        original = store.find_platform_message(key, "-7101")
+        assert original and original.perception.route
+        with pytest.raises(OneBotError, match=reason):
+            await qq.send_native_action(
+                OutgoingMessage(
+                    "qq",
+                    key.recipient_id,
+                    "",
+                    MessageKind.REPLY,
+                    "测试",
+                    route=original.perception.route,
+                    visibility=original.perception.visibility,
+                    qq_action=QQChatAction("react", "-7101", emoji),
+                )
+            )
+        assert not peer.writes
 
 
 @pytest.mark.parametrize("failure", ["reject", "timeout", "wrong_group", "wrong_author"])
@@ -240,7 +335,6 @@ async def test_group_reaction_does_not_deliver_on_failed_receipt_or_wrong_origin
         monkeypatch.setattr(
             qq._transport, "_config", qq._config.model_copy(update={"action_timeout_seconds": 0.1})
         )
-        choose(replay, "react", emoji_id="76")
         await replay.receive(event(-7101, SENDER, "合成贴表情原件", group=GROUP))
         if failure == "wrong_group":
             peer.originals["-7101"]["group_id"] = GROUP + 1
@@ -248,17 +342,20 @@ async def test_group_reaction_does_not_deliver_on_failed_receipt_or_wrong_origin
             peer.originals["-7101"]["user_id"] = SENDER + 1
         else:
             peer.failure = failure
-        await replay.step()
-        await settle(replay)
-
+        detail = await native_step(
+            replay,
+            "qq_react",
+            "failed",
+            target_record_id=replay.incoming("-7101").id,
+            emoji_id="76",
+        )
         assert ("get_msg", {"message_id": "-7101"}) in peer.requests
         assert peer.writes == (
             []
             if failure.startswith("wrong_")
             else [("set_msg_emoji_like", {"message_id": "-7101", "emoji_id": "76", "set": True})]
         )
-        (failed,) = replay.records("reply_delivery_failed")
-        assert ("超时" in failed.content) is (failure == "timeout")
+        assert ("超时" in detail) is (failure == "timeout")
         assert not replay.records("reply_delivered") and not replay.replyer.calls
 
 
@@ -273,12 +370,27 @@ async def test_failed_or_unidentified_receipt_is_not_delivered(
             qq._transport, "_config", qq._config.model_copy(update={"action_timeout_seconds": 0.1})
         )
         peer.failure = failure
-        choose(replay, "face", emoji_id="264")
         await replay.receive(event(7101, SENDER, "笑一个", group=GROUP))
-        await replay.step()
-        await settle(replay)
-        assert len(peer.writes) == 1 and len(replay.records("reply_delivery_failed")) == 1
+        detail = await native_step(replay, "qq_send_face", "failed", face_id=264)
+        assert len(peer.writes) == 1 and detail
         assert not replay.records("reply_delivered") and not replay.replyer.calls
+
+
+async def test_viewport_keeps_inbox_message_when_notice_has_same_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer
+) -> None:
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        await replay.receive(event(7149, SENDER, "只在窗口出现一次", group=GROUP))
+        await replay.step()
+        prompt = dialogue_text(replay.planner.calls[-1][1])
+        assert prompt.count("消息 7149]") == 1 and "[本轮通知]" not in prompt
+        original = replay.incoming("7149")
+        page = ViewportPage("合成群", 0, None, False, False, 0, None, (original,))
+        notice = original.model_copy(
+            update={"content": "通知", "metadata": {"channel": "qq", "message_id": "poke:1"}}
+        )
+        enriched = original.model_copy(update={"content": "已富化的消息"})
+        assert sync_viewport_page(page, [enriched, notice]).messages == (enriched,)
 
 
 async def test_inbound_reaction_keeps_actor_target_and_emits_no_extra_bubble(
@@ -319,7 +431,8 @@ async def test_inbound_reaction_keeps_actor_target_and_emits_no_extra_bubble(
             await until(lambda expected=index: len(qq._recent_notices) >= expected)
             await replay.step()
             prompt = dialogue_text(replay.planner.calls[-1][1])
-            assert f"{actor}：对方{verb}你那条消息下的表情：[捂脸]（当前 {count}）" in prompt
+            description = f"{actor}：对方{verb}你那条消息下的表情：[捂脸]（当前 {count}）"
+            assert prompt.count(description) == 1
             assert (
                 "引用消息 -6001" in prompt
                 and '表情回应的原件：{"作者": "你", "原话": "收到。"}' in prompt
@@ -368,9 +481,8 @@ async def test_mention_quotes_the_current_request_but_tags_the_quoted_member_onl
 ) -> None:
     clock = ManualClock(START)
     async with open_replay(tmp_path, monkeypatch, clock, split_reply=True) as replay:
-        await replay.receive(
-            event(7200, SENDER + 1, "我是接收人", group=GROUP + int(invalid == "another_group"))
-        )
+        quoted_group = GROUP + int(invalid == "another_group")
+        await replay.receive(event(7200, SENDER + 1, "我是接收人", group=quoted_group))
         await replay.step()
         peer.bad_member = invalid == "membership"
         if invalid == "revoked":
@@ -380,8 +492,16 @@ async def test_mention_quotes_the_current_request_but_tags_the_quoted_member_onl
             return OrganResponse(request.organ_id, "第一句///第二句")
 
         monkeypatch.setattr(replay.replyer, "process", words)
-        choose(replay, "at", source="quoted")
-        replay.planner.plan["quote_source"] = True
+        quoted = replay.incoming(
+            "7200", ConversationKey("qq", str(ACCOUNT), "group", str(quoted_group))
+        )
+        replay.planner.plan = {
+            "reply": True,
+            "mention_user_id": quoted.actor_id,
+            "quote_source": True,
+        }
+        if invalid == "another_group":
+            replay.planner.plan["target_record_id"] = quoted.id
         await replay.receive(
             event(
                 7201,
@@ -424,13 +544,12 @@ async def test_recall_only_ones_own_delivered_quote_and_do_not_treat_refusal_as_
         key = KEY if group else ConversationKey("qq", str(ACCOUNT), "private", str(SENDER))
         store = replay.core.inbox_store
         assert store and store.find_platform_message(key, "-6001")
-        choose(replay, "recall", source="quoted")
-        for identifier, target, reject in [
-            (7302, "7301", False),
-            (7303, "-6001", True),
-            (7304, "-6001", False),
+        for identifier, target, status in [
+            (7302, "7301", "rejected"),
+            (7303, "-6001", "failed"),
+            (7304, "-6001", "completed"),
         ]:
-            peer.failure = "reject" if reject else ""
+            peer.failure = "reject" if status == "failed" else ""
             await replay.receive(
                 event(
                     identifier,
@@ -443,12 +562,15 @@ async def test_recall_only_ones_own_delivered_quote_and_do_not_treat_refusal_as_
                     ],
                 )
             )
-            await replay.step()
-            await settle(replay)
+            detail = await native_step(replay, "qq_recall", status, message_id=target)
+            if status == "rejected":
+                assert detail == "只能撤回当前会话中自己的已送达消息。"
+            elif status == "completed":
+                assert detail == "回复原件已不可用，未投递。"
             assert bool(store.find_platform_message(key, "-6001")) is (identifier != 7304)
         assert [method for method, _ in peer.writes] == ["send_msg", "delete_msg", "delete_msg"]
         assert peer.writes[-1][1] == {"message_id": "-6001"}
-        assert len(replay.records("reply_delivery_failed")) == 1 and len(replay.replyer.calls) == 1
+        assert not replay.records("reply_delivery_failed") and len(replay.replyer.calls) == 1
 
 
 @pytest.mark.parametrize("reject", [False, True])
@@ -465,7 +587,7 @@ async def test_no_typing_delay_still_waits_for_first_mention_receipt(
             return OrganResponse(request.organ_id, "第一段///第二段")
 
         monkeypatch.setattr(replay.replyer, "process", words)
-        choose(replay, "at")
+        replay.planner.plan = {"reply": True, "mention_target": True}
         peer.hold = asyncio.Event()
         try:
             await replay.receive(event(7220, SENDER, "请喊我一下", group=GROUP))
@@ -553,9 +675,8 @@ async def test_received_poke_filters_bystanders_own_echo_and_cooldown(
     async with open_replay(tmp_path, monkeypatch, clock) as replay:
         qq = replay.core.qq
         assert qq
-        choose(replay, "poke")
 
-        async def poke(actor: int, target: int) -> None:
+        async def poke(actor: int, target: int, *, respond: bool = False) -> None:
             count = len(qq._recent_notices)
             payload = {
                 "post_type": "notice",
@@ -569,6 +690,10 @@ async def test_received_poke_filters_bystanders_own_echo_and_cooldown(
             }
             await peer.send(replay.remote, **payload)
             await until(lambda: len(qq._recent_notices) > count)
+            if respond:
+                detail = await native_step(replay, "qq_poke", "completed", user_id=str(SENDER))
+                assert detail == "QQ 已确认动作。"
+                return
             await replay.step()
             await settle(replay)
 
@@ -576,16 +701,18 @@ async def test_received_poke_filters_bystanders_own_echo_and_cooldown(
             await poke(SENDER, SENDER + 1)
         await poke(ACCOUNT, SENDER)
         assert not replay.planner.calls
+        await poke(SENDER, ACCOUNT, respond=True)
         await poke(SENDER, ACCOUNT)
-        await poke(SENDER, ACCOUNT)
-        assert len(replay.planner.calls) == 1 and not replay.replyer.calls
+        assert not replay.planner.calls and not replay.replyer.calls
+        assert len(replay.records("reply_reference")) == 1
         assert peer.writes == [
             ("send_poke", {"user_id": str(SENDER), **({"group_id": str(GROUP)} if group else {})})
         ]
         clock.advance(timedelta(seconds=65))
         replay.planner.plan = {"reply": False}
         await poke(SENDER, ACCOUNT)
-        assert len(replay.planner.calls) == 2 and len(peer.writes) == 1
+        assert len(replay.planner.calls) == 1 and len(peer.writes) == 1
+        assert len(replay.records("reply_reference")) == 2
 
 
 def png(colour: str) -> bytes:
@@ -631,7 +758,6 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
                 return approved
 
             monkeypatch.setattr(qq, "_read_emoji", revoke_after_read)
-        choose(replay, "resend_image", source="quoted")
         await replay.receive(
             event(
                 7421,
@@ -644,8 +770,12 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
                 ],
             )
         )
-        await replay.step()
-        await settle(replay)
+        detail = await native_step(
+            replay,
+            "qq_resend_image",
+            "completed" if status == "approved" else "failed",
+            target_record_id=replay.incoming("7420").id,
+        )
         if status == "approved":
             assert [params["message"] for _, params in peer.writes] == [
                 [
@@ -655,10 +785,10 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
                     }
                 ]
             ]
-            assert len(replay.records("reply_delivered")) == 1
+            assert detail == "QQ 已确认动作，消息号 -6001。"
         else:
             assert not peer.writes and not replay.records("reply_delivered")
-            assert len(replay.records("reply_delivery_failed")) == 1
+            assert detail
         assert catalog.browse("", 0, 10)[0].use_count == int(status == "approved")
 
 
@@ -683,33 +813,17 @@ async def test_resend_only_the_requested_image_in_returned_history(
         )
         await replay.step()
 
-        async def history(request: OrganRequest) -> OrganResponse:
-            if not request.tool_history:
-                return OrganResponse(
-                    request.organ_id,
-                    "",
-                    tool_calls=(ToolCall("read_platform_history", "images", {"keyword": "风景"}),),
-                )
-            [row] = json.loads(request.tool_history[-1].results[0].content)["messages"]
-            return plan_response(
-                request,
-                {
-                    "reply": True,
-                    "intent": "重发指定位置",
-                    "qq_action": {
-                        "kind": "resend_image",
-                        "source": "history",
-                        "history_record_id": 9876 if forged else row["id"],
-                        "image_number": number,
-                    },
-                },
-            )
-
-        monkeypatch.setattr(replay.planner, "process", history)
         await replay.receive(event(7402, SENDER, "请发回指定图", group=GROUP))
-        await replay.step()
-        await settle(replay)
+        detail = await native_step(
+            replay,
+            "qq_resend_image",
+            "completed" if number == 2 and not forged else "rejected",
+            history_query=ToolCall("read_platform_history", "images", {"keyword": "风景"}),
+            image_number=number,
+            **({"target_record_id": 9876} if forged else {}),
+        )
         if number == 2 and not forged:
+            assert detail == "QQ 已确认动作，消息号 -6001。"
             assert [params["message"] for _, params in peer.writes] == [
                 [
                     {
@@ -719,6 +833,9 @@ async def test_resend_only_the_requested_image_in_returned_history(
                 ]
             ]
         else:
+            assert detail == (
+                "未找到当前会话内有平台编号的指定消息。" if forged else "指定位置没有原图。"
+            )
             assert not peer.writes
         assert not replay.replyer.calls
 
@@ -746,10 +863,13 @@ async def test_approved_asset_actual_image_or_file_receipt(
         image, text = png("green"), b"agenda"
         directory.joinpath("讲义.txt").write_bytes(text)
         directory.joinpath("封面.png").write_bytes(image)
-        choose(replay, "send_asset", name=name)
         await replay.receive(event(7501, SENDER, "把这份素材发给我", group=group))
-        await replay.step()
-        await settle(replay)
+        detail = await native_step(
+            replay,
+            "qq_send_asset",
+            "completed" if name in {"讲义.txt", "封面.png"} else "failed",
+            name=name,
+        )
         if name == "讲义.txt":
             assert peer.writes == [
                 (
@@ -761,8 +881,9 @@ async def test_approved_asset_actual_image_or_file_receipt(
                     },
                 )
             ]
-            assert "message_id" not in replay.records("reply_delivered")[0].metadata
+            assert detail == "QQ 已确认动作。"
         elif name == "封面.png":
+            assert detail == "QQ 已确认动作，消息号 -6001。"
             assert peer.writes[0][1]["message"] == [
                 {"type": "image", "data": {"file": "base64://" + b64encode(image).decode()}}
             ]

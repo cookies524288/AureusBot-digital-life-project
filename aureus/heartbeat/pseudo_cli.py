@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Literal
 
 from aureus.heartbeat.dialogue_format import _dialogue_line
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.timeline import TimelineRecord
 
 ToolCategory = Literal["communicate", "navigation", "memory", "lobby"]
@@ -33,10 +34,15 @@ class ViewportPage:
 
 def sync_viewport_page(page: ViewportPage, enriched: Iterable[TimelineRecord]) -> ViewportPage:
     """把已富化的真实时间线记录投影回当前固定页面。"""
-    replacements = {record.id: record for record in enriched if record.id > 0}
+    replacements = {
+        (record_source_kind(record), record.id): record for record in enriched if record.id > 0
+    }
     if not replacements:
         return page
-    messages = tuple(replacements.get(record.id, record) for record in page.messages)
+    messages = tuple(
+        replacements.get((record_source_kind(record), record.id), record)
+        for record in page.messages
+    )
     if messages == page.messages:
         return page
     return ViewportPage(
