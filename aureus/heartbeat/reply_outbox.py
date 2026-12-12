@@ -116,6 +116,43 @@ class _ConversationOutbox:
         return max(0.0, delay - (now - self.last_sent_at).total_seconds())
 
 
+class _PendingReceipts:
+    """按会话跟踪在途数量，每份回调只能释放自己的投递（D382）。"""
+
+    def __init__(self, wake: Callable[[], None]) -> None:
+        self._wake = wake
+        self._counts: dict[_Address, int] = {}
+
+    def __bool__(self) -> bool:
+        return bool(self._counts)
+
+    def __contains__(self, address: _Address) -> bool:
+        return address in self._counts
+
+    def register(
+        self, address: _Address, activity: Callable[[], None] | None, notify: PartReceipt | None
+    ) -> PartReceipt:
+        self._counts[address] = self._counts.get(address, 0) + 1
+        settled = False
+
+        def receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
+            nonlocal settled
+            if settled:
+                raise RuntimeError("投递回执不能重复结算")
+            settled = True
+            self._counts[address] -= 1
+            if not self._counts[address]:
+                del self._counts[address]
+            if accepted and activity is not None:
+                activity()
+            self._wake()
+            if notify is not None:
+                return notify(segment, accepted)
+            return None
+
+        return receipt
+
+
 class ReplyOutbox:
     """在心跳中投递到期的分段，等待期间只保存已记录的回复。"""
 
@@ -136,7 +173,7 @@ class ReplyOutbox:
         self._wake = wake
         self._conversation_pace = conversation_pace
         self._conversations: dict[_Address, _ConversationOutbox] = {}
-        self._awaiting_receipt: dict[_Address, int] = {}
+        self._awaiting_receipt = _PendingReceipts(wake)
 
     def _typing_delay(self, text: str, pace_multiplier: float) -> float:
         config = self._config
@@ -314,27 +351,6 @@ class ReplyOutbox:
 
         return receipt
 
-    def _track_receipt(
-        self, address: _Address, reply: _Reply, notify: PartReceipt | None
-    ) -> PartReceipt:
-        """交给通道不等于发完；实际回执才能释放驻留投递。"""
-        self._awaiting_receipt[address] = self._awaiting_receipt.get(address, 0) + 1
-
-        def receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
-            remaining = self._awaiting_receipt[address] - 1
-            if remaining:
-                self._awaiting_receipt[address] = remaining
-            else:
-                del self._awaiting_receipt[address]
-            if accepted and reply.on_activity is not None:
-                reply.on_activity()
-            self._wake()
-            if notify is not None:
-                return notify(segment, accepted)
-            return None
-
-        return receipt
-
     def _deliver_due(self, address: _Address, queue: _ConversationOutbox) -> None:
         while queue.replies:
             reply = queue.replies[0]
@@ -360,7 +376,7 @@ class ReplyOutbox:
                 reply.segment_confirmed = None
                 receipt = self._segment_receipt(reply)
             if reply.track_receipts:
-                receipt = self._track_receipt(address, reply, receipt)
+                receipt = self._awaiting_receipt.register(address, reply.on_activity, receipt)
             delivered = self._send(
                 reply.target,
                 content,
