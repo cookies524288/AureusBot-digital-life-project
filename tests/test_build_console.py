@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -162,3 +163,72 @@ def test_checked_staging_is_published_and_failed_build_isolated(
     with pytest.raises(subprocess.CalledProcessError):
         build_console.build_console_bundle(source, dest)
     assert build_console.verify_console_bundle(dest) == published
+
+
+@pytest.mark.parametrize(
+    ("scenario", "error"),
+    [
+        ("same", ""),
+        ("changed", "assets/route-12345678.js"),
+        ("missing", "assets/route-12345678.js.gz"),
+        ("extra", "obsolete.txt"),
+        ("no_manifest", build_console.MANIFEST_NAME),
+        ("manifest_bytes", build_console.MANIFEST_NAME),
+        ("failed", "exit status"),
+    ],
+)
+def test_check_compares_source_without_publishing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    scenario: str,
+    error: str,
+) -> None:
+    source = tmp_path / "source"
+    (source / "node_modules").mkdir(parents=True)
+    bundle = tmp_path / "console"
+    monkeypatch.setattr(build_console, "CONSOLE_SOURCE", source)
+    monkeypatch.setattr(build_console, "CONSOLE_BUNDLE", bundle)
+    monkeypatch.setattr(build_console.shutil, "which", lambda name: name)
+    monkeypatch.setattr(sys, "argv", ["build_console.py", "--check"])
+
+    def simulate(command: list[str], cwd: Path) -> None:
+        assert cwd == source
+        if "build" in command:
+            staging = Path(command[-1])
+            _bundle(staging)
+            if scenario == "failed":
+                raise subprocess.CalledProcessError(1, command)
+            if scenario == "changed":
+                (staging / "assets/route-12345678.js").write_bytes(b"export { }")
+            if scenario == "missing":
+                (staging / "assets/route-12345678.js").write_bytes(b"// new\n" * 100)
+
+    monkeypatch.setattr(build_console, "_run", simulate)
+    _bundle(bundle)
+    hashes = build_console.verify_console_bundle(bundle)
+    if scenario != "no_manifest":
+        data = json.dumps({"version": 1, "files": hashes}, indent=2, sort_keys=True)
+        suffix = "\r\n" if scenario == "manifest_bytes" else "\n"
+        (bundle / build_console.MANIFEST_NAME).write_bytes((data + suffix).encode())
+    if scenario == "extra":
+        (bundle / "obsolete.txt").write_bytes(b"obsolete")
+    assert build_console.verify_console_bundle(bundle) == hashes
+
+    def snapshot() -> dict[Path, tuple[bytes, int]]:
+        return {
+            path: (path.read_bytes(), path.stat().st_mtime_ns)
+            for path in bundle.rglob("*")
+            if path.is_file()
+        }
+
+    before = snapshot()
+    assert build_console.main() == int(bool(error))
+    assert snapshot() == before
+    assert error in capsys.readouterr().err
+
+
+def test_check_and_verify_only_are_exclusive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["build_console.py", "--check", "--verify-only"])
+    with pytest.raises(SystemExit, match="2"):
+        build_console.main()

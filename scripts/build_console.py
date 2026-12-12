@@ -191,17 +191,43 @@ def build_console_bundle(source: Path, destination: Path) -> int:
     return len(hashes)
 
 
+def check_console_bundle(source: Path, bundle: Path) -> int:
+    """独立重建并逐项比对，绝不替换待验收的发布包。"""
+    with TemporaryDirectory(prefix=".console-check-", dir=bundle.parent) as directory:
+        rebuilt = Path(directory) / "bundle"
+        build_console_bundle(source, rebuilt)
+        expected = verify_console_bundle(rebuilt)
+        actual = verify_console_bundle(bundle)
+        differences = {
+            key for key in expected.keys() | actual.keys() if expected.get(key) != actual.get(key)
+        }
+        for root in (bundle, rebuilt):
+            differences.update(
+                path.name
+                for path in root.iterdir()
+                if path.name not in {"index.html", "assets", MANIFEST_NAME}
+            )
+        if _read(bundle / MANIFEST_NAME) != _read(rebuilt / MANIFEST_NAME):
+            differences.add(MANIFEST_NAME)
+        if differences:
+            raise ConsoleBuildError("发布包与源码构建不一致：" + "、".join(sorted(differences)))
+        return len(actual)
+
+
 def main() -> int:
-    """构建发布包或只校验现有资源。"""
+    """构建发布包、校验现有资源或比对源码构建。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-only", action="store_true", help="只校验现有发布包")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify-only", action="store_true", help="只校验现有发布包")
+    mode.add_argument("--check", action="store_true", help="临时重建并核对现有发布包，不更新文件")
     args = parser.parse_args()
     try:
-        count = (
-            len(verify_console_bundle(CONSOLE_BUNDLE))
-            if args.verify_only
-            else build_console_bundle(CONSOLE_SOURCE, CONSOLE_BUNDLE)
-        )
+        if args.verify_only:
+            count = len(verify_console_bundle(CONSOLE_BUNDLE))
+        elif args.check:
+            count = check_console_bundle(CONSOLE_SOURCE, CONSOLE_BUNDLE)
+        else:
+            count = build_console_bundle(CONSOLE_SOURCE, CONSOLE_BUNDLE)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"[console-build] {error}", file=sys.stderr)
         return 1

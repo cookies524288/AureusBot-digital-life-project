@@ -85,4 +85,4 @@
 
 在 `frontend/aureus-console` 下运行 `npm run check`，完成 TypeScript、UI 架构门禁和 Vitest。界面资源源文件变更后从仓库根目录运行 `uv run python scripts/build_console.py` 更新并验证 `aureus/web/static/console`，控制台交付需纳入该跟踪的发布目录。[构建实现](../../scripts/build_console.py) · [样式门禁](../../frontend/aureus-console/scripts/check-ui-guardrails.mjs)
 
-修改后端接口后，从根目录运行 `uv run python scripts/export_openapi.py` 生成类型，使用 `--check` 验证契约未漂移。发布包可用 `uv run python scripts/build_console.py --verify-only` 离线核对。[契约导出](../../scripts/export_openapi.py)
+修改后端接口后，从根目录运行 `uv run python scripts/export_openapi.py` 生成类型，使用 `--check` 验证契约未漂移。`uv run python scripts/build_console.py --verify-only` 只核对现有发布包；发行时用 `uv run python scripts/build_console.py --check` 在临时目录重建并比对资源和清单，不替换原包。[契约导出](../../scripts/export_openapi.py)

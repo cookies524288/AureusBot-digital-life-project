@@ -42,7 +42,7 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--release",
         action="store_true",
-        help="在常规检查后追加发布门禁（后端压测、浏览器基线、迁移冒烟）",
+        help="在常规检查后追加控制台重建比对、安装包检查、后端压测、浏览器基线和迁移冒烟",
     )
     return parser.parse_args(arguments)
 
@@ -101,6 +101,12 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
         print("提示：还没有架构规则，本次跳过 import-linter。")
     checks.append(build_test_command(suite))
     if release:
+        checks.append(
+            (
+                "控制台（build_console --check）",
+                [sys.executable, str(PROJECT_ROOT / "scripts" / "build_console.py"), "--check"],
+            )
+        )
         checks.append(
             (
                 "安装包（check_wheel）",
