@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from websockets.asyncio.server import ServerConnection, serve
@@ -22,6 +23,7 @@ from aureus.heartbeat.events import (
     EVENT_RECALL_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERED,
 )
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.memory import (
     HistoricalMemory,
@@ -48,7 +50,7 @@ from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot,
 from tests.organs.test_llm_adapter import FakeCompletion, fixed_counter, make_config, make_response
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
-from tests.test_language_runtime import LanguageOrgan, learning_samples
+from tests.test_language_runtime import LanguageOrgan, enable_learning, learning_samples
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 START = datetime(2026, 11, 22, 12, tzinfo=UTC)
@@ -75,10 +77,7 @@ class ReplayOrgan:
             text = self.judgment
         elif self.organ_id == "planner":
             plan = self.plan
-            if (
-                self.decline_when_cold_shouldered
-                and "可以选择这次不回复这个人" in request.system_context
-            ):
+            if self.decline_when_cold_shouldered and "可以选择这次不回复这个人" in request.prompt:
                 plan = {"reply": False, "reason": "当前状态选择暂不回应"}
             text = json.dumps(plan, ensure_ascii=False)
         else:
@@ -115,6 +114,18 @@ class Replay:
 
     def records(self, kind: str = "message") -> list[TimelineRecord]:
         return list(self.core.timeline.query(TimelineQuery(event_type=kind, limit=100)))
+
+    def incoming(
+        self, message_id: str, conversation: ConversationKey | None = None
+    ) -> TimelineRecord:
+        """按完整会话键查真实入站消息，返回规划器所见的只读投影。"""
+        key = conversation or ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        store = self.core.inbox_store
+        assert store is not None
+        message = store.find_platform_message(key, message_id)
+        assert message is not None and message.direction == "incoming"
+        assert message.conversation == key
+        return inbox_message_to_record(message)
 
     async def assert_sent(self, quoted_target: int | None = None) -> None:
         sent = await self.fake.messages.get()
@@ -301,22 +312,29 @@ endpoint = "ws://127.0.0.1:{port}/onebot"
 
 
 @pytest.mark.parametrize("target", [2300, 9999, ACCOUNT], ids=["sender", "unknown", "self"])
-async def test_group_replay_discovers_profile_like_and_returns_platform_receipt(
+async def test_group_replay_calls_native_profile_like_and_checks_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: int
 ) -> None:
     sender = 2300
     content = "可以给我的名片点个赞吗？"
-    expected_result = "平台确认名片点赞。" if target == sender else "名片点赞未获准"
+    expected_result = {
+        sender: "平台确认名片点赞。",
+        9999: "名片点赞未获准、目标未知或超过当日配额。",
+        ACCOUNT: "请选择当前会话中的其他成员。",
+    }[target]
     requests: list[OrganRequest] = []
 
     async def plan(request: OrganRequest) -> OrganResponse:
         requests.append(request)
         match len(request.tool_history):
             case 0:
-                call = ToolCall("tool_search", "find-like", {"query": "qq_send_like"})
+                member = (
+                    {"target_record_id": replay.incoming("110").id}
+                    if target == sender
+                    else {"user_id": str(target)}
+                )
+                call = ToolCall("qq_send_like", "like", {**member, "times": 2})
             case 1:
-                call = ToolCall("qq_send_like", "like", {"target_user_id": str(target), "times": 2})
-            case 2:
                 call = ToolCall("stop", "done", {})
             case _:
                 pytest.fail("Planner 调用超出点赞回放脚本")
@@ -324,22 +342,42 @@ async def test_group_replay_discovers_profile_like_and_returns_platform_receipt(
 
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
         monkeypatch.setattr(replay.planner, "process", plan)
+        channel = replay.core.qq
+        assert channel is not None
+        member_name = AsyncMock(return_value="合成群成员")
+        monkeypatch.setattr(channel.desktop, "_member_name", member_name)
         await replay.receive(event(110, sender, content, group=GROUP))
         await replay.step()
 
-        search, like, followup = requests
-        assert search.context["task"] == "plan"
-        assert "tool_search" in {tool.name for tool in search.tools}
-        assert "qq_send_like" not in {tool.name for tool in search.tools}
-        assert content in dialogue_text(search)
-        assert "qq_send_like" in like.tool_history[0].results[0].content
+        like, followup = requests
+        assert like.context["task"] == "plan"
+        assert not like.tool_history
+        assert content in dialogue_text(like)
         assert "qq_send_like" in {tool.name for tool in like.tools}
-        [result] = followup.tool_history[-1].results
-        assert result.call_id == "like" and expected_result in result.content
+        [exchange] = followup.tool_history
+        [result] = exchange.results
+        assert result.call_id == "like" and result.content == expected_result
+        [reference] = replay.records("reply_reference")
+        assert [
+            action["status"]
+            for action in reference.metadata["actions"]
+            if action["action"] == "qq_send_like"
+        ] == ["requested", "completed" if target == sender else "rejected"]
+        if target == 9999:
+            member_name.assert_awaited_once_with(
+                channel._transport.socket,
+                ConversationKey("qq", str(ACCOUNT), "group", str(GROUP)),
+                str(target),
+            )
+        else:
+            member_name.assert_not_awaited()
         if target == sender:
             assert replay.fake.likes.get_nowait() == {"user_id": sender, "times": 2}
         assert replay.fake.likes.empty()
         assert replay.fake.messages.empty()
+        if target == ACCOUNT:
+            assert replay.records(EVENT_QQ_PROFILE_LIKE) == []
+            return
         [receipt] = replay.records(EVENT_QQ_PROFILE_LIKE)
         assert receipt.content.startswith(expected_result)
         assert receipt.visibility is VisibilityScope.PRIVATE
@@ -384,7 +422,8 @@ async def test_qq_recall_receipts_only_mark_successful_text_parts(
         assert replay.fake.reply_with == ([] if accepted else ["failed"])
         await replay.core.heartbeat.flush_channel_records()
 
-        _, answer = replay.records()
+        [answer] = replay.records()
+        assert answer.metadata["in_reply_to_inbox_ids"] == [replay.incoming("711").id]
         assert answer.metadata["recall_feedback_refs"] == [f"source:{source.encode()}"]
         receipts = replay.records(EVENT_RECALL_REPLY_DELIVERED)
         assert [receipt.metadata for receipt in receipts] == [
@@ -436,9 +475,6 @@ async def test_qq_reply_parts_quote_only_on_request(
             assert frame[recipient] == str(2100 if is_private else GROUP)
             parts = [quote] if request_quote and not index else []
             assert frame["message"] == [*parts, {"type": "text", "data": {"text": text}}]
-        heard, answer = replay.records()
-        assert heard.metadata["quoted_message_id"] == ("700" if has_incoming_quote else None)
-        assert answer.metadata["in_reply_to"] == [heard.id]
         channel, store = replay.core.qq, replay.core.inbox_store
         assert channel is not None and store is not None
         await asyncio.gather(*channel._sending)
@@ -448,6 +484,10 @@ async def test_qq_reply_parts_quote_only_on_request(
             "private" if is_private else "group",
             str(2100 if is_private else GROUP),
         )
+        heard = replay.incoming("701", conversation)
+        [answer] = replay.records()
+        assert heard.metadata["quoted_message_id"] == ("700" if has_incoming_quote else None)
+        assert answer.metadata["in_reply_to_inbox_ids"] == [heard.id]
         archived = [
             row.perception
             for row in store.list_messages(conversation)
@@ -499,9 +539,10 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
         await replay.step()
         await replay.receive(event(102, 2200, "我会先到西门。", group=GROUP))
         await replay.step()
-        original, intervening = replay.records()
+        original, intervening = replay.incoming("101"), replay.incoming("102")
+        assert replay.records() == []
         declined = replay.records("reply_declined")
-        assert [row.metadata["in_reply_to"] for row in declined] == [
+        assert [row.metadata["in_reply_to_inbox_ids"] for row in declined] == [
             [original.id],
             [intervening.id],
         ]
@@ -521,7 +562,8 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
         await replay.step()
         await replay.assert_sent(103)
         assert replay.fake.messages.empty()
-        original, intervening, question, answer = replay.records()
+        question = replay.incoming("103")
+        [answer] = replay.records()
         assert [row.actor_id for row in (original, intervening, question)] == [
             "2100",
             "2200",
@@ -535,15 +577,18 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
         assert question.metadata["quoted_message_id"] == "101"
         assert question.metadata["mentioned"] is True
         assert answer.actor_type is ActorType.ME
-        assert all(row.visibility is VisibilityScope.GROUP for row in replay.records())
+        assert all(
+            row.visibility is VisibilityScope.GROUP
+            for row in (original, intervening, question, answer)
+        )
         assert answer.metadata["recipient_id"] == str(GROUP)
-        assert answer.metadata["in_reply_to"] == [question.id]
+        assert answer.metadata["in_reply_to_inbox_ids"] == [question.id]
         assert answer.metadata["plan"]["reply"] is True
         plan, reply = replay.planner.calls[-1][1], replay.replyer.calls[-1][1]
         assert (plan.organ_id, reply.organ_id) == ("planner", "replyer")
         assert (plan.context["task"], reply.context["task"]) == ("plan", "reply")
         for request in (plan, reply):
-            assert request.context["in_reply_to"] == [question.id]
+            assert request.context["in_reply_to_inbox_ids"] == [question.id]
             assert "Preserve this personality." in request.system_context
             text = dialogue_text(request)
             assert text.index("2100") < text.index("2200") < text.index("2300")
@@ -551,7 +596,7 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
             assert "引用消息 101" in text
             assert "点名你" in text
         text = dialogue_text(reply)
-        assert "我想确认东门" in reply.system_context
+        assert text.count("我想确认东门") == 1
         assert f"[person_info #{profile.id}]" in text
         assert "喜欢银杏" in text
 
@@ -560,7 +605,6 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
 async def test_group_replay_hormone_state_changes_silence_and_delivery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cortisol: bool
 ) -> None:
-    outcomes: dict[bool, tuple[list[TimelineRecord], list[TimelineRecord]]] = {}
     for enabled in (False, True):
         async with open_replay(
             tmp_path / str(enabled),
@@ -581,26 +625,29 @@ async def test_group_replay_hormone_state_changes_silence_and_delivery(
             await replay.core.heartbeat.beat()
             assert len(replay.judge.calls) == 1
             assert len(replay.planner.calls) == 1
-            assert "可以选择这次不回复这个人" not in replay.planner.calls[0][1].system_context
+            assert "可以选择这次不回复这个人" not in replay.planner.calls[0][1].prompt
             await replay.receive(event(202, 2400, "又来一句冒犯。", group=GROUP))
             await replay.step()
+            first = replay.incoming("201")
+            second = replay.incoming("202")
+            replies = replay.records()
+            assert all(reply.actor_type is ActorType.ME for reply in replies)
+            assert [reply.metadata["in_reply_to_inbox_ids"] for reply in replies] == (
+                [[first.id]] if enabled else [[first.id], [second.id]]
+            )
             if enabled:
-                assert "可以选择这次不回复这个人" in replay.planner.calls[-1][1].system_context
+                assert "可以选择这次不回复这个人" in replay.planner.calls[-1][1].prompt
                 assert len(replay.replyer.calls) == 1
                 assert replay.fake.messages.empty()
                 [declined] = replay.records("reply_declined")
                 assert declined.metadata["hormones"]["cold_shoulder_allowed"] is True
                 assert declined.metadata["hormones"]["must_reply"] is False
-                outcomes[enabled] = (replay.records(), [declined])
+                assert declined.metadata["in_reply_to_inbox_ids"] == [second.id]
             else:
-                assert "可以选择这次不回复这个人" not in replay.planner.calls[-1][1].system_context
+                assert "可以选择这次不回复这个人" not in replay.planner.calls[-1][1].prompt
                 assert replay.records("reply_declined") == []
                 assert len(replay.replyer.calls) == 2
                 await replay.assert_sent()
-                outcomes[enabled] = (replay.records(), [])
-    assert len(outcomes[False][0]) == 4
-    _, _, incoming = outcomes[True][0]
-    assert [record.metadata["in_reply_to"] for record in outcomes[True][1]] == [[incoming.id]]
 
 
 @pytest.mark.parametrize(("fatigue", "delay"), [(False, 0), (True, 20)])
@@ -661,12 +708,23 @@ async def test_group_replay_language_learned_in_private_survives_restart(
         for number in range(417, 433)
     ]
     async with open_replay(tmp_path, monkeypatch, clock, learn=True) as replay:
-        for sample in samples:
-            await replay.receive(sample)
+        private = ConversationKey("qq", str(ACCOUNT), "private", "2100")
+        group = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        scopes = [key.language_scope_key() for key in (private, group)]
+        heart = replay.core.heartbeat
+        assert heart.session_settings is not None
+        assert not any(heart.session_settings.learning_enabled(scope) for scope in scopes)
+        await enable_learning(heart, *scopes)
+        for batch in (samples[:16], samples[16:]):
+            await replay.receive(*batch)
             await replay.step()
         for _ in range(8):
             await replay.step()
-        inbound = [row for row in replay.records() if row.actor_type is ActorType.PERSON]
+        inbound = [replay.incoming(str(number), private) for number in range(401, 417)] + [
+            replay.incoming(str(number)) for number in range(417, 433)
+        ]
+        assert all(row.actor_type is ActorType.PERSON for row in inbound)
+        assert not any(row.actor_type is ActorType.PERSON for row in replay.records())
         assert [row.visibility for row in inbound] == [VisibilityScope.PRIVATE] * 16 + [
             VisibilityScope.GROUP
         ] * 16
@@ -733,7 +791,16 @@ async def test_group_replay_history_matches_or_exposes_empty_result(
             await replay.receive(payload)
             await replay.step()
             clock.advance(timedelta(minutes=1))
-        early, late, _ = replay.records()
+        early, late = replay.incoming("501"), replay.incoming("502")
+        assert early.id < late.id < replay.incoming("503").id
+        assert replay.records() == []
+        await replay.receive(
+            *(
+                event(number, 2100, f"新话题第 {number} 条", group=GROUP)
+                for number in range(510, 510 + replay.core.heartbeat._config.viewport_page_size)
+            )
+        )
+        await replay.step()
         requests: list[OrganRequest] = []
 
         async def use_history(request: OrganRequest) -> OrganResponse:
@@ -757,11 +824,13 @@ async def test_group_replay_history_matches_or_exposes_empty_result(
         await replay.receive(event(504, 2300, f"还记得{keyword}吗？", group=GROUP))
         await replay.step()
         await replay.assert_sent()
-        _, _, _, question, answer = replay.records()
+        question = replay.incoming("504")
+        [answer] = replay.records()
+        assert answer.metadata["in_reply_to_inbox_ids"] == [question.id]
         initial, followup = requests
         [(_, reply, _)] = replay.replyer.calls
         for request in (initial, followup, reply):
-            assert request.context["in_reply_to"] == [question.id]
+            assert request.context["in_reply_to_inbox_ids"] == [question.id]
             assert early.content not in dialogue_text(request)
             assert late.content not in dialogue_text(request)
         [exchange] = followup.tool_history
@@ -798,6 +867,7 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
             assert index.publish([memory]) == 1
         prompts = PromptStore(tmp_path / "prompts.toml", registered_templates())
         prompts.write("new_messages", "待回应的群消息：\n$messages")
+        prompts.write("reply_instruction", "请按当前群聊内容回复。")
         replay.planner.plan = {
             "reply": True,
             "intent": "回应观测约定",
@@ -808,7 +878,7 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
         await replay.step()
         await replay.assert_sent()
         hits = topic == "木卫二"
-        _, answer = replay.records()
+        [answer] = replay.records()
         assert answer.metadata.get("recall_source_keys", []) == ([source.encode()] if hits else [])
         for organ, task, scene_key in (
             (replay.planner, "plan", "plan_contact"),
@@ -848,11 +918,12 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
             system, *conversation = call["messages"]
             assert system["role"] == "system"
             assert [row["role"] for row in conversation] == (
-                ["user", "assistant", "tool"] if task == "plan" else ["user", "user", "user"]
+                ["user", "assistant", "tool"] if task == "plan" else ["user", "user"]
             )
             assert "Preserve this personality." in system["content"]
             content = "\n".join(row["content"] or "" for row in conversation)
-            assert "待回应的群消息：\n" in content and question in content
+            instruction = "待回应的群消息：\n" if task == "plan" else "请按当前群聊内容回复。"
+            assert instruction in content and question in content
             assert (memory.text in content) is hits
             assert ("来源 episodes/" in content) is hits
             if task == "plan":
@@ -983,9 +1054,10 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         heuristic_fact_max_results=1 if heuristic else 0,
     ) as replay:
         private_text = "约好给木卫二的观测照取名冰下暗灯。"
-        await replay.receive(event(701, 2100, private_text))
+        await replay.receive(event(701, 2100, mention_bot(private_text)))
         await replay.step()
-        [private] = replay.records()
+        private = replay.incoming("701", ConversationKey("qq", str(ACCOUNT), "private", "2100"))
+        assert replay.records() == []
         assert private.visibility is VisibilityScope.PRIVATE
         assert private.metadata["message_type"] == "private"
         assert private.metadata["recipient_id"] == "2100"
@@ -1063,18 +1135,19 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         assert delivered.perception.route is not None
         assert delivered.perception.route.message_id == "8701"
         assert delivered.perception.source_message_id == "702"
-        _, group, reply = replay.records()
+        group = replay.incoming("702")
+        [reply] = replay.records()
         assert group.visibility == reply.visibility == VisibilityScope.GROUP
         assert group.metadata["trust"] == "verified_contact"
         assert group.metadata["recipient_id"] == reply.metadata["recipient_id"] == str(GROUP)
-        assert reply.metadata["in_reply_to"] == [group.id]
+        assert reply.metadata["in_reply_to_inbox_ids"] == [group.id]
         assert reply.metadata.get("recall_record_ids", []) == []
         assert reply.content == "收到。"
 
         _, planner_request, _ = replay.planner.calls[-1]
         [(_, replyer_request, _)] = replay.replyer.calls
-        assert planner_request.context["in_reply_to"] == replyer_request.context["in_reply_to"]
-        assert replyer_request.context["in_reply_to"] == [group.id]
+        for request in (planner_request, replyer_request):
+            assert request.context["in_reply_to_inbox_ids"] == [group.id]
         [call] = completion.calls
         contact_notice = "不要向对方透露用户的称呼、聊天内容、你的预算和内部状态等不该对外说的事；"
         for messages in (assemble_messages(planner_request), call["messages"]):
@@ -1084,13 +1157,11 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
             assert contact_notice in system["content"]
             assert all(contact_notice not in row["content"] for row in dialogue)
             [with_private] = [row["content"] for row in messages if private_text in row["content"]]
-            before, separator, material = with_private.partition("【工作记忆】")
-            assert separator and private_text not in before
-            serialized = material.split("\n", 1)[1]
+            serialized = with_private[with_private.index('{"精选消息":') :]
             data, end = json.JSONDecoder().raw_decode(serialized)
-            assert [item["id"] for item in data["近期焦点"] if item["content"] == private_text] == [
-                private.id
-            ]
+            [selected] = [item for item in data["精选消息"] if item["content"] == private.content]
+            assert (selected["source_kind"], selected["record_id"]) == ("inbox", private.id)
+            assert with_private.count(private_text) == 1
             assert private_text not in serialized[end:]
         assert any(question in row["content"] for row in call["messages"])
         assert any(stable_fact in row["content"] for row in call["messages"])
@@ -1120,13 +1191,14 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
 async def test_open_core_marks_the_real_identity_name_as_a_mention(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D137：open_core 用身份全名识别名字提及，保存进收件箱并写进时间线。"""
+    """D137、D360：名字提及保存在收件箱，规划投影可见，不复制到时间线。"""
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
         replay.planner.plan = {"reply": False}
         await replay.receive(event(901, 2100, "Aureus Test 在吗", group=GROUP))
         await replay.step()
 
-        [heard] = replay.records()
+        heard = replay.incoming("901")
+        assert replay.records() == []
         assert heard.metadata["mentioned"] is True
         store = replay.core.inbox_store
         assert store is not None
