@@ -41,9 +41,12 @@ def test_release_is_opt_in_and_appends_the_gate() -> None:
     assert all(command != wheel for _, command in daily)
     console = [sys.executable, str(check.PROJECT_ROOT / "scripts" / "build_console.py"), "--check"]
     assert all(command != console for _, command in daily)
-    assert released[:-3] == daily
-    assert released[-3][1] == console
-    assert released[-2][1] == wheel
+    source = [sys.executable, str(check.PROJECT_ROOT / "scripts" / "release_source.py")]
+    assert all(command != source for _, command in daily)
+    assert released[:-4] == daily
+    assert released[-4][1] == console
+    assert released[-3][1] == wheel
+    assert released[-2][1] == source
     name, command = released[-1]
     assert name == "发布门禁（release_gate）"
     assert any(
@@ -57,6 +60,7 @@ def test_release_is_opt_in_and_appends_the_gate() -> None:
     ("script", "label"),
     [
         ("check_wheel.py", "安装包（check_wheel）"),
+        ("release_source.py", "配套源码（release_source）"),
         ("build_console.py", "控制台（build_console --check）"),
     ],
 )

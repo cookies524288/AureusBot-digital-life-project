@@ -43,7 +43,7 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--release",
         action="store_true",
-        help="在常规检查后追加控制台重建比对、安装包检查、后端压测、浏览器基线和迁移冒烟",
+        help="追加控制台重建、安装包、配套源码、后端压测、浏览器基线和迁移冒烟",
     )
     return parser.parse_args(arguments)
 
@@ -112,6 +112,12 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
             (
                 "安装包（check_wheel）",
                 [sys.executable, str(PROJECT_ROOT / "scripts" / "check_wheel.py")],
+            )
+        )
+        checks.append(
+            (
+                "配套源码（release_source）",
+                [sys.executable, str(PROJECT_ROOT / "scripts" / "release_source.py")],
             )
         )
         checks.append(
