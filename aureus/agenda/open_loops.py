@@ -37,6 +37,7 @@ class OpenLoopDraft:
     intent: ThoughtIntent | None = None
     importance: int = 3
     thought_record_id: int | None = None
+    internal_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class OpenLoop:
     intent: ThoughtIntent | None = None
     importance: int = 3
     thought_record_id: int | None = None
+    internal_only: bool = False
 
 
 class OpenLoopStore:
@@ -84,7 +86,9 @@ class OpenLoopStore:
         if stale:
             with write_transaction(self._path, operation="open_loops.expire") as conn:
                 items = self._active(conn, now)
-        return tuple(item for item in items if all_scopes or item.target_scope in (None, scope))
+        return tuple(item for item in items if all_scopes or (
+            not item.internal_only and item.target_scope in (None, scope)
+        ))
 
     def add(
         self, draft: OpenLoopDraft, *, authorized: Callable[[], bool] = lambda: True,
@@ -104,18 +108,19 @@ class OpenLoopStore:
             items = self._active(conn, now)
             previous = next(
                 (item for item in items if item.title == title and item.target_scope == scope
-                 and item.intent == draft.intent),
+                 and item.intent == draft.intent and item.internal_only == draft.internal_only),
                 None,
             )
             if previous is None:
                 cursor = conn.execute(
                     """INSERT INTO open_loops
                        (title, kind, detail, target_scope, passion, source, status, created_at,
-                        due_at, last_touched_at, intent, importance, thought_record_id)
-                       VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)""",
+                        due_at, last_touched_at, intent, importance, thought_record_id,
+                        internal_only)
+                       VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)""",
                     (title, draft.kind, draft.detail, scope, draft.passion, draft.source,
                      stamp(now), due_at, stamp(now), draft.intent, draft.importance,
-                     draft.thought_record_id),
+                     draft.thought_record_id, draft.internal_only),
                 )
                 item_id = cursor.lastrowid
                 for item in items[self._max_active - 1:]:
@@ -146,7 +151,8 @@ class OpenLoopStore:
             if not authorized():
                 return False
             for item in self._active(conn, now):
-                if item.id == item_id and item.target_scope in (None, scope):
+                if (item.id == item_id and not item.internal_only
+                        and item.target_scope in (None, scope)):
                     self._close(conn, item.id, status, now)
                     return True
         return False
@@ -188,4 +194,5 @@ def _from_row(row: Row) -> OpenLoop:
         row["id"], row["title"], row["kind"], row["source"], row["detail"], row["target_scope"],
         row["passion"], row["status"], created_at, parse(row["due_at"]), touched_at,
         parse(row["closed_at"]), row["intent"], row["importance"], row["thought_record_id"],
+        bool(row["internal_only"]),
     )

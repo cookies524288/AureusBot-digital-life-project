@@ -52,6 +52,7 @@ class OpenLoopRuntime:
         rows = await asyncio.to_thread(
             self.store.list_active, scope=scope, all_scopes=lobby or all_scopes
         )
+        rows = tuple(row for row in rows if not row.internal_only)
         if allows is not None:
             rows = tuple(row for row in rows if _in_scope(row, allows))
         if all_scopes and not lobby:
@@ -89,6 +90,8 @@ class OpenLoopRuntime:
                     target=(f"{'群聊' if target.kind == 'group' else '私聊'} {target.recipient_id}"
                             if target else None),
                 )
+                if row.internal_only:
+                    summary["target"] = "仅供自己回想"
             summaries.append(summary)
         return summaries
 

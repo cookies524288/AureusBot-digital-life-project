@@ -540,6 +540,7 @@ class ConversationContext:
             monologues = [
                 row for row in monologues
                 if row.metadata.get("target_scope") in (None, session_scope)
+                and not row.metadata.get("internal_only")
             ]
             if monologues:
                 tails = "\n".join(record.content for record in monologues)

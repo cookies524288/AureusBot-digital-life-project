@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from aureus.agenda.open_loops import OpenLoopStore
+from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat import association_material as material
 from aureus.heartbeat.associative_thoughts import suggestion
@@ -14,6 +14,7 @@ from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.monologue import GlobalMonologueBuffer
 from aureus.heartbeat.navigation_context import lobby_context
+from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime
 from aureus.memory import LanguageKind, LanguageStore, parse_delta
 from aureus.memory.language_store import LanguageContent
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
@@ -135,6 +136,7 @@ async def test_beat_writes_scoped_monologue_and_wish(
     env.clock.advance(timedelta(minutes=1))
     host._associations.maybe_start(host)
     assert host._thought is None
+
     await host._associations.run(host)
     assert len(requests) == 1
     env.clock.advance(timedelta(hours=7))
@@ -153,3 +155,52 @@ async def test_beat_writes_scoped_monologue_and_wish(
     host._config = host._config.model_copy(update={"associative_thoughts_enabled": False})
     host._associations.maybe_start(host)
     assert host._thought is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shared_scope", [False, True])
+async def test_unknown_origin_thought_survives_as_internal_only(
+    env: Env, database, monkeypatch: pytest.MonkeyPatch, shared_scope: bool,
+) -> None:
+    harness = env.build(heartbeat=HeartbeatConfig(lobby_idle_wakeup_minutes=0))
+    host = harness.heartbeat
+    store = OpenLoopStore(database, env.clock)
+    host._open_loop_runtime.store = store
+    group = ConversationKey("qq", "100", "group", "300")
+    host.attach_channel("qq", harness.sent.append)
+    scope = group if shared_scope else None
+    pool = [material.Material("old", "合成旧素材", None, internal_only=True),
+            material.Material("other", "合成望远镜", scope)]
+    monkeypatch.setattr(material, "materials", lambda *_: pool)
+    monkeypatch.setattr(material, "pair_current", lambda *_: True)
+    text = "我想起了合成旧素材。"
+
+    async def planner(request: OrganRequest) -> OrganResponse:
+        assert "合成旧素材" in request.prompt
+        return OrganResponse("planner", text, tool_calls=(ToolCall(
+            "remember_conversation_wish", "wish", {"intent": "想说", "wish": "聊聊望远镜"},
+        ),))
+
+    monkeypatch.setattr(env.organs, "call", planner)
+    await host._associations.run(host)
+    [idea] = harness.records(EVENT_INNER_MONOLOGUE)
+    assert idea.content == text and idea.metadata["internal_only"]
+    recent = GlobalMonologueBuffer()
+    recent.restore(harness.timeline, env.clock.now(), max_age_seconds=7200)
+    runtime = OpenLoopRuntime(OpenLoopStore(database, env.clock))
+    [item] = store.list_active(all_scopes=True)
+    assert item.internal_only and item.thought_record_id == idea.id
+    public = store.add(OpenLoopDraft(item.title, item.kind, item.source, intent=item.intent,
+                                    target_scope=item.target_scope, thought_record_id=48))
+    assert public and public.id != item.id
+    private = ConversationKey("qq", "100", "private", "400")
+    for session in (None, group.language_scope_key(), private.language_scope_key()):
+        assert not recent.format_for_replyer(env.clock.now(), max_age_seconds=7200, scope=session)
+        assert item.id not in {row.id for row in await runtime.scoped(session, all_scopes=True)}
+        assert not store.close(item.id, "done", scope=session)
+    assert text not in (await lobby_context(host, env.clock.now()))[1]
+    assert item.id not in {row.id for row in await runtime.scoped(None, lobby=True)}
+    observed = await runtime.overview(lambda _: True)
+    assert next(row for row in observed if row["id"] == item.id)["target"] == "仅供自己回想"
+    if shared_scope:
+        assert await runtime.overview(lambda _: False) == []

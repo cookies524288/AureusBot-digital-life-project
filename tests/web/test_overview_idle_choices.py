@@ -123,6 +123,11 @@ def test_overview_shows_public_and_authorized_titles_without_private_details(
             thought_record_id=48, detail="合成隐藏独白", target_scope=denied.language_scope_key(),
         ))
         assert denied_todo is not None
+        internal_todo = store.add(OpenLoopDraft(
+            "合成仅供回想待办", "share", "reflection", intent="say", importance=1,
+            thought_record_id=49, detail="来自旧素材的独白", internal_only=True,
+        ))
+        assert internal_todo is not None
 
         async def idle_choices_snapshot() -> tuple[list[dict[str, object]], None]:
             return await runtime.overview(lambda key: key == allowed), None
@@ -154,8 +159,10 @@ def test_overview_shows_public_and_authorized_titles_without_private_details(
         todos = response.json()["thought_todos"]
         assert [todo["id"] for todo in todos] == [
             todo.id for todo in reversed(visible_todos) if todo is not None
-        ]
-        assert [todo["importance"] for todo in todos] == [5, 2]
+        ] + [internal_todo.id]
+        assert [todo["importance"] for todo in todos] == [5, 2, 1]
+        assert todos[-1]["target"] == "仅供自己回想"
+        assert todos[-1]["thought_excerpt"] == internal_todo.detail
         assert todos[0]["thought_excerpt"] == "记得那次聊过望远镜。"
         assert todos[0]["thought_record_id"] == 43
         assert todos[0]["target"] == "私聊 allowed-test-peer"

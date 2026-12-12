@@ -245,6 +245,19 @@ class PeopleDirectory:
                     )
             return self._load(conn, user_id)
 
+    def imported_memory_person_id(self, instance: str, memory_key: str) -> int | None:
+        """按迁入实例及记忆人物键反查已映射的本机人物。"""
+        prefix = f"maibot:{instance}:"
+        if not memory_key.startswith(prefix):
+            return None
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            row = conn.execute(
+                "SELECT person_id FROM historical_person_keys "
+                "WHERE instance = ? AND person_key = ?",
+                (instance, memory_key.removeprefix(prefix)),
+            ).fetchone()
+        return int(row[0]) if row else None
+
     def memory_person_keys(self, person_id: int) -> tuple[str, ...]:
         """返回本机人物键及已归属该人物的迁入来源键，供按说话人检索。"""
         with closing(open_connection(self._db_path, read_only=True)) as conn:

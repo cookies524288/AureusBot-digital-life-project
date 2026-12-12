@@ -24,6 +24,7 @@ class InnerMonologueEntry:
     text: str
     event_id: int | None = None
     target_scope: str | None = None
+    internal_only: bool = False
 
 
 class GlobalMonologueBuffer:
@@ -48,6 +49,7 @@ class GlobalMonologueBuffer:
             entry
             for entry in self._entries
             if cutoff <= entry.recorded_at <= now
+            and not entry.internal_only
             and entry.target_scope in (None, scope)
             and (reply_event_id is None or entry.event_id != reply_event_id)
         )
@@ -78,6 +80,7 @@ class GlobalMonologueBuffer:
                         record.content,
                         record.id,
                         record.metadata.get("target_scope"),
+                        bool(record.metadata.get("internal_only")),
                     )
                 )
 

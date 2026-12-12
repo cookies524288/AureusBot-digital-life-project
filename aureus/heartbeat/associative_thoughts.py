@@ -185,6 +185,7 @@ class AssociativeThoughts:
         ):
             return _ThoughtOutcome()
         target = scope.language_scope_key() if scope else None
+        internal_only = first.internal_only or second.internal_only
         event_id = await host._conversation.feedback._write_monologue(
             f"association:{host._clock.now().isoformat()}",
             "空闲联想",
@@ -192,6 +193,7 @@ class AssociativeThoughts:
             idea.thought,
             target_scope=target,
             sources=(first.key, second.key),
+            internal_only=internal_only,
         )
         store = host._open_loop_runtime.store
         if store and store.enabled and idea.intent and allowed():
@@ -204,6 +206,7 @@ class AssociativeThoughts:
                     detail=idea.thought[:MAX_OPEN_LOOP_DETAIL],
                     target_scope=target,
                     thought_record_id=event_id,
+                    internal_only=internal_only,
                     importance=idea.importance,
                     intent=idea.intent,
                 ),

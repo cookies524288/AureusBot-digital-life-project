@@ -5,7 +5,6 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from random import Random
 from typing import Any
@@ -28,7 +27,7 @@ from aureus.memory.history import (
     HistoricalMemory,
     MemoryEvidence,
     MemorySource,
-    decode_history_row,
+    active_history_knowledge,
 )
 from aureus.memory.index_store import (
     MAX_HIT_CHARS,
@@ -50,7 +49,6 @@ from aureus.memory.lifecycle import (
     preview_change,
     recallable_summary_versions,
 )
-from aureus.memory.message_boundary import has_knowledge_text
 from aureus.memory.resources import (
     browse_text_resources,
 )
@@ -78,25 +76,10 @@ class MemorySummaryIndex(MemoryIndexStore):
         summary_scope: SummaryScope | None,
         profile_person_ids: Sequence[int] | None = None,
     ) -> Iterator[KnowledgeItem]:
-        point = self._clock.now().timestamp()
-        rows = conn.execute(
-            """SELECT h.*, coalesce(edit.edited_content, h.content) AS effective_content
-            FROM memory_history h LEFT JOIN memory_edits edit
-                ON edit.kind='history' AND edit.entry_id=h.id
-            WHERE json_extract(h.source_key, '$[2]') IN ('paragraphs', 'episodes', 'fact_claims')
-                AND h.status = 'active'
-                AND (h.valid_from IS NULL OR h.valid_from <= ?)
-                AND (h.valid_to IS NULL OR h.valid_to > ?)
-                AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
-                AND NOT coalesce(edit.is_bundle_removed, 0) ORDER BY h.id""",
-            (point, point),
-        )
-        for row in rows:
-            if not has_knowledge_text(row["effective_content"]):
-                continue
-            yield KnowledgeItem(
-                "history", replace(decode_history_row(row), text=row["effective_content"])
-            )
+        now = self._clock.now()
+        point = now.timestamp()
+        for record in active_history_knowledge(conn, now):
+            yield KnowledgeItem("history", record)
         allows, check = self.summary_scope_allowed, self.summary_evidence
         if check is not None and (allows is not None or summary_scope is not None):
             for kind, memory in knowledge_summaries(
@@ -451,13 +434,18 @@ class MemorySummaryIndex(MemoryIndexStore):
     def association_material(self, random: Random, limit: int) -> tuple[HistoricalMemory, ...]:
         """在有限的随机事实窗口内核验证据、会话授权及人物归属。"""
         allows, check = self.summary_scope_allowed, self.summary_evidence
-        if allows is None or check is None:
-            return ()
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
+            latest = conn.execute("SELECT max(id) FROM memory_history").fetchone()[0]
+            imported = tuple(active_history_knowledge(
+                conn, self._clock.now(), start_id=random.randint(1, max(1, latest - limit + 1)),
+                limit=limit,
+            )) if latest else ()
+            if allows is None or check is None:
+                return imported
             last = conn.execute("SELECT max(id) FROM memory_summary_facts").fetchone()[0]
             if not last:
-                return ()
+                return imported
             start = random.randint(1, max(1, last - limit + 1))
             sources = tuple(
                 MemorySource("aureus", "memory", "summary_facts", (row[0],))
@@ -467,12 +455,18 @@ class MemorySummaryIndex(MemoryIndexStore):
                 )
             )
             selected = {source.encode() for source in sources}
-            return tuple(
+            facts = tuple(
                 fact for _, fact in knowledge_summaries(
                     conn, check, allows, sources=sources,
                     person_for_claim=self.summary_person_for_claim,
                 ) if fact.source.encode() in selected
             ) if selected else ()
+            return tuple(random.sample((*imported, *facts), min(limit, len(imported) + len(facts))))
+
+    def association_history_record(self, source: MemorySource) -> HistoricalMemory | None:
+        """按来源复核迁入素材的当前可用状态与编辑后的正文。"""
+        with self._read_pool.connection() as conn:
+            return next(active_history_knowledge(conn, self._clock.now(), source=source), None)
 
     def reflection_sources_current(self, encoded: Sequence[str]) -> bool:
         """原取材窗口已经结束，只复核所引来源是否至少有一个仍可用。"""

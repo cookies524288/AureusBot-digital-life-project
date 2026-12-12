@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
@@ -261,6 +261,30 @@ def read_history(conn: sqlite3.Connection, source: MemorySource) -> HistoricalMe
         "SELECT * FROM memory_history WHERE source_key = ?", (source.encode(),)
     ).fetchone()
     return decode_history_row(row) if row is not None else None
+
+
+def active_history_knowledge(
+    conn: sqlite3.Connection, now: datetime, *, start_id: int = 0, limit: int = -1,
+    source: MemorySource | None = None,
+) -> Iterator[HistoricalMemory]:
+    """读取仍可召回的迁入知识，取材、复核和知识向量共用维护后的正文。"""
+    source_filter = " AND h.source_key = :source" if source is not None else ""
+    rows = conn.execute(
+        f"""SELECT h.*, coalesce(edit.edited_content, h.content) AS effective_content
+        FROM memory_history h LEFT JOIN memory_edits edit
+            ON edit.kind='history' AND edit.entry_id=h.id
+        WHERE h.id >= :start AND {is_knowledge_source('h.source_key')} {source_filter}
+            AND h.status = 'active'
+            AND (h.valid_from IS NULL OR h.valid_from <= :now)
+            AND (h.valid_to IS NULL OR h.valid_to > :now)
+            AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+            AND NOT coalesce(edit.is_bundle_removed, 0) ORDER BY h.id LIMIT :limit""",
+        {"now": now.timestamp(), "start": start_id, "limit": limit,
+         "source": source.encode() if source is not None else None},
+    )
+    for row in rows:
+        if has_knowledge_text(row['effective_content']):
+            yield replace(decode_history_row(row), text=row['effective_content'])
 
 
 def browse_history(

@@ -159,6 +159,7 @@ class ConversationFeedback:
     async def _write_monologue(
         self, turn_id: str, label: str, action: MonologueAction, text: str,
         *, target_scope: str | None = None, sources: tuple[str, ...] = (),
+        internal_only: bool = False,
     ) -> int:
         record = await self._timeline.async_append(
             event_type=EVENT_INNER_MONOLOGUE,
@@ -167,11 +168,13 @@ class ConversationFeedback:
             visibility=VisibilityScope.PRIVATE,
             metadata={"turn_id": turn_id, "action_kind": action, "conversation_label": label,
                       **({"target_scope": target_scope} if target_scope is not None else {}),
+                      **({"internal_only": True} if internal_only else {}),
                       **({"association_sources": sources} if sources else {})},
         )
         self._monologue.push(
             InnerMonologueEntry(
-                turn_id, record.timestamp, label, action, text, record.id, target_scope,
+                turn_id, record.timestamp, label, action, text, record.id,
+                target_scope, internal_only,
             )
         )
         return record.id

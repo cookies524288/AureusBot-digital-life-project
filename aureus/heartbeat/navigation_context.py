@@ -34,7 +34,8 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str]:
             event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3
         )
     ) if host._config.inner_monologue_enabled else ()
-    monologues = [row for row in monologues if row.metadata.get("target_scope") is None]
+    monologues = [row for row in monologues if row.metadata.get("target_scope") is None
+                  and not row.metadata.get("internal_only")]
     if monologues:
         memories.append(
             "【最近的三条内心独白】\n"

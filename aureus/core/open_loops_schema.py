@@ -47,6 +47,16 @@ THOUGHT_TODO_OBJECTS = {
         WHERE status = 'open'""",
 }
 
+INTERNAL_THOUGHT_COLUMN = "internal_only INTEGER NOT NULL DEFAULT 0 CHECK(internal_only IN (0, 1))"
+INTERNAL_THOUGHT_OBJECTS = {
+    ("table", "open_loops"): THOUGHT_TODO_OBJECTS["table", "open_loops"].replace(
+        "CHECK((status = 'open')", INTERNAL_THOUGHT_COLUMN + ", CHECK((status = 'open')"
+    ),
+    ("index", "uq_open_loops_active"): """CREATE UNIQUE INDEX uq_open_loops_active
+        ON open_loops(title, coalesce(target_scope, ''), coalesce(intent, ''), internal_only)
+        WHERE status = 'open'""",
+}
+
 CURIOSITY_FINDINGS_TRIGGER = """CREATE TRIGGER no_rewrite_findings BEFORE UPDATE ON findings
     WHEN OLD.shared_at IS NOT NULL OR NEW.shared_at IS NULL
       OR OLD.id IS NOT NEW.id OR OLD.interest_id IS NOT NEW.interest_id

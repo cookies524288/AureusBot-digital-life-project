@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from random import Random
 from typing import TYPE_CHECKING
@@ -16,6 +16,7 @@ from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.session_notes import normalize_session_scope
 from aureus.memory import LanguageKind
 from aureus.memory.history import HistoricalMemory, MemorySource
+from aureus.memory.language_import import JARGON_TABLE
 from aureus.memory.language_matching import JargonStatus, LanguageEntry, normalize
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ class Material:
     evidence: frozenset[str] = frozenset()
     person_id: int | None = None
     memory: bool = False
+    internal_only: bool = False
 
 
 def _scope(value: str) -> ConversationKey | None:
@@ -58,19 +60,30 @@ def memory_material(record: HistoricalMemory) -> Material | None:
     sources = [
         item.source for item in record.evidence if item.source and item.kind == "platform_message"
     ]
-    if not sources or not record.text.strip():
+    if not record.text.strip():
         return None
-    routes = {source.key[0] for source in sources if source.key and isinstance(source.key[0], str)}
-    if len(routes) != 1 or (key := _scope(routes.pop())) is None:
+    imported = record.source.table in ("paragraphs", "episodes", "fact_claims")
+    if not imported and not sources:
         return None
+    key = None
+    if sources:
+        if any(len(source.key) < 3 or not isinstance(source.key[0], str) for source in sources):
+            return None
+        routes = {_scope(str(source.key[0])) for source in sources}
+        if len(routes) != 1 or (key := routes.pop()) is None:
+            return None
     person = (record.person_key or "").removeprefix("aureus:")
     return Material(
         record.source.encode(),
         record.text,
         key,
-        frozenset(str(source.key[2]) for source in sources),
+        frozenset(str(source.key[2]) for source in sources) | frozenset(
+            item.source.encode() for item in record.evidence
+            if item.source and item.kind != "platform_message"
+        ),
         int(person) if person.isdecimal() else None,
         True,
+        internal_only=key is None,
     )
 
 
@@ -83,11 +96,14 @@ def jargon_material(entry: LanguageEntry) -> list[Material]:
     scopes: list[ConversationKey | None] = [
         key for origin in origins if (key := _scope(origin)) is not None
     ]
-    if not origins and entry.entry_key.startswith('["manual",') and not entry.evidence_ids:
+    imported = entry.entry_key.startswith((f'["{JARGON_TABLE}",', "package:"))
+    manual = entry.entry_key.startswith('["manual",') and not entry.evidence_ids
+    if not origins and (imported or manual):
         scopes.append(None)
     evidence = frozenset(str(identifier) for identifier in entry.evidence_ids)
     return [
-        Material(entry.entry_key, f"{entry.text}：{entry.detail}", route, evidence)
+        Material(entry.entry_key, f"{entry.text}：{entry.detail}", route, evidence,
+                 internal_only=imported and route is None)
         for route in scopes
     ]
 
@@ -96,11 +112,16 @@ def materials(host: Heartbeat, random: Random) -> list[Material]:
     """在工作线程内读取已开启的素材来源。"""
     pool: list[Material] = []
     if host._conversation._can_recall() and (index := host._memory.index) is not None:
-        pool.extend(
-            item
-            for record in index.association_material(random, POOL_LIMIT)
-            if (item := memory_material(record)) is not None
-        )
+        for record in index.association_material(random, POOL_LIMIT):
+            item = memory_material(record)
+            if item is None:
+                continue
+            if host._people and record.person_key and record.person_key.startswith("maibot:"):
+                person_id = host._people.imported_memory_person_id(
+                    record.source.instance, record.person_key
+                )
+                item = replace(item, person_id=person_id)
+            pool.append(item)
     if host._language and host._language_config.recall_enabled:
         jargon = [
             item
@@ -151,10 +172,17 @@ def pair_current(host: Heartbeat, pair: tuple[Material, Material]) -> bool:
             index = host._memory.index
             if not index or not host._conversation._can_recall():
                 return False
-            current = index.summary_resource(
-                MemorySource.decode(item.key),
-                lambda source, scope=item.scope: _scope(source[0]) == scope,
-            )
+            source = MemorySource.decode(item.key)
+            if source.table == "summary_facts":
+                current = index.summary_resource(
+                    source, lambda source_scope, scope=item.scope: _scope(source_scope[0]) == scope,
+                )
+            else:
+                current = index.association_history_record(source)
+                refreshed = memory_material(current) if current else None
+                if (refreshed is None or refreshed.scope != item.scope
+                        or refreshed.evidence != item.evidence):
+                    return False
             if not current or not current.is_recallable or current.text != item.text:
                 return False
         else:
