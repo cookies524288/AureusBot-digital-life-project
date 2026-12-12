@@ -39,12 +39,18 @@ window.requestAnimationFrame = callback => {
 };
 window.cancelAnimationFrame = id => { frames.delete(id); cancelFrame(id); };
 window.holdFirstFrame = true;
+window.advanceFrame = () => {
+  const time = performance.now();
+  for (const id of Array.from(frames.keys())) {
+    const callback = frames.get(id);
+    if (!callback) continue;
+    frames.delete(id); cancelFrame(id); callback(time);
+  }
+};
 window.releaseFrames = () => {
   pendingRouteStyle.remove();
   window.holdFirstFrame = false;
-  for (const [id, callback] of Array.from(frames)) {
-    frames.delete(id); cancelFrame(id); callback(performance.now());
-  }
+  window.advanceFrame();
 };
 """,
         )
@@ -54,15 +60,21 @@ window.releaseFrames = () => {
             """
 const log = document.querySelector('.console-chat-log');
 const route = log.closest('.console-route');
-if (!route.inert || !route.hasAttribute('data-route-waiting')) throw Error('入场提前开始');
+const waiting = () => route.inert && route.hasAttribute('data-route-waiting');
+if (!waiting() || text('合成历史 00')) throw Error('首屏状态不符');
 log.scrollTop = 0; log.dispatchEvent(new Event('scroll'));
+advanceFrame();
+const older = await wait(() => button('更早的消息'), '翻顶出现更早消息入口');
+if (!waiting()) throw Error('翻页前入场提前开始');
 const row = chatRows()[0];
 const position = () => row.getBoundingClientRect().top - log.getBoundingClientRect().top;
 const before = position();
-button('更早的消息').click();
+older.click();
 await wait(() => text('合成历史 00'), '早期消息');
+if (!waiting()) throw Error('翻页完成前入场提前开始');
 releaseFrames();
-await wait(() => !route.inert, '聊天入场完成');
+await wait(() => !route.inert && !route.hasAttribute('data-route-waiting'), '聊天入场完成');
+if (!log.contains(row) || !row.getClientRects().length) throw Error('阅读锚点已失效');
 if (Math.abs(position() - before) > 1) throw Error(`阅读锚点漂移 ${position() - before}px`);
 """,
         )
