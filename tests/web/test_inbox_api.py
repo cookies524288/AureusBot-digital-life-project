@@ -202,6 +202,13 @@ def test_catalog_previews_and_avatar_use_authorized_originals(tmp_path: Path) ->
         assert rows[group]["last_message_preview"] == "群名片：群聊内容"
         assert rows[group]["avatar_message_id"] is None
         assert rows[temporary]["avatar_message_id"] is None
+        store.mark_read([contact.id])
+        unread = store.list_unread_conversations()
+        assert [(row.key, row.unread_count, row.last_message_id) for row in unread] == [
+            (private, 1, 4),
+            (group, 1, 5),
+            (temporary, 1, 6),
+        ]
 
         store.mark_recalled(private, "4")
         assert catalog()[private]["last_message_preview"] == "[消息已撤回]"

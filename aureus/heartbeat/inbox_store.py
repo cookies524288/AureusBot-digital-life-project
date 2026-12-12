@@ -310,54 +310,54 @@ class InboxStore(InboxQueries):
         visible_to_user: bool = False,
         include_preview: bool = False,
     ) -> list[InboxConversation]:
-        condition = "WHERE summary.first_unread_id IS NOT NULL" if only_unread else ""
-        order = "summary.first_unread_id" if only_unread else "m.id DESC"
-        visibility = f"WHERE {USER_VISIBLE_INBOX_MESSAGE}" if visible_to_user else ""
-        # 头像仍通过完整会话键和原件号授权。用最新的对方原件，即使最后一条是 Bot 的回复。
-        avatar_aggregate = (
-            """
-            , MAX(m.id) FILTER (
-                WHERE c.platform = 'qq' AND c.kind = 'private'
-                  AND c.temporary_group_id = '' AND m.sender_id = c.recipient_id
+        visibility = f" AND {USER_VISIBLE_INBOX_MESSAGE}" if visible_to_user else ""
+        first_unread = f"""(
+            SELECT m.id FROM inbox_messages m
+            WHERE m.conversation_id = c.id AND {_UNREAD}{visibility}
+            ORDER BY m.id LIMIT 1
+        )"""
+        unread_count = f"""(
+            SELECT COUNT(*) FROM inbox_messages m
+            WHERE m.conversation_id = c.id AND {_UNREAD}{visibility}
+        )"""
+        condition = (
+            f"WHERE {first_unread} IS NOT NULL ORDER BY {first_unread}"
+            if only_unread
+            else "ORDER BY m.id DESC"
+        )
+        avatar_projection = (
+            f""", (
+                SELECT m.id FROM inbox_messages m
+                WHERE m.conversation_id = c.id AND m.sender_id = c.recipient_id
                   AND m.sender_id != c.account_id AND m.direction IN ('incoming', 'archived')
-            ) AS avatar_message_id
-        """
+                  AND c.platform = 'qq' AND c.kind = 'private' AND c.temporary_group_id = ''
+                  {visibility}
+                ORDER BY m.id DESC LIMIT 1
+            ) AS avatar_message_id"""
             if visible_to_user
             else ""
         )
-        project_preview = visible_to_user or include_preview
         preview_projection = (
-            f"""
-            , CASE WHEN m.direction = 'recalled' THEN '[消息已撤回]'
-                   WHEN c.kind = 'group' AND m.direction IN ('incoming', 'archived')
-                        AND m.sender_name != ''
-                   THEN substr(m.sender_name || '：' || m.content, 1, {_PREVIEW_LENGTH + 1})
-                   ELSE substr(m.content, 1, {_PREVIEW_LENGTH + 1})
-              END AS preview
-        """
-            if project_preview
+            f""", CASE WHEN m.direction = 'recalled' THEN '[消息已撤回]'
+                WHEN c.kind = 'group' AND m.direction IN ('incoming', 'archived')
+                     AND m.sender_name != ''
+                THEN substr(m.sender_name || '：' || m.content, 1, {_PREVIEW_LENGTH + 1})
+                ELSE substr(m.content, 1, {_PREVIEW_LENGTH + 1})
+                END AS preview"""
+            if visible_to_user or include_preview
             else ""
         )
         with closing(open_connection(self._path)) as database:
-            rows = database.execute(f"""
-                SELECT c.*, summary.unread_count, m.id AS last_message_id, m.timestamp
-                       {preview_projection}
-                       {", summary.avatar_message_id" if visible_to_user else ""}
-                FROM inbox_conversations c
-                JOIN (SELECT m.conversation_id, MAX(m.id) AS last_id,
-                             COUNT(*) FILTER (WHERE {_UNREAD}) AS unread_count,
-                             MIN(m.id) FILTER (WHERE {_UNREAD}) AS first_unread_id
-                             {avatar_aggregate}
-                      FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
-                      {visibility}
-                      GROUP BY m.conversation_id) summary
-                ON summary.conversation_id = c.id
-                JOIN inbox_messages m ON m.id = summary.last_id
-                {condition} ORDER BY {order}
-            """).fetchall()
+            rows = database.execute(
+                f"SELECT c.*, {unread_count} AS unread_count, m.id AS last_message_id, m.timestamp"
+                f"{preview_projection}{avatar_projection} FROM inbox_conversations c"
+                " JOIN inbox_messages m ON m.id = (SELECT m.id FROM inbox_messages m"
+                f" WHERE m.conversation_id = c.id{visibility} ORDER BY m.id DESC LIMIT 1)"
+                f" {condition}"
+            ).fetchall()
         conversations = []
         for row in rows:
-            preview = " ".join(row["preview"].split()) if project_preview else ""
+            preview = " ".join(row["preview"].split()) if visible_to_user or include_preview else ""
             if len(preview) > _PREVIEW_LENGTH:
                 preview = preview[: _PREVIEW_LENGTH - 1] + "…"
             conversations.append(
