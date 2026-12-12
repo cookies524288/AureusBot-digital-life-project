@@ -346,11 +346,11 @@ class LLMOrgan:
         attempts: list[CallAttempt],
         request: OrganRequest,
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt, int]:
-        """对一条路线发请求；瞬时失败只重试一次（D132）。
+        """对一条路线按服务商配置重试，熔断只看最终结果（D379）。
 
         重试由这里自己做，不交给 litellm（num_retries 固定为 0）：litellm 内部重试了
         几次看不到，账本只能按最多次估算；自己重试，每一次真正发出去的请求都有一条
-        独立的记录（审查 H4）。D132 起瞬时失败只重试一次；max_retry=0 仍然表示不重试。
+        独立的记录（审查 H4）。
 
         Args:
             route: 这次走的模型路线。
@@ -421,85 +421,44 @@ class LLMOrgan:
                 max_tokens=route.max_tokens,
                 reasoning_effort=route.reasoning_effort,
             )
-        # D132：瞬时失败只重试一次；max_retry=0 仍然表示不重试。
-        requests = 2 if provider.max_retry > 0 else 1
-        for number in range(1, requests + 1):
-            try:
+        retries = 0
+        empty_reason: str | None = None
+        with self._circuit_breaker.attempt(self.organ_id, route) as permit:
+            while True:
                 if self.organ_id == "voice":
                     assert media is not None
                     kwargs["file"] = _SpeechFile(media)
-                result = await self._request(
-                    route, kwargs, messages, attempts, extra_bytes, tool_names, request.free_thought
-                )
-                return *result, images_sent
-            except _RouteFailureError as failure:
-                if not failure.retryable or number == requests:
-                    raise
-                logger.warning(
-                    "器官 {} 的模型 {} 第 {} 次请求失败（{}），准备重试",
-                    self.organ_id,
-                    route.model.name,
-                    number,
-                    failure.reason,
-                )
-                await self._sleep(RETRY_BACKOFF_SECONDS)
-        raise AssertionError("max_retry 不会是负数，循环至少执行一次")  # pragma: no cover
-
-    async def _request(
-        self,
-        route: ModelRoute,
-        kwargs: dict[str, Any],
-        messages: list[dict[str, str]],
-        attempts: list[CallAttempt],
-        extra_bytes: int,
-        tool_names: set[str],
-        free_thought: bool = False,
-    ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
-        """原有 D127 空流回退；首包超时不是空回复，不在这里回退。"""
-        empty_stream_reason: str
-        try:
-            return await self._complete(route, kwargs, messages, attempts, extra_bytes, tool_names,
-                                        free_thought)
-        except _RouteFailureError as failure:
-            if not kwargs.get("stream") or not failure.empty_reply:
-                raise
-            empty_stream_reason = failure.reason
-        retry_kwargs = {
-            key: value for key, value in kwargs.items() if key not in ("stream", "stream_options")
-        }
-        try:
-            return await self._complete(
-                route, retry_kwargs, messages, attempts, extra_bytes, tool_names, free_thought
-            )
-        except _RouteFailureError as failure:
-            reason = (
-                REASONING_ONLY_REASON
-                if failure.empty_reply and empty_stream_reason == REASONING_ONLY_REASON
-                else failure.reason
-            )
-            raise _RouteFailureError(reason) from None
-
-    async def _complete(
-        self,
-        route: ModelRoute,
-        kwargs: dict[str, Any],
-        messages: list[dict[str, str]],
-        attempts: list[CallAttempt],
-        extra_bytes: int,
-        tool_names: set[str],
-        free_thought: bool = False,
-    ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
-        """只尝试一个真实请求；失败、取消也把这次用量交给网关。"""
-        with self._circuit_breaker.attempt(self.organ_id, route) as permit:
-            try:
-                outcome = await self._complete_request(
-                    route, kwargs, messages, attempts, extra_bytes, tool_names, free_thought
-                )
-            except _RouteFailureError:
-                permit.succeeded = False
-                raise
-            permit.succeeded = True
-            return outcome
+                try:
+                    result = await self._complete_request(
+                        route, kwargs, messages, attempts, extra_bytes, tool_names,
+                        request.free_thought,
+                    )
+                except _RouteFailureError as failure:
+                    if permit.probing:
+                        permit.succeeded = False
+                        raise
+                    if failure.empty_reply:
+                        if empty_reason is not None:
+                            permit.succeeded = False
+                            if empty_reason == REASONING_ONLY_REASON:
+                                raise _RouteFailureError(empty_reason) from None
+                            raise
+                        empty_reason = failure.reason
+                        if kwargs.pop("stream", False):
+                            kwargs.pop("stream_options", None)
+                            continue
+                    if not failure.retryable or retries >= provider.max_retry:
+                        permit.succeeded = False
+                        raise
+                    retries += 1
+                    logger.warning(
+                        "器官 {} 的模型 {} 请求失败（{}），准备第 {} 次重试",
+                        self.organ_id, route.model.name, failure.reason, retries,
+                    )
+                    await self._sleep(RETRY_BACKOFF_SECONDS)
+                else:
+                    permit.succeeded = True
+                    return *result, images_sent
 
     async def _complete_request(
         self,

@@ -29,6 +29,7 @@ class ModelAttempt:
     """由请求调用者设置真实成败；取消、尚未发送不改变失败数。"""
 
     succeeded: bool | None = None
+    probing: bool = False
 
 
 class ModelCircuitBreaker:
@@ -65,6 +66,7 @@ class ModelCircuitBreaker:
                 ).warning("器官 {} 跳过模型 {}：{}", organ_id, model, reason)
                 raise ModelCircuitOpenError(reason)
             state.probing = True
+            attempt.probing = True
         try:
             yield attempt
         finally:

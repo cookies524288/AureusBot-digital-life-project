@@ -68,6 +68,12 @@ from aureus.organs.model_config import (
 )
 
 
+class SDKStatusError(Exception):
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+
+
 def make_image_bytes(format_name: str, mode: str = "RGB") -> bytes:
     """合成一张测试图片，不读用户的图片文件。"""
     color: str | int = 255 if mode == "L" else "white"
@@ -581,6 +587,7 @@ def make_config(
     web_search: bool = False,
     extra_params: dict[str, Any] | None = None,
     price_periods: list[dict[str, Any]] | None = None,
+    cloud_max_retry: int | None = None,
 ) -> ModelsConfig:
     organ: dict[str, Any] = {"models": list(organ_models), "max_tokens": 300}
     if reasoning_effort is not None:
@@ -593,6 +600,7 @@ def make_config(
                     "protocol": protocol,
                     "base_url": "https://api.example.com/v1",
                     "api_key_env": "AUREUS_KEY_CLOUD",
+                    **({"max_retry": cloud_max_retry} if cloud_max_retry is not None else {}),
                 },
                 {"name": "local", "protocol": "openai"},
             ],
@@ -1778,7 +1786,7 @@ async def test_circuit_breaker_opens_and_half_opens(keys: KeyResolver) -> None:
             probe_started.set()
             await finish_probe.wait()
             if fail_probe:
-                raise RateLimitError()
+                raise SDKStatusError(503)
         return make_response("正文", 8, 2)
 
     def make_shared_organ(name: str) -> LLMOrgan:
@@ -2110,7 +2118,7 @@ async def test_local_chat_usage_and_failures_match_litellm_mapping(keys: KeyReso
     for status, reason, rejected, attempts in (
         (401, "认证失败（密钥无效？）", True, 1),
         (429, "被限流", True, 1),
-        (500, "服务商内部错误", False, 2),
+        (500, "服务商内部错误", False, 3),
     ):
 
         def fail(request: httpx.Request, status: int = status) -> httpx.Response:
@@ -2455,8 +2463,7 @@ async def test_failed_model_falls_through_to_the_next(keys: KeyResolver) -> None
 
 @pytest.mark.asyncio
 async def test_all_models_failing_raises_without_leaking_the_secret(keys: KeyResolver) -> None:
-    # 限流不重试，超时重试一次（D132）：大模型 1 次、小模型 2 次。
-    completion = FakeCompletion(RateLimitError(CLOUD_SECRET), *[Timeout("x")] * 2)
+    completion = FakeCompletion(RateLimitError(CLOUD_SECRET), *[Timeout("x")] * 3)
     with pytest.raises(OrganCallError) as info:
         await make_organ(completion, keys).process(ask())
 
@@ -2673,12 +2680,11 @@ async def test_rejection_is_recognised_through_the_class_hierarchy(keys: KeyReso
 
 @pytest.mark.asyncio
 async def test_usage_records_both_attempts(keys: KeyResolver) -> None:
-    # 超时不能当成免费：对方可能已经算完了（12.3 节）。D132 只重试一次，两次尝试各记一条。
-    completion = FakeCompletion(*[Timeout("x")] * 2)
+    completion = FakeCompletion(*[Timeout("x")] * 3)
     with pytest.raises(OrganCallError) as info:
         await make_unpriced_organ(completion, keys).process(ask())
-    assert len(completion.calls) == 2
-    assert len(info.value.attempts) == 2
+    assert len(completion.calls) == 3
+    assert len(info.value.attempts) == 3
     for attempt in info.value.attempts:
         assert attempt.prompt_tokens == COUNTED_PROMPT_TOKENS
         assert attempt.completion_tokens == ASSUMED_COMPLETION_TOKENS
@@ -2748,6 +2754,45 @@ async def test_client_errors_do_not_retry(keys: KeyResolver, error_name: str) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("recovers", [True, False])
+async def test_sdk_503_uses_retry_budget_before_advancing(
+    keys: KeyResolver, recovers: bool
+) -> None:
+    failures = 3 if recovers else 4
+    completion = FakeCompletion(
+        *[SDKStatusError(503) for _ in range(failures)], make_response("收到", 10, 5)
+    )
+    sleep = SleepRecorder()
+    organ = LLMOrgan.from_config(
+        "replyer", make_config(cloud_max_retry=3), keys, completion, fixed_counter, sleep
+    )
+
+    result = await organ.process(ask())
+
+    assert [attempt.model for attempt in result.attempts] == (
+        ["big"] * 4 + ([] if recovers else ["small"])
+    )
+    assert [attempt.succeeded for attempt in result.attempts] == [False] * failures + [True]
+    assert len(completion.calls) == len(result.attempts)
+    assert sleep.delays == [RETRY_BACKOFF_SECONDS] * 3
+
+
+@pytest.mark.asyncio
+async def test_sdk_429_does_not_retry(keys: KeyResolver) -> None:
+    completion = FakeCompletion(SDKStatusError(429), make_response("备用"))
+    sleep = SleepRecorder()
+    organ = LLMOrgan.from_config(
+        "replyer", make_config(cloud_max_retry=3), keys, completion, fixed_counter, sleep
+    )
+    result = await organ.process(ask())
+    assert [(attempt.model, attempt.succeeded) for attempt in result.attempts] == [
+        ("big", False),
+        ("small", True),
+    ]
+    assert sleep.delays == []
+
+
+@pytest.mark.asyncio
 async def test_retry_after_a_failure_records_both_requests(keys: KeyResolver) -> None:
     # 审查 H4：第一次超时、第二次成功，账本里要有两条，不能只剩成功的那条。
     sleep = SleepRecorder()
@@ -2765,12 +2810,12 @@ async def test_retry_after_a_failure_records_both_requests(keys: KeyResolver) ->
 
 
 @pytest.mark.asyncio
-async def test_retry_waits_before_the_second_attempt(keys: KeyResolver) -> None:
+async def test_retry_waits_only_before_additional_attempts(keys: KeyResolver) -> None:
     sleep = SleepRecorder()
-    completion = FakeCompletion(*[Timeout("x")] * 2)
+    completion = FakeCompletion(*[Timeout("x")] * 3)
     with pytest.raises(OrganCallError):
         await make_unpriced_organ(completion, keys, sleep).process(ask())
-    assert sleep.delays == [RETRY_BACKOFF_SECONDS]  # 最后一次失败后不再等
+    assert sleep.delays == [RETRY_BACKOFF_SECONDS] * 2
 
 
 @pytest.mark.parametrize("error_name", ["AuthenticationError", "BadRequestError"])
@@ -2923,6 +2968,24 @@ async def test_normal_call_falls_back_to_non_streaming(keys: KeyResolver) -> Non
 
 
 @pytest.mark.asyncio
+async def test_sdk_503_after_empty_stream_retries_in_non_streaming_mode(keys: KeyResolver) -> None:
+    async def chunks() -> AsyncIterator[Any]:
+        yield make_stream_chunk(content=None)
+
+    completion = FakeCompletion(chunks(), SDKStatusError(503), make_response("正文", 10, 5))
+    sleep = SleepRecorder()
+    result = await make_unpriced_organ(completion, keys, sleep).process(
+        OrganRequest("replyer", "规划材料", stream=True)
+    )
+
+    assert result.suggestion == "正文"
+    assert [call.get("stream", False) for call in completion.calls] == [True, False, False]
+    assert [attempt.succeeded for attempt in result.attempts] == [False, False, True]
+    assert result.attempts[0].failure_reason == EMPTY_REPLY_REASON
+    assert sleep.delays == [RETRY_BACKOFF_SECONDS]
+
+
+@pytest.mark.asyncio
 async def test_fallback_keeps_tools_and_reads_tool_calls(keys: KeyResolver) -> None:
     async def chunks() -> AsyncIterator[Any]:
         yield make_stream_chunk(content=None)
@@ -3011,8 +3074,7 @@ async def test_errors_do_not_trigger_fallback(
     keys: KeyResolver, error_name: str, during_stream: bool
 ) -> None:
     error_type = type(error_name, (Exception,), {})
-    # 超时重试一次；限流和认证失败不重试（D132）。
-    calls = 2 if error_name == "Timeout" else 1
+    calls = 3 if error_name == "Timeout" else 1
 
     def outcome() -> Any:
         if not during_stream:

@@ -193,7 +193,6 @@ RETRYABLE_ERROR_NAMES = frozenset(
         "InternalServerError",
     }
 )
-# 重试前等待。D132 起瞬时失败只重试一次，所以只有这一档。
 RETRY_BACKOFF_SECONDS = 1.0
 
 # 没配置 max_tokens、又没返回用量时，输出按这么多 token 记。
@@ -273,9 +272,15 @@ def _provider_arguments(provider: ProviderConfig, resolver: KeyResolver) -> dict
 
 
 def _retryable(error: Exception) -> bool:
-    # 直连路径的 5xx 是 HTTPStatusError，按状态码判断；4xx（含限流）不重试。
-    if isinstance(error, httpx.HTTPStatusError):
-        return error.response.status_code >= 500
+    status = (
+        error.response.status_code
+        if isinstance(error, httpx.HTTPStatusError)
+        else getattr(error, "status_code", None)
+    )
+    if isinstance(status, int) and 400 <= status < 600:
+        return status >= 500
+    if isinstance(error, ConnectionError):
+        return True
     return any(error_class.__name__ in RETRYABLE_ERROR_NAMES for error_class in type(error).__mro__)
 
 
