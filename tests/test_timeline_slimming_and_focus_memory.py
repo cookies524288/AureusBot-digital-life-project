@@ -13,7 +13,7 @@ from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
-from aureus.timeline.focus_memory import FocusMemoryStore, focus_item_key
+from aureus.timeline.focus_memory import FocusItemKey, FocusMemoryStore, focus_item_key
 
 
 @pytest.mark.asyncio
@@ -115,6 +115,7 @@ async def test_compaction_skips_recalled_items_and_uses_next_originals(
         assert list(packed) == latest[:2]
         assert [item["record_id"] for item in store.items()] == [item.id for item in latest[2:]]
         assert [row["content"] for row in store.summaries()] == ["有效约定"]
-        assert store.unseen([("inbox", index + 1) for index in recalled]) == []
+        recalled_keys: list[FocusItemKey] = [("inbox", index + 1) for index in recalled]
+        assert store.unseen(recalled_keys) == []
     finally:
         timeline.close()

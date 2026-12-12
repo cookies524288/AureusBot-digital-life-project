@@ -100,6 +100,11 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
         people.profile_refresh_visible = refresh.visible
         rig.index._profile_summaries = people.recall_profile_summaries
 
+        def profile_record(item: dict[str, object]) -> HistoricalRecord:
+            record = item["record"]
+            assert isinstance(record, HistoricalRecord)
+            return record
+
         def assert_profile_readers(expected: str) -> None:
             assert people.visible_profile_sections(person.id) == [expected]
             assert people.overview()[0].profile_summary == expected
@@ -108,10 +113,10 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             assert group is not None and [p.summary for p in group[1].platforms] == [expected]
             entries, total = people.browse_profile_resources("", 0, 10)
             assert 1 <= total <= 3 and any(
-                item.get("record") and item["record"].summary == expected for item in entries
+                item.get("record") and profile_record(item).summary == expected for item in entries
             )
             filtered, count = people.browse_profile_resources(expected, 0, 1)
-            assert count == 1 and filtered[0]["record"].summary == expected
+            assert count == 1 and profile_record(filtered[0]).summary == expected
             assert people.browse_profile_resources(expected, 1, 1) == ([], count)
 
         called = 0
@@ -152,6 +157,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
         revoke_on_response = False
         assert await refresh.run(summarize, ModelPreference.CHEAPEST, lambda: True)
         assert_profile_readers(original if manual else generated)
+        before_revocation = None
         if not manual:
             batch = rig.index.knowledge_missing("synthetic-profile-space")
             profile_items = [item for item in batch if item.kind == "profile"]
@@ -257,10 +263,11 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
                     5,
                     person_keys=(f"aureus:{person.id}",),
                 )
+                assert before_revocation is not None
                 assert not rig.index.recheck_profile_hits(before_revocation)
             entries, total = people.browse_profile_resources("", 0, 10)
             assert 1 <= total <= 3 and all(
-                item.get("entry_type") != "profile" or item["record"].summary != "画像甲"
+                item.get("entry_type") != "profile" or profile_record(item).summary != "画像甲"
                 for item in entries
             )
             assert client.get(path, headers=headers).json()["profile_refresh"] is None

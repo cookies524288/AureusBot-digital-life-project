@@ -544,7 +544,8 @@ def test_publish_history_keeps_manual_name_and_replaces_temporary(
                 )
             ]
         )
-        assert directory.get(person.id).name == expected
+        updated = directory.get(person.id)
+        assert updated is not None and updated.name == expected
 
 
 def test_init_schema_backfills_bundle_profile_person_keys_idempotently(
