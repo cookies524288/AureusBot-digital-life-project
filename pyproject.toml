@@ -12,6 +12,7 @@ name = "aureus"
 version = "0.0.1"
 description = "一个独立存在的数字生命：自我监控、反馈驱动的拟人化认知内核"
 readme = "README.md"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
