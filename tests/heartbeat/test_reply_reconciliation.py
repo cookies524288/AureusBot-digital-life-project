@@ -34,7 +34,7 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, Visibil
 from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_emoji_replay import receive_mention
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP
-from tests.channels.test_sticker_play_replay import frame
+from tests.channels.test_sticker_play_replay import MEDIA, frame
 from tests.heartbeat.test_main_loop import Factory
 
 ROUTE = {"channel": "qq", "account_id": "1000", "message_type": "group", "recipient_id": "3200"}
@@ -238,7 +238,7 @@ async def test_only_a_preselected_emoji_is_written_to_the_draft(
         store = replay.core.emoji_store
         assert store is not None
         replay.planner.plan = {"reply": True, "intent": "回应群友的招呼"}
-        entry = store.collect(b"GIF89a synthetic reply", description="挥手", register=True)
+        entry = store.collect(MEDIA, description="挥手", register=True)
         assert entry.digest is not None
         emoji = EmojiReplyPart(entry.digest, before_text=True)
         flow = replay.core.heartbeat._conversation
@@ -298,7 +298,7 @@ async def test_restarts_only_reconcile_a_late_emoji_adopted_from_the_plan(
     async with open_replay(tmp_path, monkeypatch, clock, emoji_followup_enabled=True) as replay:
         store, channel = replay.core.emoji_store, replay.core.qq
         assert store is not None and channel is not None
-        store.collect(b"GIF89a synthetic adopted emoji", description="高兴", register=True)
+        store.collect(MEDIA, description="高兴", register=True)
         replay.planner.plan = {"reply": True, "intent": "回应群友"}
         if mode != "optional":
             replay.planner.plan["select_emoji"] = {"emotion": "高兴", "before_text": False}

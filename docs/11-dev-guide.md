@@ -254,6 +254,10 @@ DAILY_RESET_HOUR = 4
 
 `browser`、`qq_integration`、`cli_integration` 只标记实际需要浏览器、回环服务或独立进程的测试。pytest 模拟 DOM、FastAPI `TestClient`、`httpx.MockTransport` 等不跨这些边界的测试仍留在日常套件。集成测试使用本地浏览器和合成回环 OneBot，不需要真实 QQ、外网或凭据。完整套件不受 pytest 标记过滤。三个套件入口均可加 `--collect-only`，此时只列出测试 ID，不执行静态检查或测试；`--collect-only` 不与 `--release` 同用。
 
+**后端分窗耐久验证（D382）**：在独立新目录运行 `uv run python -m scripts.bench_web_load --workdir .bench/soak-day1 --duration 86400 --window-seconds 60 --jsonl-report .bench/soak-day1.jsonl`。先用 `--duration 120` 和另一组新路径试跑。窗口秒数须整除总时长，报告每行一窗，不覆盖旧报告；长测前确认磁盘空间。缺失端点或非 2xx 会失败。检查退出码、每窗 `ok`、连续窗号及末窗等于 `expected_windows`，中断留下的不完整报告不能验收。
+
+对照各窗请求量、P95/P99、活动任务数、Python 堆和数据库文件大小。最后一窗在请求收尾后采样，不用末窗任务数下降推断资源释放；Python 堆不是进程常驻内存，数据库文件不含 WAL。分窗包含分配追踪开销，不与普通发布压测横比；也不代替真实心跳、通道和长期实例验证。
+
 ---
 
 ## 4. 其他注意事项
