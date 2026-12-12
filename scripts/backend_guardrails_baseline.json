@@ -1,18 +1,18 @@
 {
   "classes": {
-    "aureus/heartbeat/inbox_store.py::InboxStore": 43,
+    "aureus/heartbeat/inbox_store.py::InboxStore": 42,
     "aureus/people/directory.py::PeopleDirectory": 62
   },
   "files": {
-    "aureus/channels/qq.py": 1075,
+    "aureus/channels/qq.py": 1003,
     "aureus/cli/debug_restart.py": 1135,
     "aureus/core/migration_schema.py": 1088,
-    "aureus/heartbeat/context.py": 915,
-    "aureus/heartbeat/inbox_store.py": 931,
+    "aureus/heartbeat/context.py": 912,
+    "aureus/heartbeat/inbox_store.py": 921,
     "aureus/heartbeat/main_loop.py": 1053,
     "aureus/memory/expression_index.py": 986,
     "aureus/people/directory.py": 988,
-    "aureus/people/history.py": 1348,
+    "aureus/people/history.py": 1322,
     "aureus/web/learning_workbench_api.py": 985,
     "aureus/web/server.py": 1133
   },
@@ -20,8 +20,7 @@
     "aureus/channels/qq.py::QQChannel.__init__": 15,
     "aureus/heartbeat/context.py::build_plan_prompt": 18,
     "aureus/heartbeat/context.py::build_reply_request": 19,
-    "aureus/heartbeat/context.py::build_system_context": 17,
-    "aureus/heartbeat/initiative.py::decide": 13,
+    "aureus/heartbeat/context.py::build_system_context": 16,
     "aureus/heartbeat/planner_tools.py::dispatch_planner_tools": 18,
     "aureus/heartbeat/qzone_platform.py::QzonePlatform.__init__": 13,
     "aureus/heartbeat/reply_outbox.py::ReplyOutbox.enqueue": 15,
