@@ -28,7 +28,7 @@
 | 全局无聊与自然巡检 | `Body.read_boredom(last_stimulation_at)` 从最近有效活动起算；无历史时用本次启动时间。默认时间常数 0.35 小时、阈值 0.50，约 14.6 分钟达到行动线。统一大厅路径会在允许的时机提示浏览，进群、访空间或等待取决于权限、内容和规划。 | `[body] boredom_enabled`、`boredom_time_constant_hours`、`boredom_high_at`、`boredom_action_cooldown_minutes`（15）、`boredom_retry_cooldown_minutes`（3）、`boredom_allow_at_night`。`[heartbeat] unified_lobby_wakeup_enabled` 与 `lobby_idle_wakeup_minutes` 控制大厅路径，巡检间隔为 0 时仅新未读唤醒。[自然唤醒](../../aureus/heartbeat/navigation_refresh.py) · [驱动与冷却](../../aureus/heartbeat/boredom_drive.py) |
 | 空闲冲动与未完事项 | 关闭统一大厅后，`start_idle_impulse` 进入另一条调度路径。开启 `impulse_arbiter_enabled` 时在合资格候选中择一，记录 `ImpulseKind`；关闭后按顺序尝试主动联系、解闷、探索和空间。 | `[heartbeat] impulse_min_score`、`impulse_repeat_penalty`、`impulse_jitter`、`open_loops_enabled`。冲动名为 `open_loop`、`social_outreach`、`boredom_lobby`、`explore_interest`、`visit_qzone`、`reminisce`；事项 `kind` 为 `follow_up`、`curiosity`、`share`、`personal`。[仲裁](../../aureus/heartbeat/impulse_arbiter.py) · [调度与结算](../../aureus/heartbeat/impulse_runtime.py) · [事项操作](../../aureus/heartbeat/open_loop_runtime.py) |
 
-社交需求、昼夜活力、当前会话厌倦已在 3.234 移除。历史采样与旧配置的兼容由读入层处理。[3.234 验收](../tasks/3.234-activity-and-fatigue.md)
+社交需求、昼夜活力、当前会话厌倦已在 3.234 移除。历史采样与旧配置的兼容由读入层处理。参见[身体信号](../04-body-signals.md)和[决策 D368、D380](../10-decisions.md)。
 
 ## 规划工具
 

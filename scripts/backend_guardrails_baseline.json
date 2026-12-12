@@ -1,20 +1,19 @@
 {
   "classes": {
     "aureus/heartbeat/inbox_store.py::InboxStore": 43,
-    "aureus/people/directory.py::PeopleDirectory": 63
+    "aureus/people/directory.py::PeopleDirectory": 62
   },
   "files": {
     "aureus/channels/qq.py": 1075,
     "aureus/cli/debug_restart.py": 1135,
-    "aureus/core/migration_schema.py": 1098,
+    "aureus/core/migration_schema.py": 1088,
     "aureus/heartbeat/context.py": 915,
     "aureus/heartbeat/inbox_store.py": 931,
-    "aureus/heartbeat/main_loop.py": 1061,
+    "aureus/heartbeat/main_loop.py": 1053,
     "aureus/memory/expression_index.py": 986,
-    "aureus/people/directory.py": 1156,
+    "aureus/people/directory.py": 988,
     "aureus/people/history.py": 1348,
     "aureus/web/learning_workbench_api.py": 985,
-    "aureus/web/resource_api.py": 917,
     "aureus/web/server.py": 1133
   },
   "functions": {

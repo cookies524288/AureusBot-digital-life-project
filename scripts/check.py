@@ -87,6 +87,10 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
             "契约漂移（export_openapi --check）",
             [sys.executable, str(PROJECT_ROOT / "scripts" / "export_openapi.py"), "--check"],
         ),
+        (
+            "开发手册（export_handbook --check）",
+            [sys.executable, str(PROJECT_ROOT / "scripts" / "export_handbook.py"), "--check"],
+        ),
         ("格式（ruff format）", ["ruff", "format", "--check", "."]),
         ("代码规范（ruff check）", ["ruff", "check", "."]),
         ("类型（pyright）", [sys.executable, "-m", "pyright"]),

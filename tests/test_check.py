@@ -1,7 +1,10 @@
 """测试日常、集成与完整门禁的参数合同。"""
 
+import sys
+
 import pytest
 
+from scripts import check
 from scripts.check import build_checks, build_test_command, main, parse_args
 
 
@@ -40,6 +43,30 @@ def test_release_is_opt_in_and_appends_the_gate() -> None:
         for item in command
     )
     assert "--strict" in command
+
+
+@pytest.mark.parametrize("arguments", [[], ["--release"]])
+def test_handbook_drift_fails_summary_without_skipping_later_checks(
+    arguments: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    handbook = [
+        sys.executable,
+        str(check.PROJECT_ROOT / "scripts" / "export_handbook.py"),
+        "--check",
+    ]
+    commands: list[list[str]] = []
+
+    def run(_name: str, command: list[str]) -> bool:
+        commands.append(command)
+        return command != handbook
+
+    monkeypatch.setattr(check, "run", run)
+    assert main(arguments) == 1
+    assert commands.count(handbook) == 1
+    assert commands.index(handbook) < commands.index(build_test_command("daily")[1])
+    if "--release" in arguments:
+        assert "--strict" in commands[-1]
+    assert "未通过：开发手册（export_handbook --check）" in capsys.readouterr().out
 
 
 def test_collect_only_rejects_release() -> None:

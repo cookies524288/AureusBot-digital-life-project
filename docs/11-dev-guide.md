@@ -243,7 +243,7 @@ DAILY_RESET_HOUR = 4
 | import-linter | 架构规则 |
 | pytest | 测试 |
 
-格式、代码规范、类型与架构检查使用 `uv run python scripts/check.py`，测试采用快速/完整分流（D174）：
+统一检查使用 `uv run python scripts/check.py`。先检查核心文档、后端结构、接口快照和开发手册，再检查格式、代码规范、类型、架构和测试。手册生成页漂移或手册链接失效均返回失败；完整发布使用 `uv run python scripts/check.py --all --release`，不要把默认日常套件当作完整验收（D174、D381）。
 
 | 命令 | 范围 |
 |---|---|

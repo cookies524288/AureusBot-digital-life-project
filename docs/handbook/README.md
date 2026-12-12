@@ -8,6 +8,7 @@
 | 调整高优先级消息跨会话插队 | [后端 · 来信与投递](behavior.md#来信与投递) | `priority_handoff_enabled`、`is_priority` |
 | 读 QQ 合并转发、接入通道、模型、插件或后台任务 | [后端 · 运行与扩展](backend.md#运行与扩展) | `open_core`、`SafetyGateway`、`PluginContext`、`register_handler` |
 | 查找消息、人物与长期记忆的写入和筛选入口 | [后端 · 状态与原件](backend.md#状态与原件) | `ConversationKey`、`TimelineQuery`、`PeopleDirectory`、`MemoryIndex` |
+| 排查自动索引未启动、取消与失败，维护人物概览 | [后端 · 运行与扩展](backend.md#运行与扩展) | `IndexLifecycle`、`IndexSupervisor`、`PeopleDirectory.overview` |
 | 增加观察指标、显示联想待办或通知页面刷新 | [后端 · 网页与观测](backend.md#网页与观测)、[前端手册](frontend.md) | `WebAppContext`、`thought_todos`、`LiveEvent`、`useConsoleLive` |
 | 找页面、分区加载、公共组件、图标、材质和动效 | [前端 · 控制台开发](frontend.md) | `consoleDestinations`、`monitorKeys`、`src/ui`、`tokens.css` |
 | 查运行参数名、默认值、范围和生效方式 | [运行配置参考表](config.md) | `body`、`heartbeat`、`qzone` 等配置节 |
