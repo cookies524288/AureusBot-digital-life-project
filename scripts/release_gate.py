@@ -19,7 +19,7 @@ import traceback
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import httpx
 
@@ -583,6 +583,72 @@ def _is_candidate_package(value: object) -> bool:
         return False
 
 
+def _valid_duration(value: object) -> TypeGuard[int | float]:
+    """耗时必须是有限的非负数字，不接受布尔或字符串。"""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 0 <= value <= sys.float_info.max
+    )
+
+
+def _valid_counts(count: object, failed: object) -> bool:
+    """真实报告中的请求数和失败数都是整数。"""
+    return type(count) is int and type(failed) is int and count > 0 and 0 <= failed <= count
+
+
+def _evaluate_endpoints(report: dict[str, Any], mode: str) -> list[dict[str, str]]:
+    """先核对并发和串行报告的样本与汇总，再按模式判断耗时。"""
+    prefix = f"backend.{mode}"
+    endpoints = report.get("endpoints")
+    if not isinstance(endpoints, dict) or not endpoints:
+        return [{"gate": f"{prefix}.endpoints", "detail": "报告里没有接口耗时样本。"}]
+    failures: list[dict[str, str]] = []
+    requests = failed = 0
+    serial = mode == "serial"
+    limit = BACKEND_STRICT_LIST_P95_MS if serial else BACKEND_P95_MS
+    for name, stats in endpoints.items():
+        gate = f"{prefix}.{name}"
+        if not isinstance(stats, dict):
+            failures.append({"gate": gate, "detail": "接口统计不是对象。"})
+            continue
+        count, errors = stats.get("count"), stats.get("non_2xx")
+        if not _valid_counts(count, errors):
+            failures.append(
+                {
+                    "gate": f"{gate}.samples",
+                    "detail": f"无效计数：count={count!r}, non_2xx={errors!r}。",
+                }
+            )
+        else:
+            requests += stats["count"]
+            failed += stats["non_2xx"]
+        if serial and not _is_list_endpoint(name):
+            failures.append({"gate": f"{gate}.unexpected", "detail": "串行模式出现了非列表接口。"})
+        p95 = stats.get("p95_ms")
+        if not _valid_duration(p95):
+            failures.append({"gate": f"{gate}.p95", "detail": f"无效耗时：p95_ms={p95!r}。"})
+        elif (serial or not _is_list_endpoint(name)) and p95 > limit:
+            failures.append(
+                {"gate": f"{gate}.p95", "detail": f"p95 {p95:.1f}ms 超过 {limit:.0f}ms。"}
+            )
+    totals = report.get("totals")
+    if (
+        not isinstance(totals, dict)
+        or not _valid_counts(totals.get("requests"), totals.get("non_2xx"))
+        or (totals["requests"], totals["non_2xx"]) != (requests, failed)
+    ):
+        failures.append(
+            {
+                "gate": f"{prefix}.totals",
+                "detail": f"汇总无效或与接口合计不符：requests={requests}, non_2xx={failed}。",
+            }
+        )
+    elif failed:
+        failures.append({"gate": f"{prefix}.non_2xx", "detail": f"共 {failed} 个非 2xx 响应。"})
+    return failures
+
+
 def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, str]]:
     """按 D244/3.134 阈值检查一次后端报告。"""
     failures: list[dict[str, str]] = []
@@ -602,48 +668,7 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
                 "detail": "压测报告的无写入标记与请求模式不一致。",
             }
         )
-    endpoints = report.get("endpoints")
-    if not isinstance(endpoints, dict) or not endpoints:
-        failures.append({"gate": f"backend.{mode}.endpoints", "detail": "报告里没有接口耗时样本。"})
-        endpoints = {}
-    totals = report.get("totals")
-    non_2xx = int(totals.get("non_2xx", 0)) if isinstance(totals, dict) else 0
-    if non_2xx:
-        failures.append(
-            {
-                "gate": f"backend.{mode}.non_2xx",
-                "detail": f"共 {non_2xx} 个非 2xx 响应。",
-            }
-        )
-    for name, stats in endpoints.items():
-        if not isinstance(stats, dict):
-            failures.append(
-                {
-                    "gate": f"backend.{mode}.{name}",
-                    "detail": "接口统计不是对象。",
-                }
-            )
-            continue
-        p95 = float(stats.get("p95_ms", 0.0))
-        endpoint_failures = int(stats.get("non_2xx", 0))
-        if endpoint_failures and not non_2xx:
-            failures.append(
-                {
-                    "gate": f"backend.{mode}.{name}.non_2xx",
-                    "detail": f"该接口有 {endpoint_failures} 个非 2xx 响应。",
-                }
-            )
-        # 列表接口的单用户延迟由串行列表门禁单独验证；并发列表是事件循环压力，
-        # 不把 96 路并发下的排队时间当成接口本身的回归。
-        if name.startswith(("expression_list_", "jargon_list_", "emoji_list_")):
-            continue
-        if p95 > BACKEND_P95_MS:
-            failures.append(
-                {
-                    "gate": f"backend.{mode}.{name}.p95",
-                    "detail": f"p95 {p95:.1f}ms 超过 {BACKEND_P95_MS:.0f}ms。",
-                }
-            )
+    failures.extend(_evaluate_endpoints(report, mode))
     writes = report.get("writes")
     if not isinstance(writes, dict) or not writes:
         failures.append(
@@ -692,47 +717,7 @@ def _evaluate_serial(report: dict[str, Any]) -> list[dict[str, str]]:
                 "detail": "严格模式的压测报告不是串行列表模式。",
             }
         )
-    endpoints = report.get("endpoints")
-    if not isinstance(endpoints, dict) or not endpoints:
-        return [
-            {
-                "gate": "backend.serial.endpoints",
-                "detail": "串行列表报告里没有接口耗时样本。",
-            }
-        ]
-    totals = report.get("totals")
-    non_2xx = int(totals.get("non_2xx", 0)) if isinstance(totals, dict) else 0
-    if non_2xx:
-        failures.append(
-            {
-                "gate": "backend.serial.non_2xx",
-                "detail": f"共 {non_2xx} 个非 2xx 响应。",
-            }
-        )
-    for name, stats in endpoints.items():
-        if not isinstance(stats, dict):
-            failures.append(
-                {
-                    "gate": f"backend.serial.{name}",
-                    "detail": "接口统计不是对象。",
-                }
-            )
-            continue
-        p95 = float(stats.get("p95_ms", 0.0))
-        if not _is_list_endpoint(name):
-            failures.append(
-                {
-                    "gate": f"backend.serial.{name}.unexpected",
-                    "detail": "串行模式出现了非列表接口。",
-                }
-            )
-        if p95 > BACKEND_STRICT_LIST_P95_MS:
-            failures.append(
-                {
-                    "gate": f"backend.serial.{name}.p95",
-                    "detail": (f"单用户 p95 {p95:.1f}ms 超过 {BACKEND_STRICT_LIST_P95_MS:.0f}ms。"),
-                }
-            )
+    failures.extend(_evaluate_endpoints(report, "serial"))
     return failures
 
 
@@ -869,35 +854,39 @@ def _backend_summary(runs: list[BackendRun]) -> dict[str, object]:
     """汇总所有成功后端运行的最差 p50/p95/最大和写事务持有。"""
     p50_max = 0.0
     p50_endpoint = None
-    p95_max = 0.0
+    p95_max: float | None = None
     p95_endpoint = None
     maximum = 0.0
     maximum_endpoint = None
     write_held_max = 0.0
     write_operation = None
-    non_2xx = 0
+    non_2xx: int | None = 0
     for run in runs:
         report = run.report
         if not isinstance(report, dict):
             continue
         totals = report.get("totals")
-        if isinstance(totals, dict):
-            non_2xx += int(totals.get("non_2xx", 0))
+        if not isinstance(totals, dict) or not _valid_counts(
+            totals.get("requests"), totals.get("non_2xx")
+        ):
+            non_2xx = None
+        elif non_2xx is not None:
+            non_2xx += totals["non_2xx"]
         endpoints = report.get("endpoints")
         if isinstance(endpoints, dict):
             for name, stats in endpoints.items():
                 if not isinstance(stats, dict):
                     continue
-                p50 = float(stats.get("p50_ms", 0.0))
-                p95 = float(stats.get("p95_ms", 0.0))
-                endpoint_max = float(stats.get("max_ms", 0.0))
-                if p50 > p50_max:
+                p50 = stats.get("p50_ms")
+                p95 = stats.get("p95_ms")
+                endpoint_max = stats.get("max_ms")
+                if _valid_duration(p50) and p50 > p50_max:
                     p50_max = p50
                     p50_endpoint = name
-                if p95 > p95_max:
+                if _valid_duration(p95) and (p95_max is None or p95 > p95_max):
                     p95_max = p95
                     p95_endpoint = name
-                if endpoint_max > maximum:
+                if _valid_duration(endpoint_max) and endpoint_max > maximum:
                     maximum = endpoint_max
                     maximum_endpoint = name
         writes = report.get("writes")
@@ -950,6 +939,12 @@ def _environment_info() -> dict[str, object]:
     }
 
 
+def _format_p95(summary: dict[str, Any]) -> str:
+    """缺少有效样本时不打印零毫秒。"""
+    value = summary["p95_max_ms"]
+    return f"{value:.1f}ms" if value is not None else "无有效样本"
+
+
 def _print_summary(report: dict[str, object], report_path: Path) -> None:
     """打印报告位置、关键数字、未验证范围和失败项。"""
     commit = report.get("commit")
@@ -961,7 +956,7 @@ def _print_summary(report: dict[str, object], report_path: Path) -> None:
     if isinstance(summary, dict):
         print(
             "后端：p95 最大 "
-            f"{float(summary.get('p95_max_ms', 0.0)):.1f}ms"
+            f"{_format_p95(summary)}"
             f"（{summary.get('p95_max_endpoint') or '无'}），"
             f"最大 {float(summary.get('max_ms', 0.0)):.1f}ms，"
             f"写事务最长持有 {float(summary.get('max_write_held_ms', 0.0)):.1f}ms，"
@@ -971,7 +966,7 @@ def _print_summary(report: dict[str, object], report_path: Path) -> None:
     if isinstance(serial_summary, dict):
         print(
             "严格串行列表：p95 最大 "
-            f"{float(serial_summary.get('p95_max_ms', 0.0)):.1f}ms"
+            f"{_format_p95(serial_summary)}"
             f"（{serial_summary.get('p95_max_endpoint') or '无'}），"
             f"最大 {float(serial_summary.get('max_ms', 0.0)):.1f}ms，"
             f"非 2xx {serial_summary.get('non_2xx', 0)}。"

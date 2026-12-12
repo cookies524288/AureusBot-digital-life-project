@@ -92,7 +92,7 @@ def _backend_report(
             if writes
             else {}
         ),
-        "totals": {"requests": 20, "non_2xx": non_2xx},
+        "totals": {"requests": 40, "non_2xx": 2 * non_2xx},
     }
 
 
@@ -235,6 +235,74 @@ def test_backend_failures_are_explicit(report: dict[str, Any], gate: str) -> Non
     assert [item["gate"] for item in failures] == [gate]
 
 
+@pytest.mark.parametrize("serial", [False, True])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("count", 0),
+        ("count", True),
+        ("count", 1.5),
+        ("p95_ms", None),
+        ("p95_ms", -1),
+        ("p95_ms", True),
+        ("p95_ms", float("nan")),
+        ("p95_ms", float("inf")),
+        ("p95_ms", "10"),
+        ("non_2xx", None),
+        ("non_2xx", False),
+        ("non_2xx", -1),
+        ("non_2xx", 101),
+    ],
+)
+def test_invalid_endpoint_samples_fail_even_for_lists(
+    serial: bool, field: str, value: object
+) -> None:
+    report = _serial_report() if serial else _backend_report()
+    stats = report["endpoints"]["expression_list_24"]
+    if value is None:
+        del stats[field]
+    else:
+        stats[field] = value
+    failures = (
+        release_gate._evaluate_serial(report)
+        if serial
+        else release_gate._evaluate_backend(report, mode="default")
+    )
+    assert any(
+        "expression_list_24" in item["gate"] and field in item["detail"] for item in failures
+    )
+
+
+@pytest.mark.parametrize("serial", [False, True])
+@pytest.mark.parametrize(
+    "totals",
+    [
+        None,
+        {"requests": 0, "non_2xx": 0},
+        {"requests": 41, "non_2xx": 0},
+        {"requests": 40, "non_2xx": False},
+        {"requests": 100, "non_2xx": -1},
+    ],
+)
+def test_invalid_or_inconsistent_totals_fail(serial: bool, totals: object) -> None:
+    report = _serial_report() if serial else _backend_report()
+    report["totals"] = totals
+    failures = (
+        release_gate._evaluate_serial(report)
+        if serial
+        else release_gate._evaluate_backend(report, mode="default")
+    )
+    assert any(item["gate"].endswith(".totals") for item in failures)
+
+
+def test_serial_cannot_hide_failed_requests_in_totals() -> None:
+    report = _serial_report(non_2xx=1)
+    report["totals"]["non_2xx"] = 0
+    assert [item["gate"] for item in release_gate._evaluate_serial(report)] == [
+        "backend.serial.totals"
+    ]
+
+
 def test_concurrent_list_p95_is_covered_by_serial_gate() -> None:
     report = _backend_report(p95_ms=10.0)
     report["endpoints"]["expression_list_24"]["p95_ms"] = 900.0
@@ -361,6 +429,21 @@ def test_main_missing_backend_report_fails_and_writes_report(
     report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
     assert report["passed"] is False
     assert report["failures"][0]["gate"] == "backend.default.run1"
+
+
+def test_invalid_samples_still_produce_failure_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = _backend_report()
+    backend["totals"]["non_2xx"] = "invalid"
+    for stats in backend["endpoints"].values():
+        stats["p95_ms"] = None
+    _install_fakes(monkeypatch, backend=backend)
+    assert release_gate.main(["--no-browser", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert report["passed"] is False
+    assert report["backend"]["summary"]["p95_max_ms"] is None
+    assert any(item["gate"] == "backend.default.totals" for item in report["failures"])
 
 
 def test_main_p95_failure_exits_nonzero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
