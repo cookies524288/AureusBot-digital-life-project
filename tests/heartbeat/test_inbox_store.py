@@ -168,9 +168,9 @@ def test_message_time_windows_keep_fractional_second_boundaries(tmp_path: Path) 
 
     conversation = at_start.conversation
     lower = base + timedelta(milliseconds=800)
-    assert [row.id for row in store.list_attention_unread(
-        conversation, (), min_timestamp=lower
-    )] == [at_start.id, inside.id, at_end.id, outside.id]
+    unread = store.list_attention_unread(conversation, (), min_timestamp=lower)
+    assert [row.id for row in unread] == [at_start.id, inside.id, at_end.id, outside.id]
+    assert at_end.received_at is not None and outside.received_at is not None
     assert store.count_recent_messages(conversation, since=lower, now=at_end.received_at) == 3
     assert store.count_recent_messages(conversation, since=lower, now=outside.received_at) == 4
 

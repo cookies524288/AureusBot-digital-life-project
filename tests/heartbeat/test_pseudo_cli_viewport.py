@@ -1,4 +1,6 @@
 """3.208 伪 CLI 页面内容、位置与快照投影。"""
+
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,7 +21,7 @@ from aureus.heartbeat.pseudo_cli import (
     render_lobby_cli,
     sync_viewport_page,
 )
-from aureus.organs import OrganResponse
+from aureus.organs import ModelPreference, OrganResponse
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
 
@@ -167,7 +169,12 @@ async def test_viewport_syncs_enriched_media_and_references(
         media_sources=(source,),
     )
     enriched = record.model_copy(update={"content": "[图片] 一只猫"})
-    async def enrich(messages, _sources, _preference):
+
+    async def enrich(
+        messages: Sequence[TimelineRecord],
+        sources: Sequence[Perception],
+        preference: ModelPreference,
+    ) -> Sequence[TimelineRecord]:
         return [enriched]
 
     host._conversation.inbox_media.enrich = enrich
@@ -175,7 +182,9 @@ async def test_viewport_syncs_enriched_media_and_references(
     try:
         await flow._generate_reply(job, None)
         assert changed and set(changed) == {"[图片] 一只猫"}
-        assert "一只猫" in host.pseudo_cli_snapshot().body_text
+        current = host.pseudo_cli_snapshot()
+        assert current is not None
+        assert "一只猫" in current.body_text
         assert any("[图片] 一只猫" in request.prompt for request in rig.organs.requests)
         selected = replace(job, target_candidates=(_Heard(source, record, False),))
         captured: dict[str, object] = {}
@@ -198,8 +207,10 @@ async def test_viewport_syncs_enriched_media_and_references(
             None,
         )
         assert captured["history"] == ()
-        assert "[本轮锁定回复的目标消息]" in captured["messages"]
-        assert "[图片] 一只猫" in captured["messages"]
+        messages = captured["messages"]
+        assert isinstance(messages, str)
+        assert "[本轮锁定回复的目标消息]" in messages
+        assert "[图片] 一只猫" in messages
     finally:
         await host.shut_down()
         rig.timeline.close()

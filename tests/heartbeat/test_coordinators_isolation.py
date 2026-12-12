@@ -108,9 +108,8 @@ async def test_proactive_decline_does_not_call_reply_organ() -> None:
             viewer_is_user=True,
             build_contexts=lambda _a, _b, _c: ("", ""),
         ),
-        ("有到期的约定",),
-        None,
-        (1,),
+        reasons=("有到期的约定",),
+        due_item_ids=(1,),
     )
     call = AsyncMock(return_value=OrganResponse("planner", '{"reach_out": false}'))
     finish_reply = AsyncMock()
