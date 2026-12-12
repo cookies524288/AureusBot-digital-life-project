@@ -41,6 +41,10 @@ class InboxFocusSource(Protocol):
         """按编号批量返回仍可读取的收件箱原件投影视图。"""
         ...
 
+    def global_history_revision(self) -> int:
+        """返回所有会话撤回或清理原件的最新序号。"""
+        ...
+
 
 logger = logging.getLogger(__name__)
 _RETRY_DELAY_SECONDS = 300
@@ -155,6 +159,7 @@ class FocusMemory:
                     return ()
                 oldest = items[: capacity - retain]
                 keys = [focus_item_key(item) for item in oldest]
+                revision = await self._revision()
                 records = await self._get_records(keys)
                 pairs = list(zip(keys, records, strict=True))
                 missing = [
@@ -169,8 +174,7 @@ class FocusMemory:
             selected = [record for record in records if record is not None]
             if not selected:
                 return ()
-            summaries = await asyncio.to_thread(self.store.summaries)
-            previous = summaries[-1]["content"] if summaries else ""
+            previous = await self._rolling_summary(revision)
             activities = await asyncio.to_thread(self.store.activities, activity_limit)
             request = build_working_memory_summary_request(previous, selected, preference)
             material = json.loads(request.prompt)
@@ -178,19 +182,25 @@ class FocusMemory:
                 f"{item['timestamp']} {item['kind']}: {item['summary']}" for item in activities
             )
             request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
-            batch = SummaryBatch(selected_keys[-1][1], ((ALL_SCOPE, request),))
+            batch = SummaryBatch(selected_keys[-1][1], ((ALL_SCOPE, request),), revision=revision)
             try:
                 outcome = await summarize(batch, call, mode="focus")
                 content = outcome.summaries[ALL_SCOPE] if outcome.summaries else ""
                 if not content.strip():
                     self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
                     return ()
+                if await self._revision() != outcome.revision:
+                    return ()
 
                 await self.timeline.async_append(
                     "working_memory_summary",
                     content,
                     ActorType.ME,
-                    metadata={"through": outcome.through, "source": "focus"},
+                    metadata={
+                        "through": outcome.through,
+                        "source": "focus",
+                        "revision": outcome.revision,
+                    },
                     in_transaction=lambda connection: self.store.archive_for_appended_summary(
                         connection, selected_keys
                     ),
@@ -289,10 +299,25 @@ class FocusMemory:
         """设置由夜间协作器校验过的白日沉淀。"""
         self._nightly_reflection = text
 
+    async def _revision(self) -> int | None:
+        if self.inbox_store is None:
+            return None
+        return await self.timeline.async_read(self.inbox_store.global_history_revision)
+
+    async def _rolling_summary(self, revision: int | None) -> str:
+        """D385：旧版无版本摘要仅在没有原件排除记录时可继承。"""
+        summaries = await self.timeline.async_read(self.store.summaries)
+        if not summaries:
+            return ""
+        latest = summaries[-1]
+        metadata = json.loads(latest["metadata"])
+        if "revision" not in metadata:
+            return latest["content"] if revision in (None, 0) else ""
+        return latest["content"] if metadata["revision"] == revision else ""
+
     async def summary(self) -> str:
         """读取模型和观察页共用的夜间沉淀及滚动摘要。"""
-        summaries = await asyncio.to_thread(self.store.summaries)
-        rolling = summaries[-1]["content"] if summaries else ""
+        rolling = await self._rolling_summary(await self._revision())
         if not self._nightly_reflection:
             return rolling
         return "\n\n".join(

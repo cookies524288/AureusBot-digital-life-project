@@ -102,9 +102,14 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
             timeline.append("message", f"原文 {index}", ActorType.USER) for index in range(3)
         ]
         await focus.record_rule_items(records, reason="回复目标", scope_label="会话", now=NOW)
+        legacy = timeline.append(
+            "working_memory_summary", "旧摘要", ActorType.ME, metadata={"source": "focus"}
+        )
+        assert await focus.summary() == legacy.content
 
         async def summarize(request: OrganRequest) -> OrganResponse:
             assert request.context["task"] == "working_memory_summary"
+            assert json.loads(request.prompt)["旧摘要"] == legacy.content
             assert [item["content"] for item in json.loads(request.prompt)["经历"]] == [
                 "原文 0",
                 "原文 1",
@@ -113,7 +118,7 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
 
         for retain in (3, 4):
             assert await focus.compact(3, retain, NOW, summarize, ModelPreference.PREFERRED) == ()
-            assert store.summaries() == []
+            assert [row["id"] for row in store.summaries()] == [legacy.id]
             assert [item["record_id"] for item in store.items()] == [
                 record.id for record in records
             ]
@@ -122,6 +127,7 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
         summary, context = await focus.context()
         assert summary == "已记住两段经历"
         assert store.summaries()[-1]["content"] == summary
+        assert json.loads(store.summaries()[-1]["metadata"])["revision"] is None
         assert "原文 0" not in context and "原文 1" not in context
         assert "原文 2" in context
         assert [timeline.get(record.id) for record in records] == records
@@ -142,8 +148,8 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
         summary, context = await focus.context()
         assert summary == "滚动摘要二"
         assert '"record_id": 3' not in context
-        assert '"record_id": 5' not in context
-        assert '"record_id": 6' in context and '"record_id": 7' in context
+        assert f'"record_id": {later_records[0].id}' not in context
+        assert all(f'"record_id": {record.id}' in context for record in later_records[1:])
         assert all(timeline.get(record.id) == record for record in (*records, *later_records))
     finally:
         timeline.close()

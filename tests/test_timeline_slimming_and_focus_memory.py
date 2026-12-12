@@ -10,7 +10,7 @@ from aureus.attention.focus_memory import FocusMemory
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
@@ -71,23 +71,108 @@ async def test_focus_rechecks_delivered_original_before_display_and_compaction(
         await focus.record_rule_items(
             (delivered, local, latest), reason="约定", scope_label="会话", now=clock.now()
         )
+        legacy = timeline.append(
+            "working_memory_summary",
+            "旧版约定摘要",
+            ActorType.ME,
+            metadata={"source": "focus", "through": delivered.id},
+        )
+        assert await focus.summary() == legacy.content
         assert delivered.content in (await focus.context())[1]
         assert delivered.content in str((await heartbeat.pseudo_cli_memory_snapshot())["items"])
         inbox.mark_recalled(original.conversation, "p1")
-        _, context = await focus.context()
+        summary, context = await focus.context()
         snapshot = await heartbeat.pseudo_cli_memory_snapshot()
+        assert summary == snapshot["summary"] == ""
         for material in (context, str(snapshot["items"])):
             assert delivered.content not in material
             assert local.content in material
 
         async def summarize(request: OrganRequest) -> OrganResponse:
+            assert json.loads(request.prompt)["旧摘要"] == ""
             experiences = json.loads(request.prompt)["经历"]
             assert [item["content"] for item in experiences] == [local.content]
             return OrganResponse(request.organ_id, "有效约定")
 
         packed = await focus.compact(2, 1, clock.now(), summarize, ModelPreference.PREFERRED)
         assert list(packed) == [local]
+        assert (await heartbeat.pseudo_cli_memory_snapshot())["summary"] == "有效约定"
+        assert timeline.get(legacy.id) == legacy
         assert timeline.get(delivered.id) == delivered
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(datetime(2026, 12, 13, tzinfo=UTC))
+    path = tmp_path / "focus.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    inbox = InboxStore(path, clock)
+    store = FocusMemoryStore(path)
+    store.open()
+    focus = FocusMemory(store, timeline, inbox)
+    try:
+        messages = []
+        for index in range(5):
+            message = inbox.add(
+                Perception(
+                    "qq",
+                    "sender",
+                    f"约定 {index}",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "room", f"p{index}"),
+                )
+            )
+            assert message is not None
+            messages.append(inbox_message_to_record(message))
+        await focus.record_rule_items(messages, reason="约定", scope_label="群", now=clock.now())
+        conversation = ConversationKey("qq", "bot", "group", "room")
+
+        async def recall(request: OrganRequest) -> OrganResponse:
+            assert json.loads(request.prompt)["经历"][0]["content"] == messages[0].content
+            inbox.mark_recalled(conversation, "p0")
+            return OrganResponse(request.organ_id, "已撤回的约定")
+
+        assert await focus.compact(2, 1, clock.now(), recall, ModelPreference.PREFERRED) == ()
+        assert not store.summaries()
+        assert [item["record_id"] for item in store.items()] == [record.id for record in messages]
+
+        prompts = []
+
+        async def summarize(request: OrganRequest) -> OrganResponse:
+            prompts.append(json.loads(request.prompt))
+            return OrganResponse(request.organ_id, f"滚动摘要 {len(prompts)}")
+
+        for record in messages[1:3]:
+            assert await focus.compact(2, 1, clock.now(), summarize, ModelPreference.PREFERRED) == (
+                record,
+            )
+        assert [prompt["旧摘要"] for prompt in prompts] == ["", "滚动摘要 1"]
+        revision = inbox.global_history_revision()
+        assert revision > 0
+        summaries = store.summaries()
+        assert [json.loads(row["metadata"])["revision"] for row in summaries] == [revision] * 2
+        assert await focus.summary() == "滚动摘要 2"
+        inbox.mark_recalled(conversation, "p1")
+        assert await focus.summary() == ""
+        timeline.close()
+        timeline.open()
+        focus = FocusMemory(FocusMemoryStore(path), timeline, InboxStore(path, clock))
+        focus.set_nightly_reflection("保留沉淀")
+        await focus.record_activity("state", "保留轨迹", scope_label=None, now=clock.now())
+        summary, context = await focus.context()
+        assert summary == "【夜间沉淀】\n保留沉淀"
+        assert "保留轨迹" in context
+        assert store.summaries() == summaries
+        packed = await focus.compact(2, 1, clock.now(), summarize, ModelPreference.PREFERRED)
+        assert packed == (messages[3],)
+        assert prompts[-1]["旧摘要"] == ""
+        assert await focus.summary() == "【夜间沉淀】\n保留沉淀\n\n滚动摘要 3"
     finally:
         timeline.close()
 

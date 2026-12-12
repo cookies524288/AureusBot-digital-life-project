@@ -9,7 +9,7 @@
 | 调整高优先级消息跨会话插队 | [后端 · 来信与投递](behavior.md#来信与投递) | `priority_handoff_enabled`、`is_priority` |
 | 读 QQ 合并转发、接入通道、模型、插件或后台任务 | [后端 · 运行与扩展](backend.md#运行与扩展) | `open_core`、`SafetyGateway`、`PluginContext`、`register_handler` |
 | 查找消息、人物与长期记忆的写入和筛选入口 | [后端 · 状态与原件](backend.md#状态与原件) | `ConversationKey`、`TimelineQuery`、`PeopleDirectory`、`MemoryIndex` |
-| 批量读取时间线、复核精选记忆中的平台原件 | [后端 · 状态与原件](backend.md#状态与原件) | `TimelineDatabase.get_many`、`ChatHistory.project_many`、`FocusMemory` |
+| 批量读取时间线、复核精选记忆中的平台原件及滚动摘要 | [后端 · 状态与原件](backend.md#状态与原件) | `TimelineDatabase.get_many`、`ChatHistory.project_many`、`FocusMemory`、`global_history_revision` |
 | 查当轮 QQ 通知和撤回后的规划中断 | [后端 · 来信与投递](behavior.md#来信与投递) | `viewport_messages`、`sync_viewport_page`、`qq_recall` |
 | 按 QQ 收件箱原件结算真实对话反馈 | [后端 · 来信与投递](behavior.md#来信与投递) | `DialogueFeedback`、`message_high_water`、`has_dialogue_response` |
 | 排查自动索引未启动、取消与失败，维护人物概览 | [后端 · 运行与扩展](backend.md#运行与扩展) | `IndexLifecycle`、`IndexSupervisor`、`PeopleDirectory.overview` |
