@@ -496,7 +496,9 @@ def test_picture_catalog_filters_and_counts_the_unpaged_snapshot(tmp_path: Path)
             "account",
         )
         assert picture["digest"] and picture["conversation_kind"] == "private"
-        assert images.similar(1, 2)[0]["digest"] == picture["digest"]
+        similar = images.similar(1, 2)
+        assert similar is not None
+        assert similar[0]["digest"] == picture["digest"]
         assert filtered["total"] == 1 and filtered["items"][0]["kind"] == "inbox"
         assert beyond["items"] == [] and beyond["total"] == 2 and beyond["next_offset"] is None
         assert emoji_catalog["capacity"]["candidate_count"] == 0

@@ -1,9 +1,11 @@
 from hashlib import sha256
 from pathlib import Path
-from unittest.mock import AsyncMock
+from typing import Any
+from unittest.mock import AsyncMock, create_autospec
 
 import httpx
 import pytest
+from websockets.asyncio.client import ClientConnection
 
 from aureus.channels import QQAvatars, QQChannel
 from aureus.common import ManualClock, QQConfig
@@ -30,13 +32,13 @@ async def test_stable_user_avatar_route_validates_sender_and_etag(tmp_path: Path
         inbox_store=store,
         bot_names=lambda: ("Bot",),
     )
-    channel._transport.socket = object()
-    channel.desktop._transport.socket = object()
+    channel._transport.socket = create_autospec(ClientConnection, instance=True)
+    channel.desktop._transport.socket = create_autospec(ClientConnection, instance=True)
     channel.desktop._is_owner = lambda sender: sender == "2400"
     channel.desktop._member_name = AsyncMock(return_value="合成人物")
     requests: list[str] = []
 
-    async def call(_socket, action, _params):
+    async def call(socket: ClientConnection, action: str, params: dict[str, Any]) -> dict[str, Any]:
         if action == "_get_friend_dress":
             return {"target_uin": "2400", "avatar_url": "https://q1.qlogo.cn/g?b=qq&nk=2400&s=100"}
         raise AssertionError(action)
