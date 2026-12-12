@@ -65,6 +65,7 @@ from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
 from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
 from aureus.heartbeat.associative_thoughts import AssociativeThoughts
+from aureus.heartbeat.background_tasks import IndexLifecycle
 from aureus.heartbeat.boredom_drive import BoredomDriveCoordinator
 from aureus.heartbeat.boredom_stimulation import BoredomStimulation
 from aureus.heartbeat.conversation import (
@@ -255,8 +256,6 @@ class Heartbeat:
         self._config = config
         self._attention_drift = attention_drift or AttentionDriftConfig()
         self._indexing = deps.options.indexing or IndexingConfig()
-        self._indexing_task: asyncio.Task[None] | None = None
-        self._indexing_retry_at: datetime | None = None
         self._text_spaces: tuple[tuple[int, str], ...] = ()
         self._image_spaces: tuple[tuple[int, str], ...] = ()
         self._inbox_image_index: InboxImageIndex | None = None
@@ -617,6 +616,7 @@ class Heartbeat:
         self._inbox_followups: dict[ConversationKey, bool] = {}
         self._debouncers: dict[ConversationKey, MessageDebouncer] = {}
         self._wake = asyncio.Event()
+        self._index_lifecycle = IndexLifecycle(clock, self._wake)
         self._phase = _Phase.NOT_STARTED
         self._shutdown_reason: str | None = None
         self._stop_requested = False
@@ -791,7 +791,7 @@ class Heartbeat:
     beat = heartbeat_lifecycle.beat
 
     async def _beat(self) -> None:
-        self._collect_indexing_error()
+        self._index_lifecycle.collect_error()
         await self._flush_deferred_records()
         if self._stop_requested:
             return
@@ -831,7 +831,10 @@ class Heartbeat:
         await self._collect_finished_judgments()
         await heartbeat_rounds.take_active_inbox(self, inbox)
         await self._memory.index_more()
-        self._maybe_start_indexing()
+        if self._indexing_allowed():
+            self._index_lifecycle.start(
+                lambda: self._build_indexes() if self._index_builders() else None
+            )
         await self._boredom_drive.finish(self)
         await self._read_body()
         await self._check_stress()
@@ -1000,7 +1003,6 @@ class Heartbeat:
     _can_maintain_language = heartbeat_indexing._can_maintain_language
     _cancel_language_maintenance = heartbeat_indexing._cancel_language_maintenance
     _cancel_emoji_label = heartbeat_indexing._cancel_emoji_label
-    _maybe_start_indexing = heartbeat_indexing._maybe_start_indexing
     _expression_scopes = heartbeat_indexing._expression_scopes
     _index_builders = heartbeat_indexing._index_builders
     _image_backfill_available = heartbeat_indexing._image_backfill_available
@@ -1009,10 +1011,6 @@ class Heartbeat:
     _build_image_batch = heartbeat_indexing._build_image_batch
     _build_indexes = heartbeat_indexing._build_indexes
     _indexing_allowed = heartbeat_indexing._indexing_allowed
-    _cancel_indexing = heartbeat_indexing._cancel_indexing
-    _wait_for_indexing = heartbeat_indexing._wait_for_indexing
-    _indexing_finished = heartbeat_indexing._indexing_finished
-    _collect_indexing_error = heartbeat_indexing._collect_indexing_error
 
     _collect_initiative = heartbeat_delivery._collect_initiative
 

@@ -71,8 +71,8 @@ def update_available_organs(
 
     嵌入路线变化时先停下后台构建；下一拍按新空间重新开始（D125）。
     """
-    self._cancel_indexing()
-    self._indexing_retry_at = None
+    self._index_lifecycle.cancel()
+    self._index_lifecycle.reset_cooldown()
     self._text_spaces = text_spaces
     self._image_spaces = image_spaces
     if (self._available_organs ^ available) & {"vlm", "image_embedding"}:

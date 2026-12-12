@@ -155,6 +155,7 @@ class Harness:
         emoji: int = 0,
         inbox: bool = False,
         indexing: IndexingConfig | None = None,
+        wake: bool = True,
     ) -> None:
         self.clock = ManualClock(START)
         self.database = tmp_path / "aureus.db"
@@ -198,7 +199,8 @@ class Harness:
             emoji_store=self.emoji_store,
             inbox_store=self.inbox,
         )
-        self.heartbeat.wake_up()
+        if wake:
+            self.heartbeat.wake_up()
 
     def coverage(self, space: str = SPACE) -> tuple[int, int]:
         assert self.language is not None and self.expression_index is not None
@@ -206,7 +208,7 @@ class Harness:
 
     async def beat_and_wait(self) -> None:
         await self.heartbeat.beat()
-        task = self.heartbeat._indexing_task
+        task = self.heartbeat._index_lifecycle.current
         if task is not None:
             await task
 
@@ -228,7 +230,7 @@ async def test_auto_builder_starts_when_embedding_available(tmp_path: Path) -> N
     harness.call.gate_at = 2
     harness.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
     await harness.heartbeat.beat()
-    task = harness.heartbeat._indexing_task
+    task = harness.heartbeat._index_lifecycle.current
     assert task is not None
     await asyncio.wait_for(harness.call.reached.wait(), timeout=5)
     progress = EmbeddingProgress(
@@ -344,7 +346,7 @@ async def test_emoji_cache_prebuild_reaches_complete(tmp_path: Path) -> None:
         frozenset({"text_embedding"}), text_spaces=((1, TEXT_SPACE),)
     )
     await harness.heartbeat.beat()
-    task = harness.heartbeat._indexing_task
+    task = harness.heartbeat._index_lifecycle.current
     assert task is not None
     await asyncio.wait_for(harness.call.reached.wait(), timeout=5)
     selector = harness.heartbeat.emoji_selector
@@ -417,7 +419,7 @@ async def test_image_backfill_indexes_existing_unindexed_images(tmp_path: Path) 
     harness.heartbeat.set_inbox_attachment_reader(read)
     harness.heartbeat.set_inbox_image_indexer(images)
     await harness.heartbeat.beat()
-    task = harness.heartbeat._indexing_task
+    task = harness.heartbeat._index_lifecycle.current
     assert task is not None
     await asyncio.wait_for(harness.call.reached.wait(), timeout=5)
     progress = EmbeddingProgress(
@@ -646,7 +648,7 @@ async def test_auto_builder_stops_on_halt_and_model_removal(tmp_path: Path) -> N
     halted.call.gate_at = 2
     halted.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
     await halted.heartbeat.beat()
-    task = halted.heartbeat._indexing_task
+    task = halted.heartbeat._index_lifecycle.current
     assert task is not None
     await asyncio.wait_for(halted.call.reached.wait(), timeout=5)
     assert halted.coverage() == (0, 4)
@@ -662,14 +664,14 @@ async def test_auto_builder_stops_on_halt_and_model_removal(tmp_path: Path) -> N
             == 0
         )
     await halted.heartbeat.beat()
-    assert halted.heartbeat._indexing_task is None
+    assert halted.heartbeat._index_lifecycle.current is None
     assert len(halted.call.requests) == 2
 
     removed = Harness(tmp_path / "removed", expressions=4)
     removed.call.gate_at = 2
     removed.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
     await removed.heartbeat.beat()
-    task = removed.heartbeat._indexing_task
+    task = removed.heartbeat._index_lifecycle.current
     assert task is not None
     await asyncio.wait_for(removed.call.reached.wait(), timeout=5)
     removed.heartbeat.update_available_organs(frozenset(), expression_space=None)
@@ -684,7 +686,7 @@ async def test_auto_builder_stops_on_halt_and_model_removal(tmp_path: Path) -> N
             == 0
         )
     await removed.heartbeat.beat()
-    assert removed.heartbeat._indexing_task is None
+    assert removed.heartbeat._index_lifecycle.current is None
     assert len(removed.call.requests) == 2
 
 
@@ -705,9 +707,9 @@ async def test_auto_builder_respects_budget_and_energy(
     harness.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
     await harness.beat_and_wait()
     assert harness.coverage() == (0, 3)
-    assert harness.heartbeat._indexing_retry_at is not None
-
     harness.call.reject = None
+    await harness.beat_and_wait()
+    assert harness.coverage() == (0, 3)
     harness.clock.advance(timedelta(seconds=300))
     await harness.beat_and_wait()
     assert harness.coverage() == (3, 3)
@@ -723,7 +725,7 @@ async def test_auto_build_disabled_falls_back_to_on_demand(tmp_path: Path) -> No
     )
     harness.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
     await harness.heartbeat.beat()
-    assert harness.heartbeat._indexing_task is None
+    assert harness.heartbeat._index_lifecycle.current is None
     assert harness.call.requests == []
 
     recall = harness.heartbeat.expression_recall
@@ -747,10 +749,9 @@ async def test_auto_build_disabled_falls_back_to_on_demand(tmp_path: Path) -> No
 async def test_failed_auto_builder_wakes_the_main_loop_and_stops_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, attempts: int
 ) -> None:
-    harness = Harness(tmp_path, expressions=1)
+    harness = Harness(tmp_path, expressions=1, wake=False)
     harness.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
     harness.call.reject = error
-    monkeypatch.setattr(harness.heartbeat, "wake_up", lambda: harness.heartbeat.downtime)
     delays: list[float] = []
 
     async def sleep(delay: float) -> None:
@@ -768,7 +769,7 @@ async def test_failed_auto_builder_wakes_the_main_loop_and_stops_it(
     assert failure.value is error
     assert len(harness.call.requests) == attempts
     assert delays == ([1, 5, 30] if attempts == 4 else [])
-    assert harness.heartbeat._indexing_task is None
+    assert harness.heartbeat._index_lifecycle.current is None
 
 
 @pytest.mark.asyncio

@@ -737,10 +737,8 @@ async def test_shutdown_propagates_the_index_failure_even_without_another_beat(
     async def broken_index() -> NoReturn:
         raise error
 
-    task = asyncio.create_task(broken_index())
-    harness.heartbeat._indexing_task = task
-    task.add_done_callback(harness.heartbeat._indexing_finished)
-    await asyncio.wait({task})
+    harness.heartbeat._index_lifecycle.start(broken_index)
+    await asyncio.sleep(0)
 
     with pytest.raises(sqlite3.OperationalError) as failure:
         await harness.heartbeat.shut_down()

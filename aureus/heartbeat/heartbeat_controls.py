@@ -108,7 +108,7 @@ def halt(self: Heartbeat, reason: str = "") -> bool:
         self._cancel_social_tasks()
         self._cancel_random_actions()
         self._reply_outbox.clear()
-        self._cancel_indexing()
+        self._index_lifecycle.cancel()
     self._wake.set()
     return engaged
 
@@ -124,7 +124,7 @@ def resume(self: Heartbeat) -> bool:
     """
     released = self._emergency_stop.release()
     if released:
-        self._indexing_retry_at = None
+        self._index_lifecycle.reset_cooldown()
         if not self._stop_requested and not self._maintenance_paused:
             self.live_events.resume()
     self._wake.set()
@@ -149,7 +149,7 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
         self._cancel_background_images()
         self._cancel_language_maintenance()
         self._cancel_emoji_label()
-        self._cancel_indexing()
+        self._index_lifecycle.cancel()
         self._inbox_followups.clear()
         self._sticker_followups.clear()
         self._cancel_social_tasks()
@@ -158,7 +158,7 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
         if self._platform_inbox is not None:
             self._interrupt_inbox(self._platform_inbox, "维护暂停时取消本批回复，未投递。")
     else:
-        self._indexing_retry_at = None
+        self._index_lifecycle.reset_cooldown()
     if paused and self._thought is not None:
         thought = self._thought
         if thought.round_trace:
@@ -167,7 +167,9 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
         self._thought = None
         self._maintenance_task = thought.task
         if is_language_learning or thought.task.get_name() in (
-            CALLBACK_TASK, ENTERED_TASK, LOBBY_TASK,
+            CALLBACK_TASK,
+            ENTERED_TASK,
+            LOBBY_TASK,
         ):
             thought.task.cancel()
         else:

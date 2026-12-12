@@ -120,7 +120,7 @@ def request_stop(self: Heartbeat) -> None:
     self._cancel_emoji_label()
     self.live_events.pause()
     self._cancel_language_task()
-    self._cancel_indexing()
+    self._index_lifecycle.cancel()
     if self._platform_inbox is not None:
         self._interrupt_inbox(self._platform_inbox, "关闭时取消本批回复，未投递。")
     self._sticker_followups.clear()
@@ -293,7 +293,7 @@ async def _shut_down(self: Heartbeat, reason: str) -> None:
         finish_after(self._social_observer.finish if self._social_observer else None),
         finish_after(recall.close if recall is not None else None),
         finish_after(image_worker.wait if image_worker is not None else None),
-        finish_after(self._wait_for_indexing),
+        finish_after(lambda: self._index_lifecycle.close(_CANCEL_WAIT_SECONDS)),
         finish_after(maintenance.wait if maintenance is not None else None),
         finish_after(language_maintenance.wait if language_maintenance is not None else None),
         finish_after(self._settle_judgments_before_shutdown),

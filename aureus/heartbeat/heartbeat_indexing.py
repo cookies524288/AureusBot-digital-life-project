@@ -4,16 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from aureus.heartbeat import (
     language_runner,
 )
 from aureus.heartbeat.background_tasks import IndexBatch, IndexKind, IndexSupervisor
-from aureus.heartbeat.heartbeat_lifecycle import (
-    _CANCEL_WAIT_SECONDS,
-)
 from aureus.heartbeat.live import (
     RESOURCE_EMOJI,
     RESOURCE_EXPRESSION,
@@ -97,25 +93,6 @@ def _cancel_language_maintenance(self: Heartbeat) -> None:
 def _cancel_emoji_label(self: Heartbeat) -> None:
     if self._emoji_maintenance is not None:
         self._emoji_maintenance.cancel_label()
-
-
-def _maybe_start_indexing(self: Heartbeat) -> None:
-    """有嵌入路线且没有在跑时，启动一个后台构建任务。"""
-    if (
-        self._indexing_task is not None
-        or not self._indexing.auto_build_enabled
-        or self._stop_requested
-        or self._maintenance_paused
-        or self._halt_status.halted
-    ):
-        return
-    now = self._clock.now()
-    if self._indexing_retry_at is not None and now < self._indexing_retry_at:
-        return
-    if not self._index_builders():
-        return
-    self._indexing_task = asyncio.create_task(self._build_indexes(), name="aureus-index-builder")
-    self._indexing_task.add_done_callback(self._indexing_finished)
 
 
 def _expression_scopes(self: Heartbeat) -> frozenset[str]:
@@ -239,21 +216,17 @@ async def _build_indexes(self: Heartbeat) -> None:
                     break
                 await asyncio.sleep(self._indexing.interval_seconds)
     except (BudgetExceededError, EnergyDepletedError, RunawayBlockedError) as error:
-        self._indexing_retry_at = self._clock.now() + timedelta(
-            seconds=max(self._indexing.interval_seconds, _INDEXING_REJECTED_PAUSE_SECONDS)
+        self._index_lifecycle.defer(
+            max(self._indexing.interval_seconds, _INDEXING_REJECTED_PAUSE_SECONDS)
         )
         logger.info("索引构建暂停，条件恢复后继续：%s", error)
     except OrganCallError as error:
         if not error.skipped_by_circuit:
             raise
-        self._indexing_retry_at = self._clock.now() + timedelta(
-            seconds=self._indexing.interval_seconds
-        )
+        self._index_lifecycle.defer(self._indexing.interval_seconds)
         logger.info("索引因模型熔断暂停：%s", error)
     else:
-        self._indexing_retry_at = self._clock.now() + timedelta(
-            seconds=self._indexing.interval_seconds
-        )
+        self._index_lifecycle.defer(self._indexing.interval_seconds)
 
 
 def _indexing_allowed(self: Heartbeat) -> bool:
@@ -264,44 +237,3 @@ def _indexing_allowed(self: Heartbeat) -> bool:
         and not self._maintenance_paused
         and not self._halt_status.halted
     )
-
-
-def _cancel_indexing(self: Heartbeat) -> None:
-    """立即停下后台构建；已提交的批次保留。"""
-    task = self._indexing_task
-    if task is not None and not task.done():
-        task.cancel()
-
-
-async def _wait_for_indexing(self: Heartbeat) -> None:
-    """关闭前观察后台构建的实际结果，不能把失败当作正常取消。"""
-    task = self._indexing_task
-    self._indexing_task = None
-    if task is None:
-        return
-    if not task.done():
-        if not task.cancelling():
-            task.cancel()
-        _, pending = await asyncio.wait({task}, timeout=_CANCEL_WAIT_SECONDS)
-        if pending:
-            raise TimeoutError("后台索引构建取消后未在停机限时内退出")
-    if not task.cancelled():
-        task.result()
-
-
-def _indexing_finished(self: Heartbeat, task: asyncio.Task[None]) -> None:
-    """异常保留在原任务中，并叫醒心跳处理。"""
-    if self._indexing_task is not task:
-        return
-    if task.cancelled() or task.exception() is None:
-        self._indexing_task = None
-    else:
-        self._wake.set()
-
-
-def _collect_indexing_error(self: Heartbeat) -> None:
-    """不能在上一次构建异常未处理时重新启动构建。"""
-    task = self._indexing_task
-    if task is not None and task.done() and not task.cancelled():
-        self._indexing_task = None
-        task.result()
