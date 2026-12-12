@@ -300,7 +300,6 @@ class Heartbeat:
                 residence_seconds=config.inbox_residence_seconds,
                 mention_pull_enabled=config.mention_pull_enabled,
                 idle_before_reading_seconds=config.inbox_idle_before_reading_seconds,
-                idle_priority_handoff_enabled=config.idle_priority_handoff_enabled,
                 people_attention=self._people_attention,
             )
             if inbox_store is not None

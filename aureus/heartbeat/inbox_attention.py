@@ -50,6 +50,15 @@ class InboxResidence:
 
 
 @dataclass(frozen=True)
+class SuspendedResidence:
+    """临时交接只保留驻留身份与原始时限，消息仍在未答队列（D378）。"""
+
+    residence: InboxResidence
+    started_at: datetime | None
+    deadline: datetime | None
+
+
+@dataclass(frozen=True)
 class MentionPull:
     """其他会话的展示名和待处理提及数；路由只用于内部核对。"""
 
@@ -135,7 +144,6 @@ class InboxAttention:
         clock: Clock,
         residence_seconds: float,
         mention_pull_enabled: bool,
-        idle_priority_handoff_enabled: bool = True,
         idle_before_reading_seconds: float = _DEFAULT_IDLE_BEFORE_READING_SECONDS,
         people_attention: PeopleAttention | None = None,
     ) -> None:
@@ -148,7 +156,7 @@ class InboxAttention:
         self.read_limit = read_limit
         self._residence_window = timedelta(seconds=residence_seconds) if residence_seconds else None
         self._mention_pull_enabled = mention_pull_enabled
-        self._idle_priority_handoff_enabled = idle_priority_handoff_enabled
+        self.suspended: list[SuspendedResidence] = []
         self._idle_before_reading = timedelta(seconds=idle_before_reading_seconds)
         self._people_attention = people_attention or (
             PeopleAttention(people, timeline, special_enabled=enabled)
@@ -286,26 +294,23 @@ class InboxAttention:
         person = self._people.find(perception.channel, perception.sender_id)
         return person is not None and person.id in self.special_ids()
 
-    def yields_to_when_idle(self, perception: Perception) -> bool:
-        """摘要开启时，特别关心和点名同级；纯引用保留 D147 的空闲切换。"""
-        return (
-            perception.route is not None
-            and self.allows(ConversationKey.from_perception(perception))
-            and (
-                not self._mention_pull_enabled
-                or not (perception.mentioned or self.is_special(perception))
-            )
-            and self.is_priority(perception)
+    def handoff(self, target: ConversationKey) -> InboxResidence:
+        """在回复边界暂存原驻留，临时会话拥有独立投递资格。"""
+        assert self.residence is not None and self._staying
+        self.suspended.append(
+            SuspendedResidence(self.residence, self.residence_started_at, self.deadline)
         )
+        self.residence = InboxResidence(target, self.read_limit)
+        self._residence_started_at = self._clock.now()
+        self.renew(self._residence_started_at)
+        return self.residence
 
-    def is_idle_handoff_candidate(self, perception: Perception) -> bool:
-        """判断独立空闲交接是否应让给这条优先来信。"""
-        return (
-            self._idle_priority_handoff_enabled
-            and perception.route is not None
-            and self.allows(ConversationKey.from_perception(perception))
-            and self.is_priority(perception)
-        )
+    def resume(self, saved: SuspendedResidence) -> None:
+        """恢复通过有效性复核的驻留，不因临时切换延长驻留时间。"""
+        self.residence = saved.residence
+        self._residence_started_at = saved.started_at
+        self._residence_deadline = saved.deadline
+        self._staying = True
 
     def _special_accounts(self) -> Iterable[tuple[str, str]]:
         if self._people is not None:

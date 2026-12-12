@@ -529,6 +529,8 @@ class ConfigService:
                         table[DUEL_COOLDOWN] = table.get(FOLLOWUP_COOLDOWN, default)
                     for field, item in value.items():
                         table[field] = item
+                    if name == "heartbeat" and "priority_handoff_enabled" in value:
+                        table.pop("idle_priority_handoff_enabled", None)
                 else:
                     document[name] = value
 
@@ -563,6 +565,12 @@ class ConfigService:
                 table = document.get(section) if section else document
                 if not isinstance(table, MutableMapping):
                     continue
+                if key == "heartbeat.priority_handoff_enabled" and (
+                    "idle_priority_handoff_enabled" in table
+                ):
+                    del table["idle_priority_handoff_enabled"]
+                    if field not in table:
+                        changed.append(key)
                 if (
                     key == f"heartbeat.{DUEL_COOLDOWN}"
                     and f"heartbeat.{FOLLOWUP_COOLDOWN}" not in keys

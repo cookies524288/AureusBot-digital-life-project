@@ -163,6 +163,26 @@ def test_runtime_schema_exposes_metadata_without_hidden_config_or_secret_values(
     assert local_path.replace("\\", "\\\\") not in response.text
 
 
+@pytest.mark.parametrize("save_first", [False, True])
+def test_priority_handoff_settings_restore_legacy_value(rig: ConfigRig, save_first: bool) -> None:
+    field = "priority_handoff_enabled"
+    legacy = "idle_priority_handoff_enabled"
+    path = rig.paths.runtime_config_file
+    path.write_text(f"[heartbeat]\n{legacy} = false\n", encoding="utf-8")
+    data = rig.client.get("/api/config").json()
+    fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
+    assert data["config"]["heartbeat"][field] is False
+    assert legacy not in fields and fields[field]["x-aureus-meta"]["effect"] == "restart"
+    if save_first:
+        saved = rig.client.put("/api/config", json={"changes": {"heartbeat": {field: True}}})
+        assert saved.status_code == 200 and saved.json()["restart_required"]
+        assert legacy not in path.read_text(encoding="utf-8")
+    restored = rig.client.post("/api/config/restore-default", json={"field": f"heartbeat.{field}"})
+    assert restored.status_code == 200 and restored.json()["value"] is True
+    assert load_runtime_config(rig.paths).heartbeat.priority_handoff_enabled is True
+    assert legacy not in path.read_text(encoding="utf-8")
+
+
 def test_chat_settings_save_scalars_but_only_report_glossary_size(rig: ConfigRig) -> None:
     path = rig.paths.runtime_config_file
     original = '[heartbeat.chat_meme_glossary]\n"本机测试词" = "未发布的释义" # 保留\n'

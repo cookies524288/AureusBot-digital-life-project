@@ -314,7 +314,7 @@ def immediate_config(**fields: object) -> HeartbeatConfig:
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_mention_pull_summary_has_no_content(tmp_path: Path, enabled: bool) -> None:
     organs = Organs()
-    config = immediate_config(mention_pull_enabled=enabled)
+    config = immediate_config(mention_pull_enabled=enabled, priority_handoff_enabled=False)
     async with running_heart(tmp_path, config, organs) as (heart, store, clock, _):
         heart.set_inbox_route_filter(lambda key: key.recipient_id != "excluded")
         heart.on_inbox_message(save(store, "current", "入场", mentioned=True))
@@ -366,7 +366,7 @@ async def test_mention_pull_summary_has_no_content(tmp_path: Path, enabled: bool
 @pytest.mark.asyncio
 async def test_mention_pull_planner_can_leave_or_stay(tmp_path: Path) -> None:
     organs = Organs()
-    config = immediate_config(idle_priority_handoff_enabled=False)
+    config = immediate_config(priority_handoff_enabled=False)
     async with running_heart(tmp_path, config, organs) as (heart, store, _, sent):
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
@@ -400,14 +400,12 @@ async def test_mention_pull_planner_can_leave_or_stay(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("summary", [True, False])
-@pytest.mark.parametrize("handoff", [True, False])
-async def test_special_contact_and_mention_cannot_preempt_even_without_window(
-    tmp_path: Path, summary: bool, handoff: bool
+async def test_priority_conversations_run_before_queued_followup(
+    tmp_path: Path, summary: bool
 ) -> None:
     organs = Organs()
     config = immediate_config(
         mention_pull_enabled=summary,
-        idle_priority_handoff_enabled=handoff,
         inbox_residence_seconds=0,
     )
     async with running_heart(tmp_path, config, organs, special_contact=True) as (
@@ -431,6 +429,7 @@ async def test_special_contact_and_mention_cannot_preempt_even_without_window(
         assert thought is not None
         heart.on_inbox_message(save(store, "mention-first", "先到的点名", mentioned=True))
         heart.on_inbox_message(save(store, "special", "特别关心正文", sender="friend"))
+        heart.on_inbox_message(save(store, "owner-group", "绑定用户正文", sender="owner"))
         heart.on_inbox_message(
             save(store, "special", "两种条件都满足", sender="friend", mentioned=True)
         )
@@ -443,49 +442,35 @@ async def test_special_contact_and_mention_cannot_preempt_even_without_window(
         await heart.beat()
         assert heart._thought is thought and not thought.task.cancelling()
         assert inbox.residence is residence
-        if summary:
-            heart.on_inbox_message(save(store, "current", "带提醒继续一轮"))
-            await heart.beat()
+        heart.on_inbox_message(save(store, "current", "回原群继续一轮"))
+        await heart.beat()
         organs.wait.set()
         await heart.wait_for_thought()
         await heart.beat()
-        if summary:
-            await heart.wait_for_thought()
-            prompt = organs.plans[-1].prompt
-            assert '群"会话 special" 点名 1 条，特别关心来信 1 条' in prompt
-            assert '群"会话 mention-first" 点名 1 条' in prompt
-            assert "特别关心正文" not in prompt and "两种条件都满足" not in prompt
-            assert "friend" not in prompt
-            await heart.beat()
-            if handoff:
-                assert not inbox.permits(residence)
-                assert heart._thought is not None
-                assert heart._thought.replying_to[-1].perception.route is not None
-                assert (
-                    heart._thought.replying_to[-1].perception.route.recipient_id == "mention-first"
-                )
-            else:
-                assert inbox.residence is residence
-                organs.stay = organs.reply = False
-                heart.on_inbox_message(save(store, "current", "让出注意力"))
-                await finish_round(heart)
-        await finish_round(heart)
-        waiting_replies = [
-            message.route.recipient_id
-            for message in sent
-            if message.route and message.route.recipient_id in {"mention-first", "special"}
+        for _ in range(4):
+            await finish_round(heart)
+        assert [message.route.recipient_id for message in sent if message.route] == [
+            "current",
+            "current",
+            "owner-group",
+            "mention-first",
+            "special",
+            "current",
         ]
-        assert waiting_replies[0] == "mention-first"
+        assert "回原群继续一轮" in organs.plans[-1].prompt
+        for text in ("先到的点名", "特别关心正文", "绑定用户正文"):
+            assert text not in organs.plans[1].prompt
+        assert inbox.active_conversation == current.conversation
 
 
 @pytest.mark.asyncio
-async def test_bound_account_preempts_before_any_residence_exists(tmp_path: Path) -> None:
+async def test_bound_account_waits_before_any_residence_exists(tmp_path: Path) -> None:
     organs = Organs()
     async with running_heart(tmp_path, immediate_config(), organs, special_contact=True) as (
         heart,
         store,
         _,
-        _,
+        sent,
     ):
         organs.wait = asyncio.Event()
         heart.on_inbox_message(save(store, "current", "本轮尚未驻留", mentioned=True))
@@ -497,12 +482,86 @@ async def test_bound_account_preempts_before_any_residence_exists(tmp_path: Path
 
         owner = save(store, "owner-group", "绑定账号的群来信", sender="owner")
         heart.on_inbox_message(owner)
-        assert thought.task.cancelling()
-        await asyncio.wait({thought.task})
+        assert not thought.task.cancelling()
         organs.wait.set()
+        await finish_round(heart)
         await finish_round(heart)
         assert "绑定账号的群来信" in organs.plans[-1].prompt
         assert "不是你的用户" in organs.plans[-1].system_context
+        assert [message.route.recipient_id for message in sent if message.route] == [
+            "current",
+            "owner-group",
+        ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin_status", ["valid", "revoked", "expired", "halted"])
+async def test_priority_handoff_waits_for_last_segment_receipt(
+    tmp_path: Path, origin_status: str
+) -> None:
+    organs = Organs()
+    organs.response = "原会话的第一段。///原会话的第二段。"
+    config = immediate_config(
+        typing_delay_enabled=True, typing_jitter_min_seconds=10, typing_jitter_max_seconds=10
+    )
+    async with running_heart(tmp_path, config, organs, confirms_delivery=True) as (
+        heart,
+        store,
+        clock,
+        sent,
+    ):
+        current = save(store, "current", "分段回复", mentioned=True)
+        heart.on_inbox_message(current)
+        await finish_round(heart)
+        assert [message.content for message in sent] == ["原会话的第一段。"]
+        owner = save(store, "owner-group", "紧急来信", sender="owner")
+        heart.on_inbox_message(owner)
+        await heart.beat()
+        assert len(organs.plans) == 1
+        assert sent[0].confirm_delivery is not None
+        sent[0].confirm_delivery()
+        clock.advance(timedelta(seconds=30))
+        await heart.beat()
+        assert [message.content for message in sent] == ["原会话的第一段。", "原会话的第二段。"]
+        assert len(organs.plans) == 1
+        assert sent[1].confirm_delivery is not None
+        sent[1].confirm_delivery()
+
+        organs.response = "紧急消息已收到。"
+        await finish_round(heart)
+        assert [message.route.recipient_id for message in sent if message.route] == [
+            "current",
+            "current",
+            "owner-group",
+        ]
+        if origin_status == "revoked":
+            heart.set_inbox_route_filter(lambda key: key != current.conversation)
+        elif origin_status == "expired":
+            clock.advance(WINDOW)
+        elif origin_status == "halted":
+            assert heart.halt("紧急停止测试")
+        assert sent[2].confirm_delivery is not None
+        sent[2].confirm_delivery()
+        await heart.beat()
+        assert active_inbox(heart).active_conversation == (
+            current.conversation if origin_status == "valid" else None
+        )
+
+
+@pytest.mark.asyncio
+async def test_priority_handoff_returns_when_planner_stays_silent(tmp_path: Path) -> None:
+    organs = Organs()
+    async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, sent):
+        current = save(store, "current", "原会话来信", mentioned=True)
+        heart.on_inbox_message(current)
+        await finish_round(heart)
+        organs.reply = False
+        priority = save(store, "priority", "另一会话的点名", mentioned=True)
+        heart.on_inbox_message(priority)
+        await finish_round(heart)
+        assert "另一会话的点名" in organs.plans[-1].prompt
+        assert [message.route.recipient_id for message in sent if message.route] == ["current"]
+        assert active_inbox(heart).active_conversation == current.conversation
 
 
 @pytest.mark.asyncio
@@ -553,8 +612,9 @@ async def test_slow_draft_write_does_not_delay_delivery_guard(
         finally:
             release.set()
             await settling
-        assert not sent
-        assert not timeline.query(TimelineQuery(event_type="reply_delivered"))
+        assert [message.route.recipient_id for message in sent if message.route] == (
+            ["current"] if interrupt == "bound_user" else []
+        )
 
 
 @pytest.mark.asyncio
@@ -793,38 +853,6 @@ async def test_reply_delivery_renews_window_only_on_success(tmp_path: Path, resu
             sent[0].report_delivery_failure("合成平台拒收")
             await heart.beat()
             assert inbox.active_conversation is None
-
-
-@pytest.mark.asyncio
-async def test_verified_user_preempts_and_old_receipt_cannot_renew(tmp_path: Path) -> None:
-    organs = Organs()
-    async with running_heart(tmp_path, immediate_config(), organs, confirms_delivery=True) as (
-        heart,
-        store,
-        clock,
-        sent,
-    ):
-        current = save(store, "current", "入场", mentioned=True)
-        heart.on_inbox_message(current)
-        await finish_round(heart)
-        inbox = active_inbox(heart)
-        old = inbox.residence
-        assert old is not None
-        clock.advance(timedelta(minutes=1))
-        owner = save(store, "owner", "主人来信", sender="owner", trust=TrustLevel.VERIFIED_USER)
-        heart.on_inbox_message(owner)
-        assert inbox.residence is None and not inbox.permits(old)
-        await finish_round(heart)
-        assert inbox.active_conversation == owner.conversation
-        again = save(store, "current", "主人回原群", sender="owner", trust=TrustLevel.VERIFIED_USER)
-        heart.on_inbox_message(again)
-        await finish_round(heart)
-        assert inbox.active_conversation == current.conversation and inbox.residence is not old
-        deadline = inbox.deadline
-        clock.advance(timedelta(seconds=5))
-        assert sent[0].confirm_delivery is not None
-        sent[0].confirm_delivery()
-        assert inbox.deadline == deadline
 
 
 @pytest.mark.asyncio

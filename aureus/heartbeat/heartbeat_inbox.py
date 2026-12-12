@@ -149,7 +149,7 @@ async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
     batch = await inbox.priority_messages(in_flight_ids=_in_flight_ids(self), min_timestamp=cutoff)
     for message in batch.messages:
         if inbox.preempts(message.perception):
-            self._preempt_inbox(inbox, message.conversation)
+            self._preempt_inbox()
     messages = {message.id: message for message in batch.messages}
     for conversation in dict.fromkeys(message.conversation for message in batch.messages):
         recent = await asyncio.to_thread(
@@ -184,20 +184,18 @@ def _preempt_background_thought(self: Heartbeat, reason: str) -> bool:
     return thought.task.cancel(reason)
 
 
-def _preempt_inbox(self: Heartbeat, inbox: InboxAttention, conversation: ConversationKey) -> None:
-    reason = "绑定用户的来信抢占了注意力，未投递。"
-    if self._background_image_scope and self._background_image_scope[0] != conversation:
-        self._cancel_background_images()
-    if inbox.residence is not None and conversation != inbox.residence.conversation:
-        self._interrupt_inbox(inbox, reason, preserve_queued=True)
+def _preempt_inbox(self: Heartbeat) -> None:
+    """绑定用户只打断非聊天任务；前台与其他优先消息统一交接。"""
     thought = self._thought
-    if thought is not None and self._thought_conversation(thought) != conversation:
+    if thought is not None and thought.replying_to:
+        return
+    self._bound_arrivals += 1
+    if thought is not None:
         if (
-            thought.replying_to
-            or thought.initiative is not None
+            thought.initiative is not None
             or thought.task.get_name() in (SELECTION_TASK, LOBBY_TASK)
         ):
-            self._discard_inbox_thought(thought, reason, preserve_batch=True)
+            self._discard_inbox_thought(thought, "绑定用户的来信抢占了后台任务，未投递。")
         elif not thought.task.done():
             thought.task.cancel()
 

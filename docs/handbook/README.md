@@ -5,6 +5,7 @@
 | 要做什么 | 去哪里 | 可直接搜索的名字 |
 |---|---|---|
 | 查会话旧消息、调整聊天节奏、扩展规划工具 | [后端 · 行为与活动](behavior.md) | `EffectiveActivity`、`stimulus_action`、`relieve` |
+| 调整高优先级消息跨会话插队 | [后端 · 来信与投递](behavior.md#来信与投递) | `priority_handoff_enabled`、`is_priority` |
 | 读 QQ 合并转发、接入通道、模型、插件或后台任务 | [后端 · 运行与扩展](backend.md#运行与扩展) | `open_core`、`SafetyGateway`、`PluginContext`、`register_handler` |
 | 查找消息、人物与长期记忆的写入和筛选入口 | [后端 · 状态与原件](backend.md#状态与原件) | `ConversationKey`、`TimelineQuery`、`PeopleDirectory`、`MemoryIndex` |
 | 增加观察指标、显示联想待办或通知页面刷新 | [后端 · 网页与观测](backend.md#网页与观测)、[前端手册](frontend.md) | `WebAppContext`、`thought_todos`、`LiveEvent`、`useConsoleLive` |

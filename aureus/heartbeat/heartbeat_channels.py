@@ -428,8 +428,7 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
             self._observe_debounce(message)
         if allowed and inbox.is_priority(message.perception):
             if inbox.preempts(message.perception):
-                self._bound_arrivals += 1
-                self._preempt_inbox(inbox, message.conversation)
+                self._preempt_inbox()
             elif (
                 self._config.priority_preempt_background
                 and message.direction == "incoming"

@@ -1,5 +1,6 @@
 """心跳节奏、消息防抖和规划器控制。"""
 
+from collections.abc import Mapping
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -202,7 +203,25 @@ class HeartbeatPlanningConfig(BaseModel):
             order=57,
         ),
     ] = True
-    idle_priority_handoff_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+    priority_handoff_enabled: Annotated[
+        bool,
+        meta_field(
+            "高优先级消息跨会话插队",
+            "发完当前回复后，优先处理其他会话的高优先级消息，再返回原会话。关闭后按正常会话顺序排队。",
+            "heartbeat",
+            order=57,
+        ),
+    ] = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def map_legacy_priority_handoff(cls, value: object) -> object:
+        """读取旧交接设置，优先使用显式的新值。"""
+        if not isinstance(value, Mapping) or "idle_priority_handoff_enabled" not in value:
+            return value
+        data = dict(value)
+        data.setdefault("priority_handoff_enabled", data.pop("idle_priority_handoff_enabled"))
+        return data
 
     @model_validator(mode="before")
     @classmethod

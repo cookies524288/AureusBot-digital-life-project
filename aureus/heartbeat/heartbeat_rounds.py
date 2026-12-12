@@ -130,7 +130,48 @@ async def browse_idle_inbox(self: Heartbeat, had_thought: bool) -> None:
 async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> None:
     """仅在平台收件箱存在时接收当前停留的来信。"""
     if inbox is not None:
+        active = inbox.active_conversation
+        restarting = (
+            active is not None and active in self._planner_restarts
+            and bool(self._peek_reply_batch(active))
+        )
+        if (
+            inbox.suspended and self._thought is None and not restarting
+            and not self._residence_waiting_for_delivery()
+        ):
+            _resume_conversation(self, inbox)
         await self._take_active_inbox(inbox)
+
+
+def _resume_conversation(self: Heartbeat, inbox: InboxAttention) -> None:
+    """交接批次已收束，包括沉默、失败和最后一段回执。"""
+    if inbox.residence is not None:
+        self._release_residence_batches(inbox.residence)
+        inbox.interrupt()
+    while inbox.suspended:
+        saved = inbox.suspended.pop()
+        key = saved.residence.conversation
+        if (
+            (saved.deadline is None or saved.deadline > self._clock.now())
+            and self._navigation._can_act() and self.allows_emoji_delivery()
+            and key.platform in self._sinks and inbox.allows(key) and self._session_enabled(key)
+        ):
+            inbox.resume(saved)
+            return
+        self._discard_residence_batches(saved.residence, "原会话已失效，不恢复驻留。")
+
+
+def _handoff_candidate(
+    self: Heartbeat, inbox: InboxAttention, active: ConversationKey
+) -> _Heard | None:
+    """只用现有未答队列选择获准且仍为高优先级的另一会话。"""
+    return self._unanswered.peek_first(
+        lambda heard: (
+            (key := _platform_key(heard)) is not None and key != active
+            and inbox.allows(key) and self._session_enabled(key)
+            and inbox.is_priority(heard.perception)
+        )
+    )
 
 
 async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = False) -> None:
@@ -143,48 +184,24 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         return
     inbox = self._platform_inbox
     active = inbox.active_conversation if inbox is not None else None
-    handed_off = False
+    if inbox is not None and inbox.suspended and self._residence_waiting_for_delivery():
+        return
     waiting = None
     if (
         inbox is not None
-        and self._config.idle_priority_handoff_enabled
+        and self._config.priority_handoff_enabled
         and active is not None
-        and active.kind == "group"
-        and not self._peek_reply_batch(active)
-        and not self._residence_waiting_for_delivery()
+        and not inbox.suspended
     ):
-        waiting = self._unanswered.peek_first(
-            lambda heard: (
-                _platform_key(heard) not in (None, active)
-                and inbox.is_idle_handoff_candidate(heard.perception)
-            )
-        )
-        if waiting is not None:
-            self._interrupt_inbox(
-                inbox,
-                "当前群空闲驻留让位给其他会话的优先来信",
-                preserve_queued=True,
-            )
-            active = None
-            handed_off = True
-    if (
-        inbox is not None
-        and active is not None
-        and not self._peek_reply_batch(active)
-        and not self._residence_waiting_for_delivery()
-        and any(
-            _platform_key(heard) not in (None, active)
-            and inbox.yields_to_when_idle(heard.perception)
-            for heard in self._unanswered
-        )
-    ):
-        # 普通跨会话切换须等疲劳合并窗口结束，期间保留当前驻留。
-        if not navigation_opened and await self._batch_wait_remaining() > 0:
+        waiting = _handoff_candidate(self, inbox, active)
+        if waiting is not None and self._residence_waiting_for_delivery():
             return
-        self._conversation.heuristic_prefetch.cancel_route(active)
-        inbox.interrupt()
-        active = None
-    queued = self._peek_reply_batch(active, candidate=waiting if handed_off else None)
+    handed_off = waiting is not None
+    queued = self._peek_reply_batch(active, candidate=waiting)
+    if active is None and queued and self._reply_outbox.pending:
+        key = _platform_key(queued[-1])
+        if key is not None and not self._reply_outbox.has_pending_conversation(key):
+            return
     unique: dict[tuple[str, int], _Heard] = {}
     for heard in queued:
         unique.setdefault((record_source_kind(heard.record), heard.record.id), heard)
@@ -236,7 +253,10 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         self._clear_planner_restarts(residence.conversation)
         self._unanswered.remove(queued)
         return
-    if inbox is not None and inbox.residence is not None and residence is None:
+    if handed_off and inbox is not None and key is not None:
+        residence = inbox.handoff(key)
+        batch = [replace(heard, residence=residence) for heard in batch]
+    elif inbox is not None and inbox.residence is not None and residence is None:
         if self._residence_waiting_for_delivery():
             # 旧驻留还有分段在打字：先让它发完，下一拍再切换，别丢掉正在投递的回复。
             return
@@ -269,13 +289,12 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         inbox_record_ids=tuple(sources.get("in_reply_to_inbox_ids", ())),
     )
     with timing.phase("context_ms"):
-        bound_arrivals = self._bound_arrivals
         job = replace(
             await self._reply_job(batch), round_trace=trace, navigation_opened=navigation_opened,
             planner_continuation=(self._navigation.take_continuation()
                                   if navigation_opened else None),
         )
-    if self._stop_requested or self._maintenance_paused or self._bound_arrivals != bound_arrivals:
+    if self._stop_requested or self._maintenance_paused:
         return
     if not self._permissions.check(ACTION_CALL_ORGAN).allowed:
         return
@@ -454,7 +473,6 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     if target.channel in self._navigation.platforms():
         self._navigation.observe(target, batch[-1].record)
         self._navigation.begin_round()
-        arrivals = self._bound_arrivals
         job = replace(
             job,
             navigation_title=await self._navigation.title(target),
@@ -463,7 +481,6 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
             qq_sender_name=self._identity.facts.name,
             qq_native_allowed=lambda: (
                 key is not None
-                and arrivals == self._bound_arrivals
                 and self._navigation.native_allowed(key)
             ),
         )

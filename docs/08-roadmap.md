@@ -373,10 +373,11 @@
 | 3.236 | D370 | [QQ 聊天记录查询](tasks/3.236-qq-chat-history.md) | 已合入，待实机验收 |
 | 3.237 | D371 | [QQ 合并转发阅读](tasks/3.237-qq-forward-reading.md) | 已完成，维护者已验收 |
 | 3.238 | D372 | [长期记忆筛选与卡片维护](tasks/3.238-long-term-memory-filter-and-ui.md) | 已完成（维护者已验收） |
-| 3.239 | D373 | [规划器回忆与长期记忆衰减](tasks/3.239-planner-memory-retention.md) | 已合入，待实机验收 |
-| 3.240 | D374 | [运行时重复告警与延迟修复](tasks/3.240-runtime-failures.md) | 离线复审通过，待实机验收 |
-| 3.241 | D375、D376 | [空闲联想、内心独白与观察页待办事项](tasks/3.241-associative-thoughts.md) | 待实机验收 |
-| 3.242 | D377 | [总览和观察页分区加载与焦点批读](tasks/3.242-responsive-console.md) | 已完成，待实机验收 |
+| 3.239 | D373 | [规划器回忆与长期记忆衰减](tasks/3.239-planner-memory-retention.md) | 验收通过 |
+| 3.240 | D374 | [运行时重复告警与延迟修复](tasks/3.240-runtime-failures.md) | 验收通过 |
+| 3.241 | D375、D376 | [空闲联想、内心独白与观察页待办事项](tasks/3.241-associative-thoughts.md) | 验收通过 |
+| 3.242 | D377 | [总览和观察页分区加载与焦点批读](tasks/3.242-responsive-console.md) | 验收通过 |
+| 3.243 | D378 | [高优先级跨会话插队与恢复](tasks/3.243-priority-session-stack.md) | 验收通过 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
@@ -407,7 +408,6 @@
 1. 能把一个编程任务交给外部 agent，并验收结果；
 2. 能从一次成功的经历中总结出技能，下次复用，并记录成功率。
 ### Phase 6 · 互联网生活
-
 **目标**：像人一样参与互联网生活。
 
 **候选内容**（到时逐个立项）：

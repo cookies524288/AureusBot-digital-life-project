@@ -110,7 +110,6 @@
 | `heartbeat.focus_activity_retain` | `integer` | `15` | minimum=5, maximum=40 | 隐藏 / 重启 | — |
 | `heartbeat.focus_working_memory_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 精选工作记忆 并行筛选当前页消息并记录行为轨迹。 |
 | `heartbeat.identity_changes_in_prompt` | `boolean` | `true` | — | 可编辑 / 重启 | 设定变更提示 回复时提醒模型你修改过哪些人设层。 |
-| `heartbeat.idle_priority_handoff_enabled` | `boolean` | `true` | — | 隐藏 / 重启 | — |
 | `heartbeat.impulse_arbiter_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 空闲冲动竞争 按当下状态选择空闲行为，关闭时恢复原有顺序。 |
 | `heartbeat.impulse_jitter` | `number` | `0.08` | minimum=0, maximum=0.25 | 可编辑 / 重启 | 冲动分数浮动 为接近的候选分数添加轻微随机浮动。 依赖 `heartbeat.impulse_arbiter_enabled`。 |
 | `heartbeat.impulse_min_score` | `number` | `0.35` | minimum=0, maximum=1 | 可编辑 / 重启 | 空闲行动最低分 没有候选达到此分时保持安静。 依赖 `heartbeat.impulse_arbiter_enabled`。 |
@@ -151,6 +150,7 @@
 | `heartbeat.planner_subagent_timeout_seconds` | `integer` | `45` | minimum=5, maximum=300 | 隐藏 / 重启 | — |
 | `heartbeat.planner_tool_budget_seconds` | `number` | `20.0` | minimum=0, maximum=180 | 可编辑 / 重启 | 规划工具执行预算（秒） 限制规划工具执行时间的累计值，不含规划模型调用；设为零关闭此预算。 |
 | `heartbeat.planning_enabled` | `boolean` | `true` | — | 隐藏 / 重启 | — |
+| `heartbeat.priority_handoff_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 高优先级消息跨会话插队 发完当前回复后，优先处理其他会话的高优先级消息，再返回原会话。关闭后按正常会话顺序排队。 |
 | `heartbeat.priority_preempt_background` | `boolean` | `true` | — | 可编辑 / 重启 | 高优先级来信抢占后台思考 提及或特别关心来信可取消后台思考。 |
 | `heartbeat.qq_emoji_candidate_limit` | `integer` | `50` | minimum=1, maximum=200 | 可编辑 / 重启 | 表情候选上限 向量排序整个候选集之后再取此上限，范围 1–200。 |
 | `heartbeat.qq_emoji_collection_enabled` | `boolean` | `false` | — | 可编辑 / 重启 | 表情收集 允许从收到的 QQ 消息收集表情，并识别表情内容。 |

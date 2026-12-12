@@ -1018,7 +1018,9 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
         assert heart.is_replying_to(conversation=other)
         assert "priority-elsewhere" in plans[-1].prompt
         await finish_plan()
-        await receive("离开当前群", group="priority-group")
+        inbox = heart._platform_inbox
+        assert inbox is not None and inbox.active_conversation == selected
+        await receive("离开当前群", group="ongoing")
         await advance_to_planner()
         await finish_plan()
         assert len(replies) == 3
@@ -1325,10 +1327,7 @@ async def test_active_conversation_interrupts_planning_and_merges_batch(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("phase", ["selection", "plan", "delivery"])
-async def test_priority_preemption_discards_stale_selection_reply_or_segments(
-    tmp_path: Path, phase: str
-) -> None:
+async def test_bound_user_preempts_background_inbox_selection(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -1338,36 +1337,18 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
     entered = asyncio.Event()
     cancelled = asyncio.Event()
 
-    async def finish_late() -> None:
-        entered.set()
-        try:
-            await asyncio.Future()
-        except asyncio.CancelledError:
-            cancelled.set()
-
     class PreemptedOrgans:
-        old_ids: list[int] | None = None
-
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context["task"] == "lobby":
-                if phase == "selection":
-                    await finish_late()
+                entered.set()
+                try:
+                    await asyncio.Future()
+                except asyncio.CancelledError:
+                    cancelled.set()
                 return _enter_qq(request, "group", "old")
             if request.context["task"] == "plan":
-                if "原会话消息" in request.prompt:
-                    self.old_ids = request.context["in_reply_to_inbox_ids"]
-                    if phase == "plan":
-                        await finish_late()
-                    return plan_response(
-                        request, {"reply": True, "intent": "过时回复", "quote_source": True}
-                    )
                 return plan_response(request, {"reply": True, "intent": "优先回复"})
-            text = (
-                "原会话先发出这一段。///原会话不能再发这一段。"
-                if request.context["in_reply_to_inbox_ids"] == self.old_ids
-                else "优先会话已收到。"
-            )
-            return OrganResponse(request.organ_id, text)
+            return OrganResponse(request.organ_id, "优先会话已收到。")
 
     identity = Identity.model_validate(
         {
@@ -1416,66 +1397,27 @@ async def test_priority_preemption_discards_stale_selection_reply_or_segments(
         await heart.beat()
         clock.advance(timedelta(minutes=5))
         await heart.beat()
-        if phase != "selection":
-            await heart.wait_for_thought()
-            await heart.beat()
-        if phase == "delivery":
-            await heart.wait_for_thought()
-            await heart.beat()
-            assert [message.content for message in sent] == ["原会话先发出这一段。"]
-            assert sent[0].quote_source is True
-            assert timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED)) == []
-        else:
-            await asyncio.wait_for(entered.wait(), timeout=1)
-        old_scope = ConversationKey("qq", "bot", "group", "old")
-        assert heart.is_replying_to(conversation=old_scope) is (phase == "plan")
+        await asyncio.wait_for(entered.wait(), timeout=1)
         receive("优先会话消息", "owner", "urgent")
-        assert not heart.is_replying_to(conversation=old_scope)
-        if phase == "plan":
-            heart.set_inbox_route_filter(lambda key: key != old_scope)
-        if phase == "delivery":
-            assert sent[0].can_deliver is not None and not sent[0].can_deliver()
-        else:
-            await asyncio.wait_for(cancelled.wait(), timeout=1)
-            await heart.wait_for_thought()
+        await asyncio.wait_for(cancelled.wait(), timeout=1)
+        await heart.wait_for_thought()
         clock.advance(timedelta(seconds=30))
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        assert len(sent) == (2 if phase == "delivery" else 1)
+        assert len(sent) == 1
         assert sent[-1].route is not None and sent[-1].route.recipient_id == "urgent"
         assert sent[-1].confirm_delivery is not None
         sent[-1].confirm_delivery()
-        if phase == "delivery":
-            assert sent[0].confirm_delivery is not None
-            sent[0].confirm_delivery()
         await heart.beat()
         references = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
         interruptions = timeline.query(TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED))
         receipts = timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
         failures = timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERY_FAILED))
         assert receipts[0].metadata["round_id"] == references[-1].metadata["round_id"]
-        if phase == "delivery":
-            [failure] = failures
-            assert failure.metadata["segment"] == 2
-            assert receipts[-1].metadata["segment"] == 1
-            assert failure.metadata["round_id"] == receipts[-1].metadata["round_id"]
-            assert receipts[-1].metadata["round_id"] != receipts[0].metadata["round_id"]
-            assert interruptions == []
-        elif phase == "plan":
-            [interruption] = interruptions
-            assert "抢占" in interruption.content
-            assert interruption.metadata["round_id"] != receipts[0].metadata["round_id"]
-            assert failures == []
-        else:
-            assert interruptions == [] and failures == []
+        assert interruptions == [] and failures == []
         unread = store.list_unread_conversations()
-        assert [row.key.recipient_id for row in unread] == (["old"] if phase == "selection" else [])
-        if phase == "plan":
-            assert not any(
-                heard.perception.route == MessageRoute("bot", "group", "old", "原会话消息")
-                for heard in heart._unanswered
-            )
+        assert [row.key.recipient_id for row in unread] == ["old"]
     finally:
         await heart.shut_down()
         timeline.close()
@@ -1867,17 +1809,17 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mention_pull_enabled", [False, True])
-@pytest.mark.parametrize("idle_priority_handoff_enabled", [False, True])
+@pytest.mark.parametrize("priority_handoff_enabled", [False, True])
 @pytest.mark.parametrize("current_kind", ["group", "private"])
 @pytest.mark.parametrize("fatigued", [False, True])
 async def test_idle_residence_hands_off_priority_mention_independently_of_summary(
     tmp_path: Path,
     mention_pull_enabled: bool,
-    idle_priority_handoff_enabled: bool,
+    priority_handoff_enabled: bool,
     current_kind: str,
     fatigued: bool,
 ) -> None:
-    """群聊快速交接独立于摘要，关闭开关和私聊保留旧等待规则。"""
+    """群聊和私聊共用交接开关。"""
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -1902,7 +1844,7 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         config=HeartbeatConfig(
             split_reply_enabled=False,
             mention_pull_enabled=mention_pull_enabled,
-            idle_priority_handoff_enabled=idle_priority_handoff_enabled,
+            priority_handoff_enabled=priority_handoff_enabled,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
@@ -1958,30 +1900,13 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         receive("普通来信", group="three")
         receive("在吗", group="two", mentioned=True)
         await heart.beat()
-        fast_handoff = idle_priority_handoff_enabled and current_kind == "group"
-        should_handoff = fast_handoff or not mention_pull_enabled
-        if fast_handoff:
-            assert heart.is_thinking
-        else:
-            assert not heart.is_thinking
-            if fatigued:
-                assert inbox.active_conversation == original_key
-                clock.advance(timedelta(seconds=4))
-                await heart.beat()
-                assert not heart.is_thinking
-                assert inbox.active_conversation == original_key
-                clock.advance(timedelta(seconds=16))
-            else:
-                clock.advance(timedelta(seconds=4))
-            await heart.beat()
+        assert heart.is_thinking is priority_handoff_enabled
         await heart.wait_for_thought()
         await heart.beat()
-        expected_group = "two" if should_handoff else "one"
-        assert sent[-1].route is not None and sent[-1].route.recipient_id == expected_group
-        if should_handoff:
-            assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "two")
-        else:
-            assert inbox.active_conversation == original_key
+        assert [message.route.recipient_id for message in sent if message.route] == (
+            ["one", "two"] if priority_handoff_enabled else ["one"]
+        )
+        assert inbox.active_conversation == original_key
     finally:
         await heart.shut_down()
         ledger.close()
@@ -2712,8 +2637,8 @@ def test_on_inbox_message_does_not_preempt_for_a_mention(
     )
     heart.attach_channel("qq", lambda _message: None)
     heart.wake_up()
-    preempted: list[ConversationKey] = []
-    monkeypatch.setattr(heart, "_preempt_inbox", lambda _inbox, key: preempted.append(key))
+    preempted: list[bool] = []
+    monkeypatch.setattr(heart, "_preempt_inbox", lambda: preempted.append(True))
     try:
 
         def save(sender: str, group: str, *, mentioned: bool = False) -> InboxMessage:
@@ -2734,6 +2659,6 @@ def test_on_inbox_message_does_not_preempt_for_a_mention(
         heart.on_inbox_message(save("visitor", "one", mentioned=True))
         assert preempted == []
         heart.on_inbox_message(save("owner", "two"))
-        assert [key.recipient_id for key in preempted] == ["two"]
+        assert preempted == [True]
     finally:
         timeline.close()

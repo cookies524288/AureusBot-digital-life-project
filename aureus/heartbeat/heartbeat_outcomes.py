@@ -181,6 +181,14 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         return
     outcome = thought.task.result()
     assert outcome is not None and not isinstance(outcome, (bool, Plan))
+    if (
+        inbox is not None and inbox.suspended and thought.replying_to
+        and isinstance(outcome, _ThoughtOutcome) and outcome.plan is not None
+    ):
+        outcome = replace(
+            outcome,
+            plan=replace(outcome.plan, wait_seconds=0, followup_seconds=0, continuation=None),
+        )
     if isinstance(outcome, _ThoughtOutcome) and outcome.plan and outcome.plan.navigation:
         if thought.replying_to:
             target = thought.replying_to[-1].perception
@@ -341,21 +349,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         plan = outcome.plan
         if callback:
             plan = replace(plan, special_contact=None, robot=None)
-        queued = self._peek_reply_batch()
         if plan.stay_in_conversation and not (
             self._permissions.check(ACTION_CALL_ORGAN).allowed and self.allows_emoji_delivery()
         ):
             plan = replace(plan, stay_in_conversation=None)
-        elif (
-            target_key is not None
-            and not self._peek_reply_batch(target_key)
-            and any(
-                _platform_key(heard) not in (None, target_key)
-                and inbox.yields_to_when_idle(heard.perception)
-                for heard in queued
-            )
-        ):
-            plan = replace(plan, stay_in_conversation=False)
         was_active = inbox.active_conversation == target_key and target_key is not None
         await inbox.apply_plan(plan, target, selected.record, now=self._clock.now())
         if inbox.residence is not None and inbox.residence.conversation == target_key:
@@ -386,10 +383,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         return
     if kind != CALLBACK_TASK:
         await self._record_reply_reference(thought, outcome.reference_plan, target)
-    if self._bound_arrivals != bound_arrivals:
-        rest_navigation()
-        self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
-        return
     if outcome.declined:
         waiting = bool(
             kind != CALLBACK_TASK
@@ -673,10 +666,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         release_idle_after_receipt()
         return tail
 
-    if self._bound_arrivals != bound_arrivals:
-        rest_navigation()
-        self._record_interrupted_round(thought, "绑定用户的来信抢占了注意力，未投递。")
-        return
     if metadata.get("boredom_navigation"):
         self._navigation.boredom_reply_id = reply_record.id
     self._deliver_reply(
