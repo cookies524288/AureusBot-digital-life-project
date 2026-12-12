@@ -118,9 +118,9 @@ def test_graph_sources_keep_original_direction_and_refuse_ambiguous_names(
     first = index.get_history(_source("relations", "r1"))
     second = index.get_history(_source("relations", "r2"))
     assert first is not None and second is not None and first.text == second.text
-    assert {first.source, second.source} <= {
-        hit.source for hit in index.search([first.text], (), 10)
-    }
+    originals = index.browse_history(first.text, "active", 0, 10, source_table="relations")
+    assert {first.source, second.source} <= {record.source for record in originals}
+    assert not index.search([first.text], (), 10)
     index.close()
     index.open()
     index.close()
@@ -261,7 +261,10 @@ def test_graph_query_is_readonly_and_text_archive_has_no_graph_coverage(
     added, skipped = legacy.import_archive(archive)
     assert added > 0 and skipped == 0
     assert legacy.browse_history("认识", "active", 0, 10, source_table="relations")
-    assert legacy.search(["认识"], (), 10)
+    assert not legacy.search(["认识"], (), 10)
+    assert _source("paragraphs", "first") in {
+        hit.source for hit in legacy.search(["已授权段落"], (), 10)
+    }
     legacy.close()
     before = old_path.read_bytes()
     assert legacy.read_graph(allowed_sources=grants) == MemoryGraph()

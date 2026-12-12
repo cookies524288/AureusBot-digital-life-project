@@ -417,16 +417,23 @@ def test_cli_import_publish_restart_and_rebuild(
     assert legacy_message.received_at is None
     matches = index.search(["木卫二"], (), 30)
     all_hits = {hit.text for hit in matches}
-    assert {
-        "木卫二可用图片观察",
-        "木卫二孤立图片观察",
-        "木卫二缺少资产的图片观察",
-        "木卫二 仅存正文的经历",
-        "木卫二仅描述",
-        "木卫二照片",
-        "木卫二 出现于 现场资料",
-        "偏好：木卫二有效",
-    } <= all_hits
+    assert {hit.source for hit in matches} == {
+        _source("memory", "paragraphs", "p1"),
+        _source("memory", "episodes", "e1"),
+        _source("memory", "episodes", "e2"),
+        _source("memory", "fact_claims", "f1"),
+    }
+    assert {"木卫二 仅存正文的经历", "偏好：木卫二有效"} <= all_hits
+    for original_source, original_text in (
+        (_source("memory", "image_observations", "i1"), "木卫二可用图片观察"),
+        (_source("memory", "image_observations", "i5"), "木卫二孤立图片观察"),
+        (_source("memory", "image_observations", "i6"), "木卫二缺少资产的图片观察"),
+        (_source("main", "images", 2), "木卫二仅描述"),
+        (_source("main", "images", 1), "木卫二照片"),
+        (_source("memory", "relations", "r1"), "木卫二 出现于 现场资料"),
+    ):
+        original = index.get_history(original_source)
+        assert original is not None and original.text == original_text
     assert not any(
         marker in hit
         for marker in ("删除", "替代", "过期", "失活", "禁用", "矛盾")
