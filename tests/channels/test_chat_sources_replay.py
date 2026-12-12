@@ -29,6 +29,12 @@ async def test_selected_person_and_self_recall_follow_a_revised_target(
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
         people, memory, channel = replay.core.people, replay.core.memory, replay.core.qq
         assert memory is not None and channel is not None
+        heart = replay.core.heartbeat
+        monkeypatch.setattr(
+            heart,
+            "_config",
+            heart._config.model_copy(update={"associative_thoughts_enabled": False}),
+        )
         for account, nickname, detail in (
             (2211, "合成甲", "银色风车"),
             (2212, "合成乙", "蓝色雨靴"),
@@ -66,9 +72,7 @@ async def test_selected_person_and_self_recall_follow_a_revised_target(
                 request
             )
             number = "5001" if not choices else "5002"
-            chosen = next(
-                row.id for row in replay.records() if row.metadata.get("message_id") == number
-            )
+            chosen = replay.incoming(number).id
             choices.append(chosen)
             return plan_response(
                 request,
@@ -102,12 +106,12 @@ async def test_selected_person_and_self_recall_follow_a_revised_target(
         await replay.step()
         frame = await asyncio.wait_for(replay.fake.messages.get(), 2)
         await asyncio.gather(*channel._sending)
-        assert frame["message"] == [{"type": "text", "data": {"text": "记得这件事"}}]
+        assert frame["message"] == [{"type": "text", "data": {"text": "记得这件事。"}}]
         assert len(prompts) == len(choices) == 1 + int(review)
         assert "喜欢的物件是银色风车" in prompts[0] and "蓝色雨靴" not in prompts[0]
         if review:
             assert "喜欢的物件是蓝色雨靴" in prompts[1] and "银色风车" not in prompts[1]
-        assert replay.records()[-1].metadata["in_reply_to"] == [choices[-1]]
+        assert replay.records()[-1].metadata["in_reply_to_inbox_ids"] == [choices[-1]]
         assert replay.fake.messages.empty()
 
 
@@ -185,7 +189,7 @@ async def test_recalled_owner_message_stays_out_of_unversioned_summary_on_restor
         scope = json.dumps(
             [VisibilityScope.USER_ONLY, "qq", key.account_id, "private", str(peer), None]
         )
-        source = next(row for row in replay.records() if row.metadata.get("message_id") == "5110")
+        source = replay.incoming("5110", key)
         old = "只有旧摘要写下的紫门编号"
         replay.core.timeline.append(
             "working_memory_checkpoint",
@@ -228,7 +232,9 @@ async def test_multi_speaker_reply_never_guesses_an_unsafe_target(
         replay.planner.plan = {"reply": False, "stay_in_conversation": False}
         await replay.receive(event(5300, 2271, "另一群的候选", group=GROUP + 1))
         await replay.step()
-        other = next(row.id for row in replay.records() if row.metadata.get("message_id") == "5300")
+        other = replay.incoming(
+            "5300", ConversationKey("qq", str(ACCOUNT), "group", str(GROUP + 1))
+        ).id
         replay.planner.plan = {"reply": False, "stay_in_conversation": True}
         await replay.receive(event(5301, 2272, "进入本群", group=GROUP))
         await replay.step()
