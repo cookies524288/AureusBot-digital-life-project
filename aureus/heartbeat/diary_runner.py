@@ -115,7 +115,11 @@ def read_material(
             or calendar.day_of(record.timestamp) != day
         ):
             continue
-        if record.event_type in (events.EVENT_COGNITIVE_STATE, events.EVENT_AGENDA_CLOSED):
+        if record.event_type in (
+            events.EVENT_COGNITIVE_STATE,
+            events.EVENT_AGENDA_CLOSED,
+            events.EVENT_INITIATIVE_RESULT,
+        ):
             entry = MemoryEntry("我", record.content)
         else:
             entry = memory_entry(record, people=people, findings=findings)

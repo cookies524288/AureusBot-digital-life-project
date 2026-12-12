@@ -167,6 +167,7 @@ async def test_idle_day_writes_diary_with_self_started_results(
     assert (env.path / "diary" / "2026-11-17.md").read_text(encoding="utf-8") == env.summary.text
     assert not env.records("diary_failed") and len(env.calls()) == 1
     assert env.index.search(["查了木卫二"], (), 5)[0].record_id == record.id
+    assert not env.index.search(["主动问候没人回应"], (), 5)
 
 
 async def test_before_hour_no_material_and_night_allowed(env: DiaryEnv) -> None:
