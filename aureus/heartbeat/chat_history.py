@@ -1,7 +1,7 @@
 """从只追加的时间线和同会话原件投影聊天历史，不把草稿当作发言。"""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,
@@ -30,6 +30,7 @@ from aureus.timeline import (
 )
 
 CHAT_EVENTS = (EVENT_MESSAGE, *REPLY_DELIVERY_EVENTS)
+type _Originals = dict[tuple[ConversationKey, str], InboxMessage]
 
 
 def record_route(record: TimelineRecord) -> ConversationKey | None:
@@ -46,6 +47,26 @@ def record_route(record: TimelineRecord) -> ConversationKey | None:
         metadata["message_type"],
         metadata["recipient_id"],
         metadata.get("temporary_group_id"),
+    )
+
+
+def _needs_original(record: TimelineRecord, key: ConversationKey) -> bool:
+    return (
+        key.platform == "qq"
+        and not record.metadata.get(INTERNAL_REPLY_RECORD)
+        and record.event_type != EVENT_REPLY_DELIVERY_FAILED
+        and (record.event_type == EVENT_REPLY_DELIVERED or "inbox_message_id" in record.metadata)
+    )
+
+
+def _is_reaction_target(
+    record: TimelineRecord, key: ConversationKey, target: InboxMessage | None
+) -> bool:
+    return (
+        target is not None
+        and target.direction == "outgoing"
+        and target.perception.sender_id == key.account_id
+        and target.perception.visibility is record.visibility
     )
 
 
@@ -81,14 +102,7 @@ class ChatHistory:
         if key is None or self.store is None or not self.allows(key):
             return None
         target = self.store.find_platform_message(key, record.metadata.get("quoted_message_id", ""))
-        if (
-            target is not None
-            and target.direction == "outgoing"
-            and target.perception.sender_id == key.account_id
-            and target.perception.visibility is record.visibility
-        ):
-            return target
-        return None
+        return target if _is_reaction_target(record, key, target) else None
 
     def references(self, record: TimelineRecord, known: set[int]) -> TimelineRecord:
         """在读取时附上仍可见的原作者、原话和不重复的邻句。"""
@@ -173,16 +187,50 @@ class ChatHistory:
 
     async def project(self, record: TimelineRecord) -> TimelineRecord | None:
         """把成功段投影为发言，未确认段仅提示状态，撤回的原件不可见。"""
+        projected = await self.project_many((record,))
+        return projected[0] if projected else None
+
+    async def project_many(self, records: Sequence[TimelineRecord]) -> list[TimelineRecord]:
+        """在读线程一次取齐允许的原件，回到核心循环按输入顺序复核权限。"""
+        requests: list[tuple[ConversationKey, str]] = []
+        candidates: list[tuple[TimelineRecord, ConversationKey | None]] = []
+        for record in records:
+            key = record_route(record) if record.event_type in CHAT_EVENTS else None
+            if key is not None:
+                reaction = record.metadata.get("qq_social_notice") == "reaction"
+                if (key.platform == "qq" or reaction) and not self.allows(key):
+                    continue
+                if reaction:
+                    requests.append((key, record.metadata.get("quoted_message_id", "")))
+                if _needs_original(record, key):
+                    requests.append((key, record.metadata.get("message_id", "")))
+            candidates.append((record, key))
+        originals: _Originals = {}
+        if self.store is not None and requests:
+            originals = await self.timeline.async_read(self.store.find_platform_messages, requests)
+        return [
+            projected
+            for record, key in candidates
+            if (projected := await self._project(record, key, originals)) is not None
+        ]
+
+    async def _project(
+        self, record: TimelineRecord, key: ConversationKey | None, originals: _Originals
+    ) -> TimelineRecord | None:
         if record.event_type in (EVENT_INNER_MONOLOGUE, EVENT_SESSION_NOTE_CHANGED):
             return None
         if record.event_type not in CHAT_EVENTS:
             return record
         meta = record.metadata
-        key = record_route(record)
-        if key is not None and key.platform == "qq" and not self.allows(key):
+        reaction = meta.get("qq_social_notice") == "reaction"
+        if key is not None and (key.platform == "qq" or reaction) and not self.allows(key):
             return None
-        if meta.get("qq_social_notice") == "reaction" and self.reaction_target(record) is None:
-            return None
+        if reaction:
+            if key is None:
+                return None
+            target = originals.get((key, meta.get("quoted_message_id", "")))
+            if not _is_reaction_target(record, key, target):
+                return None
         if meta.get(INTERNAL_REPLY_RECORD):
             if meta.get("nontext_reply"):
                 return None
@@ -209,15 +257,8 @@ class ChatHistory:
                 return self._status(record, record.content)
             return self._status(record, "一段回复没有获确认，不能当作已发。")
         outgoing = record.event_type == EVENT_REPLY_DELIVERED
-        if (
-            self.store is not None
-            and key is not None
-            and key.platform == "qq"
-            and (outgoing or "inbox_message_id" in meta)
-        ):
-            original = self.store.find_platform_message(key, meta.get("message_id", ""))
-            if not self.allows(key):
-                return None
+        if self.store is not None and key is not None and _needs_original(record, key):
+            original = originals.get((key, meta.get("message_id", "")))
             if original is None or original.perception.visibility is not record.visibility:
                 return None
             if outgoing and (

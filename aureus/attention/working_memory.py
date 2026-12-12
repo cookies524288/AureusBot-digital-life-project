@@ -121,6 +121,9 @@ class WorkingMemory:
         self._focus: Sequence[TimelineRecord] = ()
         self._seen_id: int | None = None
         self.project: Callable[[TimelineRecord], Awaitable[TimelineRecord | None]] | None = None
+        self.project_many: (
+            Callable[[Sequence[TimelineRecord]], Awaitable[list[TimelineRecord]]] | None
+        ) = None
         self.revision: Callable[[], int | None] = lambda: None
 
     def restore(self) -> None:
@@ -262,6 +265,8 @@ class WorkingMemory:
         return (await self._project(records))[-remaining:]
 
     async def _project(self, records: Sequence[TimelineRecord]) -> list[TimelineRecord]:
+        if self.project_many is not None:
+            return await self.project_many(records)
         if self.project is None:
             return list(records)
         return [row for item in records if (row := await self.project(item)) is not None]

@@ -209,6 +209,7 @@ class ConversationFlow:
         self.chat_history = self.context.chat_history
         if working_memory is not None:
             working_memory.project = self.chat_history.project
+            working_memory.project_many = self.chat_history.project_many
             working_memory.revision = self.chat_history.global_revision
         self.recall = ConversationRecall(
             call=call,

@@ -32,9 +32,12 @@ _UNREAD = "m.direction = 'incoming' AND m.id > COALESCE(c.last_read_id, 0)"
 USER_VISIBLE_INBOX_MESSAGE = "m.visibility IN ('user_only', 'group', 'public')"
 _SUMMARY_MESSAGE = f"{USER_VISIBLE_INBOX_MESSAGE} AND m.direction IN ('incoming', 'outgoing')"
 _PREVIEW_LENGTH = 80
-_MESSAGES = f"""
-SELECT m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
+_MESSAGE_COLUMNS = f"""
+m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
        NOT ({_UNREAD}) AS is_read
+"""
+_MESSAGES = f"""
+SELECT {_MESSAGE_COLUMNS}
 FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
 """
 
@@ -256,6 +259,32 @@ class InboxQueries:
                 (*conversation.parameters(), platform_message_id, archived_command),
             ).fetchone()
         return _message(row) if row is not None else None
+
+    def find_platform_messages(
+        self, requests: Iterable[tuple[ConversationKey, str]]
+    ) -> dict[tuple[ConversationKey, str], InboxMessage]:
+        """按完整会话和平台消息号批读入站与已送达原件。"""
+        keys = list(dict.fromkeys((key, number) for key, number in requests if number))
+        if not keys:
+            return {}
+        parameters = [(*key.parameters(), number) for key, number in keys]
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"""SELECT requested.key AS position, {_MESSAGE_COLUMNS}
+                    FROM json_each(?) AS requested
+                    CROSS JOIN inbox_conversations c
+                    CROSS JOIN inbox_messages m
+                    WHERE c.platform = json_extract(requested.value, '$[0]')
+                      AND c.account_id = json_extract(requested.value, '$[1]')
+                      AND c.kind = json_extract(requested.value, '$[2]')
+                      AND c.recipient_id = json_extract(requested.value, '$[3]')
+                      AND c.temporary_group_id = json_extract(requested.value, '$[4]')
+                      AND m.conversation_id = c.id
+                      AND m.message_id = json_extract(requested.value, '$[5]')
+                      AND m.direction IN ('incoming', 'outgoing')""",
+                (json.dumps(parameters),),
+            ).fetchall()
+        return {keys[row["position"]]: _message(row) for row in rows}
 
     def history_revision(self, conversation: ConversationKey) -> int:
         """返回指定会话的原件撤回或清理版本。"""

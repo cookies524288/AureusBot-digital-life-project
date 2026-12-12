@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import sqlite3
+import threading
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,7 +17,8 @@ from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.chat_history import ChatHistory
 from aureus.heartbeat.events import EVENT_CONTEXT_TRIMMED
-from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.identity import Identity
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
@@ -386,6 +390,165 @@ async def _assert_timeline_focus(
                 "working_memory": True,
             }
             assert data["summary"] == {"all": "摘要：已压缩的对话"}
+
+
+@pytest.mark.asyncio
+async def test_focus_boundary_reads_one_batch_off_loop_and_rechecks_permission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    config = HeartbeatConfig(working_memory_retain=2)
+    heart = _heartbeat(tmp_path, clock, timeline, config, _Organs(), store)
+    heart.wake_up()
+    memory = heart._working_memory
+    assert memory is not None
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    allowed = {"first", "second"}
+    batches: list[list[str]] = []
+    read = store.find_platform_messages
+
+    def permits(key: ConversationKey) -> bool:
+        assert asyncio.get_running_loop() is loop
+        return key.recipient_id in allowed
+
+    def blocked_read(
+        requests: Iterable[tuple[ConversationKey, str]],
+    ) -> dict[tuple[ConversationKey, str], InboxMessage]:
+        items = list(requests)
+        batches.append([key.recipient_id for key, _ in items])
+        result = read(items)
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=5)
+        return result
+
+    try:
+        identifiers = {}
+        for group in ("first", "denied", "second"):
+            original = store.add(
+                Perception(
+                    "qq",
+                    "user",
+                    group,
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", group, "same"),
+                )
+            )
+            assert original is not None
+            identifiers[group] = timeline.append(
+                "message",
+                group,
+                ActorType.PERSON,
+                visibility=VisibilityScope.GROUP,
+                metadata=inbox_message_to_record(original).metadata,
+            ).id
+        _append(timeline, "最后一条本机发言")
+        monkeypatch.setattr(heart._conversation.chat_history, "allows", permits)
+        monkeypatch.setattr(store, "find_platform_messages", blocked_read)
+        boundary = asyncio.create_task(memory.focus_boundary())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=3)
+            assert not boundary.done()
+            allowed.remove("first")
+        finally:
+            release.set()
+        assert await boundary == identifiers["second"]
+        assert batches == [["first", "second"]]
+
+        error = sqlite3.OperationalError("批读失败")
+
+        def broken_read(requests: object) -> None:
+            raise error
+
+        monkeypatch.setattr(store, "find_platform_messages", broken_read)
+        with pytest.raises(sqlite3.OperationalError) as raised:
+            await memory.focus_boundary()
+        assert raised.value is error
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_project_many_checks_originals_and_reaction_targets_in_full_route(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    history = ChatHistory(timeline, store, lambda _: True)
+    try:
+        original = store.add(
+            Perception(
+                "qq",
+                "peer",
+                "来信",
+                VisibilityScope.PRIVATE,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "private", "peer", "in", "group"),
+            )
+        )
+        assert original is not None
+        incoming = inbox_message_to_record(original)
+        for group in ("group", "other"):
+            reply = store.add_delivered(
+                Perception(
+                    "qq",
+                    "bot",
+                    "回信",
+                    VisibilityScope.PRIVATE,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "private", "peer", "out", group),
+                ),
+                sender_name="bot",
+            )
+            assert reply is not None
+        outgoing = incoming.model_copy(
+            update={
+                "event_type": "reply_delivered",
+                "metadata": {**incoming.metadata, "message_id": "out"},
+            }
+        )
+        reaction = incoming.model_copy(
+            update={
+                "metadata": {
+                    **incoming.metadata,
+                    "qq_social_notice": "reaction",
+                    "quoted_message_id": "out",
+                },
+            }
+        )
+        hidden = [
+            incoming.model_copy(update={"metadata": {**incoming.metadata, **changes}})
+            for changes in (
+                {"inbox_message_id": original.id + 1},
+                {"message_id": "missing"},
+                {"temporary_group_id": "other"},
+                {"account_id": "other"},
+                {"message_id": "out"},
+                {"qq_social_notice": "reaction", "quoted_message_id": "in"},
+            )
+        ]
+        hidden.append(incoming.model_copy(update={"visibility": VisibilityScope.GROUP}))
+        records = [reaction, incoming, *hidden, outgoing, incoming]
+        delivered = await history.project(outgoing)
+        assert delivered is not None and delivered.event_type == "message"
+        assert await history.project_many(records) == [reaction, incoming, delivered, incoming]
+        store.mark_recalled(original.conversation, "out")
+        assert await history.project_many(records) == [incoming, incoming]
+        assert await history.project(reaction) is None
+        store.mark_recalled(original.conversation, "in")
+        assert await history.project_many(records) == []
+    finally:
+        timeline.close()
 
 
 @pytest.mark.asyncio

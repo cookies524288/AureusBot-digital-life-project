@@ -22,6 +22,8 @@
 
 ## 状态与原件
 
+焦点窗口由 `WorkingMemory` 调用 `ChatHistory.project_many`。它在核心循环筛选会话权限，经时间线读线程调用 `InboxQueries.find_platform_messages`，按完整会话键和消息号批读原件，返回后复核权限并按输入顺序投影。[投影](../../aureus/heartbeat/chat_history.py) · [收件箱查询](../../aureus/heartbeat/inbox_queries.py)
+
 | 机制 | 谁负责读写，如何复用 | 源码 |
 |---|---|---|
 | 身份与人设 `identity` | `IdentityService.load_identity` 获取 `Identity.facts/user/persona`。通过 `IdentityEditor.apply(IdentityEdit)` 更新，`IdentityHistory` 保留版本；身份事实与不变人格只由用户修改。 | [模型与分层](../../aureus/identity/models.py) · [编辑入口](../../aureus/identity/editor.py) · [历史](../../aureus/identity/history.py) |
