@@ -24,6 +24,7 @@ import { revealReadyRoute } from './ui/motion/controller'
 import { useSmoothScrolling } from './ui/motion/smooth-scroll'
 import { trackScrollbarEdge } from './shell-scrollbar'
 import { ConfirmDialog } from './ui/ConfirmDialog'
+import { SourceLicenseDialog } from './SourceLicenseDialog'
 import { MEMORY_HOME_PATH } from './routes/memory/paths'
 import { MONITOR_STATUS_PATH } from './routes/monitor/paths'
 
@@ -85,6 +86,7 @@ export function ConsoleShell() {
   const auth = useAuth()
   const [liveSession] = useState(createConsoleLive)
   const [pending, setPending] = useState(false)
+  const [showLicense, setShowLicense] = useState(false)
   const [confirmRestart, setConfirmRestart] = useState(false)
   const [confirmShutdown, setConfirmShutdown] = useState(false)
   const pathname = useRouterState({ select: state => state.location.pathname })
@@ -157,6 +159,9 @@ export function ConsoleShell() {
           </Fragment>)}
         </div>
         <div className="shell-foot">
+          <button className="ui-nav-item shell-item" type="button" title="源码与许可" aria-label="源码与许可" aria-haspopup="dialog" onClick={() => setShowLicense(true)}>
+            <Icon className="shell-icon" name="info" /><span className="shell-label">源码与许可</span>
+          </button>
           {auth.mode === 'ready' && auth.canOpenTerminal && <button className="ui-nav-item shell-item" type="button" disabled={pending} title="打开终端" aria-label="打开终端" onClick={() => void perform(openTerminal)}>
             <Icon className="shell-icon" name="terminal" /><span className="shell-label">打开终端</span>
           </button>}
@@ -190,6 +195,7 @@ export function ConsoleShell() {
         </div>
       </main>
       <ToastHost />
+      {showLicense && <SourceLicenseDialog onClose={() => setShowLicense(false)} />}
       <ConfirmDialog
         open={confirmShutdown}
         title="关闭程序"
