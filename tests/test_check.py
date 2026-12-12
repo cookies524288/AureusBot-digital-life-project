@@ -1,10 +1,11 @@
 """测试日常、集成与完整门禁的参数合同。"""
 
 import sys
+from pathlib import Path
 
 import pytest
 
-from scripts import check
+from scripts import build_console, check
 from scripts.check import build_checks, build_test_command, main, parse_args
 
 
@@ -96,6 +97,45 @@ def test_handbook_drift_fails_summary_without_skipping_later_checks(
     if "--release" in arguments:
         assert "--strict" in commands[-1]
     assert "未通过：开发手册（export_handbook --check）" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("scenario", ["unset", "relative", "missing", "file", "same", "alias"])
+def test_full_release_stops_before_fixes_without_independent_console(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    scenario: str,
+) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    file = tmp_path / "file"
+    file.touch()
+    monkeypatch.setattr(build_console, "CONSOLE_BUNDLE", bundle)
+    paths = {
+        "relative": Path("bundle"),
+        "missing": tmp_path / "absent",
+        "file": file,
+        "same": bundle,
+        "alias": bundle / ".." / "bundle",
+    }
+    if scenario == "unset":
+        monkeypatch.delenv("AUREUS_PLUGIN_TEST_CONSOLE", raising=False)
+    else:
+        monkeypatch.setenv("AUREUS_PLUGIN_TEST_CONSOLE", str(paths[scenario]))
+    monkeypatch.setattr(check, "run", lambda *_: pytest.fail("不得进入修正或检查"))
+    assert main(["--all", "--release", "--fix"]) == 1
+    error = capsys.readouterr().err
+    assert "AUREUS_PLUGIN_TEST_CONSOLE" in error
+    assert "独立" in error
+
+
+@pytest.mark.parametrize("arguments", [["--all"], ["--integration"], ["--release"]])
+def test_non_full_release_does_not_require_plugin_console(
+    arguments: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AUREUS_PLUGIN_TEST_CONSOLE", raising=False)
+    monkeypatch.setattr(check, "run", lambda *_: True)
+    assert main(arguments) == 0
 
 
 def test_collect_only_rejects_release() -> None:

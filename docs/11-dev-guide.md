@@ -254,7 +254,7 @@ DAILY_RESET_HOUR = 4
 
 `browser`、`qq_integration`、`cli_integration` 只标记实际需要浏览器、回环服务或独立进程的测试。pytest 模拟 DOM、FastAPI `TestClient`、`httpx.MockTransport` 等不跨这些边界的测试仍留在日常套件。集成测试使用本地浏览器和合成回环 OneBot，不需要真实 QQ、外网或凭据。完整套件不受 pytest 标记过滤。三个套件入口均可加 `--collect-only`，此时只列出测试 ID，不执行静态检查或测试；`--collect-only` 不与 `--release` 同用。
 
-**浏览器前提**：在干净的候选副本中，分别进入 `frontend/aureus-console` 和 `frontend/maibot-learning` 按各自锁文件运行 `npm ci`（有完整缓存可加 `--offline`）。后者提供工作台合成入口，不能只安装前者。把 `AUREUS_PLUGIN_TEST_CONSOLE` 设为同一版本独立构建且含 `index.html` 的控制台目录绝对路径；未指定会跳过插件浏览器测试，不能作为发行证据。
+**浏览器前提**：在干净的候选副本中，分别进入 `frontend/aureus-console` 和 `frontend/maibot-learning` 按各自锁文件运行 `npm ci`（有完整缓存可加 `--offline`）。后者提供工作台合成入口，不能只安装前者。把 `AUREUS_PLUGIN_TEST_CONSOLE` 设为同一版本独立构建的控制台目录绝对路径。`--all --release` 在执行检查或自动修正前拒绝缺失、相对路径或指回当前包的目录，并只读比对两份资产和 `build-manifest.json` 的字节。预检不替代源码重建或浏览器实测。普通集成未指定该变量时仍会跳过插件浏览器测试，不能作为发行证据。
 
 **控制台核验（D381）**：回到仓库根目录，运行 `uv run --no-sync python scripts/build_console.py --check`。它在临时目录运行前端检查、测试和构建，比对待发文件及清单，不覆盖现有包。`--verify-only` 只检查现有资源内部一致性，不证明源码一致。无参数构建会替换发布目录，只能在制作新包时使用。
 

@@ -1,6 +1,7 @@
 """执行格式、规范、类型、架构规则与指定的测试门禁（D174）。"""
 
 import argparse
+import os
 import subprocess
 import sys
 import tomllib
@@ -133,6 +134,17 @@ def run(name: str, command: list[str]) -> bool:
     return result.returncode == 0
 
 
+def check_plugin_console() -> int:
+    """完整发布前确认插件浏览器测试使用独立且与当前包一致的控制台。"""
+    from scripts import build_console
+
+    directory = Path(os.environ.get("AUREUS_PLUGIN_TEST_CONSOLE", ""))
+    bundle = build_console.CONSOLE_BUNDLE
+    if not directory.is_absolute() or not directory.is_dir() or directory.samefile(bundle):
+        raise build_console.ConsoleBuildError("请指定独立于当前控制台发布包的绝对目录。")
+    return build_console.compare_console_bundles(bundle, directory)
+
+
 def main(arguments: list[str] | None = None) -> int:
     """执行修正（可选）和全部检查，返回进程退出码：0 表示全部通过。"""
     options = parse_args(arguments)
@@ -140,6 +152,12 @@ def main(arguments: list[str] | None = None) -> int:
         raise SystemExit("--collect-only 不可与 --fix 同时使用。")
     if options.collect_only and options.release:
         raise SystemExit("--collect-only 不可与 --release 同时使用。")
+    if options.suite == "all" and options.release:
+        try:
+            check_plugin_console()
+        except (OSError, ValueError) as error:
+            print(f"AUREUS_PLUGIN_TEST_CONSOLE 预检失败：{error}", file=sys.stderr)
+            return 1
     if options.fix:
         for name, command in FIXES:
             run(name, command)
@@ -163,4 +181,6 @@ def main(arguments: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if not __package__:
+        sys.path.insert(0, str(PROJECT_ROOT))
     sys.exit(main())

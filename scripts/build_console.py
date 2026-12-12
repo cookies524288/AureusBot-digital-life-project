@@ -191,27 +191,32 @@ def build_console_bundle(source: Path, destination: Path) -> int:
     return len(hashes)
 
 
+def compare_console_bundles(reference: Path, bundle: Path) -> int:
+    """只读核对两个发布包的资产、根目录和清单字节。"""
+    expected = verify_console_bundle(reference)
+    actual = verify_console_bundle(bundle)
+    differences = {
+        key for key in expected.keys() | actual.keys() if expected.get(key) != actual.get(key)
+    }
+    for root in (bundle, reference):
+        differences.update(
+            path.name
+            for path in root.iterdir()
+            if path.name not in {"index.html", "assets", MANIFEST_NAME}
+        )
+    if _read(bundle / MANIFEST_NAME) != _read(reference / MANIFEST_NAME):
+        differences.add(MANIFEST_NAME)
+    if differences:
+        raise ConsoleBuildError("控制台发布包不一致：" + "、".join(sorted(differences)))
+    return len(actual)
+
+
 def check_console_bundle(source: Path, bundle: Path) -> int:
     """独立重建并逐项比对，绝不替换待验收的发布包。"""
     with TemporaryDirectory(prefix=".console-check-", dir=bundle.parent) as directory:
         rebuilt = Path(directory) / "bundle"
         build_console_bundle(source, rebuilt)
-        expected = verify_console_bundle(rebuilt)
-        actual = verify_console_bundle(bundle)
-        differences = {
-            key for key in expected.keys() | actual.keys() if expected.get(key) != actual.get(key)
-        }
-        for root in (bundle, rebuilt):
-            differences.update(
-                path.name
-                for path in root.iterdir()
-                if path.name not in {"index.html", "assets", MANIFEST_NAME}
-            )
-        if _read(bundle / MANIFEST_NAME) != _read(rebuilt / MANIFEST_NAME):
-            differences.add(MANIFEST_NAME)
-        if differences:
-            raise ConsoleBuildError("发布包与源码构建不一致：" + "、".join(sorted(differences)))
-        return len(actual)
+        return compare_console_bundles(rebuilt, bundle)
 
 
 def main() -> int:

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import build_console
+from scripts import build_console, check
 
 
 def _bundle(path: Path) -> None:
@@ -24,6 +24,38 @@ def _bundle(path: Path) -> None:
     (assets / "index-12345678.js").write_text('import("./route-12345678.js")', encoding="utf-8")
     (assets / "route-12345678.js").write_text("export {}", encoding="utf-8")
     (assets / "index-12345678.css").write_text(":root { color: black; }", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "scenario", ["same", "changed", "current_missing", "test_missing", "bytes"]
+)
+def test_plugin_console_preflight_compares_both_packages_without_building(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    current, independent = tmp_path / "current", tmp_path / "test"
+    for root in (current, independent):
+        _bundle(root)
+        if root == independent and scenario == "changed":
+            (root / "assets/route-12345678.js").write_bytes(b"export { }")
+        hashes = build_console.verify_console_bundle(root)
+        if scenario != f"{root.name}_missing":
+            data = json.dumps({"version": 1, "files": hashes}, sort_keys=True)
+            if root == independent and scenario == "bytes":
+                data += "\n"
+            (root / build_console.MANIFEST_NAME).write_bytes(data.encode())
+        assert build_console.verify_console_bundle(root) == hashes
+    monkeypatch.setattr(build_console, "CONSOLE_BUNDLE", current)
+    monkeypatch.setenv("AUREUS_PLUGIN_TEST_CONSOLE", str(independent))
+    monkeypatch.setattr(build_console, "build_console_bundle", lambda *_: pytest.fail("不得重建"))
+    calls: list[str] = []
+
+    def run(name: str, command: list[str]) -> bool:
+        calls.append(name)
+        return True
+
+    monkeypatch.setattr(check, "run", run)
+    assert check.main(["--all", "--release"]) == int(scenario != "same")
+    assert bool(calls) == (scenario == "same")
 
 
 def test_legacy_and_manifest_bundles(tmp_path: Path) -> None:
