@@ -435,6 +435,7 @@ def test_previous_inbox_schema_keeps_text_messages(tmp_path: Path) -> None:
     assert store.add(perception) is not None
     with closing(open_connection(path)) as connection, connection:
         connection.execute("DROP TRIGGER inbox_image_notes_changed")
+        connection.execute("DROP TRIGGER inbox_media_changed")
         connection.execute("ALTER TABLE inbox_messages DROP COLUMN image_notes")
         connection.execute("ALTER TABLE inbox_messages DROP COLUMN attachments")
     conversation = ConversationKey.from_perception(perception)
