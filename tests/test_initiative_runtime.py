@@ -150,6 +150,7 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
     paths.runtime_config_file.write_text(
         "[heartbeat]\nunified_lobby_wakeup_enabled = false\n"
         "impulse_arbiter_enabled = false\n"
+        "associative_thoughts_enabled = false\n"
         "[body]\nsleep_enabled = false\nboredom_enabled = false\n"
         f"[agenda]\nexpire_grace_days = 1.0\n[time]\ntimezone = '{zone}'\n"
         "[initiative]\nenabled = true\n[mood]\nenabled = false\n"
