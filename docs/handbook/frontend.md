@@ -83,6 +83,10 @@
 
 ## 验证和发布
 
+发行前按[开发守则](../11-dev-guide.md)安装全部 Python 可选依赖和两个锁定前端。`uv run --no-sync python scripts/build_console.py --check` 先离线比对 [npm 运行依赖通知](../../scripts/console_notices.py)。用 `uv run --no-sync python scripts/release_source.py --wheel dist-candidate` 在新目录制作带配套源码的发行包，`--check-wheel` 只临时演练。二者只从当前 Git 提交选取发布内容，不收集开发机上的修改。[源码归档](../../scripts/release_source.py) · [安装包核对](../../scripts/check_wheel.py)
+
+控制台“源码与许可”按需探测并提供 `/console/source.zip` 和 `/console/notices.txt`。这两个固定静态附件支持 GET/HEAD，不是业务接口；缺失返回 404。开发包没有源码附件，不能用于远程交付。正式包下载后用同一提交的 `uv run --no-sync python scripts/release_source.py --check aureus-source.zip` 核对。[静态下载](../../aureus/web/console_assets.py)
+
 在 `frontend/aureus-console` 下运行 `npm run check`，完成 TypeScript、UI 架构门禁和 Vitest。界面资源源文件变更后从仓库根目录运行 `uv run python scripts/build_console.py` 更新并验证 `aureus/web/static/console`，控制台交付需纳入该跟踪的发布目录。[构建实现](../../scripts/build_console.py) · [样式门禁](../../frontend/aureus-console/scripts/check-ui-guardrails.mjs)
 
 修改后端接口后，从根目录运行 `uv run python scripts/export_openapi.py` 生成类型，使用 `--check` 验证契约未漂移。`uv run python scripts/build_console.py --verify-only` 只核对现有发布包；发行时用 `uv run python scripts/build_console.py --check` 在临时目录重建并比对资源和清单，不替换原包。[契约导出](../../scripts/export_openapi.py)

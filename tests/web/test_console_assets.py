@@ -1,8 +1,11 @@
 """新壳服务端路由；旧壳已移除，只保留书签跳转和新壳共用资源。"""
 
+import asyncio
 import gzip
 from collections.abc import Iterator
+from os import stat_result
 from pathlib import Path
+from stat import S_IFLNK
 
 import pytest
 from fastapi.testclient import TestClient
@@ -158,6 +161,69 @@ def test_legacy_redirects_and_shared_assets_remain(client: TestClient) -> None:
     ):
         assert client.get(f"/assets/{name}").status_code == 404, name
     assert client.get("/favicon.ico").content == b"icon"
+
+
+@pytest.mark.parametrize(
+    ("url", "filename", "media_type", "content"),
+    [
+        ("/console/source.zip", "aureus-source.zip", "application/zip", b"PK\x03\x04\x00\xff"),
+        ("/console/notices.txt", "console-NOTICES.txt", "text/plain; charset=utf-8", b"MIT\n"),
+    ],
+)
+def test_console_release_downloads_are_fixed_attachments(
+    client: TestClient,
+    static_root: Path,
+    url: str,
+    filename: str,
+    media_type: str,
+    content: bytes,
+) -> None:
+    path = static_root / filename
+    for request in (client.get, client.head):
+        missing = request(url)
+        assert missing.status_code == 404
+        assert missing.headers["cache-control"] == "no-store"
+    path.write_bytes(content)
+    response = client.get(url, params={"path": "memory-graph.js", "filename": "other.txt"})
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-type"] == media_type
+    assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert int(response.headers["content-length"]) == len(content)
+    head = client.head(url)
+    assert head.status_code == 200
+    assert head.headers == response.headers
+    assert not head.content
+    assert client.post(url).status_code == 405
+    for other in (f"/assets/{filename}", f"/console/{filename}", f"{url}/other.txt"):
+        assert client.get(other).status_code == 404
+    path.unlink()
+    path.mkdir()
+    assert client.head(url).status_code == 404
+
+
+def test_console_release_rejects_links_outside_event_loop(
+    client: TestClient, static_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = static_root / "aureus-source.zip"
+    source.write_bytes(b"not a release")
+    original = Path.lstat
+
+    def linked(path: Path) -> stat_result:
+        info = original(path)
+        if path != source:
+            return info
+        with pytest.raises(RuntimeError, match="no running event loop"):
+            asyncio.get_running_loop()
+        return stat_result((S_IFLNK, *info[1:]))
+
+    monkeypatch.setattr(Path, "lstat", linked)
+    assert client.get("/console/source.zip").status_code == 404
+    monkeypatch.setattr(Path, "lstat", original)
+    monkeypatch.setattr(Path, "is_junction", lambda path: path == static_root)
+    assert client.head("/console/source.zip").status_code == 404
 
 
 def test_console_only_marks_hashed_assets_immutable(client: TestClient) -> None:

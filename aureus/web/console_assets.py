@@ -137,6 +137,21 @@ class _ConsoleFiles(StaticFiles):
         return response
 
 
+def _release_download(path: Path, media_type: str) -> FileResponse:
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if path.parent.is_symlink() or path.parent.is_junction():
+        raise HTTPException(404, headers=headers)
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        raise HTTPException(404, headers=headers) from None
+    if not S_ISREG(info.st_mode):
+        raise HTTPException(404, headers=headers)
+    return FileResponse(
+        path, media_type=media_type, filename=path.name, stat_result=info, headers=headers
+    )
+
+
 def register_console_assets(app: FastAPI, root: Path) -> None:
     """接管新壳入口；未知路径继续交给 FastAPI。"""
     entry = _ConsoleFiles(directory=root, check_dir=False)
@@ -147,6 +162,14 @@ def register_console_assets(app: FastAPI, root: Path) -> None:
 
     for path in ("/", *CONSOLE_PAGE_PATHS):
         app.add_api_route(path, console_index, methods=["GET", "HEAD"], include_in_schema=False)
+
+    @app.api_route("/console/source.zip", methods=["GET", "HEAD"], include_in_schema=False)
+    def console_source() -> FileResponse:
+        return _release_download(root.parent / "aureus-source.zip", "application/zip")
+
+    @app.api_route("/console/notices.txt", methods=["GET", "HEAD"], include_in_schema=False)
+    def console_notices() -> FileResponse:
+        return _release_download(root.parent / "console-NOTICES.txt", "text/plain")
 
     @app.api_route(
         "/extensions/{extension_path:path}", methods=["GET", "HEAD"], include_in_schema=False
