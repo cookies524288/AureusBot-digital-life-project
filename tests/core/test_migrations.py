@@ -882,7 +882,7 @@ def test_existing_inbox_altered_by_store_survives_import_and_baseline(
     upgraded_sql.pop(("table", "alembic_version"))
     for key in BACKGROUND_OBJECTS:
         upgraded_sql.pop(key)
-    for key in POST_BASELINE_MIGRATION_OBJECTS:
+    for key in POST_BASELINE_MIGRATION_OBJECTS - original_sql.keys():
         upgraded_sql.pop(key)
     _strip_vital_signs_columns(upgraded_sql)
     _expect_curiosity_findings(original_sql)

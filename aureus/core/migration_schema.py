@@ -2,7 +2,6 @@
 
 # SQL text is preserved from synthetic schema inventory.
 # ruff: noqa: E501
-import re
 from typing import Any
 
 from aureus.core import post_baseline_schema
@@ -12,6 +11,8 @@ from aureus.core.open_loops_schema import (
     OPEN_LOOP_OBJECTS,
     THOUGHT_TODO_OBJECTS,
 )
+from aureus.core.schema_matching import matches_definition
+from aureus.core.schema_matching import normalize_sql as _normalize_sql
 
 POST_BASELINE_OBJECTS = post_baseline_schema.POST_BASELINE_OBJECTS
 SCHEMA_VERSION = 1
@@ -1083,19 +1084,5 @@ def validate_schema(connection: Any) -> None:
     for key, actual_sql in actual_sqls.items():
         expected_sql = supported_objects[key]
         supported_sql = (expected_sql, *_LEGACY_TABLE_DEFINITIONS.get(key, ()))
-        normalized = _normalize_sql(actual_sql)
-        if key == ("table", "inbox_messages"):
-            # 导出会移除版本表，重新导入时只剥离 0010 的成对可空字段后核对旧指纹。
-            normalized = normalized.replace(
-                ",sender_group_title text,sender_group_level text,", ","
-            )
-        if normalized not in map(_normalize_sql, supported_sql):
+        if not matches_definition(key, actual_sql, supported_sql):
             raise ValueError(f"数据库 schema 定义与基线不匹配：{key}")
-
-
-def _normalize_sql(statement: str | None) -> str:
-    parts = re.split(r"('(?:''|[^'])*')", statement or "")
-    for offset in range(0, len(parts), 2):
-        normalized = re.sub(r"\s+", " ", parts[offset]).casefold()
-        parts[offset] = re.sub(r"\s*([(),])\s*", r"\1", normalized)
-    return "".join(parts).strip().rstrip("; ")

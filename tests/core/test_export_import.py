@@ -14,6 +14,7 @@ from aureus.common import AureusPaths, ManualClock
 from aureus.common.plugin_state import PluginStateFile
 from aureus.common.vault import SecretVault
 from aureus.core import portability
+from aureus.core.migrations import current_version, prepare_database, target_version
 from aureus.core.portability import (
     EXPORT_FORMAT_VERSION,
     MANIFEST_NAME,
@@ -24,6 +25,7 @@ from aureus.core.portability import (
 from aureus.identity import IdentityService
 from aureus.memory import ExpressionVectorIndex
 from aureus.memory.language_matching import LanguageEntry
+from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 
 CLOCK = ManualClock(datetime(2026, 11, 17, 8, 0, tzinfo=UTC))
@@ -415,6 +417,37 @@ def test_round_trip_restores_data_and_creates_no_secrets(
     assert not target.master_key_file.exists()
     assert not target.env_file.exists()
     assert not list(target.data_dir.glob(".import-*"))
+
+
+def test_retry_import_after_interruption_reopens_people_and_timeline(
+    target: AureusPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = AureusPaths(tmp_path / "original")
+    prepare_database(source, CLOCK)
+    with closing(PeopleDirectory(source.database_file, CLOCK)) as people:
+        people.open()
+        person = people.meet("qq", "10001", "甲")
+    with closing(TimelineDatabase(source.database_file)) as timeline:
+        timeline.open()
+        timeline.append("test", RECORD, ActorType.ME)
+    archive = tmp_path / "restore.zip"
+    export_data(source, archive, CLOCK)
+    original = archive.read_bytes()
+    with monkeypatch.context() as interrupted:
+        fail_replacing_into_place(interrupted, also_restoring=False)
+        with pytest.raises(PortabilityError, match="放置文件时出错"):
+            import_data(target, archive, CLOCK)
+    assert not target.database_file.exists()
+    assert archive.read_bytes() == original
+    assert records(source) == [RECORD]
+    import_data(target, archive, CLOCK)
+    prepare_database(target, CLOCK)
+    for paths in (source, target):
+        assert current_version(paths) == target_version()
+        assert records(paths) == [RECORD]
+        with closing(PeopleDirectory(paths.database_file, CLOCK)) as people:
+            people.open()
+            assert people.find("qq", "10001") == person
 
 
 def test_import_refuses_to_overwrite_existing_data(
