@@ -539,17 +539,15 @@ def test_normal_web_start_reads_imports_and_manages_recall(paths: AureusPaths) -
                 )
             ],
         )
-        core.people.publish_history(
-            [
-                HistoricalRecord(
-                    instance="demo",
-                    kind=HistoricalKind.PROFILE_SNAPSHOT,
-                    source_key="[3]",
-                    summary="合成人物画像",
-                    evidence=[55],
-                )
-            ]
+        snapshot = HistoricalRecord(
+            instance="demo",
+            kind=HistoricalKind.PROFILE_SNAPSHOT,
+            source_key="[3]",
+            subject_key="demo-person",
+            summary="合成人物画像",
+            evidence=[55],
         )
+        core.people.publish_history([snapshot])
         message = core.timeline.append("message", "聊天原文钴蓝鹭", ActorType.USER)
         live = core.timeline.append("experience", "本地记录纸鸢", ActorType.USER)
         assert core.memory.index_more(100, lambda row: MemoryEntry("合成用户", row.content)) > 0
@@ -628,7 +626,21 @@ def test_normal_web_start_reads_imports_and_manages_recall(paths: AureusPaths) -
             ).json()
             [history] = payload["items"]
             assert payload["counts"]["paragraphs"] == 1
-            profile = client.get("/api/resources/profiles", params={"q": "合成"}).json()["items"][0]
+            profiles = "/api/resources/profiles"
+            assert client.get(profiles, params={"q": "合成"}).json()["items"] == []
+            core.people.publish_history(
+                [
+                    HistoricalRecord(
+                        instance="demo",
+                        kind=HistoricalKind.PROFILE,
+                        source_key="[1]",
+                        subject_key=snapshot.subject_key,
+                        account=("qq", "demo-account"),
+                    ),
+                    snapshot,
+                ]
+            )
+            [profile] = client.get(profiles, params={"q": "合成"}).json()["items"]
             assert profile["record"]["source_key"] == "[3]"
             assert profile["record"]["evidence"] == [55]
             media = "/api/resources/media"
