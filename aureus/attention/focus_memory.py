@@ -155,7 +155,8 @@ class FocusMemory:
                 records = await self._get_records(keys)
                 pairs = list(zip(keys, records, strict=True))
                 missing = [
-                    key for key, record in pairs
+                    key
+                    for key, record in pairs
                     if record is None and (key[0] == "timeline" or self.inbox_store is not None)
                 ]
                 if not missing:
@@ -171,8 +172,7 @@ class FocusMemory:
             request = build_working_memory_summary_request(previous, selected, preference)
             material = json.loads(request.prompt)
             material["自我轨迹"] = "\n".join(
-                f"{item['timestamp']} {item['kind']}: {item['summary']}"
-                for item in activities
+                f"{item['timestamp']} {item['kind']}: {item['summary']}" for item in activities
             )
             request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
             batch = SummaryBatch(selected_keys[-1][1], ((ALL_SCOPE, request),))
