@@ -177,13 +177,15 @@ def test_plugin_package_confirmation_activation_and_disable_in_browser(
         _evaluate(
             browser,
             """
-const userCard = () => [...document.querySelectorAll('.plugin-card')]
-  .find(card => card.querySelector('h2')?.textContent === 'synthetic-card');
-const cardButton = (label) => [...(userCard()?.querySelectorAll('button:enabled') ?? [])]
-  .find(node => node.textContent === label);
-const allow = await wait(() => cardButton('确认并启用'), '未找到确认按钮');
+(await wait(() => button('已安装'), '缺少已安装标签')).click();
+const card = await wait(() => [...document.querySelectorAll('.plugin-card')]
+  .find(card => card.querySelector('h2')?.textContent === 'synthetic-card'), '未找到合成插件');
+[...card.querySelectorAll('button')].find(node => node.textContent === '详情').click();
+await wait(() => document.querySelector('#installed-detail-title')?.textContent === 'synthetic-card'
+  && button('返回已安装'), '未进入合成插件详情');
+const allow = await wait(() => button('确认并启用'), '未找到确认按钮');
 allow.click();
-const open = await wait(() => cardButton('打开扩展'), '未找到扩展启动按钮');
+const open = await wait(() => button('打开扩展'), '未找到扩展启动按钮');
 open.click();
 await wait(() => text('合成扩展组件') && text('合成扩展贡献旧版本'), '扩展与贡献未渲染');
 """,
@@ -206,17 +208,13 @@ return entry?.name;
         _evaluate(
             browser,
             f"""
-const userCard = () => [...document.querySelectorAll('.plugin-card')]
-  .find(card => card.querySelector('h2')?.textContent === 'synthetic-card');
-const cardButton = label => [...(userCard()?.querySelectorAll('button:enabled') ?? [])]
-  .find(node => node.textContent === label);
-const disable = await wait(() => cardButton('停用'), '未找到停用按钮');
+const disable = await wait(() => button('停用'), '未找到停用按钮');
 disable.click();
 await wait(() => !text('合成扩展组件') && !text('合成扩展贡献旧版本'), '停用没有卸载扩展');
 if ((await fetch({old_chunk_url})).status !== 404) throw Error('停用未撤回旧快照');
-const allow = await wait(() => cardButton('确认并启用'), '替换包未要求重新确认');
+const allow = await wait(() => button('确认并启用'), '替换包未要求重新确认');
 allow.click();
-const open = await wait(() => cardButton('打开扩展'), '重新确认后无启动按钮');
+const open = await wait(() => button('打开扩展'), '重新确认后无启动按钮');
 open.click();
 await wait(() => text('合成扩展贡献新版本'), '新快照贡献未渲染');
 """,
@@ -258,6 +256,7 @@ const command = id => [...document.querySelectorAll('[aria-label="插件命令"]
 const click = async (id, label) =>
   (await wait(() => action(id, label), `${{id}} ${{label}}`)).click();
 const go = async path => (await wait(() => link(path), path)).click();
+(await wait(() => button('已安装'), '缺少已安装标签')).click();
 await click('good', '确认并启用');
 await click('good', '打开扩展');
 await wait(() => text('good 组件') && text('good 面板') && command('good'), '良好插件贡献');
@@ -283,6 +282,7 @@ await go('/overview');
 await wait(() => heading('总览'), '核心原页面');
 if ((await fetch('/api/status')).status !== 200) throw Error('登录状态损坏');
 await go('/plugins');
+(await wait(() => button('已安装'), '返回后缺少已安装标签')).click();
 await click('good', '停用');
 await wait(() => !document.querySelector('a[href="/extensions/good/home"]') &&
   !command('good') && !text('good 面板'),
