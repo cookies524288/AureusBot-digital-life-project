@@ -12,14 +12,27 @@ from PIL import Image
 from aureus.channels.onebot import decode_message
 from aureus.common import ManualClock
 from aureus.heartbeat import MediaReference, Perception
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
-from tests.channels.test_qq_behavior_replay import START, ReplayOrgan, open_replay
+from tests.channels.test_qq_behavior_replay import START, Replay, ReplayOrgan, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
+
+
+def _group_target_id(replay: Replay, message_id: str) -> int:
+    """按真实会话查找来信并取得规划器所见的投影编号。"""
+    store = replay.core.inbox_store
+    assert store is not None
+    message = store.find_platform_message(
+        ConversationKey("qq", str(ACCOUNT), "group", str(GROUP)), message_id
+    )
+    assert message is not None and message.direction == "incoming"
+    assert all(row.metadata.get("message_id") != message_id for row in replay.records())
+    return inbox_message_to_record(message).id
 
 
 @pytest.mark.parametrize(
@@ -51,24 +64,22 @@ async def test_quote_runtime_uses_configured_thresholds(
         await replay.step()
 
         async def choose(request):
-            target = next(
-                row for row in replay.records() if row.metadata.get("message_id") == "4101"
-            )
+            target = _group_target_id(replay, "4101")
             clock.advance(timedelta(seconds=age))
             return plan_response(
                 request,
                 {
                     "reply": True,
                     "intent": "回答集合问题",
-                    "target_record_id": target.id,
+                    "target_record_id": target,
                     "quote_source": mode,
                 },
             )
 
         monkeypatch.setattr(replay.planner, "process", choose)
         await replay.receive(
-            event(4101, 2110, "几点集合？", group=GROUP),
-            event(4102, 2120, "我先准备好。", group=GROUP),
+            event(4101, 2110, "几点集合？", group=GROUP, time=int(clock.now().timestamp())),
+            event(4102, 2120, "我先准备好。", group=GROUP, time=int(clock.now().timestamp())),
         )
         await replay.step()
         sent = await asyncio.wait_for(replay.fake.messages.get(), 2)
@@ -89,16 +100,14 @@ async def test_two_speakers_quote_only_the_selected_real_message(
         async def choose(request: OrganRequest) -> OrganResponse:
             prompt = dialogue_text(request)
             assert "七点南门" in prompt and "番茄面" in prompt
-            target = next(
-                row for row in replay.records() if row.metadata.get("message_id") == "4101"
-            )
+            target = _group_target_id(replay, "4101")
             return plan_response(
                 request,
                 {
                     "reply": True,
                     "intent": "回答集合问题",
                     "quote_source": True,
-                    "target_record_id": target.id if valid_target else 999999999,
+                    "target_record_id": target if valid_target else 999999999,
                 },
             )
 
@@ -319,10 +328,8 @@ async def test_idle_mention_uses_nearby_context_without_answering_the_bystander(
         choices: list[tuple[OrganRequest, int]] = []
 
         async def choose(request: OrganRequest) -> OrganResponse:
-            target = next(
-                row.id for row in replay.records() if row.metadata.get("message_id") == "4502"
-            )
-            assert target in request.context["in_reply_to"]
+            target = _group_target_id(replay, "4502")
+            assert target in request.context["in_reply_to_inbox_ids"]
             choices.append((request, target))
             return plan_response(
                 request,
@@ -360,7 +367,7 @@ async def test_idle_mention_uses_nearby_context_without_answering_the_bystander(
         [(_, replying, _)] = replay.replyer.calls
         assert "七点在南门集合" in dialogue_text(planning)
         assert "七点在南门集合" in dialogue_text(replying)
-        assert replying.context["in_reply_to"] == [target]
+        assert replying.context["in_reply_to_inbox_ids"] == [target]
         await replay.core.heartbeat.flush_channel_records()
         [receipt] = replay.records("reply_delivered")
         assert archived.perception.route is not None
