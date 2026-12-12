@@ -145,10 +145,11 @@ async def test_assembled_qq_inbox_queues_commit_before_notification_and_timeline
             assert writes == [("aureus-db-writes", "committed")] * 2
             assert core.timeline.query(query) == []
             await core.heartbeat.beat()
+            assert core.timeline.query(query) == []
             assert [
-                (record.content, record.metadata["inbox_message_id"])
-                for record in core.timeline.query(query)
-            ] == [("合成甲", 1), ("合成乙", 2)]
+                (message.id, message.perception.content, message.perception.source_message_id)
+                for message in reversed(store.list_messages(key))
+            ] == [(1, "合成甲", f"{ACCOUNT}:31"), (2, "合成乙", f"{ACCOUNT}:32")]
         finally:
             remove_write_timing_observer(observe)
             await core.heartbeat.shut_down()
@@ -168,7 +169,7 @@ async def test_assembled_qq_inbox_queues_commit_before_notification_and_timeline
         await reopened.qq._receive(first)
         assert duplicate_notifications == []
         assert len(reopened.inbox_store.list_messages(key)) == 2
-        assert [record.content for record in reopened.timeline.query(query)] == ["合成甲", "合成乙"]
+        assert reopened.timeline.query(query) == []
 
 
 @pytest.mark.asyncio

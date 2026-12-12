@@ -19,13 +19,19 @@ from PIL import Image
 from websockets.asyncio.server import ServerConnection, serve
 
 from aureus.channels.onebot import decode_message
-from aureus.common import AureusPaths, HeartbeatConfig, ManualClock, QQConfig
+from aureus.common import (
+    AcceleratedClock,
+    AureusPaths,
+    HeartbeatConfig,
+    ManualClock,
+    QQConfig,
+)
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
-from aureus.heartbeat import main_loop
 from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
-from aureus.heartbeat.inbox_attention import InboxAttention
-from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.language_runner import MIN_LEARNING_MESSAGES
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.session_notes import SessionSettings
 from aureus.memory import LanguageKind, LanguageStore
@@ -37,6 +43,8 @@ from tests.test_language_runtime import LanguageOrgan, learning_samples
 
 ACCOUNT = 9000
 GROUP = 8000
+EVENT_TIMESTAMP = 1_795_360_000
+REPLAY_START = datetime.fromtimestamp(EVENT_TIMESTAMP, UTC) + timedelta(minutes=5)
 PASSWORD = "only a synthetic password"
 TOKEN = "qq-synthetic-token"
 TOKEN_ENV = "AUREUS_KEY_QQ_PHASE36_TEST"
@@ -67,7 +75,7 @@ def event(
         "user_id": sender_id,
         "message_id": message_id,
         "message_type": "group" if group else "private",
-        "time": 1_795_360_000,
+        "time": EVENT_TIMESTAMP,
         "message": text,
         **({"group_id": group} if group else {}),
         **extra,
@@ -79,6 +87,23 @@ def mention_bot(text: str) -> list[dict[str, Any]]:
         {"type": "at", "data": {"qq": str(ACCOUNT)}},
         {"type": "text", "data": {"text": text}},
     ]
+
+
+def assert_quoted_text(reply: dict[str, Any], message_id: int) -> None:
+    """核对文字首段仅引用指定原件。"""
+    quote, text = reply["message"]
+    assert quote == {"type": "reply", "data": {"id": str(message_id)}}
+    assert text["type"] == "text" and text["data"]["text"]
+
+
+def inbox_rows(paths: AureusPaths, *expected: ConversationKey) -> list[InboxMessage]:
+    """核对完整会话集合，并按收件箱序号还原各会话收发顺序。"""
+    inbox = InboxStore(paths.database_file, ManualClock(REPLAY_START))
+    assert {item.key for item in inbox.list_conversations()} == set(expected)
+    return sorted(
+        (row for key in expected for row in inbox.list_messages(key, limit=100)),
+        key=lambda row: row.id,
+    )
 
 
 class FakeOneBot:
@@ -125,6 +150,26 @@ class FakeOneBot:
                 self.likes.put_nowait(request["params"])
                 await self.send(remote, **response, data=None)
                 continue
+            if request["action"] in ("download_file_image_stream", "download_file_stream"):
+                content = b"synthetic-download"
+                for packet in (
+                    {"type": "stream", "data_type": "file_info", "file_size": len(content)},
+                    {
+                        "type": "stream",
+                        "data_type": "file_chunk",
+                        "index": 0,
+                        "data": b64encode(content).decode(),
+                        "size": len(content),
+                    },
+                    {
+                        "type": "response",
+                        "data_type": "file_complete",
+                        "total_chunks": 1,
+                        "total_bytes": len(content),
+                    },
+                ):
+                    await self.send(remote, **response, stream="stream-action", data=packet)
+                continue
             assert request["action"] == "send_msg"
             self.messages.put_nowait(request["params"])
             behavior = self.reply_with.pop(0) if self.reply_with else "ok"
@@ -141,17 +186,14 @@ def available_port() -> int:
         return listener.getsockname()[1]
 
 
-@asynccontextmanager
-async def run_chat(
+def replay_environment(
     paths: AureusPaths,
-    *chat_args: str,
+    *,
     request_log: Path | None = None,
     browse_inbox: bool = False,
     clock_start: datetime | None = None,
-) -> AsyncIterator[asyncio.subprocess.Process]:
-    arguments = ["--home", str(paths.home), "chat", *chat_args]
-    if request_log is None:
-        arguments.append("--fake")
+) -> dict[str, str]:
+    """为 CLI 和托盘启动的子进程安装同一套合成时钟与器官。"""
     bootstrap = paths.home / ".pytest-bootstrap"
     bootstrap.mkdir(parents=True, exist_ok=True)
     fixture_lines = [
@@ -165,7 +207,9 @@ async def run_chat(
                 "runtime.SystemClock = lambda: clock",
             ]
             if clock_start is not None
-            else ["drive_inbox_clock()"]
+            else [
+                "drive_inbox_clock()",
+            ]
         ),
     ]
     if request_log is not None:
@@ -175,6 +219,20 @@ async def run_chat(
     python_path = os.pathsep.join(
         [project_root, str(bootstrap), os.environ.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
+    return {**os.environ, TOKEN_ENV: TOKEN, "PYTHONUTF8": "1", "PYTHONPATH": python_path}
+
+
+@asynccontextmanager
+async def run_chat(
+    paths: AureusPaths,
+    *chat_args: str,
+    request_log: Path | None = None,
+    browse_inbox: bool = False,
+    clock_start: datetime | None = None,
+) -> AsyncIterator[asyncio.subprocess.Process]:
+    arguments = ["--home", str(paths.home), "chat", *chat_args]
+    if request_log is None:
+        arguments.append("--fake")
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-c",
@@ -183,12 +241,9 @@ async def run_chat(
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
-        env={
-            **os.environ,
-            TOKEN_ENV: TOKEN,
-            "PYTHONUTF8": "1",
-            "PYTHONPATH": python_path,
-        },
+        env=replay_environment(
+            paths, request_log=request_log, browse_inbox=browse_inbox, clock_start=clock_start
+        ),
     )
     try:
         yield process
@@ -207,19 +262,14 @@ async def run_chat(
 
 
 def drive_inbox_clock() -> None:
-    """推进收件箱的手动时钟，保留正常 CLI 和其他子系统的时序。"""
-    clock = ManualClock(datetime(2026, 11, 23, 12, tzinfo=UTC))
+    """以消息发送后五分钟为起点，保留真实防抖、引用和陈旧判断。"""
+    import aureus.common as common
+    from aureus.cli import windows_launcher
 
-    class TimedInboxAttention(InboxAttention):
-        async def browse(
-            self, now: datetime | None = None, *, can_browse: bool, from_boredom: bool = False
-        ) -> list[InboxConversation]:
-            clock.advance(timedelta(minutes=5))
-            return await super().browse(
-                clock.now(), can_browse=can_browse, from_boredom=from_boredom
-            )
-
-    main_loop.InboxAttention = TimedInboxAttention
+    clock = AcceleratedClock(REPLAY_START, 1, common.SystemClock())
+    common.SystemClock = lambda: clock
+    runtime.SystemClock = lambda: clock
+    windows_launcher.SystemClock = lambda: clock
 
 
 def capture_language_requests(log_file: str, browse_inbox: bool = False) -> None:
@@ -397,18 +447,18 @@ action_timeout_seconds = 0.4
                 remote, **{**event(6000, ACCOUNT, "机器人回显"), "post_type": "message_sent"}
             )
             private = await fake.messages.get()
-            assert [part["type"] for part in first["message"]] == ["text"]
-            assert [part["type"] for part in second_reply["message"]] == ["text"]
+            assert_quoted_text(first, 101)
+            assert_quoted_text(second_reply, 102)
             assert first["group_id"] == second_reply["group_id"] == str(GROUP)
             assert private["message_type"] == "private"
             assert private["user_id"] == "2100" and "group_id" not in private
-            assert [part["type"] for part in private["message"]] == ["text"]
+            assert_quoted_text(private, 103)
 
             await remote.close()
             remote = await fake.connections.get()
             await fake.send(remote, **group_message)
             await fake.send(remote, **event(104, 2300, mention_bot("重连新消息"), group=GROUP))
-            assert [part["type"] for part in (await fake.messages.get())["message"]] == ["text"]
+            assert_quoted_text(await fake.messages.get(), 104)
 
             link_path = "/api/qq-link"
             request = {"account_id": "2400"}
@@ -446,30 +496,54 @@ action_timeout_seconds = 0.4
             remote = await fake.connections.get()
             await login(web)
             await fake.send(remote, **event(108, 2400, "重启后用户私聊"))
-            assert (await fake.messages.get())["user_id"] == "2400"
+            restarted = await fake.messages.get()
+            assert restarted["user_id"] == "2400"
+            assert_quoted_text(restarted, 108)
             history = (await web.get("/api/history")).json()
+            assert not any(item["who"] == "user" for item in history)
+            thread = await web.get(
+                "/api/inbox/messages",
+                params={
+                    "platform": "qq",
+                    "account_id": str(ACCOUNT),
+                    "kind": "private",
+                    "recipient_id": "2400",
+                },
+            )
+            assert thread.status_code == 200
             assert [
-                (item["who"], item["content"]) for item in history if item["who"] == "user"
-            ] == [("user", "重启后用户私聊")]
+                (item["platform_message_id"], item["content"])
+                for item in thread.json()["messages"]
+                if item["direction"] == "incoming"
+            ] == [("108", "重启后用户私聊")]
 
     assert paths.identity_file.read_bytes() == IDENTITY
     assert paths.runtime_config_file.read_bytes() == runtime_config_bytes
-    timeline = TimelineDatabase(
-        paths.database_file, ManualClock(datetime(2026, 11, 22, tzinfo=UTC))
-    )
-    timeline.open()
-    try:
-        messages = timeline.query(TimelineQuery(event_type="message", limit=100))
-    finally:
-        timeline.close()
-    inbound = [item for item in messages if item.actor_type in (ActorType.PERSON, ActorType.USER)]
-    assert [item.metadata["message_id"] for item in inbound] == ["101", "102", "103", "104", "108"]
-    assert [item.actor_id for item in inbound] == ["2100", "2200", "2100", "2300", "2400"]
+    group_key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+    private_key = ConversationKey("qq", str(ACCOUNT), "private", "2100")
+    reconnect_key = ConversationKey("qq", str(ACCOUNT), "private", "2400")
+    messages = inbox_rows(paths, group_key, private_key, reconnect_key)
+    inbound = [inbox_message_to_record(row) for row in messages if row.direction == "incoming"]
+    assert [(item.metadata["message_id"], item.actor_id) for item in inbound] == [
+        ("101", "2100"),
+        ("102", "2200"),
+        ("103", "2100"),
+        ("104", "2300"),
+        ("108", "2400"),
+    ]
     assert inbound[0].metadata["quoted_message_id"] == "-99"
     assert inbound[0].metadata["mentioned"] is True
-    assert inbound[0].metadata["source_timestamp"] == 1_795_360_000
+    assert inbound[0].metadata["source_timestamp"] == EVENT_TIMESTAMP
     assert inbound[-1].actor_type is ActorType.USER
     assert command not in repr(messages)
+    timeline = TimelineDatabase(paths.database_file, ManualClock(REPLAY_START))
+    timeline.open()
+    try:
+        records = timeline.query(TimelineQuery(event_type="message", limit=100))
+        assert not any(item.actor_type in (ActorType.PERSON, ActorType.USER) for item in records)
+        assert command not in repr(records)
+    finally:
+        timeline.close()
 
 
 @pytest.mark.asyncio
@@ -530,14 +604,18 @@ token_key = "{TOKEN_ENV}"
             await settings.set_settings(scope, SessionSettings(learning_enabled=True))
         async with run_chat(paths, request_log=request_log):
             remote = await fake.connections.get()
-            for sample in samples:
+            for number, sample in enumerate(samples, 1):
                 await fake.send(remote, **sample)
                 reply = await fake.messages.get()
                 assert reply["group_id"] == str(GROUP)
-                assert [part["type"] for part in reply["message"]] == ["text"]
-            async with asyncio.timeout(10):
-                while sum(entry.count for entry in store.entries(LanguageKind.JARGON)) < 10:
-                    await asyncio.sleep(0.05)
+                assert_quoted_text(reply, sample["message_id"])
+                if number == MIN_LEARNING_MESSAGES:
+                    async with asyncio.timeout(10):
+                        while not (
+                            store.entries(LanguageKind.EXPRESSION)
+                            and any(entry.detail for entry in store.entries(LanguageKind.JARGON))
+                        ):
+                            await asyncio.sleep(0.05)
 
         async with run_chat(paths, request_log=request_log):
             remote = await fake.connections.get()
@@ -546,20 +624,21 @@ token_key = "{TOKEN_ENV}"
             reply = await fake.messages.get()
             assert reply == {
                 "message_type": "private",
-                "message": [{"type": "text", "data": {"text": "收到。"}}],
+                "message": [
+                    {"type": "reply", "data": {"id": "112"}},
+                    {"type": "text", "data": {"text": "收到。"}},
+                ],
                 "user_id": "2200",
             }
 
     assert paths.identity_file.read_bytes() == IDENTITY
-    timeline = TimelineDatabase(
-        paths.database_file, ManualClock(datetime(2026, 11, 22, tzinfo=UTC))
-    )
-    timeline.open()
-    try:
-        messages = timeline.query(TimelineQuery(event_type="message", limit=100))
-    finally:
-        timeline.close()
-    inbound = [message for message in messages if message.actor_type is ActorType.PERSON]
+    group_key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+    private_key = ConversationKey("qq", str(ACCOUNT), "private", "2200")
+    inbound = [
+        inbox_message_to_record(item)
+        for item in inbox_rows(paths, group_key, private_key)
+        if item.direction == "incoming"
+    ]
     assert [message.metadata["source_message_id"] for message in inbound] == [
         *(f"9000:{number}" for number in range(101, 113)),
     ]
@@ -574,20 +653,16 @@ token_key = "{TOKEN_ENV}"
     ]
 
     requests = [json.loads(line) for line in request_log.read_text(encoding="utf-8").splitlines()]
-    learned_texts = [
-        sample["text"]
-        for request in requests
-        if request["task"] == "learn_jargon"
-        for sample in request["samples"]
-    ]
-    assert learned_texts in (
-        [row.content for row in inbound[:10]],
-        [row.content for row in inbound],
-    )
+    for task in ("learn_style", "learn_jargon"):
+        [batch] = [request["samples"] for request in requests if request["task"] == task]
+        assert batch == [
+            {"id": number, "text": row.content} for number, row in enumerate(inbound[:10], 1)
+        ]
     private_requests = {
         request["organ"]: request
         for request in requests
-        if request["task"] in ("plan", "reply") and request["in_reply_to"] == [inbound[-1].id]
+        if request["task"] in ("plan", "reply")
+        and request["in_reply_to_inbox_ids"] == [inbound[-1].id]
     }
     assert "GG：抵达终点" in private_requests["planner"]["prompt"]
     assert "当「庆祝跑步成绩」时，可用「月兔冲线」" in private_requests["replyer"]["prompt"]
@@ -635,7 +710,7 @@ token_key = "{TOKEN_ENV}"
             await fake.send(remote, **event(202, 2100, mention_bot("连发乙"), group=GROUP))
             reply = await asyncio.wait_for(fake.messages.get(), timeout=20)
             assert reply["group_id"] == str(GROUP)
-            assert [part["type"] for part in reply["message"]] == ["text"]
+            assert_quoted_text(reply, 202)
             await asyncio.sleep(6)
             assert fake.messages.empty()
 
@@ -644,20 +719,14 @@ token_key = "{TOKEN_ENV}"
     replies = [request for request in requests if request["task"] == "reply"]
     assert len(plans) == 1
     assert all(text in plans[0]["prompt"] for text in ("连发甲", "连发乙"))
-    assert len(plans[0]["in_reply_to"]) == 2
+    assert len(plans[0]["in_reply_to_inbox_ids"]) == 2
     assert len(replies) == 1
-    assert replies[0]["in_reply_to"] == plans[0]["in_reply_to"]
+    assert replies[0]["in_reply_to_inbox_ids"] == plans[0]["in_reply_to_inbox_ids"]
 
-    timeline = TimelineDatabase(
-        paths.database_file, ManualClock(datetime(2026, 11, 22, tzinfo=UTC))
-    )
-    timeline.open()
-    try:
-        messages = timeline.query(TimelineQuery(event_type="message", limit=100))
-    finally:
-        timeline.close()
-    inbound = [message for message in messages if message.actor_type is ActorType.PERSON]
-    assert [message.content for message in inbound] == ["@9000 连发甲", "@9000 连发乙"]
+    key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+    inbound = [row for row in inbox_rows(paths, key) if row.direction == "incoming"]
+    assert plans[0]["in_reply_to_inbox_ids"] == [row.id for row in inbound]
+    assert [message.perception.content for message in inbound] == ["@9000 连发甲", "@9000 连发乙"]
 
 
 @pytest.mark.asyncio
@@ -727,8 +796,8 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
                     "data": {"file": "base64://" + b64encode(image).decode(), "sub_type": 1},
                 }
                 assert parts == [
-                    [quote, expected],
-                    [{"type": "text", "data": {"text": "前置"}}],
+                    [expected],
+                    [quote, {"type": "text", "data": {"text": "前置"}}],
                     # 同一原件已有引用在途，后续回复直接发正文（D299）。
                     [{"type": "text", "data": {"text": "后置"}}],
                     [expected],

@@ -18,6 +18,7 @@ from aureus.heartbeat import (
     OutgoingMessage,
     Perception,
 )
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.timeline import ActorType
 from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_runtime import (
@@ -25,7 +26,9 @@ from tests.channels.test_qq_runtime import (
     GROUP,
     IDENTITY,
     FakeOneBot,
+    assert_quoted_text,
     event,
+    inbox_rows,
     mention_bot,
     run_chat,
 )
@@ -80,11 +83,19 @@ async def test_only_test_group_reaches_heartbeat_and_wire_after_reconnect(
             await replay.assert_sent()
         assert commands == [f"{ACCOUNT}:103", f"{ACCOUNT}:203"]
         assert replay.fake.messages.empty()
-        inbound = [row for row in replay.records() if row.actor_type is ActorType.PERSON]
+        inbox = replay.core.inbox_store
+        assert inbox is not None
+        key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        inbound = [replay.incoming(identifier) for identifier in ("103", "203")]
+        assert [item.key for item in inbox.list_conversations()] == [key]
+        assert [
+            row.id for row in reversed(inbox.list_messages(key)) if row.direction == "incoming"
+        ] == [row.id for row in inbound]
+        assert not any(row.actor_type is ActorType.PERSON for row in replay.records())
         assert [row.metadata["message_id"] for row in inbound] == ["103", "203"]
         assert all(row.metadata["mentioned"] for row in inbound)
         for organ in (replay.planner, replay.replyer):
-            assert [req.context["in_reply_to"] for _, req, _ in organ.calls] == [
+            assert [req.context["in_reply_to_inbox_ids"] for _, req, _ in organ.calls] == [
                 [row.id] for row in inbound
             ]
 
@@ -161,6 +172,7 @@ async def test_cli_scope_lasts_one_process(tmp_path: Path) -> None:
         port = server.sockets[0].getsockname()[1]
         paths.runtime_config_file.write_text(
             "[heartbeat]\nsplit_reply_enabled = false\ntick_interval_seconds = 1\n"
+            'message_debounce_mode = "off"\n'
             "[body]\nsleep_enabled = false\n[web]\nenabled = false\n"
             f'[qq]\nenabled = true\naccount_id = "{ACCOUNT}"\n'
             f'endpoint = "ws://127.0.0.1:{port}/onebot"\n',
@@ -173,20 +185,26 @@ async def test_cli_scope_lasts_one_process(tmp_path: Path) -> None:
             await fake.send(remote, **event(22, 2100, mention_bot("测试群"), group=GROUP))
             reply = await fake.messages.get()
             assert reply["group_id"] == str(GROUP)
-            assert [part["type"] for part in reply["message"]] == ["text"]
+            assert_quoted_text(reply, 22)
+        group_key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        assert [
+            row.perception.source_message_id
+            for row in inbox_rows(paths, group_key)
+            if row.direction == "incoming"
+        ] == [f"{ACCOUNT}:22"]
         async with run_chat(paths):
             remote = await fake.connections.get()
             await fake.send(remote, **event(23, 2100, mention_bot("重新启动后的私聊")))
             reply = await fake.messages.get()
             assert reply["user_id"] == "2100" and "group_id" not in reply
-            assert [part["type"] for part in reply["message"]] == ["text"]
+            assert_quoted_text(reply, 23)
             await fake.send(
                 remote,
                 **event(24, 2100, mention_bot("其他群"), group=GROUP + 1),
             )
             reply = await fake.messages.get()
             assert reply["group_id"] == str(GROUP + 1)
-            assert [part["type"] for part in reply["message"]] == ["text"]
+            assert_quoted_text(reply, 24)
     assert paths.runtime_config_file.read_bytes() == config
 
 

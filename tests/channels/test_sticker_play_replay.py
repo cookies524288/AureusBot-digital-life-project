@@ -31,11 +31,8 @@ HERE = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
 
 
 async def notify(replay: Replay, number: int, sender: int, parts: list[dict]) -> None:
-    await replay.fake.send(replay.remote, **event(number, sender, "", group=GROUP, message=parts))
-    incoming = await asyncio.wait_for(replay.accepted.get(), 2)
-    assert incoming.perception.route is not None and incoming.perception.route.message_id == str(
-        number
-    )
+    await asyncio.wait_for(replay.receive(event(number, sender, parts, group=GROUP)), 2)
+    assert replay.incoming(str(number)).metadata["message_id"] == str(number)
 
 
 async def ask(replay: Replay, number: int) -> None:

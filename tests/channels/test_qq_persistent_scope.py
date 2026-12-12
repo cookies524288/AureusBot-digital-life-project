@@ -1,7 +1,6 @@
 """D93：部署范围由两个启动入口共用，每次按运行库的本人账号核对私聊。"""
 
 import asyncio
-import os
 import sys
 from pathlib import Path
 
@@ -10,17 +9,21 @@ from websockets.asyncio.server import ServerConnection, serve
 
 from aureus.channels.onebot_transport import OneBotError
 from aureus.common import AureusPaths, ManualClock
+from aureus.core.runtime import open_core
 from aureus.heartbeat import MessageKind, MessageRoute, OutgoingMessage
-from aureus.people import PeopleDirectory
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
+from aureus.heartbeat.inbox_store import ConversationKey
 from tests.channels.test_qq_behavior_replay import START, open_replay
 from tests.channels.test_qq_runtime import (
     ACCOUNT,
     GROUP,
     IDENTITY,
     FakeOneBot,
+    assert_quoted_text,
     available_port,
     event,
+    inbox_rows,
+    mention_bot,
+    replay_environment,
     run_chat,
 )
 
@@ -92,16 +95,13 @@ async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> Non
     paths.ensure_directories()
     paths.identity_file.write_bytes(IDENTITY)
     clock = ManualClock(START)
-    people = PeopleDirectory(paths.database_file, clock)
-    people.open()
-    try:
-        owner = people.ensure_user("Test Owner", [("web", "local")])
-        people.bind_verified_account(owner, "qq", "2100", None)
-        people.meet("qq", "2200")
-    finally:
-        people.close()
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        owner = core.people.ensure_user("Test Owner", [("web", "local")])
+        core.people.bind_verified_account(owner, "qq", "2100", None)
+        core.people.meet("qq", "2200")
     fake = FakeOneBot()
     fake.reply_with.clear()
+    fake.receipt_ids = list(range(6001, 6007))
 
     async def exchange(base: int) -> ServerConnection:
         remote = await fake.connections.get()
@@ -114,9 +114,10 @@ async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> Non
         ):
             await fake.send(remote, **payload)
         for offset, group in [(5, None), (6, GROUP)]:
-            await fake.send(remote, **event(base + offset, 2100, "允许的消息", group=group))
+            text = "允许的消息" if group is None else mention_bot("允许的消息")
+            await fake.send(remote, **event(base + offset, 2100, text, group=group))
             reply = await fake.messages.get()
-            assert [part["type"] for part in reply["message"]] == ["text"]
+            assert_quoted_text(reply, base + offset)
             assert reply.get("group_id") == (str(group) if group else None)
             assert reply.get("user_id") == (None if group else "2100")
         return remote
@@ -125,6 +126,7 @@ async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> Non
         port = server.sockets[0].getsockname()[1]
         paths.runtime_config_file.write_text(
             f"[web]\nport = {available_port()}\n[heartbeat]\nsplit_reply_enabled = false\n"
+            'message_debounce_mode = "off"\n[body]\nsleep_enabled = false\n'
             f'[qq]\nenabled = true\naccount_id = "{ACCOUNT}"\nallowed_group_id = "{GROUP}"\n'
             f'endpoint = "ws://127.0.0.1:{port}/onebot"\nreconnect_seconds = 0.1\n',
             encoding="utf-8",
@@ -145,7 +147,7 @@ async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> Non
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
-                env={**os.environ, "AUREUS_HOME": str(paths.home), "PYTHONUTF8": "1"},
+                env={**replay_environment(paths), "AUREUS_HOME": str(paths.home)},
             )
             try:
                 await exchange(300)
@@ -159,14 +161,15 @@ async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> Non
                         process.kill()
                         await process.wait()
             assert process.returncode == 0
-    timeline = TimelineDatabase(paths.database_file, clock)
-    timeline.open()
-    try:
-        records = timeline.query(TimelineQuery(event_type="message", limit=100))
-        inbound = [r for r in records if r.actor_type in (ActorType.USER, ActorType.PERSON)]
-        expected = ["105", "106", "205", "206"] + (
-            ["305", "306"] if sys.platform == "win32" else []
-        )
-        assert [r.metadata["message_id"] for r in inbound] == expected
-    finally:
-        timeline.close()
+    group_key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+    private_key = ConversationKey("qq", str(ACCOUNT), "private", "2100")
+    bases = [100, 200, 300] if sys.platform == "win32" else [100, 200]
+    assert [
+        (message.conversation, message.perception.source_message_id)
+        for message in inbox_rows(paths, private_key, group_key)
+        if message.direction == "incoming"
+    ] == [
+        (key, f"{ACCOUNT}:{base + offset}")
+        for base in bases
+        for offset, key in [(5, private_key), (6, group_key)]
+    ]
