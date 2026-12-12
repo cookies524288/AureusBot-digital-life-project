@@ -51,6 +51,30 @@ def test_existing_wheel_matches_checkout_bytes(tmp_path: Path, files: dict[str, 
     assert check_wheel.main([str(make_wheel(tmp_path, files))]) == 0
 
 
+def test_verify_bytes_without_checkout(tmp_path: Path) -> None:
+    snapshot = {
+        "pyproject.toml": b'[project]\nname="aureus"\nversion="1.0"',
+        "LICENSE": b"license",
+        "THIRD_PARTY.md": b"notices",
+        "aureus/main.py": b"pass\n",
+        "aureus/web/static/aureus-source.zip": b"source",
+        "frontend/aureus-console/package-lock.json": b"{}",
+    }
+    wheel = make_wheel(
+        tmp_path,
+        {
+            f"{METADATA}licenses/LICENSE": b"license",
+            f"{METADATA}licenses/THIRD_PARTY.md": b"notices",
+            "aureus/main.py": b"pass\n",
+            "aureus/web/static/aureus-source.zip": b"source",
+        },
+    )
+    check_wheel.verify_wheel_bytes(wheel, snapshot)
+    snapshot["aureus/main.py"] = b"pass\r\n"
+    with pytest.raises(ValueError, match="内容变化"):
+        check_wheel.verify_wheel_bytes(wheel, snapshot)
+
+
 @pytest.mark.parametrize(
     "name",
     [

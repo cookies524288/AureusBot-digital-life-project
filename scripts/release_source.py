@@ -12,7 +12,13 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
+if __package__:
+    from . import check_wheel
+else:
+    import check_wheel
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SOURCE_ZIP = "aureus/web/static/aureus-source.zip"
 CONSOLE = "frontend/aureus-console"
 REQUIRED = {
     "LICENSE",
@@ -98,7 +104,7 @@ def _git(*args: str, data: bytes = b"") -> bytes:
     return result.stdout
 
 
-def _snapshot(commit: str) -> dict[str, bytes]:
+def _snapshot(commit: str, *, for_wheel: bool) -> dict[str, bytes]:
     objects: dict[str, bytes] = {}
     seen: set[str] = set()
     for row in _git("ls-tree", "-rz", commit).split(b"\0"):
@@ -108,6 +114,8 @@ def _snapshot(commit: str) -> dict[str, bytes]:
         mode, kind, identifier = header.split()
         name = raw_name.decode("utf-8")
         if not _selected(name):
+            if for_wheel and check_wheel.is_runtime_file(name):
+                raise ValueError(f"源码白名单遗漏已跟踪的运行文件：{name}")
             continue
         if mode not in {b"100644", b"100755"} or kind != b"blob":
             raise ValueError(f"源码必须为普通文件：{name}")
@@ -167,22 +175,59 @@ def _archive(path: Path, commit: str, files: dict[str, bytes], *, check: bool) -
     print(f"配套源码核验通过：commit={commit} files={len(files)} SHA-256={digest}")
 
 
+def _release_wheel(commit: str, files: dict[str, bytes], destination: Path | None) -> None:
+    if destination is not None and (destination.exists() or destination.is_symlink()):
+        raise ValueError(f"发行目录已存在：{destination}")
+    with TemporaryDirectory(prefix="aureus-release-") as temporary:
+        root = Path(temporary) / "project"
+        output = Path(temporary) / "dist"
+        output.mkdir()
+        for name, content in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        archive = root / SOURCE_ZIP
+        _archive(archive, commit, files, check=False)
+        expected = {**files, SOURCE_ZIP: archive.read_bytes()}
+        wheel = check_wheel.build_wheel(root, output)
+        check_wheel.verify_wheel_bytes(wheel, expected)
+        payload = wheel.read_bytes()
+        if destination is not None:
+            destination.mkdir()
+            with (destination / wheel.name).open("xb") as stream:
+                stream.write(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+        print(f"发行包核验通过：{wheel.name} commit={commit} SHA-256={digest}")
+
+
 def main(arguments: list[str] | None = None) -> int:
     """执行当前提交的离线配套源码检查。"""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--output", type=Path, metavar="FILE.zip", help="生成并核验，不覆盖已有文件")
     mode.add_argument("--check", type=Path, metavar="FILE.zip", help="只读核对现有包与当前 HEAD")
+    mode.add_argument("--wheel", type=Path, metavar="DIR", help="新建目录输出已核验的发行 wheel")
+    mode.add_argument("--check-wheel", action="store_true", help="临时构建并核验带源码的发行 wheel")
     options = parser.parse_args(arguments)
     try:
         commit = _git("rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
-        files = _snapshot(commit)
-        if options.output or options.check:
+        for_wheel = options.wheel is not None or options.check_wheel
+        files = _snapshot(commit, for_wheel=for_wheel)
+        if for_wheel:
+            _release_wheel(commit, files, options.wheel)
+        elif options.output or options.check:
             _archive(options.output or options.check, commit, files, check=bool(options.check))
         else:
             with TemporaryDirectory() as directory:
                 _archive(Path(directory) / "source.zip", commit, files, check=False)
-    except (OSError, ValueError, BadZipFile, RuntimeError, zlib.error) as error:
+    except (
+        OSError,
+        ValueError,
+        BadZipFile,
+        RuntimeError,
+        zlib.error,
+        subprocess.CalledProcessError,
+    ) as error:
         print(f"配套源码核验失败：{error}", file=sys.stderr)
         return 1
     return 0

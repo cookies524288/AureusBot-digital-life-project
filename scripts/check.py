@@ -116,8 +116,12 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
         )
         checks.append(
             (
-                "配套源码（release_source）",
-                [sys.executable, str(PROJECT_ROOT / "scripts" / "release_source.py")],
+                "发行包与配套源码（release_source --check-wheel）",
+                [
+                    sys.executable,
+                    str(PROJECT_ROOT / "scripts" / "release_source.py"),
+                    "--check-wheel",
+                ],
             )
         )
         checks.append(
