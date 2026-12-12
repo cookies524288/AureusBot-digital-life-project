@@ -311,7 +311,8 @@ class ConversationContext:
                 and memory.is_ready
             )
             platform_history = target.route is not None and target.channel not in (
-                "web", "terminal"
+                "web",
+                "terminal",
             )
             image_limit = self._image_history_limit(target)
             text_limit = strategy.message_limit
@@ -486,20 +487,23 @@ class ConversationContext:
             viewport_page=(
                 material.viewport_page if isinstance(material.viewport_page, ViewportPage) else None
             ),
-            dynamic_context=join_prompt([
-                part for part in (
-                    f"【当前时间】{format_local_time(now, self._timezone)}",
-                    *round_context_notices(
-                        now, material.downtime, self._timezone, identity_changes, live_changes
-                    ),
-                    body_state,
-                    affinity_state,
-                    agenda_state,
-                    interests_state,
-                    initiative_note,
-                )
-                if part
-            ]),
+            dynamic_context=join_prompt(
+                [
+                    part
+                    for part in (
+                        f"【当前时间】{format_local_time(now, self._timezone)}",
+                        *round_context_notices(
+                            now, material.downtime, self._timezone, identity_changes, live_changes
+                        ),
+                        body_state,
+                        affinity_state,
+                        agenda_state,
+                        interests_state,
+                        initiative_note,
+                    )
+                    if part
+                ]
+            ),
         )
         if (
             not self._config.focus_working_memory_enabled
@@ -538,7 +542,8 @@ class ConversationContext:
                 )
             )
             monologues = [
-                row for row in monologues
+                row
+                for row in monologues
                 if row.metadata.get("target_scope") in (None, session_scope)
                 and not row.metadata.get("internal_only")
             ]

@@ -64,7 +64,8 @@ def stimulus_action(record: TimelineRecord) -> EffectiveActivity | None:
     elif kind == events.EVENT_EXPLORATION_RESULT and meta.get("outcome") in _COMPLETED_EXPLORATION:
         return EffectiveActivity.EXPLORE
     elif kind == events.EVENT_QZONE_FEED_READ or (
-        kind == events.EVENT_QZONE_ACTION and meta.get("outcome") == "success"
+        kind == events.EVENT_QZONE_ACTION
+        and meta.get("outcome") == "success"
         and meta.get("action") != "browse"
     ):
         return EffectiveActivity.QZONE

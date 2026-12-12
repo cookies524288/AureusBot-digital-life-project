@@ -209,7 +209,8 @@ async def test_callback_rechecks_session_after_assembling_job(
 
 
 async def test_callback_waits_for_web_reply_queue_and_delivery_receipt(
-    rigs: list[Rig], tmp_path: Path,
+    rigs: list[Rig],
+    tmp_path: Path,
 ) -> None:
     class SplitReplyOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
@@ -218,7 +219,10 @@ async def test_callback_waits_for_web_reply_queue_and_delivery_receipt(
             return await super().call(request)
 
     rig = make_rig(
-        rigs, tmp_path, None, organs=SplitReplyOrgans(None),
+        rigs,
+        tmp_path,
+        None,
+        organs=SplitReplyOrgans(None),
         config=HeartbeatConfig(planner_subagent_async_enabled=True),
     )
     heartbeat = rig.heartbeat
@@ -293,7 +297,8 @@ async def test_pausing_heartbeat_clears_callbacks_and_cancels_work(
 
 
 async def test_shutdown_cancels_callback_thought_without_user_notice(
-    rigs: list[Rig], tmp_path: Path,
+    rigs: list[Rig],
+    tmp_path: Path,
 ) -> None:
     started = asyncio.Event()
     cancelled = asyncio.Event()
@@ -309,7 +314,10 @@ async def test_shutdown_cancels_callback_thought_without_user_notice(
             return await super().call(request)
 
     rig = make_rig(
-        rigs, tmp_path, None, organs=BlockingCallback(None),
+        rigs,
+        tmp_path,
+        None,
+        organs=BlockingCallback(None),
         config=HeartbeatConfig(shutdown_grace_seconds=0),
     )
     heartbeat = rig.heartbeat
@@ -323,12 +331,15 @@ async def test_shutdown_cancels_callback_thought_without_user_notice(
     await heartbeat.shut_down("测试关闭")
     assert cancelled.is_set()
     assert not rig.records(EVENT_ORGAN_CALL_ABANDONED)
-    assert all("这条消息来不及回复" not in message.content for message in rig.sent[len(sent):])
+    assert all("这条消息来不及回复" not in message.content for message in rig.sent[len(sent) :])
 
 
 @pytest.mark.parametrize("revoked", [False, True])
 async def test_background_note_rechecks_live_permission_after_foreground_restart(
-    rigs: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revoked: bool,
+    rigs: list[Rig],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    revoked: bool,
 ) -> None:
     entered, release = asyncio.Event(), asyncio.Event()
     note_checks: list[bool] = []
@@ -350,18 +361,27 @@ async def test_background_note_rechecks_live_permission_after_foreground_restart
                     assert "manage_session_notes" in {tool.name for tool in request.tools}
                     entered.set()
                     await release.wait()
-                    call = ToolCall("manage_session_notes", "notes", {
-                        "action": "list", "reason": "检查当前笔记", "evidence_ref": "m1",
-                    })
+                    call = ToolCall(
+                        "manage_session_notes",
+                        "notes",
+                        {
+                            "action": "list",
+                            "reason": "检查当前笔记",
+                            "evidence_ref": "m1",
+                        },
+                    )
                     return OrganResponse(request.organ_id, "", tool_calls=(call,))
                 assert "笔记已读取" in request.tool_history[-1].results[0].content
                 return OrganResponse(request.organ_id, "已检查会话笔记。")
             response = await super().call(request)
             if request.organ_id == "planner":
-                return replace(response, tool_calls=(
-                    ToolCall("subagent", "delegate", {"task": "检查会话笔记"}),
-                    *response.tool_calls,
-                ))
+                return replace(
+                    response,
+                    tool_calls=(
+                        ToolCall("subagent", "delegate", {"task": "检查会话笔记"}),
+                        *response.tool_calls,
+                    ),
+                )
             return response
 
     rig = _make_async_rig(rigs, tmp_path, organs=NoteOrgans(None))

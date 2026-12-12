@@ -212,11 +212,14 @@ def knowledge_summaries(
             not include_inactive_paragraphs and (removed or not enabled)
         ):
             continue
-        if correction_available(connection) and connection.execute(
-            "SELECT 1 FROM memory_stale_marks WHERE target_kind='summary' AND target_key=? "
-            "AND resolved_at IS NULL",
-            (str(delta_id),),
-        ).fetchone():
+        if (
+            correction_available(connection)
+            and connection.execute(
+                "SELECT 1 FROM memory_stale_marks WHERE target_kind='summary' AND target_key=? "
+                "AND resolved_at IS NULL",
+                (str(delta_id),),
+            ).fetchone()
+        ):
             continue
         yield (
             "summary",

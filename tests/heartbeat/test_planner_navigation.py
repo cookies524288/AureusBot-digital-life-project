@@ -56,7 +56,9 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
                     )
                 else:
                     assert [c.name for e in request.tool_history for c in e.calls] == [
-                        "web_list_conversations", "enter_conversation", "leave_conversation",
+                        "web_list_conversations",
+                        "enter_conversation",
+                        "leave_conversation",
                     ]
                     assert "【收件箱】" in request.tool_history[-1].results[0].content
                     action = ToolCall("stop", "stop", {})
@@ -73,7 +75,10 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
             return OrganResponse("planner", "", tool_calls=(action,))
 
     rig = make_rig(
-        [], tmp_path, None, organs=NavigationOrgans(None),
+        [],
+        tmp_path,
+        None,
+        organs=NavigationOrgans(None),
         config=HeartbeatConfig(lobby_idle_wakeup_minutes=1),
     )
     heart = rig.heartbeat
@@ -112,11 +117,19 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ending", [
-    "wait", "round_limit", "enter_at_limit", "duplicate_id", "batch_wait",
-])
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "wait",
+        "round_limit",
+        "enter_at_limit",
+        "duplicate_id",
+        "batch_wait",
+    ],
+)
 async def test_navigation_continues_with_one_budget_and_history(
-    tmp_path: Path, ending: str,
+    tmp_path: Path,
+    ending: str,
 ) -> None:
     calls: list[str] = []
 
@@ -129,9 +142,15 @@ async def test_navigation_continues_with_one_budget_and_history(
             if number <= lists:
                 action = ToolCall("web_list_conversations", f"list-{number}", {"limit": number})
             elif number == lists + 1:
-                action = ToolCall("enter_conversation", "enter", {
-                    "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
-                })
+                action = ToolCall(
+                    "enter_conversation",
+                    "enter",
+                    {
+                        "platform": "web",
+                        "kind": "private",
+                        "recipient_id": WEB_KEY.recipient_id,
+                    },
+                )
             else:
                 assert number == 8
                 assert "scroll_page" in request.tool_history[-1].results[0].content
@@ -142,14 +161,25 @@ async def test_navigation_continues_with_one_budget_and_history(
                     action = ToolCall("leave_conversation", action_id, {})
             calls.append(action.name)
             if ending == "batch_wait" and action.name == "enter_conversation":
-                return OrganResponse("planner", "", tool_calls=(
-                    action, ToolCall("wait", "wait-after-enter", {"seconds": 10}),
-                ))
+                return OrganResponse(
+                    "planner",
+                    "",
+                    tool_calls=(
+                        action,
+                        ToolCall("wait", "wait-after-enter", {"seconds": 10}),
+                    ),
+                )
             return OrganResponse("planner", "", tool_calls=(action,))
 
-    rig = make_rig([], tmp_path, None, organs=MultiRoundOrgans(None), config=HeartbeatConfig(
-        planner_max_rounds=8 if ending in {"round_limit", "enter_at_limit"} else 10,
-    ))
+    rig = make_rig(
+        [],
+        tmp_path,
+        None,
+        organs=MultiRoundOrgans(None),
+        config=HeartbeatConfig(
+            planner_max_rounds=8 if ending in {"round_limit", "enter_at_limit"} else 10,
+        ),
+    )
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
     try:
@@ -178,7 +208,9 @@ async def test_navigation_limit_closes_lobby_and_rests(tmp_path: Path) -> None:
     navigation = heart._navigation
     try:
         request = EnterConversation(
-            platform="web", kind="private", recipient_id=WEB_KEY.recipient_id,
+            platform="web",
+            kind="private",
+            recipient_id=WEB_KEY.recipient_id,
         )
         proposed = await navigation.tool(request)
         assert isinstance(proposed, Plan) and proposed.navigation is not None
@@ -233,9 +265,7 @@ async def test_platform_conversation_list_updates_shared_viewport_and_event(
     topics: list[str] = []
     unsubscribe = heart.live_events.subscribe(lambda event: topics.append(event.topic))
     try:
-        result = await navigation.tool(
-            ListPlatformConversations("web", ListConversations())
-        )
+        result = await navigation.tool(ListPlatformConversations("web", ListConversations()))
         assert isinstance(result, str) and '"recipient_id": "local"' in result
         snapshot = heart.pseudo_cli_snapshot()
         assert snapshot is not None
@@ -253,7 +283,8 @@ async def test_platform_conversation_list_updates_shared_viewport_and_event(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["latest-page", "older-page", "lobby", "directory"])
 async def test_arriving_inbox_message_refreshes_current_view_without_moving_page(
-    tmp_path: Path, mode: str,
+    tmp_path: Path,
+    mode: str,
 ) -> None:
     page_index = int(mode == "older-page")
     clock = ManualClock(datetime(2026, 12, 8, tzinfo=UTC))
@@ -290,11 +321,13 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
         render_conversation_cli(
             "QQ 私聊：好友",
             ViewportPage("好友", page_index, None, True, page_index > 0, 2, None, ()),
-            {}, clock.now(),
+            {},
+            clock.now(),
         ),
         model_context_text="最近一次真实入模文本",
     )
     if mode in {"lobby", "directory"}:
+
         async def empty_roster() -> list[tuple[str, str]]:
             return []
 
@@ -302,9 +335,12 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
         navigation.register_qq("bot", empty_roster, empty_roster)
         await navigation.render_lobby()
         if mode == "directory":
-            result = await navigation.tool(ListPlatformConversations(
-                "qq", ListConversations(kind="private", only_unread=True),
-            ))
+            result = await navigation.tool(
+                ListPlatformConversations(
+                    "qq",
+                    ListConversations(kind="private", only_unread=True),
+                )
+            )
             assert isinstance(result, str) and '"conversations": []' in result
         lobby = heart.pseudo_cli_snapshot()
         assert lobby is not None
@@ -355,8 +391,11 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
             assert snapshot.model_context_text == "最近一次真实入模文本"
             rows = store.list_conversations()
             assert rows[0].unread_count == 1
-        assert topics == (["inbox", "inbox", "viewport"] if mode in {"directory", "lobby"}
-                          else ["inbox", "viewport"])
+        assert topics == (
+            ["inbox", "inbox", "viewport"]
+            if mode in {"directory", "lobby"}
+            else ["inbox", "viewport"]
+        )
         if mode == "lobby":
             navigation.note_new_messages(key, 1)
             pending = navigation._viewport_task
@@ -371,16 +410,20 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
 
 @pytest.mark.asyncio
 async def test_reply_uses_last_planner_page_when_live_window_moves(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(ExpressionReading, "replyer_hint", lambda self, maximum: "本轮表达提示")
+
     class ScrollingOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "plan":
                 if not request.tool_history:
-                    return OrganResponse("planner", "", tool_calls=(
-                        ToolCall("scroll_page", "back", {"direction": "older"}),
-                    ))
+                    return OrganResponse(
+                        "planner",
+                        "",
+                        tool_calls=(ToolCall("scroll_page", "back", {"direction": "older"}),),
+                    )
                 assert "旧页样本" in request.tool_history[-1].results[0].content
                 rig.timeline.append(
                     "message", "规划途中入箱", ActorType.USER, metadata={"channel": "web"}
@@ -390,17 +433,25 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
             return await super().call(request)
 
     rig = make_rig(
-        [], tmp_path, None, organs=ScrollingOrgans(None), enabled=False,
+        [],
+        tmp_path,
+        None,
+        organs=ScrollingOrgans(None),
+        enabled=False,
         config=HeartbeatConfig(viewport_page_size=10, focus_working_memory_enabled=False),
     )
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
     try:
         for index in range(10):
-            rig.timeline.append("message", f"旧页样本{index}", ActorType.USER,
-                                metadata={"channel": "web"})
-        assert heart.submit(Perception("web", "local", "最新页的目标", VisibilityScope.USER_ONLY,
-                                       TrustLevel.VERIFIED_USER))
+            rig.timeline.append(
+                "message", f"旧页样本{index}", ActorType.USER, metadata={"channel": "web"}
+            )
+        assert heart.submit(
+            Perception(
+                "web", "local", "最新页的目标", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+            )
+        )
         await heart.beat()
         await heart.wait_for_thought()
         request = next(request for request in rig.organs.requests if request.organ_id == "replyer")
@@ -450,14 +501,16 @@ async def test_viewport_latest_counts_toward_each_round_limit(tmp_path: Path) ->
 
 @pytest.mark.asyncio
 async def test_lobby_exploration_hands_off_after_planner_task_releases_slot(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class LobbyOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             assert request.context["task"] == "lobby"
             assert "start_exploration" in {tool.name for tool in request.tools}
             return OrganResponse(
-                request.organ_id, "",
+                request.organ_id,
+                "",
                 tool_calls=(ToolCall("start_exploration", "explore", {"topic": "天文"}),),
             )
 
@@ -504,23 +557,38 @@ async def test_same_qq_account_requires_exact_temporary_group(tmp_path: Path) ->
         return []
 
     navigation.register_qq("bot", no_groups, friends)
-    assert store.add(Perception(
-        "qq", "42", "合成群临时私聊", VisibilityScope.PRIVATE, TrustLevel.VERIFIED_CONTACT,
-        MessageRoute("bot", "private", "42", "1", temporary_group_id="99"),
-    ))
+    assert store.add(
+        Perception(
+            "qq",
+            "42",
+            "合成群临时私聊",
+            VisibilityScope.PRIVATE,
+            TrustLevel.VERIFIED_CONTACT,
+            MessageRoute("bot", "private", "42", "1", temporary_group_id="99"),
+        )
+    )
     try:
         request = {"platform": "qq", "kind": "private", "recipient_id": "42"}
         ambiguous = await navigation.tool(EnterConversation.model_validate(request))
         assert isinstance(ambiguous, str) and '"99"' in ambiguous and "null" in ambiguous
         assert navigation.pending_entry is None
         for temporary_group in ("99", None):
-            precise = await navigation.tool(EnterConversation.model_validate({
-                **request, "temporary_group_id": temporary_group,
-            }))
+            precise = await navigation.tool(
+                EnterConversation.model_validate(
+                    {
+                        **request,
+                        "temporary_group_id": temporary_group,
+                    }
+                )
+            )
             assert isinstance(precise, Plan)
             assert isinstance(precise.navigation, EnterPlatformConversation)
             assert precise.navigation.entry.key == ConversationKey(
-                "qq", "bot", "private", "42", temporary_group,
+                "qq",
+                "bot",
+                "private",
+                "42",
+                temporary_group,
             )
     finally:
         await heart.shut_down()
@@ -531,7 +599,8 @@ async def test_same_qq_account_requires_exact_temporary_group(tmp_path: Path) ->
 @pytest.mark.asyncio
 @pytest.mark.parametrize("with_reply", [False, True], ids=["wait", "reply-and-wait"])
 async def test_empty_web_can_wait_inside_same_conversation(
-    tmp_path: Path, with_reply: bool,
+    tmp_path: Path,
+    with_reply: bool,
 ) -> None:
     planned: list[str] = []
 
@@ -549,7 +618,9 @@ async def test_empty_web_can_wait_inside_same_conversation(
                 wait = ToolCall("wait", "pause", {"seconds": 5})
                 if with_reply:
                     reply = ToolCall(
-                        "reply", "reply", {"addressed_to_me": "no", "monologue": "我先打个招呼。"},
+                        "reply",
+                        "reply",
+                        {"addressed_to_me": "no", "monologue": "我先打个招呼。"},
                     )
                     return OrganResponse("planner", "", tool_calls=(reply, wait))
                 return OrganResponse("planner", "", tool_calls=(wait,))
@@ -573,7 +644,8 @@ async def test_empty_web_can_wait_inside_same_conversation(
     heart.attach_channel("web", rig.sent.append, confirms_delivery=True)
     try:
         heart._navigation.pending_entry = EnterPlatformConversation(
-            PlatformConversationEntry(WEB_KEY, "网页"), 12,
+            PlatformConversationEntry(WEB_KEY, "网页"),
+            12,
         )
         await heart.beat()
         await heart.wait_for_thought()
@@ -613,7 +685,11 @@ async def test_natural_wakeup_resumes_after_idle_conversation_releases_window(
 
     organs = StopLobbyOrgans(None)
     rig = make_rig(
-        [], tmp_path, None, enabled=False, organs=organs,
+        [],
+        tmp_path,
+        None,
+        enabled=False,
+        organs=organs,
         config=HeartbeatConfig(lobby_idle_wakeup_minutes=1, unified_lobby_wakeup_enabled=True),
     )
     heart = rig.heartbeat

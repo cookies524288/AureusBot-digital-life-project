@@ -53,7 +53,6 @@ def _language_pending(self: Heartbeat) -> int:
     return sum(len(learner.pending) for learner in self._language_learners.values())
 
 
-
 def _collect_trimmed_learning(self: Heartbeat, records: Sequence[TimelineRecord]) -> None:
     store = self._language
     if store is None:
@@ -258,6 +257,7 @@ def _maybe_refresh_profiles(self: Heartbeat) -> None:
         task.add_done_callback(self._on_thought_done)
         self._thought = _Thought(task, (), strategy)
 
+
 def session_learning_enabled(self: Heartbeat, scope: str) -> bool:
     """默认关闭学习，仅会话设置显式开启时允许采集与学习。"""
     return self.session_settings is None or self.session_settings.learning_enabled(scope)
@@ -280,9 +280,7 @@ def clear_session_learning_buffer(self: Heartbeat, scope: str) -> None:
         self._cancel_language_task()
 
 
-def handle_session_settings_changed(
-    self: Heartbeat, scope: str, settings: SessionSettings
-) -> None:
+def handle_session_settings_changed(self: Heartbeat, scope: str, settings: SessionSettings) -> None:
     """同步静音唤醒与学习开关关闭时的待学缓冲清理。"""
     if (
         not settings.enabled

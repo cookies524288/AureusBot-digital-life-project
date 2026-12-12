@@ -22,9 +22,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 
 def _synthetic_gif() -> bytes:
     with Image.new("RGB", (8, 8), "red") as frame, BytesIO() as buffer:
-        frame.save(
-            buffer, format="GIF", save_all=True, append_images=[frame], duration=50, loop=0
-        )
+        frame.save(buffer, format="GIF", save_all=True, append_images=[frame], duration=50, loop=0)
         return buffer.getvalue()
 
 

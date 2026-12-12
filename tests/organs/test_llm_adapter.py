@@ -773,7 +773,8 @@ async def test_malformed_tool_call_disables_the_entire_batch_and_keeps_usage(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("malformed", [True, False])
 async def test_free_thought_accepts_optional_tool_fault_or_silence(
-    keys: KeyResolver, malformed: bool,
+    keys: KeyResolver,
+    malformed: bool,
 ) -> None:
     raw = make_response("今晚去看星星。" if malformed else "", 10, 5)
     if malformed:

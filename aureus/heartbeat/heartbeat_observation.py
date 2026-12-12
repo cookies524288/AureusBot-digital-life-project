@@ -85,8 +85,11 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
     if key is not None and self._flow.enabled:
         active_keys.add(key)
     active_flow = max(
-        (heartbeat_flow.expression(self, scope).flow.level for scope in active_keys
-         if self._session_enabled(scope)),
+        (
+            heartbeat_flow.expression(self, scope).flow.level
+            for scope in active_keys
+            if self._session_enabled(scope)
+        ),
         default=0.0,
     )
     latest = self._flow.latest
@@ -95,10 +98,14 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
         global_boredom_high=boredom.high,
         last_boredom_relief=stimulation.describe_last_relief(),
         flow_level=active_flow if self._flow.enabled else None,
-        flow_high=bool(self._flow.enabled and self._flow.config
-                       and active_flow >= self._flow.config.flow_high_at),
+        flow_high=bool(
+            self._flow.enabled
+            and self._flow.config
+            and active_flow >= self._flow.config.flow_high_at
+        ),
         expression_pace=self._conversation_pace(latest)
-        if latest is not None and self._session_enabled(latest) else None,
+        if latest is not None and self._session_enabled(latest)
+        else None,
     )
 
 
@@ -187,8 +194,11 @@ def _describe_signals(self: Heartbeat) -> list[str]:
         boredom = signs["global_boredom"]
         parts.append("全局无聊值已关闭" if boredom is None else f"全局无聊值 {boredom:.0%}")
         flow = signs["flow_level"]
-        parts.append("会话心流已关闭" if flow is None else
-                     f"会话心流 {flow:.0%}" + ("（兴致高）" if signs["flow_high"] else ""))
+        parts.append(
+            "会话心流已关闭"
+            if flow is None
+            else f"会话心流 {flow:.0%}" + ("（兴致高）" if signs["flow_high"] else "")
+        )
         pace = signs["expression_pace"]
         if not self._flow.coupling_enabled:
             parts.append("表达节奏调节已关闭")
@@ -414,10 +424,7 @@ def is_replying_to(
         return (
             target.visibility is not VisibilityScope.PRIVATE
             and _platform_key(heard) == conversation
-            and (
-                heard.residence is None
-                or (inbox is not None and inbox.permits(heard.residence))
-            )
+            and (heard.residence is None or (inbox is not None and inbox.permits(heard.residence)))
         )
     return (
         target.channel == WEB_CHANNEL_NAME

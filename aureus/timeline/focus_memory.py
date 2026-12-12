@@ -38,6 +38,7 @@ FOCUS_SOURCE_TABLES = {
 
 class FocusMemoryItemRow(TypedDict):
     """数据库中的精选消息入池记录。"""
+
     record_id: int
     source_kind: FocusSourceKind
     source: str
@@ -53,6 +54,7 @@ def focus_item_key(item: FocusMemoryItemRow) -> FocusItemKey:
 
 class FocusActivityRow(TypedDict):
     """数据库中的自身行为轨迹记录。"""
+
     id: int
     timestamp: str
     kind: str
@@ -62,6 +64,7 @@ class FocusActivityRow(TypedDict):
 
 class FocusSummaryRow(TypedDict):
     """时间线中的精选工作记忆摘要记录。"""
+
     id: int
     timestamp: str
     content: str

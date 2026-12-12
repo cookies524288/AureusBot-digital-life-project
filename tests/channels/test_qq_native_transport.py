@@ -29,32 +29,52 @@ async def test_native_receipt_and_temp_scope() -> None:
             else:
                 requests.put_nowait(request)
                 code, data = await responses.get()
-            await remote.send(json.dumps({
-                "echo": request["echo"], "data": data,
-                "status": "ok" if code == 0 else "failed", "retcode": code,
-            }))
+            await remote.send(
+                json.dumps(
+                    {
+                        "echo": request["echo"],
+                        "data": data,
+                        "status": "ok" if code == 0 else "failed",
+                        "retcode": code,
+                    }
+                )
+            )
 
     async with asyncio.timeout(5), serve(handle, "127.0.0.1", 0) as server:
         config = QQConfig(
-            account_id=str(ACCOUNT), allowed_group_id=str(GROUP), chat_actions_enabled=True,
-            enabled=True, endpoint=f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}",
+            account_id=str(ACCOUNT),
+            allowed_group_id=str(GROUP),
+            chat_actions_enabled=True,
+            enabled=True,
+            endpoint=f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}",
         )
         async with QQChannel(
-            config, None, Receiver(), lambda _: False, test_group=str(GROUP),
+            config,
+            None,
+            Receiver(),
+            lambda _: False,
+            test_group=str(GROUP),
             clock=ManualClock(datetime(2026, 12, 7, tzinfo=UTC)),
         ) as qq:
             while qq._transport.socket is None:
                 await asyncio.sleep(0)
             route = MessageRoute(str(ACCOUNT), "private", "2100", "", str(GROUP))
             face = OutgoingMessage(
-                "qq", "2100", "", MessageKind.REPLY, "Aureus", route=route,
+                "qq",
+                "2100",
+                "",
+                MessageKind.REPLY,
+                "Aureus",
+                route=route,
                 qq_action=QQChatAction("face", emoji_id="14"),
             )
             pending = asyncio.create_task(qq.send_native_action(face))
             request = await requests.get()
             assert request["action"] == "send_msg" and not pending.done()
             assert request["params"] == {
-                "message_type": "private", "user_id": "2100", "group_id": str(GROUP),
+                "message_type": "private",
+                "user_id": "2100",
+                "group_id": str(GROUP),
                 "message": [{"type": "face", "data": {"id": "14"}}],
             }
             responses.put_nowait((100, {}))
@@ -68,13 +88,23 @@ async def test_native_receipt_and_temp_scope() -> None:
             with pytest.raises(OneBotError, match="相同动作"):
                 await qq.send_native_action(face)
 
-            pending = asyncio.create_task(qq.send_native_action(replace(
-                face, qq_action=QQChatAction("face", emoji_id="15"),
-            )))
+            pending = asyncio.create_task(
+                qq.send_native_action(
+                    replace(
+                        face,
+                        qq_action=QQChatAction("face", emoji_id="15"),
+                    )
+                )
+            )
             await requests.get()
-            waiting = asyncio.create_task(qq.send_native_action(replace(
-                face, qq_action=QQChatAction("face", emoji_id="16"),
-            )))
+            waiting = asyncio.create_task(
+                qq.send_native_action(
+                    replace(
+                        face,
+                        qq_action=QQChatAction("face", emoji_id="16"),
+                    )
+                )
+            )
             await asyncio.sleep(0)
             waiting.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -92,8 +122,13 @@ async def test_native_receipt_and_temp_scope() -> None:
             responses.put_nowait((0, {}))
             assert await pending == ""
 
-            quoted = replace(face, content="测试引用", route=replace(route, message_id="501"),
-                             quote_source=True, qq_action=None)
+            quoted = replace(
+                face,
+                content="测试引用",
+                route=replace(route, message_id="501"),
+                quote_source=True,
+                qq_action=None,
+            )
             qq.show(quoted)
             request = await requests.get()
             assert request["action"] == "send_msg"

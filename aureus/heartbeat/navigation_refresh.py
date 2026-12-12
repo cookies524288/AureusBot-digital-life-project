@@ -140,8 +140,10 @@ async def natural_lobby_wakeup(navigation: PlannerNavigation) -> None:
         if last and now - last < timedelta(minutes=body.config.boredom_action_cooldown_minutes):
             interval = minutes
             bored = False
-    if reading is not None and reading.sleep.night and not (
-        bored and body and body.config.boredom_allow_at_night
+    if (
+        reading is not None
+        and reading.sleep.night
+        and not (bored and body and body.config.boredom_allow_at_night)
     ):
         return
     if interval > 0 and now - navigation.activity_at < timedelta(minutes=interval):

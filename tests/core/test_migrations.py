@@ -451,10 +451,13 @@ def test_ledger_budget_index_migration_upgrade_and_downgrade(
         assert "ON ledger(timestamp, prompt_tokens, completion_tokens, organ_id)" in index_sql[0]
     command.downgrade(config, "0015_working_memory_focus")
     with closing(sqlite3.connect(database)) as connection:
-        assert connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'index' "
-            "AND name = 'idx_ledger_month_tokens'"
-        ).fetchone() is None
+        assert (
+            connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' "
+                "AND name = 'idx_ledger_month_tokens'"
+            ).fetchone()
+            is None
+        )
 
 
 def test_focus_memory_source_kind_migration_preserves_timeline_items_and_rejects_data_loss(
@@ -1953,7 +1956,8 @@ def test_vital_signs_migration_keeps_older_body_samples(
         connection.execute(
             "INSERT INTO body_samples (timestamp, energy_tier, fatigue_level, "
             "night, focus, inbox_count)"
-            " VALUES (?, '正常', 0.5, 1, '合成记录', 2)", (NOW.isoformat(),)
+            " VALUES (?, '正常', 0.5, 1, '合成记录', 2)",
+            (NOW.isoformat(),),
         )
     command.upgrade(config, "0012_body_vital_signs")
     with closing(_database(paths)) as connection:

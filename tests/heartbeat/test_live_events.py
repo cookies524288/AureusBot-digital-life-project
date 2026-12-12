@@ -240,7 +240,8 @@ async def test_a_web_reply_publishes_active_and_inactive_round_states(rig: Rig) 
     await rig.heartbeat.wait_for_thought()
     await rig.heartbeat.beat()
     assert [event for event in rig.events if event.topic == TOPIC_ROUND] == [
-        active, LiveEvent(TOPIC_ROUND, {"active": False})
+        active,
+        LiveEvent(TOPIC_ROUND, {"active": False}),
     ]
 
 

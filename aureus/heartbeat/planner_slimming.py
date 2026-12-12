@@ -10,10 +10,20 @@ from aureus.organs import ToolExchange
 
 CORE_TOOL_NAMES = frozenset(
     {
-        "reply", "stop", "wait", "query_memory", "tool_search", "read_tool_result",
-        "subagent", "subagent_status", "subagent_cancel",
-        "qq_list_conversations", "web_list_conversations", "enter_conversation",
-        "leave_conversation", "scroll_page",
+        "reply",
+        "stop",
+        "wait",
+        "query_memory",
+        "tool_search",
+        "read_tool_result",
+        "subagent",
+        "subagent_status",
+        "subagent_cancel",
+        "qq_list_conversations",
+        "web_list_conversations",
+        "enter_conversation",
+        "leave_conversation",
+        "scroll_page",
     }
 )
 

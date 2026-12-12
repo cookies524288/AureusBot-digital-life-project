@@ -43,6 +43,7 @@ async def enter(
         if inbox is None:
             navigation.rest()
             return
+
         def accept(messages: list[InboxMessage]) -> None:
             nonlocal stale_age
             if host._config.inbox_stale_message_seconds > 0:
@@ -136,7 +137,9 @@ async def _record_read(navigation: PlannerNavigation) -> None:
     if host._body is None or host._reading is None:
         return
     await host._boredom_stimulation.relieve(
-        EffectiveActivity.READ_INBOX, host._reading.boredom.level, "翻阅了会话消息。",
+        EffectiveActivity.READ_INBOX,
+        host._reading.boredom.level,
+        "翻阅了会话消息。",
     )
     if host._boredom_drive.action is EffectiveActivity.READ_INBOX:
         host._boredom_drive.record_inbox_read(host._clock.now(), host._body.config)

@@ -98,7 +98,8 @@ def test_duplicate_retains_higher_passion_and_refreshes_metadata(database: Path)
 
 
 def test_preexisting_loop_survives_upgrade_and_same_title_intents(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     path = tmp_path / "previous.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
@@ -113,8 +114,15 @@ def test_preexisting_loop_survives_upgrade_and_same_title_intents(
     command.upgrade(_alembic_config(), "head")
     store = OpenLoopStore(path, ManualClock(NOW))
     [original] = store.list_active(scope="chat")
-    draft = OpenLoopDraft("键盘", "follow_up", "reflection", target_scope="chat",
-                          intent="ask", importance=5, thought_record_id=7)
+    draft = OpenLoopDraft(
+        "键盘",
+        "follow_up",
+        "reflection",
+        target_scope="chat",
+        intent="ask",
+        importance=5,
+        thought_record_id=7,
+    )
     first = store.add(draft)
     assert first is not None
     updated = store.add(replace(draft, importance=2, thought_record_id=8))

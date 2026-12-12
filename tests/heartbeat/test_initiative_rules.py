@@ -71,9 +71,7 @@ def test_due_commitment_alone_is_enough() -> None:
 
 
 def test_all_reasons_are_kept_in_order() -> None:
-    decision = decide(
-        **arguments(thread_reasons=("约好再聊的电影",), due_items=["#3 开会"])
-    )
+    decision = decide(**arguments(thread_reasons=("约好再聊的电影",), due_items=["#3 开会"]))
     assert decision.reasons == ("答应的事到期了：#3 开会", "约好再聊的电影")
 
 

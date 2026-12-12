@@ -250,16 +250,25 @@ async def test_disabled_fatigue_replies_at_once_even_when_busy(
 
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_busy_group_yields_and_resumes_after_rest(
-    made: list[Rig], tmp_path: Path, enabled: bool,
+    made: list[Rig],
+    tmp_path: Path,
+    enabled: bool,
 ) -> None:
     rig = make_rig(made, tmp_path, fatigue_enabled=enabled, fatigue_batch_seconds=0)
     rig.record_deliveries(4)
 
     def group_message(text: str, *, mentioned: bool = False) -> None:
-        assert rig.heartbeat.submit(Perception(
-            CHANNEL, "member", text, VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
-            MessageRoute("bot", "group", "room", text), mentioned=mentioned,
-        ))
+        assert rig.heartbeat.submit(
+            Perception(
+                CHANNEL,
+                "member",
+                text,
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                MessageRoute("bot", "group", "room", text),
+                mentioned=mentioned,
+            )
+        )
 
     group_message("路过闲聊")
     await rig.beat()
@@ -433,9 +442,7 @@ async def test_disabled_sleep_keeps_the_normal_rhythm_at_night(
 async def test_night_never_makes_beats_faster_than_the_day_rhythm(
     made: list[Rig], tmp_path: Path
 ) -> None:
-    rig = make_rig(
-        made, tmp_path, start=NIGHT, night_tick_interval_seconds=1.0
-    )
+    rig = make_rig(made, tmp_path, start=NIGHT, night_tick_interval_seconds=1.0)
     await rig.heartbeat.beat()
     assert await rig.heartbeat.seconds_until_next_beat() == TICK
 
@@ -509,10 +516,18 @@ async def test_reply_context_omits_a_signal_that_is_switched_off(
 
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_status_summary_reports_current_activity_and_enabled_signals(
-    made: list[Rig], tmp_path: Path, enabled: bool,
+    made: list[Rig],
+    tmp_path: Path,
+    enabled: bool,
 ) -> None:
-    rig = make_rig(made, tmp_path, fatigue_enabled=enabled, boredom_enabled=enabled,
-                   flow_enabled=enabled, emotion_expression_coupling_enabled=enabled)
+    rig = make_rig(
+        made,
+        tmp_path,
+        fatigue_enabled=enabled,
+        boredom_enabled=enabled,
+        flow_enabled=enabled,
+        emotion_expression_coupling_enabled=enabled,
+    )
     await rig.heartbeat.beat()
     summary = await rig.heartbeat.async_describe_state()
     if enabled:

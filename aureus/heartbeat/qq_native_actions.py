@@ -44,9 +44,9 @@ class QQNativePlatform:
     is_friend: Callable[[str], Awaitable[bool]]
     open_private: Callable[[ConversationKey, str, int], str | Plan]
     errors: tuple[type[Exception], ...]
-    like: Callable[
-        [str, int, frozenset[str], Callable[[], bool]], Awaitable[QQNativeResult]
-    ] | None = None
+    like: (
+        Callable[[str, int, frozenset[str], Callable[[], bool]], Awaitable[QQNativeResult]] | None
+    ) = None
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,8 @@ class QQNativeConversation:
     def _identifier(self, record: TimelineRecord) -> str:
         metadata = record.metadata
         if (
-            record.event_type != EVENT_MESSAGE or record.visibility is not self.visibility
+            record.event_type != EVENT_MESSAGE
+            or record.visibility is not self.visibility
             or metadata.get("account_id") != self.key.account_id
             or metadata.get("recipient_id") != self.key.recipient_id
             or metadata.get("message_type") != self.key.kind
@@ -100,8 +101,14 @@ class QQNativeConversation:
                 return QQNativeResult("rejected", "当前会话已失去 QQ 动作权限。")
             receipt = await self.platform.send(
                 OutgoingMessage(
-                    "qq", self.key.recipient_id, "", MessageKind.REPLY, self.sender_name,
-                    route=self.source, visibility=self.visibility, can_deliver=self.authorized,
+                    "qq",
+                    self.key.recipient_id,
+                    "",
+                    MessageKind.REPLY,
+                    self.sender_name,
+                    route=self.source,
+                    visibility=self.visibility,
+                    can_deliver=self.authorized,
                     qq_action=action,
                 )
             )
@@ -129,13 +136,16 @@ class QQNativeConversation:
         if isinstance(args, QQImageArguments):
             identifier, original = await self._record(args.target_record_id)
             images = [
-                index for index, item in enumerate(original.perception.attachments)
+                index
+                for index, item in enumerate(original.perception.attachments)
                 if item.kind == "image"
             ]
             if args.image_number > len(images):
                 raise QQNativeRefusedError("指定位置没有原图。")
             return QQChatAction(
-                "resend_image", identifier, attachment_index=images[args.image_number - 1],
+                "resend_image",
+                identifier,
+                attachment_index=images[args.image_number - 1],
             )
         raise QQNativeRefusedError("当前会话不支持此 QQ 动作。")
 
@@ -190,7 +200,9 @@ class QQNativeConversation:
         if not self.authorized():
             return QQNativeResult("rejected", "当前群聊已失去权限。")
         route = replace(
-            self.key, kind="private", recipient_id=target,
+            self.key,
+            kind="private",
+            recipient_id=target,
             temporary_group_id=None if friend else self.key.recipient_id,
         )
         result = self.platform.open_private(route, name, args.read_count)

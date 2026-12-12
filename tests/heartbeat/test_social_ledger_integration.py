@@ -128,8 +128,10 @@ async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
         organs=organs,
         identity=make_identity(),
         config=HeartbeatConfig(
-            shutdown_grace_seconds=0, split_reply_enabled=False,
-            impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
+            shutdown_grace_seconds=0,
+            split_reply_enabled=False,
+            impulse_arbiter_enabled=False,
+            unified_lobby_wakeup_enabled=False,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
@@ -394,9 +396,8 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         )
         assert "【当前对象的关系记录】" in dialogue_text(replyer)
         assert "乙最临期线头" in dialogue_text(replyer) and "乙尚早线头" in dialogue_text(replyer)
-        assert (
-            "甲最临期线头" not in dialogue_text(replyer)
-            and "丙最临期线头" not in dialogue_text(replyer)
+        assert "甲最临期线头" not in dialogue_text(replyer) and "丙最临期线头" not in dialogue_text(
+            replyer
         )
     finally:
         await heartbeat.shut_down()

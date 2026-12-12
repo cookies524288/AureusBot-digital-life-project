@@ -40,7 +40,11 @@ class GlobalMonologueBuffer:
         self._entries.append(entry)
 
     def recent(
-        self, now: datetime, *, max_age_seconds: int, reply_event_id: int | None = None,
+        self,
+        now: datetime,
+        *,
+        max_age_seconds: int,
+        reply_event_id: int | None = None,
         scope: str | None = None,
     ) -> tuple[InnerMonologueEntry, ...]:
         """返回有效条目，已有本次回复独白时为其预留一条。"""
@@ -85,12 +89,19 @@ class GlobalMonologueBuffer:
                 )
 
     def format_for_replyer(
-        self, now: datetime, *, max_age_seconds: int, reply_event_id: int | None = None,
+        self,
+        now: datetime,
+        *,
+        max_age_seconds: int,
+        reply_event_id: int | None = None,
         scope: str | None = None,
     ) -> str:
         """产生独立于聊天消息的内部参考块。"""
         entries = self.recent(
-            now, max_age_seconds=max_age_seconds, reply_event_id=reply_event_id, scope=scope,
+            now,
+            max_age_seconds=max_age_seconds,
+            reply_event_id=reply_event_id,
+            scope=scope,
         )
         lines = [
             f"- {entry.recorded_at.isoformat()} "

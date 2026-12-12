@@ -48,7 +48,8 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
     async_enabled: bool,
 ) -> None:
     heartbeat_config = _CustomPlannerConfig(
-        inbox_attention_enabled=inbox_enabled, roleplay_mode=roleplay,
+        inbox_attention_enabled=inbox_enabled,
+        roleplay_mode=roleplay,
         planner_subagent_enabled=subagent_enabled,
         planner_subagent_async_enabled=async_enabled,
     )
@@ -88,10 +89,13 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         assert rig.client.get("/api/models").json()["planner_organ"] == heartbeat_config.plan_organ
         assert rig.client.get("/api/organs/planner/planner-tools").status_code == 404
         assert rig.client.get("/api/organs/replyer/planner-tools").status_code == 404
-        assert rig.client.get(path).json() == {"tools": [], "planner_tool_groups": [
-            {"mode": mode, "tools": []}
-            for mode in ("lobby", "in_conversation", "qq_group", "qq_private", "subagent")
-        ]}
+        assert rig.client.get(path).json() == {
+            "tools": [],
+            "planner_tool_groups": [
+                {"mode": mode, "tools": []}
+                for mode in ("lobby", "in_conversation", "qq_group", "qq_private", "subagent")
+            ],
+        }
         heartbeat.update_available_organs(frozenset({heartbeat_config.plan_organ}))
         expected = planner_tools(
             PlannerToolOptions(
@@ -123,8 +127,13 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         catalog = rig.client.get(path).json()
         lobby, conversation, qq_group, qq_private, subagent = catalog["planner_tool_groups"]
         lobby_names = {tool["name"] for tool in lobby["tools"]}
-        assert {"enter_conversation", "qq_list_conversations", "web_list_conversations",
-                "wait", "stop"} <= lobby_names
+        assert {
+            "enter_conversation",
+            "qq_list_conversations",
+            "web_list_conversations",
+            "wait",
+            "stop",
+        } <= lobby_names
         assert "reply" not in lobby_names
         assert "leave_conversation" in {tool["name"] for tool in conversation["tools"]}
         assert all(not tool["name"].startswith("qq_") for tool in conversation["tools"])
@@ -143,7 +152,11 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         assert set(group_tools) == {"reply", "qq_react", "qq_open_private_chat"}
         assert "mention_target" in group_tools["reply"]["parameters"]["properties"]
         assert {tool["name"] for tool in groups["qq_private"]} == {
-            "qq_poke", "qq_recall", "qq_send_face", "qq_send_asset", "qq_resend_image",
+            "qq_poke",
+            "qq_recall",
+            "qq_send_face",
+            "qq_send_asset",
+            "qq_resend_image",
         }
         assert "qq_send_like" not in {tool["name"] for tool in groups["subagent"]}
         assert rig.client.put(path, json={}).status_code == 405

@@ -123,8 +123,13 @@ class Env:
             self.closers.append(opened)
         owner = self.people.ensure_user("阿明", [(CHANNEL, "local"), ("web", "web-user")])
         if due_reminder and not self.agenda.open_items(owner.id):
-            self.agenda.add(owner.id, "提醒看星星", due_at=NOW + timedelta(hours=1),
-                            source_record_id=None, feedback_id=None)
+            self.agenda.add(
+                owner.id,
+                "提醒看星星",
+                due_at=NOW + timedelta(hours=1),
+                source_record_id=None,
+                feedback_id=None,
+            )
         stop = EmergencyStop(self.path / "halt.json", self.clock)
         self.organs = InitiativeOrgans()
         beating = Heartbeat(
@@ -138,16 +143,26 @@ class Env:
                     "persona": {"immutable": "温和。"},
                 }
             ),
-            config=(heartbeat or HeartbeatConfig(
-                shutdown_grace_seconds=0, split_reply_enabled=False,
-            )).model_copy(update={
-                "impulse_arbiter_enabled": False, "unified_lobby_wakeup_enabled": False,
-            }),
+            config=(
+                heartbeat
+                or HeartbeatConfig(
+                    shutdown_grace_seconds=0,
+                    split_reply_enabled=False,
+                )
+            ).model_copy(
+                update={
+                    "impulse_arbiter_enabled": False,
+                    "unified_lobby_wakeup_enabled": False,
+                }
+            ),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=UTC,
             body=Body(
-                body or BodyConfig(sleep_enabled=False), monthly_limit, ledger, self.clock,
+                body or BodyConfig(sleep_enabled=False),
+                monthly_limit,
+                ledger,
+                self.clock,
                 CALENDAR,
                 timeline=timeline,
             ),
@@ -274,7 +289,7 @@ async def test_initiative_uses_inline_segmentation_and_records_pending_parts(env
             typing_other_seconds=0.5,
             typing_jitter_min_seconds=0,
             typing_jitter_max_seconds=0,
-        )
+        ),
     )
     rig.heartbeat.update_available_organs(frozenset({"planner", "replyer", "fast_model"}))
     await rig.exchange("你好")
@@ -393,8 +408,13 @@ async def test_backoff_doubles_then_gives_up_until_user_speaks(env: Env) -> None
     await rig.exchange("我回来了")
     owner = env.people.find(CHANNEL, "local")
     assert owner is not None
-    env.agenda.add(owner.id, "提醒新约定", due_at=env.clock.now() + timedelta(hours=3),
-                   source_record_id=None, feedback_id=None)
+    env.agenda.add(
+        owner.id,
+        "提醒新约定",
+        due_at=env.clock.now() + timedelta(hours=3),
+        source_record_id=None,
+        feedback_id=None,
+    )
     assert rig.heartbeat._initiative.state.unanswered_streak == 0
     await consider(env, rig, 3)
     assert len(rig.records(EVENT_INITIATIVE_CONSIDERED)) == 4
@@ -722,7 +742,8 @@ async def test_cautious_mood_allows_only_one_contact_per_day(env: Env) -> None:
     mood = Mood(MoodConfig(half_life_seconds=86400.0))
     rig = env.build(
         due_reminder=True,
-        mood=mood, body=BodyConfig(sleep_enabled=False),
+        mood=mood,
+        body=BodyConfig(sleep_enabled=False),
         policy=InitiativeConfig(enabled=True, max_per_day=2),
     )
     await rig.exchange("你好")
@@ -741,7 +762,7 @@ async def test_cautious_mood_allows_only_one_contact_per_day(env: Env) -> None:
 
 
 async def test_due_commitment_alone_can_prompt_initiative(env: Env) -> None:
-    rig = env.build( body=BodyConfig(sleep_enabled=False))
+    rig = env.build(body=BodyConfig(sleep_enabled=False))
     await rig.exchange("你好")
     person = env.people.find(CHANNEL, "local")
     assert person is not None

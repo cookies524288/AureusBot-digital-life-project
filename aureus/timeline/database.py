@@ -676,11 +676,15 @@ class TimelineDatabase:
         """按收件箱序号取已写入的时间线消息；只读，走表达式索引。"""
         if type(inbox_message_id) is not int:
             raise ValueError("inbox_message_id 必须是整数")
-        row = self._connection().execute(
-            "SELECT * FROM timeline WHERE event_type = 'message' "
-            "AND json_extract(metadata, '$.inbox_message_id') = ? LIMIT 1",
-            (inbox_message_id,),
-        ).fetchone()
+        row = (
+            self._connection()
+            .execute(
+                "SELECT * FROM timeline WHERE event_type = 'message' "
+                "AND json_extract(metadata, '$.inbox_message_id') = ? LIMIT 1",
+                (inbox_message_id,),
+            )
+            .fetchone()
+        )
         return None if row is None else self._record_from_row(row)
 
     def inbox_message_ids(self, ids: Iterable[int]) -> set[int]:

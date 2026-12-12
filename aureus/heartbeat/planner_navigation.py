@@ -66,11 +66,7 @@ class EnterPlatformConversation:
 
 
 type NavigationRequest = (
-    ListPlatformConversations
-    | EnterConversation
-    | LeaveConversation
-    | ScrollPage
-    | LobbyAction
+    ListPlatformConversations | EnterConversation | LeaveConversation | ScrollPage | LobbyAction
 )
 type NavigationPlan = EnterPlatformConversation | LeaveConversation
 

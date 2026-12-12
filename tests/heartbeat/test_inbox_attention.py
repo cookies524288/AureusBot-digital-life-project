@@ -67,9 +67,9 @@ class Organs:
 
 def _enter_qq(request: OrganRequest, kind: str, recipient: str) -> OrganResponse:
     arguments = {"platform": "qq", "kind": kind, "recipient_id": recipient, "read_count": 1}
-    return OrganResponse(request.organ_id, "", tool_calls=(
-        ToolCall("enter_conversation", "enter", arguments),
-    ))
+    return OrganResponse(
+        request.organ_id, "", tool_calls=(ToolCall("enter_conversation", "enter", arguments),)
+    )
 
 
 async def _no_names() -> list[tuple[str, str]]:
@@ -85,16 +85,29 @@ async def test_selection_consumes_only_confirmed_snapshot(
     database = tmp_path / "inbox.db"
     store = InboxStore(database, clock)
     attention = InboxAttention(
-        store, TimelineDatabase(database, clock), None, [], enabled=True, read_limit=3,
-        clock=clock, residence_seconds=300, mention_pull_enabled=True,
+        store,
+        TimelineDatabase(database, clock),
+        None,
+        [],
+        enabled=True,
+        read_limit=3,
+        clock=clock,
+        residence_seconds=300,
+        mention_pull_enabled=True,
     )
     key = ConversationKey("qq", "bot", "group", "room")
 
     def save(text: str) -> None:
-        store.add(Perception(
-            "qq", "sender", text, VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
-            route=MessageRoute("bot", "group", "room", text),
-        ))
+        store.add(
+            Perception(
+                "qq",
+                "sender",
+                text,
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", text),
+            )
+        )
 
     save("older")
     save("latest")
@@ -1736,12 +1749,13 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             for request in reversed(organs.requests)
             if request.context.get("task") == "plan"
         )
+
         def window_text(request: OrganRequest, remembered: str) -> str:
             text = dialogue_text(request)
             start = text.index('{"精选消息":')
             focus, length = json.JSONDecoder().raw_decode(text[start:])
             assert any(remembered in row["content"] for row in focus["精选消息"])
-            return text[:start] + text[start + length:]
+            return text[:start] + text[start + length :]
 
         prompt = window_text(contact_plan, "private-only")
         assert "消息 private-contact" in prompt and "[图片]" in prompt
@@ -1850,7 +1864,11 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         emergency_stop=stop,
         inbox_store=store,
         body=Body(
-            BodyConfig(stress_enabled=False), None, ledger, clock, BudgetCalendar(UTC),
+            BodyConfig(stress_enabled=False),
+            None,
+            ledger,
+            clock,
+            BudgetCalendar(UTC),
             timeline=timeline,
         ),
     )
@@ -2598,9 +2616,7 @@ async def test_mention_cancels_background_thought_only(
         task = asyncio.create_task(pending(), name=name)
         heart._thought = _Thought(task, (), heart._current_strategy())
         try:
-            heart.on_inbox_message(
-                save(store, "group", "提及", mentioned=mention, sender="friend")
-            )
+            heart.on_inbox_message(save(store, "group", "提及", mentioned=mention, sender="friend"))
             await asyncio.sleep(0)
             assert task.cancelled() is cancelled
         finally:

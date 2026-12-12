@@ -132,11 +132,14 @@ async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> No
     if inbox is not None:
         active = inbox.active_conversation
         restarting = (
-            active is not None and active in self._planner_restarts
+            active is not None
+            and active in self._planner_restarts
             and bool(self._peek_reply_batch(active))
         )
         if (
-            inbox.suspended and self._thought is None and not restarting
+            inbox.suspended
+            and self._thought is None
+            and not restarting
             and not self._residence_waiting_for_delivery()
         ):
             _resume_conversation(self, inbox)
@@ -153,8 +156,11 @@ def _resume_conversation(self: Heartbeat, inbox: InboxAttention) -> None:
         key = saved.residence.conversation
         if (
             (saved.deadline is None or saved.deadline > self._clock.now())
-            and self._navigation._can_act() and self.allows_emoji_delivery()
-            and key.platform in self._sinks and inbox.allows(key) and self._session_enabled(key)
+            and self._navigation._can_act()
+            and self.allows_emoji_delivery()
+            and key.platform in self._sinks
+            and inbox.allows(key)
+            and self._session_enabled(key)
         ):
             inbox.resume(saved)
             return
@@ -167,8 +173,10 @@ def _handoff_candidate(
     """只用现有未答队列选择获准且仍为高优先级的另一会话。"""
     return self._unanswered.peek_first(
         lambda heard: (
-            (key := _platform_key(heard)) is not None and key != active
-            and inbox.allows(key) and self._session_enabled(key)
+            (key := _platform_key(heard)) is not None
+            and key != active
+            and inbox.allows(key)
+            and self._session_enabled(key)
             and inbox.is_priority(heard.perception)
         )
     )
@@ -208,8 +216,13 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     batch = list(unique.values())
     if batch and self._reading and self._reading.fatigue.high:
         route = batch[-1].perception.route
-        if route and route.kind == "group" and not any(
-            heard.is_user or heard.perception.mentioned or heard.priority_contact for heard in batch
+        if (
+            route
+            and route.kind == "group"
+            and not any(
+                heard.is_user or heard.perception.mentioned or heard.priority_contact
+                for heard in batch
+            )
         ):
             self._unanswered.remove(queued)
             if inbox and active == _platform_key(batch[-1]):
@@ -290,9 +303,12 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     )
     with timing.phase("context_ms"):
         job = replace(
-            await self._reply_job(batch), round_trace=trace, navigation_opened=navigation_opened,
-            planner_continuation=(self._navigation.take_continuation()
-                                  if navigation_opened else None),
+            await self._reply_job(batch),
+            round_trace=trace,
+            navigation_opened=navigation_opened,
+            planner_continuation=(
+                self._navigation.take_continuation() if navigation_opened else None
+            ),
         )
     if self._stop_requested or self._maintenance_paused:
         return
@@ -314,9 +330,7 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
             },
         )
     if self._config.focus_working_memory_enabled:
-        self._collect_trimmed_learning(
-            [heard.record for heard in batch if heard.record.id > 0]
-        )
+        self._collect_trimmed_learning([heard.record for heard in batch if heard.record.id > 0])
     self._unanswered.remove(queued)
     if debouncer is not None:
         # 批次已经取走：清掉这一批的起点和截止时间，保留上一条供下一批判断（D142）。
@@ -454,9 +468,7 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     key = social_scope(target)
 
     async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
-        return await self._conversation_job(
-            *args, **kwargs, live_changes=changes
-        )
+        return await self._conversation_job(*args, **kwargs, live_changes=changes)
 
     job = await build_reply_job(batch, build)
     if self._config.focus_working_memory_enabled:
@@ -479,10 +491,7 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
             navigation_call=self._navigation.tool,
             qq_native=self._navigation.qq_native,
             qq_sender_name=self._identity.facts.name,
-            qq_native_allowed=lambda: (
-                key is not None
-                and self._navigation.native_allowed(key)
-            ),
+            qq_native_allowed=lambda: key is not None and self._navigation.native_allowed(key),
         )
         viewport_key = social_scope(target)
         if self._navigation.current is None or self._navigation.current.key != viewport_key:
@@ -491,11 +500,13 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         job = replace(
             job,
             viewport_page=page,
-            viewport=RoundViewport(self._navigation.render_page(
-                page, job.navigation_title, self._conversation.planning.current_tools(
-                    job, lobby=False
+            viewport=RoundViewport(
+                self._navigation.render_page(
+                    page,
+                    job.navigation_title,
+                    self._conversation.planning.current_tools(job, lobby=False),
                 )
-            )),
+            ),
             viewport_render=self._navigation.render_page,
             viewport_navigate=self._navigation.navigate_page,
             viewport_record_context=self._navigation.record_model_context,
@@ -523,18 +534,24 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         records = await loops.scoped(job.session_scope, all_scopes=True)
         item = loops.selected
         eligible = tuple(
-            record.id for record in records if job.navigation_call
+            record.id
+            for record in records
+            if job.navigation_call
             and record.target_scope in (None, job.session_scope)
             and (record.intent or (item and item.id == record.id))
         )
         job = replace(
             job,
             open_loops_prompt=prompt_text(
-                records, selected=item if item and item.id in eligible else None,
+                records,
+                selected=item if item and item.id in eligible else None,
             ),
-            scoped_thought_context=job.scoped_thought_context or any(
-                record.intent and record.target_scope is not None
-                and record.target_scope == job.session_scope for record in records
+            scoped_thought_context=job.scoped_thought_context
+            or any(
+                record.intent
+                and record.target_scope is not None
+                and record.target_scope == job.session_scope
+                for record in records
             ),
             open_loop_ids=eligible,
             open_loop_operation=lambda operation, allowed: loops.operate(

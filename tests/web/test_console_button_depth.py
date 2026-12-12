@@ -127,7 +127,9 @@ return {
             nodeId=document["nodeId"],
             selector=".console-timeline-page .console-page-header button",
         )
-        browser.command("CSS.forcePseudoState", nodeId=refresh["nodeId"], forcedPseudoClasses=["active"])
+        browser.command(
+            "CSS.forcePseudoState", nodeId=refresh["nodeId"], forcedPseudoClasses=["active"]
+        )
         _evaluate(
             browser,
             PROBE

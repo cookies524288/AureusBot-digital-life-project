@@ -468,7 +468,8 @@ def _run_worker(args: argparse.Namespace, token: str) -> int:
             if web is None:
                 raise ConfigError("worker 没有组装出内部网页服务。")
             terminal = _TerminalBridge(
-                core, bridge,
+                core,
+                bridge,
                 request_stop=request_stop,
                 request_restart=request_restart,
             )

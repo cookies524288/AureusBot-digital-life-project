@@ -400,11 +400,15 @@ def test_inbox_message_ids_batches_only_message_records(database: TimelineDataba
 def test_find_inbox_message_uses_expression_index(database: TimelineDatabase) -> None:
     """单条入箱序号查询由既有表达式索引执行。"""
     database.append("message", "甲", ActorType.PERSON, metadata={"inbox_message_id": 5})
-    plan = database._connection().execute(
-        "EXPLAIN QUERY PLAN SELECT * FROM timeline WHERE event_type = 'message' "
-        "AND json_extract(metadata, '$.inbox_message_id') = ? LIMIT 1",
-        (5,),
-    ).fetchall()
+    plan = (
+        database._connection()
+        .execute(
+            "EXPLAIN QUERY PLAN SELECT * FROM timeline WHERE event_type = 'message' "
+            "AND json_extract(metadata, '$.inbox_message_id') = ? LIMIT 1",
+            (5,),
+        )
+        .fetchall()
+    )
     assert any("idx_timeline_message_inbox_id" in row["detail"] for row in plan)
 
 

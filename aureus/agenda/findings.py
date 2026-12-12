@@ -81,8 +81,13 @@ class FindingStore:
         return self._conn
 
     def add(
-        self, interest_id: int | None, text: str, page_title: str, page_url: str,
-        *, open_loop_id: int | None = None,
+        self,
+        interest_id: int | None,
+        text: str,
+        page_title: str,
+        page_url: str,
+        *,
+        open_loop_id: int | None = None,
     ) -> Finding:
         """保存一句收获，标题截到 200 字。"""
         self._require_open()

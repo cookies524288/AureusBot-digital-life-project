@@ -726,9 +726,15 @@ async def test_window_expires_into_immediate_selection(tmp_path: Path) -> None:
                     return OrganResponse("planner", "", tool_calls=(query,))
                 assert "other" in request.tool_history[-1].results[0].content
                 self.selections += 1
-                action = ToolCall("enter_conversation", "open", {
-                    "platform": "qq", "kind": "group", "recipient_id": "other",
-                })
+                action = ToolCall(
+                    "enter_conversation",
+                    "open",
+                    {
+                        "platform": "qq",
+                        "kind": "group",
+                        "recipient_id": "other",
+                    },
+                )
                 return OrganResponse("planner", "", tool_calls=(action,))
             return await super().call(request)
 

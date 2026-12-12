@@ -56,12 +56,16 @@ MIME_TYPES = {
 
 
 class Handler(BaseHTTPRequestHandler):
+    """提供控制台页面和预览目录内的静态资源。"""
+
     root: Path
 
     def do_GET(self) -> None:
+        """返回请求资源的响应头和正文。"""
         self._serve(send_body=True)
 
     def do_HEAD(self) -> None:
+        """只返回请求资源的响应头。"""
         self._serve(send_body=False)
 
     def _serve(self, *, send_body: bool) -> None:
@@ -102,10 +106,12 @@ class Handler(BaseHTTPRequestHandler):
         return resolved
 
     def log_message(self, format: str, *args: object) -> None:
+        """预览期间不输出逐条请求日志。"""
         return
 
 
 def main() -> None:
+    """按指定的静态目录和端口启动本机预览服务。"""
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=5175)
     parser.add_argument("--root", type=Path, default=Path("aureus/web/static"))

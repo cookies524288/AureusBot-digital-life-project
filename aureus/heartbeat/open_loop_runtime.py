@@ -43,7 +43,11 @@ class OpenLoopRuntime:
         return self.store is not None and self.store.enabled
 
     async def scoped(
-        self, scope: str | None, *, lobby: bool = False, all_scopes: bool = False,
+        self,
+        scope: str | None,
+        *,
+        lobby: bool = False,
+        all_scopes: bool = False,
         allows: Callable[[ConversationKey], bool] | None = None,
     ) -> tuple[OpenLoop, ...]:
         """读取短列表，会话只读自己和个人条目。"""
@@ -59,8 +63,11 @@ class OpenLoopRuntime:
             rows = tuple(row for row in rows if not row.intent or row.target_scope in (None, scope))
         if not lobby and not all_scopes:
             rows = tuple(
-                row for row in rows if row.target_scope is not None
-                or row.kind in ("personal", "share", "curiosity") or row.intent
+                row
+                for row in rows
+                if row.target_scope is not None
+                or row.kind in ("personal", "share", "curiosity")
+                or row.intent
             )
         selected = self.selected
         if selected is not None:
@@ -77,18 +84,27 @@ class OpenLoopRuntime:
             if not _in_scope(row, allows):
                 continue
             summary: dict[str, object] = {
-                "id": row.id, "title": label(row, cross_scope=True), "kind": row.kind,
-                "passion": row.passion, "due_at": row.due_at,
+                "id": row.id,
+                "title": label(row, cross_scope=True),
+                "kind": row.kind,
+                "passion": row.passion,
+                "due_at": row.due_at,
             }
             if row.intent is not None:
                 target = (
                     ConversationKey.from_scope_key(row.target_scope) if row.target_scope else None
                 )
                 summary.update(
-                    intent=row.intent, importance=row.importance, thought_excerpt=row.detail,
-                    thought_record_id=row.thought_record_id, created_at=row.created_at,
-                    target=(f"{'群聊' if target.kind == 'group' else '私聊'} {target.recipient_id}"
-                            if target else None),
+                    intent=row.intent,
+                    importance=row.importance,
+                    thought_excerpt=row.detail,
+                    thought_record_id=row.thought_record_id,
+                    created_at=row.created_at,
+                    target=(
+                        f"{'群聊' if target.kind == 'group' else '私聊'} {target.recipient_id}"
+                        if target
+                        else None
+                    ),
                 )
                 if row.internal_only:
                     summary["target"] = "仅供自己回想"
@@ -103,7 +119,9 @@ class OpenLoopRuntime:
         now = heartbeat._clock.now()
         reading = heartbeat._reading
         curiosity_ready = any(_is_curiosity(row) for row in rows) and await asyncio.to_thread(
-            heartbeat._exploration.ready, now, curiosity=True,
+            heartbeat._exploration.ready,
+            now,
+            curiosity=True,
             tier=heartbeat._current_strategy().effective_tier,
             night=bool(reading and reading.sleep.night),
         )
@@ -111,10 +129,16 @@ class OpenLoopRuntime:
             heartbeat._config.plan_organ in heartbeat._available_organs
         )
         return max(
-            (row for row in rows if not row.intent and (
-                curiosity_ready if _is_curiosity(row)
-                else can_open_lobby and _in_scope(row, heartbeat._navigation.allows)
-            )),
+            (
+                row
+                for row in rows
+                if not row.intent
+                and (
+                    curiosity_ready
+                    if _is_curiosity(row)
+                    else can_open_lobby and _in_scope(row, heartbeat._navigation.allows)
+                )
+            ),
             key=lambda row: open_loop_priority(now, row.passion, row.due_at),
             default=None,
         )
@@ -131,8 +155,12 @@ class OpenLoopRuntime:
             self.selected = None
 
     async def operate(
-        self, operation: OpenLoopOperation, scope: str | None, allowed: Callable[[], bool],
-        *, completed: Callable[[int], Awaitable[None]] | None = None,
+        self,
+        operation: OpenLoopOperation,
+        scope: str | None,
+        allowed: Callable[[], bool],
+        *,
+        completed: Callable[[int], Awaitable[None]] | None = None,
     ) -> str:
         """子代理只能看到和更改当前许可范围内的条目。"""
         store = self.store
@@ -142,16 +170,25 @@ class OpenLoopRuntime:
             rows = await self.scoped(scope)
             if not allowed():
                 return "当前会话已失去权限。"
-            return json.dumps([{"id": item.id, "title": item.title, "kind": item.kind}
-                               for item in rows], ensure_ascii=False)
+            return json.dumps(
+                [{"id": item.id, "title": item.title, "kind": item.kind} for item in rows],
+                ensure_ascii=False,
+            )
         if operation.action == "add":
             if operation.title is None or not operation.title.strip():
                 return "请填写一条简短的自拟标题。"
             if scope is None and operation.kind not in ("personal", "curiosity"):
                 return "请先进入相关会话再登记此类念头。"
-            item = await asyncio.to_thread(store.add, OpenLoopDraft(
-                operation.title, operation.kind, "subagent", target_scope=scope,
-            ), authorized=allowed)
+            item = await asyncio.to_thread(
+                store.add,
+                OpenLoopDraft(
+                    operation.title,
+                    operation.kind,
+                    "subagent",
+                    target_scope=scope,
+                ),
+                authorized=allowed,
+            )
             return f"已登记未完之事 {item.id}。" if item else "当前会话已失去权限。"
         if operation.item_id is None:
             return "请使用列表中的条目编号。"
@@ -162,8 +199,11 @@ class OpenLoopRuntime:
         if item.intent and operation.action == "complete":
             return "这条待办会在对应发言送达后完成。"
         closed = await asyncio.to_thread(
-            store.close, operation.item_id, "done" if operation.action == "complete" else "dropped",
-            scope=scope, authorized=allowed,
+            store.close,
+            operation.item_id,
+            "done" if operation.action == "complete" else "dropped",
+            scope=scope,
+            authorized=allowed,
         )
         if closed and operation.action == "complete" and completed is not None:
             await completed(operation.item_id)
@@ -172,7 +212,10 @@ class OpenLoopRuntime:
     async def delivered(self, heartbeat: Heartbeat, item_id: int, scope: str | None) -> None:
         """只有被选中且明确获确认投递的条目才能完成。"""
         if self.store is None or not await asyncio.to_thread(
-            self.store.close, item_id, "done", scope=scope,
+            self.store.close,
+            item_id,
+            "done",
+            scope=scope,
         ):
             return
         await self.completed(heartbeat, item_id)
@@ -182,7 +225,8 @@ class OpenLoopRuntime:
         heartbeat._impulses.record_open_loop_completion(item_id)
         reading = heartbeat._reading
         await heartbeat._boredom_stimulation.relieve(
-            EffectiveActivity.OPEN_LOOP, reading.boredom.level if reading else 0.0,
+            EffectiveActivity.OPEN_LOOP,
+            reading.boredom.level if reading else 0.0,
             "完成了一项惦记的事。",
         )
 
@@ -211,7 +255,10 @@ def _in_scope(item: OpenLoop, allows: Callable[[ConversationKey], bool]) -> bool
 
 
 def prompt_text(
-    items: tuple[OpenLoop, ...], *, lobby: bool = False, selected: OpenLoop | None = None,
+    items: tuple[OpenLoop, ...],
+    *,
+    lobby: bool = False,
+    selected: OpenLoop | None = None,
 ) -> str:
     """渲染有限条目的简短提示，个人与会话范围区分。"""
     if not items:

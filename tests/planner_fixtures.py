@@ -24,9 +24,13 @@ def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> Organ
     available = {tool.name for tool in request.tools}
     navigation = None
     if read_inbox is True or (stay is False and reply is False):
-        navigation = ToolCall("leave_conversation", "synthetic_leave", {
-            "open_lobby": read_inbox is True,
-        })
+        navigation = ToolCall(
+            "leave_conversation",
+            "synthetic_leave",
+            {
+                "open_lobby": read_inbox is True,
+            },
+        )
     elif stay is True:
         navigation = ToolCall("wait", "synthetic_wait", {"seconds": 300})
     if reply is True and keywords is not None and not request.tool_history:

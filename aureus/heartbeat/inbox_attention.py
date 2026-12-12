@@ -461,9 +461,11 @@ class InboxAttention:
         if messages:
             if on_enter is not None:
                 on_enter(messages)
-            await wait_for_cleanup(asyncio.create_task(
-                asyncio.to_thread(self.store.confirm_read_through, key, messages[-1].id)
-            ))
+            await wait_for_cleanup(
+                asyncio.create_task(
+                    asyncio.to_thread(self.store.confirm_read_through, key, messages[-1].id)
+                )
+            )
         return messages
 
     async def enter_navigation(

@@ -87,7 +87,11 @@ class Env:
             emergency_stop=stop,
             timezone=UTC,
             body=Body(
-                body_config or BodyConfig(), MONTHLY_LIMIT, ledger, self.clock, CALENDAR,
+                body_config or BodyConfig(),
+                MONTHLY_LIMIT,
+                ledger,
+                self.clock,
+                CALENDAR,
                 timeline=timeline,
             ),
             judge=JudgeConfig(state_context_enabled=state_enabled),

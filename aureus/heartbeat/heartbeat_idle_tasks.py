@@ -162,7 +162,6 @@ async def _collect_candidates(self: Heartbeat, now: datetime) -> list[ProactiveC
     inbox = self._platform_inbox
     config = self._initiative.config
     if inbox is not None and (config.allow_friends or config.allow_groups):
-
         conversations = await asyncio.to_thread(inbox.store.list_conversations)
         candidates.extend(
             await asyncio.to_thread(
@@ -213,7 +212,10 @@ async def _reflection_to_share(self: Heartbeat, now: datetime) -> TimelineRecord
 
 
 async def _maybe_start_exploration(
-    self: Heartbeat, *, open_loop: OpenLoop | None = None, topic: str | None = None,
+    self: Heartbeat,
+    *,
+    open_loop: OpenLoop | None = None,
+    topic: str | None = None,
 ) -> None:
     """用户来信和主动联系之后才考虑探索，与它们共用一个任务槽（D79）。"""
     tracker, reading = self._exploration, self._reading

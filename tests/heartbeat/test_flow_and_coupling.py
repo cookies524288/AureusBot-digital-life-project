@@ -51,8 +51,10 @@ def test_fatigue_suppresses_gain_and_accelerates_decay() -> None:
     assert state.reading(KEY, affect).level == pytest.approx(initial.level / 4)
 
 
-@pytest.mark.parametrize("negative", [ConversationAffect(hurt=0.7), ConversationAffect(anger=0.7),
-                                      ConversationAffect(valence=-0.5)])
+@pytest.mark.parametrize(
+    "negative",
+    [ConversationAffect(hurt=0.7), ConversationAffect(anger=0.7), ConversationAffect(valence=-0.5)],
+)
 def test_negative_emotion_cools_once_and_does_not_restore_old_value(
     negative: ConversationAffect,
 ) -> None:
@@ -71,9 +73,13 @@ def test_dynamic_expression_scales_limits_and_disables_independently() -> None:
     build_flow(state)
     flow = state.reading(KEY, HAPPY)
     energetic = ExpressionReading(True, flow, HAPPY)
-    low = ExpressionReading(True, affect=ConversationAffect(
-        valence=-0.8, fatigue_high=True,
-    ))
+    low = ExpressionReading(
+        True,
+        affect=ConversationAffect(
+            valence=-0.8,
+            fatigue_high=True,
+        ),
+    )
     disabled = ExpressionReading(False, flow, low.affect)
     assert energetic.pace(1.0) < 1.0 < low.pace(1.0)
     assert energetic.emoji_threshold(0.5) < 0.5 < low.emoji_threshold(0.5)
@@ -86,8 +92,14 @@ def test_dynamic_expression_scales_limits_and_disables_independently() -> None:
     for urgent, limit in ((False, BATCH_LIMIT), (True, MENTION_LIMIT)):
         debounce = MessageDebouncer()
         debounce.observe(
-            author="id", is_bare_image=False, is_pure_emoji=False, at_bot=urgent,
-            received_at=0.0, wall_time=0.0, now=0.0, mode="steady",
+            author="id",
+            is_bare_image=False,
+            is_pure_emoji=False,
+            at_bot=urgent,
+            received_at=0.0,
+            wall_time=0.0,
+            now=0.0,
+            mode="steady",
             pace_multiplier=low.pace(1.7),
         )
         assert debounce.deadline is not None and debounce.deadline <= limit
@@ -96,15 +108,20 @@ def test_dynamic_expression_scales_limits_and_disables_independently() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_real_chat_warms_up_planner_replyer_and_overview(
-    rigs: list[Rig], tmp_path: Path, enabled: bool,
+    rigs: list[Rig],
+    tmp_path: Path,
+    enabled: bool,
 ) -> None:
     rig = make_rig(rigs, tmp_path, None, config=HeartbeatConfig())
     heart = rig.heartbeat
     heart._flow = ConversationFlowState(heart._clock, BodyConfig(flow_enabled=enabled))
     for _ in range(4):
         await rig.exchange("我接着讲")
-    phrases = {request.organ_id for request in rig.organs.requests
-               if "当前和对方聊得挺顺" in request.prompt}
+    phrases = {
+        request.organ_id
+        for request in rig.organs.requests
+        if "当前和对方聊得挺顺" in request.prompt
+    }
     assert phrases == ({"planner", "replyer"} if enabled else set())
     snapshot = heart.vital_signs()
     assert snapshot is not None and snapshot.get("flow_high") is enabled
@@ -120,7 +137,10 @@ async def test_real_chat_warms_up_planner_replyer_and_overview(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_coupling_changes_actual_reply_segments_and_hint(
-    rigs: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool,
+    rigs: list[Rig],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
 ) -> None:
     class SplitOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
@@ -129,16 +149,27 @@ async def test_coupling_changes_actual_reply_segments_and_hint(
             self.requests.append(request)
             return OrganResponse("replyer", "第一段话。///第二段话。///第三段话。")
 
-    rig = make_rig(rigs, tmp_path, None, organs=SplitOrgans(None), config=HeartbeatConfig(
-        typing_delay_enabled=False, max_reply_messages=3,
-    ))
+    rig = make_rig(
+        rigs,
+        tmp_path,
+        None,
+        organs=SplitOrgans(None),
+        config=HeartbeatConfig(
+            typing_delay_enabled=False,
+            max_reply_messages=3,
+        ),
+    )
     original = heartbeat_flow.expression
 
     def expression(heartbeat, key):
         reading = original(heartbeat, key)
-        return ExpressionReading(enabled, reading.flow, ConversationAffect(
-            fatigue_high=True,
-        ))
+        return ExpressionReading(
+            enabled,
+            reading.flow,
+            ConversationAffect(
+                fatigue_high=True,
+            ),
+        )
 
     monkeypatch.setattr(heartbeat_flow, "expression", expression)
     await rig.exchange("请回复这条消息")
@@ -150,7 +181,9 @@ async def test_coupling_changes_actual_reply_segments_and_hint(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_high_flow_changes_when_second_bubble_is_sent(
-    rigs: list[Rig], tmp_path: Path, enabled: bool,
+    rigs: list[Rig],
+    tmp_path: Path,
+    enabled: bool,
 ) -> None:
     class SplitOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
@@ -158,13 +191,22 @@ async def test_high_flow_changes_when_second_bubble_is_sent(
                 return OrganResponse("replyer", "首段///第二段")
             return await super().call(request)
 
-    rig = make_rig(rigs, tmp_path, None, organs=SplitOrgans(None), config=HeartbeatConfig(
-        typing_han_seconds=1.0, typing_jitter_min_seconds=0.0, typing_jitter_max_seconds=0.0,
-    ))
+    rig = make_rig(
+        rigs,
+        tmp_path,
+        None,
+        organs=SplitOrgans(None),
+        config=HeartbeatConfig(
+            typing_han_seconds=1.0,
+            typing_jitter_min_seconds=0.0,
+            typing_jitter_max_seconds=0.0,
+        ),
+    )
     heart = rig.heartbeat
     assert isinstance(heart._clock, ManualClock)
     heart._flow = ConversationFlowState(
-        heart._clock, BodyConfig(emotion_expression_coupling_enabled=enabled),
+        heart._clock,
+        BodyConfig(emotion_expression_coupling_enabled=enabled),
     )
     build_flow(heart._flow)
     await rig.exchange("我接着讲")

@@ -79,7 +79,7 @@ def test_fatigue_uses_each_call_time_and_ignores_calls_outside_the_window() -> N
 def test_calls_just_at_the_window_boundary_still_count() -> None:
     reading = compute_fatigue([START - timedelta(minutes=30)], START, DEFAULTS)
     assert reading.calls_in_window == 1
-    assert reading.effective_calls == pytest.approx(3 * 0.5**(30 / 8))
+    assert reading.effective_calls == pytest.approx(3 * 0.5 ** (30 / 8))
 
 
 def test_future_calls_are_treated_as_fresh_and_never_negative_or_nan() -> None:
@@ -225,7 +225,7 @@ def test_fatigue_counts_only_rounds_inside_the_window(
     clock.advance(timedelta(minutes=15))  # 12:35：窗口是 12:05 之后
     reading = body.read_fatigue()
     assert reading.calls_in_window == 1
-    assert reading.effective_calls == pytest.approx(3 * 0.5**(15 / 8))
+    assert reading.effective_calls == pytest.approx(3 * 0.5 ** (15 / 8))
     clock.advance(timedelta(minutes=30))  # 13:05：全都出窗口了
     reading = body.read_fatigue()
     assert (reading.calls_in_window, reading.effective_calls) == (0, 0.0)
@@ -286,7 +286,11 @@ def test_night_uses_the_calendar_time_zone(ledger: Ledger, timeline: TimelineDat
     # UTC 20:00 在上海是次日凌晨 4 点（夜间），在 UTC 是晚上 8 点（不是夜间）。
     clock = ManualClock(datetime(2026, 11, 10, 20, 0, tzinfo=UTC))
     shanghai = Body(
-        BodyConfig(), None, ledger, clock, BudgetCalendar(ZoneInfo("Asia/Shanghai")),
+        BodyConfig(),
+        None,
+        ledger,
+        clock,
+        BudgetCalendar(ZoneInfo("Asia/Shanghai")),
         timeline=timeline,
     )
     utc = Body(BodyConfig(), None, ledger, clock, CALENDAR, timeline=timeline)

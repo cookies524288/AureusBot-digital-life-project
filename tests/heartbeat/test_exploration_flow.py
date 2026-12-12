@@ -115,9 +115,13 @@ class ExplorationEnv(InterestEnv):
 
         rig = self.build(
             policy=initiative or InitiativeConfig(),
-            heartbeat=(heartbeat or HeartbeatConfig(
-                shutdown_grace_seconds=0, split_reply_enabled=False,
-            )).model_copy(update={"unified_lobby_wakeup_enabled": False}),
+            heartbeat=(
+                heartbeat
+                or HeartbeatConfig(
+                    shutdown_grace_seconds=0,
+                    split_reply_enabled=False,
+                )
+            ).model_copy(update={"unified_lobby_wakeup_enabled": False}),
             body=body,
             make_diary=make_diary if diary is not None else None,
         )
@@ -174,7 +178,8 @@ async def env(tmp_path: Path) -> AsyncIterator[ExplorationEnv]:
 
 
 async def test_lobby_resumes_after_exploration_is_recorded(
-    env: ExplorationEnv, monkeypatch: pytest.MonkeyPatch,
+    env: ExplorationEnv,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rig = env.exploring()
     host = rig.heartbeat
@@ -602,8 +607,13 @@ async def test_initiative_gets_the_slot_before_exploration(env: ExplorationEnv) 
     await rig.exchange("你好")
     owner = env.people.find(CHANNEL, "local")
     assert owner is not None
-    env.agenda.add(owner.id, "提醒看星星", due_at=env.clock.now() + timedelta(hours=1),
-                   source_record_id=None, feedback_id=None)
+    env.agenda.add(
+        owner.id,
+        "提醒看星星",
+        due_at=env.clock.now() + timedelta(hours=1),
+        source_record_id=None,
+        feedback_id=None,
+    )
     tracker.config = tracker.config.model_copy(update={"enabled": True})
     env.clock.advance(timedelta(hours=20))
     await rig.heartbeat.beat()
@@ -704,8 +714,13 @@ async def test_finding_io_failure_does_not_change_existing_initiative(
 
     owner = env.people.find(CHANNEL, "local")
     assert owner is not None
-    env.agenda.add(owner.id, "提醒看星星", due_at=env.clock.now() + timedelta(hours=1),
-                   source_record_id=None, feedback_id=None)
+    env.agenda.add(
+        owner.id,
+        "提醒看星星",
+        due_at=env.clock.now() + timedelta(hours=1),
+        source_record_id=None,
+        feedback_id=None,
+    )
 
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("假收获故障")
@@ -803,16 +818,22 @@ async def test_contact_profile_cannot_receive_findings_with_user_trust(env: Expl
 
 @pytest.mark.parametrize("mode", ["curiosity", "boring", "no_results", "search_failed", "ordinary"])
 async def test_curiosity_uses_real_exploration_and_settles_exact_id(
-    env: ExplorationEnv, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str,
+    env: ExplorationEnv,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
 ) -> None:
     path = tmp_path / "curiosity.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
     command.upgrade(_alembic_config(), "head")
     rig = env.exploring(body=BodyConfig(sleep_enabled=False, boredom_enabled=True))
     heart = rig.heartbeat
-    heart._config = heart._config.model_copy(update={
-        "impulse_arbiter_enabled": mode != "ordinary", "impulse_jitter": 0,
-    })
+    heart._config = heart._config.model_copy(
+        update={
+            "impulse_arbiter_enabled": mode != "ordinary",
+            "impulse_jitter": 0,
+        }
+    )
     store = OpenLoopStore(path, env.clock, max_active=2 if mode == "ordinary" else 1)
     heart._open_loop_runtime = OpenLoopRuntime(store)
     findings = FindingStore(path, env.clock)
@@ -822,7 +843,8 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
     if mode == "curiosity":
         registered = await heart._open_loop_runtime.operate(
             OpenLoopOperation(action="add", title="想查冰下海洋", kind="curiosity"),
-            None, lambda: True,
+            None,
+            lambda: True,
         )
         assert registered.startswith("已登记")
         [item] = store.list_active()
@@ -846,11 +868,15 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
         closed = mode in {"curiosity", "boring", "no_results"}
         with write_transaction(path, operation="test.curiosity.status") as connection:
             status = connection.execute(
-                "SELECT status FROM open_loops WHERE id = ?", (item.id,),
+                "SELECT status FROM open_loops WHERE id = ?",
+                (item.id,),
             ).fetchone()
         assert status is not None and status[0] == ("done" if closed else "open")
-        reliefs = [row for row in rig.records("boredom_relieved")
-                   if row.metadata.get("action") == "open_loop"]
+        reliefs = [
+            row
+            for row in rig.records("boredom_relieved")
+            if row.metadata.get("action") == "open_loop"
+        ]
         assert bool(reliefs) is closed
         if mode in {"curiosity", "ordinary"}:
             saved = findings.oldest_unshared(env.clock.now() - timedelta(seconds=1))

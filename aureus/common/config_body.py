@@ -194,8 +194,12 @@ class BodyConfig(BaseModel):
         return drop_legacy_keys(
             value,
             (
-                "social_need_enabled", "social_need_time_constant_hours", "social_need_high_at",
-                "circadian_enabled", "circadian_peak_hour", "circadian_trough_hour",
+                "social_need_enabled",
+                "social_need_time_constant_hours",
+                "social_need_high_at",
+                "circadian_enabled",
+                "circadian_peak_hour",
+                "circadian_trough_hour",
                 "circadian_floor",
                 "stress_backlog_full",
                 "social_battery_enabled",

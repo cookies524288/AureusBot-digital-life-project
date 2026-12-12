@@ -50,10 +50,16 @@ async def send_native_action(
     def can_deliver() -> bool:
         return not cancelled and (message.can_deliver is None or message.can_deliver())
 
-    queued = enqueue(replace(
-        message, confirm_delivery=confirm, confirm_platform_delivery=confirm,
-        confirm_after_archive=True, report_delivery_failure=reject, can_deliver=can_deliver,
-    ))
+    queued = enqueue(
+        replace(
+            message,
+            confirm_delivery=confirm,
+            confirm_platform_delivery=confirm,
+            confirm_after_archive=True,
+            report_delivery_failure=reject,
+            can_deliver=can_deliver,
+        )
+    )
     assert queued is not None
     try:
         await asyncio.shield(queued)

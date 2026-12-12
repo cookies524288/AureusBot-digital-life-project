@@ -16,7 +16,6 @@ def upgrade() -> None:
         op.execute(statement)
 
 
-
 def downgrade() -> None:
     """移除未完之事存储。"""
     op.drop_table("open_loops")

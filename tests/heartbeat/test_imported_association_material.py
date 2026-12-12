@@ -25,26 +25,50 @@ def test_imported_material_uses_effective_text_and_mapped_person(tmp_path: Path)
     language = LanguageStore(path, clock=clock)
     try:
         source = MemorySource("sample", "memory", "fact_claims", (71,))
-        index.publish([
-            HistoricalMemory(source, "会画猫", person_key="maibot:sample:someone"),
-            HistoricalMemory(MemorySource("sample", "memory", "episodes", (4,)), "记得风筝"),
-            HistoricalMemory(MemorySource("sample", "memory", "paragraphs", (3,)), "擅长编绳"),
-            HistoricalMemory(MemorySource("sample", "memory", "paragraphs", (9,)), "过期",
-                             valid_to=clock.now()),
-            HistoricalMemory(MemorySource("sample", "main", "mai_messages", (2,)), "聊天原文"),
-        ])
-        people.publish_history([HistoricalRecord(
-            instance="sample", kind=HistoricalKind.PROFILE, source_key="1", subject_key="someone",
-            account=("qq", "42"), name="合成人物",
-        )])
+        index.publish(
+            [
+                HistoricalMemory(source, "会画猫", person_key="maibot:sample:someone"),
+                HistoricalMemory(MemorySource("sample", "memory", "episodes", (4,)), "记得风筝"),
+                HistoricalMemory(MemorySource("sample", "memory", "paragraphs", (3,)), "擅长编绳"),
+                HistoricalMemory(
+                    MemorySource("sample", "memory", "paragraphs", (9,)),
+                    "过期",
+                    valid_to=clock.now(),
+                ),
+                HistoricalMemory(MemorySource("sample", "main", "mai_messages", (2,)), "聊天原文"),
+            ]
+        )
+        people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="sample",
+                    kind=HistoricalKind.PROFILE,
+                    source_key="1",
+                    subject_key="someone",
+                    account=("qq", "42"),
+                    name="合成人物",
+                )
+            ]
+        )
         person = people.find("qq", "42")
         assert person
         [fact] = index.browse_history("会画猫", "", 0, 1)
         assert fact.entry_id and index.update_resource("history", fact.entry_id, "会画狗", True)
-        language.publish("sample", "fixture", {JARGON_TABLE: 1}, [ImportedLanguageRow(
-            JARGON_TABLE, "one", {"content": "吃云", "meaning": "合成词义"}, "received",
-            text="吃云", detail="合成词义",
-        )])
+        language.publish(
+            "sample",
+            "fixture",
+            {JARGON_TABLE: 1},
+            [
+                ImportedLanguageRow(
+                    JARGON_TABLE,
+                    "one",
+                    {"content": "吃云", "meaning": "合成词义"},
+                    "received",
+                    text="吃云",
+                    detail="合成词义",
+                )
+            ],
+        )
         host = Mock()
         host._memory.index = index
         host._people = people

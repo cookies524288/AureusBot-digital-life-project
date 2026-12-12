@@ -281,7 +281,6 @@ class QQDesktop:
             detail = "没有发送。" if preflight else "未确认是否成功，请先检查 QQ，不要直接重试。"
             raise DesktopError(502, f"QQ 未能完成{label}，{detail}") from None
 
-
     def _visibility(self, key: ConversationKey) -> VisibilityScope:
         """仅将主人私聊归入用户专属可见范围（D356）。"""
         if key.kind == "group":

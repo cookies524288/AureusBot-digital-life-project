@@ -52,8 +52,12 @@ def test_conversation_snapshot_is_complete_screen_for_observer_and_planner() -> 
 
     assert snapshot.full_screen_text.startswith(snapshot.title_bar)
     assert snapshot.full_screen_text == "\n".join(
-        (snapshot.title_bar, snapshot.body_text, snapshot.status_bar,
-         "[窗口与翻页]\nscroll_page — 翻页")
+        (
+            snapshot.title_bar,
+            snapshot.body_text,
+            snapshot.status_bar,
+            "[窗口与翻页]\nscroll_page — 翻页",
+        )
     )
     assert "42" in snapshot.body_text and "person-7" in snapshot.body_text
     assert "12-08 00:00" in snapshot.body_text
@@ -111,18 +115,30 @@ async def test_viewport_syncs_enriched_media_and_references(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig = make_rig(
-        [], tmp_path, None, organs=ScriptedOrgans(None),
+        [],
+        tmp_path,
+        None,
+        organs=ScriptedOrgans(None),
         config=HeartbeatConfig(viewport_page_size=10),
     )
     host = rig.heartbeat
     host.attach_channel("qq", rig.sent.append)
     route = MessageRoute("bot", "private", "friend", "image-1")
     record = TimelineRecord(
-        id=45, timestamp=host._clock.now(), actor_type=ActorType.PERSON,
-        actor_id="friend", event_type="message", content="[图片]",
+        id=45,
+        timestamp=host._clock.now(),
+        actor_type=ActorType.PERSON,
+        actor_id="friend",
+        event_type="message",
+        content="[图片]",
         visibility=VisibilityScope.PRIVATE,
-        metadata={"channel": "qq", "account_id": "bot", "message_type": "private",
-                  "recipient_id": "friend", "inbox_message_id": 77},
+        metadata={
+            "channel": "qq",
+            "account_id": "bot",
+            "message_type": "private",
+            "recipient_id": "friend",
+            "inbox_message_id": 77,
+        },
     )
     page = ViewportPage("friend", 0, 1, False, False, 0, None, (record,))
     snapshot = render_conversation_cli(
@@ -140,24 +156,40 @@ async def test_viewport_syncs_enriched_media_and_references(
         return result
 
     source = Perception(
-        "qq", "friend", "看图", VisibilityScope.PRIVATE, TrustLevel.VERIFIED_CONTACT,
-        route=route, attachments=(MediaReference("image", "synthetic.png"),),
+        "qq",
+        "friend",
+        "看图",
+        VisibilityScope.PRIVATE,
+        TrustLevel.VERIFIED_CONTACT,
+        route=route,
+        attachments=(MediaReference("image", "synthetic.png"),),
     )
 
     job = await host._conversation._conversation_job(
         Perception(
-            "qq", "friend", "看图", VisibilityScope.PRIVATE, TrustLevel.VERIFIED_CONTACT,
+            "qq",
+            "friend",
+            "看图",
+            VisibilityScope.PRIVATE,
+            TrustLevel.VERIFIED_CONTACT,
             route=route,
         ),
         (record,),
         None,
         viewer_is_user=False,
         material=ConversationRoundMaterial(
-            strategy=host._current_strategy(), identity=host._identity, body=host._body,
-            reading=host._reading, downtime=None, identity_layers=(),
-            live_identity_changes=[], interests=host._interests, findings=host._findings,
-            affinity_for_context=lambda _person_id: "", read_mood=None,
-                agenda_for_context=lambda _person_id: _empty_agenda(),
+            strategy=host._current_strategy(),
+            identity=host._identity,
+            body=host._body,
+            reading=host._reading,
+            downtime=None,
+            identity_layers=(),
+            live_identity_changes=[],
+            interests=host._interests,
+            findings=host._findings,
+            affinity_for_context=lambda _person_id: "",
+            read_mood=None,
+            agenda_for_context=lambda _person_id: _empty_agenda(),
         ),
     )
     job = replace(
@@ -196,6 +228,7 @@ async def test_viewport_syncs_enriched_media_and_references(
             return original_build(organ, history, messages, *args, **kwargs)
 
         monkeypatch.setattr(delivery_module, "build_reply_request", capture)
+
         async def call_reply(request):
             return OrganResponse("replyer", "好的。")
 

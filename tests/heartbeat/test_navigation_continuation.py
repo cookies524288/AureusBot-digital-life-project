@@ -33,15 +33,25 @@ async def test_lobby_uses_body_emotion_mood_and_legacy_checkpoint(tmp_path: Path
     host = rig.heartbeat
     host.attach_channel("web", rig.sent.append)
     try:
-        rig.timeline.append("working_memory_checkpoint", "摘要", ActorType.ME,
-                            metadata={"through": 0, "summaries": {"内部经历": "旧摘要样本"}})
+        rig.timeline.append(
+            "working_memory_checkpoint",
+            "摘要",
+            ActorType.ME,
+            metadata={"through": 0, "summaries": {"内部经历": "旧摘要样本"}},
+        )
         host._working_memory = WorkingMemory(rig.timeline, config)
         host._working_memory.restore()
         host._mood = Mood(MoodConfig())
         host._hormones = Hormones(HormonesConfig())
         now = host._clock.now()
-        host._hormones.add((HormoneTrigger(HormoneKind.JOY, .8, now, None, "测试喜悦", 1,
-                                          VisibilityScope.USER_ONLY),), now)
+        host._hormones.add(
+            (
+                HormoneTrigger(
+                    HormoneKind.JOY, 0.8, now, None, "测试喜悦", 1, VisibilityScope.USER_ONLY
+                ),
+            ),
+            now,
+        )
         host._navigation.open_lobby("测试大厅动态提示")
         await host.beat()
         await host.wait_for_thought()
@@ -67,8 +77,11 @@ async def test_web_reply_only_resumes_once_after_delivery(tmp_path: Path, accept
     host = rig.heartbeat
     host.attach_channel("web", rig.sent.append, confirms_delivery=True)
     try:
-        assert host.submit(Perception("web", "local", "测试回执", VisibilityScope.USER_ONLY,
-                                      TrustLevel.VERIFIED_USER))
+        assert host.submit(
+            Perception(
+                "web", "local", "测试回执", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+            )
+        )
         await host.beat()
         await host.wait_for_thought()
         await host.beat()
@@ -118,6 +131,7 @@ async def test_entered_delivery_records_post_delivery_effects_and_skips_virtual_
             plan=Plan(True, "打招呼", None, "主动进房"),
             reply_segments=("答复正文",),
         )
+
         async def thought_result():
             return outcome
 
@@ -129,9 +143,7 @@ async def test_entered_delivery_records_post_delivery_effects_and_skips_virtual_
         assert outgoing.confirm_delivery is not None
         outgoing.confirm_delivery()
         await host.beat()
-        records = rig.timeline.query(
-            TimelineQuery(event_type="message", latest=True, limit=1)
-        )
+        records = rig.timeline.query(TimelineQuery(event_type="message", latest=True, limit=1))
         assert records and "in_reply_to" not in records[0].metadata
     finally:
         await host.shut_down()

@@ -77,7 +77,8 @@ async def test_focus_reads_and_archives_both_sources_with_the_same_id(tmp_path: 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("recalled", [(0, 1), (1,)])
 async def test_compaction_skips_recalled_items_and_uses_next_originals(
-    tmp_path: Path, recalled: tuple[int, ...],
+    tmp_path: Path,
+    recalled: tuple[int, ...],
 ) -> None:
     clock = ManualClock(datetime(2026, 12, 11, tzinfo=UTC))
     path = tmp_path / "focus.db"
@@ -91,10 +92,16 @@ async def test_compaction_skips_recalled_items_and_uses_next_originals(
         latest = []
         for index in range(6):
             route = MessageRoute("bot", "group", "room", f"p{index}")
-            message = inbox.add(Perception(
-                "qq", "sender", f"消息 {index}", VisibilityScope.GROUP,
-                TrustLevel.VERIFIED_CONTACT, route=route,
-            ))
+            message = inbox.add(
+                Perception(
+                    "qq",
+                    "sender",
+                    f"消息 {index}",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=route,
+                )
+            )
             assert message is not None
             record = inbox_message_to_record(message)
             await focus.record_rule_items(

@@ -268,10 +268,14 @@ class FeedbackStore:
 
     def latest_outcome_category(self) -> str | None:
         """读取最近一次结算的类别，给认知观察使用。"""
-        row = self._require_open().execute(
-            "SELECT category FROM feedback_records WHERE outcome_at IS NOT NULL"
-            " ORDER BY outcome_at DESC, id DESC LIMIT 1"
-        ).fetchone()
+        row = (
+            self._require_open()
+            .execute(
+                "SELECT category FROM feedback_records WHERE outcome_at IS NOT NULL"
+                " ORDER BY outcome_at DESC, id DESC LIMIT 1"
+            )
+            .fetchone()
+        )
         return None if row is None else str(row["category"])
 
     def get(self, record_id: int) -> FeedbackRecord | None:

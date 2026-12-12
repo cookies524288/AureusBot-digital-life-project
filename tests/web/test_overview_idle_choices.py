@@ -113,20 +113,46 @@ def test_overview_shows_public_and_authorized_titles_without_private_details(
         )
         assert public is not None and private is not None and inaccessible is not None
 
-        visible_todos = [store.add(OpenLoopDraft(
-            f"合成待办{importance}", "follow_up", "reflection", intent="ask",
-            importance=importance, thought_record_id=43, detail="记得那次聊过望远镜。",
-            target_scope=allowed.language_scope_key(),
-        )) for importance in (2, 5)]
-        denied_todo = store.add(OpenLoopDraft(
-            "合成隐藏待办", "share", "reflection", intent="say", importance=4,
-            thought_record_id=48, detail="合成隐藏独白", target_scope=denied.language_scope_key(),
-        ))
+        visible_todos = [
+            store.add(
+                OpenLoopDraft(
+                    f"合成待办{importance}",
+                    "follow_up",
+                    "reflection",
+                    intent="ask",
+                    importance=importance,
+                    thought_record_id=43,
+                    detail="记得那次聊过望远镜。",
+                    target_scope=allowed.language_scope_key(),
+                )
+            )
+            for importance in (2, 5)
+        ]
+        denied_todo = store.add(
+            OpenLoopDraft(
+                "合成隐藏待办",
+                "share",
+                "reflection",
+                intent="say",
+                importance=4,
+                thought_record_id=48,
+                detail="合成隐藏独白",
+                target_scope=denied.language_scope_key(),
+            )
+        )
         assert denied_todo is not None
-        internal_todo = store.add(OpenLoopDraft(
-            "合成仅供回想待办", "share", "reflection", intent="say", importance=1,
-            thought_record_id=49, detail="来自旧素材的独白", internal_only=True,
-        ))
+        internal_todo = store.add(
+            OpenLoopDraft(
+                "合成仅供回想待办",
+                "share",
+                "reflection",
+                intent="say",
+                importance=1,
+                thought_record_id=49,
+                detail="来自旧素材的独白",
+                internal_only=True,
+            )
+        )
         assert internal_todo is not None
 
         async def idle_choices_snapshot() -> tuple[list[dict[str, object]], None]:

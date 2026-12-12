@@ -77,8 +77,10 @@ def memory_material(record: HistoricalMemory) -> Material | None:
         record.source.encode(),
         record.text,
         key,
-        frozenset(str(source.key[2]) for source in sources) | frozenset(
-            item.source.encode() for item in record.evidence
+        frozenset(str(source.key[2]) for source in sources)
+        | frozenset(
+            item.source.encode()
+            for item in record.evidence
             if item.source and item.kind != "platform_message"
         ),
         int(person) if person.isdecimal() else None,
@@ -102,8 +104,13 @@ def jargon_material(entry: LanguageEntry) -> list[Material]:
         scopes.append(None)
     evidence = frozenset(str(identifier) for identifier in entry.evidence_ids)
     return [
-        Material(entry.entry_key, f"{entry.text}：{entry.detail}", route, evidence,
-                 internal_only=imported and route is None)
+        Material(
+            entry.entry_key,
+            f"{entry.text}：{entry.detail}",
+            route,
+            evidence,
+            internal_only=imported and route is None,
+        )
         for route in scopes
     ]
 
@@ -175,13 +182,17 @@ def pair_current(host: Heartbeat, pair: tuple[Material, Material]) -> bool:
             source = MemorySource.decode(item.key)
             if source.table == "summary_facts":
                 current = index.summary_resource(
-                    source, lambda source_scope, scope=item.scope: _scope(source_scope[0]) == scope,
+                    source,
+                    lambda source_scope, scope=item.scope: _scope(source_scope[0]) == scope,
                 )
             else:
                 current = index.association_history_record(source)
                 refreshed = memory_material(current) if current else None
-                if (refreshed is None or refreshed.scope != item.scope
-                        or refreshed.evidence != item.evidence):
+                if (
+                    refreshed is None
+                    or refreshed.scope != item.scope
+                    or refreshed.evidence != item.evidence
+                ):
                     return False
             if not current or not current.is_recallable or current.text != item.text:
                 return False

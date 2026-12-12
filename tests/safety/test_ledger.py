@@ -317,8 +317,7 @@ def test_budget_tokens_are_prompt_plus_completion_without_double_counting_cache(
 def test_ledger_month_index_exists(ledger: Ledger, db_path: Path) -> None:
     with sqlite3.connect(db_path) as connection:
         assert connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'index' "
-            "AND name = 'idx_ledger_month_tokens'"
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_ledger_month_tokens'"
         ).fetchone() == (1,)
 
 

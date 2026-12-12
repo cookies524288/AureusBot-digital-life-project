@@ -191,9 +191,9 @@ def _preempt_inbox(self: Heartbeat) -> None:
         return
     self._bound_arrivals += 1
     if thought is not None:
-        if (
-            thought.initiative is not None
-            or thought.task.get_name() in (SELECTION_TASK, LOBBY_TASK)
+        if thought.initiative is not None or thought.task.get_name() in (
+            SELECTION_TASK,
+            LOBBY_TASK,
         ):
             self._discard_inbox_thought(thought, "绑定用户的来信抢占了后台任务，未投递。")
         elif not thought.task.done():
@@ -511,8 +511,10 @@ async def _take_in_perceptions(
         if inbox_message is None:
             heartbeat_flow.note_incoming(self, perception)
         self._enqueue_reply(heard, priority)
-        if priority is Priority.USER and perception.trust is TrustLevel.VERIFIED_USER and (
-            perception.route is None or perception.route.kind == "private"
+        if (
+            priority is Priority.USER
+            and perception.trust is TrustLevel.VERIFIED_USER
+            and (perception.route is None or perception.route.kind == "private")
         ):
             self._last_user_contact = perception
             await self._initiative.note_user_message_async(record.timestamp)
@@ -647,9 +649,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         return
     person = await self._identify(anchor.perception, anchor.sender_name)
     record = inbox_message_to_record(anchor, person=person)
-    heard = _Heard(
-        anchor.perception, record, anchor.perception.trust is TrustLevel.VERIFIED_USER
-    )
+    heard = _Heard(anchor.perception, record, anchor.perception.trust is TrustLevel.VERIFIED_USER)
     attempt = await self._timeline.async_append(
         "chat_recheck",
         "到期，仅重新判断原会话。",

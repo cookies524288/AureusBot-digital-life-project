@@ -68,7 +68,8 @@ async def test_image_ten_messages_back_uses_image_window_not_text_window(
     organs = Organs()
     organs.plan = '{"reply":false,"stay_in_conversation":true}'
     config = HeartbeatConfig(
-        message_debounce_mode="off", viewport_page_size=text_limit,
+        message_debounce_mode="off",
+        viewport_page_size=text_limit,
         focus_working_memory_enabled=using_focus,
     )
     memory = WorkingMemory(timeline, config) if using_focus else None
@@ -340,7 +341,10 @@ async def test_only_visual_calls_wait_for_pictures(tmp_path: Path, mode: str) ->
     store = InboxStore(database, clock)
     stop = EmergencyStop(tmp_path / "stop.json", clock)
     planned, plan_returned, described, release = (
-        asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
     )
     background = mode == "direct_and_background"
     sent: list[OutgoingMessage] = []
@@ -363,11 +367,17 @@ async def test_only_visual_calls_wait_for_pictures(tmp_path: Path, mode: str) ->
     elif mode in {"reply", "direct_and_background"}:
         organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
     heart = Heartbeat(
-        clock=clock, timeline=timeline, organs=organs, identity=Identity.model_validate(_IDENTITY),
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
-        permissions=PermissionChecker(stop), emergency_stop=stop, inbox_store=store,
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
         vision=VisionConfig(max_images_per_request=2, background_descriptions=background),
     )
+
     def acknowledge(message: OutgoingMessage) -> None:
         if message.kind == MessageKind.REPLY:
             sent.append(message)
@@ -391,11 +401,19 @@ async def test_only_visual_calls_wait_for_pictures(tmp_path: Path, mode: str) ->
     heart.set_inbox_attachment_reader(read)
     heart.wake_up()
     try:
-        msg = store.add(Perception(
-            "qq", "owner", "看看这张图", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
-            route=MessageRoute("bot", "group", "room", "example"),
-            attachments=tuple(MediaReference("image", color) for color in ("red", "blue", "green")),
-        ))
+        msg = store.add(
+            Perception(
+                "qq",
+                "owner",
+                "看看这张图",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", "example"),
+                attachments=tuple(
+                    MediaReference("image", color) for color in ("red", "blue", "green")
+                ),
+            )
+        )
         assert msg is not None
         heart.on_inbox_message(msg)
         async with asyncio.timeout(5):

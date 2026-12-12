@@ -57,7 +57,10 @@ def message(record_id: int, actor: ActorType, content: str, minutes_ago: int) ->
     ],
 )
 def test_poke_guidance_changes_only_inbound_qq_prompt_rendering(
-    actor: ActorType, channel: str, message_id: str, with_hint: bool,
+    actor: ActorType,
+    channel: str,
+    message_id: str,
+    with_hint: bool,
 ) -> None:
     original = "戳了戳你"
     record = message(1, actor, original, 0).model_copy(

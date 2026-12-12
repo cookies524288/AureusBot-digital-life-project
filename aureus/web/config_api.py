@@ -237,9 +237,7 @@ def register_config_routes(
             raise HTTPException(404, detail="该器官不负责会话规划。")
 
         def read_group(mode: PlannerToolMode) -> PlannerToolGroup:
-            tools = tuple(
-                PlannerToolResponse.model_validate(tool) for tool in read_tools(mode)
-            )
+            tools = tuple(PlannerToolResponse.model_validate(tool) for tool in read_tools(mode))
             return PlannerToolGroup(mode=mode, tools=tools)
 
         lobby, conversation, qq_group, qq_private, subagent = await bridge.run(

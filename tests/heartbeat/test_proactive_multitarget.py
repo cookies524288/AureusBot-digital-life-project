@@ -84,12 +84,14 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
     await finish(rig)
     [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]
     assert sent.route is not None and sent.route.recipient_id == "allowed"
-    [reply] = [request for request in env.organs.requests
-               if request.context.get("task") == "initiative_reply"]
+    [reply] = [
+        request
+        for request in env.organs.requests
+        if request.context.get("task") == "initiative_reply"
+    ]
     assert "群聊" in reply.prompt
     assert reason in "\n".join(
-        request.system_context + "\n" + str(request.prompt)
-        for request in env.organs.requests
+        request.system_context + "\n" + str(request.prompt) for request in env.organs.requests
     )
     [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
     assert message.metadata["to_user"] is False and message.visibility is VisibilityScope.GROUP

@@ -542,7 +542,10 @@ class QzonePlatform:
         return result.detail
 
     async def profile_like_receipt(
-        self, target: str, times: int, current_senders: frozenset[str],
+        self,
+        target: str,
+        times: int,
+        current_senders: frozenset[str],
         authorized: Callable[[], bool],
     ) -> QQNativeResult:
         """复用名片点赞额度及留痕，在发送前复核当前会话。"""

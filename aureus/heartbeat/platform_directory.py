@@ -49,6 +49,7 @@ class PlatformConversationEntry:
 @dataclass(frozen=True)
 class ConversationDirectory:
     """合并名单及可读的实时来源状态。"""
+
     entries: tuple[PlatformConversationEntry, ...]
     notices: tuple[str, ...] = ()
 
@@ -56,6 +57,7 @@ class ConversationDirectory:
 @dataclass(frozen=True)
 class UnreadPlatform:
     """按平台聚合的未读角标。"""
+
     platform: str
     unread_total: int
     groups: int

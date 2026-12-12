@@ -22,13 +22,19 @@ def test_initialize_inbox_schema_executes_trigger_statements_in_caller_transacti
                 visibility, trust, mentioned, timestamp)
                VALUES (1, 'message', '1', 'fixture', 'hello', 'private', 'trusted', 0, 'now')"""
         )
-        assert connection.execute(
-            "SELECT high_water FROM inbox_message_sequence WHERE id = 1"
-        ).fetchone()[0] == 1
+        assert (
+            connection.execute(
+                "SELECT high_water FROM inbox_message_sequence WHERE id = 1"
+            ).fetchone()[0]
+            == 1
+        )
 
         connection.rollback()
-        assert connection.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'inbox_messages'"
-        ).fetchone() is None
+        assert (
+            connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'inbox_messages'"
+            ).fetchone()
+            is None
+        )
     finally:
         connection.close()

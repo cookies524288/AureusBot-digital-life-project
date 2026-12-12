@@ -305,8 +305,14 @@ async def test_inbox_and_reply_batch_collect_each_group_message_once(
         await enable_learning(heart, key.language_scope_key())
         heart.wake_up()
         message = Perception(
-            "qq", "friend", "一起跑步", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
-            source_message_id="m1", route=MessageRoute("42", "group", "10", "m1"), mentioned=True,
+            "qq",
+            "friend",
+            "一起跑步",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            source_message_id="m1",
+            route=MessageRoute("42", "group", "10", "m1"),
+            mentioned=True,
         )
         assert core.inbox_store is not None
         row = core.inbox_store.add(message)
@@ -614,10 +620,13 @@ async def test_language_learning_batches_by_trusted_conversation(
         heart.wake_up()
         inbox = InboxStore(paths.database_file, clock)
         routes = (("群十", "group", "10"), ("群二十", "group", "20"), ("私十", "private", "10"))
-        await enable_learning(heart, *(
-            ConversationKey("qq", "42", kind, target).language_scope_key()
-            for _, kind, target in routes
-        ))
+        await enable_learning(
+            heart,
+            *(
+                ConversationKey("qq", "42", kind, target).language_scope_key()
+                for _, kind, target in routes
+            ),
+        )
         index = 0
         for name, kind, target in routes:
             for _ in range(24):
@@ -1196,10 +1205,13 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
     assert all(stored_samples)
     with runtime.open_core(paths, clock=clock, to_console=False) as core:
         heart = core.heartbeat
-        await enable_learning(heart, *(
-            ConversationKey("qq", "42", "group", group).language_scope_key()
-            for group in ("10", "20")
-        ))
+        await enable_learning(
+            heart,
+            *(
+                ConversationKey("qq", "42", "group", group).language_scope_key()
+                for group in ("10", "20")
+            ),
+        )
         heart.wake_up()
         owner = core.people.find("web", "local")
         assert owner is not None

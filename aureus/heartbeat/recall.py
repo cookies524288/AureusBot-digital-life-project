@@ -137,10 +137,14 @@ def format_recall_hits(
             if track_sources and hit_lines:
                 lines_length = sum(len(line) + 1 for line in hit_lines) - 1
                 header = len(block) - lines_length
-                block = MemoryToolText(block, tuple(
-                    MemorySpan(span.key, header + span.start, header + span.end)
-                    for span in spans if span.end <= lines_length
-                ))
+                block = MemoryToolText(
+                    block,
+                    tuple(
+                        MemorySpan(span.key, header + span.start, header + span.end)
+                        for span in spans
+                        if span.end <= lines_length
+                    ),
+                )
             return block, hits[: len(hit_lines)]
         if not hit_lines:
             return "", ()

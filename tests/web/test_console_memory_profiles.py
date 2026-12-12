@@ -119,8 +119,13 @@ def _publish(people: PeopleDirectory) -> None:
         for version in (1, 2)
     )
     records.extend(
-        HistoricalRecord(instance="synthetic", kind=HistoricalKind.PROFILE_SNAPSHOT,
-                         source_key=f"other-{i}", subject_key=f"person-{i}", summary=f"近况 {i}")
+        HistoricalRecord(
+            instance="synthetic",
+            kind=HistoricalKind.PROFILE_SNAPSHOT,
+            source_key=f"other-{i}",
+            subject_key=f"person-{i}",
+            summary=f"近况 {i}",
+        )
         for i in range(1, 14)
     )
     people.publish_history(records)

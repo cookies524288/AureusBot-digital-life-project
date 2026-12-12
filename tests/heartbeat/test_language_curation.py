@@ -63,8 +63,11 @@ async def test_curation_report_mode_performs_zero_writes(
         if online:
             sample = samples[1]
             store.observe_extraction(
-                LanguageKind.EXPRESSION, "synthetic-group", [sample],
-                {sample.record_id: sample.content}, proposals[1:],
+                LanguageKind.EXPRESSION,
+                "synthetic-group",
+                [sample],
+                {sample.record_id: sample.content},
+                proposals[1:],
             )
         before = store.expression_pool()
         assert len(before) == 2

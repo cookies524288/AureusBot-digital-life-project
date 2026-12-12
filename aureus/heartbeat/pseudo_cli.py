@@ -20,6 +20,7 @@ _CATEGORY_LABELS = {
 @dataclass(frozen=True)
 class ViewportPage:
     """一个会话的固定分页内容与翻页状态。"""
+
     scope_label: str
     page_index: int
     total_pages: int | None
@@ -30,9 +31,7 @@ class ViewportPage:
     messages: tuple[TimelineRecord, ...]
 
 
-def sync_viewport_page(
-    page: ViewportPage, enriched: Iterable[TimelineRecord]
-) -> ViewportPage:
+def sync_viewport_page(page: ViewportPage, enriched: Iterable[TimelineRecord]) -> ViewportPage:
     """把已富化的真实时间线记录投影回当前固定页面。"""
     replacements = {record.id: record for record in enriched if record.id > 0}
     if not replacements:
@@ -55,6 +54,7 @@ def sync_viewport_page(
 @dataclass(frozen=True)
 class PseudoCliSnapshot:
     """Planner、Replyer 和观察页共享的渲染快照。"""
+
     mode: Literal["lobby", "in_conversation", "idle"]
     updated_at: datetime
     title_bar: str
@@ -75,29 +75,47 @@ def _tool_text(tools_by_category: dict[str, list[dict[str, str]]]) -> str:
     for category, label in _CATEGORY_LABELS.items():
         tools = tools_by_category.get(category, [])
         if tools:
-            sections.append(f"[{label}]\n" + "\n".join(
-                f"{tool['name']} — {tool['description']}" for tool in tools
-            ))
+            sections.append(
+                f"[{label}]\n"
+                + "\n".join(f"{tool['name']} — {tool['description']}" for tool in tools)
+            )
     return "\n".join(sections)
 
 
 def render_lobby_cli(
-    title_bar: str, body_text: str, tools_by_category: dict[str, list[dict[str, str]]],
+    title_bar: str,
+    body_text: str,
+    tools_by_category: dict[str, list[dict[str, str]]],
     now: datetime,
 ) -> PseudoCliSnapshot:
     """渲染大厅与工具目录，并生成供观察页读取的同源快照。"""
     toolbar = _tool_text(tools_by_category)
     screen = "\n".join(part for part in (title_bar, body_text, toolbar) if part)
     return PseudoCliSnapshot(
-        "lobby", now, title_bar, body_text, "当前位于大厅。", tools_by_category,
-        screen, "", None, 0, False, False, 0,
+        "lobby",
+        now,
+        title_bar,
+        body_text,
+        "当前位于大厅。",
+        tools_by_category,
+        screen,
+        "",
+        None,
+        0,
+        False,
+        False,
+        0,
     )
 
 
 def render_conversation_cli(
-    title_bar: str, page: ViewportPage,
-    tools_by_category: dict[str, list[dict[str, str]]], now: datetime,
-    *, user_name: str = "用户", timezone=None,
+    title_bar: str,
+    page: ViewportPage,
+    tools_by_category: dict[str, list[dict[str, str]]],
+    now: datetime,
+    *,
+    user_name: str = "用户",
+    timezone=None,
 ) -> PseudoCliSnapshot:
     """渲染当前会话页与分页状态。"""
     body = "\n".join(
@@ -116,7 +134,17 @@ def render_conversation_cli(
     toolbar = _tool_text(tools_by_category)
     screen = "\n".join(part for part in (title_bar, body, status, toolbar) if part)
     return PseudoCliSnapshot(
-        "in_conversation", now, title_bar, body, status, tools_by_category, screen,
-        "", page.scope_label, page.page_index, page.has_older, page.has_newer,
+        "in_conversation",
+        now,
+        title_bar,
+        body,
+        status,
+        tools_by_category,
+        screen,
+        "",
+        page.scope_label,
+        page.page_index,
+        page.has_older,
+        page.has_newer,
         page.pending_newer_count,
     )

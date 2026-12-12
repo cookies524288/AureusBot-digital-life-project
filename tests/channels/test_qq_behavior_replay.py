@@ -614,7 +614,9 @@ async def test_group_replay_same_input_changes_timing_with_fatigue(
     ) as replay:
         for reply_id in range(1, 13):
             replay.core.timeline.append(
-                EVENT_REPLY_DELIVERED, "合成聊天送达", ActorType.ME,
+                EVENT_REPLY_DELIVERED,
+                "合成聊天送达",
+                ActorType.ME,
                 metadata={"reply_id": reply_id},
             )
         replay.planner.plan = {"reply": True, "intent": "回应群聊"}

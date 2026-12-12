@@ -89,6 +89,7 @@ def register_session_settings_routes(
         key = get_key(scope)
         content, reason = (body.content, body.reason) if body else ("", "维护者调整会话注意事项")
         try:
+
             async def apply_note() -> int:
                 changed = await service.change(scope, NoteChange(action, content, note_id, reason))
                 on_change(key)
@@ -113,6 +114,7 @@ def register_session_settings_routes(
     ) -> dict:
         authorize(request, token)
         key = get_key(scope_key)
+
         async def apply_settings() -> None:
             await service.set_settings(scope_key, SessionSettings(**body.model_dump()))
             on_change(key)

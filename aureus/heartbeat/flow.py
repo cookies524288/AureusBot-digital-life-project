@@ -118,8 +118,10 @@ class ConversationFlowState:
         previous = self._interactions.get(key)
         level = self._decay(previous, now, affect.suppressed) if previous else 0.0
         increment = 0.0
-        if previous is not None and now - previous.at <= _QUICK_TURN and (
-            incoming or previous.incoming
+        if (
+            previous is not None
+            and now - previous.at <= _QUICK_TURN
+            and (incoming or previous.incoming)
         ):
             increment = 0.20
         if incoming and previous is not None and not previous.incoming:
@@ -129,7 +131,10 @@ class ConversationFlowState:
         if affect.cooling and (previous is None or not previous.cooling):
             level *= _SUPPRESSION
         self._interactions[key] = _Interaction(
-            now, incoming, min(1.0, level + increment), affect.cooling,
+            now,
+            incoming,
+            min(1.0, level + increment),
+            affect.cooling,
         )
 
     def update_affect(self, key: ConversationKey, affect: ConversationAffect) -> None:
@@ -165,8 +170,16 @@ class ExpressionReading:
         """沿用昼夜和厌倦产生的原始倍率。"""
         if not self.enabled:
             return max(0.75, min(1.8, base))
-        return min(1.8, max(0.65, base - 0.22 * self.flow.level
-                            - 0.12 * self.affect.positive + 0.22 * self.affect.negative))
+        return min(
+            1.8,
+            max(
+                0.65,
+                base
+                - 0.22 * self.flow.level
+                - 0.12 * self.affect.positive
+                + 0.22 * self.affect.negative,
+            ),
+        )
 
     def emoji_threshold(self, base: float) -> float:
         """调节匹配门槛，放宽时仍保留相关度下限。"""

@@ -31,9 +31,7 @@ class MemoryToolText(str):
         """保留当前预览或分页仍可见的来源区间。"""
         # 预览和分页的 JSON 文本只用于传输，它们不再参与二次截取。
         return MemoryToolText(
-            text, tuple(
-                span for span in self.spans if span.start < end and start < span.end
-            )
+            text, tuple(span for span in self.spans if span.start < end and start < span.end)
         )
 
 

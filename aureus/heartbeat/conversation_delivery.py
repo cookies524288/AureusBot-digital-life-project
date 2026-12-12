@@ -420,9 +420,7 @@ class ConversationDelivery:
             except Exception:
                 logger.exception("选择表情时出错，这次只发文字")
                 return None
-        await self._stop_emoji_selection(
-            task, self._config.emoji_selection_cancel_wait_seconds
-        )
+        await self._stop_emoji_selection(task, self._config.emoji_selection_cancel_wait_seconds)
         return None
 
     @staticmethod
@@ -483,7 +481,8 @@ class ConversationDelivery:
         used_expressions: list[str] = []
         messages = (
             (job.viewport.snapshot.body_text or "当前页没有消息。")
-            if job.viewport is not None else job.messages
+            if job.viewport is not None
+            else job.messages
         )
         if job.viewport is not None and (
             plan.target_record_id is not None
@@ -494,8 +493,7 @@ class ConversationDelivery:
             )
         ):
             focus = "\n".join(
-                f"- {record.actor_id or '未知发言人'}：{record.content}"
-                for record in job.messages
+                f"- {record.actor_id or '未知发言人'}：{record.content}" for record in job.messages
             )
             messages = f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}"
         people_history = await self._context.reply_people_history(job)
@@ -513,13 +511,15 @@ class ConversationDelivery:
                 self._timezone,
                 system_context=join_prompt(
                     [
-                        part for part in (
+                        part
+                        for part in (
                             job.replyer_context,
                             FACT_BOUNDARY if self._fact_boundary(job) else "",
                             speech_rules_text(
                                 speech_rule_group(self._speech_rules, job.language_scope_key)
                             ),
-                        ) if part
+                        )
+                        if part
                     ]
                 ),
                 attention_drift=build_attention_drift_block(self._attention_drift),
@@ -555,13 +555,20 @@ class ConversationDelivery:
             purpose=CallPurpose.USER_REPLY,
             model_preference=job.strategy.model_preference,
         )
-        request = replace(request, prompt=join_prompt([
-            job.dynamic_context, job.replyer_emotion_context,
-            job.expression.flow.prompt_text(),
-            job.expression.replyer_hint(self._config.max_reply_messages)
-            if self._config.split_reply_enabled else "",
-            request.prompt,
-        ]))
+        request = replace(
+            request,
+            prompt=join_prompt(
+                [
+                    job.dynamic_context,
+                    job.replyer_emotion_context,
+                    job.expression.flow.prompt_text(),
+                    job.expression.replyer_hint(self._config.max_reply_messages)
+                    if self._config.split_reply_enabled
+                    else "",
+                    request.prompt,
+                ]
+            ),
+        )
         await self._recall._require_current_recall(job, recall)
         emoji_task = self._start_emoji_selection(job, plan)
         handed_off = False

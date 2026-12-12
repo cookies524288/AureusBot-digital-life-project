@@ -99,7 +99,9 @@ async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
         await core.heartbeat.beat()
         before = len(requests)
         core.timeline.append(
-            "nightly_reflection", "想到一个可分享的新点子", ActorType.ME,
+            "nightly_reflection",
+            "想到一个可分享的新点子",
+            ActorType.ME,
             metadata={"day": clock.now().date().isoformat()},
         )
         clock.advance(timedelta(hours=20))
@@ -226,7 +228,9 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
         clock.advance(timedelta(minutes=10))
         peak = clock.now()
         core.timeline.append(
-            "nightly_reflection", "想到一个可分享的新点子", ActorType.ME,
+            "nightly_reflection",
+            "想到一个可分享的新点子",
+            ActorType.ME,
             metadata={"day": peak.date().isoformat()},
         )
         timing = heartbeat._cortisol
@@ -234,12 +238,12 @@ async def test_cortisol_only_defers_optional_contact_after_real_agenda_settlemen
         before = len(requests)
         hormones = heartbeat._hormone_levels(())
         hurt_and_surprise = (
-            hormones is not None
-            and hormones["hurt"] > 0
-            and hormones["surprise"] > 0
+            hormones is not None and hormones["hurt"] > 0 and hormones["surprise"] > 0
         )
-        assert hurt_and_surprise if failed else (
-            hormones == dict(anger=0.0, joy=0.0, hurt=0.0, surprise=0.0)
+        assert (
+            hurt_and_surprise
+            if failed
+            else (hormones == dict(anger=0.0, joy=0.0, hurt=0.0, surprise=0.0))
         )
         assert delivered == [NOW]
         delivered.clear()

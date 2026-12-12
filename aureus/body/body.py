@@ -113,9 +113,7 @@ class Body:
     def read_boredom(self, last_stimulation_at: datetime | None) -> GlobalBoredomReading:
         """单独重算无聊值，避免重复查询其他身体信号的账本。"""
         now = self._clock.now()
-        return compute_global_boredom(
-            now, last_stimulation_at, self._started_at, self._config
-        )
+        return compute_global_boredom(now, last_stimulation_at, self._started_at, self._config)
 
     def read_stress(self) -> StressReading:
         """读压力：最近的调用成败（账本，D153）。"""

@@ -40,7 +40,9 @@ def body_config() -> BodyConfig:
 
 @pytest.mark.parametrize("delivered", [True, False])
 async def test_chat_relief_waits_for_web_delivery(
-    test_env: Env, monkeypatch: pytest.MonkeyPatch, delivered: bool,
+    test_env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    delivered: bool,
 ) -> None:
     env = test_env
     config = body_config()
@@ -118,20 +120,32 @@ async def test_chat_relief_waits_for_web_delivery(
 
 @pytest.mark.parametrize("exit_mode", ["cancelled", "permission_lost", "wait_not_scheduled"])
 async def test_interrupted_navigation_enters_retry_cooldown(
-    test_env: Env, monkeypatch: pytest.MonkeyPatch, exit_mode: str,
+    test_env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    exit_mode: str,
 ) -> None:
     config = body_config()
-    rig = test_env.build(body=config, heartbeat=HeartbeatConfig(
-        impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
-    ))
+    rig = test_env.build(
+        body=config,
+        heartbeat=HeartbeatConfig(
+            impulse_arbiter_enabled=False,
+            unified_lobby_wakeup_enabled=False,
+        ),
+    )
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
 
     async def plan(request: OrganRequest) -> OrganResponse:
         if request.context.get("task") == "lobby":
-            action = ToolCall("enter_conversation", "open", {
-                "platform": "web", "kind": "private", "recipient_id": WEB_KEY.recipient_id,
-            })
+            action = ToolCall(
+                "enter_conversation",
+                "open",
+                {
+                    "platform": "web",
+                    "kind": "private",
+                    "recipient_id": WEB_KEY.recipient_id,
+                },
+            )
         elif exit_mode == "wait_not_scheduled":
             action = ToolCall("wait", "wait", {"seconds": 5})
         else:
@@ -171,9 +185,13 @@ async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(
     test_env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env = test_env
-    rig = env.build(body=body_config(), heartbeat=HeartbeatConfig(
-        impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
-    ))
+    rig = env.build(
+        body=body_config(),
+        heartbeat=HeartbeatConfig(
+            impulse_arbiter_enabled=False,
+            unified_lobby_wakeup_enabled=False,
+        ),
+    )
     heartbeat = rig.heartbeat
     await rig.exchange("先聊一句")
     heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
@@ -210,8 +228,10 @@ async def test_planner_skip_preserves_boredom_then_reminiscence_relaxes(
 
 async def test_passive_arrival_does_not_reset_boredom(test_env: Env) -> None:
     rig = test_env.build(
-        body=body_config(), heartbeat=HeartbeatConfig(
-            impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
+        body=body_config(),
+        heartbeat=HeartbeatConfig(
+            impulse_arbiter_enabled=False,
+            unified_lobby_wakeup_enabled=False,
         ),
     )
     heartbeat = rig.heartbeat
@@ -228,8 +248,10 @@ async def test_halt_during_reminiscence_cancels_without_reply_notice(
     test_env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig = test_env.build(
-        body=body_config(), heartbeat=HeartbeatConfig(
-            impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
+        body=body_config(),
+        heartbeat=HeartbeatConfig(
+            impulse_arbiter_enabled=False,
+            unified_lobby_wakeup_enabled=False,
         ),
     )
     heartbeat = rig.heartbeat
@@ -265,9 +287,13 @@ async def test_halt_during_reminiscence_cancels_without_reply_notice(
 
 async def test_high_fatigue_chooses_private_reminiscence_and_rotates(test_env: Env) -> None:
     config = body_config().model_copy(update={"fatigue_free_calls": 0, "fatigue_full_calls": 1})
-    rig = test_env.build(body=config, heartbeat=HeartbeatConfig(
-        impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
-    ))
+    rig = test_env.build(
+        body=config,
+        heartbeat=HeartbeatConfig(
+            impulse_arbiter_enabled=False,
+            unified_lobby_wakeup_enabled=False,
+        ),
+    )
     heartbeat = rig.heartbeat
     heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
     rig.timeline.append(
@@ -297,16 +323,26 @@ async def test_high_fatigue_chooses_private_reminiscence_and_rotates(test_env: E
 @pytest.mark.parametrize("unified", [False, True], ids=["legacy", "unified"])
 @pytest.mark.parametrize("wait", [False, True], ids=["reply", "wait"])
 async def test_inbox_relieves_only_after_entering_conversation(
-    test_env: Env, monkeypatch: pytest.MonkeyPatch, wait: bool, unified: bool,
+    test_env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    wait: bool,
+    unified: bool,
 ) -> None:
     config = body_config()
-    rig = test_env.build(body=config, heartbeat=HeartbeatConfig(
-        impulse_arbiter_enabled=False, unified_lobby_wakeup_enabled=False,
-    ))
+    rig = test_env.build(
+        body=config,
+        heartbeat=HeartbeatConfig(
+            impulse_arbiter_enabled=False,
+            unified_lobby_wakeup_enabled=False,
+        ),
+    )
     heartbeat = rig.heartbeat
-    heartbeat._config = heartbeat._config.model_copy(update={
-        "unified_lobby_wakeup_enabled": unified, "lobby_idle_wakeup_minutes": 60,
-    })
+    heartbeat._config = heartbeat._config.model_copy(
+        update={
+            "unified_lobby_wakeup_enabled": unified,
+            "lobby_idle_wakeup_minutes": 60,
+        }
+    )
     store = InboxStore(test_env.path / "aureus.db", test_env.clock)
     inbox = InboxAttention(
         store,
@@ -412,13 +448,17 @@ async def test_inbox_relieves_only_after_entering_conversation(
 
 
 async def test_unified_idle_wakeup_retries_after_stop_and_cools_after_read(
-    test_env: Env, monkeypatch: pytest.MonkeyPatch,
+    test_env: Env,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rig = test_env.build(body=body_config())
     heart = rig.heartbeat
-    heart._config = heart._config.model_copy(update={
-        "unified_lobby_wakeup_enabled": True, "lobby_idle_wakeup_minutes": 60,
-    })
+    heart._config = heart._config.model_copy(
+        update={
+            "unified_lobby_wakeup_enabled": True,
+            "lobby_idle_wakeup_minutes": 60,
+        }
+    )
     heart.attach_channel("web", rig.sent.append)
 
     async def stop(request: OrganRequest) -> OrganResponse:

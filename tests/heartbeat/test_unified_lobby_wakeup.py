@@ -112,6 +112,7 @@ async def test_lobby_view_keeps_zero_unread_platform_entry(tmp_path: Path) -> No
         rig.timeline.close()
         rig.ledger.close()
 
+
 @pytest.mark.asyncio
 async def test_session_prompt_lists_cross_session_open_loops(tmp_path: Path) -> None:
     from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore

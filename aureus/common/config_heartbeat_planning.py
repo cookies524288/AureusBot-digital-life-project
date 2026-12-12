@@ -229,10 +229,13 @@ class HeartbeatPlanningConfig(BaseModel):
         """接收升级前的群聊和私聊厌倦配置。"""
         suffixes = ("enabled", "window_seconds", "reply_window", "min_samples", "high_at")
         private_keys = ("private_window_seconds", "private_half_life_seconds", "private_full_turns")
-        return drop_legacy_keys(value, (
-            *(f"conversation_boredom_{key}" for key in suffixes),
-            *(f"conversation_weariness_{key}" for key in (*suffixes, *private_keys)),
-        ))
+        return drop_legacy_keys(
+            value,
+            (
+                *(f"conversation_boredom_{key}" for key in suffixes),
+                *(f"conversation_weariness_{key}" for key in (*suffixes, *private_keys)),
+            ),
+        )
 
     # 消息防抖档位（D142）：off 不等待；fast/natural/steady 的等待规则见 heartbeat/debounce.py。
     # 群聊和私聊共用一个档位。

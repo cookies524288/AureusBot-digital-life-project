@@ -296,8 +296,15 @@ def test_worker_terminal_reconnect_and_controls_use_core_loop() -> None:
 
     app = FastAPI()
     terminal = _TerminalBridge(core, bridge, request_stop=stop, request_restart=restart)
-    _install_worker_routes(app, state=_WorkerState(), core=core, request_stop=stop,
-                           request_restart=restart, terminal=terminal, bridge=bridge)
+    _install_worker_routes(
+        app,
+        state=_WorkerState(),
+        core=core,
+        request_stop=stop,
+        request_restart=restart,
+        terminal=terminal,
+        bridge=bridge,
+    )
     try:
         with TestClient(app) as client:
             for i in range(2):

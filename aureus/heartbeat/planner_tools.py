@@ -338,13 +338,9 @@ async def dispatch_planner_tools[Recall](
                 and round_number + 1 < loop_config.max_rounds
             ):
                 error_retries += 1
-                evidence.append(
-                    PlannerAction("planner", "rejected", "没有选择工具，正在重试")
-                )
+                evidence.append(PlannerAction("planner", "rejected", "没有选择工具，正在重试"))
                 if MISSING_TOOL_CALLS_FEEDBACK not in request.prompt:
-                    request = replace(
-                        request, prompt=request.prompt + MISSING_TOOL_CALLS_FEEDBACK
-                    )
+                    request = replace(request, prompt=request.prompt + MISSING_TOOL_CALLS_FEEDBACK)
                 continue
             evidence.append(PlannerAction("planner", "not_run", "没有选择工具"))
             break

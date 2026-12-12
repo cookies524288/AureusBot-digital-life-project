@@ -39,7 +39,10 @@ def test_overview_planner_view_stays_fresh_and_omits_message_content(
         assert first.status_code == 200
         assert first.json()["planner_ui_state"] == snapshot
         snapshot.update(
-            mode="in_conversation", platform="qq", kind="group", conversation_name="合成群聊",
+            mode="in_conversation",
+            platform="qq",
+            kind="group",
+            conversation_name="合成群聊",
             unread_total=4,
         )
         second = rig.client.get("/api/overview")

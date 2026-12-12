@@ -243,10 +243,18 @@ def test_people_catalog_keeps_recent_three_profiles_per_bound_person(tmp_path: P
                 for version in (3, 4)
             ]
         )
-        people.publish_history([
-            HistoricalRecord(instance="demo", kind=HistoricalKind.ALIAS_OVERRIDE,
-                             source_key="alias", subject_key="[1]", aliases=["小名"], occurred_at=8)
-        ])
+        people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="demo",
+                    kind=HistoricalKind.ALIAS_OVERRIDE,
+                    source_key="alias",
+                    subject_key="[1]",
+                    aliases=["小名"],
+                    occurred_at=8,
+                )
+            ]
+        )
         first_person = people.find("qq", "synthetic-a")
         second_person = people.find("qq", "synthetic-b")
         assert first_person is not None and second_person is not None

@@ -52,14 +52,16 @@ async def test_focus_selects_unseen_ids_without_rewriting_source(
             suggestion = (
                 "无效 JSON"
                 if len(calls) == 1
-                else "精选结果如下：\n```json\n" + json.dumps(
+                else "精选结果如下：\n```json\n"
+                + json.dumps(
                     {
                         "items": [
                             {"id": important.id, "why": "约定" * 20},
                             {"id": 9999, "why": "虚构"},
                         ]
                     }
-                ) + "\n```"
+                )
+                + "\n```"
             )
             return OrganResponse(request.organ_id, suggestion)
 
@@ -239,6 +241,7 @@ async def test_focus_compaction_includes_activity_text_and_retries_after_failure
 async def test_hard_focus_rules_only_accept_own_quote_and_own_poke(tmp_path: Path) -> None:
     rig = make_rig([], tmp_path, None)
     heart = rig.heartbeat
+
     class Inbox:
         def __init__(self, owns_message: bool) -> None:
             self.owns_message = owns_message
@@ -248,6 +251,7 @@ async def test_hard_focus_rules_only_accept_own_quote_and_own_poke(tmp_path: Pat
 
     try:
         heart._platform_inbox = Inbox(True)  # type: ignore[assignment]
+
         def heard(*, quote: str | None = None, poke_target: str | None = None) -> _Heard:
             perception = Perception(
                 channel="qq",
@@ -257,9 +261,7 @@ async def test_hard_focus_rules_only_accept_own_quote_and_own_poke(tmp_path: Pat
                 trust=TrustLevel.VERIFIED_CONTACT,
                 route=MessageRoute("bot", "group", "room", "incoming"),
                 quoted_message_id=quote,
-                components=(
-                    MessageComponent("poke", 0, target_account_id=poke_target),
-                )
+                components=(MessageComponent("poke", 0, target_account_id=poke_target),)
                 if poke_target
                 else (),
             )

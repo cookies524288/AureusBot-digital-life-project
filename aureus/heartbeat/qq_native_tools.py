@@ -8,8 +8,14 @@ from pydantic import Field, model_validator
 from aureus.heartbeat.subagent_tools import _ToolArguments
 
 type QQNativeName = Literal[
-    "qq_poke", "qq_react", "qq_recall", "qq_send_face", "qq_send_asset", "qq_resend_image",
-    "qq_send_like", "qq_open_private_chat",
+    "qq_poke",
+    "qq_react",
+    "qq_recall",
+    "qq_send_face",
+    "qq_send_asset",
+    "qq_resend_image",
+    "qq_send_like",
+    "qq_open_private_chat",
 ]
 
 
@@ -113,7 +119,10 @@ QQ_NATIVE_TOOLS = (
     QQNativeTool("qq_send_like", "给当前已认识的 QQ 对象名片点赞。", QQLikeArguments),
     QQNativeTool("qq_react", "给当前群聊内的指定消息贴表情。", QQReactionArguments, True),
     QQNativeTool(
-        "qq_open_private_chat", "打开当前群内指定成员的私聊窗口。", QQOpenPrivateArguments, True,
+        "qq_open_private_chat",
+        "打开当前群内指定成员的私聊窗口。",
+        QQOpenPrivateArguments,
+        True,
     ),
 )
 QQ_NATIVE_NAMES = frozenset(tool.name for tool in QQ_NATIVE_TOOLS)

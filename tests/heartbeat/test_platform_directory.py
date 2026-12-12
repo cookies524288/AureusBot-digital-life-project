@@ -24,11 +24,20 @@ async def test_directory_keeps_private_previews_priority_and_zero_unread(
     store = InboxStore(tmp_path / "inbox.db", clock)
 
     def add(kind: str, recipient: str, text: str, *, mentioned: bool = False) -> None:
-        assert store.add(Perception(
-            "qq", recipient, text, VisibilityScope.GROUP if kind == "group"
-            else VisibilityScope.PRIVATE, TrustLevel.VERIFIED_CONTACT,
-            MessageRoute("bot", kind, recipient, recipient), mentioned=mentioned,
-        )) is not None
+        assert (
+            store.add(
+                Perception(
+                    "qq",
+                    recipient,
+                    text,
+                    VisibilityScope.GROUP if kind == "group" else VisibilityScope.PRIVATE,
+                    TrustLevel.VERIFIED_CONTACT,
+                    MessageRoute("bot", kind, recipient, recipient),
+                    mentioned=mentioned,
+                )
+            )
+            is not None
+        )
         clock.advance(timedelta(seconds=1))
 
     add("group", "mention", "群里提及", mentioned=True)
@@ -45,13 +54,18 @@ async def test_directory_keeps_private_previews_priority_and_zero_unread(
     async def friends() -> list[tuple[str, str]]:
         return [("friend", "好友备注"), ("unread-zero-private", "Alpha")]
 
-    directory = PlatformDirectory(store, lambda key: key.recipient_id != "muted",
-                                  lambda: (("qq", "special"),), local)
+    directory = PlatformDirectory(
+        store, lambda key: key.recipient_id != "muted", lambda: (("qq", "special"),), local
+    )
     directory.register("qq", "bot", {"group": groups, "private": friends})
     merged = await directory.list_platform_conversations("qq")
     assert merged.notices == ()
     assert [entry.key.recipient_id for entry in merged.entries] == [
-        "special", "mention", "friend", "unread-zero-private", "unread-zero-group",
+        "special",
+        "mention",
+        "friend",
+        "unread-zero-private",
+        "unread-zero-group",
     ]
     assert [entry.unread_count for entry in merged.entries] == [1, 1, 1, 0, 0]
     assert [entry.display_name for entry in merged.entries[1:3]] == ["实时群名", "好友备注"]

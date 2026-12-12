@@ -437,10 +437,18 @@ class MemorySummaryIndex(MemoryIndexStore):
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             latest = conn.execute("SELECT max(id) FROM memory_history").fetchone()[0]
-            imported = tuple(active_history_knowledge(
-                conn, self._clock.now(), start_id=random.randint(1, max(1, latest - limit + 1)),
-                limit=limit,
-            )) if latest else ()
+            imported = (
+                tuple(
+                    active_history_knowledge(
+                        conn,
+                        self._clock.now(),
+                        start_id=random.randint(1, max(1, latest - limit + 1)),
+                        limit=limit,
+                    )
+                )
+                if latest
+                else ()
+            )
             if allows is None or check is None:
                 return imported
             last = conn.execute("SELECT max(id) FROM memory_summary_facts").fetchone()[0]
@@ -455,12 +463,21 @@ class MemorySummaryIndex(MemoryIndexStore):
                 )
             )
             selected = {source.encode() for source in sources}
-            facts = tuple(
-                fact for _, fact in knowledge_summaries(
-                    conn, check, allows, sources=sources,
-                    person_for_claim=self.summary_person_for_claim,
-                ) if fact.source.encode() in selected
-            ) if selected else ()
+            facts = (
+                tuple(
+                    fact
+                    for _, fact in knowledge_summaries(
+                        conn,
+                        check,
+                        allows,
+                        sources=sources,
+                        person_for_claim=self.summary_person_for_claim,
+                    )
+                    if fact.source.encode() in selected
+                )
+                if selected
+                else ()
+            )
             return tuple(random.sample((*imported, *facts), min(limit, len(imported) + len(facts))))
 
     def association_history_record(self, source: MemorySource) -> HistoricalMemory | None:

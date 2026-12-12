@@ -119,7 +119,9 @@ async def test_reflection_drives_initiative_but_private_send_obeys_scope(
         allowed_group_id=str(GROUP) if persistent else None,
     ) as replay:
         await replay.core.timeline.async_append(
-            "nightly_reflection", "想到一个可分享的新点子", ActorType.ME,
+            "nightly_reflection",
+            "想到一个可分享的新点子",
+            ActorType.ME,
             metadata={"day": clock.now().date().isoformat()},
         )
         clock.advance(timedelta(hours=20))

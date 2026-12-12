@@ -289,8 +289,11 @@ class PlannerNavigation:
             snapshot = self.host.pseudo_cli_snapshot()
             assert snapshot is not None
             return json.dumps(
-                {"conversations": rows, "notices": directory.notices,
-                 "screen": snapshot.full_screen_text},
+                {
+                    "conversations": rows,
+                    "notices": directory.notices,
+                    "screen": snapshot.full_screen_text,
+                },
                 ensure_ascii=False,
             )
         if self.hops >= self.host._config.planner_max_lobby_hops:
@@ -327,17 +330,23 @@ class PlannerNavigation:
         )
 
     def _render_platform_directory(
-        self, request: ListPlatformConversations, directory: ConversationDirectory,
+        self,
+        request: ListPlatformConversations,
+        directory: ConversationDirectory,
     ) -> list[dict[str, object]]:
         """模型工具与实时目录共用相同的筛选、数量限制及画面。"""
         host = self.host
         platform, search = request.platform, request.search
         entries = [
-            item.to_tool_entry() for item in directory.entries
-            if (search.kind == "all" or search.kind == item.key.kind
-                or (search.kind == "private" and item.key == WEB_KEY))
+            item.to_tool_entry()
+            for item in directory.entries
+            if (
+                search.kind == "all"
+                or search.kind == item.key.kind
+                or (search.kind == "private" and item.key == WEB_KEY)
+            )
             and (not search.only_unread or item.unread_count)
-        ][:search.limit]
+        ][: search.limit]
         rows = [
             f"{entry['display_name']} [{entry['kind']}] ({entry['recipient_id']}) "
             f"未读 {entry['unread_count']}"
@@ -376,9 +385,7 @@ class PlannerNavigation:
         result = await self.navigate_page(direction)
         return result if isinstance(result, str) else result[1].full_screen_text
 
-    async def navigate_page(
-        self, direction: str
-    ) -> tuple[ViewportPage, PseudoCliSnapshot] | str:
+    async def navigate_page(self, direction: str) -> tuple[ViewportPage, PseudoCliSnapshot] | str:
         """为当前 Planner 轮翻页并发布一次新屏幕。"""
         if self.current is None or not self._can_act() or not self.allows(self.current.key):
             return "当前会话不可用。"
@@ -475,8 +482,12 @@ class PlannerNavigation:
         self._page_title = title
         self._page_tools = tools
         snapshot = render_conversation_cli(
-            title, page, self.group_tools(tools), self.host._clock.now(),
-            user_name=self.host._identity.user.name, timezone=self.host._timezone,
+            title,
+            page,
+            self.group_tools(tools),
+            self.host._clock.now(),
+            user_name=self.host._identity.user.name,
+            timezone=self.host._timezone,
         )
         previous = self.host.pseudo_cli_snapshot()
         if previous is not None:
@@ -515,7 +526,8 @@ class PlannerNavigation:
             return
 
         records = tuple(
-            record for record in page.messages
+            record
+            for record in page.messages
             if focus_record_key(record) not in self._focus_review_ids
         )
         record_ids = tuple(focus_record_key(record) for record in records)
@@ -554,8 +566,12 @@ class PlannerNavigation:
         task.add_done_callback(finished)
 
     async def record_activity(
-        self, kind: Literal["tool", "navigation", "state"], summary: str,
-        scope: str | None = None, *, publish: bool = True,
+        self,
+        kind: Literal["tool", "navigation", "state"],
+        summary: str,
+        scope: str | None = None,
+        *,
+        publish: bool = True,
     ) -> None:
         """保存实际动作并触发观察页更新。"""
         host = self.host
@@ -570,7 +586,9 @@ class PlannerNavigation:
                 host._publish_pseudo_cli_change()
 
     async def apply(
-        self, navigation: NavigationPlan, continuation: PlannerContinuation | None = None,
+        self,
+        navigation: NavigationPlan,
+        continuation: PlannerContinuation | None = None,
     ) -> None:
         """离开会话或请求立即进入经授权的目的窗口。"""
         if not self._can_act():
@@ -653,15 +671,11 @@ class PlannerNavigation:
         self.current = None
         self._reset_page()
 
-    async def render_lobby(
-        self, *, background: bool = False
-    ) -> PseudoCliSnapshot:
+    async def render_lobby(self, *, background: bool = False) -> PseudoCliSnapshot:
         """用本地收件箱聚合生成大厅画面，查看平台时再读取实时名单。"""
         host = self.host
         overview = {row.platform: row for row in await self.directory.unread_overview()}
-        if (
-            background and (self.current is not None or self._lobby_directory is not None)
-        ):
+        if background and (self.current is not None or self._lobby_directory is not None):
             snapshot = host.pseudo_cli_snapshot()
             assert snapshot is not None
             return snapshot
@@ -771,14 +785,16 @@ class PlannerNavigation:
         task = asyncio.create_task(
             host._conversation.planning.plan_lobby(
                 "\n\n".join(
-                    part for part in (
+                    part
+                    for part in (
                         memories,
                         hint,
                         f"【当前时间】{format_local_time(now, host._timezone)}",
                         *soft_hints,
                         snapshot.full_screen_text,
                         f"大厅触发原因：{reason}",
-                    ) if part
+                    )
+                    if part
                 ),
                 self.platforms(),
                 strategy,
@@ -817,8 +833,11 @@ class PlannerNavigation:
             if action.open_loop_id is not None:
                 rows = await host._open_loop_runtime.scoped(None, lobby=True, allows=self.allows)
                 open_loop = next(
-                    (row for row in rows
-                     if row.id == action.open_loop_id and row.kind == "curiosity"),
+                    (
+                        row
+                        for row in rows
+                        if row.id == action.open_loop_id and row.kind == "curiosity"
+                    ),
                     None,
                 )
                 if open_loop is None or not self._can_act():
@@ -839,7 +858,9 @@ class PlannerNavigation:
         if (
             continuation is not None
             and continuation.can_resume(config.planner_max_rounds, config.planner_max_total_calls)
-            and self._can_act() and not self.host._pending and not self.host._unanswered
+            and self._can_act()
+            and not self.host._pending
+            and not self.host._unanswered
         ):
             self.continuation = continuation
             self.open_lobby(result)

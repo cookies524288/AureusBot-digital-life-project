@@ -43,19 +43,26 @@ class Receiver:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("kind", "recipient", "scope"), [
-    ("private", "2100", VisibilityScope.USER_ONLY),
-    ("private", "2101", VisibilityScope.PRIVATE),
-    ("group", str(GROUP), VisibilityScope.GROUP),
-])
+@pytest.mark.parametrize(
+    ("kind", "recipient", "scope"),
+    [
+        ("private", "2100", VisibilityScope.USER_ONLY),
+        ("private", "2101", VisibilityScope.PRIVATE),
+        ("group", str(GROUP), VisibilityScope.GROUP),
+    ],
+)
 async def test_desktop_archives_visibility(tmp_path, monkeypatch, kind, recipient, scope) -> None:
     from unittest.mock import AsyncMock
 
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     store = InboxStore(tmp_path / "visibility.db", clock)
     channel = QQChannel(
-        QQConfig(account_id=str(ACCOUNT)), None, Receiver(), lambda account: account == "2100",
-        inbox_store=store, clock=clock,
+        QQConfig(account_id=str(ACCOUNT)),
+        None,
+        Receiver(),
+        lambda account: account == "2100",
+        inbox_store=store,
+        clock=clock,
     )
     monkeypatch.setattr(channel._transport, "socket", object())
     monkeypatch.setattr(channel._transport, "call", AsyncMock(return_value={"message_id": 100}))

@@ -232,11 +232,18 @@ def test_editing_owner_updates_live_people_directory(rig: Rig, tmp_path: Path, m
     monkeypatch.setattr(rig.heartbeat, "apply_identity_edit", runtime.heartbeat.apply_identity_edit)
     try:
         rig.log_in()
-        response = rig.client.put("/api/settings", json={
-            "password": GOOD, "user": {"name": "新称呼", "accounts": [
-                {"platform": "qq", "id": "10000"},
-            ]},
-        })
+        response = rig.client.put(
+            "/api/settings",
+            json={
+                "password": GOOD,
+                "user": {
+                    "name": "新称呼",
+                    "accounts": [
+                        {"platform": "qq", "id": "10000"},
+                    ],
+                },
+            },
+        )
         assert response.status_code == 200
         owner = people.find("qq", "10000")
         assert owner is not None and owner.is_user and owner.name == "新称呼"

@@ -121,8 +121,11 @@ class BoredomDriveCoordinator:
         kind = attempt.decision.action
         navigation = heartbeat._navigation
         if attempt.thought.task.get_name() == LOBBY_TASK:
-            if (navigation.boredom_reply_id is None and navigation.boredom
-                    and navigation.lobby_due is None):
+            if (
+                navigation.boredom_reply_id is None
+                and navigation.boredom
+                and navigation.lobby_due is None
+            ):
                 return
             if kind is BoredomActionKind.READ_INBOX or navigation.boredom_reply_id is None:
                 navigation.boredom = False
@@ -140,21 +143,25 @@ class BoredomDriveCoordinator:
         navigation.boredom_reply_id = None
         navigation.boredom = False
         if summary:
-            await heartbeat._boredom_stimulation.relieve(
-                kind, attempt.previous_level, summary
-            )
+            await heartbeat._boredom_stimulation.relieve(kind, attempt.previous_level, summary)
 
     def ready(self, heartbeat: Heartbeat, action: BoredomActionKind | None = None) -> bool:
         """共享原来的无聊阈值、时段及动作冷却门禁。"""
         reading, body = heartbeat._reading, heartbeat._body
         return bool(
-            self._attempt is None and reading and body and not _initiative_busy(heartbeat)
-            and reading.boredom.enabled and reading.boredom.high
+            self._attempt is None
+            and reading
+            and body
+            and not _initiative_busy(heartbeat)
+            and reading.boredom.enabled
+            and reading.boredom.high
             and not heartbeat._config.roleplay_mode
-            and (not reading.sleep.night
-                 or body.config.boredom_allow_at_night)
-            and (action is None or action not in self._available_after
-                 or self._available_after[action] <= heartbeat._clock.now())
+            and (not reading.sleep.night or body.config.boredom_allow_at_night)
+            and (
+                action is None
+                or action not in self._available_after
+                or self._available_after[action] <= heartbeat._clock.now()
+            )
         )
 
     async def has_reminiscence_material(self, heartbeat: Heartbeat) -> bool:
@@ -162,7 +169,10 @@ class BoredomDriveCoordinator:
         return bool(await _reminiscence_sources(heartbeat))
 
     async def maybe_start(
-        self, heartbeat: Heartbeat, *, only: BoredomActionKind | None = None,
+        self,
+        heartbeat: Heartbeat,
+        *,
+        only: BoredomActionKind | None = None,
     ) -> bool:
         """只有达到读数阈值且当前空闲才选择动作。"""
         reading = heartbeat._reading
@@ -198,7 +208,8 @@ async def _try_start(heartbeat: Heartbeat, action: BoredomActionKind, random: Ra
         case BoredomActionKind.CHAT_OUTREACH | BoredomActionKind.READ_INBOX:
             if heartbeat._navigation.platforms():
                 heartbeat._navigation.open_lobby(
-                    "你有点无聊，想逛逛未读或找人说两句。", boredom=True,
+                    "你有点无聊，想逛逛未读或找人说两句。",
+                    boredom=True,
                 )
                 await heartbeat._navigation.start()
         case BoredomActionKind.EXPLORE:

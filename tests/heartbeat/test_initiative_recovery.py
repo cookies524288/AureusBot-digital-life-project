@@ -52,10 +52,7 @@ async def test_missing_considered_record_does_not_bypass_daily_limit(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     policy = InitiativeConfig(enabled=True, max_per_day=1)
-    rig = env.build(
-        due_reminder=True,
-        policy=policy, body=BodyConfig(sleep_enabled=False)
-    )
+    rig = env.build(due_reminder=True, policy=policy, body=BodyConfig(sleep_enabled=False))
     await rig.exchange("你好")
     original = rig.timeline.async_append
 

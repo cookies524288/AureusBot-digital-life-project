@@ -100,8 +100,10 @@ def register_people_routes(
     bridge = bridge if bridge is not None else SameLoopBridge()
 
     def refresh_visible(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
-        return refresh is not None and allows_profile_source is not None and refresh.visible(
-            conn, row, allows_profile_source
+        return (
+            refresh is not None
+            and allows_profile_source is not None
+            and refresh.visible(conn, row, allows_profile_source)
         )
 
     def notify() -> None:

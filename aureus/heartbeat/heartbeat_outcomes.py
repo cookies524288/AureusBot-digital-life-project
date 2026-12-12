@@ -182,8 +182,11 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     outcome = thought.task.result()
     assert outcome is not None and not isinstance(outcome, (bool, Plan))
     if (
-        inbox is not None and inbox.suspended and thought.replying_to
-        and isinstance(outcome, _ThoughtOutcome) and outcome.plan is not None
+        inbox is not None
+        and inbox.suspended
+        and thought.replying_to
+        and isinstance(outcome, _ThoughtOutcome)
+        and outcome.plan is not None
     ):
         outcome = replace(
             outcome,
@@ -614,9 +617,14 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         if continuation is not None and all_delivered:
             current = self._navigation.current
             if (
-                current is not None and current.key == social_scope(target) and can_deliver()
-                and self._bound_arrivals == bound_arrivals and not self._pending
-                and not self._unanswered and self._thought is None and self._navigation._can_act()
+                current is not None
+                and current.key == social_scope(target)
+                and can_deliver()
+                and self._bound_arrivals == bound_arrivals
+                and not self._pending
+                and not self._unanswered
+                and self._thought is None
+                and self._navigation._can_act()
             ):
                 self._navigation.continuation = continuation
                 self._navigation.pending_entry = EnterPlatformConversation(

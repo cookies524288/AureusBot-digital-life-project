@@ -66,8 +66,13 @@ class OpenLoopStore:
     """存取未完之事，将结局保留为已完成或已放下。"""
 
     def __init__(
-        self, path: Path, clock: Clock, *, enabled: bool = True,
-        max_active: int = 8, decay_hours: float = 48.0,
+        self,
+        path: Path,
+        clock: Clock,
+        *,
+        enabled: bool = True,
+        max_active: int = 8,
+        decay_hours: float = 48.0,
     ) -> None:
         self._path, self._clock = path, clock
         self.enabled = enabled
@@ -75,7 +80,10 @@ class OpenLoopStore:
         self._half_life = timedelta(hours=decay_hours)
 
     def list_active(
-        self, *, scope: str | None = None, all_scopes: bool = False,
+        self,
+        *,
+        scope: str | None = None,
+        all_scopes: bool = False,
     ) -> tuple[OpenLoop, ...]:
         """按有效热情排序，清理衰减和过期条目后投影当前会话范围。"""
         if not self.enabled:
@@ -86,12 +94,17 @@ class OpenLoopStore:
         if stale:
             with write_transaction(self._path, operation="open_loops.expire") as conn:
                 items = self._active(conn, now)
-        return tuple(item for item in items if all_scopes or (
-            not item.internal_only and item.target_scope in (None, scope)
-        ))
+        return tuple(
+            item
+            for item in items
+            if all_scopes or (not item.internal_only and item.target_scope in (None, scope))
+        )
 
     def add(
-        self, draft: OpenLoopDraft, *, authorized: Callable[[], bool] = lambda: True,
+        self,
+        draft: OpenLoopDraft,
+        *,
+        authorized: Callable[[], bool] = lambda: True,
     ) -> OpenLoop | None:
         """登记或刷新同标题、同一个会话的念头。"""
         if not self.enabled:
@@ -107,8 +120,14 @@ class OpenLoopStore:
                 return None
             items = self._active(conn, now)
             previous = next(
-                (item for item in items if item.title == title and item.target_scope == scope
-                 and item.intent == draft.intent and item.internal_only == draft.internal_only),
+                (
+                    item
+                    for item in items
+                    if item.title == title
+                    and item.target_scope == scope
+                    and item.intent == draft.intent
+                    and item.internal_only == draft.internal_only
+                ),
                 None,
             )
             if previous is None:
@@ -118,12 +137,24 @@ class OpenLoopStore:
                         due_at, last_touched_at, intent, importance, thought_record_id,
                         internal_only)
                        VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)""",
-                    (title, draft.kind, draft.detail, scope, draft.passion, draft.source,
-                     stamp(now), due_at, stamp(now), draft.intent, draft.importance,
-                     draft.thought_record_id, draft.internal_only),
+                    (
+                        title,
+                        draft.kind,
+                        draft.detail,
+                        scope,
+                        draft.passion,
+                        draft.source,
+                        stamp(now),
+                        due_at,
+                        stamp(now),
+                        draft.intent,
+                        draft.importance,
+                        draft.thought_record_id,
+                        draft.internal_only,
+                    ),
                 )
                 item_id = cursor.lastrowid
-                for item in items[self._max_active - 1:]:
+                for item in items[self._max_active - 1 :]:
                     self._close(conn, item.id, "dropped", now)
             else:
                 item_id = previous.id
@@ -133,14 +164,25 @@ class OpenLoopStore:
                     "importance = max(importance, ?), "
                     "thought_record_id = COALESCE(?, thought_record_id) "
                     "WHERE id = ?",
-                    (max(previous.passion, draft.passion), stamp(now),
-                     draft.detail, due_at, draft.importance, draft.thought_record_id, item_id),
+                    (
+                        max(previous.passion, draft.passion),
+                        stamp(now),
+                        draft.detail,
+                        due_at,
+                        draft.importance,
+                        draft.thought_record_id,
+                        item_id,
+                    ),
                 )
             row = conn.execute("SELECT * FROM open_loops WHERE id = ?", (item_id,)).fetchone()
             return _from_row(row)
 
     def close(
-        self, item_id: int, status: Literal["done", "dropped"], *, scope: str | None,
+        self,
+        item_id: int,
+        status: Literal["done", "dropped"],
+        *,
+        scope: str | None,
         authorized: Callable[[], bool] = lambda: True,
     ) -> bool:
         """结算当前作用域看得到的未完之事。"""
@@ -151,8 +193,11 @@ class OpenLoopStore:
             if not authorized():
                 return False
             for item in self._active(conn, now):
-                if (item.id == item_id and not item.internal_only
-                        and item.target_scope in (None, scope)):
+                if (
+                    item.id == item_id
+                    and not item.internal_only
+                    and item.target_scope in (None, scope)
+                ):
                     self._close(conn, item.id, status, now)
                     return True
         return False
@@ -175,8 +220,10 @@ class OpenLoopStore:
                 stale.append(item.id)
             else:
                 active.append(replace(item, passion=passion))
-        active.sort(key=lambda item: (item.importance, item.passion, item.last_touched_at, item.id),
-                    reverse=True)
+        active.sort(
+            key=lambda item: (item.importance, item.passion, item.last_touched_at, item.id),
+            reverse=True,
+        )
         return active, stale
 
     @staticmethod
@@ -191,8 +238,20 @@ def _from_row(row: Row) -> OpenLoop:
     created_at, touched_at = parse(row["created_at"]), parse(row["last_touched_at"])
     assert created_at is not None and touched_at is not None
     return OpenLoop(
-        row["id"], row["title"], row["kind"], row["source"], row["detail"], row["target_scope"],
-        row["passion"], row["status"], created_at, parse(row["due_at"]), touched_at,
-        parse(row["closed_at"]), row["intent"], row["importance"], row["thought_record_id"],
+        row["id"],
+        row["title"],
+        row["kind"],
+        row["source"],
+        row["detail"],
+        row["target_scope"],
+        row["passion"],
+        row["status"],
+        created_at,
+        parse(row["due_at"]),
+        touched_at,
+        parse(row["closed_at"]),
+        row["intent"],
+        row["importance"],
+        row["thought_record_id"],
         bool(row["internal_only"]),
     )

@@ -153,7 +153,8 @@ def test_reopen_recreates_nothing_lost(tmp_path: Path, clock: ManualClock) -> No
 
 
 def test_legacy_battery_column_is_preserved_without_sampling_it(
-    tmp_path: Path, store: BodySampleStore,
+    tmp_path: Path,
+    store: BodySampleStore,
 ) -> None:
     sample = make_sample()
     store.append(sample)
@@ -165,7 +166,8 @@ def test_legacy_battery_column_is_preserved_without_sampling_it(
     assert store.since(START) == [sample, newer]
     with sqlite3.connect(tmp_path / "aureus.db") as db:
         assert db.execute("SELECT social_battery FROM body_samples ORDER BY id").fetchall() == [
-            (0.2,), (None,),
+            (0.2,),
+            (None,),
         ]
 
 
@@ -206,7 +208,8 @@ def test_sample_from_reading_stores_none_for_disabled_signals() -> None:
 
 
 def test_legacy_backlog_and_vitality_columns_are_preserved(
-    store: BodySampleStore, tmp_path: Path,
+    store: BodySampleStore,
+    tmp_path: Path,
 ) -> None:
     # 历史读数保留；新样本只写启用的信号列。
     conn = sqlite3.connect(tmp_path / "aureus.db")

@@ -160,7 +160,10 @@ async def test_beat_writes_scoped_monologue_and_wish(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shared_scope", [False, True])
 async def test_unknown_origin_thought_survives_as_internal_only(
-    env: Env, database, monkeypatch: pytest.MonkeyPatch, shared_scope: bool,
+    env: Env,
+    database,
+    monkeypatch: pytest.MonkeyPatch,
+    shared_scope: bool,
 ) -> None:
     harness = env.build(heartbeat=HeartbeatConfig(lobby_idle_wakeup_minutes=0))
     host = harness.heartbeat
@@ -169,17 +172,27 @@ async def test_unknown_origin_thought_survives_as_internal_only(
     group = ConversationKey("qq", "100", "group", "300")
     host.attach_channel("qq", harness.sent.append)
     scope = group if shared_scope else None
-    pool = [material.Material("old", "合成旧素材", None, internal_only=True),
-            material.Material("other", "合成望远镜", scope)]
+    pool = [
+        material.Material("old", "合成旧素材", None, internal_only=True),
+        material.Material("other", "合成望远镜", scope),
+    ]
     monkeypatch.setattr(material, "materials", lambda *_: pool)
     monkeypatch.setattr(material, "pair_current", lambda *_: True)
     text = "我想起了合成旧素材。"
 
     async def planner(request: OrganRequest) -> OrganResponse:
         assert "合成旧素材" in request.prompt
-        return OrganResponse("planner", text, tool_calls=(ToolCall(
-            "remember_conversation_wish", "wish", {"intent": "想说", "wish": "聊聊望远镜"},
-        ),))
+        return OrganResponse(
+            "planner",
+            text,
+            tool_calls=(
+                ToolCall(
+                    "remember_conversation_wish",
+                    "wish",
+                    {"intent": "想说", "wish": "聊聊望远镜"},
+                ),
+            ),
+        )
 
     monkeypatch.setattr(env.organs, "call", planner)
     await host._associations.run(host)
@@ -190,8 +203,16 @@ async def test_unknown_origin_thought_survives_as_internal_only(
     runtime = OpenLoopRuntime(OpenLoopStore(database, env.clock))
     [item] = store.list_active(all_scopes=True)
     assert item.internal_only and item.thought_record_id == idea.id
-    public = store.add(OpenLoopDraft(item.title, item.kind, item.source, intent=item.intent,
-                                    target_scope=item.target_scope, thought_record_id=48))
+    public = store.add(
+        OpenLoopDraft(
+            item.title,
+            item.kind,
+            item.source,
+            intent=item.intent,
+            target_scope=item.target_scope,
+            thought_record_id=48,
+        )
+    )
     assert public and public.id != item.id
     private = ConversationKey("qq", "100", "private", "400")
     for session in (None, group.language_scope_key(), private.language_scope_key()):

@@ -256,10 +256,13 @@ class _ReplyJob:
     viewport_render: (
         Callable[[ViewportPage, str, tuple[PlannerTool, ...]], PseudoCliSnapshot] | None
     ) = None
-    viewport_navigate: Callable[
-        [str],
-        Awaitable[tuple[ViewportPage, PseudoCliSnapshot] | str],
-    ] | None = None
+    viewport_navigate: (
+        Callable[
+            [str],
+            Awaitable[tuple[ViewportPage, PseudoCliSnapshot] | str],
+        ]
+        | None
+    ) = None
     focus_target_records: tuple[TimelineRecord, ...] = ()
     navigation_title: str = ""
     navigation_call: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None

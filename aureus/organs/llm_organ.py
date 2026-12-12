@@ -430,7 +430,12 @@ class LLMOrgan:
                     kwargs["file"] = _SpeechFile(media)
                 try:
                     result = await self._complete_request(
-                        route, kwargs, messages, attempts, extra_bytes, tool_names,
+                        route,
+                        kwargs,
+                        messages,
+                        attempts,
+                        extra_bytes,
+                        tool_names,
                         request.free_thought,
                     )
                 except _RouteFailureError as failure:
@@ -453,7 +458,10 @@ class LLMOrgan:
                     retries += 1
                     logger.warning(
                         "器官 {} 的模型 {} 请求失败（{}），准备第 {} 次重试",
-                        self.organ_id, route.model.name, failure.reason, retries,
+                        self.organ_id,
+                        route.model.name,
+                        failure.reason,
+                        retries,
                     )
                     await self._sleep(RETRY_BACKOFF_SECONDS)
                 else:

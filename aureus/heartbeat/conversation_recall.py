@@ -116,9 +116,12 @@ class ConversationRecall:
             logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
             facts = ()
         text, memories, shown_facts = format_heuristic_recall(
-            heuristic.words, HeuristicRecallPayload(heuristic.memories, (), tuple(facts)),
-            timezone, min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
-            - len(jargon) - len(job.working_context),
+            heuristic.words,
+            HeuristicRecallPayload(heuristic.memories, (), tuple(facts)),
+            timezone,
+            min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
+            - len(jargon)
+            - len(job.working_context),
         )
         recall.automatic = (heuristic.words, memories) if memories else None
         return text, (*memories, *shown_facts)
@@ -130,8 +133,11 @@ class ConversationRecall:
         if self._memory is None or not self._memory_config.reinforcement_enabled:
             return await call(request)
         shown = natural.union(
-            span.key for exchange in request.tool_history for result in exchange.results
-            if isinstance(result.content, MemoryToolText) for span in result.content.spans
+            span.key
+            for exchange in request.tool_history
+            for result in exchange.results
+            if isinstance(result.content, MemoryToolText)
+            for span in result.content.spans
         ).difference(remembered)
         if not shown:
             return await call(request)
@@ -594,8 +600,8 @@ class ConversationRecall:
                 person_keys = await asyncio.to_thread(self._people.memory_person_keys, person_id)
                 words = tuple("喜欢" if "喜欢什么" in term else term for term in words)
             elif window is not None and self._people is not None:
-                window_keys = (
-                    await asyncio.to_thread(self._people.window_memory_person_keys, window)
+                window_keys = await asyncio.to_thread(
+                    self._people.window_memory_person_keys, window
                 )
             # D373：先取较宽的候选池，再按遗忘权重和最终配额裁剪。
             pool_size = limit * 3
@@ -641,7 +647,11 @@ class ConversationRecall:
             if rerank:
                 candidates = await asyncio.to_thread(
                     self._memory.fuse_recall,
-                    sparse, vector, graph, pool_size, apply_retention=False,
+                    sparse,
+                    vector,
+                    graph,
+                    pool_size,
+                    apply_retention=False,
                 )
                 if len(candidates) > 1:
                     ranked = await self._rerank_knowledge(query or " ".join(words), candidates)

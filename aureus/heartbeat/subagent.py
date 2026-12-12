@@ -148,16 +148,23 @@ class SubagentRunner[Recall]:
         self.config, self._clock, self._call, self._web = config, clock, call, web
 
     def describe_tools(
-        self, tools: tuple[PlannerTool, ...], *, open_loops: bool = False,
+        self,
+        tools: tuple[PlannerTool, ...],
+        *,
+        open_loops: bool = False,
     ) -> tuple[PlannerTool, ...]:
         """返回子代理可调用的查询及操作工具。"""
         allowed = tuple(tool for tool in tools if tool.name in _DELEGATE)
         if open_loops:
-            allowed += (PlannerTool(
-                "manage_open_loops", "列出、记录、完成或放下范围内的一句未完念头。",
-                OpenLoopOperation, OpenLoopOperation.model_validate,
-                category="memory",
-            ),)
+            allowed += (
+                PlannerTool(
+                    "manage_open_loops",
+                    "列出、记录、完成或放下范围内的一句未完念头。",
+                    OpenLoopOperation,
+                    OpenLoopOperation.model_validate,
+                    category="memory",
+                ),
+            )
         return allowed + self._web.tools() if self._web is not None else allowed
 
     async def run(
@@ -167,7 +174,8 @@ class SubagentRunner[Recall]:
         tools: tuple[PlannerTool, ...],
         execute: Callable[..., Awaitable[tuple[Any, tuple[Recall, ...] | None]]],
         still_authorized: Callable[[], bool],
-        *, open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]] | None = None,
+        *,
+        open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]] | None = None,
     ) -> SubagentToolResult[Recall]:
         """执行一次同步派发并返回精炼结果。"""
         started = self._clock.now()

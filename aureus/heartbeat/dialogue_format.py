@@ -93,7 +93,8 @@ def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | No
         "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）"
         if record.actor_type in (ActorType.USER, ActorType.PERSON)
         and record.metadata.get("channel") == "qq"
-        and isinstance(message_id, str) and message_id.startswith("poke:")
+        and isinstance(message_id, str)
+        and message_id.startswith("poke:")
         else ""
     )
     return "\n".join(

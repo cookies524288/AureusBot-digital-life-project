@@ -353,8 +353,12 @@ class OneBotTransport:
         if not isinstance(data, list):
             raise OneBotError("QQ 未返回有效好友名单")
         return [
-            (identifier, short_text(item.get("remark"), 80)
-             or short_text(item.get("nickname"), 80) or identifier)
+            (
+                identifier,
+                short_text(item.get("remark"), 80)
+                or short_text(item.get("nickname"), 80)
+                or identifier,
+            )
             for item in data
             if isinstance(item, dict) and (identifier := account_id(item.get("user_id")))
         ]

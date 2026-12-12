@@ -129,7 +129,8 @@ async def test_private_fact_reaches_group_planner_and_replyer(
             }
         ),
         config=HeartbeatConfig(
-            message_debounce_mode="off", planner_message_steering=False,
+            message_debounce_mode="off",
+            planner_message_steering=False,
             planner_subagent_enabled=False,
         ),
         permissions=PermissionChecker(stop),
@@ -247,8 +248,12 @@ def perception(key: ConversationKey, identifier: str, content: str) -> Perceptio
 
 
 def record_legacy(
-    timeline: TimelineDatabase, key: ConversationKey, identifier: str, text: str,
-    *, source_timestamp: int | None = None,
+    timeline: TimelineDatabase,
+    key: ConversationKey,
+    identifier: str,
+    text: str,
+    *,
+    source_timestamp: int | None = None,
 ) -> None:
     timeline.append(
         "message",
@@ -403,10 +408,15 @@ async def test_planner_dispatch_reads_at_most_one_tool_and_does_not_fall_back(mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "action", [
-        "read", "read_then_reply", "read_via_subagent", "cleanup", "revoked_cleanup",
+    "action",
+    [
+        "read",
+        "read_then_reply",
+        "read_via_subagent",
+        "cleanup",
+        "revoked_cleanup",
         "async_cleanup",
-    ]
+    ],
 )
 async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
     tmp_path: Path, action: str
@@ -472,9 +482,13 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                 return OrganResponse(
                     "planner",
                     "",
-                    tool_calls=(ToolCall("tool_search", "find", {
-                        "query": "QQ 聊天记录" if reading else tool_name
-                    }),),
+                    tool_calls=(
+                        ToolCall(
+                            "tool_search",
+                            "find",
+                            {"query": "QQ 聊天记录" if reading else tool_name},
+                        ),
+                    ),
                 )
             assert tool_name in tool_names
             if len(request.tool_history) > 1:
@@ -532,7 +546,8 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
             }
         ),
         config=HeartbeatConfig(
-            message_debounce_mode="off", planner_message_steering=False,
+            message_debounce_mode="off",
+            planner_message_steering=False,
             planner_subagent_enabled=delegated,
             planner_subagent_async_enabled=async_cleanup,
         ),
@@ -615,8 +630,12 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
             assert not {"read_inbox", "stay_in_conversation", "qq_action"} & reply_properties.keys()
             assert f"[来信编号 m{original.id}]" in request.prompt
             action = ToolCall(
-                "qq_react", "react", {
-                    "target_record_id": original.id, "emoji_id": "14", "monologue": monologue,
+                "qq_react",
+                "react",
+                {
+                    "target_record_id": original.id,
+                    "emoji_id": "14",
+                    "monologue": monologue,
                 },
             )
             planner_calls.append(request)
@@ -628,10 +647,15 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
             assert "wait" in tools
             if reply or self_mention:
                 calls = (
-                    ToolCall("reply", "reply", {
-                        "addressed_to_me": "yes", "monologue": "我想回复",
-                        "mention_user_id": "9000" if self_mention else "2100",
-                    }),
+                    ToolCall(
+                        "reply",
+                        "reply",
+                        {
+                            "addressed_to_me": "yes",
+                            "monologue": "我想回复",
+                            "mention_user_id": "9000" if self_mention else "2100",
+                        },
+                    ),
                     ToolCall("wait", "wait", {"seconds": 3, "monologue": "我等一下"}),
                     action,
                 )
@@ -651,8 +675,10 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
             },
         ),
         config=HeartbeatConfig(
-            message_debounce_mode="off", planner_message_steering=False,
-            inner_monologue_enabled=True, planner_max_calls_per_round=3,
+            message_debounce_mode="off",
+            planner_message_steering=False,
+            inner_monologue_enabled=True,
+            planner_max_calls_per_round=3,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
@@ -683,12 +709,17 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
     heart.set_inbox_route_filter(lambda candidate: candidate == key)
     heart.enable_qq_actions(True)
     heart._navigation.qq_native = QQNativePlatform(
-        send, verify, friend, heart._navigation.open_private, (ValueError,),
+        send,
+        verify,
+        friend,
+        heart._navigation.open_private,
+        (ValueError,),
     )
     try:
         heart.wake_up()
         heart._navigation.pending_entry = EnterPlatformConversation(
-            PlatformConversationEntry(key, "测试群"), 12,
+            PlatformConversationEntry(key, "测试群"),
+            12,
         )
         await heart.beat()
         await heart.wait_for_thought()
@@ -696,7 +727,9 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
         assert sent == (["react", "at"] if reply else ["react"])
         refs = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
         [action] = [
-            action for record in refs for action in record.metadata["actions"]
+            action
+            for record in refs
+            for action in record.metadata["actions"]
             if action["action"] == "qq_react" and action["status"] != "requested"
         ]
         assert action["status"] == ("failed" if mode == "failure" else "completed")
@@ -705,11 +738,15 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
         if self_mention:
             assert any(
                 action["action"] == "reply" and action["status"] == "rejected"
-                for record in refs for action in record.metadata["actions"]
+                for record in refs
+                for action in record.metadata["actions"]
             )
-        [entry] = timeline.query(TimelineQuery(
-            event_type=EVENT_INNER_MONOLOGUE, metadata={"action_kind": "tool"},
-        ))
+        [entry] = timeline.query(
+            TimelineQuery(
+                event_type=EVENT_INNER_MONOLOGUE,
+                metadata={"action_kind": "tool"},
+            )
+        )
         assert entry.visibility == VisibilityScope.PRIVATE and entry.content == monologue
         if reply:
             await heart.beat()
@@ -733,7 +770,11 @@ async def test_open_member_plans_in_private_window(tmp_path: Path, friend: bool)
     timeline.open()
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     recipient = ConversationKey(
-        "qq", KEY.account_id, "private", "2100", None if friend else KEY.recipient_id,
+        "qq",
+        KEY.account_id,
+        "private",
+        "2100",
+        None if friend else KEY.recipient_id,
     )
     stages: list[str] = []
 
@@ -755,13 +796,20 @@ async def test_open_member_plans_in_private_window(tmp_path: Path, friend: bool)
             return OrganResponse("planner", "", tool_calls=(action,))
 
     heart = Heartbeat(
-        clock=clock, timeline=timeline, organs=Organs(),
-        identity=Identity.model_validate({
-            "facts": {"name": "测试", "birthday": "2026-11-24"},
-            "user": {"name": "维护者"}, "persona": {"immutable": "温和。"},
-        }),
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "测试", "birthday": "2026-11-24"},
+                "user": {"name": "维护者"},
+                "persona": {"immutable": "温和。"},
+            }
+        ),
         config=HeartbeatConfig(inner_monologue_enabled=False),
-        permissions=PermissionChecker(stop), emergency_stop=stop, inbox_store=store,
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
     )
 
     async def verify(key: ConversationKey, user_id: str) -> str:
@@ -779,12 +827,17 @@ async def test_open_member_plans_in_private_window(tmp_path: Path, friend: bool)
     heart.set_inbox_route_filter(lambda key: key in {KEY, recipient})
     heart.enable_qq_actions(True)
     heart._navigation.qq_native = QQNativePlatform(
-        send, verify, is_friend, heart._navigation.open_private, (),
+        send,
+        verify,
+        is_friend,
+        heart._navigation.open_private,
+        (),
     )
     try:
         heart.wake_up()
         heart._navigation.pending_entry = EnterPlatformConversation(
-            PlatformConversationEntry(KEY, "测试群"), 12,
+            PlatformConversationEntry(KEY, "测试群"),
+            12,
         )
         await heart.beat()
         await heart.wait_for_thought()

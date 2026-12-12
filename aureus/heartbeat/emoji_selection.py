@@ -419,10 +419,7 @@ class EmojiSelector:
             if not any(vectors.values()):
                 continue
             vector_dimensions = {
-                len(vector)
-                for mapping in vectors.values()
-                for vector in mapping.values()
-                if vector
+                len(vector) for mapping in vectors.values() for vector in mapping.values() if vector
             }
             if len(vector_dimensions) > 1:
                 continue
@@ -596,9 +593,7 @@ class EmojiSelector:
                     if hits == 0:
                         steps_ago = offset
                     hits += 1
-            recent_recovery = (
-                1.0 if hits == 0 else min(1.0, steps_ago / _RECENT_USE_WINDOW) / hits
-            )
+            recent_recovery = 1.0 if hits == 0 else min(1.0, steps_ago / _RECENT_USE_WINDOW) / hits
             cooldown = _RECENT_USE_WEIGHT + (1.0 - _RECENT_USE_WEIGHT) * min(
                 recovery, recent_recovery
             )

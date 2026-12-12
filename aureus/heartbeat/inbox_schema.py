@@ -89,17 +89,14 @@ def _migrate_read_range(database: Connection) -> None:
 def initialize_inbox_schema(database: Connection) -> None:
     """在调用方的写事务内建表并升级旧版收件箱。"""
     execute_script(database, _SCHEMA)
-    columns = {
-        column["name"] for column in database.execute("PRAGMA table_info(inbox_messages)")
-    }
+    columns = {column["name"] for column in database.execute("PRAGMA table_info(inbox_messages)")}
     if "attachments" not in columns:
         database.execute(
             "ALTER TABLE inbox_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'"
         )
     if "direction" not in columns:
         database.execute(
-            "ALTER TABLE inbox_messages ADD COLUMN direction "
-            "TEXT NOT NULL DEFAULT 'incoming'"
+            "ALTER TABLE inbox_messages ADD COLUMN direction TEXT NOT NULL DEFAULT 'incoming'"
         )
     if "components" not in columns:
         database.execute(

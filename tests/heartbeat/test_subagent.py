@@ -56,15 +56,18 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
             )
         assert "原始网页摘要" in request.tool_history[1].results[0].content
         return OrganResponse(
-            "summarizer", "", tool_calls=(
-                ToolCall("finish_subagent", "finish", {"summary": "精简结论"}),
-            ),
+            "summarizer",
+            "",
+            tool_calls=(ToolCall("finish_subagent", "finish", {"summary": "精简结论"}),),
         )
 
     async def main(request: OrganRequest) -> OrganResponse:
         main_requests.append(request)
         assert {tool.name for tool in request.tools} == {
-            "reply", "stop", "query_memory", "subagent",
+            "reply",
+            "stop",
+            "query_memory",
+            "subagent",
         }
         if not request.tool_history:
             return OrganResponse(

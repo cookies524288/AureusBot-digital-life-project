@@ -59,23 +59,35 @@ class IdleImpulseRuntime:
             ImpulseKind.VISIT_QZONE: EffectiveActivity.QZONE,
         }.get(kind)
         if expected is not None:
-            records = await heartbeat._timeline.async_query(TimelineQuery(
-                since_id=baseline, event_types=STIMULATION_EVENTS, limit=-1,
-            ))
+            records = await heartbeat._timeline.async_query(
+                TimelineQuery(
+                    since_id=baseline,
+                    event_types=STIMULATION_EVENTS,
+                    limit=-1,
+                )
+            )
             completed = any(stimulus_action(record) == expected for record in records)
         elif kind is ImpulseKind.OPEN_LOOP:
             completed = open_loop_id is not None and open_loop_id == self._completed_loop_id
-            if (not completed and heartbeat._navigation.lobby_due is not None
-                    and heartbeat._open_loop_runtime.selected is not None):
+            if (
+                not completed
+                and heartbeat._navigation.lobby_due is not None
+                and heartbeat._open_loop_runtime.selected is not None
+            ):
                 return False
             self._completed_loop_id = None
             heartbeat._open_loop_runtime.selected = None
         else:
-            records = await heartbeat._timeline.async_query(TimelineQuery(
-                since_id=baseline, event_type=EVENT_BOREDOM_RELIEVED, limit=-1,
-            ))
+            records = await heartbeat._timeline.async_query(
+                TimelineQuery(
+                    since_id=baseline,
+                    event_type=EVENT_BOREDOM_RELIEVED,
+                    limit=-1,
+                )
+            )
             action = (
-                EffectiveActivity.READ_INBOX if kind is ImpulseKind.BOREDOM_LOBBY
+                EffectiveActivity.READ_INBOX
+                if kind is ImpulseKind.BOREDOM_LOBBY
                 else EffectiveActivity.MEMORY_REMINISCE
             )
             completed = any(record.metadata.get("action") == action for record in records)
@@ -95,7 +107,11 @@ class IdleImpulseRuntime:
             self._completed_loop_id = item_id
 
     def record_start(
-        self, decision: LastImpulseSnapshot, *, started: bool, baseline: int,
+        self,
+        decision: LastImpulseSnapshot,
+        *,
+        started: bool,
+        baseline: int,
         open_loop_id: int | None = None,
     ) -> None:
         """交给仲裁器记录准入结果与时间线边界。"""
@@ -125,8 +141,9 @@ def _available(heartbeat: Heartbeat) -> bool:
         and not heartbeat._reply_outbox.pending
         and not heartbeat._config.roleplay_mode
         and heartbeat._permissions.check(ACTION_CALL_ORGAN).allowed
-        and (heartbeat._body is None
-             or heartbeat._body.refusal_reason(CallPurpose.OPTIONAL) is None)
+        and (
+            heartbeat._body is None or heartbeat._body.refusal_reason(CallPurpose.OPTIONAL) is None
+        )
     )
 
 
@@ -139,13 +156,18 @@ async def _choose(heartbeat: Heartbeat) -> None:
     if selected is not None:
         candidates.add(ImpulseKind.OPEN_LOOP)
     initiative = heartbeat._initiative
-    if (initiative.can_consider and initiative.global_ready(now)
-            and await _initiative_residence_ready(heartbeat, now)
-            and await _collect_candidates(heartbeat, now)):
+    if (
+        initiative.can_consider
+        and initiative.global_ready(now)
+        and await _initiative_residence_ready(heartbeat, now)
+        and await _collect_candidates(heartbeat, now)
+    ):
         candidates.add(ImpulseKind.SOCIAL_OUTREACH)
     tracker = heartbeat._exploration
     if await asyncio.to_thread(
-        tracker.ready, now, tier=heartbeat._current_strategy().effective_tier,
+        tracker.ready,
+        now,
+        tier=heartbeat._current_strategy().effective_tier,
         night=bool(reading and reading.sleep.night),
     ):
         candidates.add(ImpulseKind.EXPLORE_INTEREST)
@@ -155,9 +177,11 @@ async def _choose(heartbeat: Heartbeat) -> None:
     if heartbeat._navigation.platforms() and drive.ready(heartbeat, BoredomActionKind.READ_INBOX):
         candidates.add(ImpulseKind.BOREDOM_LOBBY)
     organ = resolve_task_organ("summarizer", "nightly_reflection", heartbeat._available_organs)
-    if (organ in heartbeat._available_organs
-            and drive.ready(heartbeat, BoredomActionKind.MEMORY_REMINISCE)
-            and await drive.has_reminiscence_material(heartbeat)):
+    if (
+        organ in heartbeat._available_organs
+        and drive.ready(heartbeat, BoredomActionKind.MEMORY_REMINISCE)
+        and await drive.has_reminiscence_material(heartbeat)
+    ):
         candidates.add(ImpulseKind.REMINISCE)
     if not _available(heartbeat):
         return
@@ -191,7 +215,9 @@ async def _choose(heartbeat: Heartbeat) -> None:
             await drive.maybe_start(heartbeat, only=BoredomActionKind.MEMORY_REMINISCE)
     started = heartbeat._thought is not None
     runtime.record_start(
-        decision, started=started, baseline=baseline,
+        decision,
+        started=started,
+        baseline=baseline,
         open_loop_id=selected.id if decision.kind is ImpulseKind.OPEN_LOOP and selected else None,
     )
     metadata = asdict(decision)
@@ -199,6 +225,9 @@ async def _choose(heartbeat: Heartbeat) -> None:
     metadata["started"] = started
     reason = decision.reason if started else "胜出后被执行入口拒绝或机会已消失"
     await heartbeat._timeline.async_append(
-        EVENT_IMPULSE_DECIDED, reason, ActorType.ME,
-        visibility=VisibilityScope.PRIVATE, metadata=metadata,
+        EVENT_IMPULSE_DECIDED,
+        reason,
+        ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata=metadata,
     )

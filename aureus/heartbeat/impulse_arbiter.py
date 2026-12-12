@@ -58,7 +58,11 @@ class ImpulseArbiter:
     """给已通过准入检查的冲动打分，跟踪完成与拒绝的冷却。"""
 
     def __init__(
-        self, *, minimum: float = 0.35, penalty: float = 0.25, jitter: float = 0.08,
+        self,
+        *,
+        minimum: float = 0.35,
+        penalty: float = 0.25,
+        jitter: float = 0.08,
         random: Random | None = None,
     ) -> None:
         self._minimum, self._penalty, self._jitter = minimum, penalty, jitter
@@ -68,22 +72,41 @@ class ImpulseArbiter:
         self.last: LastImpulseSnapshot | None = None
 
     def decide(
-        self, now: datetime, signals: ImpulseSignals, eligible: Collection[ImpulseKind],
+        self,
+        now: datetime,
+        signals: ImpulseSignals,
+        eligible: Collection[ImpulseKind],
     ) -> LastImpulseSnapshot | None:
         """只选出达到门槛的最高分冲动。"""
         scores = _scores(now, signals)
         ranked = sorted(
-            ((max(0.0, score - self._repeat(now, kind)
-                  + self._random.uniform(-self._jitter, self._jitter)), kind, reason)
-             for kind, (score, reason) in scores.items()
-             if kind in eligible and self._retry_at.get(kind, now) <= now),
-            key=lambda item: item[0], reverse=True,
+            (
+                (
+                    max(
+                        0.0,
+                        score
+                        - self._repeat(now, kind)
+                        + self._random.uniform(-self._jitter, self._jitter),
+                    ),
+                    kind,
+                    reason,
+                )
+                for kind, (score, reason) in scores.items()
+                if kind in eligible and self._retry_at.get(kind, now) <= now
+            ),
+            key=lambda item: item[0],
+            reverse=True,
         )
         if not ranked or ranked[0][0] < self._minimum:
             return None
         score, kind, reason = ranked[0]
         return LastImpulseSnapshot(
-            kind, LABELS[kind], score, ranked[1][1] if len(ranked) > 1 else None, now, reason,
+            kind,
+            LABELS[kind],
+            score,
+            ranked[1][1] if len(ranked) > 1 else None,
+            now,
+            reason,
         )
 
     def record_start(self, decision: LastImpulseSnapshot, *, started: bool) -> None:

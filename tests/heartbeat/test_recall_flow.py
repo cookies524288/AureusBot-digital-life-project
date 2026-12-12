@@ -172,9 +172,9 @@ class MemoryEnv:
                     "persona": {"immutable": "温和。"},
                 }
             ),
-            config=(heartbeat or HeartbeatConfig(
-                recent_message_limit=1, shutdown_grace_seconds=0
-            )).model_copy(update={"planner_subagent_enabled": subagent}),
+            config=(
+                heartbeat or HeartbeatConfig(recent_message_limit=1, shutdown_grace_seconds=0)
+            ).model_copy(update={"planner_subagent_enabled": subagent}),
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=self.calendar.timezone,
@@ -336,9 +336,7 @@ async def test_platform_message_id_does_not_exclude_timeline_recall(env: MemoryE
     memory = env.timeline.append("diary_written", "约好一起看木卫二的照片", ActorType.ME)
     env.index_more()
     store = InboxStore(env.database, env.clock)
-    rig = env.build(
-        heartbeat=HeartbeatConfig(message_debounce_mode="off"), inbox_store=store
-    )
+    rig = env.build(heartbeat=HeartbeatConfig(message_debounce_mode="off"), inbox_store=store)
     rig.attach_channel("qq", env.sent.append)
     rig.set_inbox_route_filter(lambda key: key.recipient_id == "room")
     incoming = store.add(
@@ -1004,20 +1002,30 @@ async def test_group_explicit_recall_sees_outside_people_unless_self_recall(
     outside = env.people.meet("qq", "bob", "小蓝")
     assert env.people.link_person_account(alice.id, "wechat", "other-account")
     current, associated, unrelated = "喜欢木卫二蓝笔", "喜欢木卫二画册", "喜欢木卫二橙笔"
-    env.index.publish([
-        HistoricalMemory(
-            MemorySource("sample", "memory", "paragraphs", (person.id,)),
-            text, person.name, person_key=f"aureus:{person.id}",
-        )
-        for person, text in ((alice, current), (linked, associated), (outside, unrelated))
-    ])
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("sample", "memory", "paragraphs", (person.id,)),
+                text,
+                person.name,
+                person_key=f"aureus:{person.id}",
+            )
+            for person, text in ((alice, current), (linked, associated), (outside, unrelated))
+        ]
+    )
     rig = env.build(MemoryConfig(heuristic_recall_enabled=True))
     rig.attach_channel("qq", env.sent.append)
-    rig.submit(Perception(
-        "qq", "alice", "你记得我喜欢什么吗？" if self_recall else "还记得木卫二吗？",
-        VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
-        route=MessageRoute("bot", "group", "room", "incoming"), mentioned=True,
-    ))
+    rig.submit(
+        Perception(
+            "qq",
+            "alice",
+            "你记得我喜欢什么吗？" if self_recall else "还记得木卫二吗？",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "incoming"),
+            mentioned=True,
+        )
+    )
     await rig.beat()
     await rig.wait_for_thought()
     await rig.beat()
@@ -1035,21 +1043,31 @@ async def test_group_automatic_recall_stays_on_current_page(env: MemoryEnv) -> N
     outside = env.people.meet("qq", "bob", "小蓝")
     assert env.people.link_person_account(alice.id, "wechat", "other-account")
     current, associated, unrelated = "喜欢木卫二蓝笔", "喜欢木卫二画册", "喜欢木卫二橙笔"
-    env.index.publish([
-        HistoricalMemory(
-            MemorySource("sample", "memory", "paragraphs", (person.id,)),
-            text, person.name, person_key=f"aureus:{person.id}",
-        )
-        for person, text in ((alice, current), (linked, associated), (outside, unrelated))
-    ])
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("sample", "memory", "paragraphs", (person.id,)),
+                text,
+                person.name,
+                person_key=f"aureus:{person.id}",
+            )
+            for person, text in ((alice, current), (linked, associated), (outside, unrelated))
+        ]
+    )
     env.organs.keywords = None
     rig = env.build(MemoryConfig(heuristic_recall_enabled=True))
     rig.attach_channel("qq", env.sent.append)
-    rig.submit(Perception(
-        "qq", "alice", "还记得木卫二吗？",
-        VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT,
-        route=MessageRoute("bot", "group", "room", "incoming"), mentioned=True,
-    ))
+    rig.submit(
+        Perception(
+            "qq",
+            "alice",
+            "还记得木卫二吗？",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "incoming"),
+            mentioned=True,
+        )
+    )
     await rig.beat()
     await rig.wait_for_thought()
     await rig.beat()
@@ -1388,9 +1406,10 @@ async def test_planner_input_reinforces_once_even_when_silent(
     assert text in requests[1].tool_history[0].results[0].content
     assert any(msg.kind is MessageKind.REPLY for msg in env.sent) == (finish == "reply")
     with closing(open_connection(env.database)) as conn:
-        assert [tuple(row) for row in conn.execute(
-            "SELECT item_key, reinforce_count FROM memory_reinforcement"
-        )] == [(source.encode(), 1)]
+        assert [
+            tuple(row)
+            for row in conn.execute("SELECT item_key, reinforce_count FROM memory_reinforcement")
+        ] == [(source.encode(), 1)]
 
 
 @pytest.mark.asyncio
@@ -1400,10 +1419,12 @@ async def test_query_preview_only_reinforces_visible_memory(
 ) -> None:
     sources = [MemorySource("fixture", "memory", "paragraphs", (n,)) for n in range(2)]
     texts = ["木卫二" + word * 210 for word in ("甲", "乙")]
-    env.index.publish([
-        HistoricalMemory(source, text, recorded_at=env.clock.now())
-        for source, text in zip(sources, texts, strict=True)
-    ])
+    env.index.publish(
+        [
+            HistoricalMemory(source, text, recorded_at=env.clock.now())
+            for source, text in zip(sources, texts, strict=True)
+        ]
+    )
     monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
     migration = _alembic_config()
     command.stamp(migration, "0003_expression_runtime_versions")
@@ -1418,17 +1439,26 @@ async def test_query_preview_only_reinforces_visible_memory(
         slices.append(payload.get("preview", payload.get("content", "")))
         tool = ToolCall("stop", "stop", {})
         if len(slices) == 1 and read_tail:
-            tool = ToolCall("read_tool_result", "page", {
-                "result_id": payload["result_id"], "offset": 300, "limit": 860,
-            })
+            tool = ToolCall(
+                "read_tool_result",
+                "page",
+                {
+                    "result_id": payload["result_id"],
+                    "offset": 300,
+                    "limit": 860,
+                },
+            )
         return OrganResponse("planner", "", tool_calls=(tool,))
 
     monkeypatch.setattr(env.organs, "call", call)
     await env.exchange(env.build(heartbeat=HeartbeatConfig(tool_result_preview_chars=300)))
-    expected = {source.encode() for source, text in zip(sources, texts, strict=True)
-                if any(text[-8:] in part for part in slices)}
+    expected = {
+        source.encode()
+        for source, text in zip(sources, texts, strict=True)
+        if any(text[-8:] in part for part in slices)
+    }
     assert len(expected) == (2 if read_tail else 1)
     with closing(open_connection(env.database)) as conn:
-        assert dict(conn.execute(
-            "SELECT item_key, reinforce_count FROM memory_reinforcement"
-        )) == {key: 1 for key in expected}
+        assert dict(conn.execute("SELECT item_key, reinforce_count FROM memory_reinforcement")) == {
+            key: 1 for key in expected
+        }

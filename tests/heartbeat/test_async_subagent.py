@@ -18,9 +18,15 @@ from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 _FIRST = ToolCall("subagent", "first", {"task": "查A"})
 _SECOND = ToolCall("subagent", "second", {"task": "查B"})
-_REPLY = ToolCall("reply", "reply", {
-    "monologue": "我先说一声。", "addressed_to_me": "yes", "followup_seconds": 20,
-})
+_REPLY = ToolCall(
+    "reply",
+    "reply",
+    {
+        "monologue": "我先说一声。",
+        "addressed_to_me": "yes",
+        "followup_seconds": 20,
+    },
+)
 _WAIT = ToolCall("wait", "wait", {"seconds": 60})
 
 

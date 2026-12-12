@@ -7,15 +7,17 @@ from aureus.organs import OrganRequest
 from aureus.organs.llm_tools import encode_tool_history, encode_tools
 from aureus.organs.prompts import PromptStore
 
-_PERSONA_KEYS = frozenset({
-    "identity_name",
-    "identity_aliases",
-    "identity_gender",
-    "identity_birthday",
-    "identity_age",
-    "identity_user",
-    "persona_layer",
-})
+_PERSONA_KEYS = frozenset(
+    {
+        "identity_name",
+        "identity_aliases",
+        "identity_gender",
+        "identity_birthday",
+        "identity_age",
+        "identity_user",
+        "persona_layer",
+    }
+)
 
 
 def model_context_text(request: OrganRequest, prompts: PromptStore | None = None) -> str:
@@ -24,9 +26,11 @@ def model_context_text(request: OrganRequest, prompts: PromptStore | None = None
     system = render_prompt(_without_persona(request.system_context), overrides).strip()
     preceding = [render_prompt(text, overrides) for _, text in request.preceding_messages]
     history = [
-        message["content"] if message["role"] == "tool"
+        message["content"]
+        if message["role"] == "tool"
         else json.dumps(message["tool_calls"], ensure_ascii=False)
-        for message in encode_tool_history(request.tool_history) if request.tools
+        for message in encode_tool_history(request.tool_history)
+        if request.tools
     ]
     tools = json.dumps(encode_tools(request.tools), ensure_ascii=False) if request.tools else ""
     return "\n\n".join(

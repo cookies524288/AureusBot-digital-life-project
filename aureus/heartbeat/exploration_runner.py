@@ -105,7 +105,8 @@ class ExplorationTracker:
                 count = max(count, self.config.max_per_day)
             self.state = rules.ExplorationState(count, records[-1].timestamp if records else None)
             self.last_explored = {
-                interest: r.timestamp for r in records
+                interest: r.timestamp
+                for r in records
                 if type(interest := r.metadata.get("interest_id")) is int
             }
             self._day, self._restored, self.failed = day, True, False
@@ -124,18 +125,31 @@ class ExplorationTracker:
             self._day = self.calendar.day_of(now)
 
     def ready(
-        self, now: datetime, *, tier: EnergyTier | None, night: bool, curiosity: bool = False,
+        self,
+        now: datetime,
+        *,
+        tier: EnergyTier | None,
+        night: bool,
+        curiosity: bool = False,
     ) -> bool:
         """判断兴趣、预算和冷却，不消耗探索名额。"""
         if not self.config.enabled or self.failed or not self._restored:
             return False
         items = self.interests.active() if self.interests is not None else []
         return rules.decide(
-            now=now, config=self.config, state=self.state,
-            interests=[rules.InterestStatus(item.id, self.last_explored.get(item.id))
-                       for item in items],
-            effective_tier=tier, night=night, halted=False, busy=False, cautious=False,
-            has_search=self.search is not None, has_organ=self.has_organ,
+            now=now,
+            config=self.config,
+            state=self.state,
+            interests=[
+                rules.InterestStatus(item.id, self.last_explored.get(item.id)) for item in items
+            ],
+            effective_tier=tier,
+            night=night,
+            halted=False,
+            busy=False,
+            cautious=False,
+            has_search=self.search is not None,
+            has_organ=self.has_organ,
             curiosity=curiosity,
         ).allowed
 
@@ -162,7 +176,8 @@ class ExplorationTracker:
                 state=self.state,
                 interests=[
                     rules.InterestStatus(item.id, self.last_explored.get(item.id))
-                    for item in items if topic is None or item.text == topic
+                    for item in items
+                    if topic is None or item.text == topic
                 ],
                 effective_tier=tier,
                 night=night,
@@ -195,7 +210,11 @@ class ExplorationTracker:
         return self._start(now, item.text, interest_id=interest_id)
 
     def _start(
-        self, now: datetime, query: str, *, interest_id: int | None = None,
+        self,
+        now: datetime,
+        query: str,
+        *,
+        interest_id: int | None = None,
         open_loop_id: int | None = None,
     ) -> TimelineRecord | None:
         metadata = {"interest_id": interest_id, "query": query}
@@ -219,7 +238,9 @@ class ExplorationTracker:
         return record
 
     async def finish(
-        self, started: TimelineRecord, outcome: ExplorationOutcome,
+        self,
+        started: TimelineRecord,
+        outcome: ExplorationOutcome,
     ) -> tuple[int | None, OpenLoopDraft | None]:
         """保存真实探索结果，返回可闭环的未完之事编号。"""
         finding_id = None
@@ -260,14 +281,18 @@ class ExplorationTracker:
             logger.exception("探索结果写失败，本次运行停止探索")
             return None, None
         completed = outcome.outcome in (
-            rules.ExplorationResult.FOUND, rules.ExplorationResult.BORING,
+            rules.ExplorationResult.FOUND,
+            rules.ExplorationResult.BORING,
             rules.ExplorationResult.NO_RESULTS,
         )
         share = None
         if finding_id is not None:
             title = f"想分享探索收获：{started.metadata['query']}"
             share = OpenLoopDraft(
-                title[:MAX_OPEN_LOOP_TITLE], "share", "exploration", detail=f"finding:{finding_id}",
+                title[:MAX_OPEN_LOOP_TITLE],
+                "share",
+                "exploration",
+                detail=f"finding:{finding_id}",
             )
         return open_loop_id if completed and type(open_loop_id) is int else None, share
 

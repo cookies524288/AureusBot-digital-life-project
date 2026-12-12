@@ -78,7 +78,9 @@ class SpacePlanner(ScriptedOrgans):
         if request.context.get("task") == "lobby":
             assert "visit_qzone" in {tool.name for tool in request.tools}
             return OrganResponse(
-                "planner", "", tool_calls=(ToolCall("visit_qzone", "visit", {}),),
+                "planner",
+                "",
+                tool_calls=(ToolCall("visit_qzone", "visit", {}),),
             )
         if request.context.get("task") != "qzone_visit":
             return await super().call(request)
@@ -216,7 +218,9 @@ async def test_idle_heartbeat_planner_browses_and_attaches_person(space_rig) -> 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("unified", [True, False])
 async def test_boredom_qzone_clears_after_confirmed_browse(
-    space_rig, tmp_path: Path, unified: bool,
+    space_rig,
+    tmp_path: Path,
+    unified: bool,
 ) -> None:
     rig, _, transport, _ = space_rig
     calendar = BudgetCalendar(UTC)
@@ -238,9 +242,12 @@ async def test_boredom_qzone_clears_after_confirmed_browse(
         )
         heartbeat._boredom_stimulation.enabled = True
         if unified:
-            heartbeat._config = heartbeat._config.model_copy(update={
-                "unified_lobby_wakeup_enabled": True, "lobby_idle_wakeup_minutes": 60,
-            })
+            heartbeat._config = heartbeat._config.model_copy(
+                update={
+                    "unified_lobby_wakeup_enabled": True,
+                    "lobby_idle_wakeup_minutes": 60,
+                }
+            )
             await heartbeat.beat()
         rig.clock.advance(timedelta(minutes=20))
         await heartbeat.beat()

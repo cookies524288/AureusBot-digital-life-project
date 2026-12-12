@@ -30,6 +30,13 @@ class PlannerContinuation:
             return ()
         last = self.history[-1]
         result = last.results[-1]
-        return (*self.history[:-1], replace(last, results=(
-            *last.results[:-1], replace(result, content=f"{result.content}\n{screen}"),
-        )))
+        return (
+            *self.history[:-1],
+            replace(
+                last,
+                results=(
+                    *last.results[:-1],
+                    replace(result, content=f"{result.content}\n{screen}"),
+                ),
+            ),
+        )
