@@ -1,6 +1,7 @@
 """慢网页请求的耗时日志：只含方法、路由模板、状态码和毫秒数（D207）。"""
 
 import logging
+from contextlib import ExitStack
 
 import pytest
 from fastapi import FastAPI, Request, WebSocket
@@ -102,3 +103,18 @@ def test_stage_timings_use_request_clock(caplog: pytest.LogCaptureFixture) -> No
 
     assert TestClient(app).get("/staged").json() == {"ready": True}
     assert "duration_ms=1500.0 core_ms=500.0" in caplog.text
+
+
+def test_timeout_logs_elapsed_time_before_core_stage_exits(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = build_app(FakeMonotonic(0.5))
+    with ExitStack() as pending:
+
+        @app.get("/pending", status_code=504)
+        async def timeout(request: Request) -> dict[str, bool]:
+            pending.enter_context(request_stage(request.scope, "planner_unread"))
+            return {"ready": False}
+
+        assert TestClient(app).get("/pending").status_code == 504
+        assert "status=504 duration_ms=1000.0 planner_unread_ms=500.0" in caplog.text

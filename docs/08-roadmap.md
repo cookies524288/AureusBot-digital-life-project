@@ -376,7 +376,7 @@
 | 3.239 | D373 | [规划器回忆与长期记忆衰减](tasks/3.239-planner-memory-retention.md) | 已合入，待实机验收 |
 | 3.240 | D374 | [运行时重复告警与延迟修复](tasks/3.240-runtime-failures.md) | 离线复审通过，待实机验收 |
 | 3.241 | D375、D376 | [空闲联想、内心独白与观察页待办事项](tasks/3.241-associative-thoughts.md) | 待实机验收 |
-| 3.242 | D377 | [总览和观察页分区加载与焦点批读](tasks/3.242-responsive-console.md) | 实现中 |
+| 3.242 | D377 | [总览和观察页分区加载与焦点批读](tasks/3.242-responsive-console.md) | 已完成，待实机验收 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：

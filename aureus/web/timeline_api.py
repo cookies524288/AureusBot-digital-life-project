@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Protocol
@@ -357,7 +358,7 @@ async def _read_timeline_core(
 async def _read_overview_core(
     request: Request,
     describe_state: Callable[[], Awaitable[str]],
-    read_planner_ui: Callable[[], Awaitable[object]] | None,
+    read_planner_ui: Callable[[AbstractContextManager[None]], Awaitable[object]] | None,
     read_idle_choices: Callable[[], Awaitable[tuple[list[dict[str, object]], object]]] | None,
     read_live_fields: Callable[[], tuple[ConversationKey | None, bool, dict[str, Any]]],
 ) -> tuple[ConversationKey | None, bool, dict[str, Any]]:
@@ -365,7 +366,11 @@ async def _read_overview_core(
     with request_stage(request.scope, "state"):
         state_text = await describe_state()
     with request_stage(request.scope, "planner"):
-        planner_ui = await read_planner_ui() if read_planner_ui is not None else None
+        planner_ui = (
+            await read_planner_ui(request_stage(request.scope, "planner_unread"))
+            if read_planner_ui is not None
+            else None
+        )
     with request_stage(request.scope, "live"):
         background_key, paused, fields = read_live_fields()
     fields["state_text"] = state_text

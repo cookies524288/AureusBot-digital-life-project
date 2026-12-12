@@ -30,10 +30,12 @@ def request_stage(scope: Scope, name: str) -> Iterator[None]:
         yield
         return
     started = clock()
+    stages = scope.setdefault("aureus_timing_stages", {})
+    stages[name] = (started, None)
     try:
         yield
     finally:
-        scope.setdefault("aureus_timing_stages", {})[name] = clock() - started
+        stages[name] = (started, clock())
 
 
 class RequestTimingMiddleware:
@@ -74,10 +76,11 @@ class RequestTimingMiddleware:
         finally:
             if status is None:
                 status = "disconnected"
-            self._record(scope, status, self._clock() - started)
+            self._record(scope, status, started, self._clock())
 
-    def _record(self, scope: Scope, status: str, duration: float) -> None:
+    def _record(self, scope: Scope, status: str, started: float, finished: float) -> None:
         """按耗时决定级别；快请求不占日志。"""
+        duration = finished - started
         if duration >= SLOW_REQUEST_ERROR_SECONDS:
             level = logging.ERROR
         elif duration >= SLOW_REQUEST_WARNING_SECONDS:
@@ -87,7 +90,11 @@ class RequestTimingMiddleware:
         route = scope.get("route")
         template = getattr(route, "path", None) or UNMATCHED_ROUTE
         # 过桥超时后，核心线程仍可能在退出阶段时补写耗时。
-        stages = scope.get("aureus_timing_stages", {}).copy()
+        stages = {
+            name: (finished if end is None else min(end, finished)) - begin
+            for name, (begin, end) in scope.get("aureus_timing_stages", {}).copy().items()
+            if begin <= finished
+        }
         logger.log(
             level,
             "网页请求耗时 method=%s route=%s status=%s duration_ms=%.1f%s",

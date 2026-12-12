@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
@@ -239,7 +240,9 @@ class PlannerNavigation:
         total = sum(row.unread_total for row in rows)
         return f"【当前界面】{current} ｜ 其他会话未读：共 {total} 条 {counts}"
 
-    async def snapshot(self) -> PlannerUiSnapshot:
+    async def snapshot(
+        self, unread_stage: AbstractContextManager[None] | None = None
+    ) -> PlannerUiSnapshot:
         """只公开界面位置和全局未读数量。"""
         entry = self.current
         inbox = self.host._platform_inbox
@@ -255,13 +258,15 @@ class PlannerNavigation:
         lobby = self.pending_lobby is not None or (
             thought is not None and thought.task.get_name() == LOBBY_TASK
         )
-        rows = await self.directory.unread_overview()
+        with unread_stage if unread_stage is not None else nullcontext():
+            rows = await self.directory.unread_overview()
+            unread_total = sum(row.unread_total for row in rows)
         return PlannerUiSnapshot(
             mode="in_conversation" if entry else "lobby" if lobby else "idle",
             platform=entry.key.platform if entry else None,
             kind=("group" if entry.key.kind == "group" else "private") if entry else None,
             conversation_name=entry.display_name if entry else None,
-            unread_total=sum(row.unread_total for row in rows),
+            unread_total=unread_total,
         )
 
     async def tool(self, request: NavigationRequest) -> str | Plan:
@@ -843,6 +848,8 @@ class PlannerNavigation:
         return destination(self, key)
 
 
-async def planner_ui_snapshot(self: Heartbeat) -> PlannerUiSnapshot:
+async def planner_ui_snapshot(
+    self: Heartbeat, unread_stage: AbstractContextManager[None] | None = None
+) -> PlannerUiSnapshot:
     """读取控制台顶栏的脱敏快照。"""
-    return await self._navigation.snapshot()
+    return await self._navigation.snapshot(unread_stage)

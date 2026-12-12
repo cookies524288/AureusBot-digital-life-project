@@ -38,6 +38,8 @@
 
 ## 网页与观测
 
+总览慢请求中，`planner_ms` 包含 `planner_unread_ms`。后者覆盖未读目录查询与数量汇总，含调度等待。跨线程调用超时时，仍在执行的阶段计至网页请求结束。[请求计时](../../aureus/web/request_timing.py) · [规划器快照](../../aureus/heartbeat/heartbeat_navigation.py)
+
 - **HTTP**：`create_app_from_context(WebAppContext)` 装配路由；`WebCoreDeps`、`WebStoreDeps`、`WebServiceDeps` 和 `WebFeatureFlags` 明确区分核心对象、数据、服务和开关。跨事件循环执行核心操作走 `CoreBridge.call/run`。离线导出接口时使用 `build_schema_app`。[装配](../../aureus/web/server.py) · [上下文](../../aureus/web/app_context.py) · [跨线程桥](../../aureus/web/core_bridge.py) · [HTTP 目录](http.md)
 - **实时通知**：心跳用 `LiveEventHub.publish(LiveEvent(...))` 推送最小标识。主题有 `inbox`、`chat`、`timeline`、`round`、`viewport`、`resources`、`console`、`resync`、`ping`。网页从同源 `/ws` 接收 `type: event`、`topic`、`data`；断线补拉和权限检查仍走原读接口。网页发言携带 `text`，可用 `request_id` 对应入队确认。[主题与发布](../../aureus/heartbeat/live.py) · [连接与消息帧](../../aureus/web/chat_socket.py) · [前端订阅](../../frontend/aureus-console/src/lib/console-live.ts)
 - **观察台 `monitor`**：主控制台 `/monitor` 消费观察 API；`MonitorReader` 另外提供只读的采样、时间线、用量和身份版本查询。扩展读数时核实无采样和关闭机制两种状态。[观察 API](../../aureus/web/monitor_api.py) · [只读查询](../../aureus/monitor/reader.py) · [控制台页面](frontend.md)

@@ -1178,6 +1178,7 @@ def test_overview_before_and_after_the_first_beat(rig: Rig) -> None:
         "stale": False,
         "vital_signs": None,
         "open_loops": [],
+        "thought_todos": [],
         "last_impulse": None,
     }
     rig.heartbeat.cognitive_state = CognitiveState(
