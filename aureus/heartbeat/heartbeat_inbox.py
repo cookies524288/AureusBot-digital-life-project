@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from aureus.attention import (
     Priority,
 )
-from aureus.heartbeat import heartbeat_flow
+from aureus.heartbeat import heartbeat_flow, thought_slot
 from aureus.heartbeat.conversation import (
     _Heard,
     _RoundTrace,
@@ -675,9 +675,14 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         or not chat.current(item, heard.perception)
     ):
         return
-    task = asyncio.create_task(self._conversation._think(job), name="aureus-chat-recheck")
-    task.add_done_callback(self._on_thought_done)
-    self._thought = _Thought(task, (heard,), job.strategy, round_trace=trace)
+    thought_slot.start(
+        self,
+        self._conversation._think(job),
+        name="aureus-chat-recheck",
+        strategy=job.strategy,
+        replying_to=(heard,),
+        round_trace=trace,
+    )
 
 
 def _residence_waiting_for_delivery(self: Heartbeat) -> bool:

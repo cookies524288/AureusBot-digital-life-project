@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from aureus.heartbeat.conversation import _Heard, _Thought
+from aureus.heartbeat import thought_slot
+from aureus.heartbeat.conversation import _Heard
 from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent_manager import SubagentManager, SubagentsSnapshot, SubagentTaskRecord
@@ -131,6 +131,10 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         queued.remove(callback)
     if not allows_subagent(self, target):
         return
-    task = asyncio.create_task(self._conversation._think(job), name=CALLBACK_TASK)
-    task.add_done_callback(self._on_thought_done)
-    self._thought = _Thought(task, internal, job.strategy)
+    thought_slot.start(
+        self,
+        self._conversation._think(job),
+        name=CALLBACK_TASK,
+        strategy=job.strategy,
+        replying_to=internal,
+    )

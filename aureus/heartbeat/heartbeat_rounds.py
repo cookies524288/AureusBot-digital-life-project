@@ -11,14 +11,13 @@ from typing import TYPE_CHECKING, Any
 
 from aureus.agenda.open_loops import OpenLoopStore
 from aureus.common import HeartbeatConfig
-from aureus.heartbeat import heartbeat_flow, subagent_callbacks
+from aureus.heartbeat import heartbeat_flow, subagent_callbacks, thought_slot
 from aureus.heartbeat.conversation import (
     ConversationFlow,
     _Heard,
     _PlannerRun,
     _ReplyJob,
     _RoundTrace,
-    _Thought,
     with_mention_pull,
 )
 from aureus.heartbeat.conversation import (
@@ -342,12 +341,10 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         run = _PlannerRun()
         job = replace(job, planner_run=run)
     start_images = self._schedule_background_images(job, trace.id)
-    task = asyncio.create_task(
-        self._conversation._think(job, self._register_judgment), name="aureus-thought"
-    )
-    task.add_done_callback(self._on_thought_done)
-    self._thought = _Thought(
-        task=task,
+    thought_slot.start(
+        self,
+        self._conversation._think(job, self._register_judgment),
+        name="aureus-thought",
         replying_to=batch,
         strategy=job.strategy,
         planner_run=run,
