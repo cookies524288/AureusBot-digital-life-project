@@ -75,6 +75,7 @@ DEFAULT_EMOJI_COUNT = 2000
 DEFAULT_INBOX_COUNT = 20000
 DEFAULT_VECTOR_COUNT = 5000
 DEFAULT_DURATION_SECONDS = 60.0
+LOOP_PROBE_SECONDS = 0.1
 DEFAULT_SERIAL_REQUESTS = 100
 DEFAULT_SEED = 20261129
 DEFAULT_WORKDIR = Path(__file__).resolve().parent.parent / ".bench"
@@ -713,12 +714,16 @@ async def _request_worker(
     deadline: float,
     stop: asyncio.Event,
     stats: RequestStats,
+    windows: "WindowReport | None" = None,
 ) -> None:
     """一直请求到 deadline；单次失败按非 2xx 计数，不中断这一轮。"""
     while not stop.is_set() and time.perf_counter() < deadline:
         started = time.perf_counter()
         status = await endpoint.request(client, worker)
-        stats.add(endpoint.name, (time.perf_counter() - started) * 1000.0, status)
+        finished = time.perf_counter()
+        stats.add(endpoint.name, (finished - started) * 1000.0, status)
+        if windows is not None:
+            windows.record_request(endpoint.name, started, finished)
         if endpoint.pause_seconds:
             await asyncio.sleep(endpoint.pause_seconds)
 
@@ -832,6 +837,16 @@ def _timeline_writer(timeline: TimelineDatabase) -> Callable[[], object]:
 
 
 @dataclass
+class _LoopDelay:
+    """当窗事件循环回调次数和最迟一次的相对时间。"""
+
+    count: int = 0
+    max_ms: float | None = None
+    due_ms: float | None = None
+    observed_ms: float | None = None
+
+
+@dataclass
 class WindowReport:
     """每个窗口只保留当窗样本，报告刷盘后复用采样容器。"""
 
@@ -840,6 +855,42 @@ class WindowReport:
     scale: Scale
     expected_windows: int
     number: int = 0
+    _origin: float = field(init=False)
+    _timer: asyncio.TimerHandle | None = field(default=None, init=False)
+    _peaks: dict[str, tuple[float, float]] = field(default_factory=dict, init=False)
+    _delay: _LoopDelay = field(default_factory=_LoopDelay, init=False)
+
+    def start(self, origin: float) -> None:
+        """请求与调度诊断共用负载起点，不在换窗时重置。"""
+        self._origin = origin
+        self._schedule_probe(origin)
+
+    def _schedule_probe(self, now: float) -> None:
+        self._timer = asyncio.get_running_loop().call_later(
+            LOOP_PROBE_SECONDS, self._observe_loop, now + LOOP_PROBE_SECONDS
+        )
+
+    def _observe_loop(self, due: float) -> None:
+        observed = time.perf_counter()
+        delay_ms = max(0.0, observed - due) * 1000.0
+        self._delay.count += 1
+        if self._delay.max_ms is None or delay_ms > self._delay.max_ms:
+            self._delay.max_ms = delay_ms
+            self._delay.due_ms = (due - self._origin) * 1000.0
+            self._delay.observed_ms = (observed - self._origin) * 1000.0
+        self._schedule_probe(observed)
+
+    def stop(self) -> None:
+        """停止本轮的调度探针。"""
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def record_request(self, name: str, started: float, finished: float) -> None:
+        """在请求完成时归窗，保留首个最长请求的完整起止点。"""
+        peak = self._peaks.get(name)
+        if peak is None or finished - started > peak[1] - peak[0]:
+            self._peaks[name] = (started, finished)
 
     def write(
         self,
@@ -865,6 +916,14 @@ class WindowReport:
             window=self.number,
             expected_windows=self.expected_windows,
             window_seconds=self.seconds,
+            peak_requests={
+                name: {
+                    "start_ms": (started - self._origin) * 1000.0,
+                    "end_ms": (finished - self._origin) * 1000.0,
+                }
+                for name, (started, finished) in self._peaks.items()
+            },
+            loop_delay=asdict(self._delay),
             missing_endpoints=missing,
             active_tasks=len(asyncio.all_tasks()),
             python_heap_bytes=tracemalloc.get_traced_memory()[0],
@@ -877,6 +936,8 @@ class WindowReport:
             raise RuntimeError(f"第 {self.number} 窗缺样 {missing}，请求失败 {stats.failures}")
         stats.durations.clear()
         stats.failures.clear()
+        self._peaks.clear()
+        self._delay = _LoopDelay()
 
 
 async def run_bench(
@@ -913,6 +974,8 @@ async def run_bench(
             observing = True
 
             start = time.perf_counter()
+            if windows is not None:
+                windows.start(start)
             deadline = start + duration
             stop = asyncio.Event()
             background = []
@@ -934,7 +997,9 @@ async def run_bench(
                 for endpoint in endpoints:
                     for worker in range(endpoint.concurrency):
                         group.create_task(
-                            _request_worker(client, endpoint, worker, deadline, stop, stats)
+                            _request_worker(
+                                client, endpoint, worker, deadline, stop, stats, windows
+                            )
                         )
                 for interval, action in background:
                     group.create_task(_background_writer(stop, interval, action))
@@ -960,6 +1025,8 @@ async def run_bench(
                     no_writers,
                 )
     finally:
+        if windows is not None:
+            windows.stop()
         if observing:
             remove_write_timing_observer(write_stats.record)
     return stats, write_stats

@@ -19,7 +19,7 @@
 | 找页面、分区加载、公共组件、图标、材质和动效 | [前端 · 控制台开发](frontend.md) | `consoleDestinations`、`monitorKeys`、`src/ui`、`tokens.css` |
 | 比对当前源码和待发控制台资源 | [前端 · 控制台开发](frontend.md) | `build_console.py --check`、`--verify-only` |
 | 制作带源码的发行安装包、核对第三方通知 | [验证和发布](frontend.md#验证和发布) | `release_source.py --wheel`、`console_notices.py`、`/console/source.zip` |
-| 排查写入超限、核对候选环境及压测数据、运行分层检查 | [后端 · 网页与观测](backend.md#网页与观测)、[开发守则](../11-dev-guide.md) | `WriteTiming`、`max_held_sample`、`bench-state.json`、`check_aureus_source`、`scripts.check_soak` |
+| 排查写入超限、核对候选环境及压测数据、运行分层检查 | [后端 · 网页与观测](backend.md#网页与观测)、[开发守则](../11-dev-guide.md) | `WriteTiming`、`max_held_sample`、`bench-state.json`、`check_aureus_source`、`scripts.check_soak`、`peak_requests`、`loop_delay` |
 | 查运行参数名、默认值、范围和生效方式 | [运行配置参考表](config.md) | `body`、`heartbeat`、`qzone` 等配置节 |
 | 查 HTTP 方法、路径及输入输出 | [HTTP 接口参考表](http.md) | 方法、路径、请求参数和响应模型 |
 | 查既有时间线事件及落盘字符串 | [时间线事件标签](events.md) | `EVENT_REPLY_DELIVERED`、`EVENT_BOREDOM_RELIEVED` |

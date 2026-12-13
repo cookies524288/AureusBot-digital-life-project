@@ -1,11 +1,14 @@
 """合成压测分窗验收（D382）。"""
 
+import asyncio
 import json
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict, replace
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -112,7 +115,18 @@ async def test_approval_worker_rotates_targets_and_changes_verdict(
                         assert dict(database.execute(query)) == expected
 
 
-def test_window_report_persists_independent_samples(tmp_path: Path) -> None:
+def test_window_report_persists_independent_samples(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timers: list[asyncio.TimerHandle] = []
+    stop = bench.WindowReport.stop
+
+    def observe_stop(windows: bench.WindowReport) -> None:
+        assert windows._timer is not None
+        timers.append(windows._timer)
+        stop(windows)
+
+    monkeypatch.setattr(bench.WindowReport, "stop", observe_stop)
     report = tmp_path / "report.jsonl"
     workdir = tmp_path / "bench"
     args = [
@@ -136,13 +150,25 @@ def test_window_report_persists_independent_samples(tmp_path: Path) -> None:
         "10",
     ]
     assert bench.main(args) == 0
+    [timer] = timers
+    assert timer.cancelled()
     rows = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines()]
     assert [row["window"] for row in rows] == [1, 2]
+    assert rows[-1]["active_tasks"] == 1
     for row in rows:
         assert row["ok"] and row["expected_windows"] == 2
         assert row["active_tasks"] and row["database_bytes"] and row["python_heap_bytes"]
         assert row["writes"] and row["totals"]["non_2xx"] == 0
         assert all(item["count"] and item["p99_ms"] >= 0 for item in row["endpoints"].values())
+        assert row["peak_requests"].keys() == row["endpoints"].keys()
+        for name, peak in row["peak_requests"].items():
+            assert 0 <= peak["start_ms"] <= peak["end_ms"]
+            assert peak["end_ms"] - peak["start_ms"] == pytest.approx(
+                row["endpoints"][name]["max_ms"]
+            )
+        delay = row["loop_delay"]
+        assert delay["count"] > 0 and delay["due_ms"] > 0
+        assert delay["max_ms"] == pytest.approx(max(0, delay["observed_ms"] - delay["due_ms"]))
     with closing(sqlite3.connect(bench.AureusPaths(workdir).database_file)) as database:
         keys = database.execute(
             "SELECT message_id FROM inbox_messages WHERE message_id LIKE 'bench-background-%'"
@@ -152,6 +178,92 @@ def test_window_report_persists_independent_samples(tmp_path: Path) -> None:
         assert numbers == list(range(1, len(keys) + 1))
     with pytest.raises(FileExistsError):
         bench.main(args)
+
+
+@pytest.mark.asyncio
+async def test_window_diagnostics_keep_first_peak_and_reset_on_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = StringIO()
+    report = bench.WindowReport(stream, 1, SCALE, 3)
+    stats = bench.RequestStats()
+    writes = bench.WriteStats()
+    loop = Mock(spec=asyncio.AbstractEventLoop)
+    clock = Mock()
+    monkeypatch.setattr(bench, "time", clock)
+
+    def fire(lateness: float) -> None:
+        interval, callback, due = loop.call_later.call_args.args
+        assert interval == 0.1
+        observed = due + lateness
+        clock.perf_counter.return_value = observed
+        callback(due)
+        assert loop.call_later.call_args.args[-1] == observed + interval
+
+    with bench.open_environment(tmp_path, SCALE) as environment:
+        endpoint = bench._endpoints(environment, [(1, "fake")])[0]
+
+        def finish(start: float, end: float) -> None:
+            stats.add(endpoint.name, (end - start) * 1000, 200)
+            report.record_request(endpoint.name, start, end)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(bench, "asyncio", SimpleNamespace(get_running_loop=lambda: loop))
+            report.start(100.0)
+            fire(0.25)
+            fire(0.25)
+            fire(0.0)
+        finish(100, 100.125)
+        finish(100.125, 100.5)
+        finish(100.5, 100.875)
+        report.write(environment, [endpoint], stats, writes, 1, True)
+        finish(100.875, 101.125)
+        finish(101.25, 101.375)
+        report.write(environment, [endpoint], stats, writes, 1, True)
+        with monkeypatch.context() as patch:
+            patch.setattr(bench, "asyncio", SimpleNamespace(get_running_loop=lambda: loop))
+            fire(-0.001)
+        finish(102, 102)
+        report.write(environment, [endpoint], stats, writes, 1, True)
+        report.stop()
+
+    first, second, third = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert first["peak_requests"] == {endpoint.name: {"start_ms": 125, "end_ms": 500}}
+    assert first["loop_delay"] == pytest.approx(
+        {"count": 3, "max_ms": 250, "due_ms": 100, "observed_ms": 350}
+    )
+    assert second["peak_requests"] == {endpoint.name: {"start_ms": 875, "end_ms": 1125}}
+    assert second["loop_delay"] == {
+        "count": 0,
+        "max_ms": None,
+        "due_ms": None,
+        "observed_ms": None,
+    }
+    assert third["peak_requests"] == {endpoint.name: {"start_ms": 2000, "end_ms": 2000}}
+    assert third["loop_delay"]["count"] == 1 and third["loop_delay"]["max_ms"] == 0
+
+
+@pytest.mark.asyncio
+async def test_window_cancels_loop_probe_when_request_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = bench.WindowReport(StringIO(), 1, SCALE, 1)
+    timers: list[asyncio.TimerHandle] = []
+
+    async def broken(_client: httpx.AsyncClient, _worker: int) -> int:
+        assert report._timer is not None
+        timers.append(report._timer)
+        raise RuntimeError("合成请求失败")
+
+    monkeypatch.setattr(bench, "_endpoints", lambda *_: [bench.Endpoint("broken", 1, broken)])
+    with (
+        bench.open_environment(tmp_path, SCALE) as environment,
+        pytest.raises(ExceptionGroup) as error,
+    ):
+        await bench.run_bench(environment, 1, no_writers=True, windows=report)
+    assert error.group_contains(RuntimeError, match="合成请求失败")
+    [timer] = timers
+    assert timer.cancelled() and report._timer is None
 
 
 @pytest.mark.asyncio
