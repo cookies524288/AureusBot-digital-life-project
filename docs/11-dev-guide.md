@@ -256,6 +256,8 @@ DAILY_RESET_HOUR = 4
 
 **浏览器前提**：在干净的候选副本中，分别进入 `frontend/aureus-console` 和 `frontend/maibot-learning` 按各自锁文件运行 `npm ci`（有完整缓存可加 `--offline`）。后者提供工作台合成入口，不能只安装前者。把 `AUREUS_PLUGIN_TEST_CONSOLE` 设为同一版本独立构建的控制台目录绝对路径。`--all --release` 在执行检查或自动修正前拒绝缺失、相对路径或指回当前包的目录，并只读比对两份资产和 `build-manifest.json` 的字节。预检不替代源码重建或浏览器实测。普通集成未指定该变量时仍会跳过插件浏览器测试，不能作为发行证据。
 
+**Windows 持续集成（D387）**：[Windows quality](../.github/workflows/quality.yml) 在 GitHub Actions 的独立机器上按锁安装、重建控制台并核对提交资源。经负责人确认运行额度后，将仓库变量 `AUREUS_CI_ENABLED` 设为 `true`，才会在推送 main 和 PR 时跑日常套件、每周日 17:17 UTC 跑完整套件。未启用时自动任务跳过，不是通过。手动选择候选分支运行工作流不依赖此变量，会执行 `--all --release`；核对运行对应的提交号、每步退出码、测试跳过原因和严格报告 `release-gate-<提交号>`（保留 14 天）。无报告或任务中断不能放行；工作流不会部署、发布或重启实例。
+
 **控制台核验（D381）**：回到仓库根目录，运行 `uv run --no-sync python scripts/build_console.py --check`。它在临时目录运行前端检查、测试和构建，比对待发文件及清单，不覆盖现有包。`--verify-only` 只检查现有资源内部一致性，不证明源码一致。无参数构建会替换发布目录，只能在制作新包时使用。
 
 **开发安装包核验（D381）**：在干净的候选提交中运行 `uv run --no-sync python scripts/check_wheel.py`，要求本机已缓存构建依赖。它在临时目录离线构建 Python 安装包（wheel），核对运行代码、静态资源、数据库迁移、主许可证与第三方代码清单。也可在命令末尾传入普通开发 `.whl` 文件的路径，只检查该文件。此检查按检出字节对照，不适用于带源码的发行 wheel。

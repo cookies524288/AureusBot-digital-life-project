@@ -1,0 +1,97 @@
+name: Windows quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 17 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    if: github.event_name == 'workflow_dispatch' || vars.AUREUS_CI_ENABLED == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 180
+    env:
+      PYTHONUTF8: '1'
+      UV_PYTHON: '3.13.17'
+    steps:
+      - name: Use Windows checkout with repository LF overrides
+        run: git config --global core.autocrlf true
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.8'
+          enable-cache: false
+
+      - name: Install pinned Python
+        run: uv python install $env:UV_PYTHON
+
+      - name: Install locked Python dependencies and all extras
+        run: uv sync --locked --all-extras
+
+      - run: uv pip check --python .venv
+
+      - name: Install locked console dependencies
+        working-directory: frontend/aureus-console
+        run: npm ci --no-audit --no-fund
+
+      - name: Install locked workbench dependencies
+        working-directory: frontend/maibot-learning
+        run: npm ci --no-audit --no-fund
+
+      - name: Set independent plugin test directory
+        run: '"AUREUS_PLUGIN_TEST_CONSOLE=$env:RUNNER_TEMP/aureus-console" >> $env:GITHUB_ENV'
+
+      - name: Rebuild and compare the console without updating tracked files
+        run: |
+          @'
+          import os
+          from pathlib import Path
+          from scripts import build_console, console_notices
+
+          console_notices.console_notices(console_notices.SOURCE, console_notices.OUTPUT)
+          destination = Path(os.environ["AUREUS_PLUGIN_TEST_CONSOLE"])
+          build_console.build_console_bundle(build_console.CONSOLE_SOURCE, destination)
+          build_console.compare_console_bundles(build_console.CONSOLE_BUNDLE, destination)
+          '@ | uv run --no-sync python -
+
+      - name: Daily checks
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: uv run --no-sync python scripts/check.py --daily
+
+      - name: Scheduled full regression
+        if: github.event_name == 'schedule'
+        run: uv run --no-sync python scripts/check.py --all
+
+      - name: Prime the build dependencies for offline wheel checks
+        if: github.event_name == 'workflow_dispatch'
+        run: uv build --wheel --out-dir "$env:RUNNER_TEMP/aureus-wheel-warmup"
+
+      - name: Full release candidate checks
+        id: candidate
+        if: github.event_name == 'workflow_dispatch'
+        run: uv run --no-sync python scripts/check.py --all --release
+
+      - name: Retain only the strict release report
+        if: always() && github.event_name == 'workflow_dispatch' && steps.candidate.outcome != 'skipped'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-gate-${{ github.sha }}
+          path: .release-gate/release-gate.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
