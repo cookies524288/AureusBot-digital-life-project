@@ -797,10 +797,8 @@ class Heartbeat:
         if self._stop_requested:
             return
         pending_cancel = self._maintenance_task
-        if pending_cancel is not None and pending_cancel.done():
-            if not pending_cancel.cancelled():
-                pending_cancel.exception()
-            self._maintenance_task = None
+        if pending_cancel is not None:
+            thought_slot.take_maintenance_task(self, pending_cancel)
         if self._maintenance_paused or self._maintenance_task is not None:
             return
         self._initiative.begin_beat(self._clock.now())

@@ -170,13 +170,13 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
             ENTERED_TASK,
             LOBBY_TASK,
         ):
-            thought_slot.cancel(self, thought)
+            thought_slot.cancel_maintenance_task(self, thought.task)
         else:
             self._record_interrupted_round(
                 thought, thought.inbox_discard_reason or "维护暂停时取消本轮回复，未投递。"
             )
             if thought.inbox_discard_reason is None:
-                thought_slot.cancel(self, thought)
+                thought_slot.cancel_maintenance_task(self, thought.task)
                 self._requeue_reply(thought)
     self._wake.set()
 

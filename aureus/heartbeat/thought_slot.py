@@ -89,9 +89,9 @@ def transfer_to_maintenance(host: Heartbeat, expected: _Thought | None) -> _Thou
 
 def take_maintenance_task(host: Heartbeat, expected: asyncio.Task[Any]) -> bool:
     """仅清理由维护持有的同一任务，并观察已完成异常。"""
-    if host._maintenance_task is not expected:
+    if host._maintenance_task is not expected or not expected.done():
         return False
-    if expected.done() and not expected.cancelled():
+    if not expected.cancelled():
         expected.exception()
     host._maintenance_task = None
     return True
@@ -115,12 +115,9 @@ def cancel_maintenance_task(host: Heartbeat, expected: asyncio.Task[Any]) -> boo
 
 
 def cancel(host: Heartbeat, expected: _Thought, reason: str | None = None) -> bool:
-    """只请求取消，维护接管后也按身份匹配，不释放任务所有权。"""
+    """只请求取消槽内的原任务，不触碰已移交维护的任务。"""
     current = _matching(host, expected)
-    task = current.task if current is not None else expected.task
-    if current is None and host._maintenance_task is not task:
-        return False
-    return task.cancel(reason)
+    return current is not None and current.task.cancel(reason)
 
 
 def set_lobby_continuation(

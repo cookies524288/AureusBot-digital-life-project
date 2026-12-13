@@ -14,6 +14,8 @@ from aureus.heartbeat import (
     EVENT_REPLY_REFERENCE,
     EVENT_SHUT_DOWN,
     MessageKind,
+    heartbeat_lifecycle,
+    thought_slot,
 )
 from aureus.heartbeat.conversation import _Thought
 from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_REPLY_DELIVERED
@@ -181,6 +183,82 @@ async def test_maintenance_takes_over_thought_during_shutdown_grace(
     assert harness.records(EVENT_REPLY_DELIVERED) == []
     assert harness.sent == []
     assert heartbeat._thought is None and heartbeat._maintenance_task is None
+
+
+@pytest.mark.asyncio
+async def test_maintenance_takes_over_during_shutdown_cancellation_wait(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = factory.make(shutdown_grace_seconds=0)
+    heart = harness.heartbeat
+    heart.wake_up()
+    started = asyncio.Event()
+    cleaning = asyncio.Event()
+    waiting = asyncio.Event()
+    transferred = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocked_reply(*args: object, **kwargs: object) -> None:
+        started.set()
+        while not release.is_set():
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                cleaning.set()
+
+    monkeypatch.setattr(heart._conversation, "_think", blocked_reply)
+    assert heart.submit(said("维护接管正在取消的回复"))
+    await heart.beat()
+    thought = heart._thought
+    assert thought is not None
+    task = thought.task
+    cancel_wait = 0.02
+    monkeypatch.setattr(heartbeat_lifecycle, "_CANCEL_WAIT_SECONDS", cancel_wait)
+    wait = asyncio.wait
+    waits: list[float | None] = []
+
+    async def observe_wait(
+        tasks: set[asyncio.Task[object]],
+        *,
+        timeout: float | None = None,
+        return_when: str = asyncio.ALL_COMPLETED,
+    ) -> tuple[set[asyncio.Task[object]], set[asyncio.Task[object]]]:
+        if tasks == {task}:
+            waits.append(timeout)
+            if len(waits) == 2:
+                await cleaning.wait()
+                waiting.set()
+                await transferred.wait()
+                return set(), tasks
+        return await wait(tasks, timeout=timeout, return_when=return_when)
+
+    monkeypatch.setattr(asyncio, "wait", observe_wait)
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        stopping = asyncio.create_task(heart.shut_down())
+        try:
+            await asyncio.wait_for(waiting.wait(), timeout=2)
+            assert task.cancelling() == 1 and not task.done()
+            heart.set_maintenance_paused(True)
+            assert heart._thought is None and heart._maintenance_task is task
+        finally:
+            transferred.set()
+            await asyncio.wait_for(stopping, timeout=2)
+        assert not task.done() and heart._maintenance_task is task
+        [interrupted] = harness.records(EVENT_PLANNING_INTERRUPTED)
+        [shutdown] = harness.records(EVENT_SHUT_DOWN)
+        assert interrupted.id < shutdown.id and shutdown.metadata["unanswered_messages"] == 1
+        assert not harness.records(EVENT_ORGAN_CALL_ABANDONED)
+        assert not harness.records(EVENT_REPLY_DELIVERED) and not harness.sent
+        assert (task.cancelling(), waits) == (1, [0, cancel_wait])
+        assert not thought_slot.cancel(heart, thought)
+        assert not thought_slot.take_maintenance_task(heart, task)
+        assert heart._maintenance_task is task and task.cancelling() == 1
+    finally:
+        release.set()
+        async with asyncio.timeout(2):
+            await asyncio.gather(task, return_exceptions=True)
+    assert heart._maintenance_task is None and heart._thought is None
 
 
 @pytest.mark.asyncio

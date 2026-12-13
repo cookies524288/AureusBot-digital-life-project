@@ -356,51 +356,36 @@ async def _wait_for_next_beat(self: Heartbeat) -> None:
 async def _settle_thought_before_shutdown(self: Heartbeat) -> None:
     """关闭前：等进行中的想法最多 shutdown_grace_seconds 秒，等不到就取消（D41 第 6 条）。"""
     thought = self._thought
-    if thought is None:
-        await _settle_maintenance_task_before_shutdown(
-            self, self._maintenance_task, wait_grace=True
-        )
+    task = thought.task if thought is not None else self._maintenance_task
+    if task is None:
         return
-    if not thought.task.done():
+    if not task.done() and (thought is not None or not task.cancelling()):
         logger.info("等进行中的器官调用结束，最多 %s 秒", self._config.shutdown_grace_seconds)
-        await asyncio.wait({thought.task}, timeout=self._config.shutdown_grace_seconds)
-    if not thought.task.done():
-        if self._maintenance_task is thought.task:
-            await _settle_maintenance_task_before_shutdown(self, thought.task, wait_grace=False)
+        await asyncio.wait({task}, timeout=self._config.shutdown_grace_seconds)
+    if not task.done():
+        if self._maintenance_task is task:
+            thought_slot.cancel_maintenance_task(self, task)
+        elif thought is None or not thought_slot.cancel(self, thought):
             return
-        thought_slot.cancel(self, thought)
-        await asyncio.wait({thought.task}, timeout=_CANCEL_WAIT_SECONDS)
-        if not thought.task.done():
-            logger.warning("器官调用取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
-    if self._maintenance_task is thought.task:
-        await _settle_maintenance_task_before_shutdown(self, thought.task, wait_grace=False)
+        await asyncio.wait({task}, timeout=_CANCEL_WAIT_SECONDS)
+    if self._maintenance_task is task:
+        if not thought_slot.take_maintenance_task(self, task):
+            task.add_done_callback(
+                lambda completed: thought_slot.on_maintenance_task_done(self, completed)
+            )
+            logger.warning("维护任务取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
         return
-    if thought.task.done() and not thought.task.cancelled():
+    if thought is None or self._thought is None or self._thought.task is not task:
+        return
+    if not task.done():
+        logger.warning("器官调用取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
+    elif not task.cancelled():
         await self._collect_finished_thought()
         return
     latest = thought_slot.take_for_abandonment(self, thought)
     if latest is None:
         return
     await self._record_abandoned(latest, halted=False)
-
-
-async def _settle_maintenance_task_before_shutdown(
-    self: Heartbeat, task: asyncio.Task[object] | None, *, wait_grace: bool
-) -> None:
-    if task is None:
-        return
-    if wait_grace and not task.done() and not task.cancelling():
-        await asyncio.wait({task}, timeout=self._config.shutdown_grace_seconds)
-    if not task.done():
-        thought_slot.cancel_maintenance_task(self, task)
-        await asyncio.wait({task}, timeout=_CANCEL_WAIT_SECONDS)
-    if task.done():
-        thought_slot.take_maintenance_task(self, task)
-    else:
-        task.add_done_callback(
-            lambda completed: thought_slot.on_maintenance_task_done(self, completed)
-        )
-        logger.warning("维护任务取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
 
 
 async def _settle_judgments_before_shutdown(self: Heartbeat) -> None:
