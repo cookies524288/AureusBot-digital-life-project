@@ -41,6 +41,8 @@
 
 ## 网页与观测
 
+- **写事务耗时（D387）**：[写入观察器](../../aureus/common/sqlite.py) 的 `WriteTiming` 用 `queued` 标识是否经过专用队列，即使等候为零。`WritePhases` 按连接、BEGIN、事务体、事务退出（提交或回滚）、关闭分段。[压测报告](../../scripts/bench_web_load.py) 的 `writes[操作名].max_held_sample` 只描述该窗最长持有的一次写入；`phases_ms` 缺失阶段为 `null`，不等于耗时为零。普通写入的持有覆盖全部阶段，队列写入只计成功 BEGIN 后到事务退出。`queue_wait_ms` 和 `gate_wait_ms` 是该次排队和门闩等待，均不计入持有。`max_wait_ms` 是全窗最长门闩等待，可能来自另一次写入，不能与最长持有直接相加。
+
 总览慢请求中，`planner_ms` 包含 `planner_unread_ms`。后者覆盖未读目录查询与数量汇总，含调度等待。跨线程调用超时时，仍在执行的阶段计至网页请求结束。[请求计时](../../aureus/web/request_timing.py) · [规划器快照](../../aureus/heartbeat/heartbeat_navigation.py)
 
 - **HTTP**：`create_app_from_context(WebAppContext)` 装配路由；`WebCoreDeps`、`WebStoreDeps`、`WebServiceDeps` 和 `WebFeatureFlags` 明确区分核心对象、数据、服务和开关。跨事件循环执行核心操作走 `CoreBridge.call/run`。离线导出接口时使用 `build_schema_app`。[装配](../../aureus/web/server.py) · [上下文](../../aureus/web/app_context.py) · [跨线程桥](../../aureus/web/core_bridge.py) · [HTTP 目录](http.md)

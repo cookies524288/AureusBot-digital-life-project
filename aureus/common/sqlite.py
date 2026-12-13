@@ -35,6 +35,17 @@ _write_timing_observers: list[Callable[["WriteTiming"], None]] = []
 
 
 @dataclass(frozen=True)
+class WritePhases:
+    """一次写事务内部的非重叠阶段；阶段未发生时为 None。"""
+
+    connection_seconds: float | None = None
+    begin_seconds: float | None = None
+    body_seconds: float | None = None
+    transaction_exit_seconds: float | None = None
+    close_seconds: float | None = None
+
+
+@dataclass(frozen=True)
 class WriteTiming:
     """专用队列等候、门闩等候和持有；未迁写者沿用门闩持有的统计口径。"""
 
@@ -44,6 +55,8 @@ class WriteTiming:
     held_seconds: float
     result: str
     queue_waited_seconds: float = 0.0
+    phases: WritePhases | None = None
+    queued: bool = False
 
 
 def add_write_timing_observer(observer: Callable[[WriteTiming], None]) -> None:
@@ -121,7 +134,13 @@ def write_transaction(
         )
         _notify_write_timing(
             WriteTiming(
-                operation, database, waited, 0.0, "gate_timeout", queue_waited_seconds or 0.0
+                operation,
+                database,
+                waited,
+                0.0,
+                "gate_timeout",
+                queue_waited_seconds or 0.0,
+                queued=queue_waited_seconds is not None,
             )
         )
         raise error
@@ -161,8 +180,18 @@ def write_transaction(
         )
         active_paths.remove(key)
         gate.release()
+        phases = _write_phases(
+            gate_acquired_at, connected_at, began_at, body_ended_at, transaction_ended_at, finished
+        )
         timing = WriteTiming(
-            operation, database, waited, held, outcome, queue_waited_seconds or 0.0
+            operation,
+            database,
+            waited,
+            held,
+            outcome,
+            queue_waited_seconds or 0.0,
+            phases=phases,
+            queued=queue_waited_seconds is not None,
         )
         level = None
         if queue_waited_seconds is not None:
@@ -173,10 +202,6 @@ def write_transaction(
         elif (elapsed := max(waited, held)) >= SLOW_WRITE_WARNING_SECONDS:
             level = logging.ERROR if elapsed >= SLOW_WRITE_ERROR_SECONDS else logging.WARNING
         if level is not None:
-            connected = connected_at if connected_at is not None else finished
-            began = began_at if began_at is not None else transaction_ended_at or connected
-            ended = body_ended_at if body_ended_at is not None else began
-            transaction_end = transaction_ended_at if transaction_ended_at is not None else ended
             logger.log(
                 level,
                 "SQLite %s耗时 operation=%s thread=%s database=%s queue_waited_ms=%.1f "
@@ -190,14 +215,39 @@ def write_transaction(
                 "waited_ms" if queue_waited_seconds is None else "gate_waited_ms",
                 waited * 1000,
                 held * 1000,
-                (connected - gate_acquired_at) * 1000,
-                (began - connected) * 1000,
-                (ended - began) * 1000,
-                (transaction_end - ended) * 1000,
-                (finished - transaction_end) * 1000,
+                (phases.connection_seconds or 0.0) * 1000,
+                (phases.begin_seconds or 0.0) * 1000,
+                (phases.body_seconds or 0.0) * 1000,
+                (phases.transaction_exit_seconds or 0.0) * 1000,
+                (phases.close_seconds or 0.0) * 1000,
                 outcome,
             )
         _notify_write_timing(timing)
+
+
+def _write_phases(
+    gate_acquired_at: float,
+    connected_at: float | None,
+    began_at: float | None,
+    body_ended_at: float | None,
+    transaction_ended_at: float | None,
+    finished: float,
+) -> WritePhases:
+    """连接或 BEGIN 失败时仅计入已尝试的阶段，退出包括提交或回滚。"""
+    if connected_at is None or transaction_ended_at is None:
+        return WritePhases(connection_seconds=finished - gate_acquired_at)
+    begin_end = began_at if began_at is not None else transaction_ended_at
+    return WritePhases(
+        connection_seconds=connected_at - gate_acquired_at,
+        begin_seconds=begin_end - connected_at,
+        body_seconds=(
+            body_ended_at - began_at if began_at is not None and body_ended_at is not None else None
+        ),
+        transaction_exit_seconds=(
+            transaction_ended_at - body_ended_at if body_ended_at is not None else None
+        ),
+        close_seconds=finished - transaction_ended_at,
+    )
 
 
 @contextmanager

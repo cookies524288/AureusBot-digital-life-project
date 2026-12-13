@@ -47,6 +47,17 @@ def short_busy_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sqlite_support, "SQLITE_BUSY_TIMEOUT_SECONDS", SHORT_TIMEOUT_SECONDS)
 
 
+@pytest.fixture
+def write_timings() -> Iterator[list[sqlite_support.WriteTiming]]:
+    timings: list[sqlite_support.WriteTiming] = []
+    observer = timings.append
+    sqlite_support.add_write_timing_observer(observer)
+    try:
+        yield timings
+    finally:
+        sqlite_support.remove_write_timing_observer(observer)
+
+
 def test_default_busy_timeout_is_shorter_than_one_heartbeat_tick() -> None:
     assert sqlite_support.SQLITE_BUSY_TIMEOUT_SECONDS <= 2.0  # 默认的 5 秒会顶掉一拍
 
@@ -172,8 +183,12 @@ def test_write_transaction_rolls_back_and_releases_gate(tmp_path: Path) -> None:
         assert [row["value"] for row in connection.execute("SELECT value FROM values_seen")] == [2]
 
 
+@pytest.mark.parametrize("queue_wait", [None, 0.0])
 def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    write_timings: list[sqlite_support.WriteTiming],
+    queue_wait: float | None,
 ) -> None:
     db_path = tmp_path / "aureus.db"
     with closing(sqlite_support.open_connection(db_path)) as connection:
@@ -197,7 +212,9 @@ def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
     try:
         with (
             pytest.raises(sqlite_support.WriteGateTimeoutError) as raised,
-            sqlite_support.write_transaction(db_path, operation="test.waiter"),
+            sqlite_support.write_transaction(
+                db_path, operation="test.waiter", queue_waited_seconds=queue_wait
+            ),
         ):
             pytest.fail("门闩超时不应进入写事务")
         assert raised.value.operation == "test.waiter"
@@ -205,6 +222,9 @@ def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
         assert raised.value.waited_seconds >= SHORT_TIMEOUT_SECONDS * 0.9
         assert raised.value.waited_seconds < SHORT_TIMEOUT_SECONDS + 0.5
         assert "test.waiter" in str(raised.value) and str(db_path.resolve()) in str(raised.value)
+        (timeout,) = write_timings
+        assert timeout.result == "gate_timeout" and timeout.held_seconds == 0
+        assert timeout.queued is (queue_wait is not None) and timeout.phases is None
     finally:
         release.set()
         worker.join(timeout=3)
@@ -241,6 +261,71 @@ def test_write_transaction_logs_slow_operation_without_sql_values(
         for field in ("connection_ms=", "begin_ms=", "body_ms=", "finish_ms=", "close_ms=")
     )
     assert "private synthetic value" not in caplog.text
+
+
+@pytest.mark.parametrize("queue_wait, held", [(None, 15.0), (0.0, 7.0)])
+def test_write_timing_phases_match_log_and_hold_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    write_timings: list[sqlite_support.WriteTiming],
+    queue_wait: float | None,
+    held: float,
+) -> None:
+    database = tmp_path / "timing.db"
+    with sqlite_support.write_connection(database, operation="test.setup"):
+        pass
+    ticks = iter([0.0, 6.0, 6.0, 7.0, 9.0, 12.0, 16.0, 21.0])
+    monkeypatch.setattr(sqlite_support, "monotonic", lambda: next(ticks))
+    with sqlite_support.write_transaction(
+        database, operation="test.write", queue_waited_seconds=queue_wait
+    ) as connection:
+        connection.execute("CREATE TABLE accepted (value INTEGER)")
+    setup, write = write_timings
+    assert not setup.queued and setup.phases is None
+    assert write.queued is (queue_wait is not None)
+    assert write.waited_seconds == 6 and write.held_seconds == held
+    assert write.phases == sqlite_support.WritePhases(1, 2, 3, 4, 5)
+    assert (
+        "connection_ms=1000.0 begin_ms=2000.0 body_ms=3000.0 "
+        "finish_ms=4000.0 close_ms=5000.0 result=committed"
+    ) in caplog.text
+
+
+def test_write_timing_failed_begin_has_no_body_or_transaction_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_timings: list[sqlite_support.WriteTiming]
+) -> None:
+    database = tmp_path / "timing.db"
+    ticks = iter([0.0, 0.0, 0.0, 1.0, 3.0, 6.0])
+    monkeypatch.setattr(sqlite_support, "monotonic", lambda: next(ticks))
+    with (
+        write_lock_held_elsewhere(database),
+        pytest.raises(sqlite3.OperationalError, match="locked"),
+        sqlite_support.write_transaction(
+            database, operation="test.locked", busy_timeout=0.0, queue_waited_seconds=0.0
+        ),
+    ):
+        pytest.fail("BEGIN 失败不应进入事务体")
+    (write,) = write_timings
+    assert write.queued and write.held_seconds == 0 and write.result == "error"
+    assert write.phases == sqlite_support.WritePhases(1, 2, None, None, 3)
+
+
+def test_write_timing_failed_connection_only_counts_connection_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_timings: list[sqlite_support.WriteTiming]
+) -> None:
+    ticks = iter([0.0, 0.0, 0.0, 2.0])
+    monkeypatch.setattr(sqlite_support, "monotonic", lambda: next(ticks))
+    with (
+        pytest.raises(sqlite3.OperationalError),
+        sqlite_support.write_transaction(
+            tmp_path / "missing.db", operation="test.open", create=False
+        ),
+    ):
+        pytest.fail("打开失败不应进入事务体")
+    (write,) = write_timings
+    assert write.held_seconds == 2 and write.result == "error"
+    assert write.phases == sqlite_support.WritePhases(connection_seconds=2)
 
 
 @pytest.fixture

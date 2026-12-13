@@ -193,6 +193,12 @@ def test_queue_timing_separates_wait_from_sqlite_hold(
         (2.0, 0.0, 0.25, "committed"),
         (0.0, 0.0, 0.375, "error"),
     ]
+    assert all(timing.queued for timing in timings)
+    assert [timing.phases for timing in timings] == [
+        sqlite_support.WritePhases(2.5, 0, 0, 0, 0),
+        sqlite_support.WritePhases(0.5, 0, 0.25, 0, 0),
+        sqlite_support.WritePhases(0.5, 0, 0.375, 0, 0),
+    ]
     assert [
         (record.levelno, record.getMessage().split("operation=")[1].split()[0])
         for record in caplog.records

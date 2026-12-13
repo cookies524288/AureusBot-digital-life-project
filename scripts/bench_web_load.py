@@ -143,6 +143,7 @@ class WriteStats:
     counts: Counter[str] = field(default_factory=Counter)
     max_waited: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     max_held: dict[str, float] = field(default_factory=lambda: defaultdict(float))
+    max_held_sample: dict[str, dict[str, object]] = field(default_factory=dict)
     _lock: Lock = field(default_factory=Lock)
 
     def record(self, timing: WriteTiming) -> None:
@@ -152,9 +153,37 @@ class WriteStats:
             self.max_waited[timing.operation] = max(
                 self.max_waited[timing.operation], timing.waited_seconds
             )
-            self.max_held[timing.operation] = max(
-                self.max_held[timing.operation], timing.held_seconds
+            previous = self.max_held.get(timing.operation)
+            if previous is None or timing.held_seconds > previous:
+                self.max_held[timing.operation] = timing.held_seconds
+                self.max_held_sample[timing.operation] = _write_sample(timing)
+
+
+def _write_sample(timing: WriteTiming) -> dict[str, object]:
+    """只保留同一次写入的计时证据，不记录库路径。"""
+    phases = timing.phases
+    phases_ms = None
+    if phases is not None:
+        phases_ms = {
+            name: None if value is None else value * 1000.0
+            for name, value in (
+                ("connection", phases.connection_seconds),
+                ("begin", phases.begin_seconds),
+                ("body", phases.body_seconds),
+                ("transaction_exit", phases.transaction_exit_seconds),
+                ("close", phases.close_seconds),
             )
+        }
+    return {
+        "result": timing.result,
+        "queued": timing.queued,
+        "timing_scope": (
+            "begin_to_transaction_exit" if timing.queued else "gate_acquired_to_release"
+        ),
+        "gate_wait_ms": timing.waited_seconds * 1000.0,
+        "queue_wait_ms": timing.queue_waited_seconds * 1000.0,
+        "phases_ms": phases_ms,
+    }
 
 
 @dataclass
@@ -797,6 +826,7 @@ class WindowReport:
             writes.counts.clear()
             writes.max_waited.clear()
             writes.max_held.clear()
+            writes.max_held_sample.clear()
         payload.update(
             window=self.number,
             expected_windows=self.expected_windows,
@@ -989,6 +1019,7 @@ def report_payload(
             "count": write_stats.counts[operation],
             "max_wait_ms": write_stats.max_waited[operation] * 1000.0,
             "max_held_ms": write_stats.max_held[operation] * 1000.0,
+            "max_held_sample": write_stats.max_held_sample[operation],
         }
         for operation in sorted(write_stats.counts)
     }
