@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import build_console, check
+from scripts import build_console, check, release_gate
 from scripts.check import build_checks, build_test_command, main, parse_args
 
 
@@ -159,23 +159,90 @@ def test_full_release_rejects_conflicting_aureus_source_before_checks(
     assert "重建隔离环境" in error
 
 
-def test_full_release_accepts_current_aureus_source(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AUREUS_PLUGIN_TEST_CONSOLE", str(check.PROJECT_ROOT / "console"))
+_FRONTEND_PACKAGES = [
+    ("aureus-console", "vite"),
+    ("aureus-console", "typescript"),
+    ("aureus-console", "vitest"),
+    ("maibot-learning", "vite"),
+    ("maibot-learning", "@tailwindcss/vite"),
+]
+
+
+@pytest.fixture
+def candidate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(check, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(check, "_AUREUS_SPEC_ORIGIN", str(tmp_path / "aureus" / "__init__.py"))
     monkeypatch.setattr(check, "check_plugin_console", lambda: 0)
+    monkeypatch.setattr(check, "has_import_contracts", lambda: True)
+    monkeypatch.setattr(check, "run", lambda *_: pytest.fail("不得进入修正或检查"))
+    monkeypatch.setattr(
+        release_gate, "_git_output", lambda *args: "" if args[0] == "status" else "synthetic"
+    )
+    for project, package in _FRONTEND_PACKAGES:
+        directory = tmp_path / "frontend" / project / "node_modules" / package
+        directory.mkdir(parents=True)
+        (directory / "package.json").write_text("{}", encoding="utf-8")
+    return tmp_path
+
+
+def test_full_release_accepts_clean_candidate(
+    candidate: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commands: list[list[str]] = []
     monkeypatch.setattr(check, "run", lambda _name, command: commands.append(command) or True)
 
     assert main(["--all", "--release"]) == 0
-    assert commands
+    assert build_test_command("all")[1] in commands
+    assert "--strict" in commands[-1]
 
 
-@pytest.mark.parametrize("arguments", [["--all"], ["--integration"], ["--release"]])
-def test_non_full_release_does_not_require_plugin_console(
+@pytest.mark.parametrize(
+    ("head", "status", "message"),
+    [
+        (None, "", "HEAD"),
+        ("synthetic", None, "git status"),
+        ("synthetic", " M tracked", "干净工作区"),
+        ("synthetic", "?? new-file", "干净工作区"),
+    ],
+)
+def test_full_release_rejects_unverified_or_dirty_candidate_before_fixes(
+    candidate: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    head: str | None,
+    status: str | None,
+    message: str,
+) -> None:
+    def git_output(*arguments: str) -> str | None:
+        if arguments[0] == "status":
+            assert "--untracked-files=all" in arguments
+            return status
+        return head
+
+    monkeypatch.setattr(release_gate, "_git_output", git_output)
+    assert main(["--all", "--release", "--fix"]) == 1
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("project", "package"), _FRONTEND_PACKAGES)
+def test_full_release_requires_each_local_frontend_package_before_fixes(
+    candidate: Path, capsys: pytest.CaptureFixture[str], project: str, package: str
+) -> None:
+    manifest = candidate / "frontend" / project / "node_modules" / package / "package.json"
+    manifest.unlink()
+    assert main(["--all", "--release", "--fix"]) == 1
+    error = capsys.readouterr().err
+    assert f"frontend/{project}" in error
+    assert package in error
+    assert "npm ci" in error
+
+
+@pytest.mark.parametrize("arguments", [[], ["--all"], ["--integration"], ["--release"]])
+def test_non_full_release_skips_preflight(
     arguments: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("AUREUS_PLUGIN_TEST_CONSOLE", raising=False)
+    monkeypatch.setattr(release_gate, "_git_output", lambda *_: pytest.fail("不得查询 Git"))
     monkeypatch.setattr(check, "run", lambda *_: True)
     assert main(arguments) == 0
 

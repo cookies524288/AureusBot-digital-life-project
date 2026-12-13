@@ -168,6 +168,27 @@ def check_aureus_source() -> None:
         )
 
 
+def check_release_candidate() -> None:
+    """确认候选工作区及两个前端各自的本地依赖已就绪。"""
+    from scripts import release_gate
+
+    failure = release_gate.evaluate_commit(release_gate._git_info())
+    if failure:
+        raise ValueError(failure["detail"])
+    dependencies = {
+        "frontend/aureus-console": ("vite", "typescript", "vitest"),
+        "frontend/maibot-learning": ("vite", "@tailwindcss/vite"),
+    }
+    errors: list[str] = []
+    for project, packages in dependencies.items():
+        modules = PROJECT_ROOT / project / "node_modules"
+        missing = [name for name in packages if not (modules / name / "package.json").is_file()]
+        if missing:
+            errors.append(f"缺少本地依赖 {'、'.join(missing)}，请在 {project} 下运行 npm ci。")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
 def main(arguments: list[str] | None = None) -> int:
     """执行修正（可选）和全部检查，返回进程退出码：0 表示全部通过。"""
     options = parse_args(arguments)
@@ -185,6 +206,11 @@ def main(arguments: list[str] | None = None) -> int:
             check_aureus_source()
         except ValueError as error:
             print(f"候选源码预检失败：{error}", file=sys.stderr)
+            return 1
+        try:
+            check_release_candidate()
+        except ValueError as error:
+            print(f"发布候选预检失败：{error}", file=sys.stderr)
             return 1
     if options.fix:
         for name, command in FIXES:

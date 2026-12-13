@@ -502,6 +502,16 @@ def test_main_no_browser_strict_fails(tmp_path: Path, monkeypatch: pytest.Monkey
     assert [item["gate"] for item in report["failures"]] == ["browser.strict"]
 
 
+def test_strict_rejects_unknown_git_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fakes(monkeypatch)
+    monkeypatch.setattr(
+        release_gate, "_git_info", lambda: {**_clean_commit(), "dirty": None, "changed_files": None}
+    )
+    assert release_gate.main(["--strict", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert [item["gate"] for item in report["failures"]] == ["commit.status"]
+
+
 def test_main_missing_backend_report_fails_and_writes_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

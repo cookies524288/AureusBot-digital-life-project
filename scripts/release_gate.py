@@ -236,15 +236,29 @@ def _git_output(*arguments: str) -> str | None:
 
 def _git_info() -> dict[str, object]:
     """报告候选提交、分支和工作区是否干净。"""
-    commit = _git_output("rev-parse", "HEAD")
+    commit = _git_output("rev-parse", "--verify", "HEAD^{commit}")
     branch = _git_output("rev-parse", "--abbrev-ref", "HEAD")
-    status = _git_output("status", "--porcelain")
+    status = _git_output("status", "--porcelain", "--untracked-files=all")
     return {
         "hash": commit,
         "branch": branch,
-        "dirty": bool(status),
-        "changed_files": len(status.splitlines()) if status else 0,
+        "dirty": bool(status) if status is not None else None,
+        "changed_files": len(status.splitlines()) if status is not None else None,
     }
+
+
+def evaluate_commit(commit: dict[str, object]) -> dict[str, str] | None:
+    """完整发布预检和严格门禁都只接受可核实的干净候选。"""
+    if not commit.get("hash"):
+        return {"gate": "commit.missing", "detail": "无法确定候选提交，请检查 Git HEAD。"}
+    if commit.get("dirty") is None:
+        return {"gate": "commit.status", "detail": "git status 查询失败，无法确认工作区状态。"}
+    if commit["dirty"]:
+        return {
+            "gate": "commit.dirty",
+            "detail": f"严格模式要求干净工作区，当前有 {commit.get('changed_files')} 个改动。",
+        }
+    return None
 
 
 def _run_bench_mode(
@@ -1094,18 +1108,8 @@ def main(arguments: list[str] | None = None) -> int:
     unverified: list[str] = []
     report["unverified"] = unverified
 
-    if options.strict:
-        if commit.get("hash") is None:
-            failures.append({"gate": "commit.missing", "detail": "严格模式无法确定候选提交。"})
-        elif commit.get("dirty"):
-            failures.append(
-                {
-                    "gate": "commit.dirty",
-                    "detail": (
-                        f"严格模式要求干净工作区，当前有 {commit.get('changed_files')} 个改动。"
-                    ),
-                }
-            )
+    if options.strict and (failure := evaluate_commit(commit)):
+        failures.append(failure)
 
     migration = _run_migration(workdir)
     report["process"] = {"migration": migration, "worker": {}}
