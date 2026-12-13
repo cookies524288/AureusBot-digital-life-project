@@ -421,6 +421,39 @@ def test_non_candidate_package_is_rejected() -> None:
     ]
 
 
+def test_candidate_package_must_match_exact_absolute_init_file() -> None:
+    nested = str(
+        release_gate.PROJECT_ROOT
+        / ".release-gate"
+        / "candidate-54ccc3bc"
+        / "aureus"
+        / "__init__.py"
+    )
+    other_file = str(release_gate.PROJECT_ROOT / "scripts" / "release_gate.py")
+    relative = "aureus/__init__.py"
+    invalid = "invalid\0path"
+    reports = (
+        (
+            _backend_report(),
+            lambda report: release_gate._evaluate_backend(report, mode="default"),
+            "backend.default.candidate",
+        ),
+        (_serial_report(), release_gate._evaluate_serial, "backend.serial.candidate"),
+        (_browser_report(), release_gate._evaluate_browser, "browser.candidate"),
+        (
+            {"status": "passed", "aureus_package": None, "to_version": "0002"},
+            release_gate._evaluate_migration,
+            "process.migration.candidate",
+        ),
+    )
+
+    for value in (nested, other_file, relative, invalid):
+        for template, evaluate, expected_gate in reports:
+            report = dict(template)
+            report["aureus_package"] = value
+            assert [item["gate"] for item in evaluate(report)] == [expected_gate]
+
+
 def test_migration_and_health_failures() -> None:
     assert release_gate._evaluate_migration({"status": "failed", "error": "合成失败"})
     assert release_gate._evaluate_health(

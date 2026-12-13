@@ -2601,7 +2601,7 @@ async def test_mention_cancels_background_thought_only(
     mention: bool,
     special_contact: bool,
 ) -> None:
-    from aureus.heartbeat.conversation_round import _Thought
+    from aureus.heartbeat import thought_slot
     from tests.heartbeat.test_residence import Organs as ResidenceOrgans
     from tests.heartbeat.test_residence import running_heart, save
 
@@ -2613,16 +2613,18 @@ async def test_mention_cancels_background_thought_only(
     async with running_heart(
         tmp_path, config, ResidenceOrgans(), special_contact=special_contact
     ) as (heart, store, _, _):
-        task = asyncio.create_task(pending(), name=name)
-        heart._thought = _Thought(task, (), heart._current_strategy())
+        thought_slot.start(heart, pending(), name=name, strategy=heart._current_strategy())
+        thought = heart._thought
+        assert thought is not None
+        task = thought.task
         try:
             heart.on_inbox_message(save(store, "group", "提及", mentioned=mention, sender="friend"))
             await asyncio.sleep(0)
             assert task.cancelled() is cancelled
         finally:
-            heart._thought = None
-            task.cancel()
+            thought_slot.cancel(heart, thought)
             await asyncio.gather(task, return_exceptions=True)
+            assert thought_slot.take_finished(heart, thought) is thought
 
 
 def test_on_inbox_message_does_not_preempt_for_a_mention(

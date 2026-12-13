@@ -68,10 +68,50 @@ def take_finished(host: Heartbeat, expected: _Thought | None) -> _Thought | None
     return current
 
 
-def cancel(host: Heartbeat, expected: _Thought, reason: str | None = None) -> bool:
-    """只请求取消，任务完成前后均保留槽供收集。"""
+def transfer_to_maintenance(host: Heartbeat, expected: _Thought | None) -> _Thought | None:
+    """将最新快照的任务同步交给维护生命周期。"""
     current = _matching(host, expected)
-    return current is not None and current.task.cancel(reason)
+    if current is None:
+        return None
+    host._thought = None
+    host._maintenance_task = current.task
+    return current
+
+
+def take_maintenance_task(host: Heartbeat, expected: asyncio.Task[Any]) -> bool:
+    """仅清理由维护持有的同一任务，并观察已完成异常。"""
+    if host._maintenance_task is not expected:
+        return False
+    if expected.done() and not expected.cancelled():
+        expected.exception()
+    host._maintenance_task = None
+    return True
+
+
+def on_maintenance_task_done(host: Heartbeat, task: asyncio.Task[Any]) -> None:
+    """维护任务迟于有界关机等待完成时清理身份匹配的所有权。"""
+    if task is host._maintenance_task:
+        take_maintenance_task(host, task)
+    elif not task.cancelled():
+        task.exception()
+
+
+def cancel_maintenance_task(host: Heartbeat, expected: asyncio.Task[Any]) -> bool:
+    """只取消仍由维护持有且尚无取消请求的任务。"""
+    if host._maintenance_task is not expected or expected.done():
+        return False
+    if expected.cancelling():
+        return False
+    return expected.cancel()
+
+
+def cancel(host: Heartbeat, expected: _Thought, reason: str | None = None) -> bool:
+    """只请求取消，维护接管后也按身份匹配，不释放任务所有权。"""
+    current = _matching(host, expected)
+    task = current.task if current is not None else expected.task
+    if current is None and host._maintenance_task is not task:
+        return False
+    return task.cancel(reason)
 
 
 def set_lobby_continuation(

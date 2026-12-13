@@ -27,8 +27,8 @@ from aureus.common import (
 )
 from aureus.common.sqlite import write_transaction
 from aureus.feedback import COMMITMENT_KEPT, FeedbackRecord, FeedbackStore, Outcome
-from aureus.heartbeat import Heartbeat, Perception, TrustLevel
-from aureus.heartbeat.conversation import _Heard, _Thought, _ThoughtOutcome
+from aureus.heartbeat import Heartbeat, Perception, TrustLevel, thought_slot
+from aureus.heartbeat.conversation import _Heard, _ThoughtOutcome
 from aureus.heartbeat.events import (
     EVENT_AGENDA_ADDED,
     EVENT_AGENDA_CLOSED,
@@ -317,11 +317,14 @@ async def test_platform_receipt_serializes_reply_side_effects(
             qq_action=QQChatAction("poke", target_id="6101") if kind == "action" else None,
         )
 
-    task = asyncio.create_task(make_outcome())
-    await task
-    heartbeat._thought = _Thought(
-        task, [_Heard(target, source, True)], heartbeat._current_strategy()
+    thought_slot.start(
+        heartbeat,
+        make_outcome(),
+        name="aureus-reply",
+        strategy=heartbeat._current_strategy(),
+        replying_to=[_Heard(target, source, True)],
     )
+    await heartbeat.wait_for_thought()
     await heartbeat.beat()
     [sent] = rig.sent
     assert not agenda.open_items() and not interests.active()
@@ -414,13 +417,14 @@ async def test_receipt_tail_respects_shutdown_boundary(
             recall_feedback_refs=("memory:synthetic",),
         )
 
-    task = asyncio.create_task(make_outcome())
-    await task
-    heartbeat._thought = _Thought(
-        task,
-        [_Heard(target, source, True)],
-        heartbeat._current_strategy(),
+    thought_slot.start(
+        heartbeat,
+        make_outcome(),
+        name="aureus-reply",
+        strategy=heartbeat._current_strategy(),
+        replying_to=[_Heard(target, source, True)],
     )
+    await heartbeat.wait_for_thought()
     heartbeat.attach_channel("qq", rig.sent.append)
     original_add = agenda.add
     started = Event()

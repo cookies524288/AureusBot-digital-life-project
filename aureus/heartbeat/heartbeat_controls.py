@@ -158,24 +158,24 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
     else:
         self._index_lifecycle.reset_cooldown()
     if paused and self._thought is not None:
-        thought = self._thought
+        thought = thought_slot.transfer_to_maintenance(self, self._thought)
+        if thought is None:
+            self._wake.set()
+            return
         if thought.round_trace:
             thought.round_trace.cancel_sticker()
         is_language_learning = thought.task.get_name() == language_runner.TASK_NAME
-        self._thought = None
-        self._maintenance_task = thought.task
         if is_language_learning or thought.task.get_name() in (
             CALLBACK_TASK,
             ENTERED_TASK,
             LOBBY_TASK,
         ):
-            thought.task.cancel()
+            thought_slot.cancel(self, thought)
         else:
-            self._record_interrupted_round(
-                thought, thought.inbox_discard_reason or "维护暂停时取消本轮回复，未投递。"
-            )
             if thought.inbox_discard_reason is None:
-                thought.task.cancel()
+                self._record_interrupted_round(thought, "维护暂停时取消本轮回复，未投递。")
+            if thought.inbox_discard_reason is None:
+                thought_slot.cancel(self, thought)
                 self._requeue_reply(thought)
     self._wake.set()
 

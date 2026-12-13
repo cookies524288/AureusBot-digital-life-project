@@ -578,8 +578,13 @@ def _is_candidate_package(value: object) -> bool:
     if not isinstance(value, str):
         return False
     try:
-        return Path(value).resolve().is_relative_to(PROJECT_ROOT)
-    except OSError:
+        candidate_path = Path(value)
+        if not candidate_path.is_absolute():
+            return False
+        candidate = candidate_path.resolve(strict=True)
+        expected = (PROJECT_ROOT / "aureus" / "__init__.py").resolve(strict=True)
+        return candidate == expected and candidate.is_file()
+    except (OSError, RuntimeError, ValueError):
         return False
 
 

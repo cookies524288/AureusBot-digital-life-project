@@ -1,10 +1,78 @@
 """文档卫生与 AST 结构门禁的阈值和棘轮测试。"""
 
+import ast
 from pathlib import Path
 
 from scripts.check import build_checks
 from scripts.check_backend_guardrails import THRESHOLDS, Measurement, check, main, scan, snapshot
 from scripts.check_docs_hygiene import check_docs_hygiene
+
+
+def _thought_initializer(tree: ast.Module) -> ast.expr | None:
+    for owner in tree.body:
+        if not isinstance(owner, ast.ClassDef) or owner.name != "Heartbeat":
+            continue
+        for method in owner.body:
+            if not isinstance(method, ast.FunctionDef) or method.name != "__init__":
+                continue
+            for statement in method.body:
+                match statement:
+                    case (
+                        ast.AnnAssign(target=target, value=ast.Constant(value=None))
+                        | ast.Assign(targets=[target], value=ast.Constant(value=None))
+                    ):
+                        if ast.unparse(target) == "self._thought":
+                            return target
+    return None
+
+
+def _thought_slot_errors(path: str, source: str) -> list[str]:
+    if path == "aureus/heartbeat/thought_slot.py":
+        return []
+    tree = ast.parse(source, filename=path)
+    initializer = _thought_initializer(tree) if path == "aureus/heartbeat/main_loop.py" else None
+    errors = []
+    for node in ast.walk(tree):
+        match node:
+            case ast.Attribute(attr="_thought", ctx=ast.Store() | ast.Del()):
+                if node is not initializer:
+                    errors.append((node.lineno, "直接写入或删除 _thought"))
+            case ast.Call(func=ast.Name(id="_Thought") | ast.Attribute(attr="_Thought")):
+                errors.append((node.lineno, "直接构造 _Thought"))
+    return [f"{path}:{line} {reason}" for line, reason in sorted(errors)]
+
+
+def test_thought_slot_guard_examples() -> None:
+    path = "aureus/heartbeat/main_loop.py"
+    source = """class Heartbeat:
+    def __init__(self):
+        self._thought: _Thought | None = None
+        other._thought = None
+    def update(self):
+        _thought = self._thought
+        task = asyncio.create_task(work())
+        self._thought = _Thought(task)
+        del self._thought
+        return module._Thought(task)
+"""
+    assert _thought_slot_errors(path, source) == [
+        f"{path}:4 直接写入或删除 _thought",
+        f"{path}:8 直接写入或删除 _thought",
+        f"{path}:8 直接构造 _Thought",
+        f"{path}:9 直接写入或删除 _thought",
+        f"{path}:10 直接构造 _Thought",
+    ]
+    assert _thought_slot_errors("aureus/heartbeat/thought_slot.py", source) == []
+
+
+def test_only_thought_slot_owns_thought_tasks() -> None:
+    root = Path(__file__).resolve().parents[1]
+    errors = []
+    for path in sorted((root / "aureus").rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        if "_thought" in source or "_Thought" in source:
+            errors.extend(_thought_slot_errors(path.relative_to(root).as_posix(), source))
+    assert not errors, "\n".join(errors)
 
 
 def _valid_docs(root: Path) -> None:

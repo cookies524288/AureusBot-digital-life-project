@@ -126,6 +126,64 @@ async def test_provider_timeout_is_not_the_round_deadline(factory: Factory) -> N
 
 
 @pytest.mark.asyncio
+async def test_maintenance_takes_over_thought_during_shutdown_grace(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replying = asyncio.Event()
+    grace = asyncio.Event()
+    release = asyncio.Event()
+
+    class WaitingOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "reply":
+                self.gate = release
+                replying.set()
+            return await super().call(request)
+
+    harness = factory.make(WaitingOrgans(), shutdown_grace_seconds=5)
+    heartbeat = harness.heartbeat
+    heartbeat.wake_up()
+    assert heartbeat.submit(said("维护暂停时仍在回复"))
+    await heartbeat.beat()
+    thought = heartbeat._thought
+    assert thought is not None
+    task = thought.task
+    settle = heartbeat._settle_thought_before_shutdown
+
+    async def observe_grace() -> None:
+        grace.set()
+        await settle()
+
+    monkeypatch.setattr(heartbeat, "_settle_thought_before_shutdown", observe_grace)
+    try:
+        await asyncio.wait_for(replying.wait(), timeout=2)
+        stopping = asyncio.create_task(heartbeat.shut_down())
+        try:
+            await asyncio.wait_for(grace.wait(), timeout=2)
+            assert not task.done() and not task.cancelling()
+            heartbeat.set_maintenance_paused(True)
+            assert heartbeat._thought is None and heartbeat._maintenance_task is task
+        finally:
+            release.set()
+            await asyncio.wait_for(stopping, timeout=2)
+    finally:
+        release.set()
+        async with asyncio.timeout(2):
+            await asyncio.gather(task, return_exceptions=True)
+
+    assert harness.organs.cancelled and task.cancelled() and task.cancelling() == 1
+    [interrupted] = harness.records(EVENT_PLANNING_INTERRUPTED)
+    [shutdown] = harness.records(EVENT_SHUT_DOWN)
+    assert interrupted.content == "维护暂停时取消本轮回复，未投递。"
+    assert interrupted.id < shutdown.id
+    assert shutdown.metadata["unanswered_messages"] == 1
+    assert harness.records(EVENT_ORGAN_CALL_ABANDONED) == []
+    assert harness.records(EVENT_REPLY_DELIVERED) == []
+    assert harness.sent == []
+    assert heartbeat._thought is None and heartbeat._maintenance_task is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("finish_fails", [False, True], ids=["reply", "finish_error"])
 async def test_shutdown_collects_thought_after_cancellation_request(
     factory: Factory, finish_fails: bool, monkeypatch: pytest.MonkeyPatch

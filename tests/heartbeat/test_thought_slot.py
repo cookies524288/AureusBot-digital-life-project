@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from aureus.heartbeat import thought_slot
+from aureus.heartbeat import heartbeat_lifecycle, thought_slot
 from aureus.heartbeat.conversation_round import _RoundTrace
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from tests.heartbeat.test_judging_flow import make_rig
@@ -71,5 +71,58 @@ async def test_only_matching_task_can_update_cancel_and_take_latest_snapshot(
         assert not heart.is_thinking
     finally:
         await heart.shut_down()
+        rig.ledger.close()
+        rig.timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout", [False, True], ids=["finishes", "late"])
+async def test_shutdown_drains_already_transferred_task_without_recancelling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, timeout: bool
+) -> None:
+    rig = make_rig([], tmp_path, None)
+    heart = rig.heartbeat
+    started = asyncio.Event()
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+
+    async def work() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cleaning.set()
+            await release.wait()
+
+    thought_slot.start(heart, work(), name="maintenance", strategy=heart._current_strategy())
+    thought = heart._thought
+    assert thought is not None
+    task = thought.task
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        heart.set_maintenance_paused(True)
+        await asyncio.wait_for(cleaning.wait(), timeout=2)
+        assert heart._maintenance_task is task
+        if timeout:
+            monkeypatch.setattr(heartbeat_lifecycle, "_CANCEL_WAIT_SECONDS", 0.0)
+        else:
+            settle = heart._settle_thought_before_shutdown
+
+            async def release_on_shutdown() -> None:
+                release.set()
+                await settle()
+
+            monkeypatch.setattr(heart, "_settle_thought_before_shutdown", release_on_shutdown)
+        await asyncio.wait_for(heart.shut_down(), timeout=2)
+        if timeout:
+            assert not task.done() and "不再等它" in caplog.text
+            release.set()
+            await asyncio.wait_for(task, timeout=2)
+            await asyncio.sleep(0)
+        assert task.done() and not task.cancelled() and task.cancelling() == 1
+        assert heart._maintenance_task is None
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
         rig.ledger.close()
         rig.timeline.close()
