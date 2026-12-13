@@ -235,6 +235,54 @@ def test_backend_failures_are_explicit(report: dict[str, Any], gate: str) -> Non
     assert [item["gate"] for item in failures] == [gate]
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("count", None),
+        ("count", 0),
+        ("count", True),
+        ("count", 1.5),
+        ("max_held_ms", None),
+        ("max_held_ms", -1),
+        ("max_held_ms", True),
+        ("max_held_ms", float("nan")),
+        ("max_held_ms", float("inf")),
+        ("max_held_ms", "invalid"),
+        ("max_held_ms", "10"),
+        ("max_wait_ms", None),
+        ("max_wait_ms", -1),
+        ("max_wait_ms", True),
+        ("max_wait_ms", float("nan")),
+        ("max_wait_ms", float("inf")),
+        ("max_wait_ms", "invalid"),
+    ],
+)
+def test_invalid_write_samples_fail(field: str, value: object) -> None:
+    report = _backend_report()
+    stats = report["writes"]["bench.seed_language"]
+    if value is None:
+        del stats[field]
+    else:
+        stats[field] = value
+    failures = release_gate._evaluate_backend(report, mode="default")
+    assert field in failures[0]["detail"]
+    assert [item["gate"] for item in failures] == [
+        f"backend.default.bench.seed_language.{field.removesuffix('_ms')}"
+    ]
+
+
+def test_backend_summary_ignores_invalid_write_durations() -> None:
+    report = _backend_report()
+    report["writes"]["bench.seed_language"]["max_held_ms"] = "invalid"
+    summary = release_gate._backend_summary([BackendRun("default", 1, [], report, None, "", "")])
+    assert summary["max_write_held_ms"] is None
+    assert summary["max_write_operation"] is None
+    report["writes"]["valid"] = {"count": 1, "max_held_ms": 0, "max_wait_ms": 0}
+    summary = release_gate._backend_summary([BackendRun("default", 1, [], report, None, "", "")])
+    assert summary["max_write_held_ms"] == 0
+    assert summary["max_write_operation"] == "valid"
+
+
 @pytest.mark.parametrize("serial", [False, True])
 @pytest.mark.parametrize(
     ("field", "value"),
@@ -444,6 +492,34 @@ def test_invalid_samples_still_produce_failure_report(
     assert report["passed"] is False
     assert report["backend"]["summary"]["p95_max_ms"] is None
     assert any(item["gate"] == "backend.default.totals" for item in report["failures"])
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_invalid_write_samples_still_produce_failure_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    missing: bool,
+) -> None:
+    backend = _backend_report()
+    stats = backend["writes"]["bench.seed_language"]
+    if missing:
+        del stats["max_held_ms"]
+    else:
+        stats["max_held_ms"] = "invalid"
+    stats["max_wait_ms"] = "invalid"
+    _install_fakes(monkeypatch, backend=backend)
+    assert release_gate.main(["--no-browser", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert report["passed"] is False
+    assert report["backend"]["summary"]["max_write_held_ms"] is None
+    assert "写事务最长持有 无有效样本" in capsys.readouterr().out
+    assert {item["gate"] for item in report["failures"]} >= {
+        "backend.default.bench.seed_language.max_held",
+        "backend.no_writers.bench.seed_language.max_held",
+        "backend.default.bench.seed_language.max_wait",
+        "backend.no_writers.bench.seed_language.max_wait",
+    }
 
 
 def test_main_p95_failure_exits_nonzero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

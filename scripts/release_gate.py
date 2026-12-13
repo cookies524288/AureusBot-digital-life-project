@@ -679,19 +679,37 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
         )
     else:
         for operation, stats in writes.items():
+            gate = f"backend.{mode}.{operation}"
             if not isinstance(stats, dict):
                 failures.append(
                     {
-                        "gate": f"backend.{mode}.{operation}",
+                        "gate": gate,
                         "detail": "写事务统计不是对象。",
                     }
                 )
                 continue
-            held = float(stats.get("max_held_ms", 0.0))
-            if held > BACKEND_WRITE_HELD_MS:
+            count = stats.get("count")
+            if type(count) is not int or count <= 0:
                 failures.append(
                     {
-                        "gate": f"backend.{mode}.{operation}.max_held",
+                        "gate": f"{gate}.count",
+                        "detail": f"无效写事务计数：count={count!r}。",
+                    }
+                )
+            for field in ("max_held_ms", "max_wait_ms"):
+                value = stats.get(field)
+                if not _valid_duration(value):
+                    failures.append(
+                        {
+                            "gate": f"{gate}.{field.removesuffix('_ms')}",
+                            "detail": f"无效耗时：{field}={value!r}。",
+                        }
+                    )
+            held = stats.get("max_held_ms")
+            if _valid_duration(held) and held > BACKEND_WRITE_HELD_MS:
+                failures.append(
+                    {
+                        "gate": f"{gate}.max_held",
                         "detail": (f"最长持有 {held:.1f}ms 超过 {BACKEND_WRITE_HELD_MS:.0f}ms。"),
                     }
                 )
@@ -858,7 +876,7 @@ def _backend_summary(runs: list[BackendRun]) -> dict[str, object]:
     p95_endpoint = None
     maximum = 0.0
     maximum_endpoint = None
-    write_held_max = 0.0
+    write_held_max: float | None = None
     write_operation = None
     non_2xx: int | None = 0
     for run in runs:
@@ -894,8 +912,8 @@ def _backend_summary(runs: list[BackendRun]) -> dict[str, object]:
             for operation, stats in writes.items():
                 if not isinstance(stats, dict):
                     continue
-                held = float(stats.get("max_held_ms", 0.0))
-                if held > write_held_max:
+                held = stats.get("max_held_ms")
+                if _valid_duration(held) and (write_held_max is None or held > write_held_max):
                     write_held_max = held
                     write_operation = operation
     return {
@@ -945,6 +963,12 @@ def _format_p95(summary: dict[str, Any]) -> str:
     return f"{value:.1f}ms" if value is not None else "无有效样本"
 
 
+def _format_write_held(summary: dict[str, Any]) -> str:
+    """缺少合法写持有样本时不打印零毫秒。"""
+    value = summary["max_write_held_ms"]
+    return f"{value:.1f}ms" if value is not None else "无有效样本"
+
+
 def _print_summary(report: dict[str, object], report_path: Path) -> None:
     """打印报告位置、关键数字、未验证范围和失败项。"""
     commit = report.get("commit")
@@ -959,7 +983,7 @@ def _print_summary(report: dict[str, object], report_path: Path) -> None:
             f"{_format_p95(summary)}"
             f"（{summary.get('p95_max_endpoint') or '无'}），"
             f"最大 {float(summary.get('max_ms', 0.0)):.1f}ms，"
-            f"写事务最长持有 {float(summary.get('max_write_held_ms', 0.0)):.1f}ms，"
+            f"写事务最长持有 {_format_write_held(summary)}，"
             f"非 2xx {summary.get('non_2xx', 0)}。"
         )
     serial_summary = backend.get("serial_summary") if isinstance(backend, dict) else None
