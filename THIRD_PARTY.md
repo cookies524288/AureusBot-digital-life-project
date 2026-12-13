@@ -44,9 +44,22 @@
 
 - MaiBot：2026-11-18 读了仓库根目录的 `LICENSE`，是 GNU GPL 第 3 版。GPL-3.0 第 13 条允许把它覆盖的作品和 AGPL-3.0 的作品合并成一个整体，本项目整体采用 AGPL-3.0（D12），所以可以移植。
 - Phase 3.4 核对部署包 `maibot-1.3.15.dist-info/METADATA` 和 `licenses/LICENSE`，版本 1.3.15，随包许可证为 GPL 第 3 版。
-- 该仓库根目录还有 `EULA.md` 和 `PRIVACY.md`，没有读过，没有核对它们对源码有没有额外限制。
-- A_Memorix 2.0.0：安装源码随附的 `LICENSE` 为 AGPL-3.0。`LICENSE-MAIBOT-GPL.md` 对 MaiBot 单独授予 GPL-3.0 权利，本项目沿用默认 AGPL-3.0。
+- 2026-12-13 核对 [MaiBot 固定版本的 LICENSE](https://github.com/Mai-with-u/MaiBot/blob/062d45cf8bd4272ac57d7ec03fcf405e5a458211/LICENSE) 与 [EULA V1.3](https://github.com/Mai-with-u/MaiBot/blob/062d45cf8bd4272ac57d7ec03fcf405e5a458211/EULA.md)：第 2.1、2.2 条将主程序 GPLv3 源码与另有许可的子项目、第三方组件分开；附录 2.1 说明 GPLv3 争议以许可证官方解释为准。第 3.6 条涉及对交流参与者的告知，第 3.7 条不鼓励商业使用并要求商业使用时标明 [MaiBot 项目地址](https://github.com/Mai-with-u/MaiBot)。这些是上游对使用其项目的说明，不据此改写任何组件许可证。
+- 同一提交的 [隐私条款 V1.2](https://github.com/Mai-with-u/MaiBot/blob/062d45cf8bd4272ac57d7ec03fcf405e5a458211/PRIVACY.md) 说明 MaiBot 对输入输出、第三方 API、遥测和插件的数据处理，不是 Aureus 的隐私声明或源码授权依据。上述核对仅针对该提交，不覆盖其他版本、独立插件和实际部署方式。
+- A_Memorix 2.0.0：安装源码随附的 `LICENSE` 与 [固定版本许可](https://github.com/Mai-with-u/MaiBot/blob/062d45cf8bd4272ac57d7ec03fcf405e5a458211/src/A_memorix/LICENSE) 均为 AGPL-3.0。`LICENSE-MAIBOT-GPL.md` 对 MaiBot 单独授予 GPL-3.0 权利，本项目沿用默认 AGPL-3.0。
 - 学习工作台：2026-11-25 核对 `frontend/maibot-learning/LICENSE` 为 GNU AGPL 第 3 版，`package.json` 的 `license` 为 `AGPL-3.0-only`；`README.md` 记录固定上游提交和逐文件来源。`frontend/maibot-learning/package.json` 锁定 `katex` 0.16.44（MIT）。3.176 起正式控制台独立构建，已退役旧版静态包及其中的 KaTeX 和旧版字体。
+
+## Python 运行依赖的分发边界
+
+发行 wheel 声明 Python 依赖，由安装工具另行安装，不包含整个虚拟环境。2026-12-13 在 Windows、Python 3.13 按 `54ccc3bc` 的锁文件核对：`uv export --locked --no-dev --no-emit-project --no-hashes` 按本机环境标记筛选后有 90 个运行依赖，追加 `--all-extras` 后共 106 个，安装版本均匹配。按安装记录核对非空的 `.dist-info` 许可、版权或通知文件时，以下三项需另查上游：
+
+| 依赖 | 范围 | 对应版本上游许可 |
+|---|---|---|
+| `jieba==0.42.1` | 默认 | [MIT，Sun Junyi](https://github.com/fxsjy/jieba/blob/v0.42.1/LICENSE) |
+| `tokenizers==0.23.3` | 默认，间接依赖 | [Apache-2.0](https://github.com/huggingface/tokenizers/blob/v0.23.3/LICENSE) |
+| `streamlit==1.67.0` | 可选 `monitor` | [Apache-2.0](https://github.com/streamlit/streamlit/blob/1.67.0/LICENSE) |
+
+这是特定环境的文件清点，不是对全部条款、内嵌组件或其他平台的审查。若另行分发依赖包、离线安装目录或整套环境，须按实际交付物重新核对并附上所需的许可正文、版权声明、通知与对应源码，不能用上游链接代替。
 
 ## 协议参考
 
