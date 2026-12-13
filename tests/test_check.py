@@ -137,6 +137,40 @@ def test_full_release_stops_before_fixes_without_independent_console(
     assert "独立" in error
 
 
+def test_full_release_rejects_conflicting_aureus_source_before_checks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    conflicting_package = tmp_path / "aureus"
+    conflicting_package.mkdir()
+    conflicting_init = conflicting_package / "__init__.py"
+    conflicting_init.write_text("", encoding="utf-8")
+    console = tmp_path / "console"
+    console.mkdir()
+    monkeypatch.setenv("AUREUS_PLUGIN_TEST_CONSOLE", str(console))
+    monkeypatch.setattr(check, "check_plugin_console", lambda: 0)
+    monkeypatch.setattr(check, "_AUREUS_SPEC_ORIGIN", str(conflicting_init))
+    monkeypatch.setattr(check, "run", lambda *_: pytest.fail("不得进入耗时检查"))
+
+    assert main(["--all", "--release"]) == 1
+    error = capsys.readouterr().err
+    assert "候选源码预检失败" in error
+    assert "重建隔离环境" in error
+
+
+def test_full_release_accepts_current_aureus_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AUREUS_PLUGIN_TEST_CONSOLE", str(check.PROJECT_ROOT / "console"))
+    monkeypatch.setattr(check, "check_plugin_console", lambda: 0)
+    commands: list[list[str]] = []
+    monkeypatch.setattr(check, "run", lambda _name, command: commands.append(command) or True)
+
+    assert main(["--all", "--release"]) == 0
+    assert commands
+
+
 @pytest.mark.parametrize("arguments", [["--all"], ["--integration"], ["--release"]])
 def test_non_full_release_does_not_require_plugin_console(
     arguments: list[str], monkeypatch: pytest.MonkeyPatch

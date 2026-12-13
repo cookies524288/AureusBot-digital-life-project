@@ -538,8 +538,17 @@ async def test_installed_bundle_knowledge_uses_local_derived_vectors(
     assert text.index(BUNDLE_TEXT) < text.index("去冰川边散步")
 
     assert env.index.set_bundle_installed(installed["installation_id"], False)
+    await rig.wait_for_thought()
+    prior_reply_count = sum(
+        request.context.get("task") == "reply" for request in env.organs.requests
+    )
     await env.exchange(rig, content="冰川还记得吗？")
-    text = dialogue_text(env.organs.requests[-1])
+    reply_requests = [
+        request for request in env.organs.requests if request.context.get("task") == "reply"
+    ]
+    assert len(reply_requests) == prior_reply_count + 1
+    text = dialogue_text(reply_requests[-1])
+    assert "冰川还记得吗？" in text
     assert "去冰川边散步" in text and BUNDLE_TEXT not in text
 
 

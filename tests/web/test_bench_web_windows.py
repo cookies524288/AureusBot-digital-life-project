@@ -3,15 +3,113 @@
 import json
 import sqlite3
 from contextlib import closing
+from dataclasses import asdict, replace
 from io import StringIO
 from pathlib import Path
 
+import httpx
 import pytest
 
 from aureus.common.sqlite import WritePhases, WriteTiming
 from scripts import bench_web_load as bench
 
 SCALE = bench.Scale(20, 5, 5, 50, 10, 123)
+
+
+def test_bench_reuses_only_the_initial_scale(tmp_path: Path) -> None:
+    with bench.open_environment(tmp_path, SCALE) as environment:
+        database = environment.paths.database_file
+        bench._inbox_writer(environment.inbox)()
+    marker = tmp_path / bench.STATE_FILE_NAME
+    stored = marker.read_bytes()
+    assert json.loads(stored) == {
+        "seeded": True,
+        "scale": asdict(SCALE),
+        "emoji_count": SCALE.emojis,
+    }
+    original = database.read_bytes()
+    for changed in (replace(SCALE, seed=456), replace(SCALE, inbox_messages=51)):
+        with (
+            pytest.raises(RuntimeError, match="--workdir"),
+            bench.open_environment(tmp_path, changed),
+        ):
+            pytest.fail("不能把旧数据当作新规模的样本")
+        assert database.read_bytes() == original
+        assert marker.read_bytes() == stored
+    with bench.open_environment(tmp_path, SCALE) as reused:
+        assert reused.emoji_count == SCALE.emojis
+        with closing(sqlite3.connect(database)) as connection:
+            count = connection.execute("SELECT count(*) FROM inbox_messages").fetchone()[0]
+        assert count == SCALE.inbox_messages + 1
+    assert marker.read_bytes() == stored
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"seeded": False},
+        {"seeded": 1},
+        {"emoji_count": 1},
+        {"emoji_count": 4},
+        {"emoji_count": 5.0},
+        {"emoji_count": "5"},
+        {"scale": None},
+        {"scale": {"seed": 123}},
+        {"scale": {**asdict(SCALE), "vectors": 10.0}},
+        {"scale": {**asdict(SCALE), "seed": "123"}},
+    ],
+)
+def test_invalid_bench_state_rejected_before_opening_database(
+    tmp_path: Path, override: dict[str, object]
+) -> None:
+    state = {"seeded": True, "scale": asdict(SCALE), "emoji_count": SCALE.emojis, **override}
+    _assert_state_rejected(tmp_path, json.dumps(state))
+
+
+@pytest.mark.parametrize("marker", ["{", "[]", '{"seeded": true, "emoji_count": 5}'])
+def test_damaged_or_legacy_bench_state_rejected(tmp_path: Path, marker: str) -> None:
+    _assert_state_rejected(tmp_path, marker)
+
+
+def _assert_state_rejected(workdir: Path, marker: str) -> None:
+    database = bench.AureusPaths(workdir).database_file
+    database.parent.mkdir(parents=True, exist_ok=True)
+    database.write_bytes(b"not a SQLite file")
+    state_file = workdir / bench.STATE_FILE_NAME
+    state_file.write_text(marker, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="--workdir"), bench.open_environment(workdir, SCALE):
+        pytest.fail("错误的初始化记录不应被复用")
+    assert state_file.read_text(encoding="utf-8") == marker
+    assert database.read_bytes() == b"not a SQLite file"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target_count", [1, 3])
+async def test_approval_worker_rotates_targets_and_changes_verdict(
+    tmp_path: Path, target_count: int
+) -> None:
+    with bench.open_environment(tmp_path, SCALE) as environment:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=environment.app),
+            base_url=bench.BENCH_ORIGIN,
+            headers={"Origin": bench.BENCH_ORIGIN},
+        ) as client:
+            login = await client.post("/api/login", json={"password": bench.BENCH_PASSWORD})
+            assert login.status_code == 200
+            targets = (await bench.resolve_emoji_targets(client, SCALE.emojis))[:target_count]
+            endpoints = bench._endpoints(environment, targets)
+            approval = next(endpoint for endpoint in endpoints if endpoint.name == "emoji_review")
+            assert approval.concurrency == 1
+            assert approval.pause_seconds == bench.APPROVAL_PAUSE_SECONDS
+            with closing(sqlite3.connect(environment.paths.database_file)) as database:
+                query = "SELECT digest, verdict FROM emoji_reviews"
+                expected = dict(database.execute(query))
+                for verdict in ("approved", "rejected", "approved"):
+                    for _, digest in targets:
+                        assert expected.get(digest) != verdict
+                        assert await approval.request(client, 0) == 200
+                        expected[digest] = verdict
+                        assert dict(database.execute(query)) == expected
 
 
 def test_window_report_persists_independent_samples(tmp_path: Path) -> None:

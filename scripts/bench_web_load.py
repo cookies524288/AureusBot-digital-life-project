@@ -231,15 +231,17 @@ class _BenchHeartbeat:
 def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
     """在 workdir 下准备假数据，组装真实存储和网页应用；退出时关闭连接。"""
     paths = AureusPaths(workdir.resolve())
-    paths.ensure_directories()
     state_file = paths.home / STATE_FILE_NAME
-    if state_file.exists():
+    reuse = state_file.exists()
+    emoji_count = _read_bench_state(state_file, scale) if reuse else scale.emojis
+    if reuse:
         if not paths.database_file.exists():
             raise RuntimeError(
                 f"{state_file} 还在，但 {paths.database_file} 不见了；请换一个 --workdir。"
             )
     else:
         _require_empty_database(paths.database_file)
+    paths.ensure_directories()
     clock = SystemClock()
     with ExitStack() as stack:
         timeline = TimelineDatabase(paths.database_file, clock)
@@ -256,14 +258,15 @@ def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
         inbox = InboxStore(paths.database_file, clock)
 
         first_conversation = _conversation_key(0)
-        if state_file.exists():
-            state = json.loads(state_file.read_text(encoding="utf-8"))
-            emoji_count = int(state["emoji_count"])
+        if reuse:
             print(f"沿用 {paths.home} 里的假数据。", flush=True)
         else:
             emoji_count = _seed(paths, clock, language, scale)
             state_file.write_text(
-                json.dumps({"seeded": True, "emoji_count": emoji_count}, ensure_ascii=False),
+                json.dumps(
+                    {"seeded": True, "scale": asdict(scale), "emoji_count": emoji_count},
+                    ensure_ascii=False,
+                ),
                 encoding="utf-8",
                 newline="\n",
             )
@@ -302,6 +305,32 @@ def _require_empty_database(database: Path) -> None:
             f"{database} 已存在，但没有 {STATE_FILE_NAME}。请换一个 --workdir，"
             "或确认里面的数据可以删除后手动清掉。"
         )
+
+
+def _read_bench_state(state_file: Path, scale: Scale) -> int:
+    """仅复用与请求规模完全相同、且可核实来源的合成数据目录。"""
+    invalid = f"{state_file} 初始化标记缺失或与本次规模不符；请另选一个 --workdir。"
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise RuntimeError(invalid) from error
+    if not isinstance(state, dict) or set(state) != {"seeded", "scale", "emoji_count"}:
+        raise RuntimeError(invalid)
+    if state["seeded"] is not True:
+        raise RuntimeError(invalid)
+    saved_scale = state["scale"]
+    expected_scale = asdict(scale)
+    if not isinstance(saved_scale, dict) or set(saved_scale) != set(expected_scale):
+        raise RuntimeError(invalid)
+    if any(
+        type(saved_scale[name]) is not int or saved_scale[name] != value
+        for name, value in expected_scale.items()
+    ):
+        raise RuntimeError(invalid)
+    emoji_count = state["emoji_count"]
+    if type(emoji_count) is not int or emoji_count < 2 or emoji_count != scale.emojis:
+        raise RuntimeError(invalid)
+    return emoji_count
 
 
 def _conversation_key(index: int) -> ConversationKey:
@@ -590,6 +619,7 @@ def _endpoints(
     emoji_count = len(emoji_targets)
     hit_targets = emoji_targets[: max(1, emoji_count // 2)]
     cold_targets = emoji_targets[max(1, emoji_count // 2) :] or hit_targets
+    approval_requests = 0
 
     def list_request(
         kind: str, page_size: int, **filters: str
@@ -607,9 +637,13 @@ def _endpoints(
         return response.status_code
 
     async def approval(client: httpx.AsyncClient, worker: int) -> int:
-        identifier = emoji_targets[worker % emoji_count][0]
+        nonlocal approval_requests
+        request_number = approval_requests
+        approval_requests += 1
+        identifier = emoji_targets[(worker + request_number) % emoji_count][0]
+        verdict = "approved" if request_number // emoji_count % 2 == 0 else "rejected"
         response = await client.patch(
-            f"/api/webui/emoji/{identifier}/review", json={"verdict": "approved"}
+            f"/api/webui/emoji/{identifier}/review", json={"verdict": verdict}
         )
         return response.status_code
 

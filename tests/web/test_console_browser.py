@@ -234,13 +234,32 @@ def _wait_for_reload(browser: Browser) -> None:
     deadline = monotonic() + 5
     while monotonic() < deadline:
         try:
-            if browser.evaluate("performance.getEntriesByType('navigation')[0]?.type === 'reload'"):
+            if browser.evaluate(
+                "performance.getEntriesByType('navigation')[0]?.type === 'reload' "
+                "&& document.body !== null"
+            ):
                 return
         except AssertionError as error:
             if "Inspected target navigated or closed" not in str(error):
                 raise
         sleep(0.02)
     pytest.fail("未真正刷新总览文档")
+
+
+def test_reload_waits_for_document_body(tmp_path: Path) -> None:
+    """刷新记录先于正文出现时，不能让后续页面断言直接读取空正文。"""
+    with _console_browser(tmp_path / "chrome", "about:blank", 390, 844) as browser:
+        browser.evaluate("""
+const body = document.body;
+body.remove();
+let polls = 0;
+performance.getEntriesByType = () => {
+  if (++polls === 2) document.documentElement.append(body);
+  return [{ type: 'reload' }];
+};
+""")
+        _wait_for_reload(browser)
+        assert browser.evaluate("document.body !== null")
 
 
 def test_console_browser_default_password_change_401_and_logout(

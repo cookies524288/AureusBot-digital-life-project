@@ -5,10 +5,13 @@ import os
 import subprocess
 import sys
 import tomllib
+from importlib.util import find_spec
 from pathlib import Path
 
 # 项目根目录：本文件在 scripts/ 下，往上一层就是根目录。
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_AUREUS_SPEC = find_spec("aureus")
+_AUREUS_SPEC_ORIGIN = _AUREUS_SPEC.origin if _AUREUS_SPEC is not None else None
 
 # Windows 上 uv 生成的 pyright、pytest、lint-imports 启动器会报 trampoline 错误，
 # 所以这几个工具改用当前解释器运行（ruff 是原生程序，没有这个问题）。
@@ -155,6 +158,16 @@ def check_plugin_console() -> int:
     return build_console.compare_console_bundles(bundle, directory)
 
 
+def check_aureus_source() -> None:
+    """拒绝从非当前候选源码目录导入项目包。"""
+    expected = (PROJECT_ROOT / "aureus" / "__init__.py").resolve()
+    actual = Path(_AUREUS_SPEC_ORIGIN).resolve() if _AUREUS_SPEC_ORIGIN else None
+    if actual != expected:
+        raise ValueError(
+            "当前 Python 环境解析到的 aureus 包不在此候选源码目录；请重建隔离环境后重试。"
+        )
+
+
 def main(arguments: list[str] | None = None) -> int:
     """执行修正（可选）和全部检查，返回进程退出码：0 表示全部通过。"""
     options = parse_args(arguments)
@@ -167,6 +180,11 @@ def main(arguments: list[str] | None = None) -> int:
             check_plugin_console()
         except (OSError, ValueError) as error:
             print(f"AUREUS_PLUGIN_TEST_CONSOLE 预检失败：{error}", file=sys.stderr)
+            return 1
+        try:
+            check_aureus_source()
+        except ValueError as error:
+            print(f"候选源码预检失败：{error}", file=sys.stderr)
             return 1
     if options.fix:
         for name, command in FIXES:
