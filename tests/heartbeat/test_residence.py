@@ -12,6 +12,7 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, OutgoingMessage, Perception, TrustLevel
+from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED
 from aureus.heartbeat.heartbeat_rounds import _resume_conversation
 from aureus.heartbeat.inbox_attention import InboxAttention, InboxResidence, InboxSelection
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
@@ -309,6 +310,36 @@ def immediate_config(**fields: object) -> HeartbeatConfig:
             **fields,
         }
     )
+
+
+@pytest.mark.asyncio
+async def test_maintenance_records_resident_reply_interruption_once(tmp_path: Path) -> None:
+    organs = Organs()
+    async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, sent):
+        heart.on_inbox_message(save(store, "current", "入场", mentioned=True))
+        await finish_round(heart)
+        [first] = sent
+        organs.wait = asyncio.Event()
+        message = save(store, "current", "暂停前的消息")
+        heart.on_inbox_message(message)
+        await heart.beat()
+        await asyncio.wait_for(organs.entered.wait(), timeout=2)
+        thought = heart._thought
+        assert thought is not None and thought.round_trace is not None
+        residence = active_inbox(heart).residence
+        assert residence is not None and thought.replying_to[-1].residence is residence
+
+        heart.set_maintenance_paused(True)
+        assert heart._maintenance_task is thought.task and thought.task.cancelling() == 1
+        with pytest.raises(asyncio.CancelledError):
+            await thought.task
+        heart.set_maintenance_paused(False)
+        await heart.beat()
+        await heart.flush_channel_records()
+        assert sent == [first] and not heart._unanswered and len(organs.plans) == 2
+        [interrupted] = heart._timeline.query(TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED))
+        assert interrupted.metadata["round_id"] == thought.round_trace.id
+        assert interrupted.content == "维护暂停时取消本批回复，未投递。"
 
 
 @pytest.mark.asyncio

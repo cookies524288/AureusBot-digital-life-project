@@ -172,8 +172,9 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
         ):
             thought_slot.cancel(self, thought)
         else:
-            if thought.inbox_discard_reason is None:
-                self._record_interrupted_round(thought, "维护暂停时取消本轮回复，未投递。")
+            self._record_interrupted_round(
+                thought, thought.inbox_discard_reason or "维护暂停时取消本轮回复，未投递。"
+            )
             if thought.inbox_discard_reason is None:
                 thought_slot.cancel(self, thought)
                 self._requeue_reply(thought)
