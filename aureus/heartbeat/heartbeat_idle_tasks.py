@@ -11,11 +11,7 @@ from aureus.agenda.open_loops import OpenLoop
 from aureus.body import EnergyTier
 from aureus.heartbeat import events, thought_slot
 from aureus.heartbeat import persona_growth_runner as growth
-from aureus.heartbeat.conversation import (
-    _ReplyJob,
-    _Thought,
-    _ThoughtOutcome,
-)
+from aureus.heartbeat.conversation import _ReplyJob, _ThoughtOutcome
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
@@ -98,9 +94,13 @@ async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str,
         if self._platform_inbox is not None and self._platform_inbox.residence is not None:
             self._platform_inbox.interrupt()
         tracker.start(now)
-        task = asyncio.create_task(self._proactive.run(job), name="aureus-initiative")
-        task.add_done_callback(self._on_thought_done)
-        self._thought = _Thought(task, (), job.conversation.strategy, initiative=job)
+        thought_slot.start(
+            self,
+            self._proactive.run(job),
+            name="aureus-initiative",
+            strategy=job.conversation.strategy,
+            initiative=job,
+        )
         return True
     except Exception:
         logger.exception("主动联系的材料读不了，这一拍不主动")
@@ -238,9 +238,13 @@ async def _maybe_start_exploration(
     if prepared is None:
         return
     started, work = prepared
-    task = asyncio.create_task(work, name="aureus-exploration")
-    task.add_done_callback(self._on_thought_done)
-    self._thought = _Thought(task, (), self._current_strategy(), exploration=started)
+    thought_slot.start(
+        self,
+        work,
+        name="aureus-exploration",
+        strategy=self._current_strategy(),
+        exploration=started,
+    )
 
 
 def _maybe_start_nightly_reflection(self: Heartbeat) -> None:
@@ -318,9 +322,7 @@ async def _maybe_visit_qzone(self: Heartbeat) -> None:
         await run_qzone()
         return _ThoughtOutcome()
 
-    task = asyncio.create_task(run(), name="aureus-qzone-visit")
-    task.add_done_callback(self._on_thought_done)
-    self._thought = _Thought(task, (), strategy)
+    thought_slot.start(self, run(), name="aureus-qzone-visit", strategy=strategy)
 
 
 def _maybe_start_diary(self: Heartbeat) -> None:

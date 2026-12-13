@@ -10,7 +10,9 @@ from aureus.heartbeat.conversation_round import _Thought, _ThoughtResult
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 
 if TYPE_CHECKING:
+    from aureus.heartbeat.conversation_round import _InitiativeJob
     from aureus.heartbeat.main_loop import Heartbeat
+    from aureus.timeline import TimelineRecord
 
 
 def start[Result: _ThoughtResult](
@@ -19,6 +21,8 @@ def start[Result: _ThoughtResult](
     *,
     name: str,
     strategy: ReplyStrategy,
+    initiative: _InitiativeJob | None = None,
+    exploration: TimelineRecord | None = None,
     on_done: Callable[[asyncio.Task[Result]], None] | None = None,
 ) -> None:
     """旧任务完成后仍占槽，直到心跳收集结果。专属回调替代默认唤醒，须自行唤醒一次。"""
@@ -27,4 +31,4 @@ def start[Result: _ThoughtResult](
         raise RuntimeError(f"思考槽已占用，不能启动 {name}")
     task = asyncio.create_task(work, name=name)
     task.add_done_callback(host._on_thought_done if on_done is None else on_done)
-    host._thought = _Thought(task, (), strategy)
+    host._thought = _Thought(task, (), strategy, initiative=initiative, exploration=exploration)
