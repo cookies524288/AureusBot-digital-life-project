@@ -44,6 +44,8 @@
 
 ## 网页与观测
 
+- **分窗报告复核**：[check_soak](../../scripts/check_soak.py) 逐行检查已有 JSONL，命令见[开发守则](../11-dev-guide.md)。`sampling_complete` 只表示采样完整；`endpoints` 给出各接口最差窗口的 P95、P99 及各自窗号。顶层 `over_limit_windows` 同窗去重，`writes` 中按操作分别计窗。旧报告无最长持有样本时 `max_held_sample` 为 `null`，不从其他窗口补齐。
+
 - **写事务耗时（D387）**：[写入观察器](../../aureus/common/sqlite.py) 的 `WriteTiming` 用 `queued` 标识是否经过专用队列，即使等候为零。`WritePhases` 按连接、BEGIN、事务体、事务退出（提交或回滚）、关闭分段。[压测报告](../../scripts/bench_web_load.py) 的 `writes[操作名].max_held_sample` 只描述该窗最长持有的一次写入；`phases_ms` 缺失阶段为 `null`，不等于耗时为零。普通写入的持有覆盖全部阶段，队列写入只计成功 BEGIN 后到事务退出。`queue_wait_ms` 和 `gate_wait_ms` 是该次排队和门闩等待，均不计入持有。`max_wait_ms` 是全窗最长门闩等待，可能来自另一次写入，不能与最长持有直接相加。
 
 总览慢请求中，`planner_ms` 包含 `planner_unread_ms`。后者覆盖未读目录查询与数量汇总，含调度等待。跨线程调用超时时，仍在执行的阶段计至网页请求结束。[请求计时](../../aureus/web/request_timing.py) · [规划器快照](../../aureus/heartbeat/heartbeat_navigation.py)
