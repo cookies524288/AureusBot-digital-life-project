@@ -490,17 +490,18 @@ class _InitiativeJob:
     display_name: str = ""
 
 
-type _ThoughtTask = (
-    asyncio.Task[_ThoughtOutcome]
-    | asyncio.Task[exploration_runner.ExplorationOutcome]
-    | asyncio.Task[DiaryOutcome]
-    | asyncio.Task[NightlyReflection]
-    | asyncio.Task[PersonaReviewOutcome]
-    | asyncio.Task[bool]
-    | asyncio.Task[ConsolidationOutcome]
-    | asyncio.Task[InboxSelection]
-    | asyncio.Task[SummaryOutcome]
-    | asyncio.Task[Plan | None]
+type _ThoughtResult = (
+    _ThoughtOutcome
+    | exploration_runner.ExplorationOutcome
+    | DiaryOutcome
+    | NightlyReflection
+    | PersonaReviewOutcome
+    | bool
+    | ConsolidationOutcome
+    | InboxSelection
+    | SummaryOutcome
+    | Plan
+    | None
 )
 
 
@@ -508,7 +509,7 @@ type _ThoughtTask = (
 class _Thought:
     """进行中的想法：后台任务，和它要回复的消息、这次的做法。"""
 
-    task: _ThoughtTask
+    task: asyncio.Task[_ThoughtResult]
     replying_to: Sequence[_Heard]
     strategy: ReplyStrategy
     # 非空表示主动想法；仍与回复共用唯一任务槽（D34、D76）。

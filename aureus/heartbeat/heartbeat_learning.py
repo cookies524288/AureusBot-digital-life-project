@@ -14,12 +14,7 @@ from aureus.attention import (
 from aureus.attention.working_memory import ORGAN as WORKING_MEMORY_ORGAN
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
 from aureus.body import EnergyTier
-from aureus.heartbeat import (
-    language_runner,
-)
-from aureus.heartbeat.conversation import (
-    _Thought,
-)
+from aureus.heartbeat import language_runner, thought_slot
 from aureus.heartbeat.live import (
     RESOURCE_LANGUAGE,
     TOPIC_RESOURCES,
@@ -104,7 +99,8 @@ def _maybe_learn_language(self: Heartbeat) -> None:
     batch = learner.batch()
     learner.next_at = now + language_runner.LEARNING_COOLDOWN
     self._language_last_status = "学习中"
-    task = asyncio.create_task(
+    thought_slot.start(
+        self,
         language_runner.learn_language(
             self._language,
             self._language_config.organ,
@@ -123,9 +119,9 @@ def _maybe_learn_language(self: Heartbeat) -> None:
             ),
         ),
         name=language_runner.TASK_NAME,
+        strategy=self._current_strategy(),
+        on_done=lambda finished: self._finish_language_task(finished, learner, batch),
     )
-    task.add_done_callback(lambda finished: self._finish_language_task(finished, learner, batch))
-    self._thought = _Thought(task=task, replying_to=(), strategy=self._current_strategy())
 
 
 def _finish_language_task(
@@ -189,9 +185,9 @@ async def _maybe_summarize_working_memory(self: Heartbeat) -> None:
     if batch is not None and not (
         self._stop_requested or self._maintenance_paused or self._pending
     ):
-        task = asyncio.create_task(summarize(batch, self._call_organ), name=WORKING_MEMORY_TASK)
-        task.add_done_callback(self._on_thought_done)
-        self._thought = _Thought(task, (), strategy)
+        thought_slot.start(
+            self, summarize(batch, self._call_organ), name=WORKING_MEMORY_TASK, strategy=strategy
+        )
 
 
 def _maybe_consolidate_memory(self: Heartbeat) -> None:
@@ -216,12 +212,12 @@ def _maybe_consolidate_memory(self: Heartbeat) -> None:
     ):
         return
     strategy = self._current_strategy()
-    task = asyncio.create_task(
+    thought_slot.start(
+        self,
         consolidator.run(self._call_organ, strategy.model_preference, self._identity.facts.name),
         name="aureus-memory-consolidation",
+        strategy=strategy,
     )
-    task.add_done_callback(self._on_thought_done)
-    self._thought = _Thought(task, (), strategy)
 
 
 def _profile_refresh_allowed(self: Heartbeat) -> bool:
@@ -253,9 +249,7 @@ def _maybe_refresh_profiles(self: Heartbeat) -> None:
         has_organ="summarizer" in self._available_organs,
     )
     if work is not None:
-        task = asyncio.create_task(work, name=PROFILE_REFRESH_TASK)
-        task.add_done_callback(self._on_thought_done)
-        self._thought = _Thought(task, (), strategy)
+        thought_slot.start(self, work, name=PROFILE_REFRESH_TASK, strategy=strategy)
 
 
 def session_learning_enabled(self: Heartbeat, scope: str) -> bool:
