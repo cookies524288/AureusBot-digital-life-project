@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from aureus.agenda.open_loops import OpenLoop
 from aureus.body import EnergyTier
-from aureus.heartbeat import events
+from aureus.heartbeat import events, thought_slot
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.conversation import (
     _ReplyJob,
@@ -254,9 +254,7 @@ def _maybe_start_nightly_reflection(self: Heartbeat) -> None:
         collect_open_loop=self._open_loop_runtime.enabled,
     )
     if work is not None:
-        task = asyncio.create_task(work, name=REFLECTION_TASK)
-        task.add_done_callback(self._on_thought_done)
-        self._thought = _Thought(task, (), strategy)
+        thought_slot.start(self, work, name=REFLECTION_TASK, strategy=strategy)
 
 
 async def _qzone_ready(self: Heartbeat) -> bool:
@@ -334,9 +332,7 @@ def _maybe_start_diary(self: Heartbeat) -> None:
         busy=bool(self._stop_requested or self._thought or self._unanswered or self._pending),
     )
     if work is not None:
-        task = asyncio.create_task(work, name="aureus-diary")
-        task.add_done_callback(self._on_thought_done)
-        self._thought = _Thought(task, (), self._current_strategy())
+        thought_slot.start(self, work, name="aureus-diary", strategy=self._current_strategy())
 
 
 async def _finish_persona_review(self: Heartbeat, outcome: growth.PersonaReviewOutcome) -> None:
@@ -357,6 +353,9 @@ async def _maybe_start_persona_review(self: Heartbeat) -> None:
         busy=bool(self._stop_requested or self._thought or self._unanswered or self._pending),
     )
     if job is not None and not (self._stop_requested or self._maintenance_paused):
-        task = asyncio.create_task(self._nightly.review(job), name="aureus-persona-review")
-        task.add_done_callback(self._on_thought_done)
-        self._thought = _Thought(task, (), self._current_strategy())
+        thought_slot.start(
+            self,
+            self._nightly.review(job),
+            name="aureus-persona-review",
+            strategy=self._current_strategy(),
+        )
