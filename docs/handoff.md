@@ -11,7 +11,7 @@
 
 ## 下一步与边界
 
-1. 本地 `HEAD=5066bf8c`，比远端 `c43324c1` 多两个治理提交，待经代理核验远端后推送。D390 定向基线覆盖 main-loop 3、round-trace 2、initiative 2、navigation 6、语言 runtime 2、diary shutdown 2 项；槽位生产迁移尚未开始。`beat()` 有 `_beat_lock`，导航 await 的槽身份冲突尚待回放确认，不作为已证实缺陷。
+1. 本地与远端当前均为 `8a8ac9be`。D390 基线覆盖 main-loop 3、round-trace 2、initiative 2、navigation 6、语言 runtime 2、diary shutdown 2 项；新增 main-loop 三项断言通过，Pyright 0 诊断。生产槽迁移尚未开始。`beat()` 有 `_beat_lock`，导航 await 的身份冲突仍待受控回放确认，不视为已证实缺陷。
 2. 用户原有 `aureus/heartbeat/reply_records.py`、收件箱前端刷新测试及 58 份历史文档删除不纳入治理提交。
 3. F、G 仍需 24h/72h/7 天耐久及故障演练、净机 Windows 安装升级恢复、完整许可核对、远端 CI 与外部部署证据。不得触碰私有数据或真实模型，不代启动实例。
 4. 用户重启根目录 `Aureus.exe` 验收时关注收件箱方向、撤回后精选摘要、索引暂停恢复、分段末次回执。
