@@ -8,8 +8,17 @@ import pytest
 
 from aureus.heartbeat import heartbeat_lifecycle, thought_slot
 from aureus.heartbeat.conversation_round import _RoundTrace
+from aureus.heartbeat.events import EVENT_SHUT_DOWN
+from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_judging_flow import make_rig
+from tests.heartbeat.test_main_loop import Factory
+
+
+@pytest.fixture
+def shutdown_factory(tmp_path: Path) -> Factory:
+    return Factory(tmp_path / "thought-slot-shutdown.db")
 
 
 @pytest.mark.asyncio
@@ -73,6 +82,61 @@ async def test_only_matching_task_can_update_cancel_and_take_latest_snapshot(
         await heart.shut_down()
         rig.ledger.close()
         rig.timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_records_abandoned_when_cancelled_task_stays_running(
+    shutdown_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = shutdown_factory.make(shutdown_grace_seconds=0)
+    heart = harness.heartbeat
+    heart.wake_up()
+    monkeypatch.setattr(heartbeat_lifecycle, "_CANCEL_WAIT_SECONDS", 0.01)
+    started, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    abandoned = []
+
+    async def record_abandoned(thought: object, *, halted: bool) -> None:
+        abandoned.append((thought, halted))
+
+    monkeypatch.setattr(heart, "_record_abandoned", record_abandoned)
+
+    async def work() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            await release.wait()
+
+    perception = Perception(
+        channel="qq",
+        sender_id="100",
+        content="合成来信",
+        visibility=VisibilityScope.PRIVATE,
+        trust=TrustLevel.VERIFIED_CONTACT,
+    )
+    heard = Mock(perception=perception, record=Mock())
+    thought_slot.start(
+        heart,
+        work(),
+        name="aureus-thought",
+        strategy=heart._current_strategy(),
+        replying_to=(heard,),
+    )
+    thought = heart._thought
+    assert thought is not None
+    task = thought.task
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        await asyncio.wait_for(heart.shut_down(), timeout=2)
+        await asyncio.wait_for(cancelled.wait(), timeout=2)
+        assert heart._thought is None and not task.done()
+        assert abandoned == [(thought, False)]
+        assert harness.records(EVENT_SHUT_DOWN)
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+    assert heart._thought is None
 
 
 @pytest.mark.asyncio

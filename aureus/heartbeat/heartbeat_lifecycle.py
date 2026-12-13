@@ -378,7 +378,7 @@ async def _settle_thought_before_shutdown(self: Heartbeat) -> None:
     if thought.task.done() and not thought.task.cancelled():
         await self._collect_finished_thought()
         return
-    latest = thought_slot.take_finished(self, thought)
+    latest = thought_slot.take_for_abandonment(self, thought)
     if latest is None:
         return
     await self._record_abandoned(latest, halted=False)

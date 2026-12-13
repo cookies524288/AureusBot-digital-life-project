@@ -68,6 +68,15 @@ def take_finished(host: Heartbeat, expected: _Thought | None) -> _Thought | None
     return current
 
 
+def take_for_abandonment(host: Heartbeat, expected: _Thought | None) -> _Thought | None:
+    """关机二段超时后按身份取出最新快照，不重复收束已转维护的任务。"""
+    current = _matching(host, expected)
+    if current is None or host._maintenance_task is current.task:
+        return None
+    host._thought = None
+    return current
+
+
 def transfer_to_maintenance(host: Heartbeat, expected: _Thought | None) -> _Thought | None:
     """将最新快照的任务同步交给维护生命周期。"""
     current = _matching(host, expected)
