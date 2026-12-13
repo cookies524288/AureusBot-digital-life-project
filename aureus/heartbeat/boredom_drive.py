@@ -10,7 +10,7 @@ from random import Random
 from typing import TYPE_CHECKING
 
 from aureus.common import BodyConfig
-from aureus.heartbeat import events
+from aureus.heartbeat import events, thought_slot
 from aureus.heartbeat.boredom_stimulation import (
     STIMULATION_EVENTS,
     EffectiveActivity,
@@ -319,9 +319,9 @@ async def _start_reminiscence(heartbeat: Heartbeat, random: Random) -> None:
             return _ThoughtOutcome()
         return _ThoughtOutcome(notice=" ".join(response.suggestion.split())[:MAX_REFLECTION_CHARS])
 
-    task = asyncio.create_task(recall(), name=MEMORY_TASK)
-    task.add_done_callback(heartbeat._on_thought_done)
-    heartbeat._thought = _Thought(task, (), heartbeat._current_strategy())
+    thought_slot.start(
+        heartbeat, recall(), name=MEMORY_TASK, strategy=heartbeat._current_strategy()
+    )
 
 
 async def _reminiscence_sources(heartbeat: Heartbeat) -> list[str]:
