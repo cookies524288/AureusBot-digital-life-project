@@ -189,9 +189,36 @@ def test_people_details_open_profiles_and_cached_routes_meet_budget(
         cold_metrics = _evaluate(
             browser,
             """
-const reads = performance.getEntriesByType('resource').filter(entry =>
-  new URL(entry.name).pathname === '/api/people/overview');
-return {phases: window.peopleFirstPaintPhases,
+const resourceTimings = performance.getEntriesByType('resource');
+const reads = resourceTimings.filter(entry =>
+  new URL(entry.name).origin === location.origin
+  && new URL(entry.name).pathname === '/api/people/overview');
+const requests = [];
+for (const entry of resourceTimings) {
+  const url = new URL(entry.name);
+  if (url.origin !== location.origin) continue;
+  const path = url.pathname;
+  if (path === '/api/theme-packs/active') {
+    requests.push({category: 'theme-pack', start: entry.startTime, end: entry.responseEnd});
+  } else if (path === '/api/status') {
+    requests.push({category: 'auth-status', start: entry.startTime, end: entry.responseEnd});
+  } else if (path === '/api/people/overview') {
+    requests.push({category: 'people-overview', start: entry.startTime, end: entry.responseEnd});
+  } else if (path.startsWith('/console/assets/')) {
+    const filename = path.slice(path.lastIndexOf('/') + 1);
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) continue;
+    if (entry.initiatorType === 'script' && filename.endsWith('.js')) {
+      requests.push({category: 'script', filename, start: entry.startTime, end: entry.responseEnd});
+    } else if (entry.initiatorType === 'link' && filename.endsWith('.css')) {
+      requests.push({category: 'stylesheet', filename, start: entry.startTime,
+        end: entry.responseEnd});
+    }
+  }
+}
+const navigation = performance.getEntriesByType('navigation').map(entry => ({
+  category: 'document', start: entry.startTime, end: entry.responseEnd,
+}));
+return {phases: window.peopleFirstPaintPhases, navigation, requests,
   overviewReads: reads.map(entry => ({start: entry.startTime, end: entry.responseEnd}))};
 """,
         )

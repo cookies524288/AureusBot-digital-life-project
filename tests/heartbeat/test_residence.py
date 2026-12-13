@@ -12,8 +12,9 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, OutgoingMessage, Perception, TrustLevel
-from aureus.heartbeat.inbox_attention import InboxAttention, InboxSelection
-from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
+from aureus.heartbeat.heartbeat_rounds import _resume_conversation
+from aureus.heartbeat.inbox_attention import InboxAttention, InboxResidence, InboxSelection
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan
 from aureus.identity import Identity
@@ -546,6 +547,117 @@ async def test_priority_handoff_waits_for_last_segment_receipt(
         assert active_inbox(heart).active_conversation == (
             current.conversation if origin_status == "valid" else None
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["valid", "revoked"])
+async def test_nested_handoff_restores_original_residences_in_lifo_order(
+    tmp_path: Path, status: str
+) -> None:
+    async with running_heart(tmp_path, immediate_config(), Organs()) as (heart, store, clock, _):
+        first = save(store, "first", "第一会话", mentioned=True)
+        heart.on_inbox_message(first)
+        await finish_round(heart)
+        inbox = active_inbox(heart)
+        first_residence = inbox.residence
+        assert first_residence is not None
+        first_started, first_deadline = inbox.residence_started_at, inbox.deadline
+
+        clock.advance(timedelta(seconds=30))
+        second = save(store, "second", "第二会话", mentioned=True)
+        second_residence = inbox.handoff(second.conversation)
+        second_started, second_deadline = inbox.residence_started_at, inbox.deadline
+
+        clock.advance(timedelta(seconds=30))
+        third = save(store, "third", "第三会话", mentioned=True)
+        inbox.handoff(third.conversation)
+        eligibility_checks: list[ConversationKey] = []
+        discarded: list[InboxResidence] = []
+
+        def allows(key: ConversationKey) -> bool:
+            eligibility_checks.append(key)
+            return status != "revoked" or key != second.conversation
+
+        inbox.allows = allows
+        inbox.interrupt()
+        inbox.resume_suspended(inbox.allows, discarded.append)
+        if status == "valid":
+            assert inbox.residence is second_residence
+            assert inbox.residence_started_at == second_started
+            assert inbox.deadline == second_deadline
+            assert eligibility_checks == [second.conversation]
+            inbox.interrupt()
+            inbox.resume_suspended(inbox.allows, discarded.append)
+
+        assert inbox.residence is first_residence
+        assert inbox.residence_started_at == first_started
+        assert inbox.deadline == first_deadline
+        assert eligibility_checks == [second.conversation, first.conversation]
+        assert discarded == ([second_residence] if status == "revoked" else [])
+
+        previous = inbox.residence, inbox.residence_started_at, inbox.deadline
+        checked, removed = eligibility_checks.copy(), discarded.copy()
+        inbox.resume_suspended(inbox.allows, discarded.append)
+        assert (inbox.residence, inbox.residence_started_at, inbox.deadline) == previous
+        assert eligibility_checks == checked and discarded == removed
+
+        _resume_conversation(heart, inbox)
+        assert inbox.residence is previous[0]
+
+
+@pytest.mark.asyncio
+async def test_all_expired_suspended_residences_leave_no_active_residence(
+    tmp_path: Path,
+) -> None:
+    clock, inbox = make_attention(tmp_path, immediate_config(inbox_residence_seconds=180))
+    first = save(inbox.store, "first", "原会话")
+    source = TimelineRecord(
+        id=1,
+        timestamp=clock.now(),
+        actor_type=ActorType.PERSON,
+        event_type="message",
+        visibility=VisibilityScope.GROUP,
+    )
+    await inbox.apply_plan(
+        Plan(True, "回应", None, "", stay_in_conversation=True),
+        first.perception,
+        source,
+        now=clock.now(),
+    )
+    first_residence = inbox.residence
+    assert first_residence is not None
+
+    second = save(inbox.store, "second", "临时会话")
+    inbox.handoff(second.conversation)
+    deadline = inbox.deadline
+    assert deadline is not None
+    inbox.interrupt()
+    discarded: list[InboxResidence] = []
+
+    assert inbox.deadline is None
+    clock.advance(deadline - clock.now())
+    inbox.resume_suspended(lambda _key: True, discarded.append)
+
+    assert discarded == [first_residence]
+    assert inbox.residence is None
+    assert inbox.active_conversation is None and inbox.deadline is None
+
+
+@pytest.mark.asyncio
+async def test_empty_suspended_resume_does_not_interrupt_current_residence(tmp_path: Path) -> None:
+    clock, inbox = make_attention(tmp_path)
+    first = save(inbox.store, "first", "当前会话")
+    await inbox.read_selection(InboxSelection(first.conversation, 1), now=clock.now())
+    residence = inbox.residence
+    started_at, deadline = inbox.residence_started_at, inbox.deadline
+    assert residence is not None
+
+    inbox.resume_suspended(inbox.allows, lambda _residence: None)
+
+    assert not inbox.has_suspended
+    assert inbox.residence is residence
+    assert inbox.residence_started_at == started_at and inbox.deadline == deadline
+    assert inbox.active_conversation == first.conversation
 
 
 @pytest.mark.asyncio

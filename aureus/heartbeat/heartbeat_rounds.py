@@ -137,7 +137,7 @@ async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> No
             and bool(self._peek_reply_batch(active))
         )
         if (
-            inbox.suspended
+            inbox.has_suspended
             and self._thought is None
             and not restarting
             and not self._residence_waiting_for_delivery()
@@ -148,23 +148,25 @@ async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> No
 
 def _resume_conversation(self: Heartbeat, inbox: InboxAttention) -> None:
     """交接批次已收束，包括沉默、失败和最后一段回执。"""
+    if not inbox.has_suspended:
+        return
     if inbox.residence is not None:
         self._release_residence_batches(inbox.residence)
         inbox.interrupt()
-    while inbox.suspended:
-        saved = inbox.suspended.pop()
-        key = saved.residence.conversation
-        if (
-            (saved.deadline is None or saved.deadline > self._clock.now())
-            and self._navigation._can_act()
+
+    def can_resume(key: ConversationKey) -> bool:
+        return (
+            self._navigation._can_act()
             and self.allows_emoji_delivery()
             and key.platform in self._sinks
             and inbox.allows(key)
             and self._session_enabled(key)
-        ):
-            inbox.resume(saved)
-            return
-        self._discard_residence_batches(saved.residence, "原会话已失效，不恢复驻留。")
+        )
+
+    inbox.resume_suspended(
+        can_resume,
+        lambda residence: self._discard_residence_batches(residence, "原会话已失效，不恢复驻留。"),
+    )
 
 
 def _handoff_candidate(
@@ -192,14 +194,14 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         return
     inbox = self._platform_inbox
     active = inbox.active_conversation if inbox is not None else None
-    if inbox is not None and inbox.suspended and self._residence_waiting_for_delivery():
+    if inbox is not None and inbox.has_suspended and self._residence_waiting_for_delivery():
         return
     waiting = None
     if (
         inbox is not None
         and self._config.priority_handoff_enabled
         and active is not None
-        and not inbox.suspended
+        and not inbox.has_suspended
     ):
         waiting = _handoff_candidate(self, inbox, active)
         if waiting is not None and self._residence_waiting_for_delivery():

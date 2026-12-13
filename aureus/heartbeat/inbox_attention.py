@@ -156,7 +156,7 @@ class InboxAttention:
         self.read_limit = read_limit
         self._residence_window = timedelta(seconds=residence_seconds) if residence_seconds else None
         self._mention_pull_enabled = mention_pull_enabled
-        self.suspended: list[SuspendedResidence] = []
+        self._suspended: list[SuspendedResidence] = []
         self._idle_before_reading = timedelta(seconds=idle_before_reading_seconds)
         self._people_attention = people_attention or (
             PeopleAttention(people, timeline, special_enabled=enabled)
@@ -185,6 +185,11 @@ class InboxAttention:
     def residence_started_at(self) -> datetime | None:
         """当前驻留开始时间；同一驻留的续期不改变它。"""
         return self._residence_started_at if self._staying else None
+
+    @property
+    def has_suspended(self) -> bool:
+        """是否存在等待恢复的原会话驻留。"""
+        return bool(self._suspended)
 
     def renew(self, now: datetime) -> None:
         """从最近一次活动重新计时，不改变驻留身份（D148）。"""
@@ -297,7 +302,7 @@ class InboxAttention:
     def handoff(self, target: ConversationKey) -> InboxResidence:
         """在回复边界暂存原驻留，临时会话拥有独立投递资格。"""
         assert self.residence is not None and self._staying
-        self.suspended.append(
+        self._suspended.append(
             SuspendedResidence(self.residence, self.residence_started_at, self.deadline)
         )
         self.residence = InboxResidence(target, self.read_limit)
@@ -305,12 +310,22 @@ class InboxAttention:
         self.renew(self._residence_started_at)
         return self.residence
 
-    def resume(self, saved: SuspendedResidence) -> None:
-        """恢复通过有效性复核的驻留，不因临时切换延长驻留时间。"""
-        self.residence = saved.residence
-        self._residence_started_at = saved.started_at
-        self._residence_deadline = saved.deadline
-        self._staying = True
+    def resume_suspended(
+        self,
+        can_resume: Callable[[ConversationKey], bool],
+        discard: Callable[[InboxResidence], None],
+    ) -> None:
+        """按后进先出恢复有效驻留，失效项逐个交由所有者清理。"""
+        while self._suspended:
+            saved = self._suspended.pop()
+            key = saved.residence.conversation
+            if (saved.deadline is None or saved.deadline > self._clock.now()) and can_resume(key):
+                self.residence = saved.residence
+                self._residence_started_at = saved.started_at
+                self._residence_deadline = saved.deadline
+                self._staying = True
+                return
+            discard(saved.residence)
 
     def _special_accounts(self) -> Iterable[tuple[str, str]]:
         if self._people is not None:

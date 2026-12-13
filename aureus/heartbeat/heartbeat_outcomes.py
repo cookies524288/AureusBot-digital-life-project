@@ -183,7 +183,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     assert outcome is not None and not isinstance(outcome, (bool, Plan))
     if (
         inbox is not None
-        and inbox.suspended
+        and inbox.has_suspended
         and thought.replying_to
         and isinstance(outcome, _ThoughtOutcome)
         and outcome.plan is not None
