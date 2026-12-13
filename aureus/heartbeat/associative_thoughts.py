@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, Literal
 from aureus.agenda.open_loops import MAX_OPEN_LOOP_DETAIL, MAX_OPEN_LOOP_TITLE, OpenLoopDraft
 from aureus.body import EnergyTier
 from aureus.heartbeat import association_material as material
+from aureus.heartbeat import thought_slot
 from aureus.heartbeat.context import build_identity_context
-from aureus.heartbeat.conversation_round import _Thought, _ThoughtOutcome
+from aureus.heartbeat.conversation_round import _ThoughtOutcome
 from aureus.heartbeat.live import TOPIC_ROUND, LiveEvent
 from aureus.organs import (
     CallPurpose,
@@ -98,7 +99,7 @@ class AssociativeThoughts:
             or not host._config.inner_monologue_enabled
             or host._config.roleplay_mode
             or host._config.plan_organ not in host._available_organs
-            or host._thought
+            or host.is_thinking
             or host._unanswered
             or host._pending
             or host._stop_requested
@@ -115,9 +116,7 @@ class AssociativeThoughts:
         ):
             return
         self.next_at = now + timedelta(minutes=host._config.associative_thought_interval_minutes)
-        task = asyncio.create_task(self.run(host), name=TASK)
-        task.add_done_callback(host._on_thought_done)
-        host._thought = _Thought(task, (), host._current_strategy())
+        thought_slot.start(host, self.run(host), name=TASK, strategy=host._current_strategy())
 
     async def run(self, host: Heartbeat) -> _ThoughtOutcome:
         """一次低成本规划请求生成独白，并登记可选的待办。"""

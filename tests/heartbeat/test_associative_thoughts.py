@@ -1,6 +1,9 @@
 """D375 假时钟、临时词库与真实独白写入路径。"""
 
+import asyncio
+import inspect
 from datetime import timedelta
+from pathlib import Path
 from random import Random
 from unittest.mock import Mock
 
@@ -9,7 +12,9 @@ import pytest
 from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat import association_material as material
-from aureus.heartbeat.associative_thoughts import suggestion
+from aureus.heartbeat import thought_slot
+from aureus.heartbeat.associative_thoughts import TASK, suggestion
+from aureus.heartbeat.conversation_round import _Thought, _ThoughtOutcome
 from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.monologue import GlobalMonologueBuffer
@@ -21,6 +26,7 @@ from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
 from tests.agenda.test_open_loops import database as database
 from tests.heartbeat.test_initiative_flow import Env
 from tests.heartbeat.test_initiative_flow import env as env
+from tests.heartbeat.test_judging_flow import Rig as HeartbeatRig
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
 
@@ -78,17 +84,14 @@ async def test_fact_selection_and_profile_lookup(rig: Rig, monkeypatch: pytest.M
     assert not material.pair_current(host, (selected, selected))
 
 
-@pytest.mark.asyncio
-async def test_beat_writes_scoped_monologue_and_wish(
-    env: Env, database, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _association_harness(
+    env: Env, database: Path
+) -> tuple[HeartbeatRig, LanguageStore, ConversationKey, str]:
     harness = env.build(heartbeat=HeartbeatConfig(lobby_idle_wakeup_minutes=0))
     host = harness.heartbeat
     language = LanguageStore(database, clock=env.clock)
     language.open()
     host._language = language
-    store = OpenLoopStore(database, env.clock)
-    host._open_loop_runtime.store = store
     route = ConversationKey("qq", "100", "group", "300")
     host.attach_channel("qq", harness.sent.append)
     host.update_available_organs(frozenset({"planner"}))
@@ -99,6 +102,70 @@ async def test_beat_writes_scoped_monologue_and_wish(
         recorded_at=env.clock.now(),
     )
     language.add_entry(LanguageKind.JARGON, LanguageContent("扣帽子", "帽子收藏"))
+    return harness, language, route, key
+
+
+@pytest.mark.asyncio
+async def test_beat_keeps_association_until_collection(
+    env: Env, database: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness, _, _, _ = _association_harness(env, database)
+    host = harness.heartbeat
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def planner(request: OrganRequest) -> OrganResponse:
+        assert request.context["task"] == "associative_thought"
+        entered.set()
+        await release.wait()
+        return OrganResponse("planner", "帽檐下也能看星星。")
+
+    attempted = asyncio.Event()
+
+    async def competing_work() -> _ThoughtOutcome:
+        attempted.set()
+        return _ThoughtOutcome()
+
+    def assert_occupied(original: _Thought) -> None:
+        rejected = competing_work()
+        with pytest.raises(RuntimeError, match="思考槽已占用"):
+            thought_slot.start(host, rejected, name="competing", strategy=original.strategy)
+        assert inspect.getcoroutinestate(rejected) == inspect.CORO_CLOSED
+        assert host._thought is original
+
+    monkeypatch.setattr(env.organs, "call", planner)
+    try:
+        await host.beat()
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        thought = host._thought
+        assert thought is not None and thought.task.get_name() == TASK
+        assert not thought.task.done()
+        assert_occupied(thought)
+        host._wake.clear()
+        release.set()
+        await asyncio.wait_for(host._wake.wait(), timeout=5)
+        assert thought.task.done()
+        assert_occupied(thought)
+    finally:
+        release.set()
+        await asyncio.wait_for(host.wait_for_thought(), timeout=5)
+
+    [idea] = harness.records(EVENT_INNER_MONOLOGUE)
+    assert idea.content == "帽檐下也能看星星。"
+    await host.beat()
+    assert not host.is_thinking
+    assert not attempted.is_set()
+    assert harness.records(EVENT_INNER_MONOLOGUE) == [idea]
+
+
+@pytest.mark.asyncio
+async def test_beat_writes_scoped_monologue_and_wish(
+    env: Env, database: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness, language, route, key = _association_harness(env, database)
+    host = harness.heartbeat
+    store = OpenLoopStore(database, env.clock)
+    host._open_loop_runtime.store = store
     requests = []
 
     async def planner(request: OrganRequest) -> OrganResponse:
