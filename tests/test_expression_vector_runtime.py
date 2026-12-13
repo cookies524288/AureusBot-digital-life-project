@@ -2,10 +2,11 @@
 
 import asyncio
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import httpx
-import litellm
 import pytest
 
 from aureus.common import Clock, ManualClock
@@ -14,11 +15,40 @@ from aureus.heartbeat import MessageRoute, Perception, TrustLevel
 from aureus.memory import ExpressionVectorIndex, LanguageContent, LanguageKind, LanguageStore
 from aureus.memory.language_matching import ExpressionReviewStatus
 from aureus.organs import LOCAL_EXPRESSION_EMBEDDING, KeyResolver, ModelRoute, ModelsConfig
-from aureus.organs.llm_adapter import EmbeddingOrgan, LLMOrgan
+from aureus.organs.llm_adapter import EmbeddingOrgan, LLMOrgan, _import_litellm
 from aureus.organs.model_breaker import ModelCircuitBreaker
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_judging_flow import NOW
 from tests.test_exploration_runtime import _paths
+
+
+def test_test_module_collection_does_not_import_litellm_or_connect() -> None:
+    program = """
+import sys
+import sysconfig
+
+connections = []
+
+def reject_network(event, arguments):
+    if event in {"socket.connect", "socket.getaddrinfo"}:
+        connections.append(event)
+        raise OSError("network disabled")
+
+sys.addaudithook(reject_network)
+import tests.test_expression_vector_runtime
+assert "litellm" not in sys.modules
+from aureus.organs.http_transport import count_prompt_tokens
+
+assert count_prompt_tokens([{"role": "user", "content": "你好，今天怎么样？"}]) > 0
+assert not connections, connections
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", program],
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 @pytest.mark.asyncio
@@ -219,6 +249,7 @@ async def test_local_expression_vectors_reach_actual_reply(
         return reply_prompts[-1]
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(chat)) as client:
+        litellm = _import_litellm()
         monkeypatch.setattr(litellm, "aclient_session", client)
         litellm.in_memory_llm_clients_cache.flush_cache()
         try:
