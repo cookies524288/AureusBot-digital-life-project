@@ -181,7 +181,7 @@ def _preempt_background_thought(self: Heartbeat, reason: str) -> bool:
         or not is_background_thought(thought)
     ):
         return False
-    return thought.task.cancel(reason)
+    return thought_slot.cancel(self, thought, reason)
 
 
 def _preempt_inbox(self: Heartbeat) -> None:
@@ -197,7 +197,7 @@ def _preempt_inbox(self: Heartbeat) -> None:
         ):
             self._discard_inbox_thought(thought, "绑定用户的来信抢占了后台任务，未投递。")
         elif not thought.task.done():
-            thought.task.cancel()
+            thought_slot.cancel(self, thought)
 
 
 def _interrupt_inbox(
@@ -257,14 +257,9 @@ def _discard_residence_batches(self: Heartbeat, residence: InboxResidence, reaso
 def _discard_inbox_thought(
     self: Heartbeat, thought: _Thought, reason: str, *, preserve_batch: bool = False
 ) -> None:
-    if thought.inbox_discard_reason is None:
+    if thought_slot.mark_inbox_discarded(self, thought, reason, preserve_batch=preserve_batch):
         self._invalidate_judgments(round_trace=thought.round_trace)
-        self._thought = replace(
-            thought,
-            inbox_discard_reason=reason,
-            preserve_inbox_batch=preserve_batch,
-        )
-        thought.task.cancel()
+        thought_slot.cancel(self, thought)
 
 
 async def _take_inbox_followups(self: Heartbeat, inbox: InboxAttention) -> None:
@@ -322,7 +317,7 @@ def _restart_planner(self: Heartbeat) -> bool:
         return False
     run.restart_requested = True
     self._invalidate_judgments(round_trace=thought.round_trace)
-    thought.task.cancel()
+    thought_slot.cancel(self, thought)
     return True
 
 

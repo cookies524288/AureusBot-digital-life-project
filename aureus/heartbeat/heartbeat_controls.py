@@ -8,9 +8,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from aureus.common.async_cleanup import wait_for_cleanup
-from aureus.heartbeat import (
-    language_runner,
-)
+from aureus.heartbeat import language_runner, thought_slot
 from aureus.heartbeat.events import (
     EVENT_EMERGENCY_RESUME,
     EVENT_EMERGENCY_STOP,
@@ -209,7 +207,7 @@ async def _watch_emergency_stop(self: Heartbeat) -> None:
         and not thought.task.done()
         and thought.inbox_discard_reason is None
     ):
-        thought.task.cancel()
+        thought_slot.cancel(self, thought)
     if status.halted != previous.halted:
         await self._flush_deferred_records()
         await self._timeline.async_append(

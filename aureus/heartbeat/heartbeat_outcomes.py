@@ -15,6 +15,7 @@ from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat import (
     exploration_runner,
     language_runner,
+    thought_slot,
 )
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
@@ -91,10 +92,9 @@ logger = logging.getLogger(__name__)
 
 async def _collect_finished_thought(self: Heartbeat) -> None:
     """对结果：想法有结果了，把它说的话记进时间线、发回通道；失败就发系统通知。"""
-    thought = self._thought
-    if thought is None or not thought.task.done():
+    thought = thought_slot.take_finished(self, self._thought)
+    if thought is None:
         return
-    self._thought = None
     try:
         await self._collect_outcome(thought)
     finally:

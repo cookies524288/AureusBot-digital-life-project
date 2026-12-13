@@ -845,7 +845,7 @@ class PlannerNavigation:
                     return
             await host._maybe_start_exploration(open_loop=open_loop, topic=action.topic)
         if host._thought is not None:
-            host._thought = replace(host._thought, lobby_action_continuation=continuation)
+            thought_slot.set_lobby_continuation(host, host._thought, continuation)
         else:
             self.resume_lobby_action(continuation, "当前条件不允许启动这项行动。")
 

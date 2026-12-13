@@ -60,6 +60,7 @@ from aureus.heartbeat import (
     heartbeat_trace,
     language_runner,
     subagent_callbacks,
+    thought_slot,
 )
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
@@ -843,19 +844,13 @@ class Heartbeat:
         await self._maybe_recheck_chat()
         await heartbeat_rounds.browse_idle_inbox(self, had_thought and not expired)
         thought = self._thought
-        if (
-            self._unanswered
-            and thought is not None
-            and thought.task.get_name() == WORKING_MEMORY_TASK
-            and any(self._is_bound_user(heard.perception) for heard in self._unanswered)
-        ):
-            thought.task.cancel()
-        if (
-            self._unanswered
-            and self._thought is not None
-            and self._thought.task.get_name() in ("aureus-qzone-visit", ASSOCIATION_TASK)
-        ):
-            self._thought.task.cancel()
+        if self._unanswered and thought is not None:
+            name = thought.task.get_name()
+            if name in ("aureus-qzone-visit", ASSOCIATION_TASK) or (
+                name == WORKING_MEMORY_TASK
+                and any(self._is_bound_user(heard.perception) for heard in self._unanswered)
+            ):
+                thought_slot.cancel(self, thought)
         await heartbeat_rounds.start_round_tasks(self)
         self._maybe_start_nightly_reflection()
         if not diary_running:

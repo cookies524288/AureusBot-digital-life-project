@@ -44,7 +44,7 @@ def discard_subagent_callbacks(self: Heartbeat) -> None:
     self._subagent_callbacks.clear()
     thought = self._thought
     if thought is not None and thought.task.get_name() == CALLBACK_TASK:
-        thought.task.cancel()
+        thought_slot.cancel(self, thought)
 
 
 def allows_subagent(self: Heartbeat, destination: Perception) -> bool:

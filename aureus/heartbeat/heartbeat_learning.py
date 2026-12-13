@@ -151,7 +151,7 @@ def _finish_language_task(
 def _cancel_language_task(self: Heartbeat) -> None:
     thought = self._thought
     if thought is not None and thought.task.get_name() == language_runner.TASK_NAME:
-        thought.task.cancel()
+        thought_slot.cancel(self, thought)
 
 
 def _language_due_at(self: Heartbeat) -> datetime | None:

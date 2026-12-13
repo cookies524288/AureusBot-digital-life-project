@@ -14,7 +14,7 @@
 | 查当轮 QQ 通知和撤回后的规划中断 | [后端 · 来信与投递](behavior.md#来信与投递) | `viewport_messages`、`sync_viewport_page`、`qq_recall` |
 | 按 QQ 收件箱原件结算真实对话反馈 | [后端 · 来信与投递](behavior.md#来信与投递) | `DialogueFeedback`、`message_high_water`、`has_dialogue_response` |
 | 排查自动索引未启动、取消与失败，维护人物概览 | [后端 · 运行与扩展](backend.md#运行与扩展) | `IndexLifecycle`、`IndexSupervisor`、`PeopleDirectory.overview` |
-| 排查思考任务占用、完成唤醒与结果收集 | [后端 · 运行与扩展](backend.md#运行与扩展) | `thought_slot.start`、`Heartbeat.is_thinking`、`_collect_finished_thought` |
+| 排查思考任务占用、完成唤醒、取消与结果收集 | [后端 · 运行与扩展](backend.md#运行与扩展) | `thought_slot.start`、`Heartbeat.is_thinking`、`thought_slot.cancel`、`thought_slot.take_finished` |
 | 增加观察指标、显示联想待办或通知页面刷新 | [后端 · 网页与观测](backend.md#网页与观测)、[前端手册](frontend.md) | `WebAppContext`、`thought_todos`、`LiveEvent`、`useConsoleLive` |
 | 找页面、分区加载、公共组件、图标、材质和动效 | [前端 · 控制台开发](frontend.md) | `consoleDestinations`、`monitorKeys`、`src/ui`、`tokens.css` |
 | 比对当前源码和待发控制台资源 | [前端 · 控制台开发](frontend.md) | `build_console.py --check`、`--verify-only` |

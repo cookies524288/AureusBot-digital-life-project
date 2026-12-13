@@ -15,6 +15,7 @@ from aureus.heartbeat import (
     heartbeat_flow,
     interest_changes,
     language_runner,
+    thought_slot,
 )
 from aureus.heartbeat.chat_plugins import AssetNames, ChatPluginTools, GroupReader
 from aureus.heartbeat.delivery_options import MessageDeliveryOptions
@@ -87,7 +88,7 @@ def update_available_organs(
         and self._thought.task.get_name() == language_runner.TASK_NAME
         and not self._has_language_organ()
     ):
-        self._thought.task.cancel()
+        thought_slot.cancel(self, self._thought)
     self._conversation.has_text_embedding = "text_embedding" in available
     self._conversation.knowledge_space = (
         text_spaces[0][1] if text_spaces and "text_embedding" in available else None

@@ -1,9 +1,10 @@
-"""心跳唯一思考槽的任务启动与发布（D390）。"""
+"""心跳唯一思考槽的任务启动、更新与收集（D390）。"""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from aureus.heartbeat.conversation_round import _Thought, _ThoughtResult
@@ -12,6 +13,7 @@ from aureus.heartbeat.reply_strategy import ReplyStrategy
 if TYPE_CHECKING:
     from aureus.heartbeat.conversation_round import _Heard, _InitiativeJob, _PlannerRun, _RoundTrace
     from aureus.heartbeat.main_loop import Heartbeat
+    from aureus.heartbeat.planner_continuation import PlannerContinuation
     from aureus.timeline import TimelineRecord
 
 
@@ -47,3 +49,48 @@ def start[Result: _ThoughtResult](
         navigation_opened=navigation_opened,
         start_background_images=start_background_images,
     )
+
+
+def _matching(host: Heartbeat, expected: _Thought | None) -> _Thought | None:
+    """同一任务的冻结快照可能已更新，用任务身份找最新版本。"""
+    current = host._thought
+    if current is not None and expected is not None and current.task is expected.task:
+        return current
+    return None
+
+
+def take_finished(host: Heartbeat, expected: _Thought | None) -> _Thought | None:
+    """只取走已完成的原任务，先释放槽，再由调用方分派结果。"""
+    current = _matching(host, expected)
+    if current is None or not current.task.done():
+        return None
+    host._thought = None
+    return current
+
+
+def cancel(host: Heartbeat, expected: _Thought, reason: str | None = None) -> bool:
+    """只请求取消，任务完成前后均保留槽供收集。"""
+    current = _matching(host, expected)
+    return current is not None and current.task.cancel(reason)
+
+
+def set_lobby_continuation(
+    host: Heartbeat, expected: _Thought, continuation: PlannerContinuation | None
+) -> None:
+    """将大厅规划续接到它启动的行动。"""
+    current = _matching(host, expected)
+    if current is not None:
+        host._thought = replace(current, lobby_action_continuation=continuation)
+
+
+def mark_inbox_discarded(
+    host: Heartbeat, expected: _Thought, reason: str, *, preserve_batch: bool
+) -> bool:
+    """仅首次标记成功时，调用方才需作废判断并取消任务。"""
+    current = _matching(host, expected)
+    if current is None or current.inbox_discard_reason is not None:
+        return False
+    host._thought = replace(
+        current, inbox_discard_reason=reason, preserve_inbox_batch=preserve_batch
+    )
+    return True
