@@ -22,9 +22,16 @@ def factory(tmp_path: Path) -> Iterator[Factory]:
 
 def shorten_deadline(monkeypatch: pytest.MonkeyPatch, *, from_seconds: float = 180) -> None:
     timeout = asyncio.timeout
-    monkeypatch.setattr(
-        asyncio, "timeout", lambda delay: timeout(0.02 if delay == from_seconds else delay)
-    )
+    shorten_next = True
+
+    def bounded_timeout(delay: float) -> object:
+        nonlocal shorten_next
+        if shorten_next and delay == from_seconds:
+            shorten_next = False
+            delay = 0.02
+        return timeout(delay)
+
+    monkeypatch.setattr(asyncio, "timeout", bounded_timeout)
 
 
 @pytest.mark.asyncio

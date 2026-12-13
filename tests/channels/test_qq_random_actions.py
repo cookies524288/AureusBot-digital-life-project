@@ -2,6 +2,7 @@
 
 import asyncio
 from base64 import b64encode
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -282,26 +283,42 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         assert heart._social_receipts.get(KEY).reaction_cooldown_at == clock.now()
         assert heart._social_receipts.get(KEY).image_cooldown_at == START
         clock.advance(timedelta(seconds=20))
-        mention_id = 125
-
-        async def plan(request: OrganRequest) -> OrganResponse:
-            inbox = replay.core.inbox_store
-            assert inbox is not None
-            message = inbox.find_platform_message(KEY, str(mention_id))
-            assert message is not None
-            target = message.id
-            assert target in request.context["in_reply_to_inbox_ids"]
-            return plan_response(
-                request, {"reply": True, "intent": "回复群友", "target_record_id": target}
-            )
-
-        monkeypatch.setattr(replay.planner, "process", plan)
         await ask(replay, 125)
+        first_target = replay.incoming("125").id
+        plans: list[tuple[tuple[int, ...], OrganResponse]] = []
+
+        def planner_for(target: int) -> Callable[[OrganRequest], Awaitable[OrganResponse]]:
+            replied = False
+
+            async def plan(request: OrganRequest) -> OrganResponse:
+                nonlocal replied
+                if request.tool_history or replied:
+                    return plan_response(request, {"reply": False})
+                assert target in request.context["in_reply_to_inbox_ids"]
+                response = plan_response(
+                    request, {"reply": True, "intent": "回复群友", "target_record_id": target}
+                )
+                replied = True
+                plans.append((tuple(request.context["in_reply_to_inbox_ids"]), response))
+                return response
+
+            return plan
+
+        monkeypatch.setattr(replay.planner, "process", planner_for(first_target))
         await replay.step()
         await settle(replay)
         clock.advance(timedelta(seconds=4))
         await heart.beat()
         await settle_social(replay)
+        await heart.wait_for_thought()
+        await heart.beat()
+        await settle(replay)
+        [(first_ids, first_plan)] = plans
+        assert first_target in first_ids
+        assert first_plan.tool_calls[0].name == "reply"
+        assert first_plan.tool_calls[0].arguments["target_record_id"] == first_target
+        assert peer.writes[2][1]["group_id"] == str(GROUP)
+        assert peer.writes[2][1]["message"] == [{"type": "text", "data": {"text": "太好了！"}}]
         assert [kind for kind, _ in peer.writes] == [
             "send_msg",
             "set_msg_emoji_like",
@@ -314,10 +331,20 @@ async def test_duel_uses_image_vectors_and_shares_only_image_cooldown(
         ]
 
         clock.advance(timedelta(seconds=32))
-        mention_id = 126
-        await ask(replay, mention_id)
+        await ask(replay, 126)
+        second_target = replay.incoming("126").id
+        assert first_target != second_target
+        monkeypatch.setattr(replay.planner, "process", planner_for(second_target))
         await replay.step()
         await settle(replay)
+        assert len(plans) == 2
+        second_ids, second_plan = plans[1]
+        assert second_target in second_ids
+        assert second_plan.tool_calls[0].name == "reply"
+        assert second_plan.tool_calls[0].arguments["target_record_id"] == second_target
+        assert peer.writes[3][0] == "send_msg"
+        assert peer.writes[3][1]["group_id"] == str(GROUP)
+        assert peer.writes[3][1]["message"] == [{"type": "text", "data": {"text": "太好了！"}}]
         clock.advance(timedelta(seconds=4))
         await heart.beat()
         await heart._sticker_followups.wait()
