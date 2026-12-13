@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Literal
 from aureus.attention.focus_memory import focus_record_key
 from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
+from aureus.heartbeat import thought_slot
 from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
-from aureus.heartbeat.conversation_round import _Thought
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.navigation_context import lobby_context, lobby_state
@@ -782,7 +782,8 @@ class PlannerNavigation:
         soft_hints = await lobby_state(host, now, strategy)
         snapshot = await self.render_lobby()
         system_context, memories = await lobby_context(host, now)
-        task = asyncio.create_task(
+        thought_slot.start(
+            host,
             host._conversation.planning.plan_lobby(
                 "\n\n".join(
                     part
@@ -813,9 +814,8 @@ class PlannerNavigation:
                 screen=snapshot.full_screen_text,
             ),
             name=LOBBY_TASK,
+            strategy=strategy,
         )
-        task.add_done_callback(host._on_thought_done)
-        host._thought = _Thought(task, (), strategy)
 
     async def run_lobby_action(self, action: LobbyAction) -> None:
         """在大厅规划释放思考槽后，使用既有动作入口。"""

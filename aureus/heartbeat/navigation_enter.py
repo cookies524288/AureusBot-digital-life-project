@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
+from aureus.heartbeat import thought_slot
 from aureus.heartbeat.boredom_stimulation import EffectiveActivity
-from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _Thought
+from aureus.heartbeat.conversation_round import _Heard, _RoundTrace
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
@@ -120,12 +120,12 @@ async def enter(
         navigation.current = None
         navigation.rest()
         return
-    task = asyncio.create_task(host._conversation._think(job), name=ENTERED_TASK)
-    task.add_done_callback(host._on_thought_done)
-    host._thought = _Thought(
-        task,
-        (heard,),
-        job.strategy,
+    thought_slot.start(
+        host,
+        host._conversation._think(job),
+        name=ENTERED_TASK,
+        strategy=job.strategy,
+        replying_to=(heard,),
         round_trace=trace,
         navigation_opened=True,
     )
