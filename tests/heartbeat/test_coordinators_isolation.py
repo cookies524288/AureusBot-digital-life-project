@@ -1,7 +1,10 @@
 """四个心跳协作器的独立入口与门禁（D312）。"""
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
@@ -38,8 +41,11 @@ def clock() -> ManualClock:
     return ManualClock(datetime(2026, 11, 24, 23, tzinfo=UTC))
 
 
-@pytest.mark.asyncio
-async def test_nightly_reflection_uses_queued_material(clock: ManualClock, tmp_path: Path) -> None:
+def make_nightly_reflection(
+    clock: ManualClock,
+    tmp_path: Path,
+    call: Callable[[OrganRequest], Awaitable[OrganResponse]],
+) -> tuple[TimelineDatabase, NightlyCoordinator]:
     calendar = BudgetCalendar(UTC)
     path = tmp_path / "timeline.db"
     ledger = Ledger(path, clock, calendar=calendar)
@@ -53,21 +59,27 @@ async def test_nightly_reflection_uses_queued_material(clock: ManualClock, tmp_p
     )
     timeline = TimelineDatabase(path, clock)
     timeline.open()
+    nightly = NightlyCoordinator(
+        clock=clock,
+        timeline=timeline,
+        body=body,
+        calendar=calendar,
+        memory_index=None,
+        working_memory=None,
+        agenda=None,
+        diary=None,
+        persona_growth=None,
+        call=call,
+        reflection_enabled=True,
+    )
+    return timeline, nightly
+
+
+@pytest.mark.asyncio
+async def test_nightly_reflection_uses_queued_material(clock: ManualClock, tmp_path: Path) -> None:
     call = AsyncMock(return_value=OrganResponse("summarizer", "明天继续阅读。"))
+    timeline, nightly = make_nightly_reflection(clock, tmp_path, call)
     with closing(timeline):
-        nightly = NightlyCoordinator(
-            clock=clock,
-            timeline=timeline,
-            body=body,
-            calendar=calendar,
-            memory_index=None,
-            working_memory=None,
-            agenda=None,
-            diary=None,
-            persona_growth=None,
-            call=call,
-            reflection_enabled=True,
-        )
         nightly.queue_reflection(recalled="读完了第一章")
         work = nightly.prepare_reflection(
             busy=False,
@@ -86,6 +98,63 @@ async def test_nightly_reflection_uses_queued_material(clock: ManualClock, tmp_p
         records = await timeline.async_query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION))
         assert [(record.content, record.visibility) for record in records] == [
             ("明天继续阅读。", VisibilityScope.PRIVATE)
+        ]
+
+
+@pytest.mark.asyncio
+async def test_cancelled_nightly_reflection_consumes_queued_work(
+    clock: ManualClock, tmp_path: Path
+) -> None:
+    first_entered = asyncio.Event()
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        if len(requests) == 1:
+            first_entered.set()
+            await asyncio.Event().wait()
+            raise AssertionError("首次反思应被取消")
+        return OrganResponse("summarizer", "新结果。")
+
+    timeline, nightly = make_nightly_reflection(clock, tmp_path, call)
+    with closing(timeline):
+        prepare = partial(
+            nightly.prepare_reflection,
+            busy=False,
+            strategy=choose_strategy(None, HeartbeatConfig()),
+            halted=False,
+            stopped=False,
+            organs=frozenset({"summarizer"}),
+        )
+        query = TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION)
+        nightly.queue_reflection(recalled="旧材料")
+        work = prepare()
+        assert work is not None
+        task = asyncio.create_task(work)
+        try:
+            await asyncio.wait_for(first_entered.wait(), timeout=1)
+            assert "旧材料" in requests[0].prompt
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=1)
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), timeout=1)
+
+        assert prepare() is None
+        assert await timeline.async_query(query) == []
+
+        nightly.queue_reflection(recalled="新材料")
+        new_work = prepare()
+        assert new_work is not None
+        await nightly.finish_reflection(await asyncio.wait_for(new_work, timeout=1))
+        assert len(requests) == 2
+        assert "新材料" in requests[1].prompt
+        assert "旧材料" not in requests[1].prompt
+        records = await timeline.async_query(query)
+        assert [(record.content, record.visibility) for record in records] == [
+            ("新结果。", VisibilityScope.PRIVATE)
         ]
 
 

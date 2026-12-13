@@ -4,10 +4,18 @@ import asyncio
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
-from aureus.heartbeat import EVENT_MESSAGE, EVENT_REPLY_REFERENCE, MessageKind
+from aureus.heartbeat import (
+    EVENT_MESSAGE,
+    EVENT_ORGAN_CALL_ABANDONED,
+    EVENT_REPLY_REFERENCE,
+    EVENT_SHUT_DOWN,
+    MessageKind,
+)
+from aureus.heartbeat.conversation import _Thought
 from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_REPLY_DELIVERED
 from aureus.organs import OrganRequest, OrganResponse
 from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans, said
@@ -115,3 +123,72 @@ async def test_provider_timeout_is_not_the_round_deadline(factory: Factory) -> N
     await harness.exchange("服务商自己的超时")
     assert harness.records(EVENT_PLANNING_INTERRUPTED) == []
     assert harness.records(EVENT_REPLY_DELIVERED) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish_fails", [False, True], ids=["reply", "finish_error"])
+async def test_shutdown_collects_thought_after_cancellation_request(
+    factory: Factory, finish_fails: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class CancellationOutcomeOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "reply":
+                started.set()
+                try:
+                    await asyncio.wait_for(release.wait(), timeout=2)
+                except asyncio.CancelledError:
+                    self.cancelled = True
+            return await super().call(request)
+
+    organs = CancellationOutcomeOrgans("关机前完成。")
+    harness = factory.make(organs, shutdown_grace_seconds=0)
+    heartbeat = harness.heartbeat
+    heartbeat.wake_up()
+    assert heartbeat.submit(said("关机时仍在思考"))
+    await asyncio.wait_for(heartbeat.beat(), timeout=2)
+    thought = heartbeat._thought
+    assert thought is not None
+    task = thought.task
+
+    collect_outcome = heartbeat._collect_outcome
+    collected: list[_Thought] = []
+
+    async def observe_collection(completed: _Thought) -> None:
+        assert heartbeat._thought is None
+        assert completed is thought and completed.task is task
+        assert task.done() and not task.cancelled()
+        collected.append(completed)
+        await collect_outcome(completed)
+
+    try:
+        monkeypatch.setattr(heartbeat, "_collect_outcome", observe_collection)
+        await asyncio.wait_for(started.wait(), timeout=2)
+        if finish_fails:
+            error = RuntimeError("取消后回复收尾失败")
+            monkeypatch.setattr(
+                heartbeat._conversation, "_finish_reply", AsyncMock(side_effect=error)
+            )
+            with pytest.raises(RuntimeError) as failure:
+                await asyncio.wait_for(heartbeat.shut_down(), timeout=2)
+            assert failure.value is task.exception() is error
+            assert harness.records(EVENT_SHUT_DOWN) == []
+            assert harness.records(EVENT_REPLY_DELIVERED) == []
+            assert harness.sent == []
+        else:
+            await asyncio.wait_for(heartbeat.shut_down(), timeout=2)
+            [delivered] = harness.records(EVENT_REPLY_DELIVERED)
+            [shutdown] = harness.records(EVENT_SHUT_DOWN)
+            assert delivered.id < shutdown.id
+            [reply] = harness.sent
+            assert reply.kind is MessageKind.REPLY and reply.content == "关机前完成。"
+        assert organs.cancelled
+        assert collected == [thought]
+        assert heartbeat._thought is None
+        assert harness.records(EVENT_ORGAN_CALL_ABANDONED) == []
+    finally:
+        release.set()
+        async with asyncio.timeout(2):
+            await asyncio.gather(task, return_exceptions=True)

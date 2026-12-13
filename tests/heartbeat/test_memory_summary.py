@@ -3,7 +3,9 @@
 import asyncio
 import json
 import sqlite3
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -16,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, MemoryConfig, RuntimeConfig, WebConfig
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_consolidation import MemoryConsolidator, summary_material
@@ -27,10 +30,12 @@ from aureus.memory import (
     LifecycleConflictError,
     MemoryIndex,
     MemorySource,
+    SummaryDelta,
     SummaryScope,
     SummaryWindow,
     parse_delta,
 )
+from aureus.memory.summary_store import WindowCheck
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.timeline import TimelineDatabase, VisibilityScope
 from aureus.web import create_app
@@ -181,11 +186,13 @@ async def test_only_explicit_empty_advances_and_cancel_does_not_consume_window(
         await asyncio.Event().wait()
         raise AssertionError("等待会被取消")
 
-    task = asyncio.create_task(rig.runner.run(interrupted, _PREFERENCE))
-    await entered.wait()
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+    async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+        task = group.create_task(rig.runner.run(interrupted, _PREFERENCE))
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert rig.index.summary_reference(rig.scope) == (0, (), ())
 
     async def answer(request: OrganRequest) -> OrganResponse:
         assert (
@@ -203,6 +210,119 @@ async def test_only_explicit_empty_advances_and_cancel_does_not_consume_window(
     assert rig.index.summary_reference(rig.scope) == (2, (), ())
     assert "reason=OrganCallError" in caplog.text and "reason=format" in caplog.text
     assert "离线失败" not in caplog.text
+
+
+def _pending_summary(rig: Rig) -> tuple[SummaryWindow, SummaryDelta]:
+    rig.add("m1", "我住在晴桂巷。")
+    rig.add("m2", "合成上下文")
+    window = rig.window()
+    return window, parse_delta(_answer("晴桂巷", "我住在晴桂巷。"), window)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("queued", [False, True], ids=["thread", "write-queue"])
+async def test_cancelled_async_commit_can_finish_its_started_write_transaction(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, queued: bool
+) -> None:
+    window, delta = _pending_summary(rig)
+    loop = asyncio.get_running_loop()
+    transaction_entered = asyncio.Event()
+    allow_transaction = threading.Event()
+    commit_returned = asyncio.Event()
+    original_commit = rig.index.commit_summary
+    queue = DatabaseWriteQueue(rig.path) if queued else None
+
+    def blocked_check(connection: sqlite3.Connection, batch: SummaryWindow) -> bool:
+        assert connection.in_transaction
+        assert queue is None or queue.is_worker_thread()
+        loop.call_soon_threadsafe(transaction_entered.set)
+        if not allow_transaction.wait(timeout=5):
+            raise TimeoutError("合成事务等待释放超时")
+        return rig.source.check_window(connection, batch)
+
+    def observe_commit(
+        batch: SummaryWindow, changes: SummaryDelta, check_window: WindowCheck
+    ) -> bool:
+        try:
+            return original_commit(batch, changes, check_window)
+        finally:
+            loop.call_soon_threadsafe(commit_returned.set)
+
+    try:
+        monkeypatch.setattr(rig.index, "_write_queue", queue)
+        monkeypatch.setattr(rig.index, "commit_summary", observe_commit)
+        async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+            task = group.create_task(rig.index.async_commit_summary(window, delta, blocked_check))
+            await transaction_entered.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert rig.index.summary_reference(rig.scope) == (0, (), ())
+    finally:
+        allow_transaction.set()
+        if queue is not None:
+            await asyncio.wait_for(asyncio.to_thread(queue.close), 5)
+        else:
+            await asyncio.wait_for(commit_returned.wait(), 5)
+
+    cursor, summaries, facts = rig.index.summary_reference(rig.scope)
+    assert cursor == window.messages[-1].sequence
+    assert summaries == (delta.summary,)
+    assert [fact.text for fact in facts] == ["阿青：居住地点是晴桂巷。"]
+
+
+@pytest.mark.asyncio
+async def test_cancelled_commit_still_waiting_in_write_queue_is_not_started(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window, delta = _pending_summary(rig)
+    blocker_started = threading.Event()
+    release_blocker = threading.Event()
+    transaction_entered = threading.Event()
+    submitted: asyncio.Future[Future[bool]] = asyncio.get_running_loop().create_future()
+
+    def block_queue(_connection: sqlite3.Connection) -> None:
+        blocker_started.set()
+        if not release_blocker.wait(timeout=5):
+            raise TimeoutError("合成队列阻塞等待释放超时")
+
+    def mark_transaction(connection: sqlite3.Connection, batch: SummaryWindow) -> bool:
+        transaction_entered.set()
+        return rig.source.check_window(connection, batch)
+
+    queue = DatabaseWriteQueue(rig.path)
+    original_submit = queue.submit
+
+    def observe_submit(
+        operation: str, priority: WritePriority, change: Callable[[sqlite3.Connection], bool]
+    ) -> Future[bool]:
+        receipt = original_submit(operation, priority, change)
+        submitted.set_result(receipt)
+        return receipt
+
+    try:
+        blocker = queue.submit("test.memory_summary.blocker", WritePriority.USER, block_queue)
+        assert await asyncio.to_thread(blocker_started.wait, 3)
+        monkeypatch.setattr(rig.index, "_write_queue", queue)
+        monkeypatch.setattr(queue, "submit", observe_submit)
+        async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+            task = group.create_task(
+                rig.index.async_commit_summary(window, delta, mark_transaction)
+            )
+            receipt = await submitted
+            assert not receipt.running() and not receipt.done()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert receipt.cancelled()
+            assert rig.index.summary_reference(rig.scope) == (0, (), ())
+    finally:
+        release_blocker.set()
+        await asyncio.wait_for(asyncio.to_thread(queue.close), 5)
+
+    assert blocker.result(timeout=3) is None
+    assert not transaction_entered.is_set()
+    assert rig.index.summary_reference(rig.scope) == (0, (), ())
 
 
 @pytest.mark.asyncio
