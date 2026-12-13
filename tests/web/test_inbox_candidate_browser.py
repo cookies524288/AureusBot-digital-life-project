@@ -653,7 +653,44 @@ SETTINGS_FIRST_PAINT = """
 if (location.pathname === '/config') {
   const timing = window.settingsFirstPaint = {
     first: null, interactive: null, skeleton: null, revealing: null,
+    probe: {
+      intervalMs: 50, startedAt: performance.now(), samples: [],
+      longTasksSupported: false, longTasks: [],
+    },
   };
+  let nextDue = performance.now() + timing.probe.intervalMs;
+  let timer = null;
+  let longTaskObserver = null;
+  const recordLongTask = entry => {
+    if (entry.startTime >= timing.probe.startedAt &&
+        (timing.probe.stoppedAt === undefined ||
+         entry.startTime + entry.duration <= timing.probe.stoppedAt)) {
+      timing.probe.longTasks.push({start: entry.startTime, duration: entry.duration});
+    }
+  };
+  const stopProbe = () => {
+    if (timer !== null) clearTimeout(timer);
+    timing.probe.stoppedAt = performance.now();
+    if (longTaskObserver !== null) {
+      for (const entry of longTaskObserver.takeRecords()) recordLongTask(entry);
+      longTaskObserver.disconnect();
+    }
+  };
+  if (typeof PerformanceObserver !== 'undefined' &&
+      PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+    timing.probe.longTasksSupported = true;
+    longTaskObserver = new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) recordLongTask(entry);
+    });
+    longTaskObserver.observe({type: 'longtask', buffered: true});
+  }
+  const sampleDelay = () => {
+    const observed = performance.now();
+    timing.probe.samples.push({due: nextDue, observed, delay: Math.max(0, observed - nextDue)});
+    nextDue = observed + timing.probe.intervalMs;
+    timer = setTimeout(sampleDelay, timing.probe.intervalMs);
+  };
+  timer = setTimeout(sampleDelay, timing.probe.intervalMs);
   const visible = element => {
     if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
     const rect = element.getBoundingClientRect();
@@ -672,6 +709,7 @@ if (location.pathname === '/config') {
       if (timing.first === null && visible(title)) timing.first = performance.now();
       if (timing.first !== null && !search.closest('[inert]') && visible(search)) {
         timing.interactive = performance.now();
+        stopProbe();
         return;
       }
     }
@@ -709,7 +747,7 @@ def test_runtime_config_search_save_and_reload_emoji_threshold(
                 browser,
                 """
 const ready = () => heading('设置') && document.querySelector('input[type=search]:enabled');
-const {first, interactive, skeleton, revealing} = await wait(() => {
+const {first, interactive, skeleton, revealing, probe} = await wait(() => {
   const timing = window.settingsFirstPaint;
   return timing?.interactive !== null && timing;
 }, '设置首屏可见与可交互');
@@ -730,7 +768,7 @@ const resources = entries.filter(entry => entry.startTime < interactive).map(ent
   start: entry.startTime, response: entry.responseStart, end: entry.responseEnd,
   encodedBytes: entry.encodedBodySize,
 }));
-return {first, interactive, skeleton, revealing,
+return {first, interactive, skeleton, revealing, probe,
   navigation: {request: nav.requestStart, response: nav.responseStart, end: nav.responseEnd},
   resources, p95: durations.toSorted((left, right) => left - right)[18], cachedSamples: durations,
   reads: entries.filter(entry => new URL(entry.name).pathname === '/api/config').length};
