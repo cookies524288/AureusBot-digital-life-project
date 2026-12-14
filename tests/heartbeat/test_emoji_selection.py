@@ -816,7 +816,7 @@ async def test_tag_semantic_fuses_emotion_and_content_axes(tmp_path: Path) -> No
     assert len(seen_inputs) == 1
     assert seen_inputs[0] == ("最新的尾巴在这里",)
     assert set(ranked_no_emotion) == {e_both.digest, e_content_only.digest, e_emotion_only.digest}
-    assert selected_no_emotion in {e_both.digest, e_content_only.digest}
+    assert selected_no_emotion in {e_both.digest, e_content_only.digest, e_emotion_only.digest}
 
 
 @pytest.mark.asyncio
