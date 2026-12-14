@@ -419,6 +419,40 @@ def test_round_trip_restores_data_and_creates_no_secrets(
     assert not list(target.data_dir.glob(".import-*"))
 
 
+def test_restore_export_after_source_database_corruption(
+    source: AureusPaths, target: AureusPaths, tmp_path: Path
+) -> None:
+    with closing(PeopleDirectory(source.database_file, CLOCK)) as people:
+        people.open()
+        person = people.find("qq", "10001")
+
+    archive = tmp_path / "recovery.zip"
+    export_data(source, archive, CLOCK)
+    archive_bytes = archive.read_bytes()
+    with closing(TimelineDatabase(source.database_file)) as timeline:
+        timeline.open()
+        timeline.append("test", "只在导出后写入的记录", ActorType.ME)
+
+    source.database_file.write_bytes(b"damaged sqlite database")
+    damaged_bytes = source.database_file.read_bytes()
+    with (
+        closing(sqlite3.connect(source.database_file)) as database,
+        pytest.raises(sqlite3.DatabaseError),
+    ):
+        database.execute("PRAGMA integrity_check").fetchone()
+
+    import_data(target, archive, CLOCK)
+    with closing(sqlite3.connect(target.database_file)) as database:
+        assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    with closing(PeopleDirectory(target.database_file, CLOCK)) as people:
+        people.open()
+        assert people.find("qq", "10001") == person
+    assert records(target) == [RECORD]
+    assert "只在导出后写入的记录" not in records(target)
+    assert source.database_file.read_bytes() == damaged_bytes
+    assert archive.read_bytes() == archive_bytes
+
+
 def test_retry_import_after_interruption_reopens_people_and_timeline(
     target: AureusPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
