@@ -170,6 +170,7 @@ _FRONTEND_PACKAGES = [
 
 @pytest.fixture
 def candidate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    tmp_path = tmp_path / "release candidate"
     monkeypatch.setattr(check, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(check, "_AUREUS_SPEC_ORIGIN", str(tmp_path / "aureus" / "__init__.py"))
     monkeypatch.setattr(check, "check_plugin_console", lambda: 0)
@@ -192,8 +193,36 @@ def test_full_release_accepts_clean_candidate(
     monkeypatch.setattr(check, "run", lambda _name, command: commands.append(command) or True)
 
     assert main(["--all", "--release"]) == 0
-    assert build_test_command("all")[1] in commands
+    [pytest_command] = [command for command in commands if "--junitxml" in command]
+    assert pytest_command[:-1] == [*build_test_command("all")[1], "--junitxml"]
+    report = Path(pytest_command[-1])
+    assert report.is_absolute() and report.is_relative_to(candidate / ".release-gate")
+    assert report.suffix == ".xml"
     assert "--strict" in commands[-1]
+
+
+def test_failed_full_release_preserves_each_report(
+    candidate: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reports: list[Path] = []
+    commands: list[list[str]] = []
+
+    def run(_name: str, command: list[str]) -> bool:
+        commands.append(command)
+        if "pytest" not in command:
+            return True
+        report = Path(command[command.index("--junitxml") + 1])
+        assert not report.exists()
+        reports.append(report)
+        report.write_text(str(len(reports)), encoding="utf-8")
+        return False
+
+    monkeypatch.setattr(check, "run", run)
+    for _ in range(2):
+        commands.clear()
+        assert main(["--all", "--release"]) == 1
+        assert "--strict" in commands[-1]
+    assert [report.read_text(encoding="utf-8") for report in reports] == ["1", "2"]
 
 
 @pytest.mark.parametrize(
@@ -237,14 +266,18 @@ def test_full_release_requires_each_local_frontend_package_before_fixes(
     assert "npm ci" in error
 
 
-@pytest.mark.parametrize("arguments", [[], ["--all"], ["--integration"], ["--release"]])
+@pytest.mark.parametrize(
+    "arguments", [[], ["--all"], ["--integration"], ["--release"], ["--all", "--collect-only"]]
+)
 def test_non_full_release_skips_preflight(
     arguments: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("AUREUS_PLUGIN_TEST_CONSOLE", raising=False)
     monkeypatch.setattr(release_gate, "_git_output", lambda *_: pytest.fail("不得查询 Git"))
-    monkeypatch.setattr(check, "run", lambda *_: True)
+    commands: list[list[str]] = []
+    monkeypatch.setattr(check, "run", lambda _name, command: commands.append(command) or True)
     assert main(arguments) == 0
+    assert all("--junitxml" not in command for command in commands)
 
 
 def test_collect_only_rejects_release() -> None:

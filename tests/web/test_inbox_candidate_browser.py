@@ -649,36 +649,33 @@ window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue:
             )
 
 
-SETTINGS_FIRST_PAINT = """
-if (location.pathname === '/config') {
-  const timing = window.settingsFirstPaint = {
-    first: null, interactive: null, skeleton: null, revealing: null,
-    probe: {
-      intervalMs: 50, startedAt: performance.now(), samples: [],
-      longTasksSupported: false, longTasks: [],
-    },
+FIRST_PAINT_PROBE = """
+const startFirstPaintProbe = () => {
+  const probe = {
+    intervalMs: 50, startedAt: performance.now(), samples: [],
+    longTasksSupported: false, longTasks: [],
   };
-  let nextDue = performance.now() + timing.probe.intervalMs;
+  let nextDue = performance.now() + probe.intervalMs;
   let timer = null;
   let longTaskObserver = null;
   const recordLongTask = entry => {
-    if (entry.startTime >= timing.probe.startedAt &&
-        (timing.probe.stoppedAt === undefined ||
-         entry.startTime + entry.duration <= timing.probe.stoppedAt)) {
-      timing.probe.longTasks.push({start: entry.startTime, duration: entry.duration});
+    if (entry.startTime >= probe.startedAt &&
+        (probe.stoppedAt === undefined || entry.startTime + entry.duration <= probe.stoppedAt)) {
+      probe.longTasks.push({start: entry.startTime, duration: entry.duration});
     }
   };
-  const stopProbe = () => {
+  const stopProbe = (stoppedAt = performance.now()) => {
     if (timer !== null) clearTimeout(timer);
-    timing.probe.stoppedAt = performance.now();
+    probe.stoppedAt = stoppedAt;
     if (longTaskObserver !== null) {
       for (const entry of longTaskObserver.takeRecords()) recordLongTask(entry);
       longTaskObserver.disconnect();
     }
+    return probe;
   };
   if (typeof PerformanceObserver !== 'undefined' &&
       PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
-    timing.probe.longTasksSupported = true;
+    probe.longTasksSupported = true;
     longTaskObserver = new PerformanceObserver(list => {
       for (const entry of list.getEntries()) recordLongTask(entry);
     });
@@ -686,11 +683,23 @@ if (location.pathname === '/config') {
   }
   const sampleDelay = () => {
     const observed = performance.now();
-    timing.probe.samples.push({due: nextDue, observed, delay: Math.max(0, observed - nextDue)});
-    nextDue = observed + timing.probe.intervalMs;
-    timer = setTimeout(sampleDelay, timing.probe.intervalMs);
+    probe.samples.push({due: nextDue, observed, delay: Math.max(0, observed - nextDue)});
+    nextDue = observed + probe.intervalMs;
+    timer = setTimeout(sampleDelay, probe.intervalMs);
   };
-  timer = setTimeout(sampleDelay, timing.probe.intervalMs);
+  timer = setTimeout(sampleDelay, probe.intervalMs);
+  return stopProbe;
+};
+"""
+
+SETTINGS_FIRST_PAINT = (
+    FIRST_PAINT_PROBE
+    + """
+if (location.pathname === '/config') {
+  const timing = window.settingsFirstPaint = {
+    first: null, interactive: null, skeleton: null, revealing: null,
+  };
+  const stopProbe = startFirstPaintProbe();
   const visible = element => {
     if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
     const rect = element.getBoundingClientRect();
@@ -709,7 +718,7 @@ if (location.pathname === '/config') {
       if (timing.first === null && visible(title)) timing.first = performance.now();
       if (timing.first !== null && !search.closest('[inert]') && visible(search)) {
         timing.interactive = performance.now();
-        stopProbe();
+        timing.probe = stopProbe();
         return;
       }
     }
@@ -718,6 +727,7 @@ if (location.pathname === '/config') {
   requestAnimationFrame(sample);
 }
 """
+)
 
 
 @pytest.mark.parametrize("width", [375, 1280])
@@ -1322,6 +1332,15 @@ const painted = () => new Promise(resolve =>
 """
 
 
+class InboxFirstPaintSample(TypedDict):
+    ready_ms: float
+    painted_ms: float
+    total_ms: float
+    navigation: dict[str, float]
+    resources: list[dict[str, str | float]]
+    probe: dict[str, object]
+
+
 class InboxCachedSample(TypedDict):
     overview_ms: float
     navigation_ms: float
@@ -1361,9 +1380,14 @@ def test_inbox_first_paint_and_twenty_cached_returns(
         )
         browser.command("Network.enable")
         browser.command("Network.setCacheDisabled", cacheDisabled=True)
-        browser.command("Page.addScriptToEvaluateOnNewDocument", source=FETCH_METRICS)
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source=FIRST_PAINT_PROBE
+            + "window.stopInboxProbe = startFirstPaintProbe();"
+            + FETCH_METRICS,
+        )
         _navigate(browser, "/#inbox", location="/inbox")
-        first_reads: list[float] = []
+        first_samples: list[InboxFirstPaintSample] = []
         for index in range(5):
             if index:
                 previous_origin = browser.evaluate("performance.timeOrigin")
@@ -1382,15 +1406,17 @@ def test_inbox_first_paint_and_twenty_cached_returns(
                     sleep(0.02)
                 else:
                     pytest.fail("平台首屏未真正重载文档")
-            first_reads.append(
+            first_samples.append(
                 cast(
-                    float,
+                    InboxFirstPaintSample,
                     _evaluate(
                         browser,
                         PLATFORM_READY
                         + r"""
 await wait(platformReady, '平台首屏');
+const ready_ms = performance.now();
 await painted();
+const painted_ms = performance.now();
 if (inboxReads.filter(path => path === '/api/inbox/conversations').length !== 1) {
   throw Error('首屏未恰好读取一次真实会话目录');
 }
@@ -1399,7 +1425,20 @@ if (!performance.getEntriesByType('resource').some(entry =>
   throw Error('未发现平台会话懒加载产物');
 }
 if (inboxFailures.length) throw Error(JSON.stringify(inboxFailures));
-return performance.now();
+const total_ms = performance.now();
+const probe = window.stopInboxProbe(total_ms);
+const timing = entry => ({start: entry.startTime, request: entry.requestStart,
+  response: entry.responseStart, end: entry.responseEnd});
+const navigation = timing(performance.getEntriesByType('navigation')[0]);
+const resources = [];
+for (const entry of performance.getEntriesByType('resource')) {
+  const {origin, pathname} = new URL(entry.name);
+  if (origin !== location.origin || entry.startTime > total_ms) continue;
+  if (pathname.startsWith('/console/assets/') || pathname === '/api/inbox/conversations') {
+    resources.push({path: pathname, ...timing(entry)});
+  }
+}
+return {ready_ms, painted_ms, total_ms, navigation, resources, probe};
 """,
                     ),
                 )
@@ -1452,9 +1491,11 @@ return {p95: samples[Math.ceil(samples.length * .95) - 1], min: samples[0],
 """,
             ),
         )
+        first_reads = [sample["total_ms"] for sample in first_samples]
         report = {
             "width": width,
             "first_paint_ms": first_reads,
+            "first_paint_samples": first_samples,
             "cached_returns": 20,
             "cached_p95_ms": metrics["p95"],
             "cached_min_ms": metrics["min"],

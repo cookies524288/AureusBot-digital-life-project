@@ -4,6 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 import tomllib
 from importlib.util import find_spec
 from pathlib import Path
@@ -103,7 +104,13 @@ def build_checks(suite: str, *, release: bool = False) -> list[tuple[str, list[s
         checks.append(("架构规则（import-linter）", [sys.executable, "-c", LINT_IMPORTS_SNIPPET]))
     else:
         print("提示：还没有架构规则，本次跳过 import-linter。")
-    checks.append(build_test_command(suite))
+    test_name, test_command = build_test_command(suite)
+    if suite == "all" and release:
+        report_root = PROJECT_ROOT / ".release-gate"
+        report_root.mkdir(exist_ok=True)
+        report_dir = Path(tempfile.mkdtemp(prefix="pytest-", dir=report_root))
+        test_command.extend(["--junitxml", str(report_dir / "junit.xml")])
+    checks.append((test_name, test_command))
     if release:
         checks.append(
             (
