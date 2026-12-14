@@ -3,17 +3,19 @@
 import asyncio
 import atexit
 import json
-import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
+from functools import cache
 from ipaddress import ip_address
+from threading import Lock
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 from loguru import logger
 
+from aureus.organs._offline_encoding import offline_encoding
 from aureus.organs.api_keys import KeyResolver
 from aureus.organs.interface import (
     ModelPreference,
@@ -289,14 +291,21 @@ def _byte_length(messages: list[dict[str, str]]) -> int:
     return sum(len(text.encode("utf-8")) for message in messages for text in message.values())
 
 
+_LITELLM_IMPORT_LOCK = Lock()
+
+
 def _import_litellm() -> Any:
-    # 费用按 models.toml 的价格自己算，用不到 litellm 自带的价格表；它默认
-    # 启动时联网下载，这里改用随包带的那份，免得启动被网络卡住。
-    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    with _LITELLM_IMPORT_LOCK:
+        return _initialize_litellm()
+
+
+@cache
+def _initialize_litellm() -> Any:
     # 放在函数里导入：litellm 导入很慢，只有真正用到时才付这个代价。
     import logging
 
-    import litellm
+    with offline_encoding():
+        import litellm.litellm_core_utils.default_encoding
 
     # 不让 litellm 去 HuggingFace 下载分词器：会联网，还会把缓存写到用户目录、
     # 落在数据根目录之外（D38）。随包带的 tiktoken 分词表就够估算用了。

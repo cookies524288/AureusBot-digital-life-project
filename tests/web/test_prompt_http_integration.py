@@ -67,7 +67,7 @@ from aureus.organs import (
     OrganResponse,
 )
 from aureus.organs.api_keys import KeyResolver
-from aureus.organs.llm_adapter import close_shared_clients
+from aureus.organs.llm_adapter import _import_litellm, close_shared_clients
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.channels.test_qq_runtime import ACCOUNT, event
@@ -87,8 +87,7 @@ def emoji_store(tmp_path: Path) -> EmojiStore:
 
 @pytest_asyncio.fixture(autouse=True)
 async def isolate_model_clients(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     async def forbid_network(*_args, **_kwargs):
         pytest.fail("模型联测不能使用真实 HTTP 传输")
@@ -171,8 +170,7 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
     rig: ConfigRig,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     captured: list[dict[str, Any]] = []
     window = SummaryWindow(
@@ -255,8 +253,7 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
 async def test_emoji_text_preview_matches_actual_http_request(
     rig: ConfigRig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, emoji_store: EmojiStore
 ) -> None:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     for color, description in (("red", "合成   欢呼"), ("blue", "合成\n道谢")):
         emoji_store.collect(synthetic_emoji(color), description=description, register=True)
@@ -358,8 +355,7 @@ async def test_emoji_text_preview_matches_actual_http_request(
 async def test_emoji_visual_preview_matches_actual_http_request_without_reading_media(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, emoji_store: EmojiStore
 ) -> None:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     config = HeartbeatConfig(qq_emoji_visual_enabled=True)
     rig = ConfigRig(tmp_path, prompt_identity=IDENTITY, runtime=RuntimeConfig(heartbeat=config))
@@ -454,8 +450,7 @@ async def test_emoji_visual_preview_matches_actual_http_request_without_reading_
 async def test_working_memory_preview_matches_single_rolling_summary_http_request(
     rig: ConfigRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     timeline = rig.timeline
     timeline.append(
@@ -568,8 +563,7 @@ async def test_working_memory_preview_matches_single_rolling_summary_http_reques
 async def test_image_prompt_preview_matches_inbox_vision_http_request(
     rig: ConfigRig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, emoji_store: EmojiStore
 ) -> None:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     fixed_prompt = (
         "请用中文详细描述这张图片的内容。如果有文字，请把文字描述概括出来，请留意其主题、直观感受，"
@@ -864,8 +858,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
 async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, organ: str
 ) -> None:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     private_text = "私聊约定把木卫二的照片叫冰下暗灯。"
     diary_text = "日记整理：围绕木卫二的观测约定。"
@@ -1164,8 +1157,7 @@ async def _check_derived_recall(
 async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
     rig: ConfigRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    import litellm
+    litellm = _import_litellm()
 
     captured: list[dict[str, Any]] = []
 

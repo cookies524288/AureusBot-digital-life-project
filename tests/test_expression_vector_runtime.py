@@ -23,10 +23,12 @@ from tests.heartbeat.test_judging_flow import NOW
 from tests.test_exploration_runtime import _paths
 
 
-def test_test_module_collection_does_not_import_litellm_or_connect() -> None:
+def test_test_module_collection_does_not_import_litellm_or_connect(tmp_path: Path) -> None:
     program = """
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 connections = []
 
@@ -38,19 +40,41 @@ def reject_network(event, arguments):
 sys.addaudithook(reject_network)
 import tests.test_expression_vector_runtime
 assert "litellm" not in sys.modules
-assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"
+assert "tiktoken" not in sys.modules
+from aureus.organs import _offline_encoding
 from aureus.organs.http_transport import count_prompt_tokens
 
-assert count_prompt_tokens([{"role": "user", "content": "你好，今天怎么样？"}]) > 0
+directories = []
+prepare = _offline_encoding._prepare_cache
+def record_cache(source, destination):
+    directories.append(destination)
+    prepare(source, destination)
+_offline_encoding._prepare_cache = record_cache
+messages = [{"role": "user", "content": "你好，今天怎么样？"}]
+with ThreadPoolExecutor(max_workers=4) as pool:
+    counts = list(pool.map(count_prompt_tokens, [messages] * 4))
+assert counts[0] > 0 and len(set(counts)) == 1
+assert len(directories) == 1 and not directories[0].exists()
+assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "False"
+assert os.environ["TIKTOKEN_CACHE_DIR"] == os.environ["CUSTOM_TIKTOKEN_CACHE_DIR"] == sys.argv[1]
+import tiktoken
+for name in ("cl100k_base", "p50k_base", "o200k_base"):
+    assert tiktoken.get_encoding(name).encode("你好")
+assert not list(Path(sys.argv[1]).iterdir())
 assert not connections, connections
 """
     completed = subprocess.run(
-        [sys.executable, "-c", program],
+        [sys.executable, "-c", program, str(tmp_path)],
         capture_output=True,
         check=False,
         encoding="utf-8",
         errors="replace",
-        env={**os.environ, "LITELLM_LOCAL_MODEL_COST_MAP": "True"},
+        env={
+            **os.environ,
+            "LITELLM_LOCAL_MODEL_COST_MAP": "False",
+            "TIKTOKEN_CACHE_DIR": str(tmp_path),
+            "CUSTOM_TIKTOKEN_CACHE_DIR": str(tmp_path),
+        },
     )
     assert completed.returncode == 0, completed.stderr
 

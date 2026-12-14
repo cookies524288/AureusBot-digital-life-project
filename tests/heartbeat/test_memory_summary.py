@@ -37,6 +37,7 @@ from aureus.memory import (
 )
 from aureus.memory.summary_store import WindowCheck
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest, OrganResponse
+from aureus.organs.llm_adapter import _import_litellm
 from aureus.timeline import TimelineDatabase, VisibilityScope
 from aureus.web import create_app
 from aureus.web.auth import LoginLimiter, PasswordStore, WebAuth
@@ -482,7 +483,7 @@ def test_authorized_cross_scope_recall_keeps_platform_text_private(rig: Rig) -> 
 def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
     rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    litellm = pytest.importorskip("litellm")
+    litellm = _import_litellm()
 
     def refuse(*args: object, **kwargs: object) -> None:
         raise AssertionError("检索调优不得调用模型")
