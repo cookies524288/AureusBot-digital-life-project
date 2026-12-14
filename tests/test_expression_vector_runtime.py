@@ -47,6 +47,7 @@ assert not connections, connections
         capture_output=True,
         check=False,
         encoding="utf-8",
+        errors="replace",
     )
     assert completed.returncode == 0, completed.stderr
 
