@@ -4,9 +4,10 @@
 
 ## 当前基线
 
-- 本地 `main`=`7a934fe6`，比远端 `main`=`a0731002` 领先 8 个提交，未推送；最终授权推送前须核实 origin SHA。主工作区仍含用户修改，禁止恢复/暂存/提交 `AGENTS.md`、`aureus/heartbeat/reply_records.py`、`docs/handbook/behavior.md`、聊天活动前端测试、`tests/heartbeat/test_main_loop.py` 及 3.189–3.245 历史任务文档删除。
+- 本地 `main`=`473da9f9`，比远端 `main`=`a0731002` 领先 9 个提交，未推送；origin 握手在代理 `127.0.0.1:7897` 上仍失败，推送时复核 SHA。主工作区仍含用户修改，禁止恢复/暂存/提交 `AGENTS.md`、`aureus/heartbeat/reply_records.py`、`docs/handbook/behavior.md`、聊天活动前端测试、`tests/heartbeat/test_main_loop.py` 及 3.189–3.245 历史任务文档删除。
 - 当前正式候选 `E:\Temp\aureus-release-candidate-7a934fe6`，SHA `7a934fe6ff7393ba52e9947a65a6c521632e4edc`，Git 干净。`scripts/check.py --all --release` exit 0：6207 passed/4 skipped，Ruff、Pyright、格式、11 项 import-linter、OpenAPI、手册、结构等通过；前端 363 项通过。最终唯一控制台构建后 182 项资源/gzip/清单与发布包逐项一致。wheel 717 文件 SHA-256 `48e42984ec8ab6367265a888f2f4acd00a85e174101ef43f6d54cde4785a46d2`；源码归档 1119 文件 SHA-256 `afd9ea83df4b349998f90230b0bb493c2232a270b87a5eb2d45e07d42d169a94`；91 包 pip check 与已安装发行包下源码/通知 GET/HEAD 字节比对通过。
 - 严格报告默认/无写/串行分别 6387/6078/1200 请求零非 2xx，浏览器基线及临时空库迁移到 0021 通过；门禁未含 health URL，另以合成子进程验证 host `/api/health`→发布门禁健康评估 ready/schema/scheduler/restarts=0，不能替代正式实例实测。门禁明确未覆盖 3.141/3.142/3.145 专项，且后端浏览器基线使用了既有静态包；后者已由独立最终控制台构建和资产核对补证。完整报告 `.release-gate/full-7a934fe6.log`、`.release-gate/release-gate.json`、JUnit `.release-gate/pytest-8yykxfmu/junit.xml`。
+- 最新插件快照浏览器四项再次通过（`tests/web/test_console_plugin_snapshot_browser.py`: 4 passed），独立插件资产包与候选构建匹配。全量后无生产变更，仅补专项及交接文档。
 - 同一干净候选另用独立库串行跑两次默认压测，各 60 秒、6557/6474 请求、零非 2xx。`inbox.add` 写入 361/359 次，最长 78.0/88.6ms，未复现旧 628.6ms。旧样本的连接/主体/关闭远小于 593.98ms 退出耗时，而新最长样本退出 5.5/20.9ms；这仅说明长尾偶发，根因未知、不关闭门槛。
 - 双屏障合成回放 1 次、原窄屏自然时序 5 次及聊天测试文件 7 项均通过：history 返回已落库的同 key 用户消息，响应释放前无气泡、pending 保持；释放后由真实历史项显示，matching accepted 单独释放后仍唯一。旧全量失败来源未复现/未定位；这不是生产修复，不能覆盖原失败。
 - 聊天回执旧全量失败及 375px 首屏旧长尾仍未解释（曾达 1368.5ms）；本候选通过不能证明低概率问题不存在。旧 628.6ms inbox 写超限在额外两组 60s 与 10min 默认负载均未复现，最长 98.2ms，但不代表根因消失或放宽门槛。
