@@ -4,7 +4,7 @@
 
 ## 当前基线
 
-- 本地和远端 `main` 均为 `ee2359aab732ab87515405f1cbb2879cff05bdd3`，差异 0/0。工作区有既存用户修改：`AGENTS.md`、`aureus/heartbeat/reply_records.py`、`docs/handbook/behavior.md`、`frontend/aureus-console/src/routes/inbox/inbox-activity-refresh.test.ts`、`tests/heartbeat/test_main_loop.py`，以及 `docs/maibot-chat-parity-plan.md`、`docs/tasks/3.189`–`3.245` 删除；不得恢复、暂存或提交这些改动，也不得使用 `git add -A`。
+- 本地和远端 `main` 均为 `d0dd3228a3ea9d6479789e2901e9a7ede83816a9`，差异 0/0。工作区有既存用户修改：`AGENTS.md`、`aureus/heartbeat/reply_records.py`、`docs/handbook/behavior.md`、`frontend/aureus-console/src/routes/inbox/inbox-activity-refresh.test.ts`、`tests/heartbeat/test_main_loop.py`，以及 `docs/maibot-chat-parity-plan.md`、`docs/tasks/3.189`–`3.245` 删除；不得恢复、暂存或提交这些改动，也不得使用 `git add -A`。
 - 最新干净发布候选仍为 `7a934fe6ff7393ba52e9947a65a6c521632e4edc`，`scripts/check.py --all --release` 通过：6207 passed、4 skipped；Ruff、Pyright、格式、11 条 import-linter、OpenAPI、手册、结构和控制台 363 项测试通过。wheel、源码 ZIP、控制台资源及第三方通知逐字节核验通过。详见 `docs/tasks/3.246-governance.md` 和 `.release-gate/full-7a934fe6.log`。
 - 严格门禁默认/无写/串行分别 6387/6078/1200 请求，零非 2xx；临时空库迁移至 `0021_internal_thoughts` 通过。合成 worker 健康回放通过，但未连接正式 host/worker 实例。
 - D390 思考槽生命周期和 SQLite/ACK 诊断已合入。旧聊天 ACK 全量偶发失败、375px 首屏长尾、628.6ms SQLite 写超限均未定位根因；新短测/10 分钟测试未复现，不代表问题消失，不调低 250ms 门槛。
@@ -16,7 +16,7 @@
 1. 先审阅当前用户工作区修改边界；修正文档中的旧基线与过时状态，仅提交本轮明确新增的 3.246 治理文件。
 2. 已按历史原任务边界复跑 `3.141/3.142/3.145` 的主要离线组件测试；仍需在新固定候选完整门禁中纳入，并完成完整许可证与版权清单审查。
 3. 获准的隔离环境内继续做可复现的安装、迁移/恢复和性能检查；长期 24h/72h/7 天耐久、百万级目标预算、净机在线/离线升级与回滚、CI 远端运行以及正式实例重启验收仍未完成。
-4. 固定候选 `7a934fe6` 在 `E:\Temp\aureus-release-candidate-7a934fe6` 正运行 `scripts/check.py --all --release` 会话 93535；已过全量静态门禁，Pyright 0 错，pytest 约 10%，仍需取得该会话正式终态。之后因本轮只有测试与文档变更，最终门禁是否需要重跑按候选 SHA/工作树预检规则判断；未经证据不得宣告 3.246 或商业交付验收完成。
+4. 固定候选 `7a934fe6` 在 `E:\Temp\aureus-release-candidate-7a934fe6` 曾运行 `scripts/check.py --all --release` 会话 93535；已过全量静态门禁、Pyright 0 错及 import-linter，但截至记录 pytest 25%，尚未终态。该候选不含 `d0dd3228` 新增测试及更新后的任务文档，不能作为新提交的完整门禁证据；需要取得旧进程终态，并在新的干净固定候选对 `d0dd3228` 重跑最终验收。
 5. 用户已授权最终推送 `main`；提交前精确选择路径并复核差异，推送后用代理 `127.0.0.1:7897` 查询远端 SHA。当前没有待推送提交。
 
 ## 保护事项
