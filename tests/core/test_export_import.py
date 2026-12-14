@@ -424,7 +424,8 @@ def test_restore_export_after_source_database_corruption(
 ) -> None:
     with closing(PeopleDirectory(source.database_file, CLOCK)) as people:
         people.open()
-        person = people.find("qq", "10001")
+        person = people.meet("qq", "10001", "合成人物")
+        assert person.name == "合成人物"
 
     archive = tmp_path / "recovery.zip"
     export_data(source, archive, CLOCK)
@@ -432,8 +433,10 @@ def test_restore_export_after_source_database_corruption(
     with closing(TimelineDatabase(source.database_file)) as timeline:
         timeline.open()
         timeline.append("test", "只在导出后写入的记录", ActorType.ME)
+    assert records(source) == [RECORD, "只在导出后写入的记录"]
 
-    source.database_file.write_bytes(b"damaged sqlite database")
+    with source.database_file.open("r+b") as database:
+        database.write(b"damaged")
     damaged_bytes = source.database_file.read_bytes()
     with (
         closing(sqlite3.connect(source.database_file)) as database,
@@ -448,7 +451,6 @@ def test_restore_export_after_source_database_corruption(
         people.open()
         assert people.find("qq", "10001") == person
     assert records(target) == [RECORD]
-    assert "只在导出后写入的记录" not in records(target)
     assert source.database_file.read_bytes() == damaged_bytes
     assert archive.read_bytes() == archive_bytes
 
