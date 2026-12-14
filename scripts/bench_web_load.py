@@ -184,6 +184,14 @@ def _write_sample(timing: WriteTiming) -> dict[str, object]:
         "gate_wait_ms": timing.waited_seconds * 1000.0,
         "queue_wait_ms": timing.queue_waited_seconds * 1000.0,
         "phases_ms": phases_ms,
+        **(
+            {
+                "monotonic_started": timing.monotonic_started,
+                "monotonic_ended": timing.monotonic_ended,
+            }
+            if timing.monotonic_started is not None and timing.monotonic_ended is not None
+            else {}
+        ),
     }
 
 
@@ -845,6 +853,12 @@ class _LoopDelay:
     due_ms: float | None = None
     observed_ms: float | None = None
 
+    @property
+    def interval(self) -> tuple[float, float] | None:
+        if self.due_ms is None or self.observed_ms is None:
+            return None
+        return self.due_ms, self.observed_ms
+
 
 @dataclass
 class WindowReport:
@@ -912,6 +926,41 @@ class WindowReport:
             writes.max_waited.clear()
             writes.max_held.clear()
             writes.max_held_sample.clear()
+        report_writes = payload["writes"]
+        if not isinstance(report_writes, dict):
+            raise RuntimeError("压测报告 writes 字段不是对象")
+        for operation in report_writes.values():
+            if not isinstance(operation, dict):
+                continue
+            sample = operation["max_held_sample"]
+            write_start = sample.pop("monotonic_started", None)
+            write_end = sample.pop("monotonic_ended", None)
+            if not isinstance(write_start, (float, int)) or not isinstance(write_end, (float, int)):
+                sample["interval_ms"] = None
+                sample["time_overlap_only_not_causality"] = None
+                continue
+            write_start = (write_start - self._origin) * 1000
+            write_end = (write_end - self._origin) * 1000
+            sample["interval_ms"] = [write_start, write_end]
+            overlaps: dict[str, object] = {}
+            for name, (request_start, request_end) in self._peaks.items():
+                request_start_ms = (request_start - self._origin) * 1000
+                request_end_ms = (request_end - self._origin) * 1000
+                overlap = min(write_end, request_end_ms) - max(write_start, request_start_ms)
+                if overlap > 0:
+                    overlaps[name] = {
+                        "interval_ms": [request_start_ms, request_end_ms],
+                        "overlap_ms": overlap,
+                    }
+            loop_interval = self._delay.interval
+            if loop_interval is not None:
+                overlap = min(write_end, loop_interval[1]) - max(write_start, loop_interval[0])
+                if overlap > 0:
+                    overlaps["loop_delay"] = {
+                        "interval_ms": list(loop_interval),
+                        "overlap_ms": overlap,
+                    }
+            sample["time_overlap_only_not_causality"] = overlaps
         payload.update(
             window=self.number,
             expected_windows=self.expected_windows,

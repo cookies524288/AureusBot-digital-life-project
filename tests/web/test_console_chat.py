@@ -118,8 +118,8 @@ def _chat_service(tmp_path: Path, *, incremental_updates: bool = False) -> Itera
 CONTROL = """
 const NativeSocket = window.WebSocket;
 const control = window.chatControl = {
-  sockets: [], sends: [], frames: [], held: [], hold: false, disconnect: false,
-  requests: [], forbid: false, fail: false,
+  sockets: [], sends: [], frames: [], processed: [], held: [], hold: false, disconnect: false,
+  requests: [], historyHeld: [], holdHistory: false, forbid: false, fail: false,
   release() { for (const callback of this.held.splice(0)) callback(); }
 };
 window.WebSocket = class extends NativeSocket {
@@ -130,9 +130,9 @@ window.WebSocket = class extends NativeSocket {
       const frame = JSON.parse(event.data);
       control.frames.push(frame);
       if (control.hold && ['accepted', 'error'].includes(frame.type)) {
-        control.held.push(() => handler.call(this, event));
+        control.held.push(() => { handler.call(this, event); control.processed.push(frame); });
         if (control.disconnect) this.close();
-      } else handler.call(this, event);
+      } else { handler.call(this, event); control.processed.push(frame); }
     };
   }
 };
@@ -143,8 +143,26 @@ window.fetch = async (input, init) => {
     control.requests.push(url.search);
     if (control.forbid) return Response.json({detail:'合成撤权'}, {status:403});
     if (control.fail) return Response.json({detail:'合成暂不可读'}, {status:503});
+    const response = await nativeFetch(input, init);
+    if (!control.holdHistory || !response.ok) return response;
+    const body = await response.json();
+    const rows = Array.isArray(body) ? body : body.entries ?? [];
+    control.historyHeld.push({
+      rows: rows.map(row => ({key: row.delivery_key ?? row.message_key ?? `record:${row.id}`,
+        who: row.who, contentLength: row.content?.length ?? 0})),
+      release: () => Response.json(body, {status: response.status})
+    });
+    return new Promise(resolve => { control.historyHeld.at(-1).deliver = () => resolve(
+      control.historyHeld.at(-1).release()); });
   }
   return nativeFetch(input, init);
+};
+window.chatHistoryRows = key => chatControl.historyHeld
+  .flatMap(item => item.rows).filter(row => row.key === key);
+window.releaseHistory = key => {
+  const held = chatControl.historyHeld.find(item => item.rows.some(row => row.key === key));
+  if (!held?.deliver) throw Error('缺少目标消息历史屏障');
+  held.deliver();
 };
 window.chatDraft = text => {
   const field = document.getElementById('console-chat-text');
@@ -236,6 +254,56 @@ if (chatControl.sockets.length !== 1) throw Error('切页打开了第二条WS');
         )
         assert len(service.heartbeat.received) == 1
         browser.command("Page.captureScreenshot", format="png")
+
+
+def test_console_chat_history_response_can_precede_held_acceptance(
+    tmp_path: Path,
+    built_console: None,
+) -> None:
+    with (
+        _chat_service(tmp_path) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+    ):
+        _open_chat(browser, service.origin)
+        _evaluate(
+            browser,
+            """
+chatControl.hold = true;
+chatDraft('合成屏障消息'); await sleep(16); button('发送').click();
+await wait(() => chatControl.held.length === 1, 'accepted未抵达屏障');
+const accepted = chatControl.frames.find(frame => frame.type === 'accepted');
+if (!accepted?.message_key) throw Error('accepted缺少消息key');
+if (chatRows('合成屏障消息').length) throw Error('屏障前已显示气泡');
+link('/overview').click(); await wait(() => heading('总览'), '等待期间未离页');
+chatControl.holdHistory = true;
+link('/chat').click(); await wait(() => heading('私聊'), '未返回私聊');
+await wait(() => chatHistoryRows(accepted.message_key).length === 1, '屏障未截获目标历史');
+const historyRow = chatHistoryRows(accepted.message_key)[0];
+if (historyRow.who !== 'user' || historyRow.contentLength !== '合成屏障消息'.length) {
+  throw Error('目标历史行身份不符');
+}
+if (chatRows('合成屏障消息').length) throw Error('未释放历史响应已显示气泡');
+if (!document.querySelector('button[type=submit]').disabled ||
+    !document.querySelector('button[type=submit]').innerText.includes('等待入队确认')) {
+  throw Error('历史屏障期间 pending 状态丢失');
+}
+releaseHistory(accepted.message_key);
+await wait(() => chatRows('合成屏障消息').length === 1, '释放历史后真实记录未显示');
+if (chatRows('合成屏障消息')[0].dataset.chatEntry !== accepted.message_key) {
+  throw Error('历史气泡key与accepted不一致');
+}
+if (!document.querySelector('button[type=submit]').disabled ||
+    !document.querySelector('button[type=submit]').innerText.includes('等待入队确认')) {
+  throw Error('历史响应伪造了accepted状态');
+}
+chatControl.release(); chatControl.hold = false;
+await wait(() => chatControl.processed.some(frame => frame.type === 'accepted' &&
+  frame.request_id === accepted.request_id) && chatRows('合成屏障消息').length === 1,
+  '释放accepted后未收敛到唯一记录');
+if (chatRows('合成屏障消息').length !== 1) throw Error('历史/accepted出现重复');
+""",
+        )
+        assert len(service.heartbeat.received) == 1
 
 
 def test_console_chat_uncertain_send_latest_history_and_failure_never_resend(

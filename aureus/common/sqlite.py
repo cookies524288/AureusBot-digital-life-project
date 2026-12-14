@@ -57,6 +57,8 @@ class WriteTiming:
     queue_waited_seconds: float = 0.0
     phases: WritePhases | None = None
     queued: bool = False
+    monotonic_started: float | None = None
+    monotonic_ended: float | None = None
 
 
 def add_write_timing_observer(observer: Callable[[WriteTiming], None]) -> None:
@@ -141,6 +143,8 @@ def write_transaction(
                 "gate_timeout",
                 queue_waited_seconds or 0.0,
                 queued=queue_waited_seconds is not None,
+                monotonic_started=wait_started,
+                monotonic_ended=wait_started + waited,
             )
         )
         raise error
@@ -192,6 +196,10 @@ def write_transaction(
             queue_waited_seconds or 0.0,
             phases=phases,
             queued=queue_waited_seconds is not None,
+            monotonic_started=(began_at if queue_waited_seconds is not None else gate_acquired_at),
+            monotonic_ended=(
+                transaction_ended_at if queue_waited_seconds is not None else finished
+            ),
         )
         level = None
         if queue_waited_seconds is not None:

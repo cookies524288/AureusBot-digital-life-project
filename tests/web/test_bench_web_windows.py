@@ -301,6 +301,8 @@ async def test_window_keeps_only_peak_hold_sample_for_each_operation(tmp_path: P
             "timing_scope": "gate_acquired_to_release",
             "gate_wait_ms": 2000,
             "queue_wait_ms": 0,
+            "interval_ms": None,
+            "time_overlap_only_not_causality": None,
             "phases_ms": {
                 "connection": 1000,
                 "begin": 2000,
@@ -320,6 +322,49 @@ async def test_window_keeps_only_peak_hold_sample_for_each_operation(tmp_path: P
     assert peak["queued"] and peak["timing_scope"] == "begin_to_transaction_exit"
     assert peak["queue_wait_ms"] == peak["gate_wait_ms"] == 0
     assert peak["result"] == "committed" and peak["phases_ms"]["transaction_exit"] == 1000
+
+
+@pytest.mark.asyncio
+async def test_window_reports_real_write_interval_overlap_without_inventing_intervals(
+    tmp_path: Path,
+) -> None:
+    stream = StringIO()
+    report = bench.WindowReport(stream, 1, SCALE, 1)
+    stats = bench.RequestStats()
+    writes = bench.WriteStats()
+    database = tmp_path / "private-database.db"
+    with bench.open_environment(tmp_path, SCALE) as environment:
+        endpoint = bench._endpoints(environment, [(1, "fake")])[0]
+        stats.add(endpoint.name, 1, 200)
+        report.start(100.0)
+        report.record_request(endpoint.name, 100.010, 100.030)
+        report._delay.due_ms = 15
+        report._delay.observed_ms = 25
+        writes.record(
+            WriteTiming(
+                "add",
+                database,
+                0,
+                0.020,
+                "committed",
+                monotonic_started=100.020,
+                monotonic_ended=100.040,
+            )
+        )
+        writes.record(WriteTiming("synthetic", database, 0, 1, "committed"))
+        report.write(environment, [endpoint], stats, writes, 1, True)
+        report.stop()
+
+    payload = json.loads(stream.getvalue())
+    correlated = payload["writes"]["add"]["max_held_sample"]
+    assert correlated["interval_ms"] == pytest.approx([20, 40])
+    assert correlated["time_overlap_only_not_causality"] == {
+        endpoint.name: {"interval_ms": pytest.approx([10, 30]), "overlap_ms": pytest.approx(10)},
+        "loop_delay": {"interval_ms": [15, 25], "overlap_ms": pytest.approx(5)},
+    }
+    uncorrelated = payload["writes"]["synthetic"]["max_held_sample"]
+    assert uncorrelated["interval_ms"] is None
+    assert uncorrelated["time_overlap_only_not_causality"] is None
 
 
 @pytest.mark.asyncio
