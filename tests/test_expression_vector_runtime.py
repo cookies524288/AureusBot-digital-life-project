@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,8 +25,8 @@ from tests.test_exploration_runtime import _paths
 
 def test_test_module_collection_does_not_import_litellm_or_connect() -> None:
     program = """
+import os
 import sys
-import sysconfig
 
 connections = []
 
@@ -37,6 +38,7 @@ def reject_network(event, arguments):
 sys.addaudithook(reject_network)
 import tests.test_expression_vector_runtime
 assert "litellm" not in sys.modules
+assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"
 from aureus.organs.http_transport import count_prompt_tokens
 
 assert count_prompt_tokens([{"role": "user", "content": "你好，今天怎么样？"}]) > 0
@@ -48,6 +50,7 @@ assert not connections, connections
         check=False,
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, "LITELLM_LOCAL_MODEL_COST_MAP": "True"},
     )
     assert completed.returncode == 0, completed.stderr
 
