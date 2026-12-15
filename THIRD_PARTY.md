@@ -63,6 +63,25 @@
 
 这是特定环境的文件清点，不是对全部条款、内嵌组件或其他平台的审查。若另行分发依赖包、离线安装目录或整套环境，须按实际交付物重新核对并附上所需的许可正文、版权声明、通知与对应源码，不能用上游链接代替。
 
+### 离线复核
+
+在已按锁文件安装全部扩展的开发环境运行 `uv run --no-sync python scripts/python_notices.py --json`。脚本根据当前解释器的环境标记区分默认与扩展依赖，核对安装版本，列出许可声明、安装记录中本包 `.dist-info` 下的通知路径和文件 SHA-256。`upstream_evidence_required` 为真表示需另查上表，不能据此认定已随包交付。
+
+2026-12-15 复核 `c1ee2441` 的 Windows Python 3.13 环境：默认 90 包、扩展另加 16 包；103 包共 155 份通知，另行对照安装记录 `RECORD` 的摘要全部一致。此对照不证明安装记录本身的来源，也不包含下列包目录文件。
+
+### 包目录中的附加通知
+
+2026-12-15 在 Windows Python 3.13 对照 `c1ee2441` 全扩展安装记录，另在 `.dist-info` **之外**找到以下七份文件。路径相对安装目录；发行整套环境时应保留原文，不能只附顶层包的许可证或下表摘要。
+
+| 包与安装范围 | 随包证据 | 内容 |
+|---|---|---|
+| `litellm==1.109.1` 默认 | `litellm/litellm_core_utils/tokenizers/deepseek_tokenizer_LICENSE` | DeepSeek 2023，MIT，保留版权与许可声明 |
+| `openai==3.51.0` 默认 | `openai/_vendor/httpx_aiohttp/LICENSE` | Karen Petrosyan 2025，BSD 三条款；二进制再分发也须附版权、条件及免责条款 |
+| `matplotlib==3.11.2` 扩展 | `matplotlib/mpl-data/fonts/ttf/LICENSE_DEJAVU`、`LICENSE_STIX`（同目录） | DejaVu 中的 Bitstream Vera 和 Arev 字形各有声明；STIX 文件另含字体修改说明和字体许可 |
+| `numpy==2.5.5` 扩展 | `numpy/_core/include/numpy/random/LICENSE.txt`、`numpy/ma/LICENSE`、`numpy/random/LICENSE.md` | 分别为 zlib、佐治亚大学等的再分发条款、NCSA 与 BSD 三条款双许可 |
+
+此表来自安装记录中的许可文件名和正文核对，不能排除其他文件或二进制内嵌组件另有条款。
+
 ## 协议参考
 
 SnowLuma 2.1.1 对接以本机安装的 snowluma-adapter 1.1.8 为基线，`_manifest.json` 标记 GPL-v3.0-or-later。Aureus 按下列接口行为独立编写通道，不随项目复制或打包适配器代码。
