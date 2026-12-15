@@ -291,7 +291,7 @@
 1. **43 个内置图标全量重绘**：`registry.ts` 的 43 条 path 全部按新点阵重画；键名、顺序、16×16 网格、`crispEdges`、单色 `currentColor` 与外部材质包覆写契约不变；`marks.tsx` 品牌标志只读锁定。
 2. **像素画法规范**：四周留 1 格空边（绘制区 1..14）；主笔画 2 格宽且横竖起点落在奇数坐标（实测 16px@100% 与 150% 下均为 2 设备像素）；细节用 1 格线；能对称的图形沿 7.5 镜像；45° 斜线用 2 格宽阶梯；单色实心，不用灰度、渐变、阴影、圆角。
 3. **显示尺寸整数倍**：注册表图标只在 16 的整数倍尺寸渲染——应用内 16px、设计画廊 32px；修正 `.ui-icon`（`1em`→16px）、侧栏 `.shell-item .shell-icon`（20→16px，图标在既有 20px 网格列内居中）、总览刷新与链接箭头（14/12→16px）、画廊（20→32px）。依据：12/14/20px 无法把 16 网格映射到整数设备像素（实测 20px@100% 的 2 格线为 2/3px 混合），必然发虚，与「别画歪」直接冲突；此条是对 D321「不改架构与布局」在图标渲染尺寸上的细化，不涉及页面结构与路由。
-4. **复用与门禁**：模型页内联加号与垃圾桶改用注册表 `plus`/`trash`；其余内联像素图标（发送、返回、排序）保留；不改页面布局、路由、后端接口与图标键名；`npm run check`（8 条 `check:ui` 门禁 0 例外）全量通过。详情见 [3.189](tasks/3.189-pixel-icon-redraw.md)。
+4. **复用与门禁**：模型页内联加号与垃圾桶改用注册表 `plus`/`trash`；其余内联像素图标（发送、返回、排序）保留；不改页面布局、路由、后端接口与图标键名；`npm run check`（8 条 `check:ui` 门禁 0 例外）全量通过。详情见 [3.189](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.189-pixel-icon-redraw.md)。
 
 ### D333 · 启动页像素中缝与控制台交接（2026-12-07）
 
@@ -301,15 +301,15 @@
 
 维护者拍板以参考 Material 3 Emphasized Motion / Google AI Studio 的「收敛、丝滑、有焦点」新动效体系直接取代当前控制台默认动效预设，同时保留 Aureus 暖纸像素身份与数字生命像素点缀（`ambient-orbit`、`status-pulse`、`activity-blink`），零新增第三方动画依赖，严格遵守 `prefers-reduced-motion` 与 `check:ui` 零例外。分三步接续实施：
 
-1. **[3.191](tasks/3.191-fluid-motion-curves-focus-reveal-and-startup-handoff.md)（取代 D308 的 SVG 纵向拉丝模糊池）**：全站统一采用强调减速/加速收敛曲线（进场 `cubic-bezier(0.2, 0, 0, 1)`、退场 `cubic-bezier(0.3, 0, 0.8, 0.15)`）与更紧凑时长（切页 `400ms`、弹窗 `240ms`、常规微交互 `200ms`）；切页入场改为两层 GPU 原生对焦揭示——仅页面主标题/核心头图使用各向同性高斯模糊（`8px -> 0`）+ 微缩（`0.985 -> 1`）+ 错开透明度/模糊节奏，其余模块卡片与正文分组保持清晰锐利、仅作 `6px` 轻浮错峰入场，移除 120 元素 SVG 纵向模糊池；同步对齐 `startup-shell.html` 开壳曲线以顺滑衔接首屏对焦。
-2. **[3.192](tasks/3.192-composer-toolbar-reveal-focus-halo-and-shimmer.md)**：聊天/收件箱输入框与页头操作栏实现外框稳住、框内右侧控件从右到左裁切展开与轻推错峰；输入框聚焦采用跟随当前主题色的克制边缘微光（方案 ①）；思考中状态补齐柔和文字流光。
-3. **[3.193](tasks/3.193-sliding-tabs-smooth-disclosure-and-dialog-exit.md)**：`Tabs` 升级滑动高亮胶囊，`Disclosure` 升级平滑高度展开，弹窗与抽屉补齐利落退场动画，并同步外观设计画廊实时预览。
+1. **[3.191](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.191-fluid-motion-curves-focus-reveal-and-startup-handoff.md)（取代 D308 的 SVG 纵向拉丝模糊池）**：全站统一采用强调减速/加速收敛曲线（进场 `cubic-bezier(0.2, 0, 0, 1)`、退场 `cubic-bezier(0.3, 0, 0.8, 0.15)`）与更紧凑时长（切页 `400ms`、弹窗 `240ms`、常规微交互 `200ms`）；切页入场改为两层 GPU 原生对焦揭示——仅页面主标题/核心头图使用各向同性高斯模糊（`8px -> 0`）+ 微缩（`0.985 -> 1`）+ 错开透明度/模糊节奏，其余模块卡片与正文分组保持清晰锐利、仅作 `6px` 轻浮错峰入场，移除 120 元素 SVG 纵向模糊池；同步对齐 `startup-shell.html` 开壳曲线以顺滑衔接首屏对焦。
+2. **[3.192](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.192-composer-toolbar-reveal-focus-halo-and-shimmer.md)**：聊天/收件箱输入框与页头操作栏实现外框稳住、框内右侧控件从右到左裁切展开与轻推错峰；输入框聚焦采用跟随当前主题色的克制边缘微光（方案 ①）；思考中状态补齐柔和文字流光。
+3. **[3.193](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.193-sliding-tabs-smooth-disclosure-and-dialog-exit.md)**：`Tabs` 升级滑动高亮胶囊，`Disclosure` 升级平滑高度展开，弹窗与抽屉补齐利落退场动画，并同步外观设计画廊实时预览。
 
 ### D335 · QQ 会话页双栏布局与居中通知（2026-12-07）
 
 根据维护者提供的 QQ 截图，`/inbox` 用窄会话目录和宽消息区重排，保留主题配色。目录行显示头像、会话名、最近可见消息摘要、时间、未读和独立的设置齿轮。私聊头像沿用已授权的媒体服务。群头像参考 MaiBot 的 QQ 群头像服务，由后端用已授权会话中的群号访问固定 QQ 头像来源，经过验证、限量缓存后走同源返回。缓存跨路由，重新读取时校验登录和会话权限。
 
-右栏显示会话名，来信与 Bot 回复分别沿两侧排布，头像旁显示平台提供的发件人名称。沿用 D326 时间间隔、实时及滚动行为，时间和戳一戳等已识别通知呈居中胶囊，底部调用详情约占四分之一。QQ 群名片沿用入箱优先选用并传入 Bot 历史的行为。群头衔和等级采用入站消息携带的独立字段，在名称前用徽标显示。Bot 继续按通道和账号 ID 识别人。见 [3.195](tasks/3.195-qq-conversation-layout.md)。
+右栏显示会话名，来信与 Bot 回复分别沿两侧排布，头像旁显示平台提供的发件人名称。沿用 D326 时间间隔、实时及滚动行为，时间和戳一戳等已识别通知呈居中胶囊，底部调用详情约占四分之一。QQ 群名片沿用入箱优先选用并传入 Bot 历史的行为。群头衔和等级采用入站消息携带的独立字段，在名称前用徽标显示。Bot 继续按通道和账号 ID 识别人。见 [3.195](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.195-qq-conversation-layout.md)。
 
 ### D336 · 3.196 表达召回默认纯 Reranker 终选与低精力保留重排序（2026-12-07，修订 D293）
 
@@ -319,7 +319,7 @@
 1. **新增二次选择开关（默认关闭）**：新增 `[language] expression_selector_enabled`（默认 `False`）。当使用 Reranker 精排成功且该开关关闭时，不再调用 `fast_model`，直接由 Reranker 分数阈值与轻量向量去重从精排结果中选出 0–5 条；开启该开关时恢复 D293 方案 C（Reranker 15 → `fast_model` 终选 0–5）。
 2. **纯 Reranker 质量护栏**：新增 `[language] expression_rerank_min_score`（默认 `0.25`，范围 `-10.0`–`10.0`）与 `expression_rerank_dedup_similarity`（默认 `0.85`，范围 `0.5`–`1.0`，仅配置文件）。精排结果按分数降序过滤，低于阈值直接剔除，全不达标时返回 0 条（保留否决权，不硬塞）；入选时计算与已入选条目向量的余弦相似度，高于去重上限则跳过以防同质化，最多选 5 条。
 3. **未配置或失败回退老办法**：未配置 Reranker、关闭 `expression_rerank_enabled` 或 Reranker 调用失败回退时，仍走原路径（Embedding 20 + `fast_model` 选 0–5）。
-4. **低精力不跳过 Reranker**：`EnergyTier.LOW` 与 `EnergyTier.OVERDRAFT` 不再跳过表达重排序（本地或廉价重排序不因精力档位禁用）。实现见 [3.196](tasks/3.196-expression-rerank-direct-selection.md)。
+4. **低精力不跳过 Reranker**：`EnergyTier.LOW` 与 `EnergyTier.OVERDRAFT` 不再跳过表达重排序（本地或廉价重排序不因精力档位禁用）。实现见 [3.196](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.196-expression-rerank-direct-selection.md)。
 
 ### D337 · 3.197 会话级学习开关与整会话表达/黑话一键停用（2026-12-07）
 
@@ -328,15 +328,15 @@
 决定：
 1. **`session_settings` 新增 `learning_enabled`（默认 `0`）**：`session_settings` 表通过迁移 `0011_session_learning_switch` 新增 `learning_enabled INTEGER NOT NULL DEFAULT 0`；未显式开启的会话默认不收集学习样本、不触发该会话的表达方式与黑话学习及词频合并，不影响既有已学表达与黑话的召回。本机 2 元组范围键（如 `["web","local"]`）与会话设置 5 元组范围键（如 `["web","","local","local",""]`）通过 `normalize_session_scope` 统一匹配。
 2. **会话设置 Modal 增加学习开关**：`SessionSettingsDialog` 新增「允许学习表达与黑话」开关，与自动回复开关、锁定 Bot 修改开关并列保存至 `PUT /api/sessions/{scope_key}/settings`。
-3. **学习工作台整会话一键停用（非硬删除）**：表达方式页与黑话页在选中具体会话时提供「停用本会话表达与黑话」危险按钮，点击弹出二次确认弹窗，确认后调用 `POST /api/webui/session/disable-language`，在同一写事务内将该会话下所有处于启用状态的表达方式与黑话统一写入 `language_edits.is_enabled = 0`（保留原件与既有编辑，不触碰 `language_removed`，不再参与召回，后续可逐条恢复）。实现见 [3.197](tasks/3.197-session-learning-switch-and-disable.md)。
+3. **学习工作台整会话一键停用（非硬删除）**：表达方式页与黑话页在选中具体会话时提供「停用本会话表达与黑话」危险按钮，点击弹出二次确认弹窗，确认后调用 `POST /api/webui/session/disable-language`，在同一写事务内将该会话下所有处于启用状态的表达方式与黑话统一写入 `language_edits.is_enabled = 0`（保留原件与既有编辑，不触碰 `language_removed`，不再参与召回，后续可逐条恢复）。实现见 [3.197](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.197-session-learning-switch-and-disable.md)。
 
 ### D338 · 3.198–3.200 拟人活跃行为内核升级（第一、二梯队：预期差闭环、多目标主动、厌倦/社交电量/昼夜活力与全局无聊驱动）（2026-12-07，修订 D250）
 
 维护者拍板以「最大程度拟人、更活跃、会因无聊自主发言或找事干」为目标推进第一、二梯队行为内核升级，严格守住「没有装饰」「大模型是器官」「时钟唯一来源」与「配置单一来源」原则，拆分为三份可独立实施与验收的任务单串行合入：
 
-1. **[3.198](tasks/3.198-feedback-expectation-gap-and-proactive-unlock.md)（第一梯队：预期差激素闭环与多目标主动发言解锁）**：将既有但未接线的 `make_triggers_from_feedback()` 接入全部反馈结算点（主动联系、承诺、对话续话/待续话题/表情补发），使预期差真实触发愉悦/低落/惊讶激素；接通 `HormoneEffects.must_reply`；启动时从时间线恢复用户最近活跃通道，解决重启后主动联系永久失效问题；将 `ProactiveCoordinator` 扩展为多目标主动发言（绑定用户私聊、高好感已授权私聊好友、已授权活跃群聊），并允许探索新发现、昨晚夜间沉淀、临期待续话题与到期日程独立触发主动分享。
-2. **[3.199](tasks/3.199-weariness-social-battery-and-circadian.md)（第二梯队前半：会话厌倦值更名升级、社交电量与 24 小时昼夜活力曲线）**：修订 D250，将原会话级「无聊值」（`conversation_boredom_*` / `boredom.py`）正式更名为「会话厌倦值」（`conversation_weariness_*` / `weariness.py`，向后兼容旧 TOML 键名），并从仅限群聊扩展至同时覆盖群聊（驻留 + 冷落 + 连聊）与私聊（高频对话饱和）；在 `aureus/body/` 新增与 Token 预算解耦的「社交电量」（`social_battery`）与「24 小时连续昼夜活力曲线」（`circadian_vitality`），渐变调节打字延迟、防抖等待、回复篇幅与主动倾向；控制台 `/monitor` 与 `/overview` 同步新增「生命节律与活力」面板。
-3. **[3.200](tasks/3.200-global-boredom-drive.md)（第二梯队后半：全局无聊值与自主找事/唠嗑驱动）**：将「无聊值」（`boredom`）重建为独立的全局状态，基于距上次有效刺激事件的时长与昼夜活力持续累积（重启从时间线精确恢复）；达到阈值且空闲时由无聊驱动调度器自主选择「找人唠嗑」（私聊或群聊冒泡）或「自己找事干」（兴趣探索、逛 QQ 空间、翻阅未读收件箱、旧记忆反刍），动作真实完成后记录事件并立即将全局无聊值清零；控制台与设置页同步展示与配置。
+1. **[3.198](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.198-feedback-expectation-gap-and-proactive-unlock.md)（第一梯队：预期差激素闭环与多目标主动发言解锁）**：将既有但未接线的 `make_triggers_from_feedback()` 接入全部反馈结算点（主动联系、承诺、对话续话/待续话题/表情补发），使预期差真实触发愉悦/低落/惊讶激素；接通 `HormoneEffects.must_reply`；启动时从时间线恢复用户最近活跃通道，解决重启后主动联系永久失效问题；将 `ProactiveCoordinator` 扩展为多目标主动发言（绑定用户私聊、高好感已授权私聊好友、已授权活跃群聊），并允许探索新发现、昨晚夜间沉淀、临期待续话题与到期日程独立触发主动分享。
+2. **[3.199](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.199-weariness-social-battery-and-circadian.md)（第二梯队前半：会话厌倦值更名升级、社交电量与 24 小时昼夜活力曲线）**：修订 D250，将原会话级「无聊值」（`conversation_boredom_*` / `boredom.py`）正式更名为「会话厌倦值」（`conversation_weariness_*` / `weariness.py`，向后兼容旧 TOML 键名），并从仅限群聊扩展至同时覆盖群聊（驻留 + 冷落 + 连聊）与私聊（高频对话饱和）；在 `aureus/body/` 新增与 Token 预算解耦的「社交电量」（`social_battery`）与「24 小时连续昼夜活力曲线」（`circadian_vitality`），渐变调节打字延迟、防抖等待、回复篇幅与主动倾向；控制台 `/monitor` 与 `/overview` 同步新增「生命节律与活力」面板。
+3. **[3.200](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.200-global-boredom-drive.md)（第二梯队后半：全局无聊值与自主找事/唠嗑驱动）**：将「无聊值」（`boredom`）重建为独立的全局状态，基于距上次有效刺激事件的时长与昼夜活力持续累积（重启从时间线精确恢复）；达到阈值且空闲时由无聊驱动调度器自主选择「找人唠嗑」（私聊或群聊冒泡）或「自己找事干」（兴趣探索、逛 QQ 空间、翻阅未读收件箱、旧记忆反刍），动作真实完成后记录事件并立即将全局无聊值清零；控制台与设置页同步展示与配置。
 
 补充（2026-12-10，3.198–3.200 遗留问题拍板）：一、3.198 单次惊讶不越过疲劳跳过门槛，保留 D69 的 `0.4` 单次上升上限与 `0.5` 浓度门槛，两次累计可以跳过；探索发现和夜间沉淀仍只向绑定用户分享，不向好友或群聊跨范围分享；多人混批未选定回复对象时保持 `must_reply=False`，规划器选中目标后由 `target_builder` 按该目标重算 `effects`，回复元数据以选中对象为准，不额外强制。二、3.199 昼夜活力下限统一为默认 `0.25`、允许配置到 `0.1`，任务单原固定 `0.2` 的表述作废；会话厌倦值只追踪有明确会话路由的会话，终端等无路由通道暂不追踪；社交电量的低电量门槛与恢复半衰期问题随 D341 移除社交电量而关闭。三、3.200 夜间许可只打开无聊调度入口，不覆盖各动作已有的夜间权限；无聊驱动的找人唠嗑只经大厅导航，沿用平台会话授权与可见范围，不额外建立好友授权关联，也不直接私聊未授权好友。
 
@@ -344,8 +344,8 @@
 
 维护者拍板在进入第三、四梯队前，穿插实现 Planner 子代理体系，以保持主 Planner 上下文干净、工具列表精简，并支持主聊天非阻塞地并行处理查资料/整理类任务。拆分为两步串行实现：
 
-1. **[3.201](tasks/3.201-planner-subagent-dispatch.md)（子代理任务派发）**：新增 `[heartbeat] planner_subagent_enabled`（默认 `True`）。开启后，向主 Planner 提供 `subagent` 工具，把自包含的查询或整理任务用自然语言交给子代理；子代理在独立上下文与有界工具循环中多轮调用被授权的更丰富工具集（包括既有记忆检索、平台历史、QQ 会话插件、会话笔记、已授权平台动作，以及本次一并开放给子代理的现有 `web_search` / `web_read` 联网查资料工具，均严格继承当前会话可见范围、权限与安全网关检查），完成后仅将精炼结论交还主 Planner。子代理禁止递归调用 `subagent`，也不拥有对外 `reply` 能力（守住「大模型是器官、状态与对外发言走主流程」原则）。子代理器官默认复用 `planner`，并允许高级用户在配置里通过 `planner_subagent_organ` 可选指定其他器官（留空即复用 `planner`）。
-2. **[3.202](tasks/3.202-planner-async-subagent.md)（高级子代理与单轮并发派发）**：新增 `[heartbeat] planner_subagent_async_enabled`（默认 `True`，依赖 `planner_subagent_enabled`）。开启后，子代理改为在后台异步运行：派发后立刻返回 `task_id`，不阻塞主思考槽与当前聊天；子代理结束时将结论封装为内部回调消息送回原会话并唤醒 Planner，由 Planner 自主决定继续回复、追派任务还是 `stop`。同时支持 Planner 在**同一轮决策中并发组合调用多个 `subagent` + `reply` + `wait`**（先执行本轮所有非终止工具，再合并处理 `reply` 与 `wait` 意愿），并提供 `subagent_status`、`subagent_cancel` 工具。同步为 `ConfigFieldMeta` 新增通用的 `depends_on` 依赖开关元数据，设置页自动联动置灰未满足前置条件的开关，控制台复用既有积木展示后台子代理状态。
+1. **[3.201](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.201-planner-subagent-dispatch.md)（子代理任务派发）**：新增 `[heartbeat] planner_subagent_enabled`（默认 `True`）。开启后，向主 Planner 提供 `subagent` 工具，把自包含的查询或整理任务用自然语言交给子代理；子代理在独立上下文与有界工具循环中多轮调用被授权的更丰富工具集（包括既有记忆检索、平台历史、QQ 会话插件、会话笔记、已授权平台动作，以及本次一并开放给子代理的现有 `web_search` / `web_read` 联网查资料工具，均严格继承当前会话可见范围、权限与安全网关检查），完成后仅将精炼结论交还主 Planner。子代理禁止递归调用 `subagent`，也不拥有对外 `reply` 能力（守住「大模型是器官、状态与对外发言走主流程」原则）。子代理器官默认复用 `planner`，并允许高级用户在配置里通过 `planner_subagent_organ` 可选指定其他器官（留空即复用 `planner`）。
+2. **[3.202](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.202-planner-async-subagent.md)（高级子代理与单轮并发派发）**：新增 `[heartbeat] planner_subagent_async_enabled`（默认 `True`，依赖 `planner_subagent_enabled`）。开启后，子代理改为在后台异步运行：派发后立刻返回 `task_id`，不阻塞主思考槽与当前聊天；子代理结束时将结论封装为内部回调消息送回原会话并唤醒 Planner，由 Planner 自主决定继续回复、追派任务还是 `stop`。同时支持 Planner 在**同一轮决策中并发组合调用多个 `subagent` + `reply` + `wait`**（先执行本轮所有非终止工具，再合并处理 `reply` 与 `wait` 意愿），并提供 `subagent_status`、`subagent_cancel` 工具。同步为 `ConfigFieldMeta` 新增通用的 `depends_on` 依赖开关元数据，设置页自动联动置灰未满足前置条件的开关，控制台复用既有积木展示后台子代理状态。
 
 补充（2026-12-09）：记忆召回改为主 Planner 直连。开启 `planner_subagent_enabled` 时，主 Planner 仍保留 `query_memory` 工具与召回说明，不再把长期记忆检索整体交给子代理；`subagent` 用于多步查询、整理大量资料或执行获准操作，子代理自身仍保留记忆工具。显式 `query_memory`（含子代理查询）不再受群聊当前页窗口限制；自动启发式召回与回复器人物上下文仍按当前页收窄。
 
@@ -353,88 +353,88 @@
 
 维护者指出当前小豆无法主动选择进入某个会话发言，拍板向 Planner 提供**模拟聊天软件前端 UI 的完整状态化交互界面**：根据 Planner 当前处于「会话外（大厅）」还是「会话内（聊天窗口）」，动态注入对应的未读角标与平台原生操作工具；所有记忆检索、历史翻查、网页搜索、会话笔记等后台查询整理继续完全留在 `subagent`。拆分为两步串行实现：
 
-1. **[3.203](tasks/3.203-planner-platform-ui-lobby-and-navigation.md)（大厅视图、全平台可用会话目录与会话导航）**：
+1. **[3.203](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.203-planner-platform-ui-lobby-and-navigation.md)（大厅视图、全平台可用会话目录与会话导航）**：
    - **全平台可用会话目录**：在 OneBot 传输层补齐 `get_friend_list`（与既有 `get_group_list` 同享短缓存），合并 `InboxStore` 历史与实时好友/群列表，经既有白名单与会话启用策略过滤后，产出按平台分列的可用会话目录（包含 0 未读会话的账号/群号、主名称、类型、未读条数、最近消息预览与特别关心/@提及标记）。
    - **状态驱动的视图与未读角标**：会话外（大厅态）上下文展示各已接入平台的总未读与优先提醒摘要，并按已启用平台暴露会话列表工具（如 `qq_list_conversations`、`web_list_conversations`）与 `enter_conversation`；会话内（聊天窗口态）上下文顶部始终展示当前会话信息及「其他会话未读红点汇总」，并暴露显式的 `leave_conversation(open_lobby=...)` 退出按钮，单轮活跃期内限制连续空转换房上限（默认最多 3 跳）防止死循环刷调用。
    - **统一闲时/无聊入口**：空闲收件箱巡检与 `3.200` 全局无聊驱力的 `READ_INBOX` / `CHAT_OUTREACH` 统一改由 Planner 进入大厅视图自主查看列表并决定进房或退出，取代旧的单次 JSON `select_conversations()` 选会话器。控制台总览与器官页同步呈现当前界面状态（大厅/会话中）与分态工具目录。
-2. **[3.204](tasks/3.204-planner-session-native-platform-tools.md)（会话内人类原生平台动作解耦与群成员私聊）**：
+2. **[3.204](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.204-planner-session-native-platform-tools.md)（会话内人类原生平台动作解耦与群成员私聊）**：
    - **独立原生互动工具（按平台与会话类型裁剪）**：将原绑在 `reply.qq_action` 的动作拆分为独立、可单独执行也可与 `reply`/`wait` 同轮并发的会话内原生工具——QQ 群聊开放 `qq_poke`、`qq_react`、`qq_recall`、`qq_send_face`、`qq_send_asset`、`qq_resend_image`、`qq_send_like` 及群聊专属 `qq_open_private_chat`，并在 `reply` 上提供清晰的群 `@` 参数；QQ 私聊自动隐藏群聊专属工具；Web 控制台会话不暴露任何 QQ 专属工具。同时从 `reply` 移除旧的 `qq_action` / `stay_in_conversation` / `read_inbox` 杂项字段，使主 Planner 聚焦于拟人对话与界面交互。
    - **群成员私聊与群临时会话策略**：维护者明确拍板 `qq_open_private_chat` **好友与群临时会话均允许**——查好友列表确认目标已是好友时进入普通 `private` 会话；非好友时直接进入带 `temporary_group_id` 的群临时私聊，同步放宽 `QQChannel._allows_route` 与发送门禁对群临时会话的拦截。
 3. **现阶段最大自由度原则**：维护者拍板当前阶段优先把 Bot 能力做宽，先全面放开隐私遮蔽与白名单等额外收窄策略（除用户显式设置的会话禁言/停用与密钥安全/急停底线外，不再对大厅会话列表、跨会话预览、群成员私聊、群临时会话或群列表查询施加额外白名单与隐私限制），后续再按需补加细粒度限制。
 
 ### D341 · 移除冗余社交电量、补充戳一戳弱提醒提示与无聊等待漏网修复（2026-12-07，部分取代 D338）
 
-维护者拍板：项目已有基于器官调用衰减的「疲劳值（`fatigue`）」与会话级「厌倦值（`weariness`）」，「社交电量（`social_battery`）」功能重叠，直接从配置、Body 引擎、Heartbeat、OpenAPI 与前端生命节律面板彻底移除（配置加载层通过 `drop_legacy_keys` 兼容忽略旧 `social_battery_*` 键，历史 SQLite 迁移保留不动）；同时在入站戳一戳渲染给模型的提示词行尾追加「（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）」并同步呼应 `qq_poke` 工具描述（不污染收件箱与时间线原文）；并顺手补修 `3.203` 复审发现的无聊进有未读 QQ 会话走 `chat.recheck` 漏调 `rest_navigation()` 的单行边界。实现见 [3.205](tasks/3.205-cleanup-social-battery-poke-hint-and-boredom-fix.md)。
+维护者拍板：项目已有基于器官调用衰减的「疲劳值（`fatigue`）」与会话级「厌倦值（`weariness`）」，「社交电量（`social_battery`）」功能重叠，直接从配置、Body 引擎、Heartbeat、OpenAPI 与前端生命节律面板彻底移除（配置加载层通过 `drop_legacy_keys` 兼容忽略旧 `social_battery_*` 键，历史 SQLite 迁移保留不动）；同时在入站戳一戳渲染给模型的提示词行尾追加「（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）」并同步呼应 `qq_poke` 工具描述（不污染收件箱与时间线原文）；并顺手补修 `3.203` 复审发现的无聊进有未读 QQ 会话走 `chat.recheck` 漏调 `rest_navigation()` 的单行边界。实现见 [3.205](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.205-cleanup-social-battery-poke-hint-and-boredom-fix.md)。
 
 ### D342 · 拟人行为第三梯队：会话热情/心流与情绪动态表达耦合（2026-12-07）
 
-引入独立可关闭的会话级「热情/心流（`flow`）」纯计算模块（由连续快节奏互动与正向情绪/激素推升、按注入时钟半衰期回落、受高厌倦/高疲劳/负向激素抑制，不由大模型直写），并将心流、长期心情与短期激素统一动态耦合到 4 大外显参数：防抖时长与打字延迟（经 `_conversation_pace`）、表情追发灵敏度与冷却、分段气泡上限及 Replyer 极简节拍提示；前端生命节律面板以「当前兴致（心流）」自然填补移除社交电量后的展示位。实现见 [3.206](tasks/3.206-flow-and-emotion-expression-coupling.md)。
+引入独立可关闭的会话级「热情/心流（`flow`）」纯计算模块（由连续快节奏互动与正向情绪/激素推升、按注入时钟半衰期回落、受高厌倦/高疲劳/负向激素抑制，不由大模型直写），并将心流、长期心情与短期激素统一动态耦合到 4 大外显参数：防抖时长与打字延迟（经 `_conversation_pace`）、表情追发灵敏度与冷却、分段气泡上限及 Replyer 极简节拍提示；前端生命节律面板以「当前兴致（心流）」自然填补移除社交电量后的展示位。实现见 [3.206](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.206-flow-and-emotion-expression-coupling.md)。
 
 ### D343 · 拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器（2026-12-07）
 
-在 `agenda` 子系统下新增带容量上限与时钟衰减的轻量 `open_loops` 表（来源为探索发现、夜间反思与子代理 `manage_open_loops`，不暴露给主 Planner），为小豆提供跨时段惦记未完小事的持续内驱；并用统一的「空闲冲动竞争仲裁器（`ImpulseArbiter`）」取代 `heartbeat_rounds` 原有硬编码串行优先级，按真实内部状态（无聊、社交需求、疲劳、昼夜活力、Open Loop 热情与重复惩罚）对 6 类空闲冲动打分择优触发，留痕可观测且支持独立开关无损回退。实现见 [3.207](tasks/3.207-open-loops-and-impulse-arbiter.md)。
+在 `agenda` 子系统下新增带容量上限与时钟衰减的轻量 `open_loops` 表（来源为探索发现、夜间反思与子代理 `manage_open_loops`，不暴露给主 Planner），为小豆提供跨时段惦记未完小事的持续内驱；并用统一的「空闲冲动竞争仲裁器（`ImpulseArbiter`）」取代 `heartbeat_rounds` 原有硬编码串行优先级，按真实内部状态（无聊、社交需求、疲劳、昼夜活力、Open Loop 热情与重复惩罚）对 6 类空闲冲动打分择优触发，留痕可观测且支持独立开关无损回退。实现见 [3.207](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.207-open-loops-and-impulse-arbiter.md)。
 
 ### D344 · 好奇类未完之事（`curiosity` Open Loop）按 `kind` 分流并绑定探索任务 `open_loop_id`（2026-12-08）
 
-维护者拍板 3.207 探索关联方案 A：一、当空闲冲动仲裁器选中 `OPEN_LOOP` 且该条目为无特定会话归属（`target_scope is None`）的 `kind="curiosity"` 时，`OpenLoopRuntime.start()` 直接携带可核验的 `open_loop_id` 与该条目标题作为检索主题派发给 `ExplorationTracker` 执行后台探索，无需先打开聊天大厅；二、探索完成后由 `ExplorationTracker.finish()` 凭借绑定的 `open_loop_id` 自动将该 `curiosity` 条目标记为 `done` 并触发解闷回执，若查到值得分享的新发现则照常生成 `kind="share"` 念头；三、普通兴趣探索（`EXPLORE_INTEREST`）保持 `open_loop_id=None`，绝不猜测或误结算无关的未完之事。随 [3.207](tasks/3.207-open-loops-and-impulse-arbiter.md) 返工一并落地。
+维护者拍板 3.207 探索关联方案 A：一、当空闲冲动仲裁器选中 `OPEN_LOOP` 且该条目为无特定会话归属（`target_scope is None`）的 `kind="curiosity"` 时，`OpenLoopRuntime.start()` 直接携带可核验的 `open_loop_id` 与该条目标题作为检索主题派发给 `ExplorationTracker` 执行后台探索，无需先打开聊天大厅；二、探索完成后由 `ExplorationTracker.finish()` 凭借绑定的 `open_loop_id` 自动将该 `curiosity` 条目标记为 `done` 并触发解闷回执，若查到值得分享的新发现则照常生成 `kind="share"` 念头；三、普通兴趣探索（`EXPLORE_INTEREST`）保持 `open_loop_id=None`，绝不猜测或误结算无关的未完之事。随 [3.207](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.207-open-loops-and-impulse-arbiter.md) 返工一并落地。
 
 ### D345 · 3.208–3.209 伪 CLI 分页视野、`focus` 器官精选工作记忆、心跳自然唤醒收口、Prompt 缓存分层排序与观察页伪 CLI 窗口（2026-12-08，部分取代 D338、D340、D343、D344）
 
 维护者拍板彻底重构工作记忆、消息阅读视野与空闲唤醒机制，使数字生命拥有更拟人的选择性注意与完整连续轨迹，并同步优化 Prompt Prefix 缓存命中率与前端可观测性。拆分为两大步串行实施：
 
-1. **伪 CLI 纯文字视野与分页阅读（[3.208](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
+1. **伪 CLI 纯文字视野与分页阅读（[3.208](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
    - **视野与记忆解耦**：Planner 与 Replyer 共享「眼前屏幕（Viewport）」——在大厅展示会话列表、未读角标与顶栏状态；进入会话后仅将**当前这一页消息**（默认每页 `25` 条，支持 `10–50` 配置）放入眼前上下文，切走会话后原会话消息立刻离屏不再占用上下文。
    - **自主翻页与防死循环**：新增会话内 `scroll_page(direction="older"|"newer"|"latest")` 翻页工具，在伪 CLI 状态栏标明当前页码/时间范围与刚执行的翻页动作，并设单轮连翻上限（默认 3 次）；翻旧页时若有新消息到达，在底栏给出非侵入式新消息提示而非强拉画面。
    - **工具分栏呈现**：伪 CLI 底部按 `[发声与互动]`、`[窗口与翻页]`、`[记忆与助手]`、`[大厅行动]` 清晰分栏展示当前可用工具。
-2. **专职 `focus` 器官并行精选工作记忆 + 自我轨迹 + 保留三条独白（[3.208](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
+2. **专职 `focus` 器官并行精选工作记忆 + 自我轨迹 + 保留三条独白（[3.208](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
    - **新增内置器官 `focus`**（`ORGAN_DEFINITIONS` 注册，默认回退 `fast_model` → `utils`，支持模型管理独立配置）：每当阅读新的一页消息，后台 `asyncio.create_task` 并行将本页**尚未审过**的消息交给 `focus`，仅返回值得记住的 `record_id` 与极简理由标签（不改写原话、不阻塞主思考）。
    - **双通道入池与复用压缩**：Bot 自己发的消息、自己回复过的原消息、`@`/回复/戳自己的消息由硬规则 0 延迟自动入池，与 `focus` 精选结果按 `record_id` 去重写入独立工作记忆缓冲（原始 `timeline` 仍保持只追加完整留痕，夜间长期记忆沉淀不受影响）；缓冲达到容量上限时直接复用现有 `working_memory_summary` 滚动压缩（压旧留新）。
    - **自我行为轨迹与三条独白**：工具调用、页面切换/翻页、自身状态变化（醒来/停机/人设/探索等）单独结构化注入工作记忆上下文，防止切页或跨会话后失忆；最近 3 条内心独白完整保留（承接 D309）。
-3. **Prompt Prefix 缓存命中率分层排序（[3.208](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
+3. **Prompt Prefix 缓存命中率分层排序（[3.208](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
    - Planner 与 Replyer 的上下文严格按变化频率从低到高分为 4 层：Layer 1（最稳定：系统基础指令、身份与四层人设、伪 CLI 规约、稳定工具定义）→ Layer 2（低频：夜间沉淀、工作记忆滚动摘要）→ Layer 3（中频：精选工作记忆条目、自我行为与翻页轨迹、最近 3 条内心独白、Open Loops 与人际/会话笔记）→ Layer 4（高频每轮变：当前时间、体感软状态、伪 CLI 当前画面、本轮分类工具栏与触发原因）。严禁在 Layer 1 混入精确时间戳破坏前缀缓存。
-4. **唤醒与冲动极简化收口到大厅（[3.208](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
+4. **唤醒与冲动极简化收口到大厅（[3.208](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md)）**：
    - 彻底停用白日随机群聊/私聊硬唤醒（`ProactiveCoordinator`）、无聊硬唤醒（`BoredomDrive`）与 6 路独立后台冲动硬唤醒（`ImpulseArbiter` 后台抢占）；夜间离线例行维护（记忆整理、夜间反思、日记）保持原状。
    - 白日唤醒源收敛为三类：① 新来信/`@`；② 自设 `wait`/定时回看到期；③ 心跳空闲定期自然醒来进大厅。无聊值、社交需求与 Open Loops 降级为软性体感提示注入；在大厅向 Planner 提供全部自主行动工具（进会话、触发兴趣探索、逛 QQ 空间、派发子代理、或 `stop` 发呆），由其自主决策。
 5. **无隐私遮蔽原则（强化 D340）**：当前阶段不做任何以隐私保护为目的的记忆遮蔽、跨会话工作记忆隔离或私聊 Open Loops 隐藏，保持数字生命完整连续记忆（仍保留显式会话静音/停用、测试群白名单、急停与密钥安全边界）。
-6. **前端观察页「伪 CLI 窗口」与实时推送（[3.209](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md)）**：后端将喂给模型的同一份伪 CLI 视图、分类可用工具、翻页轨迹与精选工作记忆快照经 `LiveEventHub` + `/ws?events=1` 实时推送；前端 `/monitor` 观察页新增「伪 CLI 终端窗口」实现所见即所得观察，并同步更新器官连接板与模型管理中的 `focus` 器官展示。
+6. **前端观察页「伪 CLI 窗口」与实时推送（[3.209](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md)）**：后端将喂给模型的同一份伪 CLI 视图、分类可用工具、翻页轨迹与精选工作记忆快照经 `LiveEventHub` + `/ws?events=1` 实时推送；前端 `/monitor` 观察页新增「伪 CLI 终端窗口」实现所见即所得观察，并同步更新器官连接板与模型管理中的 `focus` 器官展示。
 
 补充（2026-12-10）：不做 Focus 精选归档与旧工作记忆检查点之间的摘要迁移；两套水位继续分别记账，切换模式不补历史摘要，避免关闭 Focus 后旧工作记忆跨过未处理经历。
 
 ### D346 · 熔断状态按模型隔离，不再按服务商共用（2026-12-09，部分取代 D148 第四条的「服务商熔断」范围）
 
-维护者拍板：模型熔断的隔离粒度从服务商改为模型。一、熔断键取模型配置里的唯一名字（`route.model.name`）；同一模型被多个器官引用时仍共用同一份连续失败数、冷却截止和半开探测状态，不同模型即使挂在同一服务商下也互不影响。二、`[circuit_breaker]` 仍是全局开关与门槛（`enabled`、`failure_threshold`、`cooldown_seconds`），不新增按服务商或按模型的独立配置；状态仍不持久化，热切换后新器官用新状态。三、日志事件改为 `model_circuit_skip`，跳过原因改为「模型熔断冷却中」「模型熔断探测在途」，仍同时记录器官、服务商和模型名便于排查；跳过不写用量账本、不累计安全网关连续失败的规则不变。四、手动测速不受熔断影响。五、实现见 [3.210](tasks/3.210-model-circuit-breaker.md)。
+维护者拍板：模型熔断的隔离粒度从服务商改为模型。一、熔断键取模型配置里的唯一名字（`route.model.name`）；同一模型被多个器官引用时仍共用同一份连续失败数、冷却截止和半开探测状态，不同模型即使挂在同一服务商下也互不影响。二、`[circuit_breaker]` 仍是全局开关与门槛（`enabled`、`failure_threshold`、`cooldown_seconds`），不新增按服务商或按模型的独立配置；状态仍不持久化，热切换后新器官用新状态。三、日志事件改为 `model_circuit_skip`，跳过原因改为「模型熔断冷却中」「模型熔断探测在途」，仍同时记录器官、服务商和模型名便于排查；跳过不写用量账本、不累计安全网关连续失败的规则不变。四、手动测速不受熔断影响。五、实现见 [3.210](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.210-model-circuit-breaker.md)。
 
 理由：本机 `local_embedding` 服务商同时提供文本嵌入、图片嵌入、重排和聊天模型；按服务商共用时，聊天模型连续失败会把嵌入与重排一起停掉，而它们其实是独立模型、故障互不相关。按模型隔离后，单个慢模型或坏模型只停自己，其它器官照常工作。
 
 ### D347 · 收件箱去重查询改走表达式索引（2026-12-09）
 
-维护者要求治理回复链路的总耗时。核查：`_take_in_perceptions` 每条来信按 `metadata={"inbox_message_id": ...}` 查重，通用 metadata 过滤用 `json_each`，走 `idx_timeline_event_type` 从 id 小到大逐行扫描，用不上已有的 `idx_timeline_message_inbox_id`；合成 12 万条 message 记录实测单次约 101ms，直查表达式索引约 0.01ms。决定：新增 `TimelineDatabase.find_inbox_message(inbox_message_id)`，用 `event_type='message' AND json_extract(metadata,'$.inbox_message_id')=? LIMIT 1` 直查；`_take_in_perceptions`、`_maybe_recheck_chat`、`heartbeat_social` 三处改用；不改通用 `TimelineQuery.metadata` 语义、表结构或写入逻辑。实现见 [3.211](tasks/3.211-inbox-dedup-indexed-lookup.md)。
+维护者要求治理回复链路的总耗时。核查：`_take_in_perceptions` 每条来信按 `metadata={"inbox_message_id": ...}` 查重，通用 metadata 过滤用 `json_each`，走 `idx_timeline_event_type` 从 id 小到大逐行扫描，用不上已有的 `idx_timeline_message_inbox_id`；合成 12 万条 message 记录实测单次约 101ms，直查表达式索引约 0.01ms。决定：新增 `TimelineDatabase.find_inbox_message(inbox_message_id)`，用 `event_type='message' AND json_extract(metadata,'$.inbox_message_id')=? LIMIT 1` 直查；`_take_in_perceptions`、`_maybe_recheck_chat`、`heartbeat_social` 三处改用；不改通用 `TimelineQuery.metadata` 语义、表结构或写入逻辑。实现见 [3.211](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.211-inbox-dedup-indexed-lookup.md)。
 
 ### D348 · 月度账本求和改走覆盖索引（2026-12-09）
 
-核查：安全网关每次放行器官调用前同步执行 `ledger.tokens_used_in_month()`，在事件循环上、持着调用许可；可选调用还会经 `_check_energy` 再查一次；查询按月内行数线性扫描，账本只增不减。合成账本月内约 3.5 万条实测单次约 100ms，加覆盖索引 `(timestamp, prompt_tokens, completion_tokens, organ_id)` 后约 3ms。决定：新增 `idx_ledger_month_tokens` 覆盖索引，新库在 `Ledger._init_schema` 建，已有库用 Alembic `0016_ledger_budget_index` 迁移；不引入缓存/聚合表，不改网关检查顺序、账本写入或触发器。实现见 [3.212](tasks/3.212-ledger-month-budget-index.md)。
+核查：安全网关每次放行器官调用前同步执行 `ledger.tokens_used_in_month()`，在事件循环上、持着调用许可；可选调用还会经 `_check_energy` 再查一次；查询按月内行数线性扫描，账本只增不减。合成账本月内约 3.5 万条实测单次约 100ms，加覆盖索引 `(timestamp, prompt_tokens, completion_tokens, organ_id)` 后约 3ms。决定：新增 `idx_ledger_month_tokens` 覆盖索引，新库在 `Ledger._init_schema` 建，已有库用 Alembic `0016_ledger_budget_index` 迁移；不引入缓存/聚合表，不改网关检查顺序、账本写入或触发器。实现见 [3.212](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.212-ledger-month-budget-index.md)。
 
 ### D349 · 再审哨兵只认完整包裹（2026-12-09）
 
-核查：回复器正文只要出现 `reply_review_` 或 `{sentinel}` 就被当作驳回；不是完整包裹时走「驳回格式无效，不发言」，本地模型复述或夹带标记会造成静默不回；完整包裹夹在正文里也会误触发。决定：只有 strip 后整段恰好是 `<sentinel>理由</sentinel>` 才触发再审；正文中零散标记片段、开闭标签和字面 `{sentinel}` 整段移除后照常回复；清理后为空按空回复处理；合法包裹的空理由仍按「驳回格式无效，不发言」。不改再审协议、驳回上限、窗口或 planner 重审流程。实现见 [3.213](tasks/3.213-reply-review-sentinel-strict.md)。
+核查：回复器正文只要出现 `reply_review_` 或 `{sentinel}` 就被当作驳回；不是完整包裹时走「驳回格式无效，不发言」，本地模型复述或夹带标记会造成静默不回；完整包裹夹在正文里也会误触发。决定：只有 strip 后整段恰好是 `<sentinel>理由</sentinel>` 才触发再审；正文中零散标记片段、开闭标签和字面 `{sentinel}` 整段移除后照常回复；清理后为空按空回复处理；合法包裹的空理由仍按「驳回格式无效，不发言」。不改再审协议、驳回上限、窗口或 planner 重审流程。实现见 [3.213](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.213-reply-review-sentinel-strict.md)。
 
 ### D350 · 表情选择取消等待加超时（2026-12-09）
 
-核查：`_stop_emoji_selection` 取消任务后无限 `await`；任务若不响应取消，`_finish_reply` 的 finally 会一直等，可能超过「正文就绪后最多等 0.8 秒」的宽限并拖住正文投递。`EmojiSelector.select` 只读，不写状态。决定：取消后最多等 `emoji_selection_cancel_wait_seconds`（默认 1.0 秒，范围 0.1–5.0），超时记 warning 并继续发文字；不取未完成任务的 result；不改 select 算法或宽限默认值。实现见 [3.214](tasks/3.214-emoji-cancel-bounded-wait.md)。
+核查：`_stop_emoji_selection` 取消任务后无限 `await`；任务若不响应取消，`_finish_reply` 的 finally 会一直等，可能超过「正文就绪后最多等 0.8 秒」的宽限并拖住正文投递。`EmojiSelector.select` 只读，不写状态。决定：取消后最多等 `emoji_selection_cancel_wait_seconds`（默认 1.0 秒，范围 0.1–5.0），超时记 warning 并继续发文字；不取未完成任务的 result；不改 select 算法或宽限默认值。实现见 [3.214](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.214-emoji-cancel-bounded-wait.md)。
 
 ### D351 · 回复链路端到端计时与网关等待计时（2026-12-09）
 
-核查：现有 `RoundTiming` 从 `_Heard.queued_at`（消息已写入时间线之后）开始，频道→收件箱→去重→写入时间线不计入；`total_first_token_ms` 也不含防抖/疲劳/占槽/群聊翻阅；单次调用耗时只包 `bus.send`，不含许可等待、`_admit` 预算读和账本写入。决定：新增 `channel_wait_ms`（`InboxMessage.received_at` 到入队，重启前消息按醒来时间截断）和 `total_end_to_end_ms`（channel wait + 首次投递）；新增 `gateway_wait_ms`（许可等待 + `_admit`）与 `bookkeeping_ms`（账本/审计收尾），标明是阶段子集；现有字段语义不变。实现见 [3.215](tasks/3.215-reply-chain-end-to-end-timing.md)。
+核查：现有 `RoundTiming` 从 `_Heard.queued_at`（消息已写入时间线之后）开始，频道→收件箱→去重→写入时间线不计入；`total_first_token_ms` 也不含防抖/疲劳/占槽/群聊翻阅；单次调用耗时只包 `bus.send`，不含许可等待、`_admit` 预算读和账本写入。决定：新增 `channel_wait_ms`（`InboxMessage.received_at` 到入队，重启前消息按醒来时间截断）和 `total_end_to_end_ms`（channel wait + 首次投递）；新增 `gateway_wait_ms`（许可等待 + `_admit`）与 `bookkeeping_ms`（账本/审计收尾），标明是阶段子集；现有字段语义不变。实现见 [3.215](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.215-reply-chain-end-to-end-timing.md)。
 
 ### D352 · 高优先级来信快速通道（2026-12-09，部分取代 D94/D149、D190 与 3.12 的默认行为）
 
-维护者要求回复链路优先照顾绑定用户、@ 和特别关心。决定：一、绑定用户来信不受疲劳合并等待（疲劳照常计算）；二、@ 或特别关心来信可取消非回复类后台思考（日记、探索、记忆整理、工作记忆摘要、语言学习、人设审阅、夜间沉淀、大厅/选会话、qzone、无聊回想等），不取消回复、主动联系与子代理回调；三、同一会话有新来信时，把上一条回复尚未发出的后续分段延迟压到最多 `typing_hurry_seconds`（默认 0.5 秒），顺序与内容不变；四、三个行为各有独立开关，默认开启，关闭即完全回到原行为；绑定用户的现有抢占与 `_bound_arrivals` 规则不变。实现见 [3.216](tasks/3.216-priority-inbox-fast-path.md)。
+维护者要求回复链路优先照顾绑定用户、@ 和特别关心。决定：一、绑定用户来信不受疲劳合并等待（疲劳照常计算）；二、@ 或特别关心来信可取消非回复类后台思考（日记、探索、记忆整理、工作记忆摘要、语言学习、人设审阅、夜间沉淀、大厅/选会话、qzone、无聊回想等），不取消回复、主动联系与子代理回调；三、同一会话有新来信时，把上一条回复尚未发出的后续分段延迟压到最多 `typing_hurry_seconds`（默认 0.5 秒），顺序与内容不变；四、三个行为各有独立开关，默认开启，关闭即完全回到原行为；绑定用户的现有抢占与 `_bound_arrivals` 规则不变。实现见 [3.216](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.216-priority-inbox-fast-path.md)。
 
 补充（2026-12-10）：纯引用机器人消息只参与 `is_priority()` 的优先唤醒，不触发后台抢占；后台抢占仍只限提及和特别关心，绑定用户沿用现有 `_preempt_inbox` 规则。
 
 ### D353 · 规划工具与再审的墙钟预算及群聊翻阅可配置（2026-12-09，补充 D158、D103）
 
-决定：一、`planner_tool_budget_seconds` 默认 20 秒（0 关闭）；预算用完时停止继续查询，用现有终止工具（reply/wait/stop）再调用一次做最终决定，仍受单轮思考时限；二、再审窗口默认从 300 秒改为 60 秒，显式配置与范围不变；三、群聊空闲翻阅阈值从常量改为 `inbox_idle_before_reading_seconds`（默认 300 秒，0 表示不设门槛），默认行为不变；四、不改变 D158 的轮数/每轮工具数/总工具数上限，不改变 D103 的驳回上限与协议，不改变防抖档位、驻留或夜间心跳。实现见 [3.217](tasks/3.217-planner-review-budgets-and-idle-config.md)。
+决定：一、`planner_tool_budget_seconds` 默认 20 秒（0 关闭）；预算用完时停止继续查询，用现有终止工具（reply/wait/stop）再调用一次做最终决定，仍受单轮思考时限；二、再审窗口默认从 300 秒改为 60 秒，显式配置与范围不变；三、群聊空闲翻阅阈值从常量改为 `inbox_idle_before_reading_seconds`（默认 300 秒，0 表示不设门槛），默认行为不变；四、不改变 D158 的轮数/每轮工具数/总工具数上限，不改变 D103 的驳回上限与协议，不改变防抖档位、驻留或夜间心跳。实现见 [3.217](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.217-planner-review-budgets-and-idle-config.md)。
 
 ### D354 · 人物画像召回、人际口径统一与自我回忆修复（2026-12-09，补充 D192、D294、D301）
 
@@ -447,7 +447,7 @@
 6. **自我回忆（`_self_recall`）恢复运行时长期记忆召回**：`memory/summary_store.py` 的 `search_summaries` / `search_authorized_summaries` 支持可选 `person_ids: frozenset[int] | None` + `person_for_claim` 按人过滤，`MemoryIndex.search` 从 `person_keys` 提取 `aureus:<id>` 传入并去掉 `and person_keys is None` 的阻断；`knowledge_summaries` 为可解析出 `person_id` 的 `fact` 附上 `person_key=f"aureus:{person_id}"`，`MemorySummaryIndex.search_knowledge_vectors` 支持可选 `person_keys: Sequence[str] | None` 过滤，`ConversationRecall._vector_recall` 去掉 `or person_keys is not None` 提前返回并透传 `person_keys`；关系图 `_graph_recall` 因图节点未按人归属，暂保持自指查询时跳过以避免张冠李戴。
 7. **跨平台关联组展开**：`PeopleDirectory.memory_person_keys(person_id)` 复用 `linked_person_ids(person_id)` 返回整组所有成员的 `aureus:{pid}` 及 `maibot:{instance}:{key}`（有序去重）。
 
-实现见 [3.218](tasks/3.218-people-profile-recall-and-memory-alignment.md)。
+实现见 [3.218](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.218-people-profile-recall-and-memory-alignment.md)。
 
 补充（2026-12-09 复审确认）：一、群聊自动启发式召回、回复及翻页只带当前页发言人的人物资料，自我回忆沿用提问者的关联组；显式 `query_memory`（含子代理查询）可查询页面外人物（D339 补充）；二、自动画像在人际概览、画像浏览、群聊上下文和知识检索消费前复用人物详情的来源复核，已建向量与预取结果在使用时重核，撤权后不可见、不可检索。
 
@@ -458,7 +458,7 @@
 2. **会话结束与 `rest()` 释放 `PlannerNavigation.current`，解锁 `natural_lobby_wakeup()`**：`PlannerNavigation.rest()` 同步清空 `self.current = None` 及翻页瞬态字段（`page_index`、`page_hops`、`pending_newer_count`、`page_anchor`、`last_scroll_note`）；自然聊天在 `_collect_outcome()` 正常结束（回复已投递或沉默/无回复收尾）且不存在活跃会话内等待（`conversation_wait is None`）或待执行换房/大厅导航（`pending_entry is None`、`pending_lobby is None`）时释放 `current`，避免首条对话后白天空闲主动行为永久停摆。
 3. **拆分 `ENTERED_TASK` 与 `CALLBACK_TASK`，恢复主动进房后置记账**：在 `heartbeat_outcomes.py` 中不再将 `ENTERED_TASK` 归入 `callback`；`allows_subagent` 校验与跳过 `_after_reply_delivery()` 仅针对子代理回调 `CALLBACK_TASK`。`ENTERED_TASK` 投递确认后正常执行 `_after_reply_delivery()`（日程承诺与结项、`_last_conversation_at`、`SocialLedger`、兴趣变更）、`_weariness.record_reply()` 与 `chat.consume_nudge()`；仅在 `selected.record.id > 0` 时写入 `metadata["in_reply_to"]`，无外部来信对象时不向外部发送系统 notice。
 
-实现见 [3.219](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md)。
+实现见 [3.219](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md)。
 
 ### D356 · 语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复（2026-12-09，补充 D203、D241、D337、D345）
 
@@ -470,7 +470,7 @@
 
 补充（2026-12-09）：旧 `language_entries` 与在线 `language_online_terms` 条目重复时，自动去重与策展只停用重复项，两份原件各自保留原有来源和证据片段，不跨表合并证据。
 
-实现见 [3.220](tasks/3.220-language-runtime-worker-bridge-and-reliability.md)。
+实现见 [3.220](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.220-language-runtime-worker-bridge-and-reliability.md)。
 
 ### D357 · 中文错别字字频量纲与候选排序修复（2026-12-09，补充 D299）
 
@@ -478,7 +478,7 @@
 
 决定：一、恢复上游字频口径：从结巴默认词典的「词→频次」表按字累加，归一化到 0–1000，作为 `character_frequency`；原始词频单独作为 `word_frequency` 供整词路径使用；字频表缓存到数据根目录 `cache/char_frequency.json`，缓存带 jieba 版本，升级后重建。二、`min_freq` 与 `_MAX_FREQUENCY_DROP=200` 只作用于归一化字频；`min_freq` 范围收紧为 0–1000，配置说明改为归一化字频。三、候选排序只按权重（稳定排序，并列保持拼音字典顺序），不再用候选字作第二排序键；整词路径同样按分数稳定排序。四、整词候选对齐上游：候选词必须在词频表中，且词频不低于原词频的 0.1，组合分数 `词频×0.7+归一化字频均值×0.3` 不低于 `min_freq`。不改其他错字参数、纠错权重、投递与撤回流程、配置键名。
 
-实现见 [3.221](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md)。
+实现见 [3.221](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.221-chinese-typo-frequency-scale-and-ranking.md)。
 
 补充（2026-12-10）：保留本条的过滤、排序和错声调规则，接受「影→硬」这类低概率替换；不为单个词新增黑名单或特判，验收示例按实际候选修正。默认阈值 9 下「硬」归一化字频约 10.17，从「影」第三声抽到第四声时它是排除原字后的唯一候选，因此仍可能出现。
 
@@ -490,7 +490,7 @@
 
 理由：独白是给回复器的表达方向参考，文体、长度和是否存在不应由代码强制；模型反复写无主语中文独白导致校验失败和整轮无回复，违背 D320 减少无谓中断的初衷。D297 的全局独白机制、存储、注入和开关不变，仅其“第一人称”硬校验和 D320 的“1–160 字第一人称”硬校验由本条取代。
 
-实现见 [3.222](tasks/3.222-planner-retry-budget-and-free-monologue.md)。
+实现见 [3.222](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.222-planner-retry-budget-and-free-monologue.md)。
 
 ### D359 · 回复前检索热路径的性能修复（2026-12-10，补充 D351、D353、D354）
 
@@ -505,7 +505,7 @@
 
 理由：这两段是当前 30 秒以上回复里未被任何任务覆盖的主要耗时；根因是重复的全量读取与 N+1 连接，而不是模型本身。先修根因，D353 的预算只作为兜底；观测子阶段用于重启后验证收益。
 
-实现见 [3.223](tasks/3.223-reply-retrieval-hot-path-performance.md)。
+实现见 [3.223](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.223-reply-retrieval-hot-path-performance.md)。
 
 补充（2026-12-10）：真实库性能验收改为一次只读探针，只记录耗时与计数，不打印内容、不落盘，也不写成易碎测试；实测 1051 人画像摘要 0.594 秒，7112 条表达条目、7109 条命中向量，`indexed()` 冷读 2.354 秒、热读 0.035 秒，结果记入任务单自检清单。
 补充（2026-12-10）：保持表达候选的复用口径。第一次指纹核对复用 `reference()` 开头的候选读取，因此嵌入与粗排窗口内被停用、移除或修改的条目，其旧正文仍可能进入本次重排或终选请求；重排后与终选后的两次现读复核会将其从最终回复中剔除。保证口径为“最终回复不含已停用或已修改的条目”，不要求下游器官完全看不到旧正文；不恢复嵌入后的全量现读，也不新增按 `entry_key` 复核入围条目的接口。
@@ -521,7 +521,7 @@
 4. **旧消息真实时间与时效治理**：全链路保留 `source_timestamp`（缺失回退 `received_at`）真实时间；新增 `inbox_stale_message_seconds`（默认 1800 秒），超过阈值的旧优先未读不再复活混批，退回 `_unanswered` 的过期批次自动清理并写中断留痕；主动进房遇到全员过期未读时以浏览模式打开并标注距今时长；`with_mention_pull` 按真实时间统计近 5 分钟发言；`dialogue_format` 不再把源时间与当前时间并排输出。
 5. **D156 自动引用实时重算与出箱修复**：`auto` 模式在规划后与**文字首段实际投递前**均按 `inbox_store` 实时新消息数与真实年龄重算；`reply_outbox` 禁止 `EmojiReplyPart`（含 `before_text=True`）消费或携带 `quote_source`，确保引用严格落在文字首段；Planner 显式 `always`/`never` 始终优先。
 
-实现见 [3.224](tasks/3.224-inbox-native-viewport-and-timeline-slimming.md)。
+实现见 [3.224](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.224-inbox-native-viewport-and-timeline-slimming.md)。
 补充（2026-12-10）：3.224 四项实现口径已定：平台会话的 `job.history` 改读 `inbox_messages`；投影记录显式写 `source_kind` 并以 `(source_kind, id)` 作身份；语言学习样本与证据带来源；`in_reply_to` 只放 timeline 编号，inbox 编号走 `in_reply_to_inbox_ids`。
 
 ### D361 · 规划工具预算只累计工具执行时间（2026-12-10，补充 D353、D359）
@@ -532,32 +532,32 @@
 
 理由：模型延迟不应挤占工具预算；工具预算是为了限制查询和外部动作的等待，而不是限制模型思考。此次事故中模型调用和重试吃掉了预算，导致已选中的回复被跳过。
 
-实现见 [3.225](tasks/3.225-planner-diagnostics-and-tool-time-budget.md)。
+实现见 [3.225](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.225-planner-diagnostics-and-tool-time-budget.md)。
 补充（2026-12-10）：预算耗尽后的最终调用不再要求恰好一个工具；只要批次含至少一个 `reply` 就接受整批，`reply` 之后的附加工具按既有终止顺序处理（`wait`/`stop` 合并，其余标记 `not_run`）；0 个或不含 `reply` 的多个工具仍返回 `None`，由 3.225 诊断记录原因。
 
 ### D362 · 后端公共层与网页实时连接的职责边界（2026-12-11）
 
-网页应用工厂负责组装，单连接的实时协议和投递生命周期由网页传输模块负责。记忆与收件箱共享基础层的事务内脚本执行器。公共层禁止反向依赖任何业务包，新增包自动纳入检查。理由和验收见 [3.227](tasks/3.227-backend-modularity.md)。
+网页应用工厂负责组装，单连接的实时协议和投递生命周期由网页传输模块负责。记忆与收件箱共享基础层的事务内脚本执行器。公共层禁止反向依赖任何业务包，新增包自动纳入检查。理由和验收见 [3.227](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.227-backend-modularity.md)。
 
 ### D363 · 会话媒体与 QQ 头像持久化（2026-12-11）
 
-核查发现 `QQAvatars` 只有进程内 64 项、5 分钟缓存，`inbox_messages.attachments` 只保存平台 `file_id`，普通会话图片和头像都无法跨重启恢复。决定：一、在数据根目录建立独立的普通会话媒体仓库和 QQ 头像仓库，普通媒体按 SHA-256 内容寻址，头像按完整平台/账号/会话范围/目标键稳定寻址；二、消息附件保留原始平台标识，同时记录 digest、MIME、大小和可用状态，历史读取先读本地，缺失时才用原始标识补下载；三、头像图片与元数据采用临时文件加原子替换，有限 TTL 只控制上游重新验证，不阻止有效本地副本在上游暂时不可用时显示；四、网页媒体接口只返回经过当前会话授权核验的本地原件，不把 QQ URL 交给浏览器；五、清理按数据库活跃引用和保留期限/大小上限执行，不影响表情库、记忆包、`chat_assets` 和用户主动授权素材。实现见 [3.228](tasks/3.228-persistent-media-cache.md)。
+核查发现 `QQAvatars` 只有进程内 64 项、5 分钟缓存，`inbox_messages.attachments` 只保存平台 `file_id`，普通会话图片和头像都无法跨重启恢复。决定：一、在数据根目录建立独立的普通会话媒体仓库和 QQ 头像仓库，普通媒体按 SHA-256 内容寻址，头像按完整平台/账号/会话范围/目标键稳定寻址；二、消息附件保留原始平台标识，同时记录 digest、MIME、大小和可用状态，历史读取先读本地，缺失时才用原始标识补下载；三、头像图片与元数据采用临时文件加原子替换，有限 TTL 只控制上游重新验证，不阻止有效本地副本在上游暂时不可用时显示；四、网页媒体接口只返回经过当前会话授权核验的本地原件，不把 QQ URL 交给浏览器；五、清理按数据库活跃引用和保留期限/大小上限执行，不影响表情库、记忆包、`chat_assets` 和用户主动授权素材。实现见 [3.228](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.228-persistent-media-cache.md)。
 
 ### D364 · 旧迁移语料与梗百科插件（2026-12-11）
 
-按现行迁移规则恢复旧快照中可用的表达，保留来源、人工编辑、停用与移除记录。梗百科使用 MaiBot 插件所用的公开词库和现有本地检索入口，联网更新由维护者选择，后台更新成功后才切换版本。见 [3.230](tasks/3.230-language-and-meme-wiki.md)。
+按现行迁移规则恢复旧快照中可用的表达，保留来源、人工编辑、停用与移除记录。梗百科使用 MaiBot 插件所用的公开词库和现有本地检索入口，联网更新由维护者选择，后台更新成功后才切换版本。见 [3.230](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.230-language-and-meme-wiki.md)。
 
 ### D365 · 收件箱头像按 QQ 身份复用（2026-12-11）
 
-目录与消息行使用完整会话范围和头像目标生成稳定的同源地址，由浏览器在登录范围内复用。服务端每次读取按当前会话可见原件授权，区分登录 Cookie，30 秒后可按 ETag 重新核验。见 [3.231](tasks/3.231-avatar-cache-by-account.md)。
+目录与消息行使用完整会话范围和头像目标生成稳定的同源地址，由浏览器在登录范围内复用。服务端每次读取按当前会话可见原件授权，区分登录 Cookie，30 秒后可按 ETag 重新核验。见 [3.231](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.231-avatar-cache-by-account.md)。
 
 ### D366 · 视觉原件准备并行及后台描述调用隔离（2026-12-11）
 
-规划器启用视觉模型时，普通图片原件的授权读取、解码和缩放应与回复上下文准备并行，仍按 `[vision].max_images_per_request` 上限选取最近图片并在器官请求时核验原件可见性。图片 VLM 描述仍由独立后台 worker 运行。并发上限为 1 时先完成本轮回复思考，再启动后台图片任务；新一轮优先于上一轮尚在执行的图片任务。多个许可时两者并行，全部器官调用沿用同一网关的预算和许可。见 [3.232](tasks/3.232-parallel-vision-input.md)。
+规划器启用视觉模型时，普通图片原件的授权读取、解码和缩放应与回复上下文准备并行，仍按 `[vision].max_images_per_request` 上限选取最近图片并在器官请求时核验原件可见性。图片 VLM 描述仍由独立后台 worker 运行。并发上限为 1 时先完成本轮回复思考，再启动后台图片任务；新一轮优先于上一轮尚在执行的图片任务。多个许可时两者并行，全部器官调用沿用同一网关的预算和许可。见 [3.232](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.232-parallel-vision-input.md)。
 
 ### D367 · 自动补发表情的默认语义门槛（2026-12-11）
 
-为减少与正文仅弱相关的补图，将标签匹配默认下限从 0.25 提到 0.30。沿用独立的 `qq_emoji_followup_threshold`，已有显式配置继续生效。见 [3.233](tasks/3.233-emoji-followup-threshold.md)。
+为减少与正文仅弱相关的补图，将标签匹配默认下限从 0.25 提到 0.30。沿用独立的 `qq_emoji_followup_threshold`，已有显式配置继续生效。见 [3.233](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.233-emoji-followup-threshold.md)。
 
 ### D368 · 用有效活动和疲劳调节主动浏览与聊天（2026-12-11）
 
@@ -565,31 +565,31 @@
 
 ### D369 · 建立按机制检索的前后端开发手册（2026-12-11）
 
-以 `docs/handbook/README.md` 作为开发入口。按后端状态所有者和前端页面、组件、素材组织条目，每个机制用一两句说明用途，列出可复用的入口、标签或参数及源码。运行配置和 HTTP 接口从现有声明生成可查的参考表。后续变更公共接口、行为标签或资源时，同一步更新对应条目并检查生成页。见[任务单](tasks/3.235-developer-handbook.md)。
+以 `docs/handbook/README.md` 作为开发入口。按后端状态所有者和前端页面、组件、素材组织条目，每个机制用一两句说明用途，列出可复用的入口、标签或参数及源码。运行配置和 HTTP 接口从现有声明生成可查的参考表。后续变更公共接口、行为标签或资源时，同一步更新对应条目并检查生成页。见[任务单](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.235-developer-handbook.md)。
 
 ### D370 · QQ 聊天记录查询（2026-12-11）
 
-沿用 `read_platform_history` 读取当前获准 QQ 会话已经保存的原文。规划器可按关键词、条数、游标和最近天数查找；时间依据项目时钟。参考 MaiBot 的关键词和时间检索方式，沿用 Aureus 的账号、会话和已读范围。见[任务单](tasks/3.236-qq-chat-history.md)。
+沿用 `read_platform_history` 读取当前获准 QQ 会话已经保存的原文。规划器可按关键词、条数、游标和最近天数查找；时间依据项目时钟。参考 MaiBot 的关键词和时间检索方式，沿用 Aureus 的账号、会话和已读范围。见[任务单](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.236-qq-chat-history.md)。
 
 ### D371 · QQ 合并转发阅读（2026-12-11）
 
-OneBot 接收合并转发时展开原节点，文字留在对应作者引文中，图片复用当前附件及视觉处理。操作台使用已有收件箱消息详情。见[任务单](tasks/3.237-qq-forward-reading.md)。
+OneBot 接收合并转发时展开原节点，文字留在对应作者引文中，图片复用当前附件及视觉处理。操作台使用已有收件箱消息详情。见[任务单](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.237-qq-forward-reading.md)。
 
 ### D372 · 长期记忆只保留三类知识并在卡片内维护（2026-12-11）
 
-长期记忆的用户可见类别收敛为段落、情景记忆、事实。筛选和事件生成对照 MaiBot/A_Memorix 的知识类型检测、Episode 策略及无效内容拒绝规则；纯投递/在线状态结果不成为长期候选，来源原件仍保留。文字记忆卡片提供编辑、删除和启停，日常模块退出“记忆检修”“记忆移除”专页。图片原图状态以真实归档资产为准。人物画像目录隐藏未建档对象并默认只显示每人最新三份。实现见 [3.238](tasks/3.238-long-term-memory-filter-and-ui.md)。
+长期记忆的用户可见类别收敛为段落、情景记忆、事实。筛选和事件生成对照 MaiBot/A_Memorix 的知识类型检测、Episode 策略及无效内容拒绝规则；纯投递/在线状态结果不成为长期候选，来源原件仍保留。文字记忆卡片提供编辑、删除和启停，日常模块退出“记忆检修”“记忆移除”专页。图片原图状态以真实归档资产为准。人物画像目录隐藏未建档对象并默认只显示每人最新三份。实现见 [3.238](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.238-long-term-memory-filter-and-ui.md)。
 
 ### D373 · 长期记忆进入规划器时强化（2026-12-11）
 
-长期记忆实际进入主规划器输入即算想起，包含自然召回和查询工具结果，即使本轮沉默也计入。同一轮同一来源只强化一次。各类长期记忆统一采用艾宾浩斯式指数近似，沿用基础半衰期 30 天，每次想起延长基础值的一半，默认上限 180 天。时间从最近一次想起或记忆本身的时间起算，强化和评价分别记账。遗忘只降低召回排序，原件保留，低分仍可命中。见[任务单](tasks/3.239-planner-memory-retention.md)。
+长期记忆实际进入主规划器输入即算想起，包含自然召回和查询工具结果，即使本轮沉默也计入。同一轮同一来源只强化一次。各类长期记忆统一采用艾宾浩斯式指数近似，沿用基础半衰期 30 天，每次想起延长基础值的一半，默认上限 180 天。时间从最近一次想起或记忆本身的时间起算，强化和评价分别记账。遗忘只降低召回排序，原件保留，低分仍可命中。见[任务单](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.239-planner-memory-retention.md)。
 
 ### D374 · 运行时并发与故障定位（2026-12-11）
 
-头像同步按缓存键隔离；启动回执核对保持完整性并移出核心循环的阻塞路径。后台空领减少写入口竞争，摘要校验和网页慢请求保留不含正文的阶段信息。验收见 [3.240](tasks/3.240-runtime-failures.md)。
+头像同步按缓存键隔离；启动回执核对保持完整性并移出核心循环的阻塞路径。后台空领减少写入口竞争，摘要校验和网页慢请求保留不含正文的阶段信息。验收见 [3.240](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.240-runtime-failures.md)。
 
 ### D375 · 空闲联想独白与想说、想问的待办事项（2026-12-12）
 
-Phase 3 在空闲心跳中按冷却触发低成本联想，涉及人物时查询已有画像。Planner 自由表达，念头沿唯一内心独白留痕；可选的想说、想问意图复用自主未完之事，以 1–5 级重要度独立于热情度排序，保留来源与适用范围。翻群时由 Planner 判断打扰成本和表达方式，对应事项在送达后完成。理由是让念头延续到合适的聊天机会，同时避免每拍强制生成或因格式中断。观察页复用现有卡片。见 [3.241](tasks/3.241-associative-thoughts.md)。
+Phase 3 在空闲心跳中按冷却触发低成本联想，涉及人物时查询已有画像。Planner 自由表达，念头沿唯一内心独白留痕；可选的想说、想问意图复用自主未完之事，以 1–5 级重要度独立于热情度排序，保留来源与适用范围。翻群时由 Planner 判断打扰成本和表达方式，对应事项在送达后完成。理由是让念头延续到合适的聊天机会，同时避免每拍强制生成或因格式中断。观察页复用现有卡片。见 [3.241](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.241-associative-thoughts.md)。
 
 ### D376 · 来源会话不明的迁入素材参与联想（2026-12-12）
 
@@ -597,21 +597,21 @@ Phase 3 在空闲心跳中按冷却触发低成本联想，涉及人物时查询
 
 ### D377 · 总览和观察页按区域就绪（2026-12-12）
 
-时间线与总览共用核心循环，逐条同步查库会拖慢心跳，首读整页等待又会挡住已有内容。焦点投影改用线程外批读，核心循环负责可见性核对。总览和观察页在路由就绪后开放内容区，各区域独立加载与报错。规划器快照细分未读耗时，为后续优化提供依据。见 [3.242](tasks/3.242-responsive-console.md)。
+时间线与总览共用核心循环，逐条同步查库会拖慢心跳，首读整页等待又会挡住已有内容。焦点投影改用线程外批读，核心循环负责可见性核对。总览和观察页在路由就绪后开放内容区，各区域独立加载与报错。规划器快照细分未读耗时，为后续优化提供依据。见 [3.242](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.242-responsive-console.md)。
 
 ### D378 · 高优先级来信在回复边界插队并恢复原会话（2026-12-12）
 
 其他会话的绑定用户、提及、特别关心和经核实的定向引用沿用现有未答队列。绑定用户优先，但不取消正在进行的聊天。当前回复全部分段投递结束后，优先处理另一个会话的一批来信，再恢复原会话有效驻留和未答消息；临时会话的继续驻留建议不延长交接。撤权、过期或急停不恢复失效驻留。
 
-`priority_handoff_enabled` 默认开启，取代空闲群让位和摘要控制切换的分支，以及 D149、D352 中绑定用户打断在途回复的规则。后台抢占独立保留。见 [3.243](tasks/3.243-priority-session-stack.md)。
+`priority_handoff_enabled` 默认开启，取代空闲群让位和摘要控制切换的分支，以及 D149、D352 中绑定用户打断在途回复的规则。后台抢占独立保留。见 [3.243](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.243-priority-session-stack.md)。
 
 ### D379 · 模型瞬时故障按配置重试（2026-12-12）
 
-D132 的一次上限与服务商设置不一致。业务 LLM 按 `max_retry` 追加重试；D346 熔断按一次路线调用的最终结果计数，不在组内截断。冷却后的探测仍只发一次，费用逐请求记录。见 [3.244](tasks/3.244-model-retry.md)。
+D132 的一次上限与服务商设置不一致。业务 LLM 按 `max_retry` 追加重试；D346 熔断按一次路线调用的最终结果计数，不在组内截断。冷却后的探测仍只发一次，费用逐请求记录。见 [3.244](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.244-model-retry.md)。
 
 ### D380 · 疲劳只计对话（2026-12-12）
 
-后台工作与模型重试不代表聊天强度。改按实际送达的聊天回复计算，每轮只记一次，折合原来的 3 次调用负荷，保持已有门槛和恢复参数。见 [3.245](tasks/3.245-chat-fatigue.md)。
+后台工作与模型重试不代表聊天强度。改按实际送达的聊天回复计算，每轮只记一次，折合原来的 3 次调用负荷，保持已有门槛和恢复参数。见 [3.245](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.245-chat-fatigue.md)。
 
 ### D381 · 以状态归属和可重跑的验收治理模块化单体（2026-12-12）
 

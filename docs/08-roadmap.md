@@ -324,60 +324,60 @@
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
 | 3.173–3.194 | D316–D334 | 前端排版/契约/学习工作台/像素材质与动效体系、人际/器官/会话设置重构（22 步已收口） | 全部实机验收通过 |
-| 3.195 | D335 | [QQ 会话页布局重排](tasks/3.195-qq-conversation-layout.md) | 待实机验收 |
-| 3.196 | D336 | [表达召回默认纯 Reranker 终选与低精力保留重排序](tasks/3.196-expression-rerank-direct-selection.md) | 待实机验收 |
-| 3.197 | D337 | [会话级学习开关与整会话表达/黑话一键停用](tasks/3.197-session-learning-switch-and-disable.md) | 待实机验收 |
-| 3.198 | D338 | [预期差激素闭环、断线修复与多目标主动发言解锁](tasks/3.198-feedback-expectation-gap-and-proactive-unlock.md) | 复审返工通过，待实机验收 |
-| 3.199 | D338 | [会话厌倦值更名升级、社交电量与 24 小时昼夜活力曲线](tasks/3.199-weariness-social-battery-and-circadian.md) | 复审与前端验收通过 |
-| 3.200 | D338 | [全局无聊值与自主找事/唠嗑驱动](tasks/3.200-global-boredom-drive.md) | 复审返工通过，待实机验收 |
-| 3.201 | D339 | [Planner 子代理任务派发（主规划器瘦身与独立上下文工具执行）](tasks/3.201-planner-subagent-dispatch.md) | 复审通过，待实机验收 |
-| 3.202 | D339 | [高级子代理（后台非阻塞运行、单轮并发派发与结果唤醒）](tasks/3.202-planner-async-subagent.md) | 复审返工通过，待实机验收 |
-| 3.203 | D340 | [Planner 模拟平台前端 UI：大厅视图、会话导航与全平台可用会话目录](tasks/3.203-planner-platform-ui-lobby-and-navigation.md) | 返工复审通过（1 处轻边界并入 3.205），待实机验收 |
-| 3.204 | D340 | [会话内人类原生平台工具解耦与群成员私聊（含群临时会话）](tasks/3.204-planner-session-native-platform-tools.md) | 返工复审通过，待实机验收 |
-| 3.205 | D341 | [移除冗余社交电量、补充戳一戳提示词与无聊等待漏网修复](tasks/3.205-cleanup-social-battery-poke-hint-and-boredom-fix.md) | 主会话复审通过，待实机验收 |
-| 3.206 | D342 | [拟人行为第三梯队：会话热情/心流与情绪动态表达耦合](tasks/3.206-flow-and-emotion-expression-coupling.md) | 主会话复审通过，待实机验收 |
-| 3.207 | D343、D344 | [拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器](tasks/3.207-open-loops-and-impulse-arbiter.md) | 返工与 D344 离线复审通过，待实机验收 |
-| 3.208 | D345 | [伪 CLI 分页视野、`focus` 器官精选工作记忆、Prompt 缓存分层排序与唤醒收口大厅](tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) | 二次返工完成，待实机验收 |
-| 3.209 | D345 | [前端观察页「伪 CLI 窗口」实时快照与 `focus` 器官联动](tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md) | 二次返工完成，待实机验收 |
+| 3.195 | D335 | [QQ 会话页布局重排](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.195-qq-conversation-layout.md) | 待实机验收 |
+| 3.196 | D336 | [表达召回默认纯 Reranker 终选与低精力保留重排序](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.196-expression-rerank-direct-selection.md) | 待实机验收 |
+| 3.197 | D337 | [会话级学习开关与整会话表达/黑话一键停用](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.197-session-learning-switch-and-disable.md) | 待实机验收 |
+| 3.198 | D338 | [预期差激素闭环、断线修复与多目标主动发言解锁](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.198-feedback-expectation-gap-and-proactive-unlock.md) | 复审返工通过，待实机验收 |
+| 3.199 | D338 | [会话厌倦值更名升级、社交电量与 24 小时昼夜活力曲线](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.199-weariness-social-battery-and-circadian.md) | 复审与前端验收通过 |
+| 3.200 | D338 | [全局无聊值与自主找事/唠嗑驱动](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.200-global-boredom-drive.md) | 复审返工通过，待实机验收 |
+| 3.201 | D339 | [Planner 子代理任务派发（主规划器瘦身与独立上下文工具执行）](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.201-planner-subagent-dispatch.md) | 复审通过，待实机验收 |
+| 3.202 | D339 | [高级子代理（后台非阻塞运行、单轮并发派发与结果唤醒）](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.202-planner-async-subagent.md) | 复审返工通过，待实机验收 |
+| 3.203 | D340 | [Planner 模拟平台前端 UI：大厅视图、会话导航与全平台可用会话目录](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.203-planner-platform-ui-lobby-and-navigation.md) | 返工复审通过（1 处轻边界并入 3.205），待实机验收 |
+| 3.204 | D340 | [会话内人类原生平台工具解耦与群成员私聊（含群临时会话）](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.204-planner-session-native-platform-tools.md) | 返工复审通过，待实机验收 |
+| 3.205 | D341 | [移除冗余社交电量、补充戳一戳提示词与无聊等待漏网修复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.205-cleanup-social-battery-poke-hint-and-boredom-fix.md) | 主会话复审通过，待实机验收 |
+| 3.206 | D342 | [拟人行为第三梯队：会话热情/心流与情绪动态表达耦合](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.206-flow-and-emotion-expression-coupling.md) | 主会话复审通过，待实机验收 |
+| 3.207 | D343、D344 | [拟人行为第四梯队：自主未完之事（Open Loops）与空闲冲动竞争仲裁器](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.207-open-loops-and-impulse-arbiter.md) | 返工与 D344 离线复审通过，待实机验收 |
+| 3.208 | D345 | [伪 CLI 分页视野、`focus` 器官精选工作记忆、Prompt 缓存分层排序与唤醒收口大厅](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.208-pseudo-cli-viewport-focus-memory-and-wakeup.md) | 二次返工完成，待实机验收 |
+| 3.209 | D345 | [前端观察页「伪 CLI 窗口」实时快照与 `focus` 器官联动](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.209-monitor-pseudo-cli-window-and-focus-ui.md) | 二次返工完成，待实机验收 |
 
 ### 3.210–3.224 · 熔断隔离、回复延迟治理与收件箱原生视口解耦（D346–D360）
 
 | 步骤 | 决定 | 任务单 | 状态 |
 |---|---|---|---|
-| 3.210 | D346 | [模型级熔断隔离](tasks/3.210-model-circuit-breaker.md) | 复审通过，待实机验收 |
-| 3.211 | D347 | [收件箱去重查询改走表达式索引](tasks/3.211-inbox-dedup-indexed-lookup.md) | 复审通过，待实机验收 |
-| 3.212 | D348 | [月度账本求和改走覆盖索引](tasks/3.212-ledger-month-budget-index.md) | 复审通过，待实机验收 |
-| 3.213 | D349 | [回复再审哨兵只认完整包裹](tasks/3.213-reply-review-sentinel-strict.md) | 复审通过，待实机验收 |
-| 3.214 | D350 | [表情选择取消等待加超时](tasks/3.214-emoji-cancel-bounded-wait.md) | 复审通过，待实机验收 |
-| 3.215 | D351 | [回复链路端到端计时与网关等待计时](tasks/3.215-reply-chain-end-to-end-timing.md) | 复审通过，待实机验收 |
-| 3.216 | D352 | [高优先级来信快速通道](tasks/3.216-priority-inbox-fast-path.md) | 复审通过，待实机验收 |
-| 3.217 | D353 | [规划工具与再审的墙钟预算及群聊翻阅可配置](tasks/3.217-planner-review-budgets-and-idle-config.md) | 复审通过，待实机验收 |
-| 3.218 | D354 | [人物画像召回、人际口径统一与自我回忆修复](tasks/3.218-people-profile-recall-and-memory-alignment.md) | 复审通过，待实机验收 |
-| 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 复审通过，待实机验收 |
-| 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 复审通过，待实机验收 |
-| 3.221 | D357 | [中文错别字字频量纲与候选排序修复](tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 复审通过，待实机验收 |
-| 3.222 | D358 | [Planner 三次纠错机会与独白去限制](tasks/3.222-planner-retry-budget-and-free-monologue.md) | 复审通过，待实机验收 |
-| 3.223 | D359 | [回复前检索热路径性能修复（表达索引缓存、画像批量枚举、单工具预算）](tasks/3.223-reply-retrieval-hot-path-performance.md) | 复审通过，待实机验收 |
-| 3.224 | D360 | [收件箱原生视口翻页、时间线瘦身、旧消息时效治理与自动引用实时重算](tasks/3.224-inbox-native-viewport-and-timeline-slimming.md) | 待评审 |
-| 3.226 | D145、D340、D345、D355、D360 | [大厅、收件箱和精选工作记忆行为修复](tasks/3.226-conversation-behavior-fixes.md) | 复审通过，待实机验收 |
-| 3.227 | D362 | [后端架构复审与职责收口](tasks/3.227-backend-modularity.md) | 待实现 |
-| 3.228 | D363 | [会话媒体与 QQ 头像持久化](tasks/3.228-persistent-media-cache.md) | 已实现，待实机验收 |
-| 3.229 | — | [回复链路无声结束与收件箱实时活动刷新](tasks/3.229-reply-chain-silence-and-inbox-live-refresh.md) | 已合入，待实机验收 |
-| 3.230 | D364 | [旧迁移语料与梗百科插件](tasks/3.230-language-and-meme-wiki.md) | 已合入，待实机验收 |
-| 3.231 | D365 | [收件箱头像稳定地址与浏览器缓存](tasks/3.231-avatar-cache-by-account.md) | 待评审，待实机验收 |
-| 3.232 | D366 | [视觉图片识别并行与规划器直传](tasks/3.232-parallel-vision-input.md) | 完成（维护者已验收） |
-| 3.233 | D367 | [提高自动补发表情的默认语义门槛](tasks/3.233-emoji-followup-threshold.md) | 已完成 |
-| 3.234 | D368 | [空闲活动与聊天疲劳](tasks/3.234-activity-and-fatigue.md) | 已完成 |
-| 3.235 | D369 | [开发手册与公共资源复用](tasks/3.235-developer-handbook.md) | 已完成 |
-| 3.236 | D370 | [QQ 聊天记录查询](tasks/3.236-qq-chat-history.md) | 已合入，待实机验收 |
-| 3.237 | D371 | [QQ 合并转发阅读](tasks/3.237-qq-forward-reading.md) | 已完成，维护者已验收 |
-| 3.238 | D372 | [长期记忆筛选与卡片维护](tasks/3.238-long-term-memory-filter-and-ui.md) | 已完成（维护者已验收） |
-| 3.239 | D373 | [规划器回忆与长期记忆衰减](tasks/3.239-planner-memory-retention.md) | 验收通过 |
-| 3.240 | D374 | [运行时重复告警与延迟修复](tasks/3.240-runtime-failures.md) | 验收通过 |
-| 3.241、3.242 | D375–D377 | [空闲联想、内心独白与观察页待办事项](tasks/3.241-associative-thoughts.md)、[总览和观察页分区加载与焦点批读](tasks/3.242-responsive-console.md) | 验收通过 |
-| 3.243、3.244 | D378、D379 | [高优先级跨会话插队与恢复](tasks/3.243-priority-session-stack.md)、[模型按配置重试](tasks/3.244-model-retry.md) | 用户验收通过 |
-| 3.245 | D380 | [对话疲劳](tasks/3.245-chat-fatigue.md) | 离线验收通过，待实机验收 |
-| 3.246 | D381–D390 | [架构治理与商业交付准备](tasks/3.246-governance.md)：状态归属、原件有效期、恢复演练、回执隔离、耐久采样与发布证据 | A–D 离线通过，E–G 进行中。旧候选 `7a934fe6` 首次全量通过，复验失败（测试夹具 WebSocket 代理缺失，已定向修复；`inbox.add` 持有 451.1ms 超过 250ms）。尚需最新提交干净候选全量门禁、长期耐久与故障演练、许可审查、净机升级回滚、远端 CI 和实机验收。 |
+| 3.210 | D346 | [模型级熔断隔离](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.210-model-circuit-breaker.md) | 复审通过，待实机验收 |
+| 3.211 | D347 | [收件箱去重查询改走表达式索引](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.211-inbox-dedup-indexed-lookup.md) | 复审通过，待实机验收 |
+| 3.212 | D348 | [月度账本求和改走覆盖索引](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.212-ledger-month-budget-index.md) | 复审通过，待实机验收 |
+| 3.213 | D349 | [回复再审哨兵只认完整包裹](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.213-reply-review-sentinel-strict.md) | 复审通过，待实机验收 |
+| 3.214 | D350 | [表情选择取消等待加超时](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.214-emoji-cancel-bounded-wait.md) | 复审通过，待实机验收 |
+| 3.215 | D351 | [回复链路端到端计时与网关等待计时](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.215-reply-chain-end-to-end-timing.md) | 复审通过，待实机验收 |
+| 3.216 | D352 | [高优先级来信快速通道](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.216-priority-inbox-fast-path.md) | 复审通过，待实机验收 |
+| 3.217 | D353 | [规划工具与再审的墙钟预算及群聊翻阅可配置](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.217-planner-review-budgets-and-idle-config.md) | 复审通过，待实机验收 |
+| 3.218 | D354 | [人物画像召回、人际口径统一与自我回忆修复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.218-people-profile-recall-and-memory-alignment.md) | 复审通过，待实机验收 |
+| 3.219 | D355 | [伪 CLI 视口富化同步、大厅空闲唤醒解锁与主动进房后置记账修复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.219-viewport-enrichment-lobby-wakeup-and-entered-delivery.md) | 复审通过，待实机验收 |
+| 3.220 | D356 | [语言学习采样与在线表对齐、Worker 跨线程治理及运行期可靠性修复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.220-language-runtime-worker-bridge-and-reliability.md) | 复审通过，待实机验收 |
+| 3.221 | D357 | [中文错别字字频量纲与候选排序修复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.221-chinese-typo-frequency-scale-and-ranking.md) | 复审通过，待实机验收 |
+| 3.222 | D358 | [Planner 三次纠错机会与独白去限制](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.222-planner-retry-budget-and-free-monologue.md) | 复审通过，待实机验收 |
+| 3.223 | D359 | [回复前检索热路径性能修复（表达索引缓存、画像批量枚举、单工具预算）](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.223-reply-retrieval-hot-path-performance.md) | 复审通过，待实机验收 |
+| 3.224 | D360 | [收件箱原生视口翻页、时间线瘦身、旧消息时效治理与自动引用实时重算](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.224-inbox-native-viewport-and-timeline-slimming.md) | 待评审 |
+| 3.226 | D145、D340、D345、D355、D360 | [大厅、收件箱和精选工作记忆行为修复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.226-conversation-behavior-fixes.md) | 复审通过，待实机验收 |
+| 3.227 | D362 | [后端架构复审与职责收口](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.227-backend-modularity.md) | 待实现 |
+| 3.228 | D363 | [会话媒体与 QQ 头像持久化](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.228-persistent-media-cache.md) | 已实现，待实机验收 |
+| 3.229 | — | [回复链路无声结束与收件箱实时活动刷新](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.229-reply-chain-silence-and-inbox-live-refresh.md) | 已合入，待实机验收 |
+| 3.230 | D364 | [旧迁移语料与梗百科插件](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.230-language-and-meme-wiki.md) | 已合入，待实机验收 |
+| 3.231 | D365 | [收件箱头像稳定地址与浏览器缓存](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.231-avatar-cache-by-account.md) | 待评审，待实机验收 |
+| 3.232 | D366 | [视觉图片识别并行与规划器直传](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.232-parallel-vision-input.md) | 完成（维护者已验收） |
+| 3.233 | D367 | [提高自动补发表情的默认语义门槛](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.233-emoji-followup-threshold.md) | 已完成 |
+| 3.234 | D368 | [空闲活动与聊天疲劳](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.234-activity-and-fatigue.md) | 已完成 |
+| 3.235 | D369 | [开发手册与公共资源复用](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.235-developer-handbook.md) | 已完成 |
+| 3.236 | D370 | [QQ 聊天记录查询](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.236-qq-chat-history.md) | 已合入，待实机验收 |
+| 3.237 | D371 | [QQ 合并转发阅读](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.237-qq-forward-reading.md) | 已完成，维护者已验收 |
+| 3.238 | D372 | [长期记忆筛选与卡片维护](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.238-long-term-memory-filter-and-ui.md) | 已完成（维护者已验收） |
+| 3.239 | D373 | [规划器回忆与长期记忆衰减](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.239-planner-memory-retention.md) | 验收通过 |
+| 3.240 | D374 | [运行时重复告警与延迟修复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.240-runtime-failures.md) | 验收通过 |
+| 3.241、3.242 | D375–D377 | [空闲联想、内心独白与观察页待办事项](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.241-associative-thoughts.md)、[总览和观察页分区加载与焦点批读](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.242-responsive-console.md) | 验收通过 |
+| 3.243、3.244 | D378、D379 | [高优先级跨会话插队与恢复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.243-priority-session-stack.md)、[模型按配置重试](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.244-model-retry.md) | 用户验收通过 |
+| 3.245 | D380 | [对话疲劳](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.245-chat-fatigue.md) | 离线验收通过，待实机验收 |
+| 3.246 | D381–D390 | [架构治理与商业交付准备](tasks/3.246-governance.md)：状态归属、原件有效期、恢复演练、回执隔离、耐久采样与发布证据 | A–D 离线通过，E–G 进行中。旧候选 `7a934fe6` 首次全量通过，复验失败（Vite 退出超时，原因未确认；`inbox.add` 持有 451.1ms 超过 250ms）。尚需最新提交干净候选全量门禁、长期耐久与故障演练、许可审查、净机升级回滚、远端 CI 和实机验收。 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
