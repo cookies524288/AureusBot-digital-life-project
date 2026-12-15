@@ -55,9 +55,11 @@
 
 | 依赖 | 范围 | 对应版本上游许可 |
 |---|---|---|
-| `jieba==0.42.1` | 默认 | [MIT，Sun Junyi](https://github.com/fxsjy/jieba/blob/v0.42.1/LICENSE) |
-| `tokenizers==0.23.3` | 默认，间接依赖 | [Apache-2.0](https://github.com/huggingface/tokenizers/blob/v0.23.3/LICENSE) |
-| `streamlit==1.67.0` | 可选 `monitor` | [Apache-2.0](https://github.com/streamlit/streamlit/blob/1.67.0/LICENSE) |
+| `jieba==0.42.1` | 默认 | [MIT，Copyright (c) 2013 Sun Junyi](https://github.com/fxsjy/jieba/blob/1e20c89b66f56c9301b0feed211733ffaa1bd72a/LICENSE)；[版本声明](https://github.com/fxsjy/jieba/blob/1e20c89b66f56c9301b0feed211733ffaa1bd72a/setup.py) |
+| `tokenizers==0.23.3` | 默认，间接依赖 | [Apache-2.0](https://github.com/huggingface/tokenizers/blob/301277072263fb3830eb66eec7e47adadf76f1dc/LICENSE) |
+| `streamlit==1.67.0` | 可选 `monitor` | [Apache-2.0](https://github.com/streamlit/streamlit/blob/89f84a3a8abf0ca28226ad902c945c854e4a763a/LICENSE)；[内嵌组件声明 NOTICES](https://github.com/streamlit/streamlit/blob/89f84a3a8abf0ca28226ad902c945c854e4a763a/NOTICES) |
+
+2026-12-15 复核：按 jieba 的 `setup.py` 版本和另外两项的发布标签定位以上提交，核对根目录许可。Streamlit 的 `NOTICES` 列出可能随产品分发的组件，不等于实际安装包的组件清单。本次未完成上游源码与锁定发行包的逐项比对。
 
 这是特定环境的文件清点，不是对全部条款、内嵌组件或其他平台的审查。若另行分发依赖包、离线安装目录或整套环境，须按实际交付物重新核对并附上所需的许可正文、版权声明、通知与对应源码，不能用上游链接代替。
 
