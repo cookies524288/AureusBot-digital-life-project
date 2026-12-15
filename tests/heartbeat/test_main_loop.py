@@ -348,17 +348,24 @@ async def test_messages_arriving_while_thinking_are_answered_together(harness: H
     harness.organs.gate = asyncio.Event()
     harness.heartbeat.submit(said("在吗"))
     await harness.heartbeat.beat()
+    first_thought = harness.heartbeat._thought
+    assert first_thought is not None and not first_thought.task.done()
     await asyncio.sleep(0)  # 让后台的想法开始等
     harness.heartbeat.submit(said("想问你个事"))
     harness.heartbeat.submit(said("算了，明天说"))
     await harness.heartbeat.beat()
 
     assert len(harness.organs.requests) == 1  # 同一时间只想一件事
+    assert harness.heartbeat._thought is first_thought
+    assert not first_thought.task.done()
     assert len(harness.records(EVENT_MESSAGE)) == 3  # 但新消息照样马上记进时间线
 
     harness.organs.gate.set()
     await harness.heartbeat.wait_for_thought()
+    assert first_thought.task.done()
     await harness.heartbeat.beat()  # 说出第一次的回复，并开始想后两句
+    second_thought = harness.heartbeat._thought
+    assert second_thought is not None and second_thought is not first_thought
     await harness.heartbeat.wait_for_thought()
     await harness.heartbeat.beat()
 

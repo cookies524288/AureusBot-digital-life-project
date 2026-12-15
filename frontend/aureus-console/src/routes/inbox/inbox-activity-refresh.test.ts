@@ -57,7 +57,6 @@ test('持续事件不会打断慢活动读取；在途变化于完成后补刷�
     client.clear()
   }
 })
-
 test('活动详情、活动轮次、输入态分别识别撤权，不被其他读取的500遮蔽', () => {
   const failed = new ApiError(500, '合成读取失败')
   const denied = new ApiError(403, '合成撤权')
@@ -66,3 +65,4 @@ test('活动详情、活动轮次、输入态分别识别撤权，不被其他�
   expect(activityAccessError(failed, failed, denied)).toBe(denied)
   expect(activityAccessError(failed, null, failed)).toBeUndefined()
 })
+
