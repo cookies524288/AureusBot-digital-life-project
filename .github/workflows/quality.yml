@@ -73,6 +73,59 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         run: uv run --no-sync python scripts/check.py --daily
 
+      - name: Install pinned media decoders for full checks
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          function Install-Decoder($name, $url, $sha256) {
+            $destination = Join-Path $env:RUNNER_TEMP "aureus-$name"
+            $archive = "$destination.zip"
+            Invoke-WebRequest -Uri $url -OutFile $archive
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $sha256) {
+              throw "SHA-256 mismatch for $name"
+            }
+            Expand-Archive -LiteralPath $archive -DestinationPath $destination
+            $tools = @(Get-ChildItem -LiteralPath $destination -Recurse -File -Filter "$name.exe")
+            if ($tools.Count -ne 1) { throw "Expected one $name executable" }
+            $tools[0].DirectoryName >> $env:GITHUB_PATH
+          }
+          Install-Decoder ffmpeg `
+            'https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-essentials_build.zip' `
+            'e2aaeaa0fdbc397d4794828086424d4aaa2102cef1fb6874f6ffd29c0b88b673'
+          Install-Decoder pdftotext `
+            'https://github.com/oschwartz10612/poppler-windows/releases/download/v25.07.0-0/Release-25.07.0-0.zip' `
+            '435e6265738470b7ae6498b8a298a4025bacb9349656207ef54d0f069687ce57'
+
+      - name: Verify media decoder versions and synthetic PDF and WAV samples
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          @'
+          import os
+          import shutil
+          import subprocess
+          from pathlib import Path
+          from aureus.heartbeat.media_extract import document_excerpt, sample_clip
+          from tests.channels.test_chat_document_replay import pdf
+          from tests.channels.test_chat_media_samples import sample
+
+          for name, flag, version in [('ffmpeg', '-version', '8.0.1'), ('pdftotext', '-v', '25.07.0')]:
+              tool = shutil.which(name)
+              root = Path(os.environ['RUNNER_TEMP'], f'aureus-{name}').resolve()
+              if not tool or not Path(tool).resolve().is_relative_to(root):
+                  raise SystemExit(f'Missing or unexpected {name} executable: {tool}')
+              result = subprocess.run([tool, flag], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      text=True, timeout=10, check=True)
+              banner = result.stdout.splitlines()[0]
+              print(tool, banner)
+              if banner.split('-', 1)[0].split()[:3] != [name, 'version', version]:
+                  raise SystemExit(f'Expected {name} {version}')
+          text = 'copper windmill at noon'
+          excerpt = document_excerpt(pdf(text), 'fixture.pdf', '')
+          audio = sample_clip(sample('fixture.wav'), 'audio/wav', 2, audio=True)
+          print(f'PDF characters: {len(excerpt)}, MP3 bytes: {len(audio or b"")}')
+          if text not in excerpt or not audio:
+              raise SystemExit('Synthetic media decoding failed')
+          '@ | uv run --no-sync python -
+
       - name: Scheduled full regression
         if: github.event_name == 'schedule'
         run: uv run --no-sync python scripts/check.py --all
