@@ -4,7 +4,7 @@
 
 ## 当前基线
 
-- 本地 `main` 在 `fbd800ca`（治理设计提交，尚未推送）；远端 SHA 本轮因 GitHub TLS 握手失败未确认。工作区有既存用户修改：`AGENTS.md`、`aureus/heartbeat/reply_records.py`、`docs/handbook/behavior.md`、`frontend/aureus-console/src/routes/inbox/inbox-activity-refresh.test.ts`、`tests/heartbeat/test_main_loop.py`，以及 `docs/maibot-chat-parity-plan.md`、`docs/tasks/3.189`–`3.245` 删除；不得恢复、暂存或提交这些改动，也不得使用 `git add -A`。
+- 本地与远端 `main` 均为 `6ee88071c163d3d0170f93bc691aeefa0883a719`，差异 0/0。工作区已清洁；本次提交包含用户授权纳入的既有修改及 3.246 收口变更。
 - 本轮已完成源码服务退出修复的根因回放：临时 Vite 服务遗漏 `/ws` 代理，浏览器断开 WebSocket 触发未处理的 `ECONNRESET`；补代理后相关真实浏览器用例 7 passed，合成管道/退出错误回归 3 passed，Ruff、格式、Pyright 通过。修改尚未提交。
 - 通过全量门禁的干净候选为 `7a934fe6`，不能称为最新 main。针对该 SHA 第二次全量 `--all --release` 失败：6206 passed、1 failed、4 skipped；长标题断言通过但退出失败。当前用例已确认夹具漏代理 `/ws` 是退出异常原因，并在主工作区补齐；原模型编辑器与 375×812 长标题用例联测 7 passed，另外 3 项合成管道回归通过。严格门禁另因 `inbox.add` 持有 451.1ms 超过 250ms 而失败。首次全量成功仍是旧候选证据。
 - 严格门禁默认/无写/串行分别 6387/6078/1200 请求，零非 2xx；临时空库迁移至 `0021_internal_thoughts` 通过。合成 worker 健康回放通过，但未连接正式 host/worker 实例。
