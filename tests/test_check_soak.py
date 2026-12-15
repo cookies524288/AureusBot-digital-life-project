@@ -82,8 +82,12 @@ def test_complete_report_summarizes_per_window_peaks_and_distinct_slow_windows(
         "p95_window": 1,
         "p99_ms": second["endpoints"]["feed"]["p99_ms"],
         "p99_window": 2,
+        "max_ms": second["endpoints"]["feed"]["max_ms"],
+        "max_window": 2,
     }
     assert result["endpoints"]["other"]["p95_ms"] == 0
+    assert result["endpoints"]["other"]["max_ms"] == 0
+    assert result["endpoints"]["other"]["max_window"] == 1
     assert result["over_limit_windows"] == 1
     assert result["writes"]["review"]["over_limit_windows"] == 1
     saved = result["writes"]["save"]
@@ -107,6 +111,20 @@ def test_legacy_peak_never_borrows_another_sample(tmp_path: Path) -> None:
     assert isinstance(writes, dict)
     assert writes["save"]["max_held_window"] == 2 and writes["save"]["max_held_sample"] is None
     assert writes["review"]["count"] == 1 and writes["review"]["over_limit_windows"] == 0
+
+
+def test_request_max_peak_keeps_first_window_on_tie(tmp_path: Path) -> None:
+    first, second = _row(1), _row(2)
+    first["endpoints"]["feed"]["max_ms"] = second["endpoints"]["feed"]["max_ms"]
+    report = tmp_path / "tied.jsonl"
+    report.write_text(_line(first) + _line(second), encoding="utf-8")
+
+    result = check_soak.check_report(report, duration=120, window_seconds=60)
+
+    endpoints = result["endpoints"]
+    assert isinstance(endpoints, dict)
+    assert endpoints["feed"]["max_ms"] == second["endpoints"]["feed"]["max_ms"]
+    assert endpoints["feed"]["max_window"] == 1
 
 
 @pytest.mark.parametrize(

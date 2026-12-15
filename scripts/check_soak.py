@@ -129,7 +129,7 @@ class _Summary:
     writes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def add_requests(self, row: dict[str, Any], window: int) -> None:
-        """逐窗核对请求样本，分别保留两个分位数的最差窗口。"""
+        """逐窗核对请求样本，保留各指标最差窗口及首次峰值窗口。"""
         endpoints = _stats(row.get("endpoints"), "endpoints")
         if self.endpoints and endpoints.keys() != self.endpoints.keys():
             raise ValueError("端点集合发生变化")
@@ -148,6 +148,9 @@ class _Summary:
                 if key not in peak or stats[key] > peak[key]:
                     peak[key] = stats[key]
                     peak[f"{metric}_window"] = window
+            if "max_ms" not in peak or stats["max_ms"] > peak["max_ms"]:
+                peak["max_ms"] = stats["max_ms"]
+                peak["max_window"] = window
         if _requests(row.get("totals"), "requests") != count:
             raise ValueError("totals 与端点合计不一致")
         self.requests += count
