@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from alembic import command
 from alembic.config import Config
@@ -59,11 +60,7 @@ def _prepare_database(
     paths: AureusPaths, clock: Clock, *, max_snapshot_bytes: int | None
 ) -> MigrationResult:
     database = paths.database_file
-    if not database.is_file():
-        with closing(sqlite3.connect(database)):
-            pass
-
-    version = current_version(paths)
+    version = _read_version(database, mode="rwc")
     head = target_version()
     if version == head:
         return MigrationResult(version, head, None, False)
@@ -105,8 +102,13 @@ def current_version(paths: AureusPaths) -> str | None:
     database = paths.database_file
     if not database.is_file():
         return None
+    return _read_version(database, mode="ro")
+
+
+def _read_version(database: Path, *, mode: Literal["ro", "rwc"]) -> str | None:
+    """仅在持锁准备时允许 SQLite 建库或回滚强退遗留的热日志（D392）。"""
     try:
-        with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as connection:
+        with closing(sqlite3.connect(f"{database.as_uri()}?mode={mode}", uri=True)) as connection:
             table = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='alembic_version'"
             ).fetchone()

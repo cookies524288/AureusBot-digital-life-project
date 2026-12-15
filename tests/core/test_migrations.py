@@ -2,6 +2,8 @@
 
 import shutil
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,7 +39,11 @@ from aureus.core.migrations import (
     stamp_baseline,
     target_version,
 )
-from aureus.core.open_loops_schema import CURIOSITY_FINDINGS_TABLE, CURIOSITY_FINDINGS_TRIGGER
+from aureus.core.open_loops_schema import (
+    CURIOSITY_FINDINGS_TABLE,
+    CURIOSITY_FINDINGS_TRIGGER,
+    INTERNAL_THOUGHT_OBJECTS,
+)
 from aureus.core.portability import export_data, import_data
 from aureus.core.runtime import open_core
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
@@ -1028,6 +1034,155 @@ def test_incremental_migration_failure_restores_original_rows_and_revision(
         assert database.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
 
 
+@pytest.mark.parametrize(
+    "stop_after",
+    [
+        "ALTER TABLE open_loops ADD COLUMN internal_only",
+        "CREATE UNIQUE INDEX uq_open_loops_active",
+        "UPDATE alembic_version SET version_num",
+    ],
+)
+def test_migration_process_exit_rolls_back_sqlite_ddl_and_allows_retry(
+    tmp_path: Path,
+    stop_after: str,
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    migrations._upgrade_database(paths.database_file, "0020_thought_todos")
+    with closing(sqlite3.connect(paths.database_file)) as database, database:
+        database.execute(
+            "INSERT INTO people(id, kind, name, first_seen) VALUES (991, 'user', 'Synthetic', ?)",
+            (NOW.isoformat(),),
+        )
+        database.execute(
+            "INSERT INTO open_loops(title, kind, detail, target_scope, passion, source, status, "
+            "created_at, due_at, last_touched_at, closed_at, intent, importance, "
+            "thought_record_id) "
+            "VALUES ('synthetic-thought', 'personal', '', NULL, 0.5, 'reflection', 'open', ?, "
+            "NULL, ?, NULL, 'say', 3, 1)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+
+    before = _database_snapshot(paths.database_file)
+    exit_code = 73
+    script = """
+import os
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from sqlalchemy import Engine, event
+from aureus.common import AureusPaths, ManualClock
+from aureus.core import migrations
+
+home, stop_after, code = sys.argv[1:]
+
+@event.listens_for(Engine, 'after_cursor_execute')
+def exit_after_boundary(connection, cursor, statement, parameters, context, executemany):
+    if statement.startswith(stop_after):
+        os._exit(int(code))
+
+migrations.prepare_database(AureusPaths(Path(home)), ManualClock(datetime(2026, 12, 1, tzinfo=UTC)))
+"""
+    child = subprocess.run(
+        [sys.executable, "-c", script, str(paths.home), stop_after, str(exit_code)],
+        check=False,
+        cwd=Path(__file__).resolve().parents[2],
+        timeout=60,
+    )
+    assert child.returncode == exit_code
+    assert current_version(paths) == "0020_thought_todos"
+    assert _database_snapshot(paths.database_file) == before
+    (backup,) = paths.snapshots_dir.glob("aureus-before-migration-*.db")
+    assert _database_snapshot(backup) == before
+    backup_bytes = backup.read_bytes()
+    with closing(sqlite3.connect(paths.database_file)) as database:
+        assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        columns = {row[1] for row in database.execute("PRAGMA table_info(open_loops)")}
+        assert "internal_only" not in columns
+        assert database.execute(
+            "SELECT title, intent FROM open_loops WHERE title = 'synthetic-thought'"
+        ).fetchall() == [("synthetic-thought", "say")]
+        assert database.execute("SELECT name FROM people WHERE id = 991").fetchall() == [
+            ("Synthetic",)
+        ]
+
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.to_version == current_version(paths) == target_version()
+    assert backup.read_bytes() == backup_bytes
+    assert result.backup_path is not None and _database_snapshot(result.backup_path) == before
+    index = ("index", "uq_open_loops_active")
+    assert _database_snapshot(paths.database_file)[index] == INTERNAL_THOUGHT_OBJECTS[index]
+    with closing(sqlite3.connect(paths.database_file)) as database:
+        assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert database.execute(
+            "SELECT title, intent, internal_only FROM open_loops WHERE title = 'synthetic-thought'"
+        ).fetchall() == [("synthetic-thought", "say", 0)]
+        assert database.execute("SELECT name FROM people WHERE id = 991").fetchall() == [
+            ("Synthetic",)
+        ]
+        assert "internal_only" in {
+            row[1] for row in database.execute("PRAGMA table_info(open_loops)")
+        }
+        assert database.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            (target_version(),)
+        ]
+
+
+def test_prepare_database_recovers_hot_journal_before_reading_version(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    old_version = "0020_thought_todos"
+    migrations._upgrade_database(paths.database_file, old_version)
+    names = [(str(index).zfill(4096),) for index in range(128)]
+    with closing(sqlite3.connect(paths.database_file)) as database, database:
+        assert database.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+        database.executemany(
+            "INSERT INTO people(kind, name, first_seen) VALUES ('contact', ?, 'now')", names
+        )
+
+    script = """
+import os
+import sqlite3
+import sys
+
+database = sqlite3.connect(sys.argv[1])
+database.execute('PRAGMA cache_size=8')
+database.execute('BEGIN IMMEDIATE')
+database.execute("UPDATE people SET name = 'unfinished'")
+os._exit(73)
+"""
+    child = subprocess.run([sys.executable, "-c", script, str(paths.database_file)], timeout=60)
+    assert child.returncode == 73
+    with pytest.raises(MigrationError) as raised:
+        current_version(paths)
+    assert isinstance(raised.value.__cause__, sqlite3.Error)
+    assert raised.value.__cause__.sqlite_errorcode == sqlite3.SQLITE_READONLY_ROLLBACK
+
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.from_version == old_version
+    assert result.backup_path is not None
+    for path, version in (
+        (result.backup_path, old_version),
+        (paths.database_file, target_version()),
+    ):
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as database:
+            assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert database.execute("SELECT version_num FROM alembic_version").fetchall() == [
+                (version,)
+            ]
+            assert database.execute("SELECT name FROM people ORDER BY id").fetchall() == names
+
+
+def _assert_stamped_schema(
+    paths: AureusPaths, before: dict[tuple[str, str], str | None], original_version: str | None
+) -> None:
+    actual = _database_snapshot(paths.database_file)
+    if original_version is None:
+        actual.pop(("table", "alembic_version"))
+    assert actual == before
+    assert current_version(paths) == (original_version or "0001_baseline")
+
+
 @pytest.mark.parametrize("restore_failure", [PermissionError, sqlite3.OperationalError])
 def test_failed_restore_reports_both_errors_and_preserves_backup(
     tmp_path: Path,
@@ -1081,8 +1236,7 @@ def test_failed_restore_reports_both_errors_and_preserves_backup(
     assert _database_snapshot(backup_path) == before
     with closing(connect(backup_path)) as backup:
         assert backup.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
-    assert ("index", "timeline_migrated_flag") in _database_snapshot(legacy_database.database_file)
-    assert current_version(legacy_database) == (original_version or "0001_baseline")
+    _assert_stamped_schema(legacy_database, before, original_version)
     with database_operation_lock(legacy_database.database_file):
         pass
 
@@ -1148,11 +1302,8 @@ def test_restore_interrupted_after_copying_wal_database_page(
     with database_operation_lock(database_path), closing(connect(database_path)) as database:
         assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert database.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-        assert database.execute("SELECT content, migrated_flag FROM timeline").fetchall() == [
-            ("keep row", 1)
-        ]
-        assert ("index", "timeline_migrated_flag") in _database_snapshot(database_path)
-        assert current_version(legacy_database) == (original_version or "0001_baseline")
+        assert database.execute("SELECT content FROM timeline").fetchall() == [("keep row",)]
+        _assert_stamped_schema(legacy_database, before, original_version)
 
 
 def test_prepare_database_rejects_invalid_schema_without_backup_or_ddl(tmp_path: Path) -> None:

@@ -1,6 +1,7 @@
 """Alembic migration connection setup; schema revisions are maintained separately."""
 
 import os
+import sqlite3
 from logging.config import fileConfig
 from pathlib import Path
 
@@ -45,19 +46,18 @@ def run_migrations_online() -> None:
     )
     try:
         with engine.connect() as connection:
-            _configure_connection(connection)
-            with connection.begin():
-                context.configure(connection=connection, render_as_batch=True)
-                with context.begin_transaction():
-                    context.run_migrations()
+            _run_connection_migrations(connection)
     finally:
         engine.dispose()
 
 
 def _run_connection_migrations(connection: Connection) -> None:
     _configure_connection(connection)
-    context.configure(connection=connection, render_as_batch=True)
+    context.configure(connection=connection, render_as_batch=True, transactional_ddl=True)
     with context.begin_transaction():
+        driver = connection.connection.driver_connection
+        if isinstance(driver, sqlite3.Connection) and not driver.in_transaction:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
         context.run_migrations()
 
 
