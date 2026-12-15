@@ -137,6 +137,11 @@ def test_keys_metadata_crud_masking_and_cache(
         keys_service(tmp_path) as (origin, rig, trace),
         _console_browser(tmp_path / "browser", origin, width, 800) as browser,
     ):
+        cache_clear_started = monotonic()
+        browser.command("Network.clearBrowserCache")
+        cache_clear_elapsed_ms = (monotonic() - cache_clear_started) * 1000
+        assert trace.first_document_elapsed_ms is None
+        print(f"{width}px 首页首次导航前清理 HTTP 缓存（ms）：{cache_clear_elapsed_ms:.1f}")
         enter_keys(browser)
         metrics = _evaluate(
             browser,

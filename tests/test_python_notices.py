@@ -83,10 +83,14 @@ def test_default_must_be_covered(
         python_notices.inspect()
 
 
-def test_missing_or_wrong_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _environment(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="缺少安装包"):
         python_notices.inspect()
+
+
+def test_wrong_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _environment(tmp_path, monkeypatch)
     _install(tmp_path, version="1.1")
     with pytest.raises(ValueError, match="版本不匹配"):
         python_notices.inspect()
