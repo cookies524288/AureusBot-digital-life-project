@@ -15,7 +15,7 @@ jobs:
   quality:
     if: github.event_name == 'workflow_dispatch' || vars.AUREUS_CI_ENABLED == 'true'
     runs-on: windows-2025
-    timeout-minutes: 180
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 210 || 180 }}
     env:
       PYTHONUTF8: '1'
       UV_PYTHON: '3.13.17'
