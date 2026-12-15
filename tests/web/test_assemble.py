@@ -3,6 +3,7 @@
 import asyncio
 import textwrap
 from collections.abc import Iterator
+from concurrent.futures import Future
 from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -148,6 +149,7 @@ def test_web_exit_waits_for_workbench_id_connection(
     if mode == "disabled":
         write_web_config(paths, "enabled = false\n")
     clock = ManualClock(START)
+    core_ready = Future[None]()
     connection_opened = Event()
     release_connection = Event()
     web_entered = Event()
@@ -189,6 +191,7 @@ def test_web_exit_waits_for_workbench_id_connection(
     def run_web() -> None:
         try:
             with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+                core_ready.set_result(None)
                 with open_web(core, clock) as server:
                     assert (server is None) == (mode == "disabled")
                     web_entered.set()
@@ -196,7 +199,10 @@ def test_web_exit_waits_for_workbench_id_connection(
                 assert core.workbench_id_backfill is not None
                 assert core.workbench_id_backfill.progress().finished
         except BaseException as error:
-            errors.append(error)
+            if core_ready.done():
+                errors.append(error)
+            else:
+                core_ready.set_exception(error)
         finally:
             web_finished.set()
             exit_started_or_finished.set()
@@ -208,6 +214,7 @@ def test_web_exit_waits_for_workbench_id_connection(
     web_runner = Thread(target=run_web)
     web_runner.start()
     try:
+        core_ready.result(timeout=30)
         assert connection_opened.wait(timeout=5)
         if mode != "assembly_error":
             assert web_entered.wait(timeout=5), "启动不能等待编号整理完成"

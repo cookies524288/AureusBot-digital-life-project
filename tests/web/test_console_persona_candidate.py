@@ -34,6 +34,7 @@ from tests.web.test_console_browser import (
     _evaluate,
     _form,
     _navigate,
+    _set_motion_preference,
 )
 from tests.web.test_settings_api import GOOD, ORIGINAL, Rig
 
@@ -162,6 +163,7 @@ def test_persona_lock_switch_source_css_geometry(tmp_path: Path) -> None:
 <label class="ui-switch"><input type="checkbox">
 <span class="ui-switch-track" aria-hidden="true"></span>锁定行为风格</label>"""
     with _console_browser(tmp_path / "chrome", "http://127.0.0.1", 1280, 800) as browser:
+        _set_motion_preference(browser, reduced=False)
         frame_id = browser.command("Page.getFrameTree")["frameTree"]["frame"]["id"]
         browser.command("Page.setDocumentContent", frameId=frame_id, html=html)
         metrics = browser.evaluate("""
@@ -180,15 +182,7 @@ def test_persona_lock_switch_source_css_geometry(tmp_path: Path) -> None:
             "off": "rgb(244, 238, 219)",
             "duration": "0.2s, 0.2s",
         }
-        browser.command(
-            "Emulation.setEmulatedMedia",
-            features=[
-                {
-                    "name": "prefers-reduced-motion",
-                    "value": "reduce",
-                }
-            ],
-        )
+        _set_motion_preference(browser, reduced=True)
         assert browser.evaluate("""
 (() => {
   const input = document.querySelector('input');

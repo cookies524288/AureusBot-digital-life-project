@@ -11,7 +11,13 @@ from aureus.web.server import SESSION_COOKIE
 from tests.web.browser_harness import Browser
 from tests.web.settings_console_target import settings_bundle as settings_bundle
 from tests.web.settings_console_target import settings_console
-from tests.web.test_console_browser import _console_browser, _console_service, _evaluate, _navigate
+from tests.web.test_console_browser import (
+    _console_browser,
+    _console_service,
+    _evaluate,
+    _navigate,
+    _set_motion_preference,
+)
 from tests.web.test_console_model_editor_appearance import click_element
 from tests.web.test_timeline_api import GOOD
 
@@ -20,6 +26,15 @@ pytestmark = pytest.mark.browser
 
 @pytest.fixture
 def page(tmp_path: Path) -> Iterator[Browser]:
+    yield from _overview_page(tmp_path, animated=False)
+
+
+@pytest.fixture
+def animated_page(tmp_path: Path) -> Iterator[Browser]:
+    yield from _overview_page(tmp_path, animated=True)
+
+
+def _overview_page(tmp_path: Path, *, animated: bool) -> Iterator[Browser]:
     with (
         _console_service(tmp_path, ready_password=True) as service,
         httpx.Client(base_url=service.origin, trust_env=False) as client,
@@ -35,12 +50,15 @@ def page(tmp_path: Path) -> Iterator[Browser]:
             httpOnly=True,
             sameSite="Strict",
         )
+        if animated:
+            _set_motion_preference(browser, reduced=False)
         _navigate(browser, "/overview")
         _evaluate(browser, "await wait(() => heading('总览'), '总览就绪');")
         yield browser
 
 
-def test_sidebar_brand_and_backdrop(page: Browser) -> None:
+def test_sidebar_brand_and_backdrop(animated_page: Browser) -> None:
+    page = animated_page
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=100)
     result = _evaluate(
         page,
@@ -292,7 +310,8 @@ await wait(() => ready() && text('合成控制台活动记录'), '时间线完�
     )
 
 
-def test_route_top_down_blur_and_reduced_motion(page: Browser) -> None:
+def test_route_top_down_blur_and_reduced_motion(animated_page: Browser) -> None:
+    page = animated_page
     result = _evaluate(
         page,
         """
@@ -339,10 +358,7 @@ return {
     assert result["focalCount"] > 0
     assert result["bodyCount"] > 0
     assert result["bodyWaveCount"] > 1
-    page.command(
-        "Emulation.setEmulatedMedia",
-        features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
-    )
+    _set_motion_preference(page, reduced=True)
     result = _evaluate(
         page,
         """
@@ -359,7 +375,8 @@ return {
     assert result == {"animations": 0, "blurPools": 0}
 
 
-def test_brand_partial_reveal_and_quick_hover_reset(page: Browser) -> None:
+def test_brand_partial_reveal_and_quick_hover_reset(animated_page: Browser) -> None:
+    page = animated_page
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=100)
     _evaluate(page, "await sleep(100);")
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=500, y=100)

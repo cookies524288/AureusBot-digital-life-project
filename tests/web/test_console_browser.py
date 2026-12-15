@@ -179,6 +179,14 @@ def _console_browser(profile: Path, origin: str, width: int, height: int) -> Ite
         process.wait(timeout=10)
 
 
+def _set_motion_preference(browser: Browser, *, reduced: bool) -> None:
+    value = "reduce" if reduced else "no-preference"
+    browser.command(
+        "Emulation.setEmulatedMedia",
+        features=[{"name": "prefers-reduced-motion", "value": value}],
+    )
+
+
 def _console_debug_socket(profile: Path) -> str:
     """Chrome 在 Windows 写端口文件时暂时独占，等写完后再读取。"""
     deadline = monotonic() + 10
@@ -393,16 +401,7 @@ def test_console_browser_startup_handoff(tmp_path: Path, built_console: None, sc
                     name=SESSION_COOKIE,
                     value=client.cookies[SESSION_COOKIE],
                 )
-        if screen == "error":
-            browser.command(
-                "Emulation.setEmulatedMedia",
-                features=[
-                    {
-                        "name": "prefers-reduced-motion",
-                        "value": "reduce",
-                    }
-                ],
-            )
+        _set_motion_preference(browser, reduced=screen == "error")
         # 在本次导航中暂停登录状态查询，验证首屏真实就绪前后两端的交接。
         script = browser.command(
             "Page.addScriptToEvaluateOnNewDocument",
