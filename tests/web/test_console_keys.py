@@ -52,6 +52,7 @@ class KeysTrace:
     reads: int = 0
     paths: list[str] = field(default_factory=list)
     read_status: int = 200
+    first_document_elapsed_ms: float | None = None
     hold_write: bool = False
     received: Event = field(default_factory=Event)
     release: Event = field(default_factory=Event)
@@ -66,6 +67,11 @@ def keys_service(tmp_path: Path) -> Iterator[tuple[str, ConfigRig, KeysTrace]]:
     @app.middleware("http")
     async def observe(request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
+        if path == "/" and request.method == "GET" and trace.first_document_elapsed_ms is None:
+            started = monotonic()
+            response = await call_next(request)
+            trace.first_document_elapsed_ms = (monotonic() - started) * 1000
+            return response
         if path == "/api/keys" and request.method == "GET":
             trace.reads += 1
             if trace.read_status != 200:
@@ -161,13 +167,20 @@ for (const entry of [...performance.getEntriesByType('navigation'),
   else if (path.startsWith('/console/assets/') && path.endsWith('.js')) category = 'script';
   else if (path.startsWith('/console/assets/') && path.endsWith('.css')) category = 'stylesheet';
   else continue;
-  phases.push({category, start: entry.startTime, end: entry.responseEnd});
+  const phase = {category, start: entry.startTime, end: entry.responseEnd};
+  if (category === 'document') {
+    const {fetchStart, connectStart, connectEnd, requestStart, responseStart} = entry;
+    phase.timing = {fetchStart, connectStart, connectEnd, requestStart, responseStart};
+  }
+  phases.push(phase);
 }
 return {first, p95:samples.sort((left, right) => left - right)[18], phases};
 """,
         )
         assert isinstance(metrics, dict)
         print(f"{width}px 首屏分段（ms）：{metrics['phases']}")
+        assert trace.first_document_elapsed_ms is not None
+        print(f"{width}px 首次首页文档服务端耗时（ms）：{trace.first_document_elapsed_ms:.1f}")
         assert metrics["first"] <= 1_000 and metrics["p95"] <= 300, metrics
         assert trace.reads == 1
         print(f"密钥 {width}px：首屏 {metrics['first']:.1f}ms，20次 p95 {metrics['p95']:.1f}ms")
