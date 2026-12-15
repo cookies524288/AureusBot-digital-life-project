@@ -32,6 +32,7 @@ from tests.web.test_console_browser import (
     _evaluate,
     _form,
     _navigate,
+    _set_motion_preference,
     _wait_head,
 )
 from tests.web.test_console_browser import built_console as built_console
@@ -1258,6 +1259,7 @@ def test_inbox_shows_live_monologue_in_selected_conversation(
         app_fixture(tmp_path, heartbeat=InboxSuggestionHeartbeat()) as (origin, fixture, _),
         _console_browser(tmp_path / "browser", origin, 390, 844) as browser,
     ):
+        _set_motion_preference(browser, reduced=False)
         _navigate(browser, "/inbox")
         _form(browser, GOOD)
         _wait_head(browser, "平台桌面")
@@ -1273,10 +1275,7 @@ def test_inbox_shows_live_monologue_in_selected_conversation(
             )
             is True
         )
-        browser.command(
-            "Emulation.setEmulatedMedia",
-            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
-        )
+        _set_motion_preference(browser, reduced=True)
         assert (
             browser.evaluate(
                 "getComputedStyle(document.querySelector('.inbox-activity-idle i')).animationName"
