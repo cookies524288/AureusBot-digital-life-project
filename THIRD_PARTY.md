@@ -61,6 +61,15 @@
 
 2026-12-15 复核：按 jieba 的 `setup.py` 版本和另外两项的发布标签定位以上提交，核对根目录许可。Streamlit 的 `NOTICES` 列出可能随产品分发的组件，不等于实际安装包的组件清单。本次未完成上游源码与锁定发行包的逐项比对。
 
+按上表固定提交下载原始文件，保留原换行。准备离线交付时可用 `Get-FileHash -Algorithm SHA256` 核对副本；这些摘要不适用于 wheel 或源码压缩包。
+
+| 上游文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| jieba `LICENSE` | 1075 | `18BA0984839F85853B29FADAF992F7DBA8FD0CA0FBEAE34DE2B8735222DC7A37` |
+| tokenizers `LICENSE` | 11357 | `C71D239DF91726FC519C6EB72D318EC65820627232B2F796219E87DCF35D0AB4` |
+| streamlit `LICENSE` | 11358 | `C95BAE1D1CE0235ECCCD3560B772EC1EFB97F348A79F0FBE0A634F0C2CCEFE2C` |
+| streamlit `NOTICES` | 819841 | `91B92F3F3EF6A69EFC35F2975A5E9EF08BDCDB3D7CE5F1C11553AFCE02AEEC73` |
+
 这是特定环境的文件清点，不是对全部条款、内嵌组件或其他平台的审查。若另行分发依赖包、离线安装目录或整套环境，须按实际交付物重新核对并附上所需的许可正文、版权声明、通知与对应源码，不能用上游链接代替。
 
 ### 离线复核
