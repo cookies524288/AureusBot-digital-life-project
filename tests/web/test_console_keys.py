@@ -145,10 +145,29 @@ for (let index = 0; index < 20; index++) {
   await wait(() => heading('密钥库') && button('添加密钥'), '缓存密钥列表');
   samples.push(performance.now() - start);
 }
-return {first, p95:samples.sort((left, right) => left - right)[18]};
+const phases = [];
+for (const entry of [...performance.getEntriesByType('navigation'),
+                     ...performance.getEntriesByType('resource')]) {
+  if (entry.startTime > first || entry.responseEnd > first) continue;
+  const url = new URL(entry.name);
+  if (url.origin !== location.origin) continue;
+  const path = url.pathname;
+  let category;
+  if (entry.entryType === 'navigation') category = 'document';
+  else if (path === '/api/status') category = 'auth-status';
+  else if (path === '/api/login') category = 'login';
+  else if (path === '/api/theme-packs/active') category = 'theme-pack';
+  else if (path === '/api/keys') category = 'keys';
+  else if (path.startsWith('/console/assets/') && path.endsWith('.js')) category = 'script';
+  else if (path.startsWith('/console/assets/') && path.endsWith('.css')) category = 'stylesheet';
+  else continue;
+  phases.push({category, start: entry.startTime, end: entry.responseEnd});
+}
+return {first, p95:samples.sort((left, right) => left - right)[18], phases};
 """,
         )
         assert isinstance(metrics, dict)
+        print(f"{width}px 首屏分段（ms）：{metrics['phases']}")
         assert metrics["first"] <= 1_000 and metrics["p95"] <= 300, metrics
         assert trace.reads == 1
         print(f"密钥 {width}px：首屏 {metrics['first']:.1f}ms，20次 p95 {metrics['p95']:.1f}ms")
