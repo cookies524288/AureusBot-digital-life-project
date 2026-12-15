@@ -2,7 +2,9 @@
 
 [治理任务单](tasks/3.246-governance.md) · [路线图](08-roadmap.md) · [开发手册](handbook/README.md)
 
-## 当前基线
+## 当前基线：A–E 离线通过，F、G 未放行
+
+- `b42f0a31` 复核状态归属，五组 69 项通过。独立安装及合成迁移中断恢复通过；依赖须按锁预装，不能声称净机离线可安装。远端 Windows quality `49435539652` 为 skipped。详见任务单的 2026-12-15 复核。
 
 - 已推送 `6ee88071`（含原工作区变更）和 `b6bfdcac`。后者独立克隆到 `E:/Temp/aureus-release-candidate-b6bfdcac`，121 个 Python 包兼容，两套前端已离线安装，独立控制台构建 182 项。完整门禁结果以该候选的 `.release-gate/full.log`、JUnit 和严格报告为准，不外推到其他提交。
 - 临时 Vite 服务漏代理 `/ws`，模型编辑器回放中 WebSocket 断开触发 `ECONNRESET`。补代理并持续排空输出后 7 项通过（4 项浏览器、3 项合成），Ruff、格式、定向 Pyright 通过。
