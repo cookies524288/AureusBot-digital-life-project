@@ -1,4 +1,4 @@
-"""从公开声明生成开发手册的参数、HTTP 操作和时间线事件索引。"""
+"""Generate handbook indexes for configuration, HTTP operations, and timeline events from public declarations."""
 
 import argparse
 import inspect
@@ -13,11 +13,16 @@ from aureus.common.config import RuntimeConfig
 from aureus.heartbeat import events
 from aureus.web.config_files import HIDDEN_CONFIG, NO_DEFAULT_CONFIG, READONLY_CONFIG
 from aureus.web.schema_app import build_schema_app
+from scripts.handbook_config_translations import TRANSLATIONS as CONFIG_TRANSLATIONS
+from scripts.handbook_config_translations_body_social import TRANSLATIONS as BODY_SOCIAL_TRANSLATIONS
+from scripts.handbook_config_translations_platform_speech import (
+    TRANSLATIONS as PLATFORM_SPEECH_TRANSLATIONS,
+)
 from scripts.export_openapi import HTTP_METHODS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = ROOT / "docs" / "handbook"
-NOTICE = "此页由声明生成。`uv run python scripts/export_handbook.py` 更新。[手册目录](README.md)"
+NOTICE = "This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)"
 
 
 def handbook_link_errors(directory: Path, *, root: Path = ROOT) -> list[str]:
@@ -61,7 +66,7 @@ def _type(schema: dict[str, Any]) -> str:
         return f"array<{_type(schema['items'])}>"
     if isinstance(schema.get("additionalProperties"), dict):
         return f"map<string, {_type(schema['additionalProperties'])}>"
-    return schema.get("format") or schema.get("type", "未指定")
+    return schema.get("format") or schema.get("type", "unspecified")
 
 
 def _row(*cells: str) -> str:
@@ -70,6 +75,20 @@ def _row(*cells: str) -> str:
 
 def _contents(names: list[str]) -> str:
     return " · ".join(f"[{name}](#{name.lower()})" for name in names)
+
+
+def _config_translation(key: str, text: str | None) -> str | None:
+    if text is None:
+        return None
+    return (
+        CONFIG_TRANSLATIONS.get(key)
+        or BODY_SOCIAL_TRANSLATIONS.get(key)
+        or PLATFORM_SPEECH_TRANSLATIONS.get(key)
+        or CONFIG_TRANSLATIONS.get(text)
+        or BODY_SOCIAL_TRANSLATIONS.get(text)
+        or PLATFORM_SPEECH_TRANSLATIONS.get(text)
+        or text
+    )
 
 
 def _limits(schema: dict[str, Any]) -> str:
@@ -103,23 +122,23 @@ def _config() -> str:
     models = {k: v["$ref"].split("/")[-1] for k, v in fields.items() if "$ref" in v}
     nested = sorted(schema["$defs"].keys() - set(models.values()))
     lines = [
-        "# 运行参数",
+        "# Runtime Configuration",
         "",
         NOTICE,
         "",
-        "点号前是 `aureus.toml` 配置节。表中是代码默认值，`null` 表示未指定。"
-        "数值范围、长度和格式约束来自 JSON Schema，跨字段校验见各节源文件。",
+        "The prefix before the dot is the section in `aureus.toml`. Values in the table are code defaults; `null` means unspecified. "
+        "Numeric ranges, lengths, and format constraints come from JSON Schema; see each section's source for cross-field validation.",
         "",
-        "网页列沿用[配置编辑规则](../../aureus/web/config_files.py)。“隐藏”指普通表单不展示。"
-        "外观页可即时应用材质包。`safety`、`web` 的密码验证见同一服务。",
+        "The web column follows the [configuration editing rules](../../aureus/web/config_files.py). “Hidden” means omitted from ordinary forms. "
+        "The appearance page can apply theme packs immediately. Password verification for `safety` and `web` is handled by the same service.",
         "",
-        _contents(["顶层", *models, *nested]),
+        _contents(["Top-level", *models, *nested]),
         "",
     ]
     top = {k: v for k, v in fields.items() if k not in models}
-    for section in ["顶层", *models, *nested]:
+    for section in ["Top-level", *models, *nested]:
         prefix = section + "." if section in models else ""
-        if section == "顶层":
+        if section == "Top-level":
             definition: dict[str, Any] = {"properties": top}
             values = defaults
             owner = RuntimeConfig
@@ -134,34 +153,56 @@ def _config() -> str:
             }
             owner = None
         lines += [f"## {section}", ""]
-        if description := definition.get("description"):
+        section_key = section if section in nested else section.lower().replace("-", "_")
+        description_key = f"def.{section_key}" if section in nested else f"section.{section_key}"
+        if description := _config_translation(description_key, definition.get("description")):
             lines += [description.splitlines()[0], ""]
         if owner and (source := inspect.getsourcefile(owner)):
             path = Path(source).relative_to(ROOT).as_posix()
-            lines += [f"声明：[{owner.__name__}](../../{path})。", ""]
+            lines += [f"Declared by [{owner.__name__}](../../{path}).", ""]
         lines += [
-            "| 键名 | 类型 | 默认值 | 约束 | 网页 / 生效 | 说明 |",
+            "| Key | Type | Default | Constraints | Web / Effect | Description |",
             "|---|---|---|---|---|---|",
         ]
         for name, field in sorted(definition["properties"].items()):
             key = prefix + name
             meta = field.get("x-aureus-meta", {})
-            access = "隐藏" if key in HIDDEN_CONFIG or meta.get("hidden") else "可编辑"
+            translation_prefix = f"{section.lower().replace('-', '_')}.{name}"
+            if section == "Top-level":
+                translation_prefix = f"top.{name}"
+            elif section in nested:
+                translation_prefix = f"def.{section}.{name}"
+            access = "Hidden" if key in HIDDEN_CONFIG or meta.get("hidden") else "Editable"
             if key in READONLY_CONFIG or meta.get("readonly_reason"):
-                access = "只读" if access != "隐藏" else "隐藏、只读"
+                access = "Read-only" if access != "Hidden" else "Hidden, read-only"
             if key in NO_DEFAULT_CONFIG:
-                access += "、不可恢复默认"
+                access += ", default cannot be restored"
             if section in nested:
-                access = "随所属字段"
+                access = "Inherited from parent field"
             else:
-                access += " / " + {"live": "即时", "restart": "重启"}[meta["effect"]]
+                access += " / " + {"live": "Live", "restart": "Restart"}[meta["effect"]]
             note = " ".join(
-                filter(None, (meta.get("title"), meta.get("hint"), meta.get("readonly_reason")))
+                filter(
+                    None,
+                    (
+                        _config_translation(f"{translation_prefix}.title", meta.get("title")),
+                        _config_translation(f"{translation_prefix}.hint", meta.get("hint")),
+                        _config_translation(
+                            f"{translation_prefix}.readonly_reason", meta.get("readonly_reason")
+                        ),
+                    ),
+                )
             )
+            if choices := meta.get("choice_labels"):
+                rendered_choices = [
+                    f"`{choice}`: {_config_translation(f'{translation_prefix}.choice.{choice}', label)}"
+                    for choice, label in choices.items()
+                ]
+                note = " ".join(filter(None, (note, "Choices: " + "; ".join(rendered_choices))))
             if depends := meta.get("depends_on"):
-                note += f" 依赖 `{depends}`。"
+                note += f" Depends on `{depends}`."
             default = (
-                f"`{json.dumps(values[name], ensure_ascii=False)}`" if name in values else "必填"
+                f"`{json.dumps(values[name], ensure_ascii=False)}`" if name in values else "Required"
             )
             lines.append(
                 _row(
@@ -179,11 +220,11 @@ def _config() -> str:
 
 def _media(owner: dict[str, Any]) -> str:
     return (
-        "、".join(
+        ", ".join(
             f"`{mime}` `{_type(detail.get('schema', {}))}`"
             for mime, detail in owner.get("content", {}).items()
         )
-        or "空"
+        or "empty"
     )
 
 
@@ -195,19 +236,19 @@ def _http() -> str:
     }
     count = sum(len(HTTP_METHODS.intersection(item)) for _, item in paths)
     lines = [
-        "# HTTP 接口",
+        "# HTTP API",
         "",
         NOTICE,
         "",
-        f"离线 Web 契约包含 {len(paths)} 条路径、{count} 个操作。按路径首段检索。"
-        "参数前缀是来源，`?` 表示可选。请求、响应的结构名可在 "
+        f"The offline Web contract contains {len(paths)} paths and {count} operations. Search by the first path segment. "
+        "Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in "
         "[OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json) "
-        "的 `components.schemas` 或"
-        "[控制台类型表](../../frontend/aureus-console/src/lib/generated/api-types.ts)中搜索。",
+        " under `components.schemas` or in the "
+        "[console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).",
         "",
-        "返回“未指定”表示契约未描述响应结构。按操作 ID 的前缀可在 "
-        "[web](../../aureus/web/) 中检索处理函数。"
-        "WebSocket 见[实时通信](../../aureus/web/chat_socket.py)。",
+        "A response shown as “unspecified” means the contract does not describe its structure. Search handlers in "
+        "[web](../../aureus/web/) using the operation ID prefix. "
+        "See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.",
         "",
         _contents(list(groups)),
         "",
@@ -216,7 +257,7 @@ def _http() -> str:
         lines += [
             f"## {group}",
             "",
-            "| 方法与路径 | 操作 ID | 参数 | 请求体 | 成功响应 |",
+            "| Method and path | Operation ID | Parameters | Request body | Successful responses |",
             "|---|---|---|---|---|",
         ]
         for path, item in items:
@@ -232,7 +273,7 @@ def _http() -> str:
                     for (kind, name), p in params.items()
                 ]
                 body = op.get("requestBody")
-                request = ("" if body.get("required") else "可选 ") + _media(body) if body else "—"
+                request = ("" if body.get("required") else "Optional ") + _media(body) if body else "—"
                 responses = [
                     f"{status} {_media(r)}"
                     for status, r in op["responses"].items()
@@ -242,9 +283,9 @@ def _http() -> str:
                     _row(
                         f"`{method.upper()} {path}`",
                         f"`{op['operationId']}`",
-                        "、".join(arguments) or "—",
+                        ", ".join(arguments) or "—",
                         request,
-                        "、".join(responses) or "—",
+                        ", ".join(responses) or "—",
                     )
                 )
         lines.append("")
@@ -253,15 +294,15 @@ def _http() -> str:
 
 def _events() -> str:
     lines = [
-        "# 心跳时间线事件",
+        "# Heartbeat Timeline Events",
         "",
         NOTICE,
         "",
-        "`TimelineRecord.event_type` 记录事件种类。心跳生产者与消费者共用"
-        "[事件常量](../../aureus/heartbeat/events.py)。只有取得"
-        "[有效活动完成凭据](behavior.md)的事件才会重置全局无聊。",
+        "`TimelineRecord.event_type` records the event kind. Heartbeat producers and consumers share the "
+        "[event constants](../../aureus/heartbeat/events.py). Only events with "
+        "[effective activity completion evidence](behavior.md) reset global boredom.",
         "",
-        "| 持久化标签 | Python 常量 |",
+        "| Persisted label | Python constant |",
         "|---|---|",
     ]
     for name, value in sorted(vars(events).items()):
@@ -273,9 +314,9 @@ def _events() -> str:
 def main(
     arguments: list[str] | None = None, *, output_dir: Path = DIRECTORY, root: Path = ROOT
 ) -> int:
-    """写出或只读检查三份参考页，返回退出码。"""
+    """Write or read-only check the three reference pages and return an exit code."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="检查生成结果是否漂移")
+    parser.add_argument("--check", action="store_true", help="Check for generated-output drift")
     check = parser.parse_args(arguments).check
     if not check:
         output_dir.mkdir(parents=True, exist_ok=True)

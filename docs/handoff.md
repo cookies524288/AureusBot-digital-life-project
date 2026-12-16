@@ -1,27 +1,27 @@
-# 3.246 交接：Windows 发布验收
+# 3.246 Handoff: Windows Release Acceptance
 
-[治理任务单](tasks/3.246-governance.md) · [路线图](08-roadmap.md) · [开发手册](handbook/README.md)
+[Governance task](tasks/3.246-governance.md) · [Roadmap](08-roadmap.md) · [Developer Handbook](handbook/README.md)
 
-## 基线与待验收点
+## Baseline and Pending Acceptance
 
-- A–E 离线通过，F、G 未放行。D390 思考槽已合入。`b6bfdcac` 本地独立候选全量 6211 通过、4 跳过，不代表最新提交。
-- Windows quality `49459558887` 对 `ba088831` 两次严格报告均通过，但 pytest 分别失败 18、16 项。第二次作业耗时 179 分 37 秒，未超时。
-- `c1ee2441` Windows `49491339282` 仅完整 pytest 未通过：6204 通过、8 失败、4 跳过。工作台和六项动效未再失败。仍有 PDF、WAV、模型选择、密钥页两种宽度、器官页、主题包、收件箱用例失败。
-- `008e1c5e` 的 Windows 验收 `49504594860`：6223 通过、7 失败、4 跳过。失败涉及 PDF、WAV、回执排空、密钥页两种宽度、材质包和收件箱。材质包本机延迟目录响应 1500ms 未复现，不加额外等待。
-- `360d8732` 的 `49515396933` 达到 3 小时上限被取消，无严格报告。`356ad5d0` 的 `49520744467` 通过媒体预检，pytest 6228 通过、4 失败、2 跳过。失败为聊天历史先到、密钥页两宽度首屏（1220.3、1290.8ms）及记忆图谱（1052.5ms）。需核对分段计时及严格报告。
-- `356ad5d0` 的 `49520744467` 严格报告通过、pytest 6228/4/2。`bb79b12e` 的 `49551533551` 严格门禁汇总通过但 pytest 6232/4/2：密钥 390/1280 首屏 2398/1454.5ms，人际 390 首屏 1671.1ms，监控通知测试 regex 失败；worker 健康未验证。
-- `0516b51f` 的 `49540005129` 终态失败：严格报告通过但 pytest 6229 通过、3 失败、2 跳过；失败是密钥页 390/1280 首屏（1322.3/1155.9ms）和材质包删除确认超时。其密钥用例旧基线未包含清缓存步骤，不能作为 0191e19b 修正后的结果。
-- 最新 `0191e19b` 的 Windows `49573092100` 终态成功：pytest 6237 通过、2 跳过，严格发布门禁通过，密钥页两宽度回归不再失败。报告仍未验证 worker 重启/实时健康、3.141/3.142/3.145 专项及最终唯一控制台构建。
-- D392：五文件 143 项通过。`bb79b12e` 离线安装包三处强退重试、热日志恢复和 128 条联系人核对通过。Windows 全量 `49551533551` 已终态，pytest 有 4 项失败；不自动覆盖旧版已提交的半迁移库。
-- 许可清点覆盖全扩展 106 包。三项上游四份许可/通知原文的字节数与 SHA-256 已双重核对并记录于 `THIRD_PARTY.md`，但与锁定发行包和其内嵌组件仍待比对。
+- A–E passed offline; F and G are not cleared. D390 thought slot is merged. Local isolated candidate `b6bfdcac` passed 6211 tests with 4 skipped; this is not evidence for the latest commit.
+- Windows quality run `49459558887` for `ba088831` passed both strict reports, but pytest had 18 and 16 failures respectively. The second job took 179 minutes 37 seconds and did not time out.
+- Windows acceptance `49491339282` for `c1ee2441` failed only the full pytest suite: 6204 passed, 8 failed, 4 skipped. Workbench and six animation tests did not fail again. Failures remain in PDF, WAV, model selection, both key-page widths, organ page, theme package, and inbox tests.
+- Windows acceptance `49504594860` for `008e1c5e`: 6223 passed, 7 failed, 4 skipped. Failures involved PDF, WAV, receipt draining, both key-page widths, material package, and inbox. The local 1500ms delayed-directory response for the material package did not reproduce; no extra wait was added.
+- Run `49515396933` for `360d8732` was cancelled at the 3-hour limit without a strict report. Run `49520744467` for `356ad5d0` passed media prechecks; pytest had 6228 passed, 4 failed, 2 skipped. Failures: chat history arrived first, key-page first paint at both widths (1220.3 and 1290.8ms), and memory graph (1052.5ms). Check segmented timing and strict report.
+- Strict report for `49520744467` on `356ad5d0` passed; pytest was 6228/4/2. For `bb79b12e`, strict gate summary in `49551533551` passed but pytest was 6232/4/2: key page first paint at 390/1280 was 2398/1454.5ms, people page at 390 was 1671.1ms, and the monitor-notice test failed its regex. Worker health was not verified.
+- Run `49540005129` for `0516b51f` ended in failure: strict report passed, but pytest had 6229 passed, 3 failed, 2 skipped. Failures were key-page first paint at 390/1280 (1322.3/1155.9ms) and material-package delete confirmation timeout. Its key-page baseline did not include the cache-clear step and cannot represent the result after the `0191e19b` fix.
+- Latest Windows run `49573092100` for `0191e19b` succeeded: pytest had 6237 passed, 2 skipped, and the strict release gate passed; neither key-page width failed again. The report still does not verify worker restart/live health, 3.141/3.142/3.145 focused tests, or the final unique console build.
+- D392: 143 checks across five files passed. Offline package checks for `bb79b12e` passed for three forced-exit retries, hot-log recovery, and 128 contacts. Windows full run `49551533551` ended with four pytest failures; do not automatically overwrite a partially migrated database committed by an older version.
+- License inventory covers all 106 extras. Byte counts and SHA-256 for four upstream license/notice originals across three packages were independently checked and recorded in `THIRD_PARTY.md`; comparison against the locked release package and its embedded components remains pending.
 
-## 下一步
+## Next Steps
 
-1. 继续核对长期耐久和专项缺口，自动 skipped 不算通过。用户已授权推送 main 和手动完整验收。
-2. `fd5ff5c9` 24 小时耐久已完整采样：1440/1440 窗、86400.36 秒、8,818,697 请求、零失败窗/非 2xx；进程 PID 46176 已退出。`scripts/check_soak.py` 结构完整性通过，但其中 74 窗超 250ms、89 个操作样本超限，峰值 `inbox.add` 10,084.2ms（body 10,025.4ms），`timeline.write` 8,373.0ms（transaction_exit 8,156.0ms）。该工具仅校验完整性，不代表性能放行；耐久性能门槛未通过。两组各 60 秒同规模合成对照：无后台写 5161 请求、零超限（审批写峰值 75.4ms）；默认写 4711 请求、单条 `inbox.add` 超限 401.9ms。只能说短测未解释长尾，不能证明因果。完整结论和报告路径见 `tasks/3.246-governance.md`。
-3. 依用户决定，本轮证据收口后暂停 3.246 后续治理，先处理其余 Phase 3 功能；全部 Phase 3 功能完成后再评估 72h/7 天耐久和总发布验收。24h 写入性能结果仍是未通过基线，不得由短测覆盖。之后仍需长期故障演练、百万级容量、依赖许可审查、净机在线/离线安装升级回滚、正式 worker 健康检查、维护者实机验收和最终干净候选全量门禁。
+1. Continue checking long-duration reliability and focused gaps; automatically skipped tests do not count as passes. The user has authorized pushing `main` and running full manual acceptance.
+2. The 24-hour durability run `fd5ff5c9` completed: 1440/1440 windows, 86400.36 seconds, 8,818,697 requests, zero failed windows/non-2xx responses; process PID 46176 exited. `scripts/check_soak.py` integrity validation passed, but 74 windows exceeded 250ms write-held time (89 operation samples); peak `inbox.add` was 10,084.2ms (`body` 10,025.4ms), and `timeline.write` was 8,373.0ms (`transaction_exit` 8,156.0ms). The tool validates completeness only, not performance acceptance; the durability performance gate failed. Two same-scale 60-second synthetic comparisons: no background writers, 5161 requests and zero overruns (approval-write peak 75.4ms); default writers, 4711 requests and one `inbox.add` overrun at 401.9ms. These show only that the short runs did not explain the long tail; they do not establish causation. Full findings and report paths are in `tasks/3.246-governance.md`.
+3. As decided by the user, pause further 3.246 governance after consolidating this round's evidence and work on the remaining Phase 3 features first. Reassess 72-hour/7-day durability and total release acceptance after all Phase 3 features are complete. The 24-hour write-performance result remains a failed baseline and must not be superseded by short tests. Remaining items include long-term fault drills, million-record capacity, dependency-license review, clean-machine online/offline install-upgrade-rollback, formal worker-health checks, maintainer hands-on acceptance, and a final full gate on a clean candidate.
 
-## 保护事项
+## Safeguards
 
-- 不读密钥、`.env`、真实 `aureus_home/` 或 MaiBot 私人数据，不调用真实模型，不部署。
-- 不放宽断言或性能门槛，不用单项重跑代替完整发布验收。
+- Do not read secrets, `.env`, real `aureus_home/`, or private MaiBot data; do not call real models or deploy.
+- Do not relax assertions or performance thresholds; do not substitute an isolated rerun for full release acceptance.

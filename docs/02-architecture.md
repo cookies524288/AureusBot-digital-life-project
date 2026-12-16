@@ -1,194 +1,194 @@
-# 02 · 总体架构
+# 02 · Overall Architecture
 
-> 本文描述 AureusBot 由哪些部分组成、它们怎么配合，以及它在你电脑上是怎么跑起来的。
+> This document describes the parts that make up AureusBot, how they work together, and how it runs on your computer.
 
 ---
 
-## 1. 总览
+## 1. Overview
 
 ```text
-外部世界：用户、网友、各平台、互联网、其他 agent
-      │ 消息、事件                          ▲ 消息、动作
-      ▼                                     │
-  通道 channels                         行动 actions
-      │ 感知                                ▲ 通过安全检查的决定
-      ▼                                     │
-  核心（只有一个，一直在跑）
+Outside world: user, online contacts, platforms, internet, other agents
+      │ messages, events                   ▲ messages, actions
+      ▼                                    │
+  channels                              actions
+      │ perception                         ▲ decisions that passed safety checks
+      ▼                                    │
+  Core (only one, running continuously)
   │
-  │  心跳 heartbeat → 注意力 attention → 器官 organs → 决定 → 反馈 feedback
+  │  heartbeat → attention → organs → decision → feedback
   │
-  │  状态：身份 identity · 身体 body · 激素 hormones · 心情 mood · 日程 agenda
-  │  经历：时间线 timeline · 记忆 memory · 人际 people · 技能 skills
+  │  State: identity · body · hormones · mood · agenda
+  │  Experience: timeline · memory · people · skills
   │
-  安全 safety 贯穿所有层：权限 · 审批 · 审计 · 预算上限 · 急停
+  Safety applies across every layer: permissions · approvals · audit · budget limits · emergency stop
 ```
 
-一句话：**外界的一切先经过通道变成"感知"，进入核心；核心按自己的节奏决定做什么，经过安全检查后由行动层执行；结果作为新的感知回到核心。**
+In one sentence: **Everything from the outside world first passes through a channel and becomes "perception," entering the core; the core decides what to do at its own pace, and the action layer executes after safety checks; the outcome returns to the core as new perception.**
 
 ---
 
-## 2. 四组子系统
+## 2. Four Subsystem Groups
 
-| 分组 | 子系统 | 作用 |
+| Group | Subsystems | Purpose |
 |---|---|---|
-| 我是谁 | 身份、身体、激素、心情 | 它是谁、想成为谁；身体状态如何；此刻的情绪、整体的心情 |
-| 我的经历 | 时间线、记忆、人际、技能 | 发生过什么、记得什么、认识谁、会什么 |
-| 我怎么想、怎么做 | 心跳、注意力、日程、器官、行动、反馈 | 什么时候想、想什么、怎么做、做完学到什么 |
-| 我和世界 | 通道、安全 | 和外界接触的途径，以及守住边界 |
+| Who am I | Identity, body, hormones, mood | Who it is and who it wants to become; its bodily state; its current emotions and overall mood |
+| My experiences | Timeline, memory, people, skills | What happened, what it remembers, whom it knows, and what it can do |
+| How I think and act | Heartbeat, attention, agenda, organs, actions, feedback | When and what to think, how to act, and what to learn afterward |
+| Me and the world | Channels, safety | How it interacts with the outside world and maintains boundaries |
 
-每个子系统的详细职责见 [03-subsystems.md](03-subsystems.md)。
+See [03-subsystems.md](03-subsystems.md) for each subsystem's responsibilities.
 
 ---
 
-## 3. 心跳：主循环
+## 3. Heartbeat: The Main Loop
 
-心跳是 AureusBot 的主循环，一直在跑。每一拍做这些事：
+The heartbeat is AureusBot's main loop, running continuously. Each beat does the following:
 
-| 步骤 | 做什么 | 花不花钱 |
+| Step | What it does | Does it cost money? |
 |---|---|---|
-| 1. 量身体 | 更新身体信号：读账本、负荷、故障记录、时钟 | 不花，纯代码 |
-| 2. 收感知 | 平台聊天原件写入收件箱，行动结果与日程等主要经历追加到时间线（D360） | 不花 |
-| 3. 定焦点 | 注意力按规则挑出此刻最该处理的一件事 | 不花 |
-| 4. 想一想 | 组装上下文，调用规划器，得到建议：做不做、做什么、预期是什么；要说话时再由回复器写成拟人的话 | 花钱，只在需要时 |
-| 5. 过安检 | 检查权限、预算和风险等级，必要时请示用户 | 不花 |
-| 6. 去做 | 行动层执行，结果作为新感知回到第 2 步 | 视行动而定 |
-| 7. 对结果 | 反馈：对比预期和结果，更新自信、激素、心情、技能、人物印象 | 偶尔花（需要判断时） |
-| 8. 没事时 | 按身体状态选择休息、整理、推进日程或找人聊 | 视情况而定 |
+| 1. Measure the body | Update bodily signals: read the ledger, load, failure records, and clock | No, pure code |
+| 2. Receive perception | Original platform chat is written to the inbox; major experiences such as action outcomes and agenda events are appended to the timeline (D360) | No |
+| 3. Set focus | Attention selects the most important item to handle now according to rules | No |
+| 4. Think | Assemble context and call the planner for suggestions: whether to act, what to do, and what outcome to expect; when speech is needed, the replyer then puts it into human-like words | Yes, only when needed |
+| 5. Pass security checks | Check permissions, budget, and risk level; ask the user when necessary | No |
+| 6. Act | The action layer executes, and the outcome returns as new perception at step 2 | Depends on the action |
+| 7. Compare outcomes | Feedback compares expectations with results and updates confidence, hormones, mood, skills, and impressions of people | Occasionally (when judgment is needed) |
+| 8. When idle | Choose to rest, organize, advance the agenda, or talk to someone according to bodily state | Depends |
 
-节奏：有新感知时立即跳一拍；没有时定时跳（例如每分钟一次），只做第 1–3 步和第 8 步的判断。
+Timing: when new perception arrives, immediately run another beat; otherwise, run on a timer (for example, once per minute), performing only the checks for steps 1–3 and 8.
 
-**心跳本身是普通代码，不花 token。只有需要思考时才调用器官。** 这是控制成本的关键。
-
----
-
-## 4. 一条消息的旅程
-
-举个例子：用户在网页上说"今天面试被拒了"。
-
-1. **通道**：网页通道把它转成一条"感知"：来源是网页，账号是用户，可信度高，可见范围是"用户私聊"。
-2. **时间线**：追加一条记录。
-3. **注意力**：用户的消息优先级最高，成为当前焦点。如果它正在做优先级更低的事，那件事暂停排队。
-4. **组装上下文**：身份事实和人设、身体状态摘要、用户的人物档案、相关记忆（比如上周提过在准备面试）、最近的时间线。记忆和工作记忆摘要保持完整，不按可见范围裁剪；可见范围只作来源标记（D218）。
-5. **规划器**：给出建议——意图是安慰并问问细节，预期是用户愿意多说一些，不需要别的行动。
-6. **回复器**：按表达风格把意图写成拟人的话：口语、短句，可能分两条发。
-7. **安全检查**：通过。**行动**：经网页通道发出。
-8. **反馈**：用户回复后，判断器官评估反应。预期达成，"愉悦"略微上升；用户的档案追加"面试受挫"；日程新增"过两天问问后续"。
+**The heartbeat itself is ordinary code and costs no tokens. Organs are called only when thought is needed.** This is key to controlling costs.
 
 ---
 
-## 5. 没人找它的时候
+## 4. The Journey of a Message
+
+For example, the user says on the web interface, "I was rejected after an interview today."
+
+1. **Channel**: The web channel turns it into a piece of "perception": its source is the web, the account is the user, its trust level is high, and its visibility is "user private chat."
+2. **Timeline**: Append a record.
+3. **Attention**: The user's message has the highest priority and becomes the current focus. If it is doing something lower-priority, that task is paused and queued.
+4. **Assemble context**: Identity facts and persona, a bodily-state summary, the user's people record, relevant memories (for example, that they mentioned preparing for an interview last week), and recent timeline events. Memories and working-memory summaries remain intact and are not trimmed by visibility; visibility is only a source marker (D218).
+5. **Planner**: Suggest an intent to comfort the user and ask for details; expect that the user may share more; no other action is needed.
+6. **Replyer**: Express the intent in human-like language according to the expression style: conversational, short sentences, perhaps sent as two messages.
+7. **Safety check**: Pass. **Action**: Send through the web channel.
+8. **Feedback**: After the user replies, an evaluation organ assesses the reaction. The expectation was met, so "joy" rises slightly; append "disappointed after an interview" to the user's record; add "ask how it went in a couple of days" to the agenda.
+
+---
+
+## 5. When Nobody Contacts It
 
 ```text
-空闲
- ├─ 精力低？                              → 休息，不发起任何花钱的事
- ├─ 夜间且空闲？                          → 整理：写日记、沉淀记忆、更新人物印象
- ├─ 日程里有到期的事？                    → 去做
- ├─ 时机合适、有可联系的对象和想说的事？  → 主动联系
- └─ 都不是                                → 按兴趣做点小探索（查资料、读文章），有收获就记进日程
+Idle
+ ├─ Low energy?                              → Rest; do not initiate anything that costs money
+ ├─ Free at night?                           → Organize: write a diary, consolidate memories, update impressions of people
+ ├─ Is something in the agenda due?          → Do it
+ ├─ Is the timing right, with someone to contact and something to say? → Reach out proactively
+ └─ None of the above                        → Explore a little based on interests (research, read an article); add anything useful to the agenda
 ```
 
-"时机合适"由规则判断：不在用户的休息时段，今天主动联系的次数没超限；以后开启"用户状态"信号后，还会避开用户打游戏的时候。所有自主行为都受精力和频率上限约束。
+Rules determine whether the "timing is right": it is not during the user's rest period, and the daily proactive-contact limit has not been exceeded. If the "user state" signal is enabled later, it will also avoid contacting the user while they are gaming. All autonomous behavior is constrained by energy and frequency limits.
 
 ---
 
-## 6. 时间尺度
+## 6. Time Scales
 
-| 尺度 | 时长 | 做什么 |
+| Scale | Duration | Activities |
 |---|---|---|
-| 反应 | 秒 | 回复消息、执行动作 |
-| 情绪起伏 | 分钟 | 激素被事件触发，再按半衰期慢慢消退 |
-| 日常 | 分钟到小时 | 推进日程、主动社交、小探索 |
-| 睡眠整理 | 每天 | 写日记，然后回顾经历并调整人设（D80、D81）；记忆索引随时建，人物印象和技能复盘等对应阶段再定 |
-| 成长 | 周到月 | 每周、每月回顾；技能积累、关系变化、对自己擅长什么的认识变化 |
+| Reaction | Seconds | Reply to messages, execute actions |
+| Emotional fluctuation | Minutes | Events trigger hormones, which then gradually decay according to their half-lives |
+| Daily life | Minutes to hours | Advance the agenda, socialize proactively, explore |
+| Sleep organization | Daily | Write a diary, then review experiences and adjust the persona (D80, D81); memory indexes are built continuously, while people impressions and skill reviews will be defined in their respective phases |
+| Growth | Weeks to months | Weekly and monthly reviews; build skills, change relationships, and change what it knows about its strengths |
 
 ---
 
-## 7. 在你电脑上怎么跑
+## 7. How It Runs on Your Computer
 
 ```text
-你的电脑（例如一台带独立显卡的笔记本）
-├── AureusBot 核心进程（Python，只能有一个）
-│   ├── 通道：终端 / 网页 / 以后的 QQ 等
-│   ├── 记忆：先用简易版，以后换成 A_memorix（作为库运行在核心进程里）
-│   └── 器官：调用云端 API 或本地模型
-├── 观察台（Streamlit，只读数据库）           给你看它的内部状态
-├── 本地模型服务（Ollama，用显卡）           向量化、轻量判断
-└── 受限操作沙箱（Phase 4，D314）
-    └── Windows-MCP                            它的"手"只在个人工作目录与白名单内操作，
-                                               按 Manual / Auto / Bypass 审批；以后可迁到独立主机或虚拟机
+Your computer (for example, a laptop with a discrete GPU)
+├── AureusBot core process (Python; only one instance)
+│   ├── Channels: terminal / web / QQ and others in the future
+│   ├── Memory: simple version first, later replaced by A_memorix (running as a library in the core process)
+│   └── Organs: call cloud APIs or local models
+├── Observatory (Streamlit, read-only database access)   Shows you its internal state
+├── Local model service (Ollama, uses the GPU)           Embeddings and lightweight judgments
+└── Restricted-operation sandbox (Phase 4, D314)
+    └── Windows-MCP                                  Its "hands" operate only within the personal work directory and allowlist,
+                                                     with Manual / Auto / Bypass approvals; may later move to a dedicated host or VM
 ```
 
-笔记本合盖、关机时，它就真的在"睡觉"——醒来后会知道自己睡了多久。
+When the laptop lid is closed or the computer is shut down, it really does "sleep"—after waking, it knows how long it slept.
 
-如果以后想让它 24 小时在线，可以把核心搬到一台常开的小主机上，笔记本的显卡变成"有时在线的器官"。这是一个待定决定，见 [10-decisions.md](10-decisions.md)。
+If you want it online 24 hours a day in the future, the core can move to an always-on small computer, while the laptop's GPU becomes an "organ that is sometimes online." This decision is still pending; see [10-decisions.md](10-decisions.md).
 
 ---
 
-## 8. 它的"家"：数据目录
+## 8. Its "Home": The Data Directory
 
 ```text
 data/
-├── aureus.db      核心数据库：时间线、身体记录、人际、日程、反馈、账本、审计
-├── logs/          运行日志（文本文件，按大小滚动；出问题时先看这里）
-├── diary/         每日日记（Markdown，你可以直接打开读）
-├── memory/        A_memorix 的数据
-├── skills/        技能，每个技能一个文件夹
-└── snapshots/     定期快照，用于恢复
+├── aureus.db      Core database: timeline, body records, people, agenda, feedback, ledger, audit
+├── logs/          Runtime logs (text files, rotated by size; check here first when something goes wrong)
+├── diary/         Daily diary (Markdown, which you can open and read directly)
+├── memory/        A_memorix data
+├── skills/        Skills, one directory per skill
+└── snapshots/     Periodic snapshots for recovery
 config/
-├── identity.example.toml  身份配置模板（进 git）
-├── identity.toml          用户的个人设定：身份事实和四层人设（不进 git）
-└── aureus.toml            运行配置：模型、预算、通道等
-secrets.vault      加密的密钥库（D36），不进 git
-secrets.key        主密钥（D36），不进 git
-.env               旧的明文密钥，最低优先级回退（D36），不进 git
+├── identity.example.toml  Identity configuration template (in git)
+├── identity.toml          User's personal settings: identity facts and four persona layers (not in git)
+└── aureus.toml            Runtime configuration: models, budget, channels, etc.
+secrets.vault      Encrypted secret vault (D36), not in git
+secrets.key        Master key (D36), not in git
+.env               Legacy plaintext secrets, lowest-priority fallback (D36), not in git
 ```
 
-> 上图是**数据根目录**里的样子（D28、D31）：源码运行默认位于项目根目录的 `aureus_home/`，位置可由 `--home` 或 `AUREUS_HOME` 覆盖，见 [14-user-data.md](14-user-data.md)。升级软件保留此文件夹，移动项目时可整体带走。
+> The diagram above shows the contents of the **data root** (D28, D31): when run from source, it defaults to `aureus_home/` in the project root. Its location can be overridden with `--home` or `AUREUS_HOME`; see [14-user-data.md](14-user-data.md). This directory is preserved when upgrading the software and can be moved along with the project.
 
-**`data/` 就是它本身。** 备份 `data/` 就是备份它；同时运行两份 `data/` 是被禁止的，这就是"唯一"在工程上的含义。
+**`data/` is the entity itself.** Backing up `data/` backs it up; running two copies of `data/` simultaneously is prohibited. This is what "uniqueness" means in engineering terms.
 
 ---
 
-## 9. 数据流规则
+## 9. Data-Flow Rules
 
 ```text
-通道只做翻译：不做决定，不存长期状态
-器官只给建议：不直接写任何状态
-状态写入必须走对应子系统的接口，并记入时间线
-所有行动先过安全检查再执行，结果回到时间线
-时间线只追加：不改、不删，更正也以新记录追加
-身份事实和不变人格只有用户能改；另外三层人设它能按规则改，每次都留痕
-所有"现在几点"都从时钟对象取，不直接读系统时间（实验时可以加速时间）
+Channels only translate: they do not decide or store long-term state
+Organs only make suggestions: they do not write state directly
+State writes must use the corresponding subsystem interface and be recorded in the timeline
+All actions pass safety checks before execution, and their outcomes return to the timeline
+The timeline is append-only: never edit or delete; corrections are appended as new records
+Only the user may change identity facts and immutable personality; the other three persona layers may change according to rules, with every change recorded
+Get all "what time is it now?" values from the clock object; do not read system time directly (time may be accelerated in experiments)
 ```
 
 ---
 
-## 10. 可实验性
+## 10. Experimentability
 
-第一部分要做验证实验，所以下面四点从 Phase 0 起就是架构的一部分，不是事后补的测试代码：
+Part One requires validation experiments, so the following four capabilities are part of the architecture from Phase 0; they are not test code added afterward:
 
-| 能力 | 做法 | 用途 |
+| Capability | Implementation | Purpose |
 |---|---|---|
-| 可注入时钟 | 所有子系统都从同一个时钟对象取时间 | 实验时加速时间，几小时跑完"一个月" |
-| 可替换器官 | 器官接口统一，实验时可以换成"假器官"：返回预设结果，报告虚拟用量 | 不花钱、可重复地跑实验 |
-| 机制开关 | 每个身体信号、激素、心情、反馈、注意力规则都能在配置里单独关闭 | 开关对比（消融） |
-| 全量记录 | 状态变化全部进时间线，花费全部进账本 | 实验指标直接从数据库算出来，结果可复现 |
+| Injectable clock | All subsystems obtain time from the same clock object | Accelerate time in experiments and run "a month" in a few hours |
+| Replaceable organs | Organs use a unified interface; experiments can replace them with "fake organs" that return preset results and report virtual usage | Run experiments repeatedly at no cost |
+| Mechanism switches | Every bodily signal, hormone, mood, feedback, and attention rule can be disabled independently in configuration | On/off comparisons (ablation) |
+| Complete records | All state changes go into the timeline and all costs into the ledger | Calculate experiment metrics directly from the database and reproduce results |
 
-详见 [12-kernel.md](12-kernel.md) 第 6 节。
+See Section 6 of [12-kernel.md](12-kernel.md) for details.
 
 ---
 
-## 11. 关键设计决定
+## 11. Key Design Decisions
 
-| 决定 | 理由 |
+| Decision | Reason |
 |---|---|
-| 独立进程，不做 MaiBot 插件 | 唯一的个体必须位于所有聊天之上 |
-| 平台只是通道，用户的主通道是自家网页 | 平台随时可能失去，也有各种限制 |
-| 心跳是代码，器官按需调用 | 让它"一直在"，又不至于一直花钱 |
-| 时间线只追加、带可见范围 | 连续性和信息边界的地基，事后补很难 |
-| 身体信号挂在真实数据上 | 没有装饰 |
-| 实验能力从 Phase 0 起内建 | 验证实验要可复现、成本低 |
-| 器官支持多协议，用 litellm | D24 |
-| 激素用代码实现，不交给大模型 | D20，"没有装饰" |
+| Independent process, not a MaiBot plugin | A unique individual must exist above all chats |
+| Platforms are only channels; the user's primary channel is a first-party web interface | Platforms can disappear at any time and impose various restrictions |
+| Heartbeat is code; organs are called on demand | Keep it "always present" without spending money continuously |
+| Append-only timeline with visibility metadata | The foundation of continuity and information boundaries; difficult to add afterward |
+| Bodily signals are tied to real data | Nothing is decorative |
+| Experiment capabilities are built in from Phase 0 | Validation experiments must be reproducible and inexpensive |
+| Organs support multiple protocols through litellm | D24 |
+| Hormones are implemented in code, not delegated to a large model | D20, "nothing is decorative" |
 
-完整的决策记录见 [10-decisions.md](10-decisions.md)。
+See [10-decisions.md](10-decisions.md) for the complete decision record.

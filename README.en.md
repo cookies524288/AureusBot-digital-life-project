@@ -2,7 +2,7 @@
 
 **An independent digital life.**
 
-[中文版](README.md)
+[Chinese version](README.md)
 
 AureusBot runs on your own computer, independently of any chat platform. Models interpret messages, propose plans and compose replies. The kernel decides whether to act: body signals, emotions and feedback from earlier actions affect attention and reply strategy, not just the dashboard.
 

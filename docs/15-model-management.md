@@ -1,180 +1,180 @@
-# 15 · 模型管理
+# 15 · Model Management
 
-> 2026-11-16 新增（D30）。设计参考 MaiBot 的模型配置（`src/config/model_configs.py`，GPL-3.0，只参考结构，不复制代码）。
+> Added 2026-11-16 (D30). Design reference: MaiBot model configuration (`src/config/model_configs.py`, GPL-3.0; structure only, no code copied).
 
 ---
 
-## 1. 目标
+## 1. Goals
 
-- 用户可以自由选择模型和服务商，项目里不写死任何具体模型名；
-- 服务商、密钥、模型、价格统一存放在一处，换模型只改配置，不改代码；
-- 支持 D24 规定的四种协议：OpenAI、OpenAI Responses、Anthropic、Gemini（底层用 litellm）。
+- Users can freely choose models and providers; no specific model name is hard-coded in the project.
+- Providers, keys, models, and prices are stored in one place. Switching models requires configuration changes, not code changes.
+- Supports the four protocols specified by D24: OpenAI, OpenAI Responses, Anthropic, and Gemini (using litellm underneath).
 
-## 2. 三层结构
+## 2. Three-Layer Structure
 
-| 层 | 管什么 | 主要字段 |
+| Layer | Responsibility | Main fields |
 |---|---|---|
-| 服务商 `providers` | 去哪里调用、怎么认证 | `name`、`base_url`、`protocol`、`api_key_ref` / `api_key_env`、`timeout_seconds`（默认 120 秒，D135）、`first_token_timeout_seconds`、`max_retry` |
-| 模型 `models` | API供应商提供的某个具体模型 | `name`（自己起的名字）、`identifier`（API供应商给的模型标识）、`provider`、`kind`（`llm` / `embedding`）、`vision`（仅 `llm` 可开启，默认关闭）、`price_in`、`price_out`、`price_cache_in`（元 / 百万 token，可选，只用来显示估算费用，D37）、`temperature`、`max_tokens`、`reasoning_levels`（该模型支持的思考等级） |
-| 器官 `organs` | 每个器官用哪些模型 | 器官名（`planner`、`replyer`、`judge`、`summarizer`、`vision`……）、`models`（按名字引用，有顺序）、`strategy`（`sequential` / `balance` / `random`）、`max_tokens`、`temperature`、`reasoning_effort`（可选的思考等级） |
+| Provider `providers` | Where and how to make requests | `name`, `base_url`, `protocol`, `api_key_ref` / `api_key_env`, `timeout_seconds` (120-second default, D135), `first_token_timeout_seconds`, `max_retry` |
+| Model `models` | A specific model provided by an API provider | `name` (user-defined), `identifier` (provider's model identifier), `provider`, `kind` (`llm` / `embedding`), `vision` (can only be enabled for `llm`, disabled by default), `price_in`, `price_out`, `price_cache_in` (currency per million tokens, optional, used only to display estimated cost, D37), `temperature`, `max_tokens`, `reasoning_levels` (levels supported by the model) |
+| Organ `organs` | Which models each organ uses | Organ name (`planner`, `replyer`, `judge`, `summarizer`, `vision`, etc.), `models` (ordered references by name), `strategy` (`sequential` / `balance` / `random`), `max_tokens`, `temperature`, `reasoning_effort` (optional reasoning level) |
 
-旧配置中的 `kind = "vision"` 会读成 `kind = "llm"` 加 `vision = true`。视觉字段记录模型能力，当前测速始终发送纯文本。
+Legacy configuration with `kind = "vision"` is read as `kind = "llm"` plus `vision = true`. The vision field records model capability; current benchmarks always send plain text.
 
-服务商不写 `timeout_seconds` 时默认 120 秒（D135，取代 D132 的 90 秒），显式配置优先；判断器官的超时默认也是 120 秒。
+If `timeout_seconds` is omitted for a provider, the default is 120 seconds (D135, replacing D132's 90 seconds); an explicit setting takes precedence. The default timeout for an organ's judgment is also 120 seconds.
 
-普通流式请求从开始发起到第一个数据块最多等待 `first_token_timeout_seconds`（D148）。省略时取 30 秒与该服务商总时限中的较小值，旧配置即使总时限只有 5 秒也能加载；显式值须为 0（关闭首包时限）或 5～120 秒，且非零值严格小于总时限。首包后仍受整次请求的总时限约束。非流式只用总时限；手动测速继续使用原来的 20 秒流式提前切换规则（D131、D135）。普通请求首包超时记录实际失败并按现有重试/顺延规则处理，不发送半截回复，也不触发已有的「空流改非流式」路径。
+An ordinary streaming request waits at most `first_token_timeout_seconds` from request start until the first data chunk (D148). If omitted, it uses the lesser of 30 seconds and the provider's total timeout, so legacy configuration still loads even if its total timeout is only 5 seconds. An explicit value must be 0 (disable the first-token timeout) or 5–120 seconds, and a nonzero value must be strictly less than the total timeout. After the first token, the total request timeout still applies. Non-streaming requests use only the total timeout; manual benchmarks retain the existing 20-second streaming early-switch rule (D131, D135). A first-token timeout on an ordinary request records a real failure and follows existing retry/fallback rules; it does not send a partial reply or trigger the existing “empty stream to non-streaming” path.
 
-业务大模型调用的 `max_retry` 是首发之外的重试次数（D379）。默认 2，设为 3 时遇到 HTTP 5xx、连接中断或超时最多首发加三次，每次重试前等一秒。设为 0 不做瞬时故障重试。HTTP 4xx（含 429）不在同一路线重试。空流改非流式是独立的协议切换。每次实际请求单独记账，单轮时限和取消仍可提前结束重试。
+For business model calls, `max_retry` is the number of retries beyond the initial request (D379). The default is 2; if set to 3, an HTTP 5xx, connection interruption, or timeout can result in up to one initial request plus three retries, with a one-second wait before each retry. Setting it to 0 disables transient-failure retries. HTTP 4xx responses (including 429) are not retried on the same route. Switching an empty stream to non-streaming is a separate protocol transition. Each actual request is recorded separately, and the per-round deadline and cancellation can still end retries early.
 
-`[circuit_breaker]` 属于 `models.toml` 顶层，默认 `enabled = true`、`failure_threshold = 3`、`cooldown_seconds = 60`。业务器官按模型名共用熔断状态（D346）：同一模型被多个器官引用时共享连续失败数与冷却，不同模型即使挂在同一服务商下也互不影响。大模型按整组请求的最终结果计一次成败，连续失败到门槛后，先跳过该模型，冷却结束只允许一次探测请求；成功将失败数清零，失败重新冷却。熔断跳过留下原因日志，不生成用量账本项，整轮只有熔断跳过不算安全网关的连续失败。其它模型和预算、急停、权限照常。手动测速不受这个熔断影响。配置热切换后新器官使用新配置的熔断状态，在途的旧器官继续使用它的原状态。
+`[circuit_breaker]` is a top-level section in `models.toml`, with defaults `enabled = true`, `failure_threshold = 3`, and `cooldown_seconds = 60`. Business organs share circuit-breaker state by model name (D346): if several organs reference the same model, they share its consecutive-failure count and cooldown; different models remain independent even when they use the same provider. A large-model call counts one success or failure based on the final result of the whole request group. Once failures reach the threshold, that model is skipped; after cooldown, only one probe request is allowed. Success clears the failure count; failure starts a new cooldown. A circuit-breaker skip logs its reason but creates no usage-ledger entry; a round consisting only of circuit-breaker skips does not count as a consecutive failure for the safety gateway. Other models, budgets, emergency stop, and permissions continue to apply. Manual benchmarks are not affected by this breaker. After a hot configuration switch, new organs use the new breaker state while in-flight old organs retain their old state.
 
-`aureus.toml` 的 `[heartbeat] thought_deadline_seconds` 默认 180 秒，填 0 关闭，启用范围 30～900 秒。装配和模型热切换时，启用的单轮时限须大于各服务商启用的生效首包时限。它从开始生成规划/回复计时，也覆盖定时回看；到期只取消这轮生成，记录「思考超时」，不产生假的投递记录，也不清掉先前已排队的分段。
+`aureus.toml` `[heartbeat] thought_deadline_seconds` defaults to 180 seconds; 0 disables it and the enabled range is 30–900 seconds. During assembly and model hot switching, an enabled per-round deadline must exceed the effective first-token timeout of every enabled provider. Timing starts when planning/reply generation begins and also includes scheduled revisits. On expiry, only that generation round is cancelled and “thinking timed out” is recorded; no fake delivery record is created, and previously queued segments are not cleared.
 
-换模型：只改 `organs` 里引用的名字。加新服务商：在 `providers` 加一项，并用 `aureus keys set` 录入密钥（D36）。
+To switch models, change only the referenced names under `organs`. To add a provider, add an entry under `providers` and use `aureus keys set` to enter its key (D36).
 
-思考等级（D173）：模型通过 `reasoning_levels` 声明支持的等级，并用 `extra_params.reasoning_effort` 选择常用等级。器官未选择时沿用模型配置；选择具体等级时，须在所有启用的引用模型上可用，并覆盖模型的思考设置。「模型默认」不发送思考参数；器官用 `reasoning_effort = "default"` 明确选择此行为。「关闭」（`none`）会发送厂商的关闭参数，只在已核对的厂商端点与具体型号上提供，并不等于省略参数。各协议的离线请求体见 [3.80](tasks/3.80-model-config.md#d173-协议与迁移复验)。
+Reasoning levels (D173): models declare supported levels through `reasoning_levels`, and common levels are selected through `extra_params.reasoning_effort`. If an organ does not select a level, it inherits the model configuration. A specific organ-level selection must be available on every enabled referenced model and overrides each model's reasoning setting. “Model default” sends no reasoning parameter; an organ explicitly selects this behavior with `reasoning_effort = "default"`. “Off” (`none`) sends the provider's disabling parameter. This is available only for verified provider endpoints and specific models, and is not equivalent to omitting the parameter. Offline request bodies for each protocol are documented in [3.80](tasks/3.80-model-config.md#d173-protocol-and-migration-recheck).
 
-旧配置的显式等级和原生思考参数保留。旧 `thinking = true` 且没有指定思考参数，读取时视为 `medium`；只有 `thinking = false` 则使用模型默认。读取不改文件；下次有实际模型配置变更并保存时去除旧开关，仍使用原有 TOML 结构。
+Explicit levels and native reasoning parameters in legacy configuration are preserved. If legacy `thinking = true` has no reasoning parameter, it is read as `medium`; if only `thinking = false` is present, model default is used. Reading does not modify the file. The legacy switch is removed on the next actual model-configuration change and save; the existing TOML structure is retained.
 
-## 3. 存放位置
+## 3. Storage Locations
 
-- `<数据根目录>/config/models.toml`：服务商、模型、器官，不含密钥，可以放心导出和分享。模板是仓库里的 `config/models.example.toml`（步骤 0.5 创建）。
-- `<数据根目录>/secrets.vault`：加密的通用密钥库；解开它的主密钥放在同目录的 `secrets.key`（D36、D87，见第 7 节）。网页按名称选择 API key，`providers` 保存 `api_key_ref = "库内稳定 id"`；改名不破坏引用。旧 `api_key_env = "AUREUS_KEY_某某"` 继续支持环境变量 > `secrets.vault` > `.env`，两个字段互斥，均不写密钥原文。
-- 与 MaiBot 的区别：MaiBot 把密钥直接写在配置文件里。我们改成只引用密钥的名字，密钥本身放在加密的密钥库里（D36），这样导出配置不会带出密钥。
+- `<data root>/config/models.toml`: providers, models, and organs; contains no keys and is safe to export and share. The template is `config/models.example.toml` in the repository (created in step 0.5).
+- `<data root>/secrets.vault`: encrypted general-purpose key vault; its master key is stored beside it in `secrets.key` (D36, D87; see §7). The web interface selects an API key by name, while `providers` stores `api_key_ref = "stable id in vault"`; renaming does not break references. Legacy `api_key_env = "AUREUS_KEY_..."` remains supported with precedence environment variable > `secrets.vault` > `.env`. The two fields are mutually exclusive and neither stores the key plaintext.
+- Difference from MaiBot: MaiBot writes keys directly in configuration files. We store only key references there and keep the keys themselves in an encrypted vault (D36), so exported configuration does not expose keys.
 
-## 4. 校验与安全
+## 4. Validation and Security
 
-- 模型引用了不存在的服务商：拒绝保存和启动，报中文错误。D86 起器官可以没有模型，也可以保留已删除模型的名字；网页明确提示「xx未配置模型」或「xx引用了不存在的模型」，实际调用只使用仍存在的模型，没有可用路线时不发送请求。
-- 价格可选（D37）：账本和预算按 token 计，不靠价格运作；填了价格只用来在账本里显示估算费用，不参与限额判断。
-- 某个服务商的密钥缺失：该服务商下的模型标记为不可用，调用前就拒绝，不发出空请求。器官的列表里还有可用模型时顺延，一个都没有则报错。
-- 日志和报错里不出现密钥（沿用 `common` 的密钥过滤）。这层过滤只挡「启动时已知的密钥原文」，URL 编码、截断或拆开拼接过的挡不住，所以代码不能主动把密钥写进日志，过滤只是兜底。
+- If a model references a nonexistent provider, saving and startup are rejected with a Chinese-language error. Since D86, an organ may have no models or retain the name of a deleted model; the web interface clearly reports “xx has no configured model” or “xx references a nonexistent model.” Actual calls use only models that still exist; no request is sent if no route is available.
+- Prices are optional (D37): the ledger and budgets operate on token counts, not prices. Configured prices are used only to show estimated cost in the ledger and do not affect limit checks.
+- If a provider's key is missing, its models are marked unavailable and rejected before calling; no empty request is sent. If the organ's list contains another available model, processing continues with it; if none are available, an error is raised.
+- Keys must not appear in logs or errors (using the `common` secret filter). This filter only catches plaintext key values known at startup; it cannot catch URL-encoded, truncated, or split/recombined forms. Therefore code must never write keys to logs; filtering is only a safeguard.
 
-## 5. 已有能力与后续扩展
+## 5. Existing Capabilities and Future Extensions
 
-- 预算档位（Phase 1）：器官的模型列表按「从贵到便宜」排列，精力低时改用靠后的模型，不需要新机制。已在 1.6 实现：正常档从第一个模型开始，节省档从第二个，低电量和透支保护从最后一个，不可用时先往更便宜的试、再往更贵的试（D59）。
-- 模型与器官配置热重载已按 D86 实现：网页自动保存后，后续调用立即使用新路线；进行中的调用沿用原器官，安全网关和账本不重建。热重载先在工作线程校验、构造与加载，文件写入成功才切换；失败保留原文件和原器官。D87 起网页密钥改动也刷新内存，无需重启；运行配置及 CLI 跨进程密钥改动仍需重启。
-- 网页模型库会为已配置的 API供应商获取可选模型，支持手动刷新和填写模型标识符。
-- 模型库的闪电按钮为已保存模型发起一次测试。对话模型显示首字延迟，嵌入模型显示向量响应耗时。请求经过运行中的安全网关并记入用量，假器官模式禁用真实测速。
-- 导入 MaiBot 的模型配置：由 `tools/migrate/` 提供转换命令，用户自己运行。密钥由用户用 `aureus keys set` 自己录入，转换工具不搬运密钥。
-- MaiBot 控制台的公开模板源码里带有第三方预置的密钥，我们既不复制也不使用。
+- Budget tiers (Phase 1): organ model lists are ordered from most expensive to least expensive, and lower energy selects a later model; no new mechanism is needed. Implemented in 1.6: normal tier starts with the first model, savings tier with the second, and low-energy/overdraft-protection tiers with the last. If a model is unavailable, try cheaper models first, then more expensive ones (D59).
+- Model and organ configuration hot reload was implemented under D86: after the web interface auto-saves, subsequent calls immediately use the new route; in-flight calls retain the old organ, and the safety gateway and ledger are not rebuilt. Hot reload validates, constructs, and loads in a worker thread, then switches only after the file write succeeds; on failure it retains the original file and organ. Since D87, web key changes also refresh memory without a restart; runtime configuration and cross-process CLI key changes still require a restart.
+- The web model catalog fetches available models from configured API providers, supports manual refresh, and allows entering model identifiers directly.
+- The model catalog's lightning button runs a one-time test for a saved model. Chat models show time to first token; embedding models show vector response time. Requests pass through the running safety gateway and are recorded in usage. Real benchmarks are disabled in fake-organ mode.
+- MaiBot model configuration import: `tools/migrate/` provides a conversion command for the user to run. The user enters keys themselves with `aureus keys set`; the conversion tool does not transfer keys.
+- Public template source code in the MaiBot console contains third-party preset keys; we neither copy nor use them.
 
-### 回复链路测量（3.66）
+### Reply Pipeline Measurements (3.66)
 
-- 观察页「近期记录」的轮次详情显示 `stage_timings`（毫秒）：入队等待、防抖、组装上下文、规划、生成回复、分段，以及入队到首次/全部投递确认。防抖是入队等待的一部分，不要把两项相加；规划/回复包括各自准备和等待，同一轮再审累加。未确认全数分段不填全部投递时间；没发生的模型阶段不填 0，已发生但不足 1 毫秒可能显示 0。平台后续独立表情不纳入主回复正文投递。
-- `channel_wait_ms` 从通道收件到写入时间线，旧进程停机期间按本次醒来时间截断；`total_end_to_end_ms` 是通道收件等待与入队至首次投递之和，仅首次投递确认后出现。`gateway_wait_ms`（并发许可与安全检查）和 `bookkeeping_ms`（账本/审计收尾）是器官阶段的子集，不要与规划/回复阶段相加。
-- `expression_recall_ms` 是生成回复阶段中的表达召回用时，`memory_recall_ms` 是组装上下文或规划阶段中的记忆召回用时。两项子阶段按实际等待累加，仅用于观察；总用时沿用原有计算，旧记录缺少字段时不显示。
-- HTTP 客户端保留回环/远端各自的共享连接池，同一服务商连续请求复用，池按地址维护套接字，非 OpenAI 兼容协议仍由 litellm 管理自己的连接。`DEBUG` 日志 `model_http_client` 记录按服务商的客户端复用，不把它当成单条套接字一定复用。`model_prompt_measurement` 记系统消息开头的字节数、仅本进程可比较的随机密钥指纹、实际报告的输入和缓存 token；`None` 表示未报告，不等于 0。日志不带提示词、密钥、请求体或回复正文。
-- `[heartbeat] short_reply_skip_split_max_chars = 0` 默认不跳过；设为正数（最多 500）时，可见正文不超此字数就整条发，不调用快速模型建议切点。`typing_speed_multiplier = 1.0` 保持原速；已有分段打字延迟开启时才应用 0.1～10 的倍率，例如 2 表示等待减半。两项互不依赖，保存运行配置后重启生效。
-- 真实对比由维护者单独授权。用隔离数据、同一服务商、同一模型与合成材料，对照版本各跑一组冷请求和随后顺序运行的热请求；记录模型和配置、缓存命中字段是否可用、所有超时/拒绝次数。统计阶段毫秒的 p50/p90，以及首段和末段到达时间，区分请求重试与打字延迟；切换一个开关时其余条件不动。没有成对样本不宣称更快。
+- The round detail in the monitor page's “Recent Records” displays `stage_timings` in milliseconds: queue wait, debounce, context assembly, planning, reply generation, segmentation, and time from queueing to first/all delivery confirmations. Debounce is part of queue wait; do not add the two. Planning/reply timing includes each stage's preparation and waiting, and repeated reviews in the same round accumulate. Do not populate total delivery time until every segment is confirmed. A model stage that did not occur is omitted, not set to 0; a stage that occurred but took less than 1 ms may show 0. Subsequent standalone platform reactions are not included in main reply-text delivery.
+- `channel_wait_ms` measures from channel receipt to timeline write; for downtime of an old process, the interval is truncated to the current wake-up time. `total_end_to_end_ms` is channel-receipt wait plus time from queueing to first delivery, and appears only after first-delivery confirmation. `gateway_wait_ms` (concurrency permit and safety checks) and `bookkeeping_ms` (ledger/audit finalization) are subsets of organ timing; do not add them to planning/reply timing.
+- `expression_recall_ms` is expression retrieval time within reply generation; `memory_recall_ms` is memory retrieval time within context assembly or planning. These substage times accumulate actual waits and are observational only; total timing keeps its existing calculation. Old records without these fields do not display them.
+- HTTP clients keep separate shared connection pools for loopback and remote destinations; consecutive requests to the same provider reuse the pool, which maintains sockets by address. Non-OpenAI-compatible protocols continue to have their own connections managed by litellm. The `DEBUG` `model_http_client` log records client reuse by provider; it does not prove that an individual socket was reused. `model_prompt_measurement` records the byte count of the start of the system message, a random key fingerprint comparable only within the current process, and input/cache token counts actually reported. `None` means not reported, not 0. Logs do not include prompts, keys, request bodies, or reply text.
+- `[heartbeat] short_reply_skip_split_max_chars = 0` means no skipping by default. When set to a positive number (up to 500), visible text at or below that character count is sent as one piece without asking the fast model to suggest split points. `typing_speed_multiplier = 1.0` preserves the original speed; a multiplier from 0.1 to 10 applies only when existing per-segment typing delays are enabled—for example, 2 halves the wait. The settings are independent and take effect after saving runtime configuration and restarting.
+- Real comparisons require separate maintainer authorization. Use isolated data, the same provider, model, and synthetic material; run one set of cold requests and then ordered warm requests for each version. Record model/configuration, cache-hit field availability, and all timeout/rejection counts. Calculate p50/p90 stage durations and first/last segment arrival times; distinguish request retries from typing delay. Change only one switch at a time. Do not claim an improvement without paired samples.
 
-### 图片嵌入输入格式（3.60a）
+### Image Embedding Input Format (3.60a)
 
-图片嵌入默认按 Jina 的多模态格式发送 `{"image": "<base64>"}`。使用 OpenAI 兼容的本地图片嵌入服务（例如本机 LocalEmbed/chinese-clip）时，在模型上写：
+Image embeddings use Jina's multimodal format `{"image": "<base64>"}` by default. For an OpenAI-compatible local image embedding service (for example, local LocalEmbed/chinese-clip), set this on the model:
 
 ```toml
 [models.extra_params]
 image_embedding_input = "{data_uri}"
 ```
 
-发送格式改为 `input: ["data:image/<mime>;base64,..."]`，沿用 MaiBot 的配置键。该键只允许用于 `kind = "image_embedding"` 的模型，值只允许 `"{data_uri}"`；模型测速展示的输入会按实际格式显示。GIF/WebP 仍先取第一帧转 PNG（D143）。
+The outgoing format becomes `input: ["data:image/<mime>;base64,..."]`, using MaiBot's configuration key. This key is allowed only for models with `kind = "image_embedding"`, and its only allowed value is `"{data_uri}"`; model benchmarks display the input in the actual format used. GIF/WebP are still converted from their first frame to PNG (D143).
 
-## 6. 落地
+## 6. Implementation
 
-步骤 0.7（2026-11-16）已实现，位置都在 `aureus/organs/`：
+Step 0.7 (2026-11-16) is implemented in `aureus/organs/`:
 
-- `model_config.py`：三层配置的读取和校验，D86 起空器官和失效模型引用返回警告，其余错误仍拒绝；
-- `api_keys.py`：按环境变量名取密钥，环境变量优先于 `.env`；
-- `llm_usage.py`：从 litellm 的返回里取 token 用量，按 `models.toml` 里的价格自己算费用，不用 litellm 自带的价格表；
-- `llm_adapter.py`：真实器官 `LLMOrgan`，按器官里的模型顺序尝试，失败顺延，全部失败抛 `OrganCallError`；
-- 仓库里新增 `config/models.example.toml`，`.env.example` 已改成 `AUREUS_KEY_` 开头的变量名。
+- `model_config.py`: reads and validates the three configuration layers. Since D86, empty organs and references to missing models produce warnings; other errors are still rejected.
+- `api_keys.py`: reads keys by environment-variable name, with environment variables taking precedence over `.env`.
+- `llm_usage.py`: reads token usage from litellm responses and calculates costs using prices in `models.toml`, not litellm's built-in price table.
+- `llm_adapter.py`: real organ `LLMOrgan`; tries models in the organ's configured order, proceeds to the next model on failure, and raises `OrganCallError` if all fail.
+- Added `config/models.example.toml` to the repository; `.env.example` now uses variable names beginning with `AUREUS_KEY_`.
 
-测试全部用假的调用函数，不联网、不花钱；真实调用一次需要用户填好密钥并同意。预算上限和账本在步骤 0.8，不在这里。
+Tests use fake call functions only; they do not access the network or spend money. A real call requires the user to enter a key and give consent. Budget limits and the ledger are part of step 0.8, not this step.
 
 ---
 
-## 7. 密钥加密存放（D36）
+## 7. Encrypted Key Storage (D36)
 
-> 2026-11-16 新增，同日修订：密码方案改成密钥文件（环境变量不随数据目录走，可移植性差）。取代第 3 节里「密钥只放 `.env`」的做法：`.env` 降为最低优先级的回退。
+> Added 2026-11-16 and revised the same day: the password scheme was changed to a key file (environment variables do not travel with the data directory and are not portable). This replaces the §3 approach of storing keys only in `.env`; `.env` is now the lowest-priority fallback.
 
-### 7.1 保护什么，不保护什么
+### 7.1 What It Protects and What It Does Not
 
-- 保护：密钥不再明文躺在 `.env` 里。`secrets.vault` 是密文，连密钥的名字都看不出来，单独泄露这个文件（贴出去、截图、误传）读不出密钥。
-- 不保护：整个数据根目录被拿走。`secrets.key` 和 `secrets.vault` 在同一个目录，拿到整个目录就能解开。先这样实现，以后再加强（7.9）。
-- 两个文件都不进 git，也不进导出包（7.7）。
+- Protects: keys are no longer stored in plaintext in `.env`. `secrets.vault` is ciphertext, and even key names are hidden; disclosure of this file alone (for example, by sharing, screenshot, or accidental transfer) does not reveal keys.
+- Does not protect: theft of the entire data root. `secrets.key` and `secrets.vault` are in the same directory, so the entire directory can be decrypted. This is the initial implementation; it may be strengthened later (§7.9).
+- Neither file is included in Git or export packages (§7.7).
 
-### 7.2 两个文件
+### 7.2 The Two Files
 
-- `<数据根目录>/secrets.key`：主密钥（master key，也叫「入口密码」），第一次录入密钥时程序随机生成，用户不用记。内容是 JSON：`format_version`、`protection`（现在只有 `none`，给 7.9 留位置）、`key`（Fernet 格式的随机密钥）。
-- `<数据根目录>/secrets.vault`：加密的密钥库，JSON 外壳（`format_version` 加 Fernet 令牌）。v1 密文为 `{密钥名: 密钥}`；D87 的 v2 为类型化记录列表（id/name/kind/value/legacy_name），名称和类型同样加密。读取 v1 不改文件，首次成功修改时升级到 v2，主密钥不变；升级后不能用只认识 v1 的旧软件读取。
-- 加密用 cryptography 库的 Fernet（带完整性校验），不自己拼算法。主密钥不对或文件被改动，都解密失败，不会读出错的内容。
-- 写入先写临时文件再替换，中途崩溃不留半个文件。`secrets.key` 在类 Unix 系统上设成 0600；Windows 不另外收紧，沿用数据根目录自带的访问控制（D52：数据根目录不要放在别的账户能读的共享位置）。
-- 改密钥库（`set`、`remove`）前先拿同目录下 `secrets.vault.lock` 的文件锁，两个 `keys` 命令同时运行不会丢掉一条；等 10 秒还拿不到就报错，不跳过锁硬写。只读不加锁（D52）。
-- 有 vault 没有 key（或内容不对）：拒绝读取并说明原因，不自动重新生成，也不回退到 `.env`；找回文件还是删掉重录，由用户决定。有 key 没有 vault：当作还没有密钥库。`format_version` 比软件新：拒绝读取（同 D28）。
-- 主密钥丢了无法找回，没有后门；密钥可以去服务商重新申请。
+- `<data root>/secrets.key`: master key (also called the “entry password”), generated randomly by the program when the first key is entered; the user does not need to remember it. It is JSON with `format_version`, `protection` (currently only `none`, reserved for §7.9), and `key` (a random Fernet-format key).
+- `<data root>/secrets.vault`: encrypted key vault with a JSON wrapper (`format_version` and Fernet token). v1 ciphertext is `{key name: key}`; D87's v2 is a list of typed records (`id/name/kind/value/legacy_name`), with names and types encrypted as well. Reading v1 does not modify the file; the first successful modification upgrades it to v2 without changing the master key. After upgrade, older software that understands only v1 cannot read it.
+- Encryption uses Fernet from the `cryptography` library (with integrity verification); do not assemble a custom algorithm. A wrong master key or modified file fails decryption and never returns corrupted content.
+- Writes go to a temporary file and then replace the target, so a mid-write crash does not leave a partial file. On Unix-like systems, `secrets.key` is set to mode 0600. Windows does not tighten permissions separately; it relies on access control on the data root (D52: do not put the data root in a shared location readable by other accounts).
+- Before modifying the vault (`set`, `remove`), acquire a file lock on `secrets.vault.lock` in the same directory, so simultaneous `keys` commands do not lose an update. If the lock is not acquired after 10 seconds, report an error rather than writing without it. Reads do not lock (D52).
+- Vault without key (or with invalid key contents): refuse to read and explain why; do not regenerate automatically or fall back to `.env`. The user decides whether to recover the file or delete it and re-enter the keys. Key without vault: treat as no vault yet. If `format_version` is newer than the software, refuse to read (also D28).
+- A lost master key cannot be recovered; there is no backdoor. The user can request replacement keys from providers.
 
-### 7.3 启动时怎么解锁
+### 7.3 Unlocking at Startup
 
-启动时自动读 `secrets.key` 解开 `secrets.vault`，不需要任何人输入，没人在场也能启动、崩溃后能自动重启。只在启动时做一次，解开的密钥只在内存里，用 `SecretStr` 保存，不进心跳循环（见 D41 第 3 条：心跳不能被慢操作卡住）。
+At startup, automatically read `secrets.key` and use it to unlock `secrets.vault`. No user input is needed, so the application can start unattended and restart after a crash. This happens once at startup. Decrypted keys are kept only in memory as `SecretStr`; this does not run in the heartbeat loop (D41, rule 3: the heartbeat must not be blocked by slow operations).
 
-D87 起网页管理成功写入后，会在工作线程中重新解锁并替换共享解析器的内存快照；模型调用只读内存。用户明确选择沿用现有主密钥，不用网页登录密码加密，也不保存网页登录明文。
+Since D87, after a successful web-managed write, a worker thread unlocks the vault again and replaces the shared resolver's in-memory snapshot; model calls read memory only. The user explicitly chose to keep using the existing master key, not encrypt with the web login password, and not store plaintext web login credentials.
 
-### 7.4 读取顺序与代码结构
+### 7.4 Resolution Order and Code Structure
 
-- 顺序：环境变量 > `secrets.vault` > `.env`。环境变量留给临时覆盖和测试，只放单个密钥，不再负责「解锁」，所以没有可移植性问题。
-- 加解密和文件格式放 `aureus/common/vault.py`，只管文件，不认识器官；来源链放 `aureus/organs/api_keys.py`。
-- 新增 `KeySource` 接口（`get(name)`、`names()`），三个来源：环境变量、密钥库、`.env`。`KeyResolver` 按顺序问，取第一个非空值；对外的 `get`、`secret_values` 和原来的构造写法不变，适配器、`models.toml` 和现有测试都不用改。
-- 密钥库存在但打不开：报错停止，不回退到 `.env`，否则主密钥丢了会悄悄用上旧明文。不存在：跳过这个来源。
-- 启动时 `.env` 里还有 `AUREUS_KEY_` 开头的密钥：打警告（只写变量名），建议迁移。
+- Resolution order: environment variable > `secrets.vault` > `.env`. Environment variables remain for temporary overrides and tests, each supplying one key; they no longer perform “unlocking,” so portability is not a concern.
+- Encryption/decryption and file format live in `aureus/common/vault.py`, which handles files only and knows nothing about organs. The source chain lives in `aureus/organs/api_keys.py`.
+- Add a `KeySource` interface (`get(name)`, `names()`) for three sources: environment variables, vault, and `.env`. `KeyResolver` queries them in order and takes the first nonempty value. Its public `get`, `secret_values`, and existing construction pattern remain unchanged, so adapters, `models.toml`, and existing tests need no changes.
+- If the vault exists but cannot be opened, fail rather than falling back to `.env`; otherwise a lost master key could silently cause old plaintext values to be used. If the vault does not exist, skip that source.
+- If `.env` still contains keys beginning with `AUREUS_KEY_` at startup, log a warning containing variable names only and recommend migration.
 
-### 7.5 命令 `keys`
+### 7.5 The `keys` Command
 
-0.7a 先用标准库 argparse 做一个只有 `keys` 子命令的最小入口：`uv run python -m aureus keys 子命令`（不然 0.10 之前没法录入密钥），0.10 再并进完整命令行。密钥通过提示输入（不回显），不经命令行参数，不进 shell 历史。
+For 0.7a, use the standard-library `argparse` to provide a minimal entry point containing only the `keys` subcommand: `uv run python -m aureus keys <subcommand>` (otherwise keys cannot be entered before 0.10); merge it into the full command line in 0.10. Prompt for key values without echoing them; do not pass them as command-line arguments or put them in shell history.
 
-- `set 名字`：录入一条；还没有密钥库时自动创建主密钥和密钥库。
-- `list`：只列名字，不列值。
-- `remove 名字`：删掉一条。
-- `migrate`：把 `.env` 里 `AUREUS_KEY_` 开头的密钥搬进密钥库；同名已存在时不覆盖，重复运行结果相同；不打印密钥；**不删除 `.env`**，删不删由用户决定（删除数据前要先确认）；不需要输入密码。
+- `set <name>`: enter a key; automatically create the master key and vault if no vault exists.
+- `list`: list names only, never values.
+- `remove <name>`: delete one key.
+- `migrate`: move keys beginning with `AUREUS_KEY_` from `.env` into the vault. Do not overwrite an existing same-name key; repeated runs produce the same result. Do not print keys. **Do not delete `.env`**; the user decides whether to delete it (confirm before deleting data). No password is required.
 
-### 7.6 日志过滤
+### 7.6 Log Filtering
 
-补上此前的缺口：日志过滤目前只接了 `Secrets.llm_api_key`，`AUREUS_KEY_*` 没接，所以 `AUREUS_KEY_STAIN` 现在不会被日志隐藏。新规则：交给日志模块的是所有来源的全部密钥（密钥库每一条，加上 `.env` 和环境变量里 `AUREUS_KEY_` 开头的）和主密钥本身，不管 `models.toml` 有没有引用。启动顺序：先解锁，再设置日志；解锁过程不写日志。（D52 起 `Secrets.llm_api_key` 和整个 `Secrets` 类已删除，日志过滤的密钥全部来自 `KeyResolver.all_secret_values()`。）
+Closes a previous gap: log filtering currently receives only `Secrets.llm_api_key`, not `AUREUS_KEY_*`, so `AUREUS_KEY_STAIN` is not currently hidden from logs. New rule: pass all keys from every source to the logging module (each vault entry, plus `.env` and environment-variable entries beginning with `AUREUS_KEY_`) as well as the master key itself, whether or not `models.toml` references them. Startup order: unlock first, then configure logging; unlocking must not log. (Since D52, `Secrets.llm_api_key` and the entire `Secrets` class have been removed; all keys for log filtering come from `KeyResolver.all_secret_values()`.)
 
-### 7.7 导出导入与换电脑
+### 7.7 Export, Import, and Moving to Another Computer
 
-- 导出永远不含 `secrets.vault`、`secrets.key` 和 `.env`（取代 [14-user-data.md](14-user-data.md) 第 4 节里「用户可以选择包含 `.env`」的说法），导入后用 `keys set` 或 `keys migrate` 重新录入。
-- 想原样搬家：手动复制整个数据根目录，两个文件一起走，到新电脑上不用任何设置就能解开，因为解锁需要的东西全在目录里。
+- Exports never include `secrets.vault`, `secrets.key`, or `.env` (replacing the statement in §4 of [14-user-data.md](14-user-data.md) that users may choose to include `.env`). After import, re-enter keys with `keys set` or `keys migrate`.
+- To move everything as-is, manually copy the entire data root with both files. It can be unlocked on the new computer without setup because all required material is in that directory.
 
-### 7.8 测试要覆盖的边界
+### 7.8 Test Boundaries
 
-主密钥文件缺失、内容不对、为空、两端有空白换行；密钥库被改动一个字节；`format_version` 太新；密钥库为空；有 key 没有 vault；写入中途失败后原文件完好；`migrate` 重复运行；密钥值两端有空白；日志里查不到任何密钥和主密钥（含异常追踪）；导出不含这三个文件；类 Unix 下 `secrets.key` 权限是 0600。全部用编造的假密钥。
+Cover: master-key file missing, invalid, empty, or with surrounding whitespace/newlines; one-byte vault modification; newer `format_version`; empty vault; key without vault; original file intact after a failed mid-write; repeated `migrate`; key value with surrounding whitespace; no key or master key visible in logs (including tracebacks); export excludes all three files; `secrets.key` has mode 0600 on Unix-like systems. Use invented fake keys for every test.
 
-### 7.9 以后加强：密码保护（现在不做，位置已留好）
+### 7.9 Future Enhancement: Password Protection (Not Implemented; Reserved)
 
-`secrets.key` 里的 `protection` 以后可以加一个 `passphrase`：主密钥改成用密码（scrypt 派生密钥）加密后存放，启动时输入密码，没人在场时才读环境变量。密钥库不用重新加密，只重新包装主密钥，也就是「只加密入口密码」。系统凭据库（keyring）、硬件密钥、密钥轮换、远程密钥管理同样暂不做。
+The `protection` field in `secrets.key` may later support `passphrase`: encrypt the master key using a password-derived key (scrypt), prompt for it at startup, and consult an environment variable only when unattended. The vault itself need not be re-encrypted; only the master key is rewrapped—“encrypt only the entry password.” System credential stores (keyring), hardware keys, key rotation, and remote key management are likewise out of scope for now.
 
-### 7.10 新依赖
+### 7.10 New Dependency
 
-`cryptography`。装之前按 [11-dev-guide.md](11-dev-guide.md) 1.5 节核实包名拼写。现在只用到 Fernet，scrypt 等做密码保护时再用。
+`cryptography`. Before installation, verify the package spelling as described in §1.5 of [11-dev-guide.md](11-dev-guide.md). Only Fernet is used now; scrypt will be used if password protection is implemented.
 
-### 7.11 落地（步骤 0.7a，2026-11-16）
+### 7.11 Implementation (Step 0.7a, 2026-11-16)
 
-- `aureus/common/vault.py`：主密钥文件和加密密钥库（`SecretVault`），写入先写临时文件再替换；`AureusPaths` 新增 `vault_file`、`master_key_file`。
-- `aureus/organs/api_keys.py`：`KeySource` 接口，`KeyResolver` 按环境变量 > 密钥库 > `.env` 取密钥；密钥库启动时解开一次放在内存里，打不开就报错、不回退到 `.env`；`all_secret_values()` 收集全部来源的密钥和主密钥，交给日志过滤；`warn_about_plaintext_keys()` 在 `.env` 里还有明文密钥时只写名字打警告。
-- `aureus/cli/` 和 `aureus/__main__.py`：最小的 `keys` 命令，运行方式是 `uv run python -m aureus --home 数据根目录 keys set|list|remove|migrate`；`--home` 可以写相对路径，不给就用环境变量 `AUREUS_HOME`。
-- 价格可选（D37）：`price_in`、`price_out` 不填也能通过校验；没写价格或服务商没返回用量时，费用是 None（未知），不是 0；`wasted_cost` 同理。
-- 测试覆盖了 7.8 里的绝大部分边界。两项还没覆盖：「导出不含这三个文件」要等导出命令做出来再补；「`secrets.key` 权限是 0600」只在类 Unix 系统上运行，Windows 上跳过。
-- 密钥库的解锁、日志设置、明文警告这几步还没有接进启动流程，要等 0.10 做核心启动时按 7.6 的顺序接上（先解锁，再设置日志，再打警告）。
+- `aureus/common/vault.py`: master-key file and encrypted key vault (`SecretVault`), with writes staged to a temporary file and then replaced; `AureusPaths` adds `vault_file` and `master_key_file`.
+- `aureus/organs/api_keys.py`: `KeySource` interface; `KeyResolver` resolves keys in order environment variable > vault > `.env`; vault unlocks once at startup and is held in memory, failing without fallback to `.env`; `all_secret_values()` collects keys and master key from all sources for log filtering; `warn_about_plaintext_keys()` warns by name only if `.env` still contains plaintext keys.
+- `aureus/cli/` and `aureus/__main__.py`: minimal `keys` command. Invocation: `uv run python -m aureus --home <data root> keys set|list|remove|migrate`; `--home` may be a relative path and defaults to environment variable `AUREUS_HOME`.
+- Optional prices (D37): `price_in` and `price_out` may be omitted and still pass validation; if no price is configured or the provider does not return usage, cost is `None` (unknown), not 0; same for `wasted_cost`.
+- Tests cover most of §7.8. Two cases remain: “export excludes these three files” awaits implementation of the export command; the `secrets.key` mode-0600 test runs only on Unix-like systems and is skipped on Windows.
+- Vault unlocking, logging setup, and plaintext-key warning are not yet connected to startup. Wire them into core startup in 0.10 in the §7.6 order: unlock, configure logging, then warn.
 
-### 7.12 通用密钥与网页管理（D87，2026-11-22）
+### 7.12 General Secrets and Web Management (D87, 2026-11-22)
 
-- 左侧导航的「密钥」为独立页面，支持密码、API key、其他。填写名称、类型、原文和当前网页登录密码；名称可用中文，最多 128 字且不含控制字符，同名拒绝覆盖。原文最多 4096 字；API key 去除首尾空白，密码与其他类型原样保留，其他类型支持多行。
-- 保存后只返回 id、名称、类型，没有查看原文接口或按钮。可以改名或删除；改名不修改 id、类型或原文。网页提交、关闭或切换编辑窗口时清理秘密输入框。
-- 模型厂商编辑器通过名称选择库内 API key，实际写稳定 id；只列 API key 类型。旧配置的环境变量引用仍可编辑，旧密钥改名保留原兼容名；CLI migrate 检查兼容名，不用旧 `.env` 覆盖改名后的新值。
-- 显式 `api_key_ref` 只从内存中的库内 API key 取值，不回退到环境变量、`.env` 或其他类型。删除正在引用的密钥后，厂商编辑器显示引用已删除，后续调用在本地失败，不发空认证请求；进行中的请求允许正常结束。
-- GET /api/keys 为 `{vault,names,entries}`，entries 仅 `{id,name,kind}`。POST /api/keys 新建；POST /api/keys/rename 按 id 改名；POST /api/keys/remove 按 id 删除。保留旧 PUT 与按 name 删除接口。写入仍只接受本机、有效登录且已修改默认密码、再次确认当前密码（错误计入限流）。
-- 新增原文先加入动态日志过滤，成功写入后同步内存；旧值删除后继续隐藏到日志关闭，保护在途请求。启动过滤覆盖所有类型，不仅是模型使用的 API key。主密钥仍隐藏，坏库不回退、不覆盖。
-- 不实现 Bot 获取秘密的工具、权限或自动填充。现有导出不包含密钥文件的约定不变；整个数据目录泄露仍可解密，见 7.1。
+- “Keys” is a standalone page in the left navigation, supporting passwords, API keys, and other values. It accepts a name, type, plaintext value, and current web login password. Names may be Chinese, up to 128 characters, with no control characters; duplicate names are rejected rather than overwritten. Values are limited to 4096 characters. API keys are trimmed; passwords and other values are preserved exactly, and other values support multiple lines.
+- After save, only the id, name, and type are returned; there is no endpoint or button to view plaintext. Entries can be renamed or deleted; renaming does not change id, type, or value. The web UI clears secret-input fields on submit, close, or switching edit dialogs.
+- The model-provider editor selects a vault API key by name but writes the stable id; it lists only API key types. Legacy environment-variable references remain editable, and renaming a legacy key preserves its compatibility name. CLI `migrate` checks that compatibility name and does not overwrite a renamed value with an old `.env` value.
+- Explicit `api_key_ref` resolves only to a vault API key in memory; it does not fall back to environment variables, `.env`, or other key types. If a referenced key is deleted, the provider editor shows that the reference is deleted; subsequent calls fail locally without sending an empty authentication request. In-flight requests may finish normally.
+- GET `/api/keys` returns `{vault,names,entries}`, where entries contain only `{id,name,kind}`. POST `/api/keys` creates; POST `/api/keys/rename` renames by id; POST `/api/keys/remove` deletes by id. Legacy PUT and delete-by-name endpoints remain. Writes still require a local request, valid login, a changed default password, and confirmation by entering the current password again (failures count toward rate limits).
+- Add new plaintext to dynamic log filtering before writing; synchronize memory after successful writes. After deletion, keep the old value filtered until logging shuts down to protect in-flight requests. Startup filtering covers all types, not only API keys used by models. The master key remains filtered; a corrupt vault is neither bypassed nor overwritten.
+- Do not implement a tool, permission, or autofill mechanism for Bots to obtain secrets. The existing export exclusion for key files remains; disclosure of the entire data directory still permits decryption (see §7.1).
 
-## 器官关系图（D88）
+## Organ Topology Diagram (D88)
 
-网页从程序登记表和已有器官配置生成节点，点击器官可编辑模型顺序和参数。在 `aureus/organs/topology.py` 的 `ORGAN_DEFINITIONS` 登记新器官的调用、返回和后续职责后，图中会出现对应模块及有向连线。CORE 表示核心调度；经 CORE 衔接的线表示工作流依赖。布局只保存在当前浏览器。
+The web page generates nodes from the program registry and existing organ configuration; clicking an organ allows editing model order and parameters. Registering an organ's calls, returns, and downstream responsibilities in `ORGAN_DEFINITIONS` in `aureus/organs/topology.py` adds its module and directed edges to the diagram. CORE represents core scheduling; edges routed through CORE indicate workflow dependencies. The layout is stored only in the current browser.

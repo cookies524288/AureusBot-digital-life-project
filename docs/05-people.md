@@ -1,101 +1,101 @@
-# 05 · 人际与跨平台身份
+# 05 · People and Cross-Platform Identity
 
-> 目标：它和每个人都有真实的一对一关系，不管对方用哪个平台。
+> Goal: It has a real one-to-one relationship with every person, regardless of which platform they use.
 
 ---
 
-## 1. 三个概念
+## 1. Three Concepts
 
-| 概念 | 是什么 | 例子 |
+| Concept | What it is | Example |
 |---|---|---|
-| 人 | 一个真实的人，在 AureusBot 里有唯一的编号 | 小王 |
-| 账号 | 某个平台上的一个身份：平台 + 平台给的用户 ID | QQ 上的某个用户、微信上的某个 ID |
-| 关系 | 它对这个人的印象和相处历史 | 认识半年、很熟、信任度高、喜欢聊游戏 |
+| Person | A real person with a unique ID in AureusBot | Wang |
+| Account | An identity on a platform: platform + user ID assigned by the platform | A QQ user or a WeChat ID |
+| Relationship | Its impressions of and interaction history with the person | Known for six months, close, highly trusted, enjoys talking about games |
 
-一个人可以有多个账号；关系属于"人"，不属于账号。
-
----
-
-## 2. 识别规则
-
-- **只认账号 ID，不认昵称。** 昵称谁都能改，群里有人改成用户的昵称也没用。
-- **新账号就是新认识的人。** 第一次出现的账号，默认建一个新的人物档案。
-- **跨平台关联必须验证。** 对方说"我就是 QQ 上的小王"，不能直接信。
+One person can have multiple accounts; a relationship belongs to the "person," not to an account.
 
 ---
 
-## 3. 跨平台关联
+## 2. Identification Rules
 
-**方式一：验证码**
-
-1. 对方在已经关联的账号上（比如 QQ）向它要一个一次性验证码；
-2. 再在新平台（比如微信）上把验证码发给它；
-3. 对上了，就把新账号关联到同一个人。
-
-**方式二：用户确认**
-
-用户在观察台把两个账号合并成同一个人。
-
-**规则**：
-
-- 不允许只凭对方自称就合并；
-- 合并可以撤销，合错了能拆开；
-- 合并、拆分都记入时间线。
+- **Identify by account ID, not nickname.** Anyone can change a nickname; someone changing theirs to the user's nickname in a group does not matter.
+- **A new account is a new person it has met.** By default, create a new person record for an account seen for the first time.
+- **Cross-platform linking must be verified.** Do not simply believe someone who says, "I'm Wang from QQ."
 
 ---
 
-## 4. 用户
+## 3. Cross-Platform Linking
 
-- 用户的账号写在身份配置里，只有用户能改；
-- 网页通道需要登录，登录的就是用户；
-- 任何人自称用户一律不认；
-- 只有来自已验证用户账号的指令，才算用户的指令。
+**Method 1: Verification code**
 
----
+1. The person requests a one-time verification code through an already linked account (for example, QQ);
+2. They send that code to it through the new platform (for example, WeChat);
+3. If the codes match, link the new account to the same person.
 
-## 5. 关系印象
+**Method 2: User confirmation**
 
-**档案里有什么**：
+The user merges two accounts into one person in the observatory.
 
-- 怎么称呼对方；怎么认识的、什么时候认识的；
-- 熟悉度、信任度、好感；
-- 互动频率和最近一次互动；
-- 关系摘要、重要事件、对方的偏好；
-- 它对对方的承诺（同时记在日程里）。
+**Rules**:
 
-**印象怎么形成**：
-
-- 来自真实互动的积累：反馈层的观察、睡眠整理时的总结；不由单条消息决定；
-- **熟悉度**按真实的互动量计算；
-- **信任度** = 用户设定的基础值 + 互动历史（比如对方说话算不算数）。器官可以提出调整建议，但由规则限幅采纳。
-- **好感** `affinity`（0 到 100，满分 100）：它有多喜欢对方，决定同理心的强弱（D44）。没有档案的对象按陌生人的默认值算。来源是用户设定的初值、互动量、互动好坏；越高越难涨、越低越难跌，永远到不了 0 和 100（D66）。
-
-动物也可以有档案，比如用户的宠物：没有账号，由用户在观察台建档，或者在聊天里被提到时按名字关联（需要用户确认）。
+- Never merge accounts solely because the other person claims they belong together;
+- A merge can be undone; incorrectly merged accounts can be separated;
+- Record both merges and separations in the timeline.
 
 ---
 
-## 6. 信息边界
+## 4. The User
 
-这是"像一个靠得住的人"的基础：不把甲的秘密告诉乙。
-
-- **每条时间线记录和记忆都带可见范围**，只作来源标记：私聊、群聊、用户的私事分别记录，用于展示和追溯；读取记忆、召回、滚动摘要和工作记忆不按它裁剪（D218）。
-- **群聊与私聊共用一份记忆。** D89 延续 D61、D80 的统一检索。规划器和回复器可依说话人、时间和内容选取跨通道经历。消息发送仍经过既有安全网关。
-- **例外需要用户授权**，比如用户同意它把某件事告诉某个朋友。
-- **可见范围从第一天起就记录。** 早期记下来几乎没成本，事后补会非常麻烦。
+- The user's accounts are recorded in the identity configuration, which only the user can change;
+- The web channel requires login; the logged-in person is the user;
+- Never accept anyone's claim that they are the user;
+- Only instructions from a verified user account count as user instructions.
 
 ---
 
-## 7. 同一个它
+## 5. Relationship Impressions
 
-它在不同场合可以调整说话方式：群聊里活泼一点，私聊里细腻一点。但记忆、关系、身体状态始终是同一份。
+**What a person record contains**:
+
+- How to address the person; how and when they met;
+- Familiarity, trust, and affinity;
+- Interaction frequency and the most recent interaction;
+- Relationship summary, important events, and the person's preferences;
+- Its commitments to the person (also recorded in the agenda).
+
+**How impressions form**:
+
+- They accumulate from real interactions: observations in the feedback layer and summaries during sleep organization; no single message determines them;
+- **Familiarity** is calculated from the amount of real interaction;
+- **Trust** = user-configured baseline + interaction history (for example, whether the person keeps their word). Organs may suggest adjustments, but rules constrain what is accepted.
+- **Affinity** `affinity` (0 to 100, with 100 as the maximum): how much it likes the person, determining the strength of empathy (D44). For an object without a person record, use the default value for a stranger. Sources include the user-configured initial value, interaction volume, and whether interactions are positive or negative; the higher it is, the harder it is to increase, and the lower it is, the harder it is to decrease. It never reaches 0 or 100 (D66).
+
+Animals can also have records, such as the user's pet: they have no account and can be added by the user in the observatory or linked by name when mentioned in chat (requires user confirmation).
 
 ---
 
-## 8. 分阶段实现
+## 6. Information Boundaries
 
-| 阶段 | 内容 |
+This is the foundation of "being someone trustworthy": do not tell person B person A's secrets.
+
+- **Each timeline record and memory has visibility metadata**, used only as a source marker: private chat, group chat, and the user's private matters are recorded separately for display and traceability. Reads, recall, rolling summaries, and working memory are not trimmed by visibility (D218).
+- **Group and private chats share one memory store.** D89 continues unified retrieval from D61 and D80. The planner and replyer may select cross-channel experiences based on speaker, time, and content. Sending messages still goes through the existing safety gateway.
+- **Exceptions require user authorization**, such as the user's consent to tell a particular friend something.
+- **Record visibility from day one.** It costs almost nothing to record it early and is extremely difficult to add later.
+
+---
+
+## 7. The Same Entity
+
+It may adapt its speaking style to different settings: more lively in group chat, more nuanced in private chat. But its memories, relationships, and bodily state are always the same.
+
+---
+
+## 8. Phased Implementation
+
+| Phase | Contents |
 |---|---|
-| Phase 0 | 时间线记录可见范围 |
-| Phase 1 | 按账号建档；识别用户；组装上下文使用完整记忆（D218） |
-| Phase 2 | 关系印象随互动更新；好感（供同理心使用，D44） |
-| Phase 3 | 跨平台关联（验证码、用户确认）；信息边界完整版 |
+| Phase 0 | Record visibility on timeline entries |
+| Phase 1 | Create records by account; identify the user; assemble context with complete memories (D218) |
+| Phase 2 | Update relationship impressions through interaction; affinity (for use by empathy, D44) |
+| Phase 3 | Cross-platform linking (verification code, user confirmation); complete information boundaries |

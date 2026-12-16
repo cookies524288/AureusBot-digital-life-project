@@ -1,135 +1,135 @@
-# 04 · 身体信号
+# 04 · Bodily Signals
 
-> AureusBot 的"内感受"全部挂在真实信号上。本文说明有哪些信号、从哪里来、怎么算、会改变什么行为。
-
----
-
-## 1. 为什么要有"身体"
-
-人的很多行为是被身体约束出来的：累了会休息，饿了会找吃的，忙的时候顾不上别人。这些约束让人的行为有了节奏和理由。
-
-AureusBot 也有真实的约束：钱（API 预算）、算力、故障、时间、它所在的电脑。把这些约束做成"身体信号"，它的节奏和情绪就有了真实的理由，而不是照着人设演出来的。
+> All of AureusBot's "interoception" is tied to real signals. This document explains what the signals are, where they come from, how they are calculated, and what behavior they change.
 
 ---
 
-## 2. 四条规则
+## 1. Why Have a "Body"?
 
-1. **来源真实**：每个信号都从可测量的数据计算出来，器官不能写入。
-2. **影响真实**：每个信号都通过代码改变至少一种行为。
-3. **说法诚实**：它可以用拟人的口吻说出自己的状态，但原因必须真实。
-4. **能关掉对比**：每个信号都有开关，关掉后行为没变化，就删掉。
+Many human behaviors are constrained by the body: when tired, people rest; when hungry, they look for food; when busy, they cannot attend to others. These constraints give human behavior its rhythm and reasons.
+
+AureusBot also faces real constraints: money (API budget), compute, failures, time, and the computer it runs on. Modeling these constraints as "bodily signals" gives its rhythm and emotions real reasons instead of merely acting them out according to its persona.
 
 ---
 
-## 3. 信号总表
+## 2. Four Rules
 
-### 首批信号（Phase 1）
+1. **Real source**: Calculate every signal from measurable data; organs cannot write it.
+2. **Real impact**: Every signal changes at least one behavior through code.
+3. **Honest description**: It may describe its state in a human-like tone, but the reason must be real.
+4. **Can be disabled and compared**: Every signal has a switch; if disabling it changes no behavior, remove it.
 
-| 感受 | 代码名 | 真实来源 | 会改变什么行为 |
+---
+
+## 3. Signal Summary
+
+### Initial Signals (Phase 1)
+
+| Sensation | Code name | Real source | Behavior changed |
 |---|---|---|---|
-| 精力 | `energy` | 今日剩余预算 | 选什么模型、回复多长、要不要做可选的事 |
-| 疲劳 | `fatigue` | 最近 30 分钟送达的聊天回复，按半衰期折算成有效负荷（D380） | 节奏快慢、要不要攒几条消息一起回 |
-| 压力 | `stress` | 失败率、超时率（D153） | 要不要进入保守模式、更多请示用户 |
-| 全局无聊 | `boredom` | 距上一次有效活动的时间 | 空闲时主动翻群、浏览空间等 |
-| 睡眠 | `sleep` | 停机时长、电脑休眠、夜间时段 | 醒来补看消息；夜间整理、少打扰 |
+| Energy | `energy` | Remaining budget for today | Which model to use, reply length, whether to do optional activities |
+| Fatigue | `fatigue` | Chat replies successfully delivered in the last 30 minutes, converted into effective load using a half-life (D380) | Pace, whether to batch several messages into one reply |
+| Stress | `stress` | Failure rate and timeout rate (D153) | Whether to enter cautious mode and ask the user more often |
+| Global boredom | `boredom` | Time since the last effective activity | Proactively browse groups or spaces while idle |
+| Sleep | `sleep` | Downtime, computer sleep, nighttime hours | Catch up on missed messages after waking; organize at night and disturb people less |
 
-### 以后的信号
+### Future Signals
 
-| 感受 | 代码名 | 真实来源 | 会改变什么行为 |
+| Sensation | Code name | Real source | Behavior changed |
 |---|---|---|---|
-| 电量 | `battery` | 笔记本是否插电、剩余电量 | 用电池时停用本地显卡模型，降低各种频率 |
-| 主机占用 | `host_load` | 显卡和 CPU 被其他程序占用（比如用户在打游戏） | 让出本地模型，改用 API 或排队；少打扰 |
-| 用户状态 | `user_presence` | 键鼠最近的活动时间、前台程序是不是游戏（需用户开启） | 用户离开或在游戏中时不主动打扰 |
-| 好奇 | `curiosity` | 预测误差（结果和预期差得多的领域） | 更愿意在这些领域探索和学习 |
+| Battery | `battery` | Whether the laptop is plugged in and its remaining charge | Disable local GPU models on battery and lower various frequencies |
+| Host utilization | `host_load` | GPU and CPU use by other programs (for example, when the user is gaming) | Yield the local model, use an API or queue instead; disturb people less |
+| User presence | `user_presence` | Recent keyboard/mouse activity and whether the foreground program is a game (requires user opt-in) | Avoid interrupting when the user is away or gaming |
+| Curiosity | `curiosity` | Prediction error (areas where outcomes differ greatly from expectations) | Explore and learn more in those areas |
 
 ---
 
-## 4. 精力 = 预算
+## 4. Energy = Budget
 
-这是最重要的信号。
+This is the most important signal.
 
-**怎么算**：
+**Calculation**:
 
-- 月预算由配置设定，是**硬上限**，由代码强制，任何情况都不能超；
-- 每日额度 = 本月剩余预算 ÷ 本月剩余天数。前几天省下来的，会自动摊到后面几天，相当于"攒精力"；
-- 每日额度里留出 15%，**只能用于回应用户**，探索和闲聊不能动用；
-- 精力 = 今日剩余额度 ÷ 今日额度；
-- 每天凌晨 4 点（本地时间）重新计算——睡一觉，精力恢复；月也从每月 1 日凌晨 4 点算起（D53）；
-- 本地模型不花钱。模型调用本身不增加疲劳。
+- The monthly budget is set in configuration and is a **hard limit**, enforced by code and never to be exceeded under any circumstances;
+- Daily allowance = remaining budget for the month ÷ remaining days in the month. Savings from earlier days are automatically spread across the remaining days, like "storing energy";
+- Reserve 15% of the daily allowance; it may be used **only to respond to the user**, not for exploration or casual conversation;
+- Energy = today's remaining allowance ÷ today's total allowance;
+- Recalculate at 4 a.m. local time each day—after sleeping, energy recovers. The month also resets at 4 a.m. on the first day of each month (D53);
+- Local models cost nothing. Model calls themselves do not increase fatigue.
 
-**档位**（阈值可配置）：
+**Tiers** (thresholds configurable):
 
-| 精力 | 档位 | 行为 |
+| Energy | Tier | Behavior |
 |---|---|---|
-| 50% 以上 | 正常 | 各器官用首选模型 |
-| 20%–50% | 节省 | 规划器改用便宜模型；规划器和回复器合并成一次调用；上下文变短；不做按兴趣探索（D79） |
-| 5%–20% | 低电量 | 大部分器官改用本地模型；只回应用户和熟人；暂停主动社交和探索 |
-| 5% 以下 | 透支保护 | 只用用户储备回应用户，其余全部排到明天 |
+| Above 50% | Normal | Each organ uses its preferred model |
+| 20%–50% | Saving | Planner switches to a cheaper model; planner and replyer combine into one call; context is shorter; no interest-based exploration (D79) |
+| 5%–20% | Low energy | Most organs switch to local models; respond only to the user and close contacts; pause proactive socializing and exploration |
+| Below 5% | Overdraft protection | Use only the user reserve to respond to the user; queue everything else until tomorrow |
 
 ---
 
-## 5. 其他首批信号
+## 5. Other Initial Signals
 
-### 疲劳 `fatigue`
+### Fatigue `fatigue`
 
-- **来源**：最近 30 分钟成功送达的聊天回复，分段只计一轮。仅收信、后台任务、模型调用和重试均不增加负荷。
-- 默认每轮有效负荷为 `3 × 0.5 ^ (距今分钟 ÷ 8)` 点。前 4 点免费，其后每 12 点增加 100% 疲劳，封顶 100%。保留 `fatigue_free_calls` 和 `fatigue_full_calls` 配置键，单位为负荷点。
-- 短时间内回复 4 轮约为 12 点，疲劳约 67%，超过 65% 的高疲劳线。休息 8 分钟后剩约 6 点，疲劳约 17%。
-- **范围**：全局计算，切换群聊或私聊不会重置。
-- **影响**：疲劳高时放慢节奏——把排队的消息攒几条一起回，推迟不紧急的任务，降低各种轮询频率。
+- **Source**: Chat replies successfully delivered in the last 30 minutes; split messages count as one turn. Receiving messages, background tasks, model calls, and retries do not increase load.
+- Default effective load per turn is `3 × 0.5 ^ (minutes_ago ÷ 8)` points. The first 4 points are free; every subsequent 12 points add 100% fatigue, capped at 100%. Keep the `fatigue_free_calls` and `fatigue_full_calls` configuration keys; their units are load points.
+- Four replies in a short period amount to about 12 points and approximately 67% fatigue, above the 65% high-fatigue threshold. After 8 minutes of rest, about 6 points remain and fatigue falls to approximately 17%.
+- **Scope**: Calculated globally; switching between group and private chats does not reset it.
+- **Impact**: Slow down when fatigue is high—batch queued messages into fewer replies, postpone non-urgent tasks, and reduce various polling frequencies.
 
-### 压力 `stress`
+### Stress `stress`
 
-- **来源**：最近行动和器官调用的失败率、超时率（D153：不再看消息积压，正常聊天消息多不会让人累）。
-- **影响**：压力高时回复做法比精力档位低一档（换便宜模型、合并调用、回复变短，D70），并进入保守模式——有风险的动作一律请示，暂停接新任务。持续偏高时做自检（网络断了？额度不够？某个通道坏了？），并告诉用户。
-- **恢复**：成功之后回落。
+- **Source**: Failure and timeout rates for recent actions and organ calls (D153: no longer based on message backlog; a normal volume of chat messages should not make it tired).
+- **Impact**: When stress is high, use a response tier one step below the energy tier (switch to a cheaper model, combine calls, shorten replies; D70), and enter cautious mode—ask the user about all risky actions and stop accepting new tasks. If stress remains high, run a self-check (network down? budget insufficient? channel broken?) and tell the user.
+- **Recovery**: Decreases after success.
 
-### 全局无聊 `boredom`
+### Global boredom `boredom`
 
-从上次完成有效活动起，按 `1 − exp(−空闲小时数 ÷ 0.35)` 上升。默认约 15 分钟达到 50% 的行动线。主动翻群、浏览空间、实际送达的回复等按活动凭据结算；群里单纯有新消息不重置计时。同类解闷行动默认成功后冷却 15 分钟，未完成时 3 分钟后再评估。
+From the last completed effective activity, it rises according to `1 − exp(−idle hours ÷ 0.35)`. By default, it reaches the 50% action threshold in about 15 minutes. Proactive group browsing, browsing spaces, and successfully delivered replies settle it according to activity evidence; simply receiving a new group message does not reset the timer. Similar boredom-relief actions have a default 15-minute cooldown after success and are reconsidered 3 minutes after an incomplete attempt.
 
-### 睡眠 `sleep`
+### Sleep `sleep`
 
-- **来源**：核心进程上次关闭到这次启动的时长；电脑休眠的时长（两次心跳之间的时钟跳变）；配置里的夜间时段。
-- **影响**：醒来时在时间线记下"睡了多久"，补看睡着时错过的消息，并按优先级处理；夜间空闲时做整理（写日记、沉淀记忆），而且夜里少打扰人。
-- **注意**：这是真正的睡眠——那段时间它确实没在运行。
+- **Source**: Time from the previous core-process shutdown to this startup; computer sleep duration (clock jump between heartbeats); configured nighttime hours.
+- **Impact**: On waking, record "how long I slept" in the timeline, catch up on messages missed during sleep, and handle them by priority; while idle at night, organize (write a diary, consolidate memories) and disturb people less.
+- **Note**: This is actual sleep—the process really was not running during that time.
 
 ---
 
-## 6. 怎么告诉大模型
+## 6. What to Tell the Large Model
 
-给大模型的是事实，不是表演指令。上下文里放一段这样的摘要：
+Give the large model facts, not performative instructions. Put a summary like this in its context:
 
 ```text
-[身体状态]
-精力 35%（今日额度 10.0 元，已用 6.5 元）—— 节省档
-疲劳 17%（不高）：最近 30 分钟对话 4 轮，折算负荷 6.0 点；前 4 点不计入疲劳
-压力 低（最近 20 次行动失败 1 次）
-全局无聊 51%（距上次有效活动 15 分钟）
-睡眠 昨晚 01:40–08:20 停机
+[Body state]
+Energy 35% (today's allowance: ¥10.0, spent: ¥6.5) — saving tier
+Fatigue 17% (low): 4 conversation turns in the last 30 minutes, equivalent to 6.0 load points; the first 4 points do not count toward fatigue
+Stress low (1 failure in the last 20 actions)
+Global boredom 51% (15 minutes since the last effective activity)
+Sleep: offline from 01:40 to 08:20 last night
 ```
 
-并告诉它：这些是你真实的状态，需要时可以用自然的口吻说出来，但必须是真实原因，不要夸大，也不要编造没有的感受。
+Also tell it that these are real states; it may describe them naturally when needed, but must give the real reason, without exaggerating or inventing sensations.
 
-**关键：行为影响由代码执行，不靠大模型自觉。** 比如进入节省档时，代码已经换好了模型、缩短了上下文；大模型不需要"演得累一点"，它只需要在被问起时如实解释。
+**Key point: behavior changes are implemented in code, not left to the large model's discretion.** For example, when it enters the saving tier, code has already switched models and shortened context; the large model does not need to "act more tired" and only needs to explain truthfully when asked.
 
 ---
 
-## 7. 怎么检验
+## 7. How to Verify
 
-每个信号都有开关。开一周、关一周，或者用同样的输入回放对比：
+Every signal has a switch. Leave it on for a week and off for a week, or replay the same inputs for comparison:
 
-| 信号 | 关掉后应该出现的变化 |
+| Signal | Expected change when disabled |
 |---|---|
-| 精力 | 模型选择和行为不再随花费变化；开着时，月花费不超上限，月底前不"断粮" |
-| 疲劳 | 高负荷时不再合并消息、不再放慢 |
-| 压力 | 连续失败时不再进入保守模式 |
-| 全局无聊 | 空闲时长不再触发主动解闷 |
-| 睡眠 | 重启后不知道自己睡了多久，也不会补看错过的消息 |
+| Energy | Model selection and behavior no longer vary with spending; when enabled, monthly spending stays under the limit and it does not "run out" before month-end |
+| Fatigue | It no longer batches messages or slows down under high load |
+| Stress | It no longer enters cautious mode after repeated failures |
+| Global boredom | Idle time no longer triggers proactive boredom-relief actions |
+| Sleep | After restarting, it does not know how long it slept and does not catch up on missed messages |
 
 ---
 
-## 8. 隐私
+## 8. Privacy
 
-- 所有硬件和系统信号只在本地计算；
-- "用户状态"默认关闭，开启后也只保留"在 / 不在 / 游戏中"这类粗略结论，不保存、不上传原始数据。
+- All hardware and system signals are calculated locally;
+- "User presence" is disabled by default. When enabled, it retains only coarse conclusions such as "present / away / gaming" and does not store or upload raw data.

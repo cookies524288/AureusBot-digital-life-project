@@ -1,10 +1,10 @@
-# 心跳时间线事件
+# Heartbeat Timeline Events
 
-此页由声明生成。`uv run python scripts/export_handbook.py` 更新。[手册目录](README.md)
+This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-`TimelineRecord.event_type` 记录事件种类。心跳生产者与消费者共用[事件常量](../../aureus/heartbeat/events.py)。只有取得[有效活动完成凭据](behavior.md)的事件才会重置全局无聊。
+`TimelineRecord.event_type` records the event kind. Heartbeat producers and consumers share the [event constants](../../aureus/heartbeat/events.py). Only events with [effective activity completion evidence](behavior.md) reset global boredom.
 
-| 持久化标签 | Python 常量 |
+| Persisted label | Python constant |
 |---|---|
 | `agenda_added` | `EVENT_AGENDA_ADDED` |
 | `agenda_closed` | `EVENT_AGENDA_CLOSED` |

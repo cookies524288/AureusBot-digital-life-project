@@ -1,282 +1,282 @@
-# 18 · 神经科学完整性对照（设计验证）
+# 18 · Neuroscience Completeness Comparison (Design Validation)
 
-> AureusBot 的器官架构对照人类大脑的各个层级，整理设计与神经生物学的对应关系。
+> Compares AureusBot's organ architecture with levels of the human brain and maps design concepts to neurobiology.
 >
-> **2026-11-18 注（D52 第 4 条）**：表里标「框架就绪」的没接真实来源的接口已从代码中删掉，包括 `trigger_*`、`on_novel_event` 等 `on_*` 事件（`on_conversation` 保留）、`consume_energy_for_*`、`generate_behavioral_constraints`、`planning_depth()`、`working_memory_items`、`priority_modifiers`、`risk_aversion`、`social_motivation`、`emotion_label`、`mood_text`、`AllostasisModel.burnout_risk`、睡眠债和褪黑素/警觉性曲线。下面的内容只当设计思路看；Phase 2 接真实来源时再按需加回。
+> **2026-11-18 note (D52 item 4):** Interfaces marked "framework ready" in the table that were not connected to real sources have been removed from the code, including `trigger_*`, `on_novel_event` and other `on_*` events (`on_conversation` is retained), `consume_energy_for_*`, `generate_behavioral_constraints`, `planning_depth()`, `working_memory_items`, `priority_modifiers`, `risk_aversion`, `social_motivation`, `emotion_label`, `mood_text`, `AllostasisModel.burnout_risk`, sleep debt, and melatonin/alertness curves. The material below is design inspiration only; add items back as needed when Phase 2 connects real sources.
 >
-> **2026-11-19 注（D69）**：多巴胺、皮质醇、血清素、去甲肾上腺素、日周期和稳态超载在路线图 2.3 删掉，换成 `aureus/hormones/` 的怒气、愉悦、低落、惊讶，参数以 D69 和 `[hormones]` 配置为准，不以本文为准。
+> **2026-11-19 note (D69):** Dopamine, cortisol, serotonin, norepinephrine, circadian rhythm, and allostatic overload were removed from roadmap 2.3 and replaced with anger, pleasure, low mood, and surprise in `aureus/hormones/`. Use D69 and the `[hormones]` configuration for parameters, not this document.
 
 ---
 
-## 1. 脑干层（生存、自主神经）
+## 1. Brainstem Layer (Survival and Autonomic Nervous System)
 
-维持生命的基本功能。对应AureusBot的"生物学基础"。
+Maintains basic life functions. Corresponds to AureusBot's "biological foundation."
 
-### 脑干的生理功能
+### Physiological Functions of the Brainstem
 
-| 人脑结构 | 功能 | 对应参数 | AureusBot实现 | 状态 |
-|--------|------|--------|--------|------|
-| **脑干网状激活系统（RAS）** | 觉醒、警觉、过滤信息 | `arousal` | CircadianModel + UltradinRhythm | ✅ 完整 |
-| **延髓（medulla）** | 呼吸、心跳、反射弧 | 隐含 | 心跳循环（Phase 0.6） | ⏳ 规划中 |
-| **脑桥（pons）** | 睡眠-觉醒切换 | `sleep_debt`, `energy` | BiologicalState 的睡眠模型 | ✅ 框架就绪 |
-| **中脑（midbrain）** | 多巴胺分泌、奖励处理 | `dopamine` | 激素触发器 | ✅ 完整 |
+| Human brain structure | Function | Corresponding parameter | AureusBot implementation | Status |
+|---|---|---|---|---|
+| **Reticular activating system (RAS)** | Arousal, alertness, information filtering | `arousal` | CircadianModel + UltradinRhythm | ✅ Complete |
+| **Medulla** | Breathing, heartbeat, reflex arcs | Implicit | Heartbeat cycle (Phase 0.6) | ⏳ Planned |
+| **Pons** | Sleep-wake transitions | `sleep_debt`, `energy` | BiologicalState sleep model | ✅ Framework ready |
+| **Midbrain** | Dopamine secretion, reward processing | `dopamine` | Hormone triggers | ✅ Complete |
 
-### 为什么这层很关键
+### Why This Layer Matters
 
-- 脑干是整个大脑的**能量供应和控制中心**
-- AureusBot的 BiologicalState + Circadian 模型完整实现了这一层
-- 相当于AureusBot有了"生命体征"
+- The brainstem is the **energy supply and control center** of the whole brain.
+- AureusBot's BiologicalState + Circadian model fully implements this layer.
+- This is equivalent to AureusBot having "vital signs."
 
 ---
 
-## 2. 边缘系统层（情绪、动机、社交）
+## 2. Limbic System Layer (Emotion, Motivation, and Social Behavior)
 
-处理情感、欲望、驱动力。对应AureusBot的"动机系统"。
+Processes emotions, desires, and drives. Corresponds to AureusBot's "motivation system."
 
-### 边缘系统的生理功能
+### Physiological Functions of the Limbic System
 
-| 人脑结构 | 功能 | 对应参数 | AureusBot实现 | 状态 |
-|--------|------|--------|--------|------|
-| **下丘脑（hypothalamus）** | 激素调节、动机、欲望 | `hormones.*` | HormoneState + trigger | ✅ 完整 |
-| **脑垂体（pituitary）** | 激素分泌（代理） | 激素衰减模型 | 单指数衰减 | ✅ 完整 |
-| **杏仁核（amygdala）** | 情绪反应、威胁检测、恐惧 | `cortisol` + threat triggers | trigger_cortisol_spike() | ✅ 框架就绪 |
-| **海马（hippocampus）** | 记忆编码、上下文 | 记忆系统 | A-Memorix（Phase 3） | ⏳ 规划中 |
-| **眶额皮质（OFC）** | 价值评估、社交决策 | `priority_modifiers()` | priority_adjustments dict | ✅ 框架就绪 |
-| **腹侧纹状体（ventral striatum）** | 奖励学习、社交奖励 | `on_goal_achieved()` | 反馈驱动的激素更新 | ✅ 基础就绪 |
-| **催产素系统** | 社交需求、依恋 | `social_deficit` | 社交缺口管理 | ✅ 完整 |
+| Human brain structure | Function | Corresponding parameter | AureusBot implementation | Status |
+|---|---|---|---|---|
+| **Hypothalamus** | Hormone regulation, motivation, desire | `hormones.*` | HormoneState + trigger | ✅ Complete |
+| **Pituitary gland** | Hormone secretion (proxy) | Hormone decay model | Single exponential decay | ✅ Complete |
+| **Amygdala** | Emotional response, threat detection, fear | `cortisol` + threat triggers | trigger_cortisol_spike() | ✅ Framework ready |
+| **Hippocampus** | Memory encoding, context | Memory system | A-Memorix (Phase 3) | ⏳ Planned |
+| **Orbitofrontal cortex (OFC)** | Value assessment, social decisions | `priority_modifiers()` | priority_adjustments dict | ✅ Framework ready |
+| **Ventral striatum** | Reward learning, social reward | `on_goal_achieved()` | Feedback-driven hormone updates | ✅ Basic implementation ready |
+| **Oxytocin system** | Social needs, attachment | `social_deficit` | Social-deficit management | ✅ Complete |
 
-### AureusBot的"情绪心理学"
+### AureusBot's "Emotional Psychology"
 
 ```python
-# 一个例子：社交拒绝的神经反应
-bio.on_social_rejection()  # 真实的人脑发生什么：
-    # 1. 杏仁核激活（威胁检测）→ cortisol ↑
-    # 2. 眶额皮质评估价值 → 认为这是负面 → dopamine ↓
-    # 3. 缺乏催产素（社交依恋）→ social_deficit ↑
-    # 4. 腹侧纹状体学习：这个人/事可能不值得 → serotonin ↓
+# Example: neural response to social rejection
+bio.on_social_rejection()  # What happens in the human brain:
+    # 1. Amygdala activates (threat detection) → cortisol ↑
+    # 2. Orbitofrontal cortex evaluates value → sees this as negative → dopamine ↓
+    # 3. Lack of oxytocin (social attachment) → social_deficit ↑
+    # 4. Ventral striatum learns: this person/event may not be worthwhile → serotonin ↓
 ```
 
 ---
 
-## 3. 皮层层（理性决策、规划、语言、自我）
+## 3. Cortical Layer (Rational Decisions, Planning, Language, and Self)
 
-高级认知功能。对应AureusBot的"思考系统"。
+Higher cognitive functions. Corresponds to AureusBot's "thinking system."
 
-### 前额皮质的分工
+### Functional Divisions of the Prefrontal Cortex
 
-| 脑区 | 功能 | 对应模块 | AureusBot实现 | 状态 |
-|-----|------|--------|--------|------|
-| **背侧前额皮质（dlPFC）** | 工作记忆、规划、认知控制 | Planner | planning_depth(), working_memory_items() | ✅ 框架就绪 |
-| **腹侧前额皮质（vlPFC）** | 抑制、审查、安全检查 | Gateway | risk_aversion(), safety checks | ✅ 框架就绪 |
-| **眶额皮质（OFC）** | 价值决策、情绪调节 | Priority Modifiers | priority_adjustments() | ✅ 框架就绪 |
-| **颞叶皮质** | 语义记忆、概念 | 表达库 + 黑话库 | (Phase 1) | ⏳ 规划中 |
-| **威尔尼克区（Wernicke）** | 语言理解 | Fast Model | (Phase 1) | ⏳ 规划中 |
-| **布罗卡区（Broca）** | 语言生成、发音计划 | Replyer | LLMReplyer (Phase 0.6) | ⏳ 规划中 |
-| **后顶叶皮质** | 自我意象、身体图式 | Self-Model | identity.facts + persona | ✅ 就绪 |
+| Brain region | Function | Corresponding module | AureusBot implementation | Status |
+|---|---|---|---|---|
+| **Dorsolateral prefrontal cortex (dlPFC)** | Working memory, planning, cognitive control | Planner | planning_depth(), working_memory_items() | ✅ Framework ready |
+| **Ventrolateral prefrontal cortex (vlPFC)** | Inhibition, review, safety checks | Gateway | risk_aversion(), safety checks | ✅ Framework ready |
+| **Orbitofrontal cortex (OFC)** | Value decisions, emotion regulation | Priority Modifiers | priority_adjustments() | ✅ Framework ready |
+| **Temporal cortex** | Semantic memory, concepts | Expression library + slang library | (Phase 1) | ⏳ Planned |
+| **Wernicke's area** | Language comprehension | Fast Model | (Phase 1) | ⏳ Planned |
+| **Broca's area** | Language generation, speech planning | Replyer | LLMReplyer (Phase 0.6) | ⏳ Planned |
+| **Posterior parietal cortex** | Self-image, body schema | Self-Model | identity.facts + persona | ✅ Ready |
 
-### 关键创新：认知透明层
+### Key Innovation: The Cognitive Transparency Layer
 
-**D34 的核心价值**：在皮层中嵌入对自己思考过程的观察
+**The core value of D34**: embed observation of one's own thinking process in the cortex.
 
 ```python
-# 真实的人脑：额叶皮层有"元认知"（metacognition）
-# 我知道我在想什么 = 背侧额叶对额叶活动的观察
+# Human brain: the frontal lobe has "metacognition"
+# Knowing what I am thinking = dorsolateral prefrontal observation of frontal-lobe activity
 
-# AureusBot的实现：
-CognitiveState.observe()  # 额叶对自己的实时报告
-  ├─ current_task: "我在规划明天的行程"
+# AureusBot implementation:
+CognitiveState.observe()  # Real-time report from the frontal lobe about itself
+  ├─ current_task: "I am planning tomorrow's schedule"
   ├─ planning_depth: 3
   ├─ active_hormones: {dopamine_effect: +0.2, cortisol_effect: -0.1}
-  ├─ why_this_decision: "因为多巴胺充足，想尝试新东西"
-  └─ obstacles: ["能量即将不足"]
+  ├─ why_this_decision: "Because dopamine is sufficient, I want to try something new"
+  └─ obstacles: ["Energy is about to run low"]
 ```
 
-这正是**"我思故我在"**的实现方式。
+This is the implementation of **"I think, therefore I am."**
 
 ---
 
-## 4. 整体架构对照表
+## 4. Overall Architecture Comparison
 
-### 脑部区域 → AureusBot模块 → 代码实现
+### Brain Region → AureusBot Module → Code Implementation
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                      大脑皮层                                 │
+│                      Cerebral Cortex                         │
 │  ┌─────────────────────────────────────────────────────┐    │
-│  │ 前额皮质                                             │    │
-│  │ ├─ 背侧：工作记忆、规划 → Planner (Phase 0.6)      │    │
-│  │ ├─ 腹侧：抑制、审查 → Gateway (Phase 0.6)          │    │
-│  │ └─ 眶额：价值评估 → priority_modifiers()           │    │
-│  │ 颞叶：语言、概念 → Replyer + 表达库 (Phase 1)     │    │
-│  │ 顶叶：身体图式 → Self-Model ✅                     │    │
+│  │ Prefrontal cortex                                    │    │
+│  │ ├─ Dorsal: working memory, planning → Planner (Phase 0.6) │ │
+│  │ ├─ Ventral: inhibition, review → Gateway (Phase 0.6) │    │
+│  │ └─ Orbital: value assessment → priority_modifiers() │    │
+│  │ Temporal: language, concepts → Replyer + expression library (Phase 1) │ │
+│  │ Parietal: body schema → Self-Model ✅                │    │
 │  └─────────────────────────────────────────────────────┘    │
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐
-│                    元认知层 ⭐【新增】                        │
-│  ├─ CognitiveObserver：前额皮质对自己的观察                 │
-│  ├─ CognitiveState：当前思考过程的描述                      │
-│  └─ self_awareness_statement()："我思故我在"实现            │
+│                    Metacognition Layer ⭐ [Added]             │
+│  ├─ CognitiveObserver: prefrontal observation of itself       │
+│  ├─ CognitiveState: description of the current thought process│
+│  └─ self_awareness_statement(): "I think, therefore I am"     │
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐
-│                     边缘系统                                   │
-│  ├─ 下丘脑、脑垂体：激素调节 → HormoneState ✅              │
-│  ├─ 杏仁核：威胁检测 → trigger_cortisol_spike()            │
-│  ├─ 眶额皮质：价值决策 → priority_modifiers()             │
-│  └─ 催产素系统：社交 → social_deficit ✅                   │
+│                      Limbic System                            │
+│  ├─ Hypothalamus, pituitary: hormone regulation → HormoneState ✅│
+│  ├─ Amygdala: threat detection → trigger_cortisol_spike()      │
+│  ├─ Orbitofrontal cortex: value decisions → priority_modifiers()│
+│  └─ Oxytocin system: social behavior → social_deficit ✅       │
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐
-│                      脑干                                      │
-│  ├─ 网状激活系统：觉醒 → arousal + circadian ✅             │
-│  ├─ 脑桥：睡眠-觉醒切换 → energy + ultradian ✅            │
-│  └─ 中脑：多巴胺 → dopamine trigger ✅                      │
+│                        Brainstem                              │
+│  ├─ Reticular activating system: arousal → arousal + circadian ✅│
+│  ├─ Pons: sleep-wake transitions → energy + ultradian ✅       │
+│  └─ Midbrain: dopamine → dopamine trigger ✅                   │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 5. 完成度自评（未经实验验证）
+## 5. Self-assessed Completeness (Not Experimentally Validated)
 
-### 按脑区
-
-```
-脑干功能              ████████░░ 80%
-  ✅ 觉醒、多巴胺、睡眠-觉醒切换完整
-  ⏳ 缺少实时生理反馈（未来加 body signals）
-
-边缘系统              █████████░ 90%
-  ✅ 激素、动机、情绪、社交需求完整
-  ⏳ 海马/记忆系统需要 A-Memorix 集成
-
-皮层理性决策          ████████░░ 80%
-  ✅ 前额皮质框架（Planner/Gateway）
-  ✅ 元认知层已设计（D34）
-  ⏳ 语言区需要 Phase 1 补全
-
-整体大脑功能          ████████░░ 83%
-  ✅ 能量供应链完整（脑干 → 激素 → 能量）
-  ✅ 决策循环完整（感知 → 情绪 → 规划 → 执行 → 反馈）
-  ✅ 自我模型完整（身份 + 时间线 + 元认知）
-  ⏳ 长期记忆集成（需要 A-Memorix）
-  ⏳ 语言处理完整化（需要 Phase 1）
-```
-
-### 按认知维度
+### By Brain Region
 
 ```
-生存与恢复（脑干）     ████████░░ 80% ✅ 充分
-情感与动机（边缘）     █████████░ 90% ✅ 充分
-理性与规划（皮层）     ████████░░ 80% ✅ 足够
-自我意识（元认知）     █████████░ 90% ✅ D34 完成
-社交理解               ███████░░░ 70% ⏳ 需要人物档案
-长期学习               ██████░░░░ 60% ⏳ 需要记忆系统
+Brainstem functions       ████████░░ 80%
+  ✅ Arousal, dopamine, and sleep-wake transitions complete
+  ⏳ Real-time physiological feedback still missing (body signals may be added later)
+
+Limbic system             █████████░ 90%
+  ✅ Hormones, motivation, emotion, and social needs complete
+  ⏳ Hippocampus/memory system needs A-Memorix integration
+
+Cortical rational decisions ████████░░ 80%
+  ✅ Prefrontal cortex framework (Planner/Gateway)
+  ✅ Metacognition layer designed (D34)
+  ⏳ Language areas need completion in Phase 1
+
+Overall brain functions   ████████░░ 83%
+  ✅ Energy supply chain complete (brainstem → hormones → energy)
+  ✅ Decision loop complete (perception → emotion → planning → execution → feedback)
+  ✅ Self-model complete (identity + timeline + metacognition)
+  ⏳ Long-term memory integration (needs A-Memorix)
+  ⏳ Complete language processing (needs Phase 1)
+```
+
+### By Cognitive Dimension
+
+```
+Survival and recovery (brainstem)  ████████░░ 80% ✅ Sufficient
+Emotion and motivation (limbic)    █████████░ 90% ✅ Sufficient
+Reasoning and planning (cortex)    ████████░░ 80% ✅ Adequate
+Self-awareness (metacognition)     █████████░ 90% ✅ D34 complete
+Social understanding               ███████░░░ 70% ⏳ Needs person profiles
+Long-term learning                 ██████░░░░ 60% ⏳ Needs memory system
 ─────────────────────────────────────────
-整体                   ████████░░ 83%
+Overall                             ████████░░ 83%
 ```
 
 ---
 
-## 6. 神经科学验证清单
+## 6. Neuroscience Validation Checklist
 
-### ✅ 已实现的神经学基础
+### ✅ Neuroscience Foundations Implemented
 
-1. **单一全局工作空间** → Brodmann Area 6, 8, 9, 10（前额皮质）
-   - ✅ AureusBot有唯一的焦点（不能同时真正思考两件事）
-   - ✅ 信息融合发生在全局工作空间中
+1. **Single global workspace** → Brodmann areas 6, 8, 9, 10 (prefrontal cortex)
+   - ✅ AureusBot has a unique focus (it cannot truly think about two things at once).
+   - ✅ Information integration occurs in the global workspace.
 
-2. **激素级联** → 下丘脑-脑垂体-靶腺轴（HPA axis）
-   - ✅ 单指数衰减符合 Williams-Yudkin 模型
-   - ✅ 参数来自医学文献
+2. **Hormone cascade** → hypothalamic-pituitary-target gland axis (HPA axis)
+   - ✅ Single exponential decay matches the Williams-Yudkin model.
+   - ✅ Parameters come from medical literature.
 
-3. **日周期** → 视交叉上核（SCN）
-   - ✅ 分段线性插值足够逼真
-   - ✅ 皮质醇曲线符合真实人类节律
+3. **Circadian rhythm** → suprachiasmatic nucleus (SCN)
+   - ✅ Piecewise linear interpolation is sufficiently realistic.
+   - ✅ Cortisol curve matches real human rhythms.
 
-4. **能量模型** → 前额皮质葡萄糖代谢
-   - ✅ Ultradian 90 分钟周期符合脑脊液清除节奏
-   - ✅ 能量衰减速率符合 Baumeister 的自我耗尽理论
+4. **Energy model** → prefrontal cortex glucose metabolism
+   - ✅ The 90-minute ultradian cycle matches cerebrospinal fluid clearance rhythms.
+   - ✅ Energy-decay rate matches Baumeister's ego-depletion theory.
 
-5. **情绪空间** → Russell 的环状模型（实验认知科学）
-   - ✅ 二维空间（效价 × 觉醒）是当今主流
-   - ✅ 与神经影像研究相符
+5. **Emotion space** → Russell's circumplex model (experimental cognitive science)
+   - ✅ Two-dimensional space (valence × arousal) is mainstream today.
+   - ✅ Consistent with neuroimaging studies.
 
-6. **元认知** → 前额皮质对自己过程的观察（D34）
-   - ✅ 符合 Friston 的预测编码框架
-   - ✅ 实现了"我思故我在"
+6. **Metacognition** → prefrontal observation of its own processes (D34)
+   - ✅ Consistent with Friston's predictive-coding framework.
+   - ✅ Implements "I think, therefore I am."
 
-### ⏳ 需要补全的神经学基础
+### ⏳ Neuroscience Foundations to Complete
 
-1. **记忆整合** → 海马-皮质对话（Phase 3）
-2. **社交脑** → 颞顶叶交界处、内侧前额皮质的人物表征（Phase 1）
-3. **身体信号** → 脑岛皮层的内感受处理（未来 Phase）
-4. **梦境/离线处理** → REM 睡眠和脑干-丘脑-皮质的重激活（Phase 0.6+）
+1. **Memory integration** → hippocampal-cortical dialogue (Phase 3)
+2. **Social brain** → person representations in the temporoparietal junction and medial prefrontal cortex (Phase 1)
+3. **Body signals** → interoceptive processing in the insular cortex (future Phase)
+4. **Dreams/offline processing** → REM sleep and reactivation across the brainstem-thalamus-cortex (Phase 0.6+)
 
 ---
 
-## 7. 设计对比：为什么不要多 Planner？
+## 7. Design Comparison: Why Not Multiple Planners?
 
-### 多 Planner 并行的神经学问题
+### Neuroscience Problems with Parallel Multiple Planners
 
-| 假设 | 实际情况 | 结论 |
-|------|--------|------|
-| "人脑能多进程工作" | ✓ 真（基底核、小脑、视觉皮层可并行） | ❌ 但前额皮质**必须**串行 |
-| "所以规划也能并行" | ✗ 假（规划在背侧前额皮质，高度串行） | ❌ 会导致冲突 |
-| "用锁和同步就行" | ✗ 假（那样就不是真正的并行了） | ❌ 徒增复杂性 |
+| Assumption | Actual situation | Conclusion |
+|---|---|---|
+| "The human brain can work in parallel" | ✓ True (basal ganglia, cerebellum, and visual cortex can operate in parallel) | ❌ But the prefrontal cortex **must** be serial |
+| "Therefore planning can also be parallel" | ✗ False (planning is in the dorsolateral prefrontal cortex and is highly serial) | ❌ This would cause conflicts |
+| "Locks and synchronization are enough" | ✗ False (that would not be true parallelism) | ❌ Adds complexity without benefit |
 
-### 真实的人脑"并行"
+### "Parallelism" in the Human Brain
 
 ```
-前额皮质（规划）    ▓▓▓▓▓▓▓▓  高度串行
-                     ↓
-       每次做一个决策
-       决策由这些影响：
-           ↙    ↓    ↘
-    脑干    边缘系统   感官输入
-   （并行） （并行）   （并行）
+Prefrontal cortex (planning)  ▓▓▓▓▓▓▓▓  Highly serial
+                              ↓
+                 One decision at a time
+                 Decisions are influenced by:
+                     ↙    ↓    ↘
+               Brainstem  Limbic system  Sensory input
+               (parallel) (parallel)     (parallel)
 ```
 
-**关键**：多进程发生在**约束系统**（激素、能量、情绪），不是决策系统本身。
+**Key point**: multiprocessing occurs in the **constraint systems** (hormones, energy, emotion), not in the decision system itself.
 
-### D34 的优雅之处
+### What Makes D34 Elegant
 
 ```python
-# 不是多 Planner
+# Not multiple Planners
 decision = await planner.decide(context)
 
-# 而是多个约束系统实时影响单一 Planner
+# Instead, multiple constraint systems influence a single Planner in real time
 context.constraints = {
-    "energy": bio.energy,           # 脑干贡献
-    "risk_aversion": bio.risk_aversion(),  # 边缘系统贡献
-    "social_boost": bio.social_motivation(),  # 社交脑贡献
-    "meta_awareness": bio.observe_cognitive_state(),  # 元认知
+    "energy": bio.energy,           # contributed by the brainstem
+    "risk_aversion": bio.risk_aversion(),  # contributed by the limbic system
+    "social_boost": bio.social_motivation(),  # contributed by the social brain
+    "meta_awareness": bio.observe_cognitive_state(),  # metacognition
 }
 
-# Planner 在这些约束下运行
+# The Planner operates under these constraints
 decision = await planner.decide(context)
 
-# 多 Planner 不需要，因为影响已经在约束中了
+# Multiple Planners are unnecessary because their influences are already in the constraints
 ```
 
-这就是**生物学的并行与认知的串行的完美结合**。
+This is the **perfect combination of biological parallelism and cognitive serial processing.**
 
 ---
 
-## 8. 总结与下一步
+## 8. Summary and Next Steps
 
-### 现在的架构已经实现了
+### Architecture Already Implemented
 
-- ✅ 脑干的生存功能（能量、觉醒、节律）
-- ✅ 边缘系统的情感与动机（激素、社交、价值）
-- ✅ 前额皮质的理性决策框架（规划、抑制）
-- ✅ 元认知的自我观察（D34）
+- ✅ Brainstem survival functions (energy, arousal, rhythms)
+- ✅ Limbic emotion and motivation (hormones, social behavior, value)
+- ✅ Prefrontal rational decision framework (planning, inhibition)
+- ✅ Metacognitive self-observation (D34)
 
-### 缺少的部分
+### Missing Parts
 
-1. **梦境和离线处理**（Phase 0.6）
-2. **长期记忆的海马-皮质对话**（Phase 3）
-3. **社交脑的人物表征**（Phase 1）
-4. **语言区的完整集成**（Phase 1）
+1. **Dreams and offline processing** (Phase 0.6)
+2. **Hippocampal-cortical dialogue for long-term memory** (Phase 3)
+3. **Social-brain person representations** (Phase 1)
+4. **Full language-area integration** (Phase 1)
 
-**以上是设计阶段的对照，不是实验结论；完成度百分比是作者的自评。**
+**This is a design-stage comparison, not an experimental result; the completeness percentages are the author's self-assessment.**

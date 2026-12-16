@@ -1,125 +1,125 @@
-# 07 · 技术选型与预算
+# 07 · Technology Choices and Budget
 
-> 用什么技术、哪些现成项目、怎么分配每月的 API 预算。
-> 外部项目的状态以 2026 年 11 月 15 日为准。它们变化很快，使用前要重新确认。
-
----
-
-## 1. 基本技术
-
-以下工具都按 [11-dev-guide.md](11-dev-guide.md) 第 1 节的标准挑选，维护状态于 2026-11-15 确认。
-
-### 1.1 运行时
-
-| 用途 | 选择 | 理由 |
-|---|---|---|
-| 语言 | Python 3.12+ | 与项目声明的最低版本一致；器官调用、配置与异步任务使用 Python 生态 |
-| 并发 | asyncio | 单线程事件循环，底层基于 select/epoll 等系统调用 |
-| 数据库 | SQLite（Python 标准库 `sqlite3`） | 数据保存在本地文件。时间线追加使用单写线程；异步查询交给读线程，提交后的监听器回到事件循环执行 |
-| 数据结构与配置 | pydantic | 带自动校验的数据结构；配置文件读进来时自动检查 |
-| 调用模型 | litellm + openai（Python SDK） | litellm 是统一的多协议调用库（MIT 协议），支持 OpenAI、OpenAI Responses、Anthropic、Gemini 等 100+ 家，同一套代码切换模型只需改配置；openai SDK 由 litellm 在内部调用 |
-| 网络 | httpx、websockets | 调用 API、连接平台 |
-| 网页通道 | FastAPI + WebSocket | 聊天需要服务器主动推送消息（它主动找你） |
-| 观察台 | Streamlit | 纯 Python 写网页仪表盘，不用学前端；只读数据库。放在 pyproject 的可选依赖组 `monitor`，不装不影响核心；用 `aureus monitor` 启动，只绑本机（D64） |
-| 单实例锁 | filelock | 成熟的跨平台文件锁，支持 Windows |
-| 时区 | zoneinfo（标准库）+ tzdata | 按 IANA 时区名处理夏令时；Windows 没有系统时区库，靠 tzdata 补上 |
-| 日志 | loguru | 比标准库的 logging 简单 |
-
-### 1.2 开发工具
-
-| 用途 | 选择 | 说明 |
-|---|---|---|
-| 依赖管理 | uv | 速度快，一条命令装好环境，并锁定版本 |
-| 格式化与检查 | ruff | 自动统一代码格式，查出常见错误 |
-| 类型检查 | pyright | 根据类型注解，在运行前查出类型错误 |
-| 架构检查 | import-linter | 自动检查"谁不能用谁"，守住架构 |
-| 测试 | pytest | 自动检查代码有没有坏 |
-| 版本控制 | git | 每一步都能回退 |
-
-### 1.3 实验分析
-
-| 用途 | 选择 | 说明 |
-|---|---|---|
-| 数据处理 | pandas（暂不装，D82） | 从数据库读出实验数据、整理成表 |
-| 画图 | matplotlib（可选依赖 `lab`，D82） | 实验图表 |
-| 指标 | scikit-learn（暂不装：Brier 和校准曲线自己算，D82） | 现成的 Brier 分数、校准曲线等 |
-| 统计检验 | scipy（暂不装，等 E6，D82） | 实验结果的显著性检验 |
+> Which technologies and existing projects to use, and how to allocate the monthly API budget.
+> External project status is current as of November 15, 2026. These projects change quickly; verify again before use.
 
 ---
 
-## 2. 外部项目
+## 1. Core Technologies
 
-| 项目 | 用来做什么 | 许可证 | 状态与注意 |
+The following tools were selected according to the criteria in §1 of [11-dev-guide.md](11-dev-guide.md). Maintenance status was verified on 2026-11-15.
+
+### 1.1 Runtime
+
+| Purpose | Choice | Rationale |
+|---|---|---|
+| Language | Python 3.12+ | Matches the minimum version declared by the project; organ calls, configuration, and asynchronous tasks use the Python ecosystem |
+| Concurrency | asyncio | Single-threaded event loop, built on system calls such as select/epoll |
+| Database | SQLite (Python standard-library `sqlite3`) | Data is stored in local files. Timeline appends use a single writer thread; asynchronous queries use reader threads, and post-commit listeners return to the event loop |
+| Data structures and configuration | pydantic | Data structures with automatic validation; configuration is checked when loaded |
+| Model calls | litellm + openai (Python SDK) | litellm is a unified multi-protocol client library (MIT license) supporting 100+ providers, including OpenAI, OpenAI Responses, Anthropic, and Gemini. Switching models requires only a configuration change; litellm calls the openai SDK internally |
+| Networking | httpx, websockets | Call APIs and connect to platforms |
+| Web channel | FastAPI + WebSocket | Chat needs the server to proactively push messages (when it contacts you) |
+| Monitor | Streamlit | Build a web dashboard in pure Python without learning frontend development; read-only database access. Kept in the `monitor` optional dependency group in pyproject; omitting it does not affect the core. Start with `aureus monitor`, bound to localhost only (D64) |
+| Single-instance lock | filelock | Mature cross-platform file lock with Windows support |
+| Time zones | zoneinfo (standard library) + tzdata | Handle daylight saving time by IANA time-zone name; Windows has no system time-zone database, so tzdata supplies it |
+| Logging | loguru | Simpler than standard-library logging |
+
+### 1.2 Development Tools
+
+| Purpose | Choice | Description |
+|---|---|---|
+| Dependency management | uv | Fast; installs the environment with one command and locks versions |
+| Formatting and linting | ruff | Automatically standardizes code formatting and detects common errors |
+| Type checking | pyright | Uses type annotations to find type errors before runtime |
+| Architecture checks | import-linter | Automatically checks forbidden dependency directions and protects architecture boundaries |
+| Testing | pytest | Automatically checks for regressions |
+| Version control | git | Every step can be reverted |
+
+### 1.3 Experiment Analysis
+
+| Purpose | Choice | Description |
+|---|---|---|
+| Data processing | pandas (not installed yet, D82) | Read experimental data from the database and organize it into tables |
+| Plotting | matplotlib (optional `lab` dependency, D82) | Experiment charts |
+| Metrics | scikit-learn (not installed yet; calculate Brier score and calibration curves ourselves, D82) | Ready-made Brier scores, calibration curves, and similar metrics |
+| Statistical tests | scipy (not installed yet; pending E6, D82) | Statistical significance tests for experimental results |
+
+---
+
+## 2. External Projects
+
+| Project | Purpose | License | Status and notes |
 |---|---|---|---|
-| [A_Memorix](https://github.com/A-Dawn/A_memorix) | 资料迁移与部分检索、整理算法 | AGPL-3.0 | Aureus 自主管理记忆原件及派生索引，不需要启动上游服务或安装同名依赖；移植范围见[第三方代码清单](../THIRD_PARTY.md) |
-| [MaiBot](https://github.com/Mai-with-u/MaiBot) | 参考：拟人说话方式、群聊行为、QQ 官方和微信 ClawBot 适配器 | GPL-3.0 | 非常活跃。只学习和移植，不作为运行依赖 |
-| [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | 操作电脑（Phase 4） | MIT | 活跃；通过 MCP 调用 |
-| [Ollama](https://github.com/ollama/ollama) | 本地模型服务 | MIT | 活跃 |
-| [Mindcraft](https://github.com/mindcraft-bots/mindcraft) | 玩 Minecraft（Phase 6） | MIT | 活跃 |
-| [OpenClaw](https://github.com/openclaw/openclaw) | 参考：多平台网关、陌生人配对、技能生态 | MIT | 非常活跃。它以大模型 agent 为主体，理念和我们不同，只参考不依赖 |
-| Agent S、微软 UFO、cua | 操作电脑的备选方案 | Apache-2.0 / MIT / MIT | Phase 4 再评估 |
+| [A_Memorix](https://github.com/A-Dawn/A_memorix) | Data migration and selected retrieval and organization algorithms | AGPL-3.0 | Aureus manages its own memory originals and derived indexes; it does not need the upstream service running or the same-named dependency installed. See the [third-party code inventory](../THIRD_PARTY.md) for the ported scope |
+| [MaiBot](https://github.com/Mai-with-u/MaiBot) | Reference for human-like expression, group-chat behavior, and QQ official and WeChat ClawBot adapters | GPL-3.0 | Very active. Study and port only; not a runtime dependency |
+| [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Computer control (Phase 4) | MIT | Active; called through MCP |
+| [Ollama](https://github.com/ollama/ollama) | Local model service | MIT | Active |
+| [Mindcraft](https://github.com/mindcraft-bots/mindcraft) | Play Minecraft (Phase 6) | MIT | Active |
+| [OpenClaw](https://github.com/openclaw/openclaw) | Reference for multi-platform gateway, stranger pairing, and skill ecosystem | MIT | Very active. It is centered on large-model agents and has a different philosophy; reference only, no dependency |
+| Agent S, Microsoft UFO, cua | Alternative computer-control solutions | Apache-2.0 / MIT / MIT | Reassess in Phase 4 |
 
 ---
 
-## 3. 明确不用的
+## 3. Explicitly Excluded
 
-| 不用 | 原因 |
+| Excluded option | Reason |
 |---|---|
-| 作为 MaiBot 插件来做 | MaiBot 为每个聊天单独创建运行实例，人物按平台账号区分，决策者是大模型。这和"唯一、跨平台的个体"正好相反，插件改不了这个结构 |
-| 非官方 QQ 协议（NapCat 等） | NapCat 于 2026-11-12 停止维护，原因未公开，社区推测与法律压力有关；非官方协议还有风控封号的风险 |
-| UI-TARS-desktop | 已归档，停止更新 |
+| Build as a MaiBot plugin | MaiBot creates a separate runtime instance for each chat, identifies people by platform account, and uses a large model as decision-maker. This is the opposite of a “single, cross-platform individual”; a plugin cannot change that structure |
+| Unofficial QQ protocols (NapCat, etc.) | NapCat stopped maintenance on 2026-11-12; the reason was not made public, and the community speculated about legal pressure. Unofficial protocols also risk account restrictions or bans |
+| UI-TARS-desktop | Archived and no longer maintained |
 
 ---
 
-## 4. 模型分工
+## 4. Model Roles
 
-具体用哪家的模型，Phase 1 实测价格和拟人效果后再定，写进配置，随时可换。
+Choose providers after measuring price and human-like quality in Phase 1. Put the choice in configuration so it can be changed at any time.
 
-| 器官 | 需求 | 放在哪 |
+| Organ | Requirement | Placement |
 |---|---|---|
-| 回复器 `replyer` | 中文好、表达自然、像人 | 云端，中档价位 |
-| 规划器 `planner` | 判断准、能规划 | 云端，调用次数少 |
-| 判断 `judge` | 便宜、快 | 本地小模型或最便宜的云端模型 |
-| 总结 `summarizer` | 便宜，量大 | 本地小模型或便宜的云端模型，夜间批量 |
-| 看图 `vision` | 能看懂截图 | 优先本地视觉模型，不够再用云端 |
-| 向量化 | 给记忆检索用 | 本地，常驻 |
+| Replyer `replyer` | Strong Chinese, natural expression, human-like | Cloud, mid-range price |
+| Planner `planner` | Accurate judgment and planning | Cloud, low call volume |
+| Judge `judge` | Cheap and fast | Local small model or lowest-cost cloud model |
+| Summarizer `summarizer` | Cheap, high volume | Local small model or inexpensive cloud model, in overnight batches |
+| Vision `vision` | Understand screenshots | Prefer a local vision model; use cloud if insufficient |
+| Embeddings | Memory retrieval | Local, always available |
 
-**16 GB 显存的消费级显卡能做什么**：常驻一个中文向量模型；按需跑一个 7B–14B 的量化小模型，负责判断和总结；以后可以试本地视觉模型。注意笔记本显卡发热和耗电，用户打游戏时要让出来——这正是"主机占用"信号的作用。
+**What a consumer GPU with 16 GB VRAM can do**: keep one Chinese embedding model resident; run a quantized 7B–14B small model on demand for judgment and summarization; later, try a local vision model. Laptop GPUs generate heat and consume power, so yield the GPU when the user is gaming—this is exactly what the “host utilization” signal is for.
 
-**人设注入的成本**：不变人格和可变人格要注入器官（见 [03-subsystems.md](03-subsystems.md)）。部分服务商给缓存命中的提示词前缀折扣，但不能只凭提示词排列就认定命中或变快。3.66 保留原有提示词结构，按实报缓存 token 与阶段计时观测，见 [15-model-management.md](15-model-management.md)「回复链路测量」。
+**Cost of persona injection**: immutable and mutable persona layers must be injected into organs (see [03-subsystems.md](03-subsystems.md)). Some providers discount prompt prefixes that hit cache, but ordering prompts alone does not establish a cache hit or faster execution. Decision 3.66 retains the existing prompt structure and observes reported cached tokens and per-stage timing; see “Reply Path Measurement” in [15-model-management.md](15-model-management.md).
 
 ---
 
-## 5. 预算
+## 5. Budget
 
-**强制规则**（代码执行，见 [04-body-signals.md](04-body-signals.md)）：
+**Enforced rules** (implemented in code; see [04-body-signals.md](04-body-signals.md)):
 
-- 月度硬上限由配置设定；
-- 每日额度 = 剩余预算 ÷ 剩余天数；
-- 每日额度的 15% 只能用于回应用户。
+- Set a hard monthly limit in configuration.
+- Daily allowance = remaining budget ÷ remaining days.
+- Reserve 15% of the daily allowance exclusively for responding to the user.
 
-**分配参考**（Phase 1 后按实际数据调整）：
+**Allocation reference** (adjust based on actual data after Phase 1):
 
-| 用途 | 占比 |
+| Purpose | Share |
 |---|---|
-| 和人说话（规划器 + 回复器，含用户储备） | 60% |
-| 自主活动（主动联系、探索、日程） | 15% |
-| 整理（日记、记忆、印象） | 10% |
-| 看图和操作电脑（Phase 4 起） | 10% |
-| 机动 | 5% |
+| Talking with people (planner + replyer, including user reserve) | 60% |
+| Autonomous activity (proactive contact, exploration, agenda) | 15% |
+| Organization (diary, memory, impressions) | 10% |
+| Vision and computer control (starting in Phase 4) | 10% |
+| Contingency | 5% |
 
-两个最"吃钱"的场景是**群聊**和**看屏幕**：群聊不能每条消息都调用模型，要像 MaiBot 那样先用规则判断该不该开口；看屏幕要严格限频，优先用本地模型。外包给编程 agent 的费用另算，每次单独审批。
-
----
-
-## 6. 许可证
-
-- 采用 AGPL-3.0（见 D12 和仓库根目录的 LICENSE 文件）。A_memorix 是 AGPL-3.0，从 MaiBot 移植的代码是 GPL-3.0，两者可以合并使用，整体用 AGPL-3.0 最省事。
+The two most **expensive** scenarios are **group chat** and **screen observation**. Do not call a model for every group-chat message; first use rules to decide whether to speak, as MaiBot does. Strictly limit screen-observation frequency and prefer local models. Fees for delegating work to coding agents are separate and require individual approval.
 
 ---
 
-## 7. 开发环境
+## 6. License
 
-- 在 Windows 11 上开发和测试；Phase 4 的虚拟机方案基于它自带的 Hyper-V
-- 编辑器：推荐 VS Code
-- uv、git、Ollama
+- The project uses AGPL-3.0 (see D12 and the `LICENSE` file at the repository root). A_Memorix is AGPL-3.0 and code ported from MaiBot is GPL-3.0; they can be combined, and using AGPL-3.0 for the whole project is simplest.
+
+---
+
+## 7. Development Environment
+
+- Develop and test on Windows 11; the Phase 4 virtual-machine approach is based on its built-in Hyper-V.
+- Editor: VS Code recommended.
+- uv, git, Ollama.

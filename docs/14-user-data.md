@@ -1,112 +1,112 @@
-# 14 · 用户数据与软件分离
+# 14 · Separating User Data from Software
 
-> 2026-11-15 新增（D28）。取代 [02-architecture.md](02-architecture.md) 第 8 节里「data/ 放在项目目录里」的做法。
+> Added 2026-11-15 (D28). Replaces the approach in section 8 of [02-architecture.md](02-architecture.md), where `data/` was placed inside the project directory.
 
 ---
 
-## 1. 要解决什么
+## 1. The Problem to Solve
 
-软件会不断更新，而用户的数据（它的记忆、人设、密钥、数据库）要稳定地留下来。用户还要能方便地备份、导出、导入、换电脑。所以两者必须分开放：升级软件不碰数据，备份数据不带软件。
+Software is updated continuously, while users' data (its memories, persona, secrets, and database) must remain stable. Users also need convenient backup, export, import, and computer migration. These must therefore be separated: software upgrades do not touch data, and data backups do not include software.
 
-## 2. 数据根目录
+## 2. Data Root
 
-用户数据全部放在一个独立文件夹里，叫「数据根目录」。位置由命令行参数 `--home` 或环境变量 `AUREUS_HOME` 指定；在源码检出里两者都没给时，默认使用项目根目录的 `aureus_home/`（D31）。安装后的程序没有项目根目录时，回退到 platformdirs 提供的系统用户数据目录。用户可用 `--home` 或 `AUREUS_HOME` 指向其他位置。
+All user data is stored in one separate folder called the "data root." Its location is specified by the `--home` command-line option or the `AUREUS_HOME` environment variable. In a source checkout, if neither is provided, the default is `aureus_home/` in the project root (D31). An installed program without a project root falls back to the system user data directory provided by platformdirs. Users can point `--home` or `AUREUS_HOME` to another location.
 
 ```text
-<数据根目录>/
+<data root>/
 ├── config/
-│   ├── aureus.toml        运行配置（不含密钥）
-│   ├── identity.toml      身份事实与四层人设（网页设置页改了也会写回这里，D63）
-│   └── web_password.argon2  网页口令的哈希；没有这个文件就是默认口令 admin（D63）
-├── secrets.vault          加密的密钥库（D36）
-├── secrets.key            主密钥，解开密钥库用（D36）
-├── .env                   旧的明文密钥，最低优先级回退（D36）
-├── plugins/               本地插件包，按插件 ID 分目录（D229/D263）
-├── plugin-data/           插件后端 storage，按插件 ID 隔离，不写进插件包
-├── themes/                用户自定义前端材质包，按材质包 ID 分目录（D310）
+│   ├── aureus.toml        Runtime configuration (no secrets)
+│   ├── identity.toml      Identity facts and four persona layers (web settings are also written back here, D63)
+│   └── web_password.argon2  Web password hash; if this file is absent, the default password is `admin` (D63)
+├── secrets.vault          Encrypted secret vault (D36)
+├── secrets.key            Master key used to decrypt the vault (D36)
+├── .env                   Legacy plaintext secrets, lowest-priority fallback (D36)
+├── plugins/               Local plugin packages, one directory per plugin ID (D229/D263)
+├── plugin-data/            Plugin backend storage, isolated by plugin ID and kept outside plugin packages
+├── themes/                 User-created frontend material packs, one directory per pack ID (D310)
 ├── data/
-│   ├── aureus.db  diary/  memory/  skills/  snapshots/  logs/  experiments/（实验台的结果，每个实验留最近 20 次，不进导出包，D82）
-└── manifest.json          记录数据格式版本，升级和导入时用来判断
+│   ├── aureus.db  diary/  memory/  skills/  snapshots/  logs/  experiments/ (experiment results; retain the latest 20 per experiment and exclude them from export bundles, D82)
+└── manifest.json          Records the data-format version for upgrades and imports
 ```
 
-插件后端 storage 在 `plugin-data/<插件 ID>/storage.json`，与插件包和 `plugin-state.json` 分开；当前 3.141 只实现单 Bot 命名空间和卸载清理，尚未把它纳入导出/导入包（待后续任务决定格式与冲突规则）。3.142 起导出包会带上形式化插件目录（manifest、代码和资源），但不带 `plugin-state.json` 授权/启用状态（D280）；导入只把目录放到 `plugins/<插件 ID>/`，不恢复授权或启用，用户需要在插件页重新安装/确认对应版本。
+Plugin backend storage lives at `plugin-data/<plugin ID>/storage.json`, separate from the plugin package and `plugin-state.json`. As of 3.141, only a single-Bot namespace and uninstall cleanup are implemented; it is not yet included in export/import bundles (a later task must decide its format and conflict rules). Starting with 3.142, export bundles include a formal plugin directory (manifest, code, and assets), but not `plugin-state.json` authorization/enabled state (D280). Import only places the directory in `plugins/<plugin ID>/`; it does not restore authorization or enablement. The user must reinstall/confirm the corresponding version on the plugin page.
 
-`themes/<pack_id>/` 只存放声明式静态材质资源（`pack.json`、CSS、贴图、图标、字体，严禁脚本），不污染程序目录；`aureus export` / `import` 按常规用户数据规则一并携带与校验（沿用现有大小、文件数与防路径穿越上限）。
+`themes/<pack_id>/` stores only declarative static material assets (`pack.json`, CSS, textures, icons, and fonts; scripts are prohibited), keeping them out of the program directory. `aureus export` / `import` includes and validates them under the standard user-data rules (using the existing limits on size, file count, and path traversal).
 
-仓库里只放配置示例。初始化命令创建目录，身份和模型条目按需填写。运行配置可以省略，程序启动时读取当前版本默认值。运行配置和模型配置里的有效显式值作为覆盖。设置页仅为有系统默认的运行设置提供“恢复默认”，只移除选中的覆盖。自建供应商、模型和器官模型绑定没有恢复入口；更新程序不会改写这些条目。旧 `[heartbeat] plan_organ` 和 `reply_organ` 仍可读取但不生效，运行固定使用 `models.toml` 的 `[organs.planner]`、`[organs.replyer]` 绑定。
+Only configuration examples are kept in the repository. The initialization command creates directories; identity and model entries are filled in as needed. Runtime configuration can be omitted: at startup, the program reads defaults for the current version. Explicit effective values in runtime and model configuration override those defaults. The settings page offers "Restore defaults" only for runtime settings with system defaults and removes only the selected override. User-created providers, models, and organ-model bindings have no reset option; program updates do not rewrite those entries. Legacy `[heartbeat] plan_organ` and `reply_organ` can still be read but have no effect; runtime always uses the `[organs.planner]` and `[organs.replyer]` bindings in `models.toml`.
 
-在源码检出中，数据根目录默认位于项目根目录的 `aureus_home/`，已写入 `.gitignore`，个人设定、数据库和密钥不会进 Git。需要把它移到其他盘时，可设置 `AUREUS_HOME` 或使用 `--home`。测试一律用临时目录；不要把真实的 `aureus_home/` 路径改指向系统用户目录。
+In a source checkout, the data root defaults to `aureus_home/` in the project root and is ignored by `.gitignore`; personal settings, databases, and secrets are not committed to Git. To move it to another drive, set `AUREUS_HOME` or use `--home`. Tests must always use a temporary directory; do not redirect the real `aureus_home/` path to the system user directory.
 
-**平台会话媒体（D363）：** 收到并成功取得的普通会话附件归档在 `data/media/inbox/`，按内容哈希保存；QQ 头像缓存归档在 `data/avatar/remote/`，不依赖程序目录和浏览器缓存。数据库保存附件与原件的关联，网页历史读取优先使用本地副本；清理只删除无引用且超过保留策略的文件。它们不自动进入 `chat_assets`、QQ 空间 Gallery、表情库或记忆包。
+**Platform session media (D363):** Ordinary session attachments that are received and successfully retrieved are archived in `data/media/inbox/`, keyed by content hash; QQ avatar caches are archived in `data/avatar/remote/`, independent of the program directory and browser cache. The database stores associations between attachments and originals, and web history reads prefer the local copy. Cleanup deletes only unreferenced files that exceed the retention policy. These files are not automatically added to `chat_assets`, QQ Space Gallery, the expression library, or memory bundles.
 
-**聊天受托素材（D147）：** 若要允许小豆给某个 QQ 会话发指定文件，把愿意对该会话公开的副本放入 `data/chat_assets/<机器人账号>/<group 或 private>/<群号或好友号>/`。例如某群的 `集合说明.txt` 不会成为其他群的候选；模型只能按文件名选择，不接受任意本机路径、网址或目录链接。支持 UTF-8 文本与 PNG、JPEG、GIF、WebP 图片，每件不超过 700 KiB。移走文件即可撤销该素材授权；关闭 `[heartbeat] chat_assets_enabled` 可停用此功能。它与已登记表情库和读取来信附件是三套不同的授权。
+**Delegated chat assets (D147):** To allow Xiaodou to send a specified file to a QQ conversation, place a copy that may be shared with that conversation in `data/chat_assets/<bot account>/<group or private>/<group number or friend number>/`. For example, `group-info.txt` for one group will not be a candidate for other groups. The model can select files by name only; arbitrary local paths, URLs, and directory links are not accepted. Supported formats are UTF-8 text and PNG, JPEG, GIF, and WebP images, each no larger than 700 KiB. Moving a file revokes authorization for that asset; setting `[heartbeat] chat_assets_enabled` to false disables this feature. This is separate from authorization for the registered expression library and received message attachments.
 
-**聊天开关：** 在 `aureus.toml` 的 `[heartbeat]` 区可分别调整正文后补表情、斗图与复读、等待与续话、定时提醒、主人叮嘱、群名单及通用梗查询。`[attention_drift]` 单独控制回复器的纯提示词漂移风格，不改变规划、概率、工具或等待；完整键名与默认值见 `config/aureus.example.toml`。`reply_split_mode = "explicit"` 表示只在正文明确写出 `<n>` 时分气泡；关闭 `split_reply_enabled` 则整条发送。`chat_meme_glossary` 是维护者自定的可公开词条，不是私聊记忆。`[qq] follow_recall_enabled` 默认关闭；打开后也只对平台已通知、与原件直接相关的己方已送达消息跟撤。不支持的平台动作不会改成发送一句「已完成」。完整键名与默认值见 `config/aureus.example.toml`。
+**Chat settings:** In the `[heartbeat]` section of `aureus.toml`, configure post-body expressions, image memes and repetition, waiting and follow-up, scheduled reminders, owner instructions, group lists, and general meme lookup separately. `[attention_drift]` independently controls the Replyer's prompt-only drift style; it does not change planning, probabilities, tools, or waiting. See `config/aureus.example.toml` for complete key names and defaults. `reply_split_mode = "explicit"` means a message is split into bubbles only when `<n>` is explicitly written in the body; disabling `split_reply_enabled` sends the whole message as one. `chat_meme_glossary` is a maintainer-defined, shareable glossary, not private-chat memory. `[qq] follow_recall_enabled` is disabled by default; if enabled, it follows up only on already delivered messages from this bot that the platform has notified and that directly relate to the original. If the platform does not support the action, the system will not substitute a message saying "done." See `config/aureus.example.toml` for complete key names and defaults.
 
-**网页私聊等候上限：** `[web] inbound_queue_limit` 默认 `500`，可设 `10` 到 `5000`，或设 `0` 单独关闭。所有网页共享上限，正在写入时间线和已写入但尚未开始处理的来信都算在内；不限制终端或已持久化的 QQ 收件箱。网页收到入队确认才显示为已发送；满载时明确拒收，不写时间线，也不会自动重发。修改配置后正常重启生效。
+**Web private-message queue limit:** `[web] inbound_queue_limit` defaults to `500`; it can be set from `10` to `5000`, or set to `0` to disable the limit. The limit is shared by all web sessions. It includes incoming messages currently being written to the timeline and messages already written but not yet being processed; it does not limit terminal messages or persisted QQ inbox items. The web UI shows a message as sent only after receiving queue confirmation. When full, the system explicitly rejects the message, does not write it to the timeline, and does not retry automatically. Changes take effect after a normal restart.
 
-**进程与端口（D248/3.145）：** 双击 `Aureus.exe` 时，C# 启动器只监管 Python host；host 读取 `[web]` 的 `enabled`、`allow_remote` 和 `port`，在公开端口提供新壳、旧书签 `/legacy` 的 307 跳转、共用静态资源、插件 UI 和 `/api`、`/ws` 反向代理。worker 是 host 的子进程，只绑定 `127.0.0.1` 的随机端口，并用 host 每次启动生成的一次性内部令牌认证；它独占核心、数据库、迁移、后台 scheduler 和插件后端。host 不读取数据库、`identity.toml`、`secrets.*`，也不持有 `aureus.lock`。
+**Processes and ports (D248/3.145):** When `Aureus.exe` is launched by double-click, the C# launcher supervises only the Python host. The host reads `[web]` values `enabled`, `allow_remote`, and `port`, and serves the new shell on the public port, redirects the legacy bookmark `/legacy` with a 307, and provides shared static resources, plugin UI, and reverse proxies for `/api` and `/ws`. The worker is a child process of the host, binds only to a random `127.0.0.1` port, and authenticates with a one-time internal token generated at each host startup. It exclusively owns the core, database, migrations, background scheduler, and plugin backend. The host does not read the database, `identity.toml`, or `secrets.*`, and does not hold `aureus.lock`.
 
-`aureus.lock` 仍由 worker 持有；host 启动前若发现同一数据根目录已有健康网页，会打开现有页面并退出，不会抢公开端口或再启动一个核心。worker 在迁移完成并通过内部健康检查前，host 只显示加载页，`/api` 返回 503；可重试崩溃按 1、2、4……秒退避，数据库迁移/版本或配置错误不自动重试。退出时 host 先停止公开入口，再让 worker 正常收尾并等待心跳/时间线完成；C# Job Object 覆盖 host 和 worker，超时后清理整棵树。旧单进程入口保留一个版本，可用 `python -m aureus.cli.host --single-process` 回退，默认不启用。
+`aureus.lock` remains held by the worker. Before starting, if the host finds a healthy web server for the same data root, it opens the existing page and exits; it does not seize the public port or start another core. Until the worker completes migration and passes its internal health check, the host shows only a loading page and `/api` returns 503. Retryable crashes use exponential backoff of 1, 2, 4... seconds; database migration/version or configuration errors are not retried automatically. On shutdown, the host first stops the public entry point, then lets the worker shut down cleanly and waits for heartbeat/timeline work to finish. The C# Job Object covers both host and worker and cleans up the entire process tree after a timeout. The old single-process entry point remains available for one version; it can be selected with `python -m aureus.cli.host --single-process` but is not enabled by default.
 
-**收到的附件：** 小豆可以读同会话文本文档和 DOCX、XLSX、PPTX 的正文。读有文本层的 PDF 需要本机能找到 `pdftotext`，最多读前八页，不做 OCR；视频定点取帧、音频片段截取需要 `ffmpeg`。文档摘录最多 2,000 字；不运行宏、不追外链，解码失败就不拿文件名冒充内容。合并转发、分享卡片里的话只作引文，不自动获取网页或视频字幕。若要基于引文建提醒、留叮嘱或发受托素材，单独发自己的文字请求（可以引用原消息）。
+**Received attachments:** Xiaodou can read text documents from the same conversation, as well as the contents of DOCX, XLSX, and PPTX files. Reading PDFs with a text layer requires `pdftotext` to be available locally; only the first eight pages are read, without OCR. Extracting video frames at specific times and audio clips requires `ffmpeg`. Document excerpts are limited to 2,000 characters. Macros are not run, external links are not followed, and if decoding fails, the filename is not presented as though it were the content. Text inside forwarded messages or sharing cards is treated as a quotation; web pages and video subtitles are not fetched automatically. To create a reminder, preserve an instruction, or send a delegated asset based on a quotation, send a separate request in your own words (you may quote the original message).
 
-## 3. 更新软件
+## 3. Updating Software
 
-- 数据库使用 Alembic revision 记录表结构版本（D246/3.143）。可以用 `aureus db current` 只读查看版本；停掉实例后，可用 `aureus db upgrade` 手动升级。正常启动也会在打开各存储前检查并执行必要的迁移。发现程序不认识的版本时会拒绝继续，不自动降级。ZIP 中的 `format_version` 是导出包的格式版本，与数据库版本独立。
-- 迁移前会把数据库备份到 `data/snapshots/aureus-before-migration-<时间戳>.db`。备份失败就不迁移；迁移出错会尝试用原备份恢复，并明确报告是否恢复成功。迁移备份单独按 `[snapshots] max_total_megabytes` 计预算：最近五份始终保留，超预算只清理更旧的迁移备份（D272），不会因此删除导入前的 ZIP 或其他数据库。
-- `background_jobs` 和 `read_models` 与权威数据同在 `data/aureus.db`（D247）。前者是可恢复的后台任务队列，后者是可由时间线、语言库和表情库重建的物化快照；导出包会原样带上两张表，但读模型不是第二份真实状态，缺失或损坏时可以重新构建。
-- 配置文件有 `config_version`；新增字段必须有默认值，旧配置照样能读。
-- 时间线只追加：迁移脚本也不修改、不删除已有记录，需要改格式时追加新列或新表。
+- The database uses Alembic revisions to record schema versions (D246/3.143). Use `aureus db current` to inspect the version read-only; after stopping the instance, `aureus db upgrade` can upgrade manually. Normal startup also checks and runs required migrations before opening each store. If the program encounters an unrecognized version, it refuses to continue and does not downgrade automatically. ZIP `format_version` is the export-bundle format version and is independent of the database version.
+- Before migration, the database is backed up to `data/snapshots/aureus-before-migration-<timestamp>.db`. If backup fails, migration does not proceed; if migration fails, the program attempts to restore from the original backup and explicitly reports whether recovery succeeded. Migration backups have a separate budget controlled by `[snapshots] max_total_megabytes`: always retain the five newest, and over budget clean up only older migration backups (D272). This does not delete pre-import ZIP files or other databases.
+- `background_jobs` and `read_models` live alongside authoritative data in `data/aureus.db` (D247). The former is a recoverable background-job queue; the latter contains materialized snapshots rebuildable from the timeline, language library, and expression library. Export bundles include both tables unchanged, but read models are not a second source of truth and can be rebuilt if missing or damaged.
+- Configuration files have `config_version`; new fields must have defaults so old configuration remains readable.
+- The timeline is append-only: migration scripts must not modify or delete existing records either. When formats need to change, add a new column or table.
 
-## 4. 导出与导入
+## 4. Export and Import
 
-- **导出**：`aureus export 文件名.zip`。SQLite 用它自带的在线备份接口取得一致的副本，不直接复制正在写的文件。正常运行时可以导出；如果另一个导出正在复制数据库，或迁移正在检查、升级或恢复，会提示数据库忙，而不是等待或生成不完整的包（D273）。永远不含密钥（`secrets.vault`、`secrets.key` 和 `.env`，见 D36）；日志默认不含，用户可以选择包含。
-- **导入**：`aureus import 文件名.zip`。要求没有实例在运行（用单实例锁判断）；目标数据根目录非空时拒绝覆盖，除非用户明确确认，并先自动备份旧数据；导入后核对 manifest 里的版本。
-- 导出包的内容、manifest、覆盖前备份和防路径穿越的具体做法见 [10-decisions.md](10-decisions.md) 的 D45。
-- **导入包的可信度**：manifest 和 sha256 都在包里，只能发现传输损坏，不能证明包来自谁、有没有被人改过。请只导入自己导出的包；要接收别人给的包，需要另做签名（尚未决定）。
-- **导入的资源上限**（`aureus/core/portability.py`）：最多 10000 个文件，单个文件 2 GiB，总共 4 GiB，manifest 16 MiB。超过就在解压前拒绝，不读内容。核对和解压都是分块进行的，内存里同时只放 1 MiB。
-- **导入是全有或全无**：文件先解到数据根目录下的 `data/.import-*` 暂存目录并再核对一遍，覆盖前先备份（文件名精确到微秒，重名加序号，不覆盖旧备份），再把目标已有的文件挪到暂存目录、放入新文件。任何一步失败都会把已放好的文件删掉、旧文件放回去。只有回滚也失败时才留下暂存目录，错误信息里写明旧文件在哪。
-- 「唯一」的含义不变：同一份数据不能同时被两个实例运行。导入是复制到新位置，导入之后旧实例应停用。
+- **Export**: `aureus export filename.zip`. SQLite's built-in online backup interface is used to produce a consistent copy; a file being actively written is not copied directly. Export is allowed while the program is running. If another export is copying the database, or a migration is checking, upgrading, or restoring it, the command reports that the database is busy rather than waiting or creating an incomplete bundle (D273). Secrets are never included (`secrets.vault`, `secrets.key`, or `.env`; see D36); logs are excluded by default but users may choose to include them.
+- **Import**: `aureus import filename.zip`. No instance may be running (checked through the single-instance lock). If the target data root is non-empty, import refuses to overwrite it unless the user explicitly confirms; it then backs up the old data automatically. After import, it checks the version in the manifest.
+- See D45 in [10-decisions.md](10-decisions.md) for export-bundle contents, manifest, pre-overwrite backup, and path-traversal protection details.
+- **Import bundle trust**: manifest and SHA-256 are inside the bundle; they can detect transmission damage but cannot prove who created the bundle or whether it was modified. Import only bundles you exported yourself. Accepting bundles from others would require a separate signature mechanism (not yet decided).
+- **Import resource limits** (`aureus/core/portability.py`): at most 10,000 files, 2 GiB per file, 4 GiB total, and a 16 MiB manifest. Reject anything over the limit before extraction, without reading its contents. Validation and extraction are chunked, keeping at most 1 MiB in memory at once.
+- **Import is all-or-nothing**: first extract files to a staging directory `data/.import-*` beneath the data root and validate them again; back up existing files before replacement (filenames have microsecond precision, and duplicates get a sequence number without overwriting an older backup); then move existing target files to staging and place the new files. If any step fails, remove files already placed and restore the old files. Leave the staging directory only if rollback also fails, and include the location of old files in the error message.
+- "Unique" retains its original meaning: the same data cannot be run by two instances simultaneously. Import copies data to a new location; after import, disable the old instance.
 
-## 5. 落地情况
+## 5. Implementation Status
 
-路径解析（第 2 节）、导出导入（第 4 节，D45）和初始化命令（D46）已经实现。路线图的进度见 [08-roadmap.md](08-roadmap.md)。
+Path resolution (section 2), export/import (section 4, D45), and the initialization command (D46) have been implemented. See [08-roadmap.md](08-roadmap.md) for roadmap progress.
 
-## 6. 可移植、易安装、能更新（D38）
+## 6. Portable, Easy to Install, and Updatable (D38)
 
-> 2026-11-16 新增（D38），强化 D28。
+> Added 2026-11-16 (D38), strengthening D28.
 
-目标：软件能方便地安装、更新、搬家，用户数据自成一体，会持续增长的东西不挤占用户的 C 盘。
+Goal: make the software easy to install, update, and move; keep user data self-contained; and prevent continuously growing data from consuming the user's C: drive.
 
-### 6.1 程序主体集中在一处
+### 6.1 Keep the Program in One Place
 
-- 程序（代码、依赖、模板）只放在一个安装目录里，整个目录可以整体搬走、删除或重装，不往系统的其他地方散落文件。
-- 软件目录里运行时不写任何东西（见第 2 节）。
+- Keep the program (code, dependencies, templates) in one installation directory. The entire directory can be moved, removed, or reinstalled as a unit, without scattering files elsewhere in the system.
+- The software directory must not receive runtime writes (see section 2).
 
-### 6.2 路径可移植
+### 6.2 Portable Paths
 
-- 代码里不写死盘符和绝对路径；所有路径都从数据根目录或安装目录派生（pathlib），不依赖当前工作目录。
-- 配置和数据库里存相对于数据根目录的路径，整个数据根目录搬到另一块盘、另一台电脑后照样能用。
-- 兼顾 Windows、Linux、macOS：不用只有某个系统才有的写法，非用不可时放在 common 里并写明原因。
+- Do not hard-code drive letters or absolute paths in code. Derive all paths from the data root or installation directory using pathlib; do not depend on the current working directory.
+- Store paths in configuration and databases relative to the data root, so the entire data root remains usable when moved to another drive or computer.
+- Support Windows, Linux, and macOS: avoid system-specific approaches; when one is necessary, put it in common and document why.
 
-### 6.3 增长的数据不占 C 盘
+### 6.3 Keep Growing Data off the C: Drive
 
-- 会持续增长的东西：数据库、日记、记忆索引、快照、日志，以及以后可能出现的下载的模型文件和各种缓存。它们都放在数据根目录之下，或放在由配置指定的位置，用户能指到任何一块盘。
-- 源码检出默认使用项目根目录的 `aureus_home/`，避免开发数据落在系统盘。安装后的程序若回退到系统用户数据目录，`aureus init` 会先提示用户确认或选择位置。
-- 第三方库默认会把缓存写到用户目录（比如模型文件的缓存）：用到时，通过环境变量或参数把它们指到数据根目录之下。
-- 初始化命令 `aureus init` 和快照的大小上限见 D46。
-- 只追加的时间线会一直变大，这是有意的，但要能看到它占了多大；日志、快照、缓存必须有保留期限或大小上限，不能无限增长。日记每天一篇、最多约 1500 字，和时间线一样长期保留；记忆简易版的全文索引从时间线派生，删掉能重建，大小跟着时间线走（D80）。
-- 身体信号样本表 `body_samples` 默认只留 30 天（`[body] sample_retention_days`），启动时清理更早的行（D64）。样本只是读数、不是经历，所以不受时间线只追加的规则约束，这是有意的例外。
+- Continuously growing data includes databases, diaries, memory indexes, snapshots, logs, and any future downloaded model files or caches. Store them under the data root or in a location specified by configuration; users can point them to any drive.
+- In a source checkout, default to `aureus_home/` in the project root to keep development data off the system drive. If an installed program falls back to the system user data directory, `aureus init` prompts the user to confirm or choose a location first.
+- Third-party libraries default to writing caches to the user directory (for example, model-file caches). When used, direct these to the data root using environment variables or arguments.
+- See D46 for `aureus init` and snapshot size limits.
+- The append-only timeline grows indefinitely by design, but its size must be visible. Logs, snapshots, and caches must have retention periods or size limits and must not grow without limit. Keep one diary entry per day, at most about 1,500 characters, and retain it long-term like the timeline. The simplified memory full-text index is derived from the timeline and can be rebuilt; its size grows with the timeline (D80).
+- The `body_samples` table retains 30 days by default (`[body] sample_retention_days`); older rows are deleted at startup (D64). Samples are readings, not experiences, so this is an intentional exception to the append-only timeline rule.
 
-### 6.4 安装和更新
+### 6.4 Installation and Updates
 
-- 依赖用 uv 锁定版本（uv.lock），在新机器上运行 `uv sync` 装好依赖，再用初始化命令建好数据根目录。
-- Windows 下双击项目根目录的 `Aureus.exe`，网页开始监听后会打开浏览器。登录本机网页后，可从侧栏打开 CLI。关闭 CLI 窗口后网页继续运行，在 CLI 里输入 `/quit` 可关闭 Aureus。详见 [Windows 启动器](tasks/supplemental.md#windows-launcher)。
-- 更新软件按第 3 节：不碰数据根目录，数据版本落后就先备份再迁移。
-- 导出、导入按第 4 节：数据根目录自成一体，导出的文件在新机器上导入后就能继续运行。
+- Pin dependencies with uv (`uv.lock`). On a new machine, run `uv sync` to install dependencies, then initialize the data root.
+- On Windows, double-click `Aureus.exe` in the project root; the browser opens once the web server is listening. After logging in to the local web UI, the CLI is available from the sidebar. Closing the CLI window leaves the web UI running; enter `/quit` in the CLI to shut down Aureus. See [Windows launcher](tasks/supplemental.md#windows-launcher).
+- Update software as described in section 3: do not touch the data root; back it up before migrating if its data version is behind.
+- Export/import as described in section 4: the data root is self-contained and can continue running after its export is imported on a new machine.
 
-### 6.5 验收
+### 6.5 Acceptance
 
-- 自动测试：所有写入都落在数据根目录之内；整个数据根目录搬到另一个位置后仍能读取；扫描代码，不出现写死的盘符。
-- 每个阶段结束的架构检查（11 号文档 2.6 节）加一条：有没有往数据根目录之外写东西，有没有无上限增长的数据。
+- Automated tests: all writes remain inside the data root; the entire data root can be moved elsewhere and still read; scanning the code finds no hard-coded drive letters.
+- Add this check to the end-of-phase architecture review (section 2.6 of document 11): are there writes outside the data root, and is any data growing without limit?

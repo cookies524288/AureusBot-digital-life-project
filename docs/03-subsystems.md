@@ -1,402 +1,402 @@
-# 03 · 子系统
+# 03 · Subsystems
 
-> 每个子系统一张卡片：一句话、管什么、规则、什么时候做。
-> 名字一律是"中文名 + 英文代码名"，代码名就是以后代码里的目录名。
+> One card per subsystem: a one-line summary, responsibilities, rules, and when it is introduced.
+> Names consistently use "Chinese name + English code name"; the code name will be the directory name in the implementation.
 
 ---
 
-## 总表
+## Summary Table
 
-| 子系统 | 代码名 | 一句话 | 首次出现 |
+| Subsystem | Code name | In one sentence | First introduced |
 |---|---|---|---|
-| 身份 | `identity` | 它是谁，以及它想成为谁 | Phase 0 |
-| 身体 | `body` | 真实的身体感受 | Phase 1 |
-| 激素 | `hormones` | 几分钟尺度的短期情绪 | Phase 2 |
-| 心情 | `mood` | 几小时到几天的整体基调 | Phase 2 |
-| 时间线 | `timeline` | 唯一一条经历记录 | Phase 0 |
-| 记忆 | `memory` | 把经历沉淀成想得起来的东西 | Phase 2（简易版） |
-| 人际 | `people` | 认识的每个人一份档案 | Phase 1 |
-| 技能 | `skills` | 学会的做事方法 | Phase 5 |
-| 心跳 | `heartbeat` | 常驻主循环 | Phase 0 |
-| 注意力 | `attention` | 此刻专注哪件事 | Phase 1 |
-| 日程 | `agenda` | 它自己的打算 | Phase 2 |
-| 器官 | `organs` | 所有大模型调用的统一入口 | Phase 0 |
-| 行动 | `actions` | 把决定变成真实动作 | Phase 0 |
-| 反馈 | `feedback` | 预期对结果，用差距学习 | Phase 2 |
-| 通道 | `channels` | 与外界接触的途径 | Phase 0 |
-| 安全 | `safety` | 权限、审批、审计、急停 | Phase 0 起逐步建设 |
-| 观察台（工具） | `monitor` | 让用户看到它的内部 | Phase 0 起逐步建设 |
-| 实验台（工具） | `lab` | 做可复现的开关对比实验 | Phase 0 起逐步建设 |
+| Identity | `identity` | Who it is and who it wants to become | Phase 0 |
+| Body | `body` | Real bodily sensations | Phase 1 |
+| Hormones | `hormones` | Short-term emotions on the scale of minutes | Phase 2 |
+| Mood | `mood` | Overall tone on the scale of hours to days | Phase 2 |
+| Timeline | `timeline` | Its one and only record of experience | Phase 0 |
+| Memory | `memory` | Consolidate experiences into things it can recall | Phase 2 (simple version) |
+| People | `people` | A record for every person it knows | Phase 1 |
+| Skills | `skills` | Methods it has learned for doing things | Phase 5 |
+| Heartbeat | `heartbeat` | Persistent main loop | Phase 0 |
+| Attention | `attention` | What to focus on now | Phase 1 |
+| Agenda | `agenda` | Its own plans | Phase 2 |
+| Organs | `organs` | Unified entry point for all large-model calls | Phase 0 |
+| Actions | `actions` | Turn decisions into real actions | Phase 0 |
+| Feedback | `feedback` | Compare outcomes with expectations and learn from the gap | Phase 2 |
+| Channels | `channels` | Ways to interact with the outside world | Phase 0 |
+| Safety | `safety` | Permissions, approvals, audit, emergency stop | Built progressively from Phase 0 |
+| Observatory (tool) | `monitor` | Let the user see inside | Built progressively from Phase 0 |
+| Lab (tool) | `lab` | Run reproducible on/off comparison experiments | Built progressively from Phase 0 |
 
 ---
 
-## 身份 `identity`
+## Identity `identity`
 
-**一句话**：它是谁，以及它想成为谁。
+**In one sentence**: Who it is and who it wants to become.
 
-**管什么**：
+**Responsibilities**:
 
-- **身份事实**：给程序用的结构化信息——名字、昵称、性别、出生日期、用户和用户的账号。系统会把它们自动拼进提示词；
-- **四层人设**：拼进给大模型的提示词里的文字；
-- **单实例锁**：同一个数据目录，同一时刻只能被一个进程打开。
+- **Identity facts**: Structured information for the program—name, nickname, gender, birth date, the user, and the user's accounts. The system assembles these into prompts automatically;
+- **Four persona layers**: Text assembled into prompts for large models;
+- **Single-instance lock**: Only one process may open a given data directory at a time.
 
-**四层人设**：
+**Four persona layers**:
 
-| 层 | 管什么 | 谁写 | 谁能改 | 注入哪些器官 |
+| Layer | Responsibility | Author | Who can change it | Injected into |
 |---|---|---|---|---|
-| 不变人格 | 基础人设：性格、经历、价值观、底线 | 用户 | 只有用户 | 全部器官 |
-| 可变人格 | 它想成为的样子，随经历慢慢变化 | 用户给初稿，可以留空 | 它自己按规则改；用户也能改 | 全部器官 |
-| 行为风格 | 怎么做事：什么时候开口、怎么回应 | 用户给初稿 | 它自己按规则改；用户也能改 | 规划器 |
-| 表达风格 | 怎么说话：语气、句子长短、口头禅 | 用户给初稿 | 它自己按规则改（D81，不审批）；用户也能改 | 规划器、回复器 |
+| Immutable personality | Foundational persona: personality, experiences, values, boundaries | User | User only | All organs |
+| Mutable personality | What it wants to become; changes gradually with experience | Initial draft from user, may be empty | It changes it according to rules; user may also change it | All organs |
+| Behavior style | How it acts: when to speak and how to respond | Initial draft from user | It changes it according to rules; user may also change it | Planner |
+| Expression style | How it speaks: tone, sentence length, catchphrases | Initial draft from user | It changes it according to rules (D81, no approval); user may also change it | Planner, replyer |
 
-**规则**：
+**Rules**:
 
-- 身份事实和不变人格只有用户能改：编辑配置文件，或在网页设置页改（要再输一次口令，D63）。改配置文件的改动在下次启动时记入时间线，网页上的改动当场记入，它知道自己被改过；
-- 另外三层的当前版本存在数据库里，保留全部历史。配置文件里写的是用户给的版本：第一次启动时作为初始值；以后用户改了配置文件，启动时作为一次"用户修改"生成新版本；
-- **它改自己的三层**：
-  - 只在睡眠整理时进行（D81：每天写完日记之后紧接着的一次人设回顾）：回顾当天的真实经历，由总结器官提出建议，代码按规则决定是否采纳；
-  - 三层都不审批（D81 推翻 D22），采纳后直接生效，留痕可撤；历史版本全部保留（D62）；
-  - 每晚最多改 1 层，同一层 7 天内只改一次，新旧文字相似度不低于 0.7（D81 第 5 条）；
-  - 必须引用时间线上的具体经历作为理由，引用只能是材料里列出的记录；
-  - 材料只有用户本人私聊里的消息和它自己的记录；别人的消息、群聊和网页内容不进材料，所以别人（非用户）让它"变成什么样"碰不到人设；
-  - 不能和不变人格冲突：写在提示词里，代码判断不了，靠用户回退兜底；
-- 每次改动写一条时间线记录（"我变了：……因为……"）。用户可以在观察台查看历史，在网页设置页或命令行（`aureus persona --revert`）回滚，在 identity.toml 里锁定某一层；
-- 用户的个人设定写在 `config/identity.toml`，不进 git；仓库里只放模板 `config/identity.example.toml`。
+- Only the user can change identity facts and immutable personality: edit the configuration file or the web settings page (enter the password again; D63). Configuration-file edits are recorded in the timeline at the next startup; web edits are recorded immediately, and it knows it was changed;
+- The current versions of the other three layers are stored in the database with full history retained. The configuration file contains the user's version: it is used as the initial value on first startup; later configuration edits create a new version at startup as a "user modification";
+- **It changes its own three layers**:
+  - Only during sleep organization (D81: a persona review immediately after writing the daily diary): review real experiences from the day, have the summarizer organ propose changes, and let code rules decide whether to accept them;
+  - None of the three layers requires approval (D81 supersedes D22); accepted changes take effect immediately and are auditable and reversible; all previous versions are retained (D62);
+  - At most one layer may change per night; the same layer may change only once in seven days; similarity between old and new text must be at least 0.7 (D81, item 5);
+  - A specific timeline experience must be cited as the reason, and citations must refer only to records included in the supplied material;
+  - The material includes only messages from the user's private chats and its own records. Other people's messages, group chats, and web content are excluded, so people other than the user cannot influence its persona by telling it what to "become";
+  - It must not conflict with immutable personality: this is written in the prompt and cannot be checked by code, so the user can revert it if needed;
+- Record every change as a timeline entry ("I changed: … because …"). The user can view history in the observatory, revert through web settings or the command line (`aureus persona --revert`), and lock a layer in `identity.toml`;
+- The user's personal settings are stored in `config/identity.toml`, which is not in git; the repository contains only the template `config/identity.example.toml`.
 
-**首次出现**：Phase 0（配置、单实例锁、四层人设的读取和注入）；Phase 2（它自己调整三层）。
-
----
-
-## 身体 `body`
-
-**一句话**：真实的身体感受。
-
-**管什么**：精力（今日预算）、疲劳（近期对话负荷）、压力（近期调用失败与超时）、全局无聊（距离上一次有效活动的时长）、睡眠（停机与夜间）。以后可能增加主机占用等新信号。
-
-**规则**：只从真实来源计算，器官不能写；每个信号都必须有对应的行为影响；每个信号都能单独关闭。
-
-**详见** [04-body-signals.md](04-body-signals.md)。
-
-**首次出现**：Phase 1。
+**First introduced**: Phase 0 (configuration, single-instance lock, reading and injecting the four persona layers); Phase 2 (it adjusts its own three layers).
 
 ---
 
-## 激素 `hormones`
+## Body `body`
 
-**一句话**：几分钟尺度的短期情绪——像激素一样，被事件触发、随时间消退。
+**In one sentence**: Real bodily sensations.
 
-**管什么**：几种短期情绪的"浓度"（0 到 1），以及每次触发的原因：谁、什么事、什么时候。
+**Responsibilities**: Energy (today's budget), fatigue (recent conversation load), stress (recent call failures and timeouts), global boredom (time since the last effective activity), and sleep (downtime and nighttime). New signals such as host utilization may be added later.
 
-**初版**（半衰期是初始值，可配置）：
+**Rules**: Calculate only from real sources; organs cannot write them; every signal must have a corresponding behavioral effect; every signal can be disabled independently.
 
-| 短期情绪 | 代码名 | 触发（真实事件） | 消退 | 影响行为（代码执行） |
+**Details**: [04-body-signals.md](04-body-signals.md).
+
+**First introduced**: Phase 1.
+
+---
+
+## Hormones `hormones`
+
+**In one sentence**: Short-term emotions on the scale of minutes—triggered by events and fading over time, like hormones.
+
+**Responsibilities**: The "concentrations" (0 to 1) of several short-term emotions and the cause of each trigger: who, what, and when.
+
+**Initial version** (half-lives are initial values and configurable):
+
+| Short-term emotion | Code name | Trigger (real event) | Decay | Behavioral effect (implemented in code) |
 |---|---|---|---|---|
-| 怒气 | `anger` | 被羞辱、被戏弄（比如因为是 AI 被嘲笑）、被不公平对待 | 半衰期约 10 分钟 | 允许并倾向于质疑和反驳；语气变冲；暂停主动帮冒犯者做事 |
-| 愉悦 | `joy` | 被夸、事情比预期顺利、愉快的互动 | 半衰期约 15 分钟 | 更愿意分享和主动；语气轻快 |
-| 低落 | `hurt` | 被拒绝、主动搭话被冷落、事情比预期糟糕 | 半衰期约 30 分钟 | 主动性下降；语气收敛 |
-| 惊讶 | `surprise` | 结果和预期差得很多（来自反馈） | 半衰期约 3 分钟 | 这件事的注意力优先级上升；倾向于追问 |
+| Anger | `anger` | Humiliation, teasing (for example, being mocked for being AI), unfair treatment | Half-life about 10 minutes | Allows and favors questioning and rebuttal; sharper tone; temporarily stops proactively helping the offender |
+| Joy | `joy` | Praise, things going better than expected, pleasant interaction | Half-life about 15 minutes | More willing to share and initiate; lighter tone |
+| Hurt | `hurt` | Rejection, being ignored after reaching out, things going worse than expected | Half-life about 30 minutes | Less initiative; more restrained tone |
+| Surprise | `surprise` | Outcome differs greatly from expectation (from feedback) | Half-life about 3 minutes | Raises the attention priority of this matter; favors asking follow-up questions |
 
-**规则**：
+**Rules**:
 
-- **激素是代码实现的调节系统，不是大模型器官。** 判断器官只报告"发生了什么"（比如"这条消息在嘲笑我是 AI"）：冲着它来的事（冒犯、夸奖、拒绝三种）和别人的情绪，一次调用一起报（D68）；浓度涨多少、多久消退，由代码按规则决定。如果让大模型决定激素水平，就又回到了"状态靠演"；
-- 每种都有上限，单次上涨也有上限，都能单独关闭；
-- 每次触发都记下原因。在别人面前可以说"有点烦"，原因的细节说不说由规划器按场合判断，不做硬性可见范围裁剪（D218）；
-- 回击的边界见 [06-safety.md](06-safety.md)。
+- **Hormones are a regulatory system implemented in code, not a large-model organ.** The judge organ reports only "what happened" (for example, "this message is mocking me for being AI"). Events directed at it (the three types: offense, praise, and rejection) and other people's emotions are reported together in one call (D68); code rules determine the concentration increase and decay. If a large model sets hormone levels, state is once again merely "performed";
+- Every type has a cap, as does a single increase; each can be disabled independently;
+- Record the reason for each trigger. It may say "I'm a little annoyed" in front of others; the planner decides whether to reveal details according to the context, without hard visibility-based trimming (D218);
+- See [06-safety.md](06-safety.md) for boundaries on retaliation.
 
-**做法**（D69）：浓度 = 每次触发按半衰期衰减后的和，重启时从时间线的 `hormone_triggered` 记录重算；回击和冷处理的次数由代码数；惊讶来自反馈，在真实行动接入反馈类别（2.7、2.8）前只在测试里触发；愉悦在 2.3 只进事实摘要；「暂停主动帮冒犯者做事」等有行动可暂停时再做。
+**Implementation** (D69): Concentration is the sum of each trigger after decay according to its half-life. On restart, recompute it from `hormone_triggered` timeline records; count retaliation and ignoring behavior in code; surprise comes from feedback and is triggered only in tests until real actions are connected to feedback categories (2.7, 2.8); in 2.3, joy is included only in the factual summary; actions such as "temporarily stop proactively helping the offender" are implemented when there is an action that can be paused.
 
-**同理心 `empathy`**（激素的一个触发来源，设计见 [10-decisions.md](10-decisions.md) 的 D44）：别人（人或动物）有情绪时，它也跟着生出同样的情绪，对越有好感的对象共情越强。
+**Empathy `empathy`** (a source of hormone triggers; design in D44 of [10-decisions.md](10-decisions.md)): When another person or animal feels an emotion, it experiences the same emotion too; empathy is stronger toward those it likes more.
 
-- **谁判断**：判断器官读消息，报告“谁、哪种情绪、多强、有几成把握”。对象可以是发消息的人，也可以是消息里提到的人或动物（“我家猫病了，蔫蔫的”）。器官只给建议，不写状态；
-- **谁决定浓度**：代码核对新来信的序号和对象，将共情作为激素和心情的临时量，不写入普通刺激基线。只算 `working_memory_retain` 条近期经历内的来源，照常衰减；同一发信人下的同一对象只算最新来源。来源离开焦点时，只撤掉对应临时量，不重置其它刺激；
-- **好感调节**：上涨量 = 基础量 × 强度 × 把握 × 好感系数，好感系数 = 下限 + (1 − 下限) × 好感。好感取自人际 `people` 的关系印象，好感越高系数越大；好感再低，系数也不小于 0，不会变成幸灾乐祸；
-- **限幅**：单次上涨有上限；同一个对象短时间内反复触发时效果递减，刷屏刷不出情绪；
-- **先判断再回复**：回复之前先判断情绪、调整激素，回复就带着共情后的心情。判断失败、超时或者返回的内容看不懂时，这次不共情，照常回复（朝安全方向倒）；
-- 共情来的怒气是替对方生气，不算说话的人冒犯了它，不触发回击；
-- 共情单独写入私有时间线事件 `empathy`，记录来源消息、对象、好感和上涨量。重启从当前焦点重算，旧 `hormone_triggered` 共情记录不计入基线。关闭共情或工作记忆后不叠加，判断器官和普通刺激照常工作。
+- **Who judges**: The judge organ reads messages and reports "who, which emotion, how intense, and how confident." The subject may be the sender or a person or animal mentioned in the message ("My cat is sick and listless"). The organ makes suggestions only and does not write state;
+- **Who determines concentration**: Code checks the sequence number and subject of new messages, and treats empathy as a temporary hormone and mood amount rather than writing it into the ordinary stimulus baseline. It considers only sources among the most recent `working_memory_retain` experiences and decays them normally; for the same subject from the same sender, only the latest source counts. When a source leaves focus, only its corresponding temporary amount is removed; other stimuli are not reset;
+- **Affinity adjustment**: Increase = base amount × intensity × confidence × affinity factor; affinity factor = lower bound + (1 − lower bound) × affinity. Affinity comes from the relationship impression in `people`; higher affinity means a larger factor. Even at very low affinity the factor is not below 0, so it does not become schadenfreude;
+- **Caps**: A single increase has a cap; repeated triggers for the same subject within a short period have diminishing effects, so repeated messages cannot manufacture emotions;
+- **Judge before replying**: Judge emotions and adjust hormones before replying, so the reply carries the empathic mood. If judgment fails, times out, or returns unreadable content, do not empathize this time and reply as usual (fail toward safety);
+- Anger caused by empathy is anger on someone else's behalf; it does not count as an offense by the speaker and does not trigger retaliation;
+- Empathy is recorded separately as a private `empathy` timeline event, including the source message, subject, affinity, and increase. On restart, recompute it from the current focus; old empathetic `hormone_triggered` records do not count toward the baseline. Disabling empathy or working memory prevents accumulation; the judge organ and ordinary stimuli continue to work.
 
-**和心情的关系**：激素是几分钟的起伏，心情是几小时到几天的基调；一天里激素起伏的累积，会慢慢影响心情。
+**Relationship with mood**: Hormones are fluctuations over minutes; mood is an overall tone over hours to days. The accumulation of hormonal fluctuations during the day gradually affects mood.
 
-**首次出现**：Phase 2。
-
----
-
-## 心情 `mood`
-
-**一句话**：几小时到几天的整体基调。
-
-**管什么**：由激素累积、行动成败和身体状态决定的慢变量心情好坏，以及可解释的变化原因。
-
-**来源**：
-
-- 激素的累积：愉悦多，心情就好；怒气和低落多，心情就差；
-- 行动的成败（来自反馈）；
-- 身体状态（压力高会拉低心情）。
-
-**规则**：有基线，会回落，单次变化有上限；器官不能直接设定心情；任何时候都要能说出心情的原因。
-
-**影响行为**：心情低时更谨慎（更多事情请示用户）、少主动打扰；心情高时更愿意分享和探索。
-
-**做法**（D73）：2.6 只做心情好坏一个变量（激动程度等有行为可影响时再加）；从激素触发、反馈结果按 6 小时半衰期累积，再减去此刻的压力，不建新表；低到谨慎线时上下文写明谨慎和原因，并提供 `cautious` 给 2.8 主动行为和 2.10 审批使用。
-
-**首次出现**：Phase 2。
+**First introduced**: Phase 2.
 
 ---
 
-## 时间线 `timeline`
+## Mood `mood`
 
-**一句话**：它唯一的一条经历记录。
+**In one sentence**: Overall tone on the scale of hours to days.
 
-**管什么**：所有感知、决定、行动、结果和状态变化，按发生顺序记录；每天整理成日记；每周、每月写回顾。
+**Responsibilities**: A slow-changing positive or negative mood determined by accumulated hormones, action outcomes, and bodily state, along with explainable reasons for changes.
 
-**规则**：
+**Sources**:
 
-- 只追加，不改、不删；更正也以新记录追加；
-- 每条记录有连续序号，能发现分叉；
-- 每条记录写明"谁做的"（我、某个人、外部系统）和**可见范围**（谁可以知道这件事）；
-- 从快照恢复时，记一条"时间回溯"事件。
-- 支持按序号取单条记录，以及按 metadata 顶层标量的 JSON 类型和值精确查询；筛选在限制条数前完成（D78）。
+- Accumulated hormones: more joy improves mood; more anger and hurt worsen it;
+- Action outcomes (from feedback);
+- Bodily state (high stress lowers mood).
 
-**作用**：连续性的骨架。记忆、日记、回顾都从这里提炼；它靠时间线回答"那天发生了什么""这件事是不是我做的"。
+**Rules**: Has a baseline and decays toward it; single changes are capped; organs cannot set mood directly; it must always be able to explain the reason for its mood.
 
-**首次出现**：Phase 0；日记在 Phase 2。
+**Behavioral effects**: When mood is low, it is more cautious (asks the user about more things) and initiates fewer interruptions; when mood is high, it is more willing to share and explore.
 
----
+**Implementation** (D73): In 2.6, mood is a single positive/negative variable (add arousal and similar variables only when they can affect behavior); accumulate hormone triggers and feedback outcomes with a 6-hour half-life, then subtract current stress; do not create a new table. When mood falls below the caution threshold, add the caution and its reason to the context and provide `cautious` for use by autonomous behavior in 2.8 and approvals in 2.10.
 
-## 记忆 `memory`
-
-**一句话**：把经历沉淀成以后想得起来的东西。
-
-**管什么**：写入（从时间线提炼事实、事件、偏好）；检索（需要时想起来）；整理（睡眠时合并、去重，淡化不重要的）。
-
-**后端**：Aureus 的记忆子系统管理本地 SQLite 原件、全文索引与向量索引。A_Memorix 是资料迁移来源，部分检索算法已移植；运行时不连接 A_Memorix 服务。
-
-**规则**：
-
-- 每条记忆都能追溯到时间线上的来源；
-- 区分"亲历的""别人说的""我推断的"，推断不当事实用；
-- 依 D89，Aureus 共用一个记忆库。一次检索可关联任何通道里同一人或同一事件的经历；记录保留原有说话人、时间和证据。当前对话地址由通道保存，发送前走安全网关。
-
-**简易版（D80）**：只有索引和检索。索引是 `aureus.db` 里的 FTS5 全文检索表，只属于记忆子系统，内容全部从时间线派生、可以重建。规划器在 JSON 里给几个关键词（`recall`），代码去查，查到的放进回复器的提示词，召回方式参考 MaiBot。每日日记由总结器官写，存在数据根目录的 `diary/`，同时写一条 `diary_written` 时间线记录。
-
-**首次出现**：Phase 2 提供记忆接口和时间线全文检索；Phase 3 增加历史资料迁移、来源证据与检索，仍由同一子系统对外提供接口。
+**First introduced**: Phase 2.
 
 ---
 
-## 人际 `people`
+## Timeline `timeline`
 
-**一句话**：认识的每个人一份档案，不管对方用哪个平台。
+**In one sentence**: Its one and only record of experience.
 
-**管什么**：人物档案；平台账号和人的对应关系；关系印象；用户身份。
+**Responsibilities**: Record all perceptions, decisions, actions, outcomes, and state changes in occurrence order; organize them into a daily diary; write weekly and monthly reviews.
 
-**详见** [05-people.md](05-people.md)。
+**Rules**:
 
-**首次出现**：Phase 1 按账号建档；Phase 3 跨平台关联。
+- Append only; never edit or delete. Corrections are also appended as new records;
+- Each record has a continuous sequence number, making forks detectable;
+- Each record identifies "who did it" (me, a person, or an external system) and its **visibility** (who may know about it);
+- Record a "time rewind" event when restoring from a snapshot;
+- Support retrieving one record by sequence number and exact JSON-type-and-value queries on top-level metadata scalars; filter before applying the result limit (D78).
 
----
+**Purpose**: The backbone of continuity. Memories, diaries, and reviews are derived from it; it answers "what happened that day?" and "did I do this?"
 
-## 技能 `skills`
-
-**一句话**：学会的做事方法。
-
-**管什么**：技能的保存、查找、使用记录和成功率。
-
-**格式**：业界通用的 Skill 格式——一个文件夹，里面一份 `SKILL.md`（什么时候用、怎么做），可以附带脚本。这样它写的技能其他 agent 也能用，别人写的技能它也能用（要先审核）。
-
-**规则**：每个技能记录来源（自己总结、用户给的、外部来的）和真实成功率（来自反馈）；新技能按自我进化等级审批，见 [06-safety.md](06-safety.md)。
-
-**首次出现**：Phase 5。
+**First introduced**: Phase 0; diary in Phase 2.
 
 ---
 
-## 心跳 `heartbeat`
+## Memory `memory`
 
-**一句话**：常驻主循环。
+**In one sentence**: Consolidate experiences into things it can recall later.
 
-**管什么**：节奏（有感知立即跳，没有就定时跳）；按顺序驱动其他子系统；空闲时选择做什么。流程见 [02-architecture.md](02-architecture.md) 第 3 节。
+**Responsibilities**: Write (derive facts, events, and preferences from the timeline); retrieve (recall when needed); organize (merge, deduplicate, and fade unimportant items during sleep).
 
-**规则**：
+**Backend**: Aureus's memory subsystem manages original data in local SQLite, full-text indexes, and vector indexes. A_Memorix is a source for data migration, and some retrieval algorithms have been ported; the runtime does not connect to the A_Memorix service.
 
-- 心跳本身是普通代码，不花 token；
-- 不能被任何慢操作卡住，慢操作都异步执行；
-- 急停时，心跳继续记录，但不执行任何行动。
-- 平台会话的驻留从入场开始，默认滑动 5 分钟。同会话新消息、成功排队或投递回复、规划器明确留下，都会重新计时。没有思考任务、分段已发完才会到期；之后可马上重新选会话，不多等 5 分钟。只有通过通道验证且仍绑定为用户的账号能抢占；急停、失权或路由禁用会立即结束驻留（D148、D149）。
+**Rules**:
 
-节奏、后台思考、认知广播、停机时长和关闭流程的具体做法见 [10-decisions.md](10-decisions.md) 的 D41。
+- Every memory is traceable to a source on the timeline;
+- Distinguish "experienced firsthand," "reported by someone else," and "inferred by me"; inferences are not treated as facts;
+- Under D89, Aureus shares one memory store. A single retrieval can associate experiences involving the same person or event on any channel; records preserve the original speaker, time, and evidence. The current conversation address is held by the channel, and outgoing messages pass through the safety gateway.
 
-**首次出现**：Phase 0。
+**Simple version (D80)**: Indexing and retrieval only. The index is an FTS5 full-text search table in `aureus.db`, owned solely by the memory subsystem; all contents derive from the timeline and can be rebuilt. The planner supplies several keywords in JSON (`recall`), code searches for them, and results are placed in the replyer's prompt; retrieval is modeled on MaiBot. The summarizer organ writes each daily diary to `diary/` in the data root and also appends a `diary_written` timeline record.
 
----
-
-## 注意力 `attention`
-
-**一句话**：此刻专注哪件事。
-
-**管什么**：
-
-- **收件箱**：所有待处理的事排队；
-- **优先级**：用户 > 进行中的任务 > 熟人 > 群聊 > 自己的日程 > 闲时探索；
-- **上下文组装**：调用器官前按注入规则拼入人设，按当前人物和话题从统一记忆库选材，控制长度，保留来源（D89）。
-
-**规则**：
-
-- 同一时刻只深度处理一件事。其他事排队，或者先简短接住——前提是它真的在忙；
-- 耗时长的工作外包出去，不占主注意力；
-- 优先级规则写在代码里，每个选择都能解释。
-- 规划器可以决定在当轮结束后离开，已排队的分段先发完，旧会话的后续批次不再启动。别的会话有 @、名字提及或特别关心来信时，按到达顺序在同一优先级排队，并向当前规划器提示获准会话的名称和条数，以及本会话的近 5 分钟活动；不带原文或发送者账号，不截断正在进行的思考。点名和未点名的特别关心来信分开显示，同条消息只计一次。纯引用旧回复仍按原有唤醒规则处理（D147、D148、D149）。时间线与观察页可读到开批时的窗口截止和当轮摘要。
-- `[heartbeat] inbox_residence_seconds = 0` 关闭自动到期，进出仍由规划器决定。`mention_pull_enabled = false` 关闭摘要，仅在当前会话空闲、投递结束后才给其他优先消息让位。两个开关都不会让特别关心恢复强制抢占。驻留只在当次运行中有效，不在重启后恢复。
-
-**首次出现**：Phase 1（简单版）。
+**First introduced**: Phase 2 provides the memory interface and timeline full-text search; Phase 3 adds historical-data migration, source evidence, and retrieval, still exposed through the same subsystem interface.
 
 ---
 
-## 日程 `agenda`
+## People `people`
 
-**一句话**：它自己的打算。
+**In one sentence**: One record for each person it knows, regardless of which platform they use.
 
-**管什么**：用户交代的事、答应别人的事、它自己想做的事（小项目、想分享的发现、兴趣探索），以及各自的时间。
+**Responsibilities**: Person records; mapping platform accounts to people; relationship impressions; user identity.
 
-**规则**：每一项都记录来源（谁让做的、为什么）；承诺过的事要么做完，要么说明原因；到期的事由心跳提醒。
+**Details**: [05-people.md](05-people.md).
 
-**做法**（D74）：规划器在回复时顺带提出「答应了什么、什么时候」和「做完或放弃了哪项」，代码校验后写进 `agenda_items`；到期后下次和这个人说话时上下文写明；完成、放弃（要说明原因）、过期三种结局记进反馈类别 `commitment_kept`。自己去推进日程、主动提醒对方是 2.8 的自主行为（`[initiative]`，默认关）。
-
-**兴趣和收获**（D79）：`interests` 表存它的兴趣（用户在 identity.toml 写的起始兴趣，加上它从和用户的聊天里按规则加、删、改的），只追加、每次改动留痕；`findings` 表存按兴趣探索得到的一句收获，主动联系时可以作为附加原因提起，分享后标记一次。
-
-**首次出现**：Phase 2。
+**First introduced**: Phase 1 creates records by account; Phase 3 links identities across platforms.
 
 ---
 
-## 器官 `organs`
+## Skills `skills`
 
-**一句话**：所有大模型调用的统一入口。
+**In one sentence**: Methods it has learned for doing things.
 
-**初版器官**：
+**Responsibilities**: Store, find, and record the use and success rates of skills.
 
-| 器官 | 做什么 | 注入的人设 | 用什么档次的模型 |
+**Format**: The industry-standard Skill format: one directory containing an `SKILL.md` guide (when and how to use it), optionally with scripts. This lets other agents use skills it writes and lets it use skills written by others (after review).
+
+**Rules**: Each skill records its source (self-summarized, user-provided, or external) and actual success rate (from feedback); new skills require approval according to the self-evolution level; see [06-safety.md](06-safety.md).
+
+**First introduced**: Phase 5.
+
+---
+
+## Heartbeat `heartbeat`
+
+**In one sentence**: Persistent main loop.
+
+**Responsibilities**: Set the cadence (beat immediately on new perception, otherwise on a timer); drive other subsystems in order; choose what to do when idle. See Section 3 of [02-architecture.md](02-architecture.md) for the flow.
+
+**Rules**:
+
+- The heartbeat itself is ordinary code and costs no tokens;
+- It must not be blocked by slow operations; all slow operations run asynchronously;
+- During an emergency stop, the heartbeat continues to record but executes no actions;
+- Platform sessions remain resident starting at entry, with a default sliding window of 5 minutes. New messages in the same session, successfully queued or delivered replies, and explicit planner requests all reset the timer. The window expires only when there is no thinking task and all segments have been sent; it can then select another session immediately without waiting another 5 minutes. Only an account verified by the channel and still bound as the user can preempt it; an emergency stop, loss of authorization, or disabled route ends residency immediately (D148, D149).
+
+See D41 in [10-decisions.md](10-decisions.md) for details on cadence, background thinking, cognitive broadcasts, downtime, and shutdown.
+
+**First introduced**: Phase 0.
+
+---
+
+## Attention `attention`
+
+**In one sentence**: What to focus on now.
+
+**Responsibilities**:
+
+- **Inbox**: Queue all pending items;
+- **Priority**: User > active task > close contacts > group chat > its own agenda > idle exploration;
+- **Context assembly**: Before calling an organ, inject the persona according to the rules, select material from the unified memory store based on the current person and topic, control length, and preserve sources (D89).
+
+**Rules**:
+
+- Deeply process only one matter at a time. Queue other matters or briefly acknowledge them first—but only if it really is busy;
+- Delegate long-running work so it does not occupy primary attention;
+- Priority rules are implemented in code, and every selection is explainable;
+- The planner may decide to leave after the current turn; queued message segments are sent first, and no further batches are started for the old session. When another session receives an @, name mention, or specially cared-about message, queue it in arrival order at the same priority and tell the current planner the names and counts for authorized sessions plus activity in this session during the last 5 minutes; do not include original text or sender account IDs and do not truncate ongoing thought. Explicitly named and unnamed special-care messages are shown separately; count a message only once. Pure quotes of old replies still follow the existing wake-up rules (D147, D148, D149). The timeline and observatory show the window cutoff and current-turn summary captured at batch opening;
+- `[heartbeat] inbox_residence_seconds = 0` disables automatic expiry; entry and exit remain planner decisions. `mention_pull_enabled = false` disables summaries and yields to other priority messages only when the current session is idle and delivery has finished. Neither switch restores forced preemption for special-care messages. Residency lasts only for the current run and is not restored after restart.
+
+**First introduced**: Phase 1 (simple version).
+
+---
+
+## Agenda `agenda`
+
+**In one sentence**: Its own plans.
+
+**Responsibilities**: Things the user asked it to do, things it promised others, and things it wants to do itself (small projects, discoveries to share, interest exploration), together with their respective timing.
+
+**Rules**: Every item records its source (who requested it and why); commitments must either be fulfilled or have their reason explained; the heartbeat reminds it about due items.
+
+**Implementation** (D74): When replying, the planner also proposes "what was promised and when" and "what was completed or abandoned." Code validates this and writes it to `agenda_items`; after an item is due, the context includes it the next time it talks to that person; completion, abandonment (with a reason), and expiration are recorded as outcomes in the `commitment_kept` feedback category. Advancing its own agenda and proactively reminding others are autonomous behaviors in 2.8 (`[initiative]`, disabled by default).
+
+**Interests and findings** (D79): The `interests` table stores its interests (starting interests written by the user in `identity.toml`, plus those it adds, removes, or changes according to rules based on chats with the user), append-only, with every change recorded; the `findings` table stores one useful discovery from interest-driven exploration. It may cite one as an additional reason for proactive contact, and marks it as shared afterward.
+
+**First introduced**: Phase 2.
+
+---
+
+## Organs `organs`
+
+**In one sentence**: Unified entry point for all large-model calls.
+
+**Initial organs**:
+
+| Organ | Responsibility | Persona injected | Model tier |
 |---|---|---|---|
-| 规划器 `planner` | 决定下一步做什么、预期是什么（参考 MaiBot 的 Planner） | 四层全部 | 较好的模型 |
-| 回复器 `replyer` | 把规划器的意图写成拟人的话，包括它主动发起的消息（参考 MaiBot 的 Replyer） | 不变人格、可变人格、表达风格 | 中文好、表达自然的模型 |
-| 判断 `judge` | 分类、打分、提取（"这条是在夸我吗？""是在嘲笑我吗？"） | 不变人格、可变人格 | 便宜模型或本地模型 |
-| 总结 `summarizer` | 写日记、提炼记忆、整理印象、提出人设调整建议 | 不变人格、可变人格 | 便宜模型，夜间批量 |
-| 看图 `vision` | 看截图和图片（Phase 4） | 不变人格、可变人格 | 视觉模型，优先本地，严格限频 |
+| Planner `planner` | Decide what to do next and what to expect (inspired by MaiBot's Planner) | All four layers | Better model |
+| Replyer `replyer` | Turn the planner's intent into human-like language, including messages it initiates (inspired by MaiBot's Replyer) | Immutable personality, mutable personality, expression style | Model with strong Chinese and natural expression |
+| Judge `judge` | Classify, score, and extract ("Is this praising me?" "Is it mocking me?") | Immutable personality, mutable personality | Inexpensive or local model |
+| Summarizer `summarizer` | Write diaries, distill memories, organize impressions, and propose persona changes | Immutable personality, mutable personality | Inexpensive model, batched at night |
+| Vision `vision` | Inspect screenshots and images (Phase 4) | Immutable personality, mutable personality | Vision model, preferably local, with strict rate limits |
 
-**规则**：
+**Rules**:
 
-- 器官不保存状态、不写状态，只返回结构化的建议；
-- 每次调用都记账（token、费用、耗时），账本是身体「精力」的来源；
-- 按精力自动选档：贵的、便宜的、本地的；
-- 超时和失败要上报，计入"压力"。
+- Organs do not store or write state; they return structured suggestions only;
+- Record every call (tokens, cost, duration); the ledger is the source for the body's "energy";
+- Automatically select a tier based on energy: expensive, inexpensive, or local;
+- Report timeouts and failures and count them toward "stress."
 
-**首次出现**：Phase 0 一个器官（同时承担规划和回复，注入全部四层）；Phase 1 拆成规划器、回复器；判断在 Phase 2，和它的用户（激素、同理心）一起做（D53）。Phase 1 步骤 1.6 已拆成规划器和回复器：正常档先规划再回复，低档位合并成一次调用（D59）。
-
----
-
-## 行动 `actions`
-
-**一句话**：把决定变成真实的动作。
-
-**管什么**：
-
-- 发消息（通过通道）；
-- 调用工具：联网搜索、读网页、读写自己的文件；
-- 操作电脑（Phase 4）；
-- 外包工作给其他 agent（Phase 5）：派发、跟踪、验收、汇报。
-
-**规则**：
-
-- 所有行动先过安全检查；
-- 所有行动和结果都记入时间线；
-- 能用接口或命令行，就不用图形界面；
-- 外包的结果要验收，不能"别人说做完了就算做完了"。
-
-**首次出现**：Phase 0 发消息；Phase 2 步骤 2.8b 联网只读（搜索接口和读网页，D79）；Phase 4–5 扩展。
+**First introduced**: Phase 0 has one organ that handles both planning and replies, with all four persona layers injected; Phase 1 splits it into planner and replyer; the judge is added in Phase 2 together with its user (hormones and empathy) (D53). Phase 1, step 1.6 has split planner and replyer: normal tier plans first and then replies, while lower tiers combine them in one call (D59).
 
 ---
 
-## 反馈 `feedback`
+## Actions `actions`
 
-**一句话**：做事前写下预期，做完对比结果，用差距来学习。
+**In one sentence**: Turn decisions into real actions.
 
-**管什么**：给行动记录预期；收集结果；比较差距；据此更新自信（各类事情的真实成功率）、激素、心情、技能成功率和人物印象。
+**Responsibilities**:
 
-**规则**：
+- Send messages (through channels);
+- Call tools: web search, read web pages, read and write its own files;
+- Operate a computer (Phase 4);
+- Delegate work to other agents (Phase 5): assign, track, accept, and report.
 
-- 没写预期就行动，记为"冲动"；
-- 结果不明就标"未知"，不臆测成功；
-- 它说"我有八成把握"时，这个数字必须来自真实的历史成功率。
+**Rules**:
 
-**首次出现**：Phase 2。
+- All actions pass safety checks first;
+- Record all actions and outcomes on the timeline;
+- Prefer interfaces or command lines over graphical interfaces when available;
+- Verify delegated work; "someone else says it is done" does not mean it is done.
+
+**First introduced**: Phase 0 sends messages; Phase 2, step 2.8b adds read-only web access (search interface and page reading, D79); expanded in Phases 4–5.
 
 ---
 
-## 通道 `channels`
+## Feedback `feedback`
 
-**一句话**：与外界接触的途径。平台只是通道，不是家。
+**In one sentence**: Record expectations before acting, compare with the outcome afterward, and learn from the gap.
 
-**规划**：
+**Responsibilities**: Record expectations for actions; collect outcomes; compare discrepancies; use them to update confidence (actual success rates for each kind of activity), hormones, mood, skill success rates, and impressions of people.
 
-| 通道 | 用途 | 阶段 | 说明 |
+**Rules**:
+
+- If it acts without recording an expectation, record it as an "impulse";
+- If the outcome is unclear, mark it "unknown"; do not guess that it succeeded;
+- When it says "I'm 80% confident," that number must come from its actual historical success rate.
+
+**First introduced**: Phase 2.
+
+---
+
+## Channels `channels`
+
+**In one sentence**: Ways to interact with the outside world. Platforms are only channels, not home.
+
+**Plan**:
+
+| Channel | Purpose | Phase | Notes |
 |---|---|---|---|
-| 终端 `terminal` | 开发调试、最基础的对话 | Phase 0 | 完全由我们掌控 |
-| 网页 `web` | 用户的主通道，手机也能用；带用户的人设设置页 | Phase 1 | 完全由我们掌控，不受任何平台限制 |
-| QQ 官方机器人 `qq` | 在 QQ 群和私聊里与人相处 | Phase 3 | 合法稳定；私聊里主动发消息受限；参考 MaiBot 内置适配器 |
-| 微信 ClawBot `wechat` | 微信私聊 | 以后 | 只支持私聊；参考 MaiBot 内置适配器 |
-| 游戏 `game` | 一起玩 Minecraft | Phase 6 | 通过游戏接口，不读屏 |
+| Terminal `terminal` | Development and debugging, and the most basic conversation | Phase 0 | Entirely under our control |
+| Web `web` | The user's primary channel, also usable on a phone; includes a persona settings page | Phase 1 | Entirely under our control and unrestricted by any platform |
+| Official QQ bot `qq` | Interact with people in QQ group and private chats | Phase 3 | Legal and stable; proactive private messages are restricted; refer to MaiBot's built-in adapter |
+| WeChat ClawBot `wechat` | WeChat private chat | Later | Private chat only; refer to MaiBot's built-in adapter |
+| Game `game` | Play Minecraft together | Phase 6 | Use the game interface; do not read the screen |
 
-**规则**：
+**Rules**:
 
-- 通道只做翻译：把平台消息变成统一的"感知"，把要说的话按平台格式发出去；
-- 不做决定、不存长期状态，任何通道断开都不影响核心；
-- 每条感知都带平台账号 ID 和可信度；
-- 平台特有的习惯（群聊里什么时候开口、引用、表情）放在通道里处理。
+- Channels only translate: turn platform messages into unified "perception" and send outgoing messages in platform-specific formats;
+- They do not decide or store long-term state; disconnection of any channel does not affect the core;
+- Every perception includes a platform account ID and trust level;
+- Handle platform-specific conventions (when to speak in group chat, quoting, emojis) within the channel.
 
-**首次出现**：Phase 0 终端；Phase 1 网页；Phase 3 QQ。
+**First introduced**: Phase 0 terminal; Phase 1 web; Phase 3 QQ.
 
-**网页管理接口在 2.12b 时的约定**（D84）：全部要求登录并改掉默认口令；首页 HTML 不含数据。模型热生效与密钥库的后续变更见 [模型管理](15-model-management.md)的 D86、D87 记录。
+**Web management interface contract in 2.12b** (D84): Login is required for all endpoints and the default password must be changed; the home page HTML contains no data. See D86 and D87 under [Model Management](15-model-management.md) for subsequent model hot-reload and secret-vault changes.
 
-| 接口 | 用途 |
+| Endpoint | Purpose |
 |---|---|
-| `GET /api/overview` | 当前心跳状态、精力、任务及是否需要重启 |
-| `GET /api/timeline` | 按时间、事件类型和序号翻页；上下文分隔线复用实际回复的最近对话查询，无摘要字段 |
-| `GET /api/models`、`PUT /api/models` | 模型、器官和思考等级；敏感服务商改动需口令 |
-| `GET /api/keys` | 密钥库状态与密钥名，从不返回原文 |
-| `PUT /api/keys`、`POST /api/keys/remove` | 本机确认口令后录入或删除密钥；后台线程写库，不能阻塞心跳 |
-| `GET /api/config`、`PUT /api/config` | 读取 schema 和运行配置，按字段校验、保留注释后原子保存；safety/web 改动需口令 |
+| `GET /api/overview` | Current heartbeat state, energy, tasks, and whether a restart is needed |
+| `GET /api/timeline` | Paginate by time, event type, and sequence number; context separators reuse the recent-conversation query used for actual replies, with no summary field |
+| `GET /api/models`, `PUT /api/models` | Models, organs, and thinking tier; sensitive provider changes require the password |
+| `GET /api/keys` | Secret-vault status and key names; never returns secret contents |
+| `PUT /api/keys`, `POST /api/keys/remove` | Enter or remove a key after local password confirmation; writes happen on a background thread and cannot block the heartbeat |
+| `GET /api/config`, `PUT /api/config` | Read the schema and runtime configuration, validate by field, preserve comments, and save atomically; safety/web changes require the password |
 
-模型和运行配置只写文件，重启生效；`restart_required` 来自本进程成功的网页写入。配置版本和网页 enabled/allow_remote/port 只读。已知限制：本机密钥限制假设局域网直接连接、没有反向代理；整份模型配置提交可能覆盖页面打开后的手工修改。接口字段见 [任务 2.12](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.12.md)。
-
----
-
-## 安全 `safety`
-
-**一句话**：贯穿所有层的权限、审批、审计和急停。
-
-**详见** [06-safety.md](06-safety.md)。
-
-**首次出现**：逐步建设——Phase 0 预算上限，Phase 1 权限等级和急停，Phase 2 审批流程，Phase 4 完整版。
+Model and runtime configuration are written only to files and take effect after restart; `restart_required` comes from successful web writes made by this process. The configuration version and web `enabled`/`allow_remote`/`port` fields are read-only. Known limitations: local-key restrictions assume direct LAN connections with no reverse proxy; submitting the entire model configuration can overwrite manual edits made after opening the page. See [Task 2.12](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.12.md) for interface fields.
 
 ---
 
-## 观察台 `monitor`（工具）
+## Safety `safety`
 
-**一句话**：让用户随时看到它的内部。
+**In one sentence**: Permissions, approvals, audit, and emergency stop spanning all layers.
 
-**内容**：身体信号、激素和心情的曲线；此刻的焦点和收件箱；时间线；今日花费；人设的历史版本；待审批事项。观察台只读，不改任何状态。
+**Details**: [06-safety.md](06-safety.md).
 
-**首次出现**：Phase 0 是命令行；Phase 1 做成网页（Streamlit，只读数据库）。
-
-**Phase 1 的做法**（D64）：观察台是独立进程，只用 SQLite 的只读连接读数据库，不拿单实例锁，和 `aureus chat` 能同时开；只绑本机、不登录。身体信号曲线来自身体子系统定时写的 `body_samples` 表，焦点和收件箱条数存在同一张表里（收件箱只存条数，不存消息内容）。激素和心情曲线、待审批事项等对应子系统做出来之后再加（Phase 2）。
+**First introduced**: Built progressively—budget limits in Phase 0, permission levels and emergency stop in Phase 1, approval workflows in Phase 2, and the complete version in Phase 4.
 
 ---
 
-## 实验台 `lab`（工具）
+## Observatory `monitor` (tool)
 
-**一句话**：做可复现的开关对比实验。
+**In one sentence**: Let the user see inside at any time.
 
-**内容**：加速时钟；假器官；模拟用户（按脚本说话，或由便宜模型扮演）；模拟任务（成功率事先已知）；实验脚本——一条命令跑完一个实验，输出指标和图表。
+**Contents**: Curves for bodily signals, hormones, and mood; current focus and inbox; timeline; today's costs; historical persona versions; pending approvals. The observatory is read-only and does not change any state.
 
-**规则**：实验的配置、随机种子和结果一起保存，拿同样的配置能跑出同样的结果。
+**First introduced**: Command line in Phase 0; web version in Phase 1 (Streamlit, read-only database access).
 
-**详见** [12-kernel.md](12-kernel.md) 第 6、7 节。
+**Phase 1 implementation** (D64): The observatory is a separate process that reads the database through a read-only SQLite connection and does not acquire the single-instance lock, so it can run alongside `aureus chat`; it binds only to the local machine and has no login. Bodily-signal charts come from the `body_samples` table, periodically written by the body subsystem; focus and inbox count are stored in the same table (only the inbox count is stored, not message content). Hormone and mood charts, pending approvals, and similar items are added after their subsystems are implemented (Phase 2).
 
-**首次出现**：Phase 0 搭好时钟和假器官；Phase 2 补齐模拟用户、模拟任务和实验脚本。
+---
+
+## Lab `lab` (tool)
+
+**In one sentence**: Run reproducible on/off comparison experiments.
+
+**Contents**: Accelerated clock; fake organs; simulated users (speak from scripts or be played by an inexpensive model); simulated tasks (with known success rates); experiment scripts—one command runs an experiment and outputs metrics and charts.
+
+**Rules**: Save the experiment configuration, random seed, and results together; the same configuration must reproduce the same outcome.
+
+**Details**: Sections 6 and 7 of [12-kernel.md](12-kernel.md).
+
+**First introduced**: Phase 0 establishes the clock and fake organs; Phase 2 adds simulated users, simulated tasks, and experiment scripts.

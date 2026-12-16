@@ -1,318 +1,318 @@
-# 11 · 开发守则
+# 11 · Developer Guide
 
-> 推进过程中的注意事项。写代码、改设计之前先看这里。
+> Notes for the development process. Read this before writing code or changing a design.
 
-先查[开发手册](handbook/README.md)中对应机制及源码入口，再决定是否引入依赖或新建组件。变更共享契约时，同步更新手册和生成页。
-
----
-
-## 三条首要原则
-
-| 原则 | 一句话 |
-|---|---|
-| **优先参考成熟的开源项目和代码** | 动手前先查有没有现成的；能用成熟的，就不自己从零写 |
-| **时刻保持整体架构清晰** | 目录就是子系统，依赖只朝一个方向，先改文档再改代码 |
-| **时刻保持代码可读** | 名字说清楚、函数短小、类型写全，注释写"为什么" |
+First check the relevant mechanisms and source entry points in the [Developer Handbook](handbook/README.md), then decide whether to add a dependency or create a component. When changing a shared contract, update the handbook and generated pages as well.
 
 ---
 
-## 1. 优先参考成熟的开源项目和代码
+## Three Primary Principles
 
-### 1.1 动手前先查
-
-实现一个功能之前，按这个顺序找：
-
-1. **Python 标准库**里有没有？比如读 TOML 用 `tomllib`；
-2. **成熟的第三方库**有没有？比如文件锁用 `filelock`；
-3. **成熟的开源项目**里有没有类似的做法？比如拟人说话参考 MaiBot。学它的思路，优先移植代码；
-4. 都没有，才自己写。
-
-**例外**：本项目的核心部分——身体信号的计算、反馈的更新规则、注意力的策略——是我们自己的设计，代码自己写。但写之前也要先看看别人（论文和项目）是怎么做的。
-
-### 1.2 怎么判断"成熟"
-
-| 看什么 | 标准 |
+| Principle | In one sentence |
 |---|---|
-| 活跃度 | 最近几个月还有更新；已归档、长期没人维护的不用 |
-| 许可证 | 和我们兼容，见 1.4 |
-| 文档和社区 | 有像样的文档，用的人多，出了问题搜得到答案 |
-| 平台支持 | 支持 Windows |
-| 依赖 | 不会拖进来一大堆别的东西 |
+| **Prefer mature open-source projects and code** | Check for existing solutions first; use a mature one rather than writing from scratch |
+| **Keep the overall architecture clear at all times** | Directories correspond to subsystems, dependencies flow in one direction, and documentation changes come before code changes |
+| **Keep code readable at all times** | Use clear names, short functions, complete types, and comments that explain “why” |
 
-### 1.3 三种用法，要求不同
+---
 
-| 用法 | 是什么 | 要求 |
+## 1. Prefer Mature Open-Source Projects and Code
+
+### 1.1 Research Before Implementation
+
+Before implementing a feature, search in this order:
+
+1. Is it available in the **Python standard library**? For example, use `tomllib` to read TOML.
+2. Is it available in a **mature third-party library**? For example, use `filelock` for file locks.
+3. Is there a similar approach in a **mature open-source project**? For example, refer to MaiBot for human-like conversation. Learn from its approach and prefer porting code.
+4. Write it ourselves only if none of the above is suitable.
+
+**Exception:** Core parts of this project—body-signal calculations, feedback update rules, and attention strategies—are our own designs and must be implemented here. Still, research how others do it (papers and projects) before writing code.
+
+### 1.2 How to Judge Maturity
+
+| Consideration | Standard |
+|---|---|
+| Activity | Updated within the last few months; do not use archived or long-unmaintained projects |
+| License | Compatible with ours; see §1.4 |
+| Documentation and community | Good documentation, broad usage, and answers that can be found when problems arise |
+| Platform support | Supports Windows |
+| Dependencies | Does not bring in a large number of unrelated packages |
+
+### 1.3 Three Ways to Use Code, Three Sets of Requirements
+
+| Use | Meaning | Requirements |
 |---|---|---|
-| 依赖 | 用 uv 安装，不改它的源码 | 锁定版本；外面包一层我们自己的接口，以后换掉不影响核心（比如 A_memorix） |
-| 移植 | 把别人的代码复制进来再改 | 文件开头注明来源链接、原许可证、我们改了什么；登记到第三方清单 `THIRD_PARTY.md`（第一次移植时创建） |
-| 参考 | 只学思路，代码自己写 | 在注释或文档里写明参考了谁 |
+| Dependency | Install with uv; do not modify its source | Pin the version; wrap it in our own interface so it can later be replaced without affecting the core (for example, A_memorix) |
+| Port | Copy and modify someone else's code | At the top of the file, state the source link, original license, and modifications; register it in the third-party inventory `THIRD_PARTY.md` (create it when porting for the first time) |
+| Reference | Learn only from the approach and write our own code | State the reference in a comment or document |
 
+### 1.4 License Quick Reference
 
-### 1.4 许可证速查
+There are no restrictions for private use. If the project is publicly released later, the overall project uses AGPL-3.0 (see D12). Therefore, incorporated material must be compatible:
 
-我们自用没有约束；以后如果公开发布，整体用 AGPL-3.0（见 D12）。所以拿来的东西要和它兼容：
-
-| 许可证 | 能不能用 |
+| License | Usable? |
 |---|---|
-| MIT、BSD、Apache-2.0 | 可以 |
-| GPL-3.0、AGPL-3.0 | 可以 |
-| LGPL、MPL-2.0 | 一般可以，用之前确认一下 |
-| GPL-2.0-only | 不行，和 GPL-3.0、AGPL-3.0 不兼容 |
-| 没写许可证、自定义的限制性许可证 | 不行 |
+| MIT, BSD, Apache-2.0 | Yes |
+| GPL-3.0, AGPL-3.0 | Yes |
+| LGPL, MPL-2.0 | Generally yes; confirm before use |
+| GPL-2.0-only | No; incompatible with GPL-3.0 and AGPL-3.0 |
+| No license, or custom restrictive license | No |
 
-### 1.5 外部代码也要读懂
+### 1.5 Understand External Code Too
 
-- 不复制自己看不懂的代码；
-- 安装新依赖前确认包名拼写正确，防止装到冒名的恶意包；
-- 新增依赖要说明为什么需要它。
+- Do not copy code you do not understand.
+- Before installing a dependency, verify the package name spelling to avoid installing a malicious package with a lookalike name.
+- Explain why each new dependency is needed.
 
 ---
 
-## 2. 时刻保持整体架构清晰
+## 2. Keep the Overall Architecture Clear at All Times
 
-### 2.1 目录就是子系统
+### 2.1 Directories Correspond to Subsystems
 
-代码目录和 [README](../README.md) 的"子系统一览"一一对应：
+Code directories correspond one-to-one with the subsystem overview in the [README](../README.md):
 
 ```text
 AureusBot Project/
-├── aureus/                 代码（Python 包）
-│   ├── core/               启动、关闭，把各子系统组装起来
-│   ├── common/             真正通用的小工具：时钟、配置、日志
-│   ├── host/               host 进程：公开静态网页并监管 worker（D248）
-│   ├── identity/           身份
-│   ├── body/               身体
-│   ├── hormones/           激素
-│   ├── mood/               心情
-│   ├── timeline/           时间线
-│   ├── memory/             记忆
-│   ├── people/             人际
-│   ├── heartbeat/          心跳
-│   ├── attention/          注意力
-│   ├── agenda/             日程
-│   ├── organs/             器官
-│   ├── actions/            行动
-│   ├── feedback/           反馈
-│   ├── channels/           通道（terminal/、web/ ……）
-│   ├── safety/             安全
-│   ├── monitor/            观察台（D64）
-│   ├── lab/                实验台（D82）
+├── aureus/                 Python package
+│   ├── core/               Startup and shutdown; assembles subsystems
+│   ├── common/             Truly shared utilities: clock, configuration, logging
+│   ├── host/               Host process: serves public static web assets and supervises worker (D248)
+│   ├── identity/           Identity
+│   ├── body/               Body
+│   ├── hormones/           Hormones
+│   ├── mood/                Mood
+│   ├── timeline/            Timeline
+│   ├── memory/              Memory
+│   ├── people/              People
+│   ├── heartbeat/           Heartbeat
+│   ├── attention/           Attention
+│   ├── agenda/              Agenda
+│   ├── organs/              Organs
+│   ├── actions/             Actions
+│   ├── feedback/            Feedback
+│   ├── channels/            Channels (terminal/, web/, ...)
+│   ├── safety/              Safety
+│   ├── monitor/             Monitor (D64)
+│   ├── lab/                 Lab (D82)
 │   └── tools/
-│       └── migrate/        迁移工具：盘点 MaiBot 等外部数据来源（见 13 号文档）
-├── tests/                  测试，按子系统分目录
-├── scripts/                开发用的小脚本，比如一条命令跑完检查
-├── config/                 配置模板（用户的个人设定不进 git）
-├── aureus_home/            用户配置和运行数据（不进 git，源码运行的默认数据根目录）
-└── docs/                   设计文档
+│       └── migrate/         Migration tools: inventory external data sources such as MaiBot (see document 13)
+├── tests/                   Tests, organized by subsystem
+├── scripts/                 Small development scripts, such as a one-command check runner
+├── config/                  Configuration templates (user-specific settings are not committed)
+├── aureus_home/             User configuration and runtime data (not committed; default data root for source runs)
+└── docs/                    Design documents
 ```
 
-做到哪个子系统才建哪个目录，不提前建空目录。
+Create a directory only when implementing that subsystem; do not create empty directories in advance.
 
-### 2.2 依赖只朝一个方向
+### 2.2 Dependencies Flow in One Direction
 
-| 规则 | 原因 |
+| Rule | Reason |
 |---|---|
-| `common` 不依赖任何子系统 | 它是地基 |
-| `organs` 和 `channels` 不依赖任何状态子系统 | 器官只给建议，通道只做翻译，见 D6 |
-| `safety` 依赖 `organs` 和 `timeline`，反过来不行（`organs` 不依赖 `safety`、`timeline`） | 网关包着器官，器官不知道谁在记账，见 D40；已写成 import-linter 规则 |
-| 子系统之间只用对方的公开接口（`__init__.py` 里导出的东西） | 内部实现可以随便改，不牵连别人 |
-| 只有 `core` 负责组装所有子系统；`heartbeat` 负责每一拍的调度顺序 | 谁在指挥，一眼就能看出来 |
-| `host` 只做公开静态资源和反向代理，不 import `core`、数据库、身份、scheduler 或会话库 | host 在核心忙/重启时仍可打开；数据库只归 worker（D248） |
-| 观察台只读，不写任何状态 | 看的时候不能改变被看的东西 |
+| `common` depends on no subsystem | It is the foundation |
+| `organs` and `channels` depend on no state subsystem | Organs provide suggestions only; channels translate only. See D6 |
+| `safety` depends on `organs` and `timeline`, never the other way around (`organs` does not depend on `safety` or `timeline`) | The gateway wraps organs; organs do not know who records the ledger (D40). Enforced by import-linter rules |
+| Subsystems use only each other's public interfaces (exports from `__init__.py`) | Internal implementations can change without affecting other subsystems |
+| Only `core` assembles all subsystems; `heartbeat` determines the schedule within each heartbeat | It is immediately clear who coordinates what |
+| `host` serves public static assets and acts as a reverse proxy only; it does not import `core`, databases, identity, scheduler, or session stores | The host remains accessible while the core is busy or restarting; only the worker owns the database (D248) |
+| The monitor is read-only and writes no state | Observing something must not change it |
 
-其中依赖方向的规则写成 import-linter 的检查规则，提交前自动检查，违反了就过不去；"只用公开接口"靠代码审查把关。
+Dependency direction rules are enforced by import-linter checks and block a commit if violated. “Use only public interfaces” is enforced in code review.
 
-### 2.3 每份数据只有一个用户
+### 2.3 Each Piece of Data Has One Owner
 
-数据库里每张表只属于一个子系统。别的子系统想写，要调用这个子系统的接口。比如所有子系统都通过时间线的接口追加记录，没有谁直接往时间线的表里插数据。
+Each database table belongs to one subsystem. Other subsystems that need to write to it must call that subsystem's interface. For example, all subsystems append records through the timeline interface; none inserts directly into a timeline table.
 
-### 2.4 先改文档，再改代码
+### 2.4 Change Documentation Before Code
 
-- 要动子系统的边界、数据怎么流、加新子系统，先在 docs 里写清楚，在 [10-decisions.md](10-decisions.md) 登记，再写代码；
-- 代码和文档对不上时，先讨论哪个对，再两边一起改。
+- Before changing subsystem boundaries, data flow, or adding a subsystem, document it in `docs`, record it in [10-decisions.md](10-decisions.md), and only then write code.
+- If code and documentation disagree, first discuss which is correct, then update both together.
 
-### 2.5 不提前设计"以后可能用到"的东西
+### 2.5 Do Not Design for “Maybe We Will Need This Later”
 
-- 先写最简单、能跑的版本；
-- 同样的东西出现第二次、第三次，再考虑抽象成通用的；
-- 例外：第一部分的实验能力（时钟、假器官、开关）从 Phase 0 起就要有，见 [12-kernel.md](12-kernel.md) 第 6 节。
+- Start with the simplest working version.
+- Consider a general abstraction only after the same thing appears a second or third time.
+- Exception: experimental capabilities for Part One (clock, fake organs, switches) are required from Phase 0; see §6 of [12-kernel.md](12-kernel.md).
 
-### 2.6 每个阶段结束时做一次架构检查
+### 2.6 Perform an Architecture Review at the End of Each Phase
 
-- [ ] 目录和子系统还是一一对应吗？
-- [ ] import-linter 全部通过吗？
-- [ ] 有没有子系统偷偷读写别人的数据？
-- [ ] 器官有没有直接写状态？
-- [ ] 文档和代码对得上吗？
-- [ ] 有没有往数据根目录之外写东西？有没有无上限增长的数据？（见 14 号文档第 6 节，D38）
+- [ ] Do directories still correspond one-to-one with subsystems?
+- [ ] Does import-linter pass completely?
+- [ ] Is any subsystem secretly reading or writing another subsystem's data?
+- [ ] Are any organs writing state directly?
+- [ ] Does the documentation match the code?
+- [ ] Is anything written outside the data root? Is any data growing without a limit? (See §6 of document 14 and D38.)
 
 ---
 
-### 2.7 控制台前端样式边界（D310）
+### 2.7 Console Frontend Style Boundaries (D310)
 
-- 在 `frontend/aureus-console/src/ui/tokens.css` 定义设计变量，在 `surfaces.css` 定义表面材质槽位。通用部件使用这些槽位，路由通过 `src/ui/` 的组件或公开类名复用部件。
-- 路由 CSS 负责排版和响应式布局。新增颜色先选语义变量或材质槽位，新增动效使用 `src/ui/motion/` 的预设，并验证系统开启减少动态效果时的表现。
-- 下拉箭头、弹层背景、立体按钮与部件内部节点的样式在通用部件中维护。通用部件可以依赖工具库，但不能导入业务路由、插件层或 `Shell.tsx`。
-- 在 `frontend/aureus-console` 运行 `npm run check`，执行类型检查、样式与依赖边界检查及前端单测。门禁例外必须登记具体文件、规则和原因。
+- Define design variables in `frontend/aureus-console/src/ui/tokens.css` and surface-material slots in `surfaces.css`. Shared components use these slots; routes reuse components or public class names from `src/ui/`.
+- Route CSS handles layout and responsive behavior. For new colors, first choose a semantic variable or material slot. For new motion, use presets in `src/ui/motion/` and verify behavior when the system's reduced-motion preference is enabled.
+- Styles for dropdown arrows, popup backgrounds, raised buttons, and internal component nodes belong in shared components. Shared components may depend on utility libraries, but must not import business routes, the plugin layer, or `Shell.tsx`.
+- Run `npm run check` in `frontend/aureus-console` for type checking, style and dependency-boundary checks, and frontend unit tests. Any gate exception must identify the exact file, rule, and reason.
 
-### 2.8 控制台发布包（D312）
+### 2.8 Console Release Package (D312)
 
-- 日常小步提交前端源码和测试。实机验收或发布时，用 `uv run python scripts/build_console.py` 统一检查并重新生成 `aureus/web/static/console/`，将静态包单独提交。
-- 使用 `uv run python scripts/build_console.py --verify-only` 核对已有静态包。脚本检查入口引用、哈希资源和构建清单。
-- Web 装配通过 `WebAppContext` 按核心设施、存储、服务和功能开关传入依赖。新增依赖加入对应分组，路由注册仍显式声明自己用到的依赖。
+- In normal small-step commits, commit frontend source and tests. For real-device acceptance or a release, run `uv run python scripts/build_console.py` to check and regenerate `aureus/web/static/console/`, then commit the static package separately.
+- Use `uv run python scripts/build_console.py --verify-only` to validate an existing static package. The script checks entry-point references, hashed assets, and the build manifest.
+- Web assembly receives dependencies via `WebAppContext`, grouped by core infrastructure, storage, services, and feature switches. Add new dependencies to the appropriate group; route registration must continue to declare its dependencies explicitly.
 
-## 3. 时刻保持代码可读
+## 3. Keep Code Readable at All Times
 
-### 3.1 名字
+### 3.1 Names
 
-- 用完整的英文单词，和 [术语表](09-glossary.md) 一致：写 `energy`，不写 `e`、`eng`；
-- 函数名以动词开头：`compute_energy()`、`append_event()`；
-- 布尔值用 `is_`、`has_` 开头：`is_asleep`、`has_budget`；
-- 常量全大写：`DAILY_RESET_HOUR`。
+- Use complete English words consistent with the [glossary](09-glossary.md): write `energy`, not `e` or `eng`.
+- Start function names with verbs: `compute_energy()`, `append_event()`.
+- Start Boolean names with `is_` or `has_`: `is_asleep`, `has_budget`.
+- Write constants in uppercase: `DAILY_RESET_HOUR`.
 
-### 3.2 短小
+### 3.2 Keep Things Small
 
-- 一个函数只做一件事，超过 50 行左右就考虑拆开；
-- 一个文件只放一类东西，超过 400 行左右就考虑拆开。
+- A function should do one thing. Consider splitting it when it exceeds roughly 50 lines.
+- A file should contain one kind of thing. Consider splitting it when it exceeds roughly 400 lines.
 
-### 3.3 类型写全
+### 3.3 Complete Type Annotations
 
-所有函数的参数和返回值都写类型注解。Python 不强制，但写了以后 pyright 能在运行前查出类型错误，读代码的人也一眼知道该传什么、会返回什么。
+Annotate all function parameters and return values. Python does not require this, but pyright can detect type errors before runtime, and readers can immediately see what to pass and what will be returned.
 
-### 3.4 注释怎么写
+### 3.4 Writing Comments
 
-**要写的**：
+**Write:**
 
-- **每个文件开头**：这个文件属于哪个子系统、负责什么；
-- **每个公开的函数和类**：docstring，说明做什么、参数、返回值、可能抛出的错误；
-- **"为什么"**：为什么用这个公式、这个阈值、这种做法。和设计原则或决策有关的地方，写上出处，比如"见 D6"、"见 04-body-signals.md 第 4 节"；
-- **移植来的代码**：来源、原许可证、改了什么。
+- **At the top of each file:** which subsystem it belongs to and what it does.
+- **For each public function and class:** a docstring describing behavior, parameters, return value, and possible errors.
+- **“Why”:** why a formula, threshold, or approach is used. Cite the design principle or decision where relevant, such as “see D6” or “see §4 of 04-body-signals.md.”
+- **For ported code:** the source, original license, and modifications.
 
-**不要写的**：
+**Do not write:**
 
-- 重复代码本身的话，比如 `i += 1  # i 加 1`；
-- 过时的注释。改代码时同步改注释——和代码对不上的注释比没有更糟。
+- Comments that merely repeat the code, such as `i += 1  # increment i`.
+- Outdated comments. Update them when changing code; a comment that disagrees with code is worse than no comment.
 
-**语言**：注释和 docstring 用中文，变量名、函数名用英文。
+**Language:** comments and docstrings are in Chinese; variable and function names are in English.
 
-### 3.5 示例
+### 3.5 Example
 
 ```python
 def compute_energy(today_budget: Decimal, today_spent: Decimal) -> float:
-    """计算精力：今日剩余额度占今日额度的比例。
+    """Calculate energy as today's remaining budget divided by today's budget.
 
-    规则见 docs/04-body-signals.md 第 4 节。
+    See §4 of docs/04-body-signals.md for the rule.
 
     Args:
-        today_budget: 今日额度，单位：元。
-        today_spent: 今日已花费，单位：元。
+        today_budget: Today's budget, in currency units.
+        today_spent: Amount spent today, in currency units.
 
     Returns:
-        0.0 到 1.0 之间的精力值。
+        An energy value between 0.0 and 1.0.
     """
     if today_budget <= 0:
-        # 额度为 0（比如月预算已经用完）时，直接视为没有精力，
-        # 而不是去做除法报错。这对应"透支保护"档。
+        # If the budget is zero (for example, the monthly budget is spent),
+        # treat energy as zero rather than raising a division error.
+        # This corresponds to the “overdraft protection” tier.
         return 0.0
-    # 钱用 Decimal 而不用 float：float 有舍入误差，账会越算越偏。
+    # Use Decimal rather than float for money: float rounding errors can skew the ledger over time.
     remaining = max(today_budget - today_spent, Decimal("0"))
     return float(remaining / today_budget)
 ```
 
-### 3.6 不出现"魔法数字"
+### 3.6 No “Magic Numbers”
 
-阈值、间隔、比例这类数字，不直接写在代码里，而是放进配置文件，或者定义成有名字的常量，并注明含义和出处：
+Do not put thresholds, intervals, ratios, and similar numbers directly in code. Put them in configuration or define named constants, and document their meaning and source:
 
 ```python
-# 每天几点重算预算（"睡一觉，精力恢复"），见 04-body-signals.md 第 4 节。
+# Hour when the daily budget is recalculated (“sleep restores energy”); see §4 of 04-body-signals.md.
 DAILY_RESET_HOUR = 4
 ```
 
-### 3.7 出错时：让问题暴露，行为朝安全倒
+### 3.7 On Errors: Expose Problems and Fail Safely
 
-- 不要用 `except Exception: pass` 把错误吞掉；
-- 出错时做三件事：记日志；记入时间线，让"压力"信号知道；选择安全的做法；
-- 不要编造默认值来掩盖问题。比如读不到预算数据时，不能假设"还有钱"，要按"没钱"处理。
+- Do not swallow errors with `except Exception: pass`.
+- On an error, do three things: log it, record it on the timeline so the “stress” signal can observe it, and choose the safe behavior.
+- Do not invent defaults to hide problems. For example, if budget data cannot be read, do not assume “there is money”; treat it as “no money.”
 
-### 3.8 交给工具
+### 3.8 Use the Tools
 
-| 工具 | 管什么 |
+| Tool | Purpose |
 |---|---|
-| ruff | 统一格式，查出常见错误 |
-| pyright | 类型检查 |
-| import-linter | 架构规则 |
-| pytest | 测试 |
+| ruff | Consistent formatting and common-error detection |
+| pyright | Type checking |
+| import-linter | Architecture rules |
+| pytest | Testing |
 
-全仓类型检查覆盖实验和监控模块。先在候选副本执行 `uv sync --locked --all-extras` 和 `uv pip check`，有完整缓存可加 `--offline`；随后用 `uv run --no-sync` 保留这套环境。只装默认开发依赖会缺少 matplotlib、pandas 和 streamlit 等导入。统一检查先检查核心文档、后端结构、接口快照和开发手册，再检查格式、代码规范、类型、架构和测试。手册生成页漂移或手册链接失效均返回失败；完整发布使用 `uv run --no-sync python scripts/check.py --all --release`，不要把默认日常套件当作完整验收（D174、D381）。
+Repository-wide type checking covers the experiment and monitoring modules. In a candidate copy, first run `uv sync --locked --all-extras` and `uv pip check`; add `--offline` if the complete cache is available. Then use `uv run --no-sync` to retain that environment. Installing only default development dependencies omits imports such as matplotlib, pandas, and streamlit. The unified check validates core documentation, backend structure, API snapshots, and the developer handbook before formatting, code style, types, architecture, and tests. Drift in generated handbook pages or broken handbook links causes failure. For a complete release, use `uv run --no-sync python scripts/check.py --all --release`; do not treat the default daily suite as complete acceptance (D174, D381).
 
-**候选隔离（D388）**：不要复制其他目录的 `.venv`。可编辑安装会保留源码绝对路径；从仓库根执行 `python -m pytest` 能找到当前包，并不代表直接执行 `scripts/` 下的脚本也能找到它。`--all --release` 会检查 `find_spec("aureus")` 解析的源码入口，错装时先行失败；该检查不代表候选之外的脚本环境干净。失败时检查 `PYTHONPATH`、`UV_PROJECT_ENVIRONMENT` 与当前候选路径，在新的候选副本按锁文件安装，不要临时给导入路径插队。修复期间优先运行失败用例和受影响切片，保留原始失败结果。
+**Candidate isolation (D388):** Do not copy a `.venv` from another directory. Editable installs retain absolute source paths; being able to import the current package with `python -m pytest` from the repository root does not mean scripts under `scripts/` can find it when run directly. `--all --release` checks the source path resolved by `find_spec("aureus")` and fails early if installed incorrectly; this does not establish that script environments outside the candidate are clean. On failure, inspect `PYTHONPATH`, `UV_PROJECT_ENVIRONMENT`, and the current candidate path. Install from the lock file in a new candidate copy; do not temporarily insert a path into the import search order. During repair, prioritize the failing test and affected slice, and preserve the original failure result.
 
-| 命令 | 范围 |
+| Command | Scope |
 |---|---|
-| `uv run --no-sync python scripts/check.py` / `--daily` | 日常入口：静态检查 + 不依赖真实浏览器/本机回环服务/独立系统子进程的确定性测试 |
-| `uv run --no-sync python scripts/check.py --all` | 完整门禁：相同静态检查 + 每条 pytest 测试；发布前运行，包含浏览器、合成回环 OneBot 和 CLI/系统工具子进程 |
-| `uv run --no-sync python scripts/check.py --integration` | 相同静态检查 + 只运行标记的补充测试 |
-| `uv run --no-sync python scripts/check.py --release` | 在所选套件后追加控制台独立重建比对、离线安装包检查、配套源码核验和严格发布门禁：干净提交、合成数据后端压测、串行单用户列表、新壳浏览器刷新/切页/点击、临时空库迁移；默认日常入口不变 |
+| `uv run --no-sync python scripts/check.py` / `--daily` | Daily entry point: static checks plus deterministic tests that do not depend on a real browser, local loopback service, or separate system subprocess |
+| `uv run --no-sync python scripts/check.py --all` | Full gate: same static checks plus every pytest test; run before release. Includes browser tests, synthetic loopback OneBot, and CLI/system-tool subprocesses |
+| `uv run --no-sync python scripts/check.py --integration` | Same static checks plus only tests marked as supplementary |
+| `uv run --no-sync python scripts/check.py --release` | Adds an independent console rebuild comparison, offline package check, companion-source verification, and strict release gate to the selected suite: clean commit, synthetic-data backend load test, serial single-user list, new-shell browser refresh/navigation/clicks, and migration of a temporary empty database. The default daily entry point remains unchanged |
 
-`browser`、`qq_integration`、`cli_integration` 只标记实际需要浏览器、回环服务或独立进程的测试。pytest 模拟 DOM、FastAPI `TestClient`、`httpx.MockTransport` 等不跨这些边界的测试仍留在日常套件。集成测试使用本地浏览器和合成回环 OneBot，不需要真实 QQ、外网或凭据。完整套件不受 pytest 标记过滤。三个套件入口均可加 `--collect-only`，此时只列出测试 ID，不执行静态检查或测试；`--collect-only` 不与 `--release` 同用。
+`browser`, `qq_integration`, and `cli_integration` mark only tests that actually require a browser, loopback service, or separate process. Tests using pytest DOM simulation, FastAPI `TestClient`, `httpx.MockTransport`, and similar tools stay in the daily suite when they do not cross these boundaries. Integration tests use a local browser and synthetic loopback OneBot; no real QQ, external network, or credentials are needed. The full suite is not filtered by pytest markers. Each of the three suite entry points accepts `--collect-only`, which lists test IDs without running static checks or tests; do not combine `--collect-only` with `--release`.
 
-**浏览器前提**：在干净的候选副本中，分别进入 `frontend/aureus-console` 和 `frontend/maibot-learning` 按各自锁文件运行 `npm ci`（有完整缓存可加 `--offline`）。后者提供工作台合成入口，不能只安装前者。把 `AUREUS_PLUGIN_TEST_CONSOLE` 设为同一版本独立构建的控制台目录绝对路径。`--all --release` 在执行检查或自动修正前拒绝缺失、相对路径或指回当前包的目录，并只读比对两份资产和 `build-manifest.json` 的字节。预检不替代源码重建或浏览器实测。普通集成未指定该变量时仍会跳过插件浏览器测试，不能作为发行证据。
+**Browser prerequisites:** In a clean candidate copy, enter both `frontend/aureus-console` and `frontend/maibot-learning` and run `npm ci` using each lock file (add `--offline` if the full cache is available). The latter supplies the synthetic workbench entry point; installing only the former is insufficient. Set `AUREUS_PLUGIN_TEST_CONSOLE` to the absolute path of an independently built console directory for the same version. Before running checks or automatic fixes, `--all --release` rejects a missing or relative directory, or one pointing to the current package; it then read-only compares both asset sets and the bytes in `build-manifest.json`. This preflight does not replace source rebuilding or browser testing. Ordinary integration runs still skip plugin browser tests if this variable is not set, and cannot be treated as release evidence.
 
-**发布预检**：启动前核对 `git rev-parse --show-toplevel` 和 `git rev-parse HEAD`，确认是预定副本与提交。`--all --release` 要求 HEAD 可验证、工作区干净（包括未跟踪文件），且两个前端各自的 `node_modules` 下有关键依赖的 `package.json`：控制台为 vite、typescript、vitest，工作台为 vite、@tailwindcss/vite。状态查询失败或缺包会在耗时检查前退出。预检不判断一个干净副本是否是预定版本，也不自动安装依赖或清理改动。
+**Release preflight:** Before starting, verify `git rev-parse --show-toplevel` and `git rev-parse HEAD` to confirm the intended copy and commit. `--all --release` requires a verifiable HEAD, a clean worktree (including untracked files), and the required dependency `package.json` files under each frontend's `node_modules`: vite, typescript, and vitest for the console; vite and @tailwindcss/vite for the workbench. A failed Git status check or missing package exits before time-consuming checks. Preflight does not determine whether a clean copy is the intended version, and does not install dependencies or clean changes automatically.
 
-**Windows 持续集成（D387）**：[Windows quality](../.github/workflows/quality.yml) 在 GitHub Actions 的独立机器上按锁安装、重建控制台并核对提交资源。经负责人确认运行额度后，将仓库变量 `AUREUS_CI_ENABLED` 设为 `true`，才会在推送 main 和 PR 时跑日常套件、每周日 17:17 UTC 跑完整套件。未启用时自动任务跳过，不是通过。手动选择候选分支运行工作流不依赖此变量，会执行 `--all --release`；核对运行对应的提交号、每步退出码、测试跳过原因和严格报告 `release-gate-<提交号>`（保留 14 天）。无报告或任务中断不能放行；工作流不会部署、发布或重启实例。
+**Windows continuous integration (D387):** [Windows quality](../.github/workflows/quality.yml) installs from locks, rebuilds the console, and checks committed assets on an independent GitHub Actions machine. After the maintainer confirms the run budget, set repository variable `AUREUS_CI_ENABLED` to `true` to run the daily suite on pushes to `main` and pull requests, and the full suite every Sunday at 17:17 UTC. When disabled, scheduled jobs skip; this is not a pass. Manually running the workflow on a selected candidate branch does not depend on this variable and runs `--all --release`. Verify the run's commit hash, exit code for every step, skip reasons, and strict report `release-gate-<commit-hash>` (retained for 14 days). Missing reports or interrupted jobs cannot be approved. The workflow does not deploy, release, or restart an instance.
 
-**控制台核验（D381）**：回到仓库根目录，运行 `uv run --no-sync python scripts/build_console.py --check`。它在临时目录运行前端检查、测试和构建，比对待发文件及清单，不覆盖现有包。`--verify-only` 只检查现有资源内部一致性，不证明源码一致。无参数构建会替换发布目录，只能在制作新包时使用。
+**Console verification (D381):** Return to the repository root and run `uv run --no-sync python scripts/build_console.py --check`. In a temporary directory it runs frontend checks, tests, and a build, then compares files intended for release and the manifest without overwriting the existing package. `--verify-only` checks internal consistency of existing assets only; it does not prove they match the source. A build with no arguments replaces the release directory and must be used only when creating a new package.
 
-**开发安装包核验（D381）**：在干净的候选提交中运行 `uv run --no-sync python scripts/check_wheel.py`，要求本机已缓存构建依赖。它在临时目录离线构建 Python 安装包（wheel），核对运行代码、静态资源、数据库迁移、主许可证与第三方代码清单。也可在命令末尾传入普通开发 `.whl` 文件的路径，只检查该文件。此检查按检出字节对照，不适用于带源码的发行 wheel。
+**Development package verification (D381):** In a clean candidate commit, run `uv run --no-sync python scripts/check_wheel.py`; build dependencies must be cached locally. It builds a Python wheel offline in a temporary directory and checks runtime code, static assets, database migrations, the main license, and the third-party inventory. A path to an ordinary development `.whl` can also be supplied at the end of the command to check that file only. This check compares against the checked-out bytes and is not for a release wheel containing companion source.
 
-**交付源码（D384）**：核实 `uv run --no-sync python scripts/console_notices.py` 通过。依赖变化时审查完整许可和版权文本后加 `--write` 更新并提交。用 `uv run --no-sync python scripts/release_source.py --output source.zip` 从当前提交生成独立源码；用 `--check source.zip` 只读核对。依据 Git 原始字节，忽略未提交内容，不使用浮动分支地址。正式包用 `uv run --no-sync python scripts/release_source.py --wheel dist-candidate`，指定不存在的新目录。保存提交号、包和源码的 SHA-256；安装后从控制台下载，回到同一候选用 `--check` 验证下载内容。普通安装缺少配套源码，不能当作发行安装。离线构建成功不代表目标机器已具备运行依赖。
+**Companion source delivery (D384):** Confirm that `uv run --no-sync python scripts/console_notices.py` passes. When dependencies change, review the full license and copyright texts before running with `--write`, then commit the result. Generate standalone source from the current commit with `uv run --no-sync python scripts/release_source.py --output source.zip`; use `--check source.zip` for read-only verification. This uses original Git bytes, ignores uncommitted content, and does not use floating branch URLs. For a formal package, use `uv run --no-sync python scripts/release_source.py --wheel dist-candidate`, specifying a new directory that does not exist. Save the commit hash and SHA-256 for the package and source. After installation, download the source from the console and verify its contents with `--check` against the same candidate. Ordinary installations lack companion source and are not release installations. An offline build passing does not mean the target machine has runtime dependencies installed.
 
-**交付放行**：在干净 Windows 环境用待发包和实际交付的依赖安装，离开源码目录核对加载位置；用合成数据验证新建、从支持的旧版本升级、中断后恢复、重新打开，以及控制台资源加载。按发行方式核对 [项目许可证](../LICENSE)、[第三方清单](../THIRD_PARTY.md)、依赖及素材授权，落实对应源码获取与通知义务。不能以包内存在许可证代替合规审查。保存各步骤结果与同一候选的严格报告；有失败或缺证据就不放行。
+**Release approval:** In a clean Windows environment, install the release candidate with the dependencies actually delivered, and verify the loaded paths from outside the source directory. With synthetic data, verify fresh creation, upgrade from supported old versions, recovery after interruption, reopening, and console asset loading. Review [project license](../LICENSE), [third-party inventory](../THIRD_PARTY.md), and dependency and asset licenses for the delivery method; meet applicable source-access and notice obligations. A license file inside the package does not replace compliance review. Keep each step's results and the strict report for the same candidate; any failure or missing evidence blocks release.
 
-**后端分窗耐久验证（D382）**：在独立新目录运行 `uv run python -m scripts.bench_web_load --workdir .bench/soak-day1 --duration 86400 --window-seconds 60 --jsonl-report .bench/soak-day1.jsonl`。先用 `--duration 120` 和另一组新路径试跑。窗口秒数须整除总时长，报告每行一窗，不覆盖旧报告；长测前确认磁盘空间。缺失端点或非 2xx 会失败。检查退出码、每窗 `ok`、连续窗号及末窗等于 `expected_windows`，中断留下的不完整报告不能验收。
+**Backend windowed soak validation (D382):** In a new isolated directory, run `uv run python -m scripts.bench_web_load --workdir .bench/soak-day1 --duration 86400 --window-seconds 60 --jsonl-report .bench/soak-day1.jsonl`. First conduct a trial with `--duration 120` and a different new path. Window duration must divide total duration evenly. The report writes one window per line and does not overwrite old reports; check disk space before a long run. Missing endpoints or non-2xx responses fail. Check the exit code, `ok` for every window, contiguous window numbers, and that the last window equals `expected_windows`. An incomplete report left by interruption cannot be accepted.
 
-**只读复核**：压测结束后运行 `uv run python -m scripts.check_soak .bench/soak-day1.jsonl --duration 86400 --window-seconds 60`。两个时长填入原计划值，不要按已写出的行数倒推。检查通过只说明报告完整，仍要保存压测自身的退出码与候选提交。逐接口最差窗口的 P95/P99 不是整个运行期的分位数。逐操作查看持有超过 250ms 的窗口数和最慢样本，不能把各操作的超限窗口数相加当作总窗数。
+**Read-only review:** After the load test, run `uv run python -m scripts.check_soak .bench/soak-day1.jsonl --duration 86400 --window-seconds 60`. Use the originally planned durations; do not infer them from the number of written lines. Passing only means the report is complete; still preserve the load-test process exit code and candidate commit. Per-endpoint worst-window P95/P99 is not a runtime-wide percentile. For each operation, inspect the number of windows with held time over 250ms and the slowest sample. Do not sum over-limit window counts across operations as if they were total windows.
 
-**合成数据（D388）**：按候选、规模和种子分别选择新目录。`bench-state.json` 记录的是初始规模，不是后台写入后的实时行数。旧标记缺少来源或参数不符时，换用新的 `--workdir`，不要手改标记或清空旧目录。表情审批按目标轮转并在每轮后切换判定；统计的是请求次数，不是实际数据库变化次数。与旧版重复审批单张表情的结果对照时需注明负载差异。
+**Synthetic data (D388):** Choose a new directory for each candidate, scale, and seed. `bench-state.json` records the initial scale, not the live row count after background writes. If an old marker lacks provenance or its parameters do not match, use a new `--workdir`; do not edit the marker or clear the old directory. Rotate emoji-review targets and change the judgment after every round. Counts are request counts, not the number of actual database changes. When comparing with older results that repeat approvals for one emoji, state the workload difference.
 
-**排查多接口同时变慢**：在原始分窗报告里对照 `peak_requests` 的请求区间与 `loop_delay` 的最大迟到区间（见[网页与观测](handbook/backend.md#网页与观测)）。区间相交只证明时间重叠，不能确定是数据库、线程调度还是其他原因。每窗只保留峰值，未相交不排除其他样本重叠。旧报告没有这些字段，无法回推。
+**Investigating simultaneous slowdowns across multiple endpoints:** In the original windowed report, compare request intervals in `peak_requests` with the maximum-lateness interval in `loop_delay` (see [Web and Observability](handbook/backend.md#web-and-observability)). An overlap proves only that the events occurred at the same time; it does not determine whether the cause was the database, thread scheduling, or something else. Each window retains only its peak; lack of overlap does not exclude overlap with other samples. Older reports lack these fields and cannot be analyzed retroactively.
 
-对照各窗请求量、P95/P99、活动任务数、Python 堆和数据库文件大小。最后一窗在请求收尾后采样，不用末窗任务数下降推断资源释放；Python 堆不是进程常驻内存，数据库文件不含 WAL。分窗包含分配追踪开销，不与普通发布压测横比；也不代替真实心跳、通道和长期实例验证。
+Compare per-window request volume, P95/P99, active tasks, Python heap, and database-file size. The final window is sampled after requests finish; do not infer resource release from a lower task count in the last window. Python heap is not process resident memory, and database-file size does not include WAL. Windowing includes allocation-tracing overhead and is not directly comparable with ordinary release load tests; it also does not replace validation with a real heartbeat, channel, or long-running instance.
 
 ---
 
-## 4. 其他注意事项
+## 4. Other Considerations
 
-### 4.1 小步走
+### 4.1 Small Steps
 
-- 每一步都能运行、能验证，一次只改一件事；
-- 先跑通，再优化。
+- Make every step runnable and verifiable; change one thing at a time.
+- Get it working first, then optimize.
 
-### 4.2 测试
+### 4.2 Testing
 
-- 每条设计规则都要有测试，比如"时间线只能追加"、"花费不能超过上限"、"器官不能写状态"；
-- 阶段的验收标准尽量写成自动测试。测试也是"活的文档"。
+- Every design rule should have a test, such as “the timeline is append-only,” “spending cannot exceed the limit,” or “organs cannot write state.”
+- Express phase acceptance criteria as automated tests wherever possible. Tests are “living documentation.”
 
-### 4.3 git
+### 4.3 Git
 
-- 每个可运行小步单独提交、复审并合入本地 `main`；仅提醒维护者可以用原启动器重启验收，开发不等待重启或反馈（D104）；
-- 提交信息用中文写清楚做了什么；
-- 实验性的改动开分支做；
-- `.env`、`secrets.vault`、`secrets.key` 和 `data/` 永远不提交。
+- Commit, review, and merge each runnable small step separately to local `main`. Only remind the maintainer that the original launcher can be restarted for acceptance; development does not wait for restart or feedback (D104).
+- Write commit messages in Chinese and clearly state what changed.
+- Use a branch for experimental changes.
+- Never commit `.env`, `secrets.vault`, `secrets.key`, or `data/`.
 
-在本机向 GitHub 推送时必须使用代理 `http://127.0.0.1:7897`。验收通过并获得推送授权后，执行 `git -c http.proxy=http://127.0.0.1:7897 push origin main`。推送后用同一代理执行 `git -c http.proxy=http://127.0.0.1:7897 ls-remote --exit-code origin refs/heads/main`，将返回的提交号与待发布提交号核对。`-c` 只对当次命令生效，无需改全局配置；代理不可用时不要改走直连。
+When pushing to GitHub from this machine, always use proxy `http://127.0.0.1:7897`. Once acceptance passes and push authorization is granted, run `git -c http.proxy=http://127.0.0.1:7897 push origin main`. After pushing, use the same proxy to run `git -c http.proxy=http://127.0.0.1:7897 ls-remote --exit-code origin refs/heads/main` and compare the returned commit hash to the intended release commit. `-c` applies only to that command and does not require changing global configuration. If the proxy is unavailable, do not switch to a direct connection.
 
-### 4.4 省钱
+### 4.4 Save Money
 
-- 开发和调试时，优先用假器官和便宜模型；
-- 开发环境单独设一个较低的 token 上限（D37）。
+- During development and debugging, prefer fake organs and inexpensive models.
+- Set a lower token limit specifically for the development environment (D37).
 
-### 4.5 实验可复现
+### 4.5 Reproducible Experiments
 
-实验的配置、随机种子和结果一起保存，拿同样的配置能跑出同样的结果。
+Save the experiment configuration, random seed, and results together so the same configuration can reproduce the same result.
 
-### 4.6 记忆完整性优先
+### 4.6 Memory Integrity Comes First
 
-- 任何“为了防泄露”而裁剪、遮蔽或按会话过滤记忆、摘要、工作记忆与上下文的改动，先停下：可见范围只是来源标记，不是过滤条件（D218）。
-- 不把甲的秘密告诉乙，靠人设、提示词和规划器的分寸判断，不靠改记忆；密钥、密码和 API 凭据的保护不在其列。
+- Stop before making a change that crops, masks, or filters memories, summaries, working memory, or context “to prevent leaks”: visibility scope is provenance metadata, not a filtering condition (D218).
+- Do not tell one person's secrets to another; rely on persona, prompt, and planner judgment, not memory modification. This does not apply to protecting keys, passwords, or API credentials.

@@ -1,73 +1,74 @@
-# 任务文档
+# Task Documents
 
-从路线图 2.8 起，项目把设计、实现与复审分开。设计阶段确定范围和验收标准，实现阶段按任务文档完成工作并自检，复审阶段检查设计约束与代码质量。流程依据见 [D75 与 D77](../10-decisions.md)；当前分工见 [D112](../10-decisions.md)：Opus 负责设计与验收，实现由其他模型或 Codex 完成，下文及各任务文档里的旧模型称呼按此理解。
-每个路线图步骤一份文档，文件名是步骤号，比如 `2.8.md`。任务文档集中记录设计依据、实施范围和验收证据，并列出实现所需的参考资料。没有步骤号的补充任务统一见[补充任务与历史验收](supplemental.md)，原文件名作为节锚点；编号任务的[验收证据](evidence/)仍单独保存。
+Starting with roadmap step 2.8, the project separates design, implementation, and review. The design phase sets scope and acceptance criteria; implementation follows the task document and performs a self-check; review checks design constraints and code quality. See [D75 and D77](../10-decisions.md) for the process and [D112](../10-decisions.md) for current responsibilities: Opus handles design and acceptance, while other models or Codex implement. Interpret older model references in this document and task documents accordingly.
 
-复审以任务文档、提交和工作树为依据，按需复跑专项检查。评审意见与返工记录保存在同一份任务文档中。遇到需要维护者决定的问题时，先记录问题与依据。
+There is one document per roadmap step, named with the step number, such as `2.8.md`. Task documents record the design rationale, implementation scope, and acceptance evidence, and list the references needed for implementation. Supplemental work without a step number is documented in [Supplemental Tasks and Historical Acceptance](supplemental.md), using the original filename as the section anchor; [acceptance evidence](evidence/) for numbered tasks is stored separately.
 
-## 开发资料
+Reviews use the task document, commits, and working tree as evidence, rerunning focused checks as needed. Review feedback and rework records stay in the same task document. If a maintainer decision is needed, record the question and supporting rationale first.
 
-1. 本页和当前任务文档。
-2. 任务文档开头列出的[项目决定](../10-decisions.md)与设计文档。
-3. [开发守则](../11-dev-guide.md)与任务文档指定的代码和测试。
+## Development References
 
-## 实施与自检
+1. This page and the current task document.
+2. [Project decisions](../10-decisions.md) and design documents listed at the start of the task document.
+3. The [development guide](../11-dev-guide.md) and the code and tests specified in the task document.
 
-- 只做任务文档里写的事；「不做」一节里的不碰。
-- 依 D102、D104，每个可运行小步单独提交、复审并串行合入本地 `main`。只提醒维护者可重启验收并列出观察点；智能体不操作重启，也不等待验收才继续下一步。分别记录已合入、已接管和维护者实测结果。旧任务模板如有冲突以 D104 为准；常规不跑套件，3.15 最终隔离检查按 D103。
-- 提交前只 `git add` 指定的文件，不用 `git add -A`；推送须经复审通过并获得维护者授权。
-- 任务文档没写清楚、或者和已有决定冲突的设计问题，不自己定：写进任务文档末尾的「待设计问题」，然后停下。
-- 不读 secrets.key、secrets.vault、.env，不打印密钥；不打开用户本机 MaiBot 的数据；真实模型调用须经维护者授权。
-- 做完后对照「自检清单」逐条验收：在每条前面打勾 `[x]`，后面写对应的测试名或命令输出摘要；有一条打不了勾就不算交付。最后把「状态」改成「待评审」。
+## Implementation and Self-Check
 
-## 质量复审（D77）
+- Do only what the task document specifies; do not touch anything in its “Out of Scope” section.
+- Under D102 and D104, commit, review, and serially merge each runnable increment into local `main` separately. Only remind the maintainer to restart for acceptance and list observation points; the agent must not restart anything or wait for acceptance before continuing to the next step. Record separately what has been merged, taken over, and tested by the maintainer. D104 takes precedence over conflicting legacy task templates. Do not routinely run the full suite; the final isolated check for 3.15 follows D103.
+- Before committing, `git add` only the specified files; do not use `git add -A`. Push only after review passes and the maintainer authorizes it.
+- If the task document is unclear or conflicts with an existing decision, do not decide independently: add the issue to “Open Design Questions” at the end of the task document, then stop.
+- Do not read `secrets.key`, `secrets.vault`, or `.env`, or print secrets; do not open private data from the user's local MaiBot; real model calls require maintainer authorization.
+- After implementation, check every item in the “Self-Check” list: mark it `[x]` and add the corresponding test name or a summary of command output. If any item cannot be checked, the work is not deliverable. Finally, change the “Status” to “Ready for Review.”
 
-清单里的机械项由实现的人自己核对。复审检查清单之外的：设计原则（没有装饰、器官只给建议、时间从时钟取、只追加、出错朝安全方向倒）、结构（模块边界、函数长短、命名和术语表一致、注释写为什么）、测试是否真的测到了行为、有没有多余或重复的代码。意见写进「验收意见」，交回实现的人修改。
+## Quality Review (D77)
 
-## 任务文档的格式
+The implementer checks the mechanical items in the checklist. Review checks matters beyond the checklist: design principles (no decorative state, organs only make recommendations, time comes from a clock, append-only data, fail safely), structure (module boundaries, function length, naming aligned with the glossary, comments explain why), whether tests exercise actual behavior, and whether code is unnecessary or duplicated. Record findings under “Acceptance Review” and return them to the implementer for changes.
+
+## Task Document Format
 
 ```markdown
-# 路线图 X.Y：标题
+# Roadmap X.Y: Title
 
-状态：待实现 / 实现中 / 待评审 / 待修改 / 完成
-设计：DXX（docs/10-decisions.md）
+Status: Ready for Implementation / In Progress / Ready for Review / Changes Requested / Complete
+Design: DXX (docs/10-decisions.md)
 
-## 先读
-要读的决定和文档、要看的现有代码（文件路径）。
+## Read First
+Decisions and documents to read, plus existing code to inspect (file paths).
 
-## 目标和验收
-一句话目标；路线图上的验收标准逐条列出，每条对应后面的哪个测试。
+## Goal and Acceptance
+One-sentence goal; list each roadmap acceptance criterion and the test that covers it.
 
-## 改动一览
-新增和修改的文件，各自负责什么。
+## Change Summary
+Added and modified files and each file's responsibility.
 
-## 接口
-新类、新函数的名字、参数、返回值、异常；放在哪个模块；和现有代码怎么接。
+## Interfaces
+Names, parameters, return values, and exceptions for new classes and functions; their modules; and how they connect to existing code.
 
-## 配置
-新增配置节和字段：类型、默认值、范围校验；示例配置 config/aureus.example.toml 怎么写。
+## Configuration
+New configuration sections and fields: type, default, range validation; example in config/aureus.example.toml.
 
-## 行为细则和边界情况
-逐条写清楚，包括出错时朝哪个方向倒。
+## Behavioral Details and Edge Cases
+Specify each case, including the safe failure direction.
 
-## 测试
-要新增的测试文件和测试用例（名字和要断言的事）。
+## Tests
+Test files and test cases to add (names and assertions).
 
-## 子步骤
-1. ……（每个可运行小步提交、合入并上线，记录接管情况）
+## Substeps
+1. ... (commit, merge, and release each runnable increment; record takeover status)
 
-## 自检清单
-- [ ] 每一条都能机械判断，写明对应的测试或命令（实现的人打勾并填结果）
+## Self-Check
+- [ ] Each item is mechanically verifiable and names a corresponding test or command (the implementer checks it and records the result).
 
-## 坑
-这个仓库里已知的坑（Windows、换行、测试写法等）。
+## Known Pitfalls
+Known repository pitfalls (Windows, line endings, test conventions, etc.).
 
-## 不做
-明确不在这一步做的事。
+## Out of Scope
+Explicitly list what this step does not cover.
 
-## 待设计问题
-（实现的人遇到问题时写在这里，然后停下）
+## Open Design Questions
+(If the implementer encounters a question, record it here and stop.)
 
-## 验收意见
-（记录质量复审的结论与依据）
+## Acceptance Review
+(Record the quality review conclusion and its supporting evidence.)
 ```
