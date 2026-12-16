@@ -122,7 +122,15 @@ class QQAttachments:
 
         media = await self._download(original, attachment, socket, file_id, current)
         if archive is not None and media is not None:
-            await asyncio.to_thread(archive.save, original, attachment, *media)
+            try:
+                await asyncio.to_thread(archive.save, original, attachment, *media)
+            except (OSError, SQLiteError, ValueError) as error:
+                logger.warning(
+                    "QQ 会话图片归档失败，本次仍返回已下载原图（收件箱编号 %s，%s：%s）",
+                    original.id,
+                    type(error).__name__,
+                    error,
+                )
             if not self._allows(perception) or await asyncio.to_thread(lookup) is None:
                 return None
         return media

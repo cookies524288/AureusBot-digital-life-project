@@ -93,6 +93,7 @@ class _WorkerState:
     """worker 内部健康与退出意图；只在 worker 进程里使用。"""
 
     ready: bool = False
+    started: bool = False
     restart_requested: bool = False
     schema_version: str | None = None
 
@@ -407,6 +408,7 @@ async def _serve_worker(
                 )
                 await asyncio.sleep(0)
                 state.ready = True
+                state.started = True
                 try:
                     await beating
                 except asyncio.CancelledError:
@@ -419,9 +421,9 @@ async def _serve_worker(
             state.ready = False
 
 
-def _run_worker(args: argparse.Namespace, token: str) -> int:
+def _run_worker(args: argparse.Namespace, token: str, *, state: _WorkerState | None = None) -> int:
     paths = AureusPaths(Path(args.home).resolve())
-    state = _WorkerState()
+    state = _WorkerState() if state is None else state
     clock = SystemClock()
 
     def request_stop() -> None:
@@ -505,8 +507,9 @@ def main(argv: list[str] | None = None) -> int:
     if not token:
         _emit_fatal("config", "worker 缺少 host 令牌，拒绝启动。", token="")
         return WORKER_CONFIG_EXIT_CODE
+    state = _WorkerState()
     try:
-        return _run_worker(args, token)
+        return _run_worker(args, token, state=state)
     except DatabaseVersionError as error:
         _emit_fatal("database", f"数据库版本不兼容，启动已停止：{error}", token=token)
         return WORKER_DATABASE_EXIT_CODE
@@ -516,9 +519,18 @@ def main(argv: list[str] | None = None) -> int:
     except WebServerError as error:
         _emit_fatal("bind", str(error), token=token)
         return WORKER_BIND_EXIT_CODE
-    except (ConfigError, HomePathError, IdentityError, VaultError, OSError) as error:
+    except (ConfigError, HomePathError, IdentityError, VaultError) as error:
         _emit_fatal("config", str(error), token=token)
         return WORKER_CONFIG_EXIT_CODE
+    except OSError as error:
+        if not state.started:
+            _emit_fatal("config", str(error), token=token)
+            return WORKER_CONFIG_EXIT_CODE
+        logger.opt(exception=(type(error), error, error.__traceback__)).exception(
+            "worker 运行期 I/O 异常退出 role=worker error_type={}", type(error).__name__
+        )
+        _emit_fatal("runtime", f"worker 异常退出：{type(error).__name__}", token=token)
+        return EXIT_UNEXPECTED
     except KeyboardInterrupt:
         return EXIT_OK
     except BaseException as error:
