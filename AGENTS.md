@@ -1,107 +1,108 @@
-# Aureus 协作约定
+# Aureus Collaboration Guidelines
 
-本文件写给参与本项目的 AI 助手，是唯一的协作约定（根目录 CLAUDE.md 只指向这里）。项目介绍见 README.md。
+This file contains the sole collaboration guidelines for AI assistants working on this project (the root `CLAUDE.md` only points here). See `README.md` for a project overview.
 
-## 模型分工（D112，2026-11-25 起）
+## Model Responsibilities (D112, effective 2026-11-25)
 
-- **规划、设计、验收**：主会话写决定和任务文档，复审代码质量并串行合入避免冲突。主会话自己分配任务给子智能体。
-- **代码实现**：子智能体，通常用DeepSeek V4.1 Flash，思考等级 Max，按任务文档实现、返工并自检。主会话不直接写实现代码。当任务出错两次时，则换用强模型（通常用和主会话相同的模型）做子代理去修复。
-- **读文档**：Haiku 或 DeepSeek V4.1 Flash，思考强度中或高，只读不改。
-- 当任务卡住时才使用强模型比如 6.3 Astra。
-- 但是每次具体分工以用户的要求为准。
+- **Planning, design, and acceptance**: The main session writes decisions and task documents, reviews code quality, and merges changes serially to avoid conflicts. The main session assigns work to subagents.
+- **Code implementation**: A subagent, usually using the same model as the main session. Set reasoning level according to task difficulty; default to High. Implement, revise, and self-check against the task document. The main session does not write implementation code directly. After two failed attempts, switch to a stronger model (usually the same model as the main session) as a repair subagent.
+- **Document reading**: Haiku or DeepSeek V4.1 Flash, medium or high reasoning; read-only.
+- **Document writing**: The main session writes directly or uses the same model as the main session.
+- Use a stronger model such as 6.3 Astra only when work is blocked.
+- The user's instructions take precedence for each specific assignment.
 
-## 接手工作
+## Taking Over Work
 
-- 新会话开始时，先读 docs/handoff.md：上一次做到哪、下一步做什么、有哪些坑。
-- 开发前读[开发手册目录](docs/handbook/README.md)，从前端或后端分册查找对应机制、接口、标签、参数和公共素材，再定位源码及调用方。已有入口可用时直接复用。
-- 新增、改名或移除公共接口、标签、配置、页面、组件和素材时，同一改动更新手册条目及索引。涉及运行参数或 HTTP 契约时重建相应生成页，提交前运行 `uv run python scripts/export_handbook.py --check`。
-- 会话结束前，如果还有没做完的事，重写 docs/handoff.md（旧版本留在 git 历史里）。
+- At the start of a new session, read `docs/handoff.md` for the previous baseline, next steps, and pitfalls.
+- Before development, read the [Developer Handbook index](docs/handbook/README.md). Find the relevant mechanism, interface, tag, parameter, or shared asset in the frontend or backend volume, then locate its source and callers. Reuse an existing entry point when available.
+- When adding, renaming, or removing a public interface, tag, config, page, component, or asset, update the handbook entry and index in the same change. For runtime parameters or HTTP contracts, regenerate the relevant pages and run `uv run python scripts/export_handbook.py --check` before committing.
+- Before ending a session, if work remains, rewrite `docs/handoff.md` (the prior version remains in Git history).
 
-### 一件需要设计的事怎么走
+### Process for Work Requiring Design
 
-1. **读文档**：小模型读完 docs/ 下所有非归档文档（README、01 到 19 号文档、handoff），不读 docs/archive/。只读不改，汇报当前进度、已定约束、文档之间的冲突和待定问题。
-2. **设计规划**：涉及设计、决策、文档冲突、复杂 BUG 时由 Opus 处理。需要用户拍板就用 AskUserQuestion 给出方案；定下后先写进 docs/10-decisions.md，同步修改有冲突的文档，再写任务文档 `docs/tasks/<步骤>.md`（格式见 docs/tasks/README.md）并重写 handoff.md，提交文档。
-注意：如果任务是加入一个新功能，那么对应的前端操作台和UI也要同步认真设计。
-3. **实现**：实现者按任务文档做，每个可运行小步单独提交；做完后按「自检清单」逐条打勾，写明对应的测试或命令结果。
-4. **验收**（D77）：Opus 复审设计原则、结构、测试是否真测到行为、有没有多余代码，意见写进任务文档的「验收意见」，交回实现者修改。通过后串行合入本地 main，更新 08 号路线图状态和 handoff.md。
+1. **Read documents**: A small model reads all non-archived documents under `docs/` (README, documents 01–19, and handoff), excluding `docs/archive/`. Read only; report current progress, established constraints, document conflicts, and open questions.
+2. **Design and planning**: Opus handles design, decisions, document conflicts, and complex bugs. If maintainer input is needed, use AskUserQuestion to present options. Once decided, record it in `docs/10-decisions.md`, update conflicting documents, create `docs/tasks/<step>.md` (format in `docs/tasks/README.md`), rewrite `handoff.md`, and commit the documentation.
+   **Note:** When adding a feature, carefully design its frontend console and UI as part of the work.
+3. **Implementation**: Implement from the task document; commit each runnable increment separately. On completion, check each item in the self-check list and record the corresponding test or command result.
+4. **Acceptance** (D77): Opus reviews design principles, structure, whether tests exercise behavior, and unnecessary code. Record feedback under “Acceptance Review” in the task document and return it to the implementer for revisions. After approval, merge serially into local `main`, and update the status in roadmap 08 and `handoff.md`.
 
-### 发布与重启（D102、D104）
+### Release and Restart (D102, D104)
 
-- 每个可运行小步经复审后单独提交、串行合入本地 main。常规不例行跑全量测试；`uv run python scripts/check.py`（ruff、pyright、import-linter、pytest）用于排障和发布前的隔离检查（D103）。
-- 有新代码可验收时，提醒用户用根目录 `Aureus.exe` 重启验收，并列出观察点；纯文档不提醒。智能体不代重启、不另启实例，等待验收不阻塞后续工作。
-- 提交信息用中文写清楚做了什么。推送到远程先问用户。
+- After review, commit each runnable increment separately and merge serially into local `main`. Do not routinely run the full suite; use `uv run python scripts/check.py` (ruff, pyright, import-linter, pytest) for troubleshooting and isolated pre-release checks (D103).
+- When new code is ready for acceptance, remind the user to restart the root `Aureus.exe` and list observation points; do not remind for documentation-only changes. Agents do not restart or launch another instance. Waiting for acceptance must not block further work.
+- Write commit messages in Chinese that clearly describe the change. Ask the user before pushing to a remote.
 
-## 对实现者的要求
+## Requirements for Implementers
 
-1. 代码风格与周围代码一致：名字、注释密度、docstring 写法、测试写法。
-2. 只做任务文档里的事，「不做」一节不碰，也不顺手重构。
-3. 不做过度的防御性编程，不加任务文档没要求的重试、补记、对账、兜底分支（D78）。
-4. 任务文档没写清，或与已有决定冲突的设计问题，不自己定：写进「待设计问题」，告诉用户，然后停下。
-5. 务必保持代码、素材的可重用性。同时不要重复造轮子，务必素材复用。
+1. Match surrounding code style: naming, comment density, docstring conventions, and test conventions.
+2. Do only what the task document requests. Do not touch its “Out of Scope” section or perform incidental refactors.
+3. Avoid excessive defensive programming. Do not add retries, supplemental recording, reconciliation, or fallback branches not required by the task (D78).
+4. Do not decide unclear design issues or conflicts with existing decisions yourself. Record them under “Open Design Questions,” inform the user, and stop.
+5. Keep code and assets reusable. Do not reinvent existing functionality; reuse existing assets.
 
-## 与项目用户协作
+## Working with the Project User
 
-- 用户懂一点 C，Python 接触不多，没有做过完整的项目。用通俗的中文交流，术语第一次出现时简单解释。
-- 工作方式：AI 自主推进，用户只拍板；不要要求用户亲手写代码。健壮性和可扩展性优先：边界情况写测试，出错时朝安全方向倒，接口留好扩展位，但不提前设计用不到的东西。
-- 每完成一步，简要说明做了什么、怎么验证，有取舍的地方写明，方便用户拍板。
-- 动手写代码前，先确认这一步属于 docs/08-roadmap.md 的哪个阶段、验收标准是什么。
-- 这些事先问用户：推送到远程、花钱（包括真实调用模型）、人设内容、API 密钥、读取用户的个人数据、删除或覆盖数据。
+- The user knows some C, has limited Python experience, and has not completed a full project. Communicate in plain Chinese and briefly explain technical terms on first use.
+- Work style: AI proceeds independently; the user makes decisions. Do not ask the user to write code. Prioritize robustness and extensibility: test edge cases, fail safely, and leave room for extension without designing unused features in advance.
+- After each completed step, briefly state what changed and how it was verified. Explain trade-offs so the user can decide.
+- Before writing code, identify the relevant phase and acceptance criteria in `docs/08-roadmap.md`.
+- Ask the user first before pushing to a remote, spending money (including real model calls), changing persona content, handling API keys, reading personal data, or deleting/overwriting data.
 
-## 不能做的事
+## Prohibited Actions
 
-- 不真实调用模型：测试一律用假时钟、假器官、`httpx.MockTransport`，不连真实网络。
-- 不读 secrets.key、secrets.vault、.env 和 aureus_home/ 下的 identity.toml，不打印密钥。
-- 不用 `git reset --hard`、强制推送这类改不回来的命令；不删除、不覆盖用户数据。
+- Do not call real models. Tests must use fake clocks, fake organs, and `httpx.MockTransport`; do not connect to real networks.
+- Do not read `secrets.key`, `secrets.vault`, `.env`, or `aureus_home/identity.toml`; never print secrets.
+- Do not use irreversible commands such as `git reset --hard` or force-push. Do not delete or overwrite user data.
 
-## 用户数据与隐私
+## User Data and Privacy
 
-- 用户本机装有 MaiBot，要求把它的表达方式、黑话、记忆和人设迁移过来（D29，见 docs/13-references-and-migration.md）。**只读 MaiBot 公开的源码和文档，不打开、不查询用户本机 MaiBot 的数据库、配置、日志和聊天记录**，里面有私人对话。迁移工具由用户自己运行，用编造的假数据测试。
-- 用户数据集中在独立文件夹（D28、D31，见 docs/14-user-data.md）：源码运行默认使用项目根目录下的 aureus_home/；命令行 --home 和环境变量 AUREUS_HOME 可覆盖。升级软件保留数据目录，移动项目时可连同数据带走，用户也能导出和导入。
-- 参考项目与许可证结论见 docs/13-references-and-migration.md。用户建议的参考对象：MaiBot（表达方式、黑话）、A-Memorix（记忆）、OpenClaw 或 VCP（自主行动）、Hermes（自我进化）、digital-life-core（激素、情绪）。许可证不兼容的只借鉴思路。
+- MaiBot is installed on the user's machine. The project intends to migrate its expression style, jargon, memories, and persona (D29; see `docs/13-references-and-migration.md`). **Read only MaiBot's public source and documentation. Do not open or query the user's local MaiBot database, configuration, logs, or chat history**, which contain private conversations. The user runs migration tools themselves; test them with fabricated data.
+- User data is kept in a separate directory (D28, D31; see `docs/14-user-data.md`). Source runs default to `aureus_home/` under the project root; `--home` and `AUREUS_HOME` override it. Software upgrades preserve the data directory; it can move with the project and supports export/import.
+- Reference projects and license conclusions are in `docs/13-references-and-migration.md`. Suggested references: MaiBot (expression and jargon), A-Memorix (memory), OpenClaw or VCP (autonomous action), Hermes (self-evolution), and digital-life-core (hormones and emotions). Where licenses are incompatible, borrow ideas only.
 
-## 开发守则（详见 docs/11-dev-guide.md）
+## Development Rules (see `docs/11-dev-guide.md`)
 
-1. **优先参考成熟的开源项目和代码**：先找标准库和成熟库，再参考开源项目，最后才自己写；移植的代码要在文件开头注明来源和许可证，并登记到 THIRD_PARTY.md。
-2. **保持整体架构清晰**：目录与子系统一一对应；依赖只朝一个方向（import-linter 检查）；每张表只属于一个子系统；先改文档，再改代码。
-3. **保持代码可读**：名字用完整的英文单词，并与术语表一致；函数短小；类型注解写全；中文 docstring；注释写「为什么」并注明设计出处；不出现魔法数字。
-4. **保证代码质量**：正确性、健壮性、可靠性、性能、易用性、清晰性、安全性、可扩展性、兼容性与可移植性。保持代码、素材的可重用性。同时不要重复造轮子，务必优先复用之前实现过的功能和素材。
+1. **Prefer mature open-source projects and code**: check the standard library and mature libraries first, then other open-source projects, and write new code only when needed. Files containing ported code must state source and license at the top and be registered in `THIRD_PARTY.md`.
+2. **Keep the architecture clear**: directories map to subsystems; dependencies flow in one direction (checked by import-linter); each table belongs to one subsystem; update documentation before code.
+3. **Keep code readable**: use complete English words consistent with the glossary; short functions; complete type annotations; Chinese docstrings; comments explain why and cite design rationale; no magic numbers.
+4. **Ensure code quality**: correctness, robustness, reliability, performance, usability, clarity, security, extensibility, compatibility, and portability. Keep code and assets reusable; reuse existing functionality and assets instead of reinventing them.
 
-## 运行、调试、构建、测试与依赖
+## Running, Debugging, Building, Testing, and Dependencies
 
-- 出错时先定位根因，说明触发条件和修复建议，再针对根因修改。不用兜底分支代替诊断。
-- 让错误及时、完整地暴露，保留原始异常和必要上下文（不泄露密钥或私人数据）。不吞错，不用默认结果、备用路径或跳过检查来制造成功。
-- 小步提交、保持工作区干净。
-- 不要总是想找兜底，一定要精准的找到问题的核心，然后提出建议，兜底是不合适，难以维护的。
-- 不要总是考虑fallback，如果哪里有错误，一定要让他及时完整的暴露，而不是用fall_back兜底掩盖过去
+- When an error occurs, find its root cause, explain the trigger and proposed fix, then make a root-cause change. Do not substitute fallbacks for diagnosis.
+- Expose errors promptly and fully; preserve the original exception and necessary context without leaking secrets or personal data. Do not swallow errors or manufacture success through defaults, alternate paths, or skipped checks.
+- Make small commits and keep the working tree clean.
+- Do not reflexively add fallback behavior. Precisely identify the core problem and propose a fix; unnecessary fallbacks are hard to maintain.
+- Do not hide errors behind fallbacks; expose them promptly and completely.
 
-## 文档约定
+## Documentation Conventions
 
-- 设计文档在 docs/，子系统以 README.md 的「子系统一览」为准。docs/archive/ 是废弃草稿，不要参考。
-- 做出新决定、或推翻旧决定时，更新 docs/10-decisions.md（写日期、决定、理由）。
-- 子系统统一使用「中文名 + 英文代码名」（见 docs/09-glossary.md），不要引入新的花哨命名。
-- 完成路线图里的步骤后，更新 docs/08-roadmap.md 的步骤状态。
-- **文档防膨胀规则（D311）**：
-  - `docs/handoff.md` 必须每次重写而非追加，只保留当前基线、待验收点、下一步与坑，上限 **120 行**。
-  - `docs/08-roadmap.md` 只维护阶段目标、步骤状态表和验收标准，严禁在正文插入日期流水账段落，上限 **420 行**。
-  - `docs/10-decisions.md` 顶部维护按主题分类索引，活跃决策每满 100 条归档一卷（主文件活跃条目 ≤ **130 条**），保持纯 CRLF。
-  - 修改核心文档后运行 `uv run python scripts/check_docs_hygiene.py` 校验。
+ - Design documents live in `docs/`; use the “Subsystem Overview” in `README.md` as the subsystem authority. `docs/archive/` contains obsolete drafts and must not be used as reference.
+- When making or reversing a decision, update `docs/10-decisions.md` with date, decision, and rationale.
+- Use the standard subsystem naming format “Chinese name + English code name” (see `docs/09-glossary.md`); do not introduce decorative new names.
+- When completing a roadmap step, update its status in `docs/08-roadmap.md`.
+- **Core-document anti-bloat rules (D311)**:
+  - Rewrite `docs/handoff.md` each time rather than appending; retain only current baseline, pending acceptance, next steps, and pitfalls; maximum **120 lines**.
+  - Keep `docs/08-roadmap.md` to phase goals, step-status tables, and acceptance criteria. Do not add dated journal paragraphs; maximum **420 lines**.
+  - Maintain a topic index at the top of `docs/10-decisions.md`; archive each volume at 100 active decisions (main file maximum **130 active entries**) and preserve pure CRLF line endings.
+  - After changing core documents, run `uv run python scripts/check_docs_hygiene.py`.
 
-## 设计原则（写代码时必须遵守）
+## Design Principles (Required for Code Changes)
 
-- 大模型是器官：器官只返回建议，不直接写任何状态；状态写入必须走对应子系统的接口。
-- 没有装饰：新增任何内部状态，都要写明真实来源和它影响的行为，并提供单独关闭的开关。激素也是代码实现的调节系统，不由大模型决定浓度。
-- 身份事实和不变人格只有用户能改；另外三层人设它能按规则改，每次都留痕。
-- 时间线只追加，不修改、不删除；每条记录带来源和可见范围。
-- 所有时间都从时钟对象取，不直接读系统时间。
-- 在保证数字生命完整性的前提下再考虑安全审查问题。不可因为安全问题抹去智能体记忆、上下文等。
-- 心跳循环里不能有阻塞操作。
+- A large model is an organ: organs return suggestions only and never write state directly; state writes go through the owning subsystem interface.
+- Nothing is decorative: for every new internal state, state its real source and behavioral effect and provide an independent off switch. Hormones are also a code-implemented regulatory system; a large model does not choose their concentrations.
+- Only the user can change identity facts and invariant persona. The agent may change the other three persona layers under rules, with every change recorded.
+- The timeline is append-only: never update or delete entries; every record carries source and visibility scope.
+- Read all time from a clock object; never read the system clock directly.
+- Consider safety review while preserving digital-life integrity. Do not erase agent memories or context for safety reasons.
+- Do not perform blocking operations in the heartbeat loop.
 
-## 技术约定
+## Technical Conventions
 
-- Python 3.12+（开发环境用 3.13），用 uv 管理依赖，asyncio，SQLite。
-- 系统是 Windows：读写中文显式用 UTF-8；新的 Python 文件用 LF 换行，docs/10-decisions.md 是 CRLF，编辑时保持原样。
-- 密钥放在加密的 secrets.vault，主密钥在同目录的 secrets.key（D36，见 docs/15-model-management.md 第 7 节），.env 只是最低优先级的回退；用户的个人设定只放 identity.toml。这些文件都不进 git。开发时数据根目录是项目下的 aureus_home/（已被 .gitignore 忽略，见 D31 和 docs/14-user-data.md）。模型与服务商的配置见 docs/15-model-management.md（D30）。
-- 可移植、易安装、能更新（D38，细节见 docs/14-user-data.md 第 6 节）：程序主体集中放在同一个目录，整个目录可以搬走或重装；用户数据全部放在数据根目录，能整体导出和导入；不写死盘符和绝对路径，所有路径从安装目录或数据根目录派生；会持续增长的东西（数据库、日记、记忆索引、快照、日志、模型和依赖缓存）放在可由用户指到其他盘的数据根目录里，并有保留期限或大小上限，默认不往 C 盘写大文件。
+- Python 3.12+ (development uses 3.13); manage dependencies with uv; use asyncio and SQLite.
+- The system is Windows: explicitly use UTF-8 for Chinese I/O; new Python files use LF line endings; `docs/10-decisions.md` uses CRLF, which must be preserved when editing.
+- Store secrets in encrypted `secrets.vault`, with master key `secrets.key` alongside it (D36; see Section 7 of `docs/15-model-management.md`). `.env` is only a lowest-priority fallback. User-specific settings belong only in `identity.toml`. None of these files go into Git. During development, the data root is `aureus_home/` under the project and is ignored by `.gitignore` (D31; see `docs/14-user-data.md`). See `docs/15-model-management.md` (D30) for model/provider configuration.
+- Portability, easy installation, and updates (D38; details in Section 6 of `docs/14-user-data.md`): keep the program in one relocatable/reinstallable directory; keep all user data under the data root for complete export/import; never hard-code drive letters or absolute paths—derive paths from the install directory or data root. Put growing data (databases, diaries, memory indexes, snapshots, logs, models, and dependency caches) under a data root the user can locate on another drive, with retention periods or size limits; by default, do not write large files to `C:`.
 
 
 

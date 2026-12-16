@@ -1,14 +1,14 @@
-# 长期记忆页面合同
+# Long-Term Memory Page Contract
 
-## 3.238 入口与行为
+## 3.238 Entry Points and Behavior
 
-- `/memory` 与 `/memory/text` 复用文字目录查询和缓存。目录仅显示段落、情景记忆和事实，每条卡片提供编辑、删除、启用开关；删除可在已移除筛选中恢复。
-- `/memory/inspection`、`/memory/operations` 旧地址重定向到文字页。首页移除这两项导航。
-- 事实与情景记忆的单条更改仍经过来源与版本复核，再调用现有生命周期应用接口。普通段落沿用原编辑接口。服务端返回失败时保留明确错误。
-- `/memory/transfer` 按需展开学习语料导入导出与完整性预览，复用 `CorpusMaintenance`，确认预检后写入。
-- `/memory/flow` 按需展开纠错记录与语料报告，复用既有纠错回滚及策展报告组件。折叠时不挂载查询组件。
-- 图片、人物画像、关系图、记忆流及导入导出继续使用已登录壳。背景 403 清空目录与草稿，401 返回登录并保留目的地。
+- `/memory` and `/memory/text` reuse the text-directory query and cache. The directory shows only paragraphs, episodic memories, and facts. Each card offers edit, delete, and enable/disable; deleted items can be restored from the removed-items filter.
+- Legacy `/memory/inspection` and `/memory/operations` redirect to the text page. Remove both navigation items from the home page.
+- Changes to individual facts and episodic memories still pass source and version checks before calling the existing lifecycle-application API. Ordinary paragraphs retain the existing edit API. If the server returns failure, show the explicit error.
+- `/memory/transfer` expands corpus import/export and integrity preview on demand, reusing `CorpusMaintenance`; write only after confirmation of the preflight.
+- `/memory/flow` expands correction records and corpus reports on demand, reusing existing correction rollback and curation-report components. Do not mount query components while the section is collapsed.
+- Images, people profiles, relationship graph, memory flow, and import/export continue to use the authenticated shell. A background 403 clears the directory and drafts; a 401 returns to login and preserves the destination.
 
-## 验证
+## Verification
 
-使用临时 SQLite、合成资料、回环 HTTP 和真实 Chromium。文字候选合同覆盖手机/桌面编辑、启停、删除恢复及撤权清理。生产壳合同覆盖主页导航、分页、离页资源事件、旧地址回跳与独立工具折叠。候选构建只输出临时目录。
+Use temporary SQLite, synthetic materials, loopback HTTP, and real Chromium. The text candidate contract covers mobile/desktop editing, enable/disable, delete and restore, and revocation cleanup. The production-shell contract covers home navigation, pagination, resource events after leaving the page, legacy redirects, and independently collapsed tools. Candidate builds write only to a temporary directory.

@@ -1,14 +1,14 @@
-# 3.138 提示词管理合同
+# 3.138 Prompt-Management Contract
 
-- 从主导航及 `/#prompts` 进入独立 `/prompts`。只在进入时读取目录；缓存仅存在于当前登录的内存，不预读预览。
-- `/api/prompts` 提供器官映射、模板名、键、原文、变量和可编辑状态。名称、键及变量可大小写无关地搜索；器官筛选使用服务端映射。固定片段可选择和复制原文，不提供写入。
-- 保存与单项恢复沿用单次点击，只写选中的键。服务端回执确认后重新读取目录；读回失败与写失败分开，不再次发送写入。失败保留当前会话的草稿。
-- 器官卡预览保持原入口，提示词目录不增加预览入口。独立组件供未来器官页复用 `/api/organs/{organ}/prompt-preview`：现有合成场景显示说明、角色、文字及图像占位，不调用模型。不对模板手动替换变量，不用草稿伪造预览。
-- 403 读拒绝不显示旧值；401 由壳清会话并保留 `/prompts` 精确重登入口。写回在会话变化后不得更新草稿、成功提示或缓存。
-- 真实 HTTP/Chromium 合同只用合成配置、临时目录和数据库，同时核对落盘、再读、预览激活，以及手机/桌面缓存切换门禁（首屏 1 秒、p95 300 毫秒）。
+- Enter the standalone `/prompts` page from main navigation or `/#prompts`. Read the directory only on entry; cache only in memory for the current login; do not prefetch previews.
+- `/api/prompts` provides organ mapping, template names, keys, source text, variables, and editability. Search names, keys, and variables case-insensitively; organ filtering uses the server mapping. Fixed fragments can be selected and copied as source text; no writes are provided.
+- Save and single-item restore remain single-click operations and write only the selected key. After server receipt, reread the directory. Separate readback failure from write failure; do not send another write. On failure, retain the current session's draft.
+- Keep the existing preview entry on organ cards; the prompt directory adds no preview entry. The standalone component is reusable by a future organ page via `/api/organs/{organ}/prompt-preview`: synthetic cases show description, role, text, and image placeholders without calling a model. Do not manually substitute variables into templates or fabricate previews from drafts.
+- A read-denial 403 must not show old values; 401 is handled by the shell, which clears the session and preserves the precise `/prompts` destination for login. After a session change, write responses must not update drafts, success notices, or cache.
+- Real HTTP/Chromium contract uses synthetic configuration, temporary directories, and databases. It also checks persisted values, readback, preview activation, and mobile/desktop cache-switching gates (1-second first paint, 300ms p95).
 
-## 候选验证（基线 `de1e3f98`）
+## Candidate Verification (Baseline `de1e3f98`)
 
-- 离线 `npm ci`、`npm test` 100 项、`npm run build`，以及点名 Ruff、格式和 Pyright 均通过。静态构建不包含独立预览夹具。
-- `test_console_prompts.py`、`test_console_assets.py`、`test_prompt_api.py`、`test_prompt_http_integration.py` 共 35 项通过。浏览器验证单次写入与恢复、真实校验失败保留草稿、落盘后读回失败只重读、403 隐藏旧目录、401 准确返回。独立预览验证已生效的覆盖、场景切换及图像占位，HTTP 联测只使用 MockTransport。
-- 390/1280px 首次从总览进入为 50.6/58.8ms，旧书签首屏 58.0/44.3ms，20 次缓存返回 p95 为 17.9/18.5ms，期间无额外目录或预览请求。已查看两尺寸截图。
+- Offline `npm ci`, 100 `npm test` cases, `npm run build`, and targeted Ruff, formatting, and Pyright passed. Static build does not include the standalone preview fixture.
+- `test_console_prompts.py`, `test_console_assets.py`, `test_prompt_api.py`, and `test_prompt_http_integration.py`: 35 passed. Browser tests verify one write and restore, retaining drafts on real validation failure, readback retry only after post-save read failure, hiding old directory on 403, and accurate return on 401. Standalone preview verifies active overrides, scene switching, and image placeholders; HTTP integration uses MockTransport only.
+- At 390/1280px, first entry from overview took 50.6/58.8ms; legacy-bookmark first paint took 58.0/44.3ms; 20-run cached-return p95 was 17.9/18.5ms, with no extra directory or preview requests. Screenshots at both sizes were reviewed.

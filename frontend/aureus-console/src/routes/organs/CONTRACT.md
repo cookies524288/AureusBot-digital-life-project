@@ -1,12 +1,12 @@
-# 3.138 器官候选合同
+# 3.138 Organs Candidate Contract
 
-- 未挂载 `/organs`。使用模型页共享 `modelsOptions` 和 `queueModelsEdit`；每次更改有序链/参数都交一项编辑，不另建保存队列，不静默重试。内置但未配置的器官可从现有默认值建立，失效引用仍保留并标记。
-- 从模型配置返回的兼容能力和协议过滤候选；思考等级取所有已启用绑定模型的交集，关闭仅在厂商地址和模型均符合已验证组合时可选。不支持的旧值不擅自改写。
-- 逻辑连线仅来自服务端拓扑，不假造实时调用；拖动和键盘布局仅保存节点位置，不写模型配置。
-- 器官卡复用 `PromptPreview`；配置已保存且没有失败的编辑时才能打开预览。仅实际规划器显示工具列表。
-- 嵌入进度在进入编辑器或最近一次保存成功后读取；保存期间取消/隐藏旧统计，保存失败不显示旧计数。关闭编辑器取消未完成的读取。
-- 进度指向精确字段 `language.recall_enabled` 与 `heartbeat.qq_emoji_visual_enabled`；由设置元数据选择分区并滚动聚焦，不按键名前缀猜测。
-- 网页搜索设置入口进入「探索」的搜索服务字段；保留旧页的一轮来信处理说明。仅查看和定位，不调用搜索服务。
-- 旧壳未改；与模型页共享队列、两页串行写入和最终路由切换必须经独立联合验收，不能用本候选代替。
+- `/organs` is not mounted. Reuse the model page's `modelsOptions` and `queueModelsEdit`; each change to ordered chains or parameters submits one edit. Do not create a separate save queue or silently retry. An internal organ without configuration can be initialized from the existing default; keep invalid references and mark them.
+- Filter candidates by compatibility capability and protocol returned by model configuration. Thinking levels are the intersection across all enabled bound models. “Off” is selectable only when provider URL and model match a verified combination. Do not rewrite unsupported legacy values.
+- Draw connections only from server topology; do not fabricate live calls. Dragging and keyboard layout save node positions only and do not write model configuration.
+- Organ cards reuse `PromptPreview`; open preview only when configuration is saved and there are no failed edits. Show the tool list only for the actual Planner.
+- Read embedding progress when entering the editor or after the most recent successful save. During saving, cancel/hide stale statistics; after save failure, do not show stale counts. Closing the editor cancels unfinished reads.
+- Progress links target exact fields `language.recall_enabled` and `heartbeat.qq_emoji_visual_enabled`; use settings metadata to select and focus the section, not key-prefix guesses.
+- The web-search settings entry opens the search-service field under “Exploration”; retain the legacy page's incoming-message handling description. View and focus settings only; do not call the search service.
+- The legacy shell is unchanged. Shared queue behavior with the model page, serialized writes across both pages, and final route switching require independent joint acceptance; this candidate alone cannot substitute for it.
 
-候选复验：`npm ci --offline --no-audit --no-fund`、`npm test`、`npm run build`；在仓库根运行 `uv run pytest tests/web/test_console_organs_candidate.py tests/web/test_inbox_candidate_browser.py -k 'organs or runtime_config_search or qq_settings_from_platform' -q -s`。浏览器合同使用临时配置、真实回环 API 和独立候选入口，不挂生产路由；发布构建留给后续串行整合。
+Candidate re-verification: `npm ci --offline --no-audit --no-fund`, `npm test`, and `npm run build`; from repository root run `uv run pytest tests/web/test_console_organs_candidate.py tests/web/test_inbox_candidate_browser.py -k 'organs or runtime_config_search or qq_settings_from_platform' -q -s`. Browser contract uses temporary configuration, real loopback API, and independent candidate entry; it does not mount the production route. Release build is reserved for later serial integration.

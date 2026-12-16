@@ -1,29 +1,29 @@
-# 3.138 人设页候选合同
+# 3.138 Persona-Page Candidate Contract
 
-- 人设是独立页，不是运行设置别名。新壳主导航、总览常用卡和 `/#persona` 都进入 `/persona`；已迁设置/图片路由、其余未迁入口和 `/legacy` 保留。
-- `GET /api/settings` 是唯一页面读取。可变人格、行为风格、表达风格各单独编辑；锁定仅禁止自主成长，不禁止用户手写/回退。按服务端顺序从早到晚显示最近三个版本，预览和全文严格区分，空版本仍可回退；展开全文不写。确认后 `POST /api/settings/rollback`，历史保留，服务端按现行规则追加版本。
-- 保存正文确认后 `PUT /api/settings` 只带目标层；保存锁定确认后带三个明确布尔值。单项恢复默认沿用无需二次确认的既有行为，`POST /api/settings/locks/restore-default` 只带目标层，不保存其他尚未提交的开关。
-- 设定区编辑名字、昵称、性别、生日、对用户的称呼、平台账号及不变人格。用当前密码并确认后提交；未改的旧性别不写入，昵称兼容全角/半角逗号，账号每行按第一个冒号拆分。只在本次确认写入时提交密码，不放入查询缓存、不记录；提交后清空密码（需要时重输），不清非密码草稿。所有写入成功以服务端回执为准并重读，不用草稿冒充保存结果。读回失败与写入失败区分，不自动重送。
-- 后台读取不能覆盖草稿；保存/回退只清对应已确认草稿，不丢其他区的编辑。403 读拒绝不展示旧服务端数据，密码错误 403 不退出且保留非密码草稿；401 由公共认证清除会话，草稿不跨会话。显示失败原因，不擅自重复发送。
+- Persona is a dedicated page, not an alias for runtime settings. New-shell main navigation, the overview shortcut card, and `/#persona` all open `/persona`; migrated settings/image routes, remaining unmigrated routes, and `/legacy` remain available.
+- `GET /api/settings` is the page's sole read. Mutable Persona, Behavioral Style, and Expressive Style are edited separately; locking prevents autonomous growth only, not user edits or rollback. Show the latest three versions in server order, oldest to newest; distinguish preview from full text; allow rollback to an empty version; expanding full text is read-only. After confirmation, call `POST /api/settings/rollback`; preserve history and let the server append a version under current rules.
+- After confirming body save, `PUT /api/settings` includes only the target layer. After confirming lock save, send all three explicit booleans. Single-item restore-to-default retains its existing no-second-confirmation behavior; `POST /api/settings/locks/restore-default` includes only the target layer and does not save other unsubmitted switches.
+- In the profile section, edit name, nickname, gender, birthday, user's preferred form of address, platform accounts, and invariant persona. Submit after entering the current password and confirming. Do not write back unchanged legacy gender; support full-width/half-width commas in nicknames; split each account line at the first colon. Submit the password only for the confirmed write; never cache or log it. Clear the password after submission (re-enter if needed), but retain non-password drafts. Treat writes as successful only after server receipt and reread; never present a draft as a saved result. Distinguish readback failure from write failure; do not resend automatically.
+- Background reads must not overwrite drafts. Save/rollback clears only the confirmed draft, not edits in other sections. A read-denial 403 must not show old server data; a password-error 403 does not log out and retains non-password drafts. Public authentication handles 401 and clears the session; drafts do not cross sessions. Show failure reasons; do not resend automatically.
 
-## 待设计或切线验收
+## Open Design or Wiring Acceptance
 
-- 并发仍按 D63 后保存覆盖；不加版本冲突协议、不改身份写后收尾。会话内回读同步服务端 `bot_pronoun`，不换会话、不清其他页缓存。换会话后迟到的保存回执不能触发旧草稿更新、旧成功提示或额外读取。
+- Concurrency continues to overwrite on save per D63. Do not add a version-conflict protocol or change post-write identity cleanup. Within the session, readback synchronizes `bot_pronoun` without changing session or clearing other-page caches. After switching sessions, late save receipts must not update old drafts, show old success notices, or trigger extra reads.
 
-## 合成验收
+## Synthetic Acceptance
 
-- `npx --no-install tsc --noEmit` 与 `npm test` 通过：19 个文件、88 项，包括 4 项人设专项。
-- `python -m pytest -qx --tb=short tests/web/test_console_persona_candidate.py tests/web/test_settings_api.py tests/web/test_settings.py`：66 项通过（17.28 秒）。其中三项用独立 Chromium、临时身份文件与版本库和真实 FastAPI 验证正文、同预览全文、确认取消与回退、锁定/解锁/恢复默认、密码拒绝、回执后只重读不重发、撤权和换会话；仅失败分支用合成 HTTP 中间件控制。
-- 两张 390px/1280px 暗色截图人工复核，浏览器断言无横向溢出。专属 Python Ruff、格式检查、Pyright 均通过；未运行旧壳浏览器测试，未切正式入口。
+- `npx --no-install tsc --noEmit` and `npm test` passed: 19 files, 88 cases, including 4 persona-specific cases.
+- `python -m pytest -qx --tb=short tests/web/test_console_persona_candidate.py tests/web/test_settings_api.py tests/web/test_settings.py`: 66 passed (17.28 seconds). Three use isolated Chromium, temporary identity files/version store, and real FastAPI to verify body, same preview/full text, confirmation cancel/rollback, lock/unlock/restore default, password denial, reread without resend after receipt, revocation, and session switch; synthetic HTTP middleware controls only failure branches.
+- Manually reviewed dark-theme screenshots at 390px/1280px; browser asserts no horizontal overflow. Focused Python Ruff, formatting, and Pyright passed; legacy-shell browser tests were not run and production entry was not switched.
 
-## 联合构建验收（基线 `96414569`）
+## Joint Build Acceptance (Baseline `96414569`)
 
-- 离线 `npm ci`、`npm test` 97 项及 `npm run build` 通过。真实临时设置接口、静态入口和 Chromium 合同合计 82 项；覆盖旧书签、总览真实卡点击、401 原路重登、改性别后时间线即时变更称呼，以及跨会话迟到的真实保存回执不覆盖新草稿或触发重读。
-- 宽 390px 的人设首屏 44.4ms、缓存 p95 19.6ms；1280px 首屏 62.8ms、缓存 p95 19.1ms。两尺寸各 20 次总览→人设均无额外设置读取，总览不预读设置。
+- Offline `npm ci`, 97 `npm test` cases, and `npm run build` passed. Real temporary settings API, static entry, and Chromium contracts totaled 82 cases; cover legacy bookmark, real overview-card click, accurate 401 relogin, immediate timeline form-of-address update after gender change, and late real save receipt across sessions not overwriting new drafts or triggering rereads.
+- At 390px, persona first paint was 44.4ms and cached p95 19.6ms; at 1280px, first paint 62.8ms and cached p95 19.1ms. Twenty overview→persona switches at each size triggered no additional settings reads; overview does not prefetch settings.
 
-## 最终联合验收（基线 `9b92f290`）
+## Final Joint Acceptance (Baseline `9b92f290`)
 
-- 保留配置、图片、平台、观察、人际与画像路由。离线安装、98 项单测、TypeScript 和 Vite 构建通过；7 个新壳接口/实屏测试文件 53 项通过（131.94 秒），Python 改动 Ruff/格式/Pyright 均通过。
-- 手机主导航只补换行和标签不换行，避免增加人设后文字竖排。重建后 20 项定向实屏复验通过（人设、认证/退出、配置、图片与 QQ 设置入口）；发布页两尺寸截图复核通过。
-- 最终 390px 首屏 49.5ms、缓存 p95 18.3ms；1280px 首屏 64.5ms、缓存 p95 19.5ms。各 20 次切页均无额外设置 GET。真实保存后的称呼同步及跨会话迟到回执合同在最终产物上通过。
-- 所有接口与浏览器服务只使用临时合成身份文件和数据库；没有读取实际人设、运行旧壳脚本、操作正式实例或推送。
+- Keep configuration, images, platforms, monitor, people, and profiles routes. Offline install, 98 unit tests, TypeScript, and Vite build passed; 7 new-shell API/screen test files had 53 passes (131.94 seconds); Python changes passed Ruff/format/Pyright.
+- On mobile navigation, only add line wrapping while keeping labels unwrapped, avoiding vertical text after adding Persona. After rebuilding, 20 focused screen cases passed (persona, auth/logout, settings, image and QQ-settings entry points); screenshots at both release sizes passed review.
+- Final first paint / cached p95: 390px 49.5ms / 18.3ms; 1280px 64.5ms / 19.5ms. Twenty page switches at each size had no additional settings GET. Contracts for post-save form-of-address synchronization and late cross-session receipts passed on the final artifact.
+- All API and browser services used temporary synthetic identity files and databases. No real persona was read, no legacy shell script or production instance was used, and nothing was pushed.
