@@ -8,7 +8,7 @@
 .console-timeline-page .console-timeline-list {max-width:1120px;width:100%;--timeline-track-inset:var(--layout-card-pad);--timeline-track-gutter:var(--space-lg);position:relative;display:flex;flex-direction:column;gap:2px;margin:0 auto;padding-left:calc(var(--timeline-track-inset) + var(--timeline-track-gutter))}
 .console-timeline-list::before {content:'';position:absolute;left:calc(var(--timeline-track-inset) + 6px);top:8px;bottom:8px;width:2px;background:var(--rule)}
 .console-timeline-page .console-timeline-item {position:relative;padding:var(--space-xs-plus) var(--layout-row-pad-x);border:0;border-radius:var(--radius-control)}
-.console-timeline-item::before {content:'';position:absolute;left:calc(-1 * var(--timeline-track-gutter));top:16px;width:10px;height:10px;box-sizing:content-box;border-radius:50%;background:var(--surface);border:2px solid var(--stream-muted)}
+.console-timeline-item::before {content:'';position:absolute;left:calc(-1 * var(--timeline-track-gutter));top:16px;z-index:var(--layer-sticky);width:10px;height:10px;box-sizing:content-box;border-radius:50%;background:var(--surface);border:2px solid var(--stream-muted)}
 .console-timeline-item[data-in-context=true]::before {border-color:var(--stream-accent);background:var(--stream-accent)}
 .console-timeline-item:hover {background:var(--surface-2)}
 .console-timeline-round-group {border:1px solid var(--rule);border-radius:var(--radius-control);margin:var(--space-xs-plus) 0}
@@ -24,7 +24,7 @@
 .console-timeline-item .console-timeline-details>div {display:block;padding:0}
 .console-timeline-item .console-timeline-details dt {color:inherit;font-weight:600}
 .console-timeline-item .console-timeline-details dd {margin:0 0 var(--space-xs) var(--layout-row-pad-x)}
-.console-timeline-page .console-timeline-boundary {display:flex;align-items:center;gap:var(--layout-inline-gap);margin:var(--space-sm) 0 var(--space-sm) calc(-1 * var(--timeline-track-gutter));padding:0;color:var(--gold);font-size:var(--text-meta);font-weight:600}
+.console-timeline-page .console-timeline-boundary {display:flex;align-items:center;gap:var(--layout-inline-gap);margin:var(--space-sm) var(--space-md) var(--space-sm) 0;padding:0;color:var(--gold);font-size:var(--text-meta);font-weight:600}
 .console-timeline-boundary::before,.console-timeline-boundary::after {content:'';flex:1;border-top:2px dashed var(--stream-accent)}
 .console-timeline-page .console-summary-card {max-width:1120px;width:100%;margin:var(--space-md) auto 0;border-left:4px solid var(--stream-accent)}
 .console-timeline-page .console-summary-card h2 {margin:0 0 var(--layout-row-pad-x);font-size:var(--text-body)}

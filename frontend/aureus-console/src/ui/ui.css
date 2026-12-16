@@ -551,6 +551,7 @@ dialog::backdrop {
 
 .ui-tab-list {
   position: relative;
+  margin-bottom: var(--layout-stack-gap);
 }
 
 .ui-tab-indicator {

@@ -1,5 +1,5 @@
 import { Icon } from '../../ui/icons/Icon'
-import { Badge, Button, EmptyState, Inline, Textarea } from '../../ui'
+import { Badge, Button, EmptyState, PageHeader, Textarea } from '../../ui'
 import { SessionSettingsDialog } from '../inbox/session-settings';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useBotPronoun } from '../../lib/auth';
@@ -11,11 +11,9 @@ import { useChatTyping } from './use-chat-typing';
 import '../timeline-chat-controls.css';
 import './chat.css';
 
-const actors: Record<string, string> = { user: '你', person: '对方', system: '系统' };
 const formatDay = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
-const formatTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
-function Messages({ entries, pronoun }: { entries: ChatEntry[]; pronoun: string }) {
+function Messages({ entries }: { entries: ChatEntry[] }) {
   let previousDay = '';
   return entries.map(entry => {
     const instant = new Date(entry.time);
@@ -23,15 +21,10 @@ function Messages({ entries, pronoun }: { entries: ChatEntry[]; pronoun: string 
     const day = valid ? instant.toDateString() : '';
     const startDay = day !== previousDay;
     previousDay = day;
-    const sender = entry.notice ? '系统通知' : entry.who === 'me' ? (entry.sender || pronoun) : actors[entry.who] ?? entry.who;
     return <Fragment key={entry.key}>
       {startDay && valid && <div className="console-chat-day">{formatDay.format(instant)}</div>}
       <article data-chat-entry={entry.key} data-chat-who={entry.who} data-chat-notice={entry.notice || undefined}>
         <p className="console-chat-bubble">{entry.content}</p>
-        <div className="console-chat-meta">
-          <span>{sender} · {entry.channel || '未标通道'}</span>
-          {valid && <> · <time dateTime={entry.time}>{formatTime.format(instant)}</time></>}
-        </div>
       </article>
     </Fragment>;
   });
@@ -74,19 +67,23 @@ export default function ChatPage() {
 
   const error = history.error instanceof Error ? history.error.message : '无法读取聊天记录。';
   return <section className="console-chat" aria-labelledby="console-chat-title">
-    <header className="console-chat-header">
-      <h1 id="console-chat-title">私聊</h1>
-      <Badge className="console-chat-connection" tone={state.connected ? 'ok' : 'warn'} data-connected={state.connected}
-        title={state.connected ? '实时事件连接正常。' : '实时连接已断开，重连后可继续发送消息。'}>
-        <i className={state.connected ? 'ui-anim-status-pulse' : undefined} aria-hidden="true" />{state.connected ? '已连接' : '未连接 · 正在重连'}</Badge>
-    </header>
-    {!history.denied && <Inline data-motion-reveal-rtl="">
-      <Button onClick={() => setSettings('web')} aria-haspopup="dialog"><Icon name="settings" />网页私聊设置</Button>
-      <Button onClick={() => setSettings('terminal')} aria-haspopup="dialog"><Icon name="settings" />终端私聊设置</Button>
-      {settings && <SessionSettingsDialog key={settings} open onOpenChange={() => setSettings(null)}
-        conversation={{ platform: settings, account_id: '', kind: 'local', recipient_id: 'local', temporary_group_id: null }}
-        title={settings === 'web' ? '网页私聊设置' : '终端私聊设置'} />}
-    </Inline>}
+    <PageHeader
+      className="console-chat-header"
+      headingId="console-chat-title"
+      title="私聊"
+      actions={<>
+        {!history.denied && <>
+          <Button size="sm" onClick={() => setSettings('web')} aria-label="网页私聊设置" aria-haspopup="dialog"><Icon name="settings" />网页</Button>
+          <Button size="sm" onClick={() => setSettings('terminal')} aria-label="终端私聊设置" aria-haspopup="dialog"><Icon name="settings" />终端</Button>
+        </>}
+        <Badge className="console-chat-connection" tone={state.connected ? 'ok' : 'warn'} data-connected={state.connected}
+          title={state.connected ? '实时事件连接正常。' : '实时连接已断开，重连后可继续发送消息。'}>
+          <i className={state.connected ? 'ui-anim-status-pulse' : undefined} aria-hidden="true" />{state.connected ? '已连接' : '未连接 · 正在重连'}</Badge>
+      </>}
+    />
+    {!history.denied && settings && <SessionSettingsDialog key={settings} open onOpenChange={() => setSettings(null)}
+      conversation={{ platform: settings, account_id: '', kind: 'local', recipient_id: 'local', temporary_group_id: null }}
+      title={settings === 'web' ? '网页私聊设置' : '终端私聊设置'} />}
     {((history.data?.hasOlder && scroll.atTop) || readingOlder) && <div className="console-chat-pages">
       {history.data?.hasOlder && scroll.atTop && <Button type="button" disabled={history.paging}
         onClick={() => { scroll.capturePosition(); void history.loadOlder(); }}>更早的消息</Button>}
@@ -100,7 +97,7 @@ export default function ChatPage() {
           <p>{error}</p><Button type="button" onClick={history.retry}>重新读取</Button>
         </div>}
         {history.data && !entries.length && <EmptyState className="console-chat-empty" title="还没有对话" description="在下方输入第一条消息，消息会通过网页提交。" />}
-        <Messages entries={entries} pronoun={pronoun} />
+        <Messages entries={entries} />
       </div>
     </div>
     {typing && !readingOlder && <div className="console-chat-typing" role="status"><span className="console-chat-label">{pronoun}正在输入…</span>

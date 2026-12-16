@@ -9,7 +9,7 @@
 .console-picture-pager { justify-content: center; gap: var(--space-xs-plus); min-height: 32px; }
 .console-picture-pager input[inputmode=numeric] { box-sizing: border-box; width: 4em; min-width: 0; min-height: 0; padding: var(--space-2xs); text-align: center; font-size: var(--text-caption); line-height: 1.6; }
 .console-picture-pager [role=status] { font-size: var(--text-caption); color: var(--text-2); }
-.console-picture-grid { --picture-size: 126px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--picture-size)), 1fr)); grid-auto-rows: var(--picture-size); gap: var(--space-xs); flex: 1 1 0%; min-height: var(--picture-size); height: auto; contain: size; overflow-y: auto; overscroll-behavior: contain; }
+.console-picture-grid { --picture-size: 126px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--picture-size)), 1fr)); grid-auto-rows: var(--picture-size); gap: var(--space-xs); flex: 1 1 0%; min-height: var(--picture-size); height: auto; contain: size; overflow-y: auto; overscroll-behavior: contain; padding-top: var(--space-xs); }
 .console-picture-grid[data-size=small] { --picture-size: 88px; }
 .console-picture-grid[data-size=large] { --picture-size: 176px; }
 .console-picture-grid > p { grid-column: 1 / -1; }

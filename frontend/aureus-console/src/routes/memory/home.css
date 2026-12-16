@@ -3,7 +3,7 @@
 .console-memory-title-row { --ui-layout-gap: var(--layout-stack-gap); }
 .console-memory-title-row h1 { margin: 0; font-size: var(--text-h1); line-height: 1.3; }
 .console-memory-subtitle { margin: 0; color: var(--text-2); font: 600 var(--text-h2)/1.3 var(--font-display); }
-.console-memory-nav { display: flex; flex-direction: column; gap: var(--space-xs-plus); }
+.console-memory-nav { display: flex; flex-direction: column; gap: var(--layout-stack-gap); }
 .console-memory-main-tabs, .console-memory-subtabs, .console-memory-maintenance { --ui-layout-gap: var(--space-xs-plus); }
 .console-memory-main-tabs a[data-current='section'] {
   background: var(--gold-soft); border-color: var(--shell-stitch); color: var(--shell-active);

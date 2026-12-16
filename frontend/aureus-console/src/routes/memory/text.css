@@ -3,7 +3,7 @@
 .console-text-controls label { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; max-width: 100%; }
 .console-text-controls .memory-search { max-width: 100%; }
 .console-text-controls input[inputmode='numeric'] { width: 5.5rem; }
-.console-text-list { --console-text-row:104px; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:var(--space-xs); flex:none; height:440px; max-height:60dvh; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:2px; contain:size; }
+.console-text-list { --console-text-row:104px; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:var(--space-xs); flex:none; height:440px; max-height:60dvh; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-top:var(--space-xs); padding-right:2px; contain:size; }
 .console-text-list:empty { height:auto; min-height:0; contain:none; }
 .console-text-list article { box-sizing:border-box; width:100%; display:flex; align-items:flex-start; gap:var(--layout-inline-gap); min-width:0; padding:var(--layout-row-pad-x) var(--layout-card-gap); }
 .console-text-list article:hover { border-color:color-mix(in srgb,var(--gold) 42%,var(--rule)); background:color-mix(in srgb,var(--gold-soft) 26%,var(--surface)); }
@@ -37,7 +37,7 @@ dialog.console-text-dialog { width: min(46rem, calc(100% - 2rem)); max-height: 9
 }
 @media(prefers-reduced-motion:reduce) {.console-text-list article {transition:none}}
 .console-memory-text-page { display:flex; flex-direction:column; min-width:0; min-height:100%; gap:var(--layout-inline-gap); }
-.console-memory-text-body { display:flex; flex:1; min-width:0; min-height:0; flex-direction:column; gap:var(--layout-inline-gap); }
+.console-memory-text-body { display:flex; flex:1; min-width:0; min-height:0; flex-direction:column; gap:var(--layout-header-gap); }
 .console-memory-query-panel { display:flex; min-width:0; flex-direction:column; gap:var(--layout-inline-gap); }
 .console-memory-text-page .console-memory-query-toolbar { display:grid; grid-template-columns:minmax(0,1fr) minmax(150px,auto); gap:var(--space-xs) var(--layout-header-gap); align-items:start; }
 .console-memory-text-page .console-memory-query-toolbar .console-text-search { grid-column:1; }
