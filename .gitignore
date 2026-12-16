@@ -45,3 +45,16 @@ thesis/
 
 # 本地归档，不推送
 docs/archive/
+
+# Stitch 设计导出、预览与上传日志
+.stitch/
+
+# Node 依赖与测试缓存
+node_modules/
+
+# 本地调试脚本与编辑器/工具缓存
+debug-*.ps1
+.obsidian/
+.grimp_cache/
+.gstack/
+
