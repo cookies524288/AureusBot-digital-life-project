@@ -18,7 +18,7 @@
 ## 下一步
 
 1. 继续核对长期耐久和专项缺口，自动 skipped 不算通过。用户已授权推送 main 和手动完整验收。
-2. `fd5ff5c9` 在 `E:/Temp/aureus-soak-fd5ff5c9` 运行 24 小时耐久，不并发压测。进程 PID 46176，已采样 845/1440 窗、零非 2xx；仍有超过 250ms 写持有，不能视为达标。结束核退出码，用 `scripts.check_soak` 复核 `.release-gate/day1.jsonl`（86400 秒，1440×60 秒）。
+2. `fd5ff5c9` 24 小时耐久已完整采样：1440/1440 窗、86400.36 秒、8,818,697 请求、零失败窗/非 2xx；进程 PID 46176 已退出。`scripts/check_soak.py` 结构完整性通过，但其中 74 窗超 250ms、89 个操作样本超限，峰值 `inbox.add` 10,084.2ms（body 10,025.4ms），`timeline.write` 8,373.0ms（transaction_exit 8,156.0ms）。该工具仅校验完整性，不代表性能放行；耐久性能门槛未通过，需分析长尾机制后再决定同候选复测。原始报告在 `E:/Temp/aureus-soak-fd5ff5c9/.release-gate/day1.jsonl`。
 3. 仍需长期耐久与故障演练、百万级容量、依赖许可与版权清单、净机在线/离线安装升级回滚、正式 worker 健康检查、维护者实机验收和最终干净候选全量门禁。
 
 ## 保护事项

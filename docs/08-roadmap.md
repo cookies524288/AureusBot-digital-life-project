@@ -377,7 +377,7 @@
 | 3.241、3.242 | D375–D377 | [空闲联想、内心独白与观察页待办事项](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.241-associative-thoughts.md)、[总览和观察页分区加载与焦点批读](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.242-responsive-console.md) | 验收通过 |
 | 3.243、3.244 | D378、D379 | [高优先级跨会话插队与恢复](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.243-priority-session-stack.md)、[模型按配置重试](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.244-model-retry.md) | 用户验收通过 |
 | 3.245 | D380 | [对话疲劳](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.245-chat-fatigue.md) | 离线验收通过，待实机验收 |
-| 3.246 | D381–D392 | [架构治理与商业交付准备](tasks/3.246-governance.md)：状态归属、原件有效期、恢复演练、回执隔离、耐久采样与发布证据 | A–E 离线通过，F、G 进行中。D392 迁移强退和热日志恢复本机回归通过；`0191e19b` Windows 完整 pytest 6237 通过、2 跳过，严格发布门禁通过。仍待 worker 健康、长期耐久与故障演练、许可审查、净机升级回滚、未覆盖专项及维护者实机验收。 |
+| 3.246 | D381–D392 | [架构治理与商业交付准备](tasks/3.246-governance.md)：状态归属、原件有效期、恢复演练、回执隔离、耐久采样与发布证据 | A–E 离线通过，F、G 进行中。D392 迁移强退和热日志恢复本机回归通过；`0191e19b` Windows 完整 pytest 6237 通过、2 跳过，严格发布门禁通过。`fd5ff5c9` 24 小时采样完整（1440 窗、8,818,697 请求、零非 2xx），但 74 窗写入超 250ms、峰值 10,084.2ms，耐久性能未通过。仍待 worker 健康、长尾根因及故障耐久、许可审查、净机升级回滚、未覆盖专项及维护者实机验收。 |
 ### Phase 4 · 双手
 **目标**：在它自己的电脑上动手做事。
 **交付**：
