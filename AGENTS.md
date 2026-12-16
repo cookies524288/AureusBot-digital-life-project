@@ -5,7 +5,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 ## Model Responsibilities (D112, effective 2026-11-25)
 
 - **Planning, design, and acceptance**: The main session writes decisions and task documents, reviews code quality, and merges changes serially to avoid conflicts. The main session assigns work to subagents.
-- **Code implementation**: A subagent, usually using the same model as the main session. Set reasoning level according to task difficulty; default to High. Implement, revise, and self-check against the task document. The main session does not write implementation code directly. After two failed attempts, switch to a stronger model (usually the same model as the main session) as a repair subagent.
+- **Code implementation**: A subagent, usually using the same model as the main session. Set reasoning level according to task difficulty; default to Medium. Implement, revise, and self-check against the task document. The main session does not write implementation code directly. After two failed attempts, switch to a stronger model (usually the same model as the main session) as a repair subagent.
 - **Document reading**: Haiku or DeepSeek V4.1 Flash, medium or high reasoning; read-only.
 - **Document writing**: The main session writes directly or uses the same model as the main session.
 - Use a stronger model such as 6.3 Astra only when work is blocked.
@@ -17,6 +17,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 - Before development, read the [Developer Handbook index](docs/handbook/README.md). Find the relevant mechanism, interface, tag, parameter, or shared asset in the frontend or backend volume, then locate its source and callers. Reuse an existing entry point when available.
 - When adding, renaming, or removing a public interface, tag, config, page, component, or asset, update the handbook entry and index in the same change. For runtime parameters or HTTP contracts, regenerate the relevant pages and run `uv run python scripts/export_handbook.py --check` before committing.
 - Before ending a session, if work remains, rewrite `docs/handoff.md` (the prior version remains in Git history).
+- Accessing GitHub requires using the local proxy 7897.
 
 ### Process for Work Requiring Design
 
@@ -30,7 +31,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 - After review, commit each runnable increment separately and merge serially into local `main`. Do not routinely run the full suite; use `uv run python scripts/check.py` (ruff, pyright, import-linter, pytest) for troubleshooting and isolated pre-release checks (D103).
 - When new code is ready for acceptance, remind the user to restart the root `Aureus.exe` and list observation points; do not remind for documentation-only changes. Agents do not restart or launch another instance. Waiting for acceptance must not block further work.
-- Write commit messages in Chinese that clearly describe the change. Ask the user before pushing to a remote.
+- Write commit messages in English that clearly describe the change. Ask the user before pushing to a remote.
 
 ## Requirements for Implementers
 
