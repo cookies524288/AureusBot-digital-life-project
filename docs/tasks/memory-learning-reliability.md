@@ -1,6 +1,6 @@
 # Phase 3 supplement · Memory and learning reliability
 
-Status: P0 reviewed. P1 in progress.
+Status: P1 reviewed. Navigation follow-up and P2 in progress.
 Design: [D401](../10-decisions.md). Applies to 3.4, 3.5, 3.11, 3.155, 3.197, 3.218, 3.220, 3.226, 3.232, 3.238 and 3.239.
 
 ## Read first
@@ -21,7 +21,7 @@ Implement regression tests first. Work in priority order with separate runnable 
 2. In platform summary selection, treat the configured batch size as a maximum. A full window is ready immediately at eligible nighttime idle checks. After an hour without a new eligible message, allow a short final window so quiet conversations make progress without sending every new message to the summarizer. Preserve per-route and visibility cursors. A rejected window retains its cursor and waits for the existing one-minute recheck per affected scope. Let other ready scopes proceed first, even after repeated failures. Do not busy-loop or advance on invalid output, cancellation, changed evidence or a failed write.
 3. Resolve exact previously accepted facts as duplicates after validating the proposal and current originals. Do not write another copy or repeat indefinitely when a duplicate falls outside the last 16 references. Preserve new supported facts in mixed batches. Keep conflicting changes and ambiguous replacements subject to the existing strict checks. Report the actual outcome.
 4. Recheck withdrawn language evidence at inference and decision time. A withdrawn fragment must never return to a model through old evidence or a stale previous meaning. Only valid evidence can qualify for inference and recall. If a decision lost support, allow a fresh decision once enough valid examples exist. Preserve audit history, existing model gates, global corpus semantics and original consent checks. Verify withdrawal both between batches and during inference.
-5. In conversation planning and delivery track profile hits as well as summaries. Revalidate current effective profile text including changes beyond the display prefix, ownership and authorization before reuse, including explicit, prefetched and mixed-speaker paths. Keep the 180-character display limit. A 181-character current profile remains usable. A changed or revoked one must not reach the next model request.
+5. In conversation planning and delivery track profile hits as well as summaries. Revalidate current effective profile text including changes beyond the display prefix, ownership and authorization before reuse, including explicit, prefetched and mixed-speaker paths. Keep the 180-character display limit. A 181-character current profile remains usable. A changed or revoked one must not reach the next model request. Follow explicit `query_memory` results carried in `PlannerContinuation` through lobby and conversation navigation. Verify previously displayed and pending results on every resumed call, including paged or retained tool history. Stop the affected round when a source is stale, and keep valid history, tool limits and reinforcement unchanged. Check delegated memory queries for the same issue.
 
 ### P1 · Learning and image memory
 
@@ -32,7 +32,7 @@ Implement regression tests first. Work in priority order with separate runnable 
 ### P2 · Performance and diagnostics
 
 1. Filter paragraph and jargon candidates before expensive source verification. Restrict summary rechecks to the requested sources, including every fact in a selected paragraph. Preserve edits, disabling, corrections, current provenance, Unicode matching, ranking and global learning semantics. Check query work and compare synthetic no-match lookups at 100, 1,000 and 5,000 entries. Keep timings informational and assert behavior and operation counts. A 5,000-paragraph replay also found 5,000 source checks on an empty vector space and on graph misses. Limit verification there too, retaining live ranking, fingerprint checks, same-scope graph edges and two-hop results. On the learning workbench, avoid rechecking every term on a ten-row unfiltered page and avoid verifying unrelated terms on a text miss. Keep filtered totals and visibility correct.
-2. Reuse existing state and console surfaces to show why recall, consolidation or learning waited, was rejected, or produced fewer entries. Give actionable Chinese status text. Show only reason categories and aggregate counts. No conversation text, identifiers or new activity logs. Expose picture indexing status alongside the affected item.
+2. Reuse existing state and console surfaces to show why recall, consolidation or learning waited, was rejected, or produced fewer entries. Give actionable Chinese status text. Show only reason categories and aggregate counts. No conversation text, identifiers or new activity logs. Expose picture indexing status alongside the affected item. On the existing overview and Monitor state text, distinguish recall candidates from included results, explicit queries from automatic recall, and insufficient space from a lack of matches. Give the last substantive consolidation outcome and its current scheduling gate, including nighttime, optional budget, cooldown and short-window waits. For learning, show separate expression and jargon queue counts and explain the applicable threshold, cooldown, consent, missing model or retained work. Read only in-memory status on the heartbeat thread.
 
 ## Interfaces and configuration
 
@@ -43,8 +43,8 @@ Keep the existing memory and language switches, defaults, per-session opt-in, ni
 - [x] P0 recall and profiles. Exercise actual Planner and Replier inputs with fake organs, late withdrawal and a long profile.
 - [x] P0 consolidation. Exercise independent scopes, a quiet tail, exact duplicates, mixed new facts, cancellation and fresh-source checks.
 - [x] P0 learning evidence. Replay withdrawal before and during inference, requalification and correct user-visible eligibility.
-- [ ] P1 learning. Exercise a blocked expression queue, session isolation, real group evidence and conflicting numeric IDs.
-- [ ] P1 images. Verify unindexed archives, caption search and reuse, current-space replacement and cancellation.
+- [x] P1 learning. Exercise a blocked expression queue, session isolation, real group evidence and conflicting numeric IDs.
+- [x] P1 images. Verify unindexed archives, caption search and reuse, current-space replacement and cancellation.
 - [ ] P2 lookups and diagnostics. Check source reads, search equivalence, status accuracy and content boundaries.
 - [ ] Integrated offline backend tests, focused type and style checks, dependency and size checks, console tests and build verification, handbook and documentation checks. Record exact coverage and limitations.
 
@@ -68,4 +68,10 @@ None at planning.
 - Reviewed `5e33e40e`. A combined nine-file run passed 182 tests across recall, history, timing gates and consolidation. `tests/heartbeat/test_consolidation_progress.py` covers the one-hour boundary on both sources, changed evidence, isolated write failures, retry fairness, older duplicates, mixed batches, suppression, corrected values and new confirmation after withdrawal. An interrupted write that already began retains its existing transactional semantics.
 - Reviewed `e16f2d4f`. Two overlapping runs covered 294 distinct cases, including `tests/heartbeat/test_jargon_evidence.py` and migration checks. Eligible replacements restore support at the original threshold and at capacity. Old decisions remain available for audit. A workbench performance check found repeated validation of the same records, included in P2.
 
-P1, P2 and integrated checks pending.
+### P1
+
+- Reviewed `d9a83133`. All 156 focused tests passed, including 13 new cases. A second withdrawal check between observation and extraction prevented a disappearing tenth message from triggering a request. Verified temporary routes, numeric collisions, legacy pointers and independent session cancellation.
+- Reviewed `43d600c4`, `3e3d882f` and `7a3a571e`. The image-note group passed 205 tests and the picture browser and API group passed 22. A mobile replay opened two different photos with no vector IDs. The Planner and Replier saw each distinct attachment description once, including identical descriptions attached to different pictures. Truncated and off-page reply targets retained the full material. Generated attachment placeholders cannot justify a fact.
+- Reviewed `4bd64c93`. A combined 108 tests passed for indexing, model routes, inbox and picture APIs. Validated stable similarity IDs through a model change, duplicate attachment positions, support for secondary routes, late completions, opt-outs, invalid vectors and retry intervals. Console checks passed 365 tests and verified 182 packaged files.
+
+Counts above overlap. Navigation follow-up, P2 and the integrated run remain pending.
