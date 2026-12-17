@@ -10,7 +10,7 @@
 |---|---|---|
 | Project communication and progress language | D393 | This page |
 | Runtime concurrency and fault diagnosis | D374 | This page |
-| Associative monologue and to-dos | D375, D376 | This page |
+| Associative monologue and to-dos | D375, D376, D395 | This page |
 | Sectioned loading for overview and monitor pages | D377 | This page |
 | High-priority cross-session preemption and recovery | D378 | This page |
 | Model retries and circuit-breaker counting | D379 | This page |
@@ -669,3 +669,7 @@ Use English for project communication, progress records, development documents, 
 ### D394 · Keep the Planner's addressee judgment in the prompt (2026-12-17)
 
 Requiring an explicit addressee classification can reject a valid reply. Ask the Planner to consider who is being addressed before deciding whether and how to reply. Remove `addressed_to_me` from the tool declaration, Plan, new metadata and replyer context. This supersedes D180's normalization of that field. Ignore the retired argument on legacy `reply` calls. Preserve D358 monologue behavior and all unrelated validation. See [supplemental task](tasks/supplemental.md#planner-addressee-guidance).
+
+### D395 · Limit pending Monitor to-dos by creation time (2026-12-17)
+
+The shared eight-item limit can discard a recent thought before it has a chance to surface. Give open D375 say/ask items their own retention settings. Delete a pending item once it is more than three days old or outside the newest 30 pending items across all scopes by default. Use original creation time and then ID, so priority and duplicate refreshes cannot keep old items indefinitely. Preserve closed history, private timeline records and the D343 rules for ordinary open loops. See [supplemental task](tasks/supplemental.md#pending-to-do-retention).

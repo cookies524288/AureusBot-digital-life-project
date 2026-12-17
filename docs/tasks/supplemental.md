@@ -71,3 +71,47 @@ captured tool schema omits the property. A reply can proceed without it,
 and an old value cannot enter Plan metadata or the replyer's instructions.
 Other tools still reject that key. Invalid length and target arguments still
 exercise validation, correction limits and protection of private input.
+
+## Pending to-do retention
+
+Status: Ready for implementation
+
+### Goal and Acceptance
+
+Phase 3, step 3.241, D375, D376 and D395. Keep Monitor and Planner working
+from the same bounded set of pending say/ask items in `OpenLoopStore`.
+Read the [behavior handbook](../handbook/behavior.md#effective-activity)
+and `aureus/agenda/open_loops.py`.
+
+### Scope and Configuration
+
+- Add `heartbeat.thought_todo_retention_days` (integer 1–365, default 3)
+  and `heartbeat.thought_todo_max_pending` (integer 1–500, default 30).
+  Use the existing Chinese heartbeat settings form with restart metadata,
+  the example TOML, translated handbook export and runtime store wiring.
+- Delete only open say/ask rows. Use elapsed time strictly greater than
+  the configured days since creation OR position beyond the newest N
+  across sessions and private items, ordered by creation time then ID.
+  Refresh preserves creation time. Importance still controls display.
+- Apply limits on normal active reads and authorized mutations, including
+  the insertion that exceeds capacity. Recheck stale reads in the write
+  transaction. Never mark retention as completion. Preserve disabled mode.
+- Ordinary open loops retain their own capacity, decay and due rules.
+  Their expiration rules must not shorten the configured to-do lifetime.
+
+### Out of Scope
+
+Agenda commitments, historical closed rows, timeline changes, UI redesign,
+new jobs, migrations, live data access and application restarts.
+
+### Self-Check
+
+- [ ] Verify strict age, refresh, recency ties, default and custom limits,
+  storage deletion, reduced limits, history and ordinary loop isolation.
+- [ ] Verify settings and runtime behavior with fabricated data, plus
+  Monitor projection, prompt visibility and receipt regressions.
+- [ ] Verify handbook export, document hygiene and focused code checks.
+
+### Acceptance Review
+
+Pending.

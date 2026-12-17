@@ -1,5 +1,11 @@
 # Phase 3 Handoff
 
+## Pending to-do retention
+
+[D395](tasks/supplemental.md#pending-to-do-retention) separates pending
+Monitor to-dos from ordinary open loops. Implementation and verification
+are pending. Keep existing visibility rules and private monologues.
+
 ## Planner addressee guidance
 
 The [supplemental change](tasks/supplemental.md#planner-addressee-guidance)
