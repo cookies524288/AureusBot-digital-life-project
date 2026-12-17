@@ -1,5 +1,9 @@
 # Phase 3 Handoff
 
+## QQ Zone
+
+[Phase 3.161 / 3.208](tasks/supplemental.md#qq-zone-browsing-and-replies) is in progress. D398 covers default access, paging, read and reply history, selected context and public text generation. Use synthetic accounts and offline fixtures only.
+
 ## English system prompt opening
 
 [Phase 3 prompt management](tasks/supplemental.md#english-system-prompt-opening)

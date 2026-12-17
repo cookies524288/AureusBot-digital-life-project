@@ -25,7 +25,7 @@
 | Human-like behavior and active drives (expectation gaps / multiple targets / weariness / circadian rhythm / global boredom / flow coupling / minimal lobby wake-up closure) | D338, D341–D345 | This page |
 | Planner subagents and non-blocking background dispatch (slim main planner / single-round concurrency and waiting / dependency switch) | D339 | This page |
 | Planner simulated-platform frontend UI (pseudo-CLI paged viewport / cross-platform directory / native actions / monitor pseudo-CLI window / viewport synchronization and wake-up) | D340, D345, D355, D360 | This page |
-| Platforms and QQ Qzone (Qzone channel / preauthorization / Gallery / emoji and animated-image sending / avatar-cache identity) | D300, D305, D306, D331, D363, D365, D367, D370, D371 | This page |
+| Platforms and QQ Qzone (Qzone channel / preauthorization / Gallery / emoji and animated-image sending / avatar-cache identity) | D300, D305, D306, D331, D363, D365, D367, D370, D371, D398 | This page |
 | Host, migrations, and concurrency (Alembic / WAL backups / host-worker / latch) | D246–D248, D272–D273 | This page |
 | Plugin host and security boundaries (UI extension points / backend capabilities / summary binding) | D263–D268, D364 | This page |
 | Frontend system, theme packs, and layout geometry (warm pixel paper / motion / shared asset library / layout scale) | D288–D291, D307, D308, D310, D316, D318, D319, D321–D330, D332–D335, D396 | This page |
@@ -681,3 +681,7 @@ Use one shared, stationary blur that fades downward over the first line or two o
 ### D397 · Vary the delay before correcting a typo (2026-12-17)
 
 Give each D299 correction a short pause so it takes a moment to notice the typo. Schedule direct, quoted and recall corrections uniformly 1–2.5 seconds after the relevant delivery receipt, or after all receipts for a deferred correction. An explicit `chinese_typo.recall_delay_seconds` still replaces the default for recalls alone. Resend only after a successful recall without adding another delay. See the [supplemental task](tasks/supplemental.md#typo-correction-delay).
+
+### D398 · Autonomous QQ Zone reading and message-level replies (2026-12-17)
+
+Supersede D300 and D305 for the master and read defaults. Start with browsing enabled, no browsing delay and no daily browsing cap. Respect saved restrictions and keep separate public action permissions. A visit may span several pages. Reading selects the original messages in working memory. New replies to Aureus reopen the available thread, while each successfully answered target stays closed. The Planner selects an intent and the Replier supplies public text. This fixes lost follow-ups and repeated comments without giving the Planner a direct publishing path. See the [supplemental task](tasks/supplemental.md#qq-zone-browsing-and-replies).

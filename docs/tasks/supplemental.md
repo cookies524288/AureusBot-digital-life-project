@@ -1,5 +1,31 @@
 # Supplemental Tasks and Historical Acceptance
 
+## QQ Zone browsing and replies
+
+Status: In progress (Phase 3, steps 3.161 and 3.208, D398)
+
+### Read first and acceptance
+
+Read D300, D305–306, D345 and D390, the handbook sections for behavior and configuration, and the existing Qzone platform and idle replay tests. Let the Planner enter directly from the lobby and browse like a conversation. Reuse the existing QQ connection, focus memory, thought slot and Planner loop. Implement and verify three cooperating parts.
+
+1. Access and navigation. Enable Qzone by default, with zero default browsing cooldown and -1 for unlimited daily browsing. Preserve explicit off, zero daily allowance, positive limits, normal energy and interruption gates. Admit a visit once for paging. Keep public write switches, gallery checks and write limits. Make browse available immediately on entry with page (1-based), limit and include_read for explicit history. Keep a way to go back, forward and exit. Keep configured limits effective without trapping the reader on page one.
+2. Platform and records. QzonePlatform.browse(limit, page=1, include_read=False) returns the page and original IDs. Persist viewed posts and individual messages, suppress seen items automatically, and show the complete available thread again for a fresh reply to the bot, including on its own posts and previously commented posts. Use the documented SnowLuma get_qzone_feeds, get_qzone_msg_detail and comment_qzone fields. Report incomplete/unsupported reads honestly. Only accept real visible sources and keep friend restrictions. A top-level response and each message reply have independent durable identities. Preserve legacy commented_by_me, recheck under the write lock and record success only after confirmation. Expose async comment_context(feed_id, message_id=None) returning the thread as str or None for invalid/already answered targets. Send an optional opaque message_id through public_write. Expose platform.focus_memory (FocusMemory or None) for recording private read originals via record_rule_items.
+3. Planner and Replier. The Planner chooses the post source or comment target and communicative intent. Use the configured Replier with persona, the source or full thread and normal review behavior to generate final text. Pass its refusal or platform result back through the Planner tool loop. Never publish Planner text directly. Preserve emergency stop, final permission checks, source and Gallery validation. Wire the configured focus memory and include selected messages in context.
+
+### Self-check
+
+- [ ] Fake QQ and offline database checks cover first view, history and paging, own posts, incoming replies, repeated reads, duplicate responses, failed sends and restart.
+- [ ] Fake organs exercise real lobby entry, page movement, selected context, post and comment generation, review, tool results and interrupted work.
+- [ ] Check settings overrides, handbook generation, migration compatibility if applicable, focused Ruff, Pyright and document hygiene.
+
+### Out of scope
+
+No live account, secret, data-root or persona edits. No automatic enabling of publishing or commenting, chat sends, external deployment or invented replies. SnowLuma can only surface what the connected version returns.
+
+### Acceptance review
+
+Pending offline verification.
+
 ## English system prompt opening
 
 Status: Complete (offline acceptance, Phase 3, steps 3.6a and 3.6b, D91)
