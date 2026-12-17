@@ -35,6 +35,7 @@ from aureus.memory.index_store import (
 from aureus.memory.index_store import (
     MemoryHit as MemoryHit,
 )
+from aureus.memory.index_store import _clipped_fingerprint
 from aureus.memory.index_summary import MemorySummaryIndex
 from aureus.memory.knowledge_vectors import (
     vector_available,
@@ -455,6 +456,7 @@ class MemoryIndex(MemorySummaryIndex):
                         item.source,
                         evidence=item.evidence,
                         relevance=item.relevance,
+                        _source_fingerprint=_clipped_fingerprint(item.text),
                     )
                     for item in facts
                 )
@@ -486,6 +488,7 @@ class MemoryIndex(MemorySummaryIndex):
                                 memory.source,
                                 evidence=memory.evidence,
                                 relevance=relevance,
+                                _source_fingerprint=_clipped_fingerprint(memory.text),
                             )
                         )
                     if allows(summary_scope):

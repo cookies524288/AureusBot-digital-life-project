@@ -6,7 +6,6 @@ import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from random import Random
 from typing import Any
 
@@ -34,6 +33,7 @@ from aureus.memory.index_store import (
     MAX_HIT_CHARS,
     MemoryHit,
     MemoryIndexStore,
+    _clipped_fingerprint,
 )
 from aureus.memory.knowledge_vectors import (
     KnowledgeItem,
@@ -67,11 +67,6 @@ from aureus.memory.summary_store import (
     summary_cursor,
     summary_detail,
 )
-
-
-def _profile_fingerprint(text: str) -> bytes | None:
-    """Only clipped profiles need a separate version for the omitted text."""
-    return sha256(text.encode()).digest() if len(text) > MAX_HIT_CHARS else None
 
 
 class MemorySummaryIndex(MemoryIndexStore):
@@ -283,9 +278,9 @@ class MemorySummaryIndex(MemoryIndexStore):
                 item.time_precision,
                 item.evidence,
                 score,
-                _profile_fingerprint=(
-                    _profile_fingerprint(item.text)
-                    if item.source.table == "profile_summary"
+                _source_fingerprint=(
+                    _clipped_fingerprint(item.text)
+                    if item.source.table in ("profile_summary", "summary_facts", "summary_deltas")
                     else None
                 ),
             )
@@ -694,7 +689,7 @@ class MemorySummaryIndex(MemoryIndexStore):
                 if hit.requires_summary_recheck and hit.source is not None
             )
             current = {
-                item.source.encode(): item.text[:MAX_HIT_CHARS]
+                item.source.encode(): (item.text[:MAX_HIT_CHARS], _clipped_fingerprint(item.text))
                 for _, item in knowledge_summaries(conn, check, allows, sources=sources)
             }
             if not allows(target):
@@ -703,7 +698,10 @@ class MemorySummaryIndex(MemoryIndexStore):
                 hit
                 for hit in hits
                 if not hit.requires_summary_recheck
-                or (hit.source is not None and current.get(hit.source.encode()) == hit.text)
+                or (
+                    hit.source is not None
+                    and current.get(hit.source.encode()) == (hit.text, hit._source_fingerprint)
+                )
             ]
 
     def recheck_profile_hits(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
@@ -720,7 +718,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             )
         )
         current = {
-            (person_id, name, text[:MAX_HIT_CHARS], _profile_fingerprint(text))
+            (person_id, name, text[:MAX_HIT_CHARS], _clipped_fingerprint(text))
             for person_id, name, text in (
                 self._profile_summaries(person_ids) if self._profile_summaries else ()
             )
@@ -732,7 +730,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             or (
                 hit.source is not None
                 and type(hit.source.key[0]) is int
-                and (hit.source.key[0], hit.actor_label, hit.text, hit._profile_fingerprint)
+                and (hit.source.key[0], hit.actor_label, hit.text, hit._source_fingerprint)
                 in current
             )
         ]

@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -165,6 +166,11 @@ class MemoryEntry:
     person_key: str | None = None
 
 
+def _clipped_fingerprint(text: str) -> bytes | None:
+    """Only clipped hits need a version for the text omitted from display (D401)."""
+    return sha256(text.encode()).digest() if len(text) > MAX_HIT_CHARS else None
+
+
 @dataclass(frozen=True)
 class MemoryHit:
     """带来源和时刻的检索结果；正文已按 D80 截短。"""
@@ -181,8 +187,8 @@ class MemoryHit:
     is_enabled: bool = True
     is_recallable: bool = True
     original_text: str | None = None
-    # D401 keeps the full profile version out of the display text and the source key.
-    _profile_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
+    # Keep the source version separate from the display text and the stable source key.
+    _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
 
     @property
     def recall_key(self) -> str | None:
@@ -411,6 +417,7 @@ class MemoryIndexStore(SqliteStoreBase):
                 item.text[:MAX_HIT_CHARS],
                 item.source,
                 evidence=item.evidence,
+                _source_fingerprint=_clipped_fingerprint(item.text),
             )
             for item in records
         ]

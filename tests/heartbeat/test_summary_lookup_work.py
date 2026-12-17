@@ -10,7 +10,7 @@ import pytest
 
 from aureus.memory import LifecycleAction, MemorySource, SummaryScope, parse_delta
 from aureus.memory.knowledge_vectors import KnowledgeItem
-from tests.heartbeat.test_memory_summary import Rig
+from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
 
 
@@ -153,6 +153,66 @@ def test_rechecking_mixed_sources_does_not_accept_numeric_aliases(rig: Rig) -> N
     [verified] = rig.index.recheck_summary_hits([alias, real], rig.scope)
     assert verified is real
     assert checked == ["Alpha-Centre"]
+
+
+def _correct(rig: Rig, source: MemorySource, text: str) -> None:
+    allows = rig.source.allows_scope
+    plan = rig.index.preview_lifecycle(source, "correct", text, allows, lambda: True)
+    assert plan is not None
+    assert rig.index.apply_lifecycle(str(plan["plan_id"]), allows, lambda: True, undo=False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.parametrize("fact", [False, True])
+async def test_clipped_keyword_and_vector_hits_require_current_full_text(
+    rig: Rig, fact: bool
+) -> None:
+    checked, _ = _seed(rig)
+    table = "summary_facts" if fact else "summary_deltas"
+    source = MemorySource("aureus", "memory", table, (1,))
+    prefix = "A long description of a city. " * 6
+    assert len(prefix) == 180
+    _correct(rig, source, prefix + "originalSuffix")
+    [keyword] = rig.index.search(["originalSuffix"], (), 3, summary_scope=rig.scope, fact_only=fact)
+    [item] = [
+        entry for entry in rig.index.knowledge_missing("local") if entry.memory.source == source
+    ]
+    await rig.index.publish_knowledge_vectors("local", [item], [(1.0,)])
+    [vector] = rig.index.search_knowledge_vectors("local", (1.0,), 3, summary_scope=rig.scope)
+    assert keyword.text == vector.text == prefix
+    assert keyword.source == vector.source == source
+    checked.clear()
+    hits = [keyword, vector]
+    assert rig.index.recheck_summary_hits(hits, rig.scope) == hits
+    expected = ["Alpha-Centre"] if fact else ["Alpha-Centre", "Beta-Centre"]
+    assert sorted(checked) == expected
+
+    _correct(rig, source, prefix + "revisedSuffix")
+    assert not rig.index.search(["originalSuffix"], (), 3, summary_scope=rig.scope)
+    [current] = rig.index.search(["revisedSuffix"], (), 3, summary_scope=rig.scope)
+    assert current.text == prefix and current.source == source
+    checked.clear()
+    [verified] = rig.index.recheck_summary_hits([*hits, current], rig.scope)
+    assert verified is current and sorted(checked) == expected
+
+
+def test_graph_hit_rejected_after_correction_outside_display_prefix(rig: Rig) -> None:
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    rig.add("m1", "我住在晴桂巷。")
+    rig.add("m2", "收到。")
+    window = rig.window()
+    payload = json.loads(_answer("晴桂巷", "我住在晴桂巷"))
+    prefix = "阿青：居住地点是晴桂巷。" + "街区背景介绍。" * 27
+    payload["facts"][0]["text"] = prefix + "原文"
+    delta = parse_delta(json.dumps(payload), window)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    [hit] = rig.index.search_graph_recall(["阿青"], 3, summary_scope=rig.scope)
+    assert hit.source is not None and hit.text == prefix[:180]
+    assert rig.index.recheck_summary_hits([hit], rig.scope) == [hit]
+    _correct(rig, hit.source, prefix + "修订")
+    assert not rig.index.search_graph_recall(["阿青"], 3, summary_scope=rig.scope)
+    assert not rig.index.recheck_summary_hits([hit], rig.scope)
 
 
 def test_runtime_graph_ranks_seeds_only_after_checking_originals(rig: Rig) -> None:
