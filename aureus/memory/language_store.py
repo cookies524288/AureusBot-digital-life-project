@@ -49,6 +49,7 @@ from aureus.memory.learning_workbench_ids import identify as identify_workbench_
 from aureus.memory.learning_workbench_ids import lookup as lookup_workbench_ids
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
 from aureus.memory.sqlite import execute_script
+from aureus.timeline import TimelineDatabase
 
 MAX_TEXT = 80
 MAX_DETAIL = 160
@@ -356,6 +357,24 @@ class LanguageSqlStore(SqliteStoreBase):
             if row is not None and (row["consumed"] or row["record_id"] != sample.record_id):
                 retired.add(sample.source_key)
         return retired, deferred
+
+    def _inbox_extracted(
+        self, connection: Connection, scope: str, kind: str, sample: LanguageSample
+    ) -> bool:
+        """Follow the verified timeline record's inbox pointer, never its numeric ID."""
+        if self.learning_evidence_available is None or sample.source_key.startswith("inbox:"):
+            return False
+        _, inbox_id = TimelineDatabase.learning_record_reference(sample.record_id, connection)
+        if inbox_id is None:
+            return False
+        consumed = connection.execute(
+            "SELECT 1 FROM language_extractions WHERE kind = ? AND source_key = ?",
+            (kind, f"inbox:{inbox_id}"),
+        ).fetchone()
+        return consumed is not None and (
+            self._old_source_scope is None
+            or self._old_source_scope(sample.record_id, sample.source_key) == scope
+        )
 
     def open(self) -> None:
         """初始化语言子系统持有的表。"""

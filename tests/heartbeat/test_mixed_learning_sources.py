@@ -172,6 +172,39 @@ async def test_wrapper_and_original_cannot_satisfy_the_threshold_twice(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("same_id", [True, False])
+async def test_already_extracted_inbox_blocks_the_matching_timeline_alias(
+    replay: LearningReplay, same_id: bool
+) -> None:
+    kind = LanguageKind.JARGON
+    samples = [replay.sample(True) for _ in range(10)]
+    if not same_id:
+        _legacy(replay, samples[-1])
+    alias = _legacy(replay, samples[0])
+    assert await learn_language(
+        replay.store, "summarizer", replay.call, [samples[0]], conversation_key=SCOPE, kinds=(kind,)
+    )
+    learner = _queue(kind, [alias, *samples])
+    assert await learner.batch(replay.store) == samples[1:]
+    assert learner.pending.snapshot() == samples[1:]
+    assert not await learn_language(
+        replay.store,
+        "summarizer",
+        replay.call,
+        [alias, *samples[1:]],
+        conversation_key=SCOPE,
+        minimum=MIN_LEARNING_MESSAGES,
+        kinds=(kind,),
+    )
+    assert await _queue(LanguageKind.EXPRESSION, [alias]).batch(replay.store) == [alias]
+    assert len(replay.requests) == 1
+    assert replay.store.unseen([alias]) == [alias]
+    replay.store.observe([alias], ())
+    assert replay.store.merge_frequency_terms(SCOPE, [alias]) == 0
+    assert not replay.store.frequency_terms(SCOPE)
+
+
+@pytest.mark.asyncio
 async def test_distinct_originals_with_identical_text_remain_eligible(
     replay: LearningReplay,
 ) -> None:

@@ -198,7 +198,10 @@ class LanguageStore(LanguageWorkbenchStore):
                 elif sample.source_key in deferred:
                     continue
                 elif check is None or check(scope, sample.source_key, sample.record_id, connection):
-                    available.append(sample)
+                    if kind and self._inbox_extracted(connection, scope, kind, sample):
+                        retired.append(sample)
+                    else:
+                        available.append(sample)
                 elif current and not current(
                     scope, sample.source_key, sample.record_id, connection
                 ):
@@ -232,6 +235,8 @@ class LanguageStore(LanguageWorkbenchStore):
                 if check is not None and not check(
                     scope, sample.source_key, sample.record_id, connection
                 ):
+                    continue
+                if self._inbox_extracted(connection, scope, "frequency", sample):
                     continue
                 observed = self._observation(connection, sample)
                 if observed is None or observed[1] != sample.record_id:

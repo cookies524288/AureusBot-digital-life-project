@@ -448,8 +448,11 @@ async def learn_language(
         if conversation_key is not None and not store.learning_source_allowed(conversation_key):
             return False
         if conversation_key is not None and minimum is not None:
-            samples = await asyncio.to_thread(
-                store.available_learning_samples, conversation_key, samples
+            samples, _ = await asyncio.to_thread(
+                store.partition_learning_samples,
+                conversation_key,
+                samples,
+                kinds[0] if len(kinds) == 1 else None,
             )
             if len(samples) < minimum:
                 return False
@@ -504,7 +507,7 @@ async def _extract(
         return [], False
     if not fresh:
         return [], True
-    fresh = await asyncio.to_thread(store.available_learning_samples, scope, fresh)
+    fresh, _ = await asyncio.to_thread(store.partition_learning_samples, scope, fresh, kind)
     if not fresh or (minimum is not None and len(fresh) < minimum):
         return [], False
     # Inbox IDs and timeline IDs overlap. Only prompt positions identify rows in this batch.
