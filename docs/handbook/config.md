@@ -632,7 +632,7 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `memory.auto_correction_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
-| `memory.consolidation_batch` | `integer` | `64` | minimum=1, maximum=500 | Editable / Restart | Memory-Consolidation Batch Size Maximum number of candidate records read per background-consolidation batch. |
+| `memory.consolidation_batch` | `integer` | `64` | minimum=1, maximum=500 | Editable / Restart | Memory-Consolidation Batch Size Maximum number of candidate records per background consolidation batch. After an hour without new messages, a shorter conversation batch is eligible for consolidation during nighttime idle checks. |
 | `memory.consolidation_enabled` | `boolean` | `true` | — | Editable / Restart | Background Memory Consolidation Allow background consolidation of previously unprocessed memory records. |
 | `memory.consolidation_extract_enabled` | `boolean` | `true` | — | Editable / Restart | Extract Memory Insights During Consolidation Whether to use the summarizer organ to extract facts or relationships when background memory consolidation is enabled. |
 | `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | Editable / Restart | Base Memory Half-Life (Days) For a memory not yet recalled, its time weight halves every this many days. Lower-weight memories rank lower during retrieval. |
@@ -649,7 +649,7 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.index_batch` | `integer` | `200` | minimum=1, maximum=5000 | Editable / Restart | Index Batch Size Maximum number of records added to the index at once. |
 | `memory.knowledge_vector_backfill_batch` | `integer` | `32` | minimum=1, maximum=200 | Hidden / Restart | — |
 | `memory.knowledge_vector_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
-| `memory.max_recall_chars` | `integer` | `4000` | minimum=100, maximum=20000 | Editable / Restart | Multi-Query Retrieval Character Limit Total character budget when Planner combines multiple memory queries; range 100–20,000. Keep only complete entries that fit. |
+| `memory.max_recall_chars` | `integer` | `4000` | minimum=100, maximum=20000 | Editable / Restart | Multi-Query Retrieval Character Limit Planner shares this character limit across multiple memory queries (100–20,000). Automatic recall has a separate limit of 900 characters or this setting, whichever is smaller. Both modes keep only complete entries that fit. |
 | `memory.max_results` | `integer` | `6` | minimum=1, maximum=20 | Editable / Restart | Memory Retrieval Limit Maximum number of relevant memories retrieved at once. |
 | `memory.query_default_limit` | `integer` | `8` | minimum=1, maximum=20 | Editable / Restart | Default Query-Tool Result Count Default result count when Planner queries memory without specifying a count; range 1–20. |
 | `memory.recall_enabled` | `boolean` | `true` | — | Editable / Restart | Memory retrieval for replies Whether to search for relevant old memories before replying. |

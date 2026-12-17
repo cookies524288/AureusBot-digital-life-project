@@ -433,7 +433,11 @@ TRANSLATIONS: dict[str, str] = {
     "memory.consolidation_enabled.title": "Background Memory Consolidation",
     "memory.consolidation_enabled.hint": "Allow background consolidation of previously unprocessed memory records.",
     "memory.consolidation_batch.title": "Memory-Consolidation Batch Size",
-    "memory.consolidation_batch.hint": "Maximum number of candidate records read per background-consolidation batch.",
+    "memory.consolidation_batch.hint": (
+        "Maximum number of candidate records per background consolidation batch. "
+        "After an hour without new messages, a shorter conversation batch is eligible "
+        "for consolidation during nighttime idle checks."
+    ),
     "memory.consolidation_extract_enabled.title": "Extract Memory Insights During Consolidation",
     "memory.consolidation_extract_enabled.hint": "Whether to use the summarizer organ to extract facts or relationships when background memory consolidation is enabled.",
     "memory.consolidation_half_life_days.title": "Base Memory Half-Life (Days)",
@@ -457,7 +461,11 @@ TRANSLATIONS: dict[str, str] = {
     "memory.query_default_limit.title": "Default Query-Tool Result Count",
     "memory.query_default_limit.hint": "Default result count when Planner queries memory without specifying a count; range 1–20.",
     "memory.max_recall_chars.title": "Multi-Query Retrieval Character Limit",
-    "memory.max_recall_chars.hint": "Total character budget when Planner combines multiple memory queries; range 100–20,000. Keep only complete entries that fit.",
+    "memory.max_recall_chars.hint": (
+        "Planner shares this character limit across multiple memory queries (100–20,000). "
+        "Automatic recall has a separate limit of 900 characters or this setting, "
+        "whichever is smaller. Both modes keep only complete entries that fit."
+    ),
     "memory.index_batch.title": "Index Batch Size",
     "memory.index_batch.hint": "Maximum number of records added to the index at once.",
 }

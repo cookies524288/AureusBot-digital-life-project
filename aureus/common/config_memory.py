@@ -194,7 +194,9 @@ class MemoryConfig(BaseModel):
         int,
         meta_field(
             "多轮召回字符上限",
-            "规划器合并多轮记忆查询时的总字符预算，范围 100–20000；只保留放得下的完整条目。",
+            "规划器合并多轮记忆查询时共用此字符上限（100–20000）。"
+            "自动召回单独计数，上限取此值与 900 中的较小值。"
+            "两种召回都只保留能完整放下的条目。",
             "memory",
             order=229,
         ),
@@ -208,7 +210,13 @@ class MemoryConfig(BaseModel):
     ] = True
     consolidation_batch: Annotated[
         int,
-        meta_field("记忆整理批量条数", "每批后台整理最多读取多少条候选记录。", "memory", order=233),
+        meta_field(
+            "记忆整理批量条数",
+            "每批后台整理最多读取的候选记录数。会话消息不足一批时，"
+            "连续 1 小时没有新消息后，也可在夜间空闲时整理。",
+            "memory",
+            order=233,
+        ),
     ] = Field(default=64, ge=1, le=500)
     consolidation_half_life_days: Annotated[
         float,
