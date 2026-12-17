@@ -9,7 +9,12 @@ from aureus.heartbeat import thought_slot
 from aureus.heartbeat.conversation import _Heard
 from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.social_observer import social_scope
-from aureus.heartbeat.subagent_manager import SubagentManager, SubagentsSnapshot, SubagentTaskRecord
+from aureus.heartbeat.subagent_manager import (
+    SubagentManager,
+    SubagentsSnapshot,
+    SubagentTaskRecord,
+    current_task_results,
+)
 from aureus.safety import ACTION_CALL_ORGAN
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
@@ -87,15 +92,26 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
     if not queued:
         return
     first = queued[0]
-    callbacks = tuple(
+    if self._reply_outbox.has_pending(first.destination):
+        return
+    candidates = tuple(
         item
         for item in queued
         if item.session_scope == first.session_scope
         and item.conversation_key == first.conversation_key
     )
-    target = replace(first.destination, attachments=(), components=(), quoted_message_id=None)
-    if self._reply_outbox.has_pending(target):
+    callbacks = await current_task_results(
+        candidates, self._conversation.recall.require_continuation
+    )
+    if first not in queued:
         return
+    for candidate in candidates:
+        if candidate not in callbacks:
+            queued.remove(candidate)
+    if not callbacks:
+        return
+    first = callbacks[0]
+    target = replace(first.destination, attachments=(), components=(), quoted_message_id=None)
     summaries = []
     for callback in callbacks:
         finished_at = callback.finished_at or callback.created_at
@@ -120,6 +136,7 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         effects=None,
         target_candidates=(),
         subagent_callback_text="\n".join(summaries),
+        subagent_sources=tuple(item.sources for item in callbacks if item.sources is not None),
         subagent_destination=target,
     )
     # 急停或维护可能在组装材料时清空队列。

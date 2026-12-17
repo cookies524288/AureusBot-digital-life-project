@@ -60,15 +60,9 @@ from aureus.heartbeat.recall import format_recall_hits
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
-from aureus.heartbeat.subagent_manager import SubagentManager
+from aureus.heartbeat.subagent_manager import SubagentManager, current_task_results
 from aureus.heartbeat.subagent_tools import subagent_guidance
-from aureus.organs import (
-    OrganCallError,
-    OrganRequest,
-    OrganResponse,
-    ToolDefinition,
-    join_prompt,
-)
+from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolDefinition, join_prompt
 from aureus.safety import CallRejectedError
 from aureus.timeline import VisibilityScope
 
@@ -747,7 +741,7 @@ class ConversationPlanning:
                 child_options = replace(
                     options, subagent=False, platform_cleanup=False, qq_conversation=None
                 )
-                child_recall = _RoundRecall(jargon=recall.jargon.copy())
+                child_recall, sources = recall.delegate(job)
                 execute = partial(
                     dispatch_planner_tools,
                     retrieve=partial(retrieve, target=child_recall, direct=False),
@@ -772,6 +766,7 @@ class ConversationPlanning:
                         target,
                         task.task[:_TASK_SUMMARY_CHARS],
                         work,
+                        sources=sources,
                     )
                 except ValueError as error:
                     return json.dumps(
@@ -779,7 +774,7 @@ class ConversationPlanning:
                     )
                 return json.dumps({"task_id": record.task_id, "status": record.status})
 
-            def manage(operation: SubagentManagement) -> str:
+            async def manage(operation: SubagentManagement) -> str:
                 assert self._subagent_manager is not None and destination is not None
                 scope = social_scope(destination).parameters()
                 records = self._subagent_manager.status(scope, operation.task_id)
@@ -791,6 +786,9 @@ class ConversationPlanning:
                         scope, operation.task_id, operation.reason
                     )
                     return "已取消该任务。" if cancelled else "该任务当前未在运行。"
+                records = await current_task_results(records, self._recall.require_continuation)
+                for record in records:
+                    recall.include(record.sources)
                 return json.dumps(
                     [
                         {
@@ -881,7 +879,7 @@ class ConversationPlanning:
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
             plan, recalled = result
-            return _carry_recall(plan, carry, job, recalled, recall.jargon), recalled
+            return _carry_recall(plan, carry, job, recalled, recall), recalled
         except (CallRejectedError, _SummaryRecallChangedError):
             raise
         except OrganCallError as failure:

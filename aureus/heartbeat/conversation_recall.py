@@ -15,6 +15,7 @@ from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_recall_status import RecallStatus
 from aureus.heartbeat.conversation_round import (
     _PREFETCH_PROFILE_LIMIT,
+    _DelegatedRecall,
     _Heard,
     _person_id_of,
     _ReplyJob,
@@ -35,13 +36,8 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.planner_continuation import PlannerContinuation
-from aureus.heartbeat.planning import (
-    Plan,
-)
-from aureus.heartbeat.recall import (
-    MAX_RECALL_CHARS,
-    heuristic_keywords,
-)
+from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.tool_result_store import MemoryToolText
 from aureus.memory import MemoryHit, MemoryIndex
@@ -865,13 +861,18 @@ class ConversationRecall:
             raise _SummaryRecallChangedError
 
     async def require_continuation(
-        self, continuation: PlannerContinuation | None, jargon: Sequence[LanguageEntry] = ()
+        self,
+        continuation: PlannerContinuation | _DelegatedRecall | None,
+        current: _RoundRecall | None = None,
     ) -> None:
         """Validate retained tool results even on screens without a current chat."""
-        if continuation is not None:
-            for batch in continuation.recall:
-                await self._require_sources(batch.session, batch.scope, batch.hits)
-            jargon = (*continuation.jargon, *jargon)
+        batches = continuation.recall if continuation else ()
+        jargon = continuation.jargon if continuation else ()
+        if current is not None:
+            batches = (*batches, *current.retained)
+            jargon = (*jargon, *current.jargon)
+        for batch in batches:
+            await self._require_sources(batch.session, batch.scope, batch.hits)
         if jargon:
             language = self._capabilities._language
             if language is None or not self._can_recall_language():
@@ -887,4 +888,4 @@ class ConversationRecall:
         if not self._context.history_current(job.round_trace):
             raise _SummaryRecallChangedError
         await self._require_sources(job.session_scope, job.summary_scope, recall.seen)
-        await self.require_continuation(job.planner_continuation, recall.jargon)
+        await self.require_continuation(job.planner_continuation, recall)

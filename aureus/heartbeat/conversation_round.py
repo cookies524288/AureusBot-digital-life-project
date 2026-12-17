@@ -100,6 +100,24 @@ class _SummaryRecallChangedError(Exception):
     """本轮器官已接触的派生事实不再可用。"""
 
 
+@dataclass(frozen=True)
+class _DelegatedRecall:
+    """Keep only the selected sources of a background task and its conclusion."""
+
+    session: str
+    scope: tuple[str, str] | None
+    seen: list[MemoryHit] = field(repr=False)
+    inherited: tuple[RecallEvidence, ...] = field(repr=False)
+    jargon: tuple[LanguageEntry, ...] = field(repr=False)
+
+    @property
+    def recall(self) -> tuple[RecallEvidence, ...]:
+        """Snapshot the child queries visible at the time the task is read."""
+        if not self.seen:
+            return self.inherited
+        return (*self.inherited, RecallEvidence(self.session, self.scope, tuple(self.seen)))
+
+
 @dataclass
 class _RoundRecall:
     """Track sources that need revalidation throughout the conversation turn."""
@@ -108,6 +126,7 @@ class _RoundRecall:
     heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
     jargon: list[LanguageEntry] = field(default_factory=list, repr=False)
+    retained: tuple[RecallEvidence, ...] = field(default=(), repr=False)
     remembered: set[str] = field(default_factory=set)
 
     def track(self, hits: Sequence[MemoryHit]) -> None:
@@ -118,13 +137,35 @@ class _RoundRecall:
             ) and hit not in self.seen:
                 self.seen.append(hit)
 
+    def delegate(self, job: "_ReplyJob") -> tuple["_RoundRecall", _DelegatedRecall]:
+        """Track the child's own queries without retaining the parent prompt or job."""
+        child = _RoundRecall(
+            seen=self.seen.copy(), jargon=self.jargon.copy(), retained=self.retained
+        )
+        previous = job.planner_continuation
+        return child, _DelegatedRecall(
+            job.session_scope,
+            job.summary_scope,
+            child.seen,
+            (*previous.recall, *self.retained) if previous else self.retained,
+            (*previous.jargon, *self.jargon) if previous else tuple(self.jargon),
+        )
+
+    def include(self, source: _DelegatedRecall | None) -> None:
+        """Keep the original conversation scope when reusing a task result."""
+        if source is not None:
+            for batch in source.recall:
+                if batch not in self.retained:
+                    self.retained = (*self.retained, batch)
+            self.jargon.extend(entry for entry in source.jargon if entry not in self.jargon)
+
 
 def _carry_recall(
     plan: Plan | None,
     previous: PlannerContinuation | None,
     job: "_ReplyJob | None" = None,
     recalled: _Recalled | None = None,
-    jargon: Sequence[LanguageEntry] = (),
+    recall: _RoundRecall | None = None,
 ) -> Plan | None:
     """Retain query sources across navigation, including queries in the action batch."""
     if plan is None or plan.continuation is None:
@@ -137,11 +178,14 @@ def _carry_recall(
         if queries.seen:
             batch = RecallEvidence(job.session_scope, job.summary_scope, tuple(queries.seen))
             evidence = (*evidence, batch)
-    retained = previous.jargon if previous else ()
+    jargon = previous.jargon if previous else ()
+    if recall is not None:
+        evidence = (*evidence, *recall.retained)
+        jargon = tuple(dict.fromkeys((*jargon, *recall.jargon)))
     continuation = replace(
         plan.continuation,
         recall=evidence,
-        jargon=tuple(dict.fromkeys((*retained, *jargon))),
+        jargon=jargon,
     )
     return replace(plan, continuation=continuation)
 
@@ -270,6 +314,7 @@ class _ReplyJob:
     has_inbound_source: bool = False
     judgment_instruction: str = ""
     subagent_callback_text: str = ""
+    subagent_sources: tuple[_DelegatedRecall, ...] = field(default=(), repr=False)
     subagent_destination: Perception | None = None
     navigation_opened: bool = False
     viewport_page: ViewportPage | None = None

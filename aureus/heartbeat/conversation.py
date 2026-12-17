@@ -493,6 +493,8 @@ class ConversationFlow:
                         )
                         job.viewport.page = page
                 recall = _RoundRecall()
+                for source in job.subagent_sources:
+                    recall.include(source)
                 if not job.subagent_callback_text:
                     with _time_phase(job, "memory_recall_ms"):
                         recall.heuristic = await self.recall._heuristic_for_plan(job, originals)

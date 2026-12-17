@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import count
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 from aureus.common import Clock
+from aureus.heartbeat.conversation_round import _DelegatedRecall, _SummaryRecallChangedError
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import Perception
 
@@ -57,6 +58,26 @@ class SubagentTaskRecord:
     rounds: int = 0
     tool_calls: int = 0
     result_summary: str = ""
+    sources: _DelegatedRecall | None = field(default=None, repr=False, compare=False)
+
+
+async def current_task_results(
+    records: tuple[SubagentTaskRecord, ...],
+    check: Callable[[_DelegatedRecall], Awaitable[None]],
+) -> tuple[SubagentTaskRecord, ...]:
+    """Separate independent results before combining them into a single prompt."""
+    if len(records) < 2:
+        # A single result only needs the normal checks around each model call.
+        return records
+    current: list[SubagentTaskRecord] = []
+    for record in records:
+        if record.sources is not None:
+            try:
+                await check(record.sources)
+            except _SummaryRecallChangedError:
+                continue
+        current.append(record)
+    return tuple(current)
 
 
 class SubagentManager:
@@ -84,6 +105,8 @@ class SubagentManager:
         destination: Perception,
         task_summary: str,
         work: Callable[[], Awaitable[SubagentToolResult[Recall]]],
+        *,
+        sources: _DelegatedRecall | None = None,
     ) -> SubagentTaskRecord:
         """派发一项后台任务，超限或失权时返回可解释的拒绝。"""
         if not self.allows(destination):
@@ -99,6 +122,7 @@ class SubagentManager:
             task_summary,
             "running",
             self._clock.now(),
+            sources=sources,
         )
         self._records[task_id] = record
         task = asyncio.create_task(self._run(record, work), name=f"aureus-subagent-{task_id}")

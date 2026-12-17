@@ -97,7 +97,7 @@ class SubagentDispatch[Recall]:
     web: Callable[[SubagentWebRequest], Awaitable[str]] | None = None
     history_used: Callable[[], None] | None = None
     spawn: Callable[[SubagentRequest], str] | None = None
-    manage: Callable[[SubagentManagement], str] | None = None
+    manage: Callable[[SubagentManagement], Awaitable[str]] | None = None
     navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
     manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
@@ -719,7 +719,7 @@ async def dispatch_planner_tools[Recall](
                                 continue
                         elif isinstance(result, SubagentManagement):
                             fetched = (
-                                (subagent_dispatch.manage(result), None)
+                                (await subagent_dispatch.manage(result), None)
                                 if subagent_dispatch.manage
                                 else None
                             )
