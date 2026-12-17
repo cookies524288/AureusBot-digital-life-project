@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from datetime import timedelta
 from pathlib import Path
@@ -233,7 +233,7 @@ async def test_assembled_language_observation_never_succeeds_without_commit(
 
     original_observe = LanguageStore._observe_existing
 
-    def observe(connection: Connection, accepted: dict[int, LanguageSample]) -> None:
+    def observe(connection: Connection, accepted: Sequence[LanguageSample]) -> None:
         if outcome == "failed":
             raise OperationalError("synthetic observation error")
         started.set()
