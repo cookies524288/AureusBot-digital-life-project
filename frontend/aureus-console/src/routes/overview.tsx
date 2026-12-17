@@ -1,4 +1,4 @@
-import { Button, Grid, Inline } from '../ui'
+import { Button, Grid, Inline, ScrollEdge } from '../ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -291,14 +291,15 @@ export default function Overview() {
             </div>}
           </OverviewTile>
           <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="callDetail" />调用详情</h2>
-            <span className="ov-period">最新一轮</span></Inline><div className="ov-call-body">
+            <span className="ov-period">最新一轮</span></Inline>
+          <ScrollEdge><div className="ov-call-body">
             {recent.isPending && <p role="status">正在读取活动…</p>}
             {recent.error && !records && <p className="console-page-muted">近期记录读取失败，可在最近动态中重试。</p>}
             {traceActive && live.error && (accessRevoked(live.error) || liveFailures >= liveRoundFailureThreshold)
               && <p role="alert">调用详情暂时无法更新：{displayError(live.error)}</p>}
             {records && <RoundFlow records={records} replyMonologues={timeline.reply_monologues}
               live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
-          </div></OverviewTile>
+          </div></ScrollEdge></OverviewTile>
           <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
             {!recent.error && <Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh"
               aria-label="刷新最近动态" title="刷新最近动态" onClick={refreshRecent} disabled={recent.isFetching}><ShellIcon name="refresh" /></Button>}</span></Inline>

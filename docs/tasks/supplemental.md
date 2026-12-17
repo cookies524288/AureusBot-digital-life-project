@@ -17,6 +17,13 @@ whether content has scrolled above the viewport. A stationary, pointer-transpare
 overlay uses the existing blur and a theme tint, fading to clear over 32 px.
 A nested list only activates its own edge. Forced colors disable the overlay.
 
+### Overview call details
+
+Use the existing `ScrollEdge` around only `.ov-call-body` in
+`frontend/aureus-console/src/routes/overview.tsx`. Keep the card heading
+and latest-round label outside. Check independent scrolling and reset on
+desktop and mobile, preserving the flow layout and existing scroll limits.
+
 ### Self-Check
 
 - [x] Both new cases in `tests/web/test_console_layout.py` failed on the old
@@ -40,6 +47,13 @@ light and dark screenshots and measurements showed unchanged positions and
 scroll ranges in Chat, Timeline, Overview and Settings. Review restored the
 mobile Inbox list's explicit hidden state and raised the blur above Timeline
 markers so they fade with the text. The final screenshots confirmed the fix.
+
+The maintainer accepted the original blur. The Overview call details follow-up
+passed the two activity flow cases in `tests/web/test_console_browser.py` and
+both shared edge cases in `tests/web/test_console_layout.py`. At 390 and
+1280 px, scrolling the nine-stage list softened its top edge without activating
+the page blur. The heading position and list dimensions matched the baseline.
+Returning to the first row removed the effect.
 
 ## Long-term memory page loading
 

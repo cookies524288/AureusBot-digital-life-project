@@ -2,11 +2,11 @@
 
 ## Console scroll edge blur
 
-[D396](tasks/supplemental.md#console-scroll-edge-blur) passed 363 frontend
-and 24 focused browser tests. The tracked console is rebuilt. After restarting
-the root `Aureus.exe`, scroll Timeline, Chat and Settings. Check that controls
-stay sharp, content fades just below them and returning to the top clears
-the effect. Use [ScrollEdge](handbook/frontend.md#components) for new page bodies.
+The maintainer accepted the [D396](tasks/supplemental.md#console-scroll-edge-blur)
+blur. The Overview call details follow-up passed 363 frontend tests and four
+focused browser cases. After restarting the root `Aureus.exe`, scroll a long
+call list. Its heading should stay sharp and the first row should clear on
+returning to the top.
 
 ## Pending to-do retention
 

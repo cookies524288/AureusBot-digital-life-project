@@ -292,7 +292,7 @@ Per maintainer decision (D293–D300), uphold “no decoration” and “digital
 | Step | Decision | Task | Status |
 |---|---|---|---|
 | 3.173–3.194 | D316–D334 | Frontend layout/contracts/learning workbench/pixel-art themes and motion system; refactor people/organs/session settings (22 steps closed) | All passed in-product acceptance |
-| 3.186 supplement | D396 | [Shared top blur for scrolling console pages](tasks/supplemental.md#console-scroll-edge-blur) | Offline acceptance passed, awaiting in-product acceptance |
+| 3.186 supplement | D396 | [Shared top blur for scrolling console pages](tasks/supplemental.md#console-scroll-edge-blur) | Original effect accepted. Overview call details passed offline review, awaiting in-product acceptance |
 | 3.195 | D335 | [Rearrange QQ conversation-page layout](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.195-qq-conversation-layout.md) | Awaiting in-product acceptance |
 | 3.196 | D336 | [Default to pure reranker final selection for expression retrieval and retain reranking at low energy](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.196-expression-rerank-direct-selection.md) | Awaiting in-product acceptance |
 | 3.197 | D337 | [Session-level learning switch and one-click disable for expression/jargon across a session](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.197-session-learning-switch-and-disable.md) | Awaiting in-product acceptance |

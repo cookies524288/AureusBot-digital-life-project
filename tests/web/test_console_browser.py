@@ -692,6 +692,21 @@ if (document.documentElement.scrollWidth > innerWidth) throw Error('调用详情
 const running = flow.querySelector('.console-flow-call-timer .console-flow-cursor');
 if (!running) throw Error('运行调用计时后没有光标');
 if (!flow.querySelector('li[data-state="failed"]')) throw Error('投递失败状态被隐藏');
+const calls = flow.closest('.ov-call-body');
+const page = calls.closest('.console-route');
+const headingRow = calls.closest('article').querySelector('.ov-card-head');
+const blurred = node =>
+  getComputedStyle(node.parentElement, '::before').backdropFilter.includes('blur(');
+await wait(() => !page.inert, 'Overview ready');
+const headingTop = headingRow.getBoundingClientRect().top;
+if (blurred(calls)) throw Error('Call details must start clear');
+calls.scrollTo({top: 40, behavior: 'instant'});
+await wait(() => calls.scrollTop > 0 && blurred(calls), 'Show the call details blur');
+if (blurred(page) || headingRow.getBoundingClientRect().top !== headingTop) {
+  throw Error('Scrolling call details affected the page or the heading');
+}
+calls.scrollTo({top: 0, behavior: 'instant'});
+await wait(() => !blurred(calls), 'Clear the call details blur');
 return true;
 """,
         )
