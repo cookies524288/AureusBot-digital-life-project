@@ -36,7 +36,7 @@ Implement regression tests first. Work in priority order with separate runnable 
 
 ## Interfaces and configuration
 
-Keep the existing memory and language switches, defaults, per-session opt-in, night schedule, energy limits, optional model budgets and expression quality gates. The separate automatic fact quota defaults to zero under D176. Use internal helpers for live evidence, scheduling and queries. Keep HTTP changes additive, update the handbook and regenerate affected references. No new service or model calls during tests.
+Keep the existing memory and language switches, defaults, per-session opt-in, night schedule, energy limits, optional model budgets and expression quality gates. The separate automatic fact quota defaults to zero under D176. Migration `0023_jargon_support` adds `language_jargon_support`, keyed by the historical decision identity, with the eligible source keys used for new judgments. Keep old evidence and decisions intact. If a legacy decision has no source list and withdrawals make its support uncertain, it cannot justify a later judgment. A replacement observation can qualify a new decision at the same live count. Reject downgrade when it would discard populated support records. Use internal helpers for live evidence, scheduling and queries. Keep HTTP changes additive, update the handbook and regenerate affected references. No new service or model calls during tests.
 
 ## Tests and self-check
 

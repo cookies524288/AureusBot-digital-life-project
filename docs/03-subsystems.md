@@ -173,9 +173,11 @@
 
 **Rules**:
 
-- Every memory is traceable to a source on the timeline;
+- Every memory is traceable to its source record in the inbox, timeline or imported knowledge.
 - Distinguish "experienced firsthand," "reported by someone else," and "inferred by me"; inferences are not treated as facts;
 - Under D89, Aureus shares one memory store. A single retrieval can associate experiences involving the same person or event on any channel; records preserve the original speaker, time, and evidence. The current conversation address is held by the channel, and outgoing messages pass through the safety gateway.
+
+Under [D401](tasks/memory-learning-reliability.md), original platform messages live in the inbox. Trace derived memories to their current source records. Automatic recall has a separate allowance from working memory and jargon. Nighttime consolidation reads at most one configured batch per check and can process a short window after one quiet hour. Rejected windows retain their position without holding back other conversations. Image descriptions are context for human evidence. Archived pictures remain discoverable while indexing is incomplete. Online language learning verifies original evidence before inference, publication and use.
 
 **Simple version (D80)**: Indexing and retrieval only. The index is an FTS5 full-text search table in `aureus.db`, owned solely by the memory subsystem; all contents derive from the timeline and can be rebuilt. The planner supplies several keywords in JSON (`recall`), code searches for them, and results are placed in the replyer's prompt; retrieval is modeled on MaiBot. The summarizer organ writes each daily diary to `diary/` in the data root and also appends a `diary_written` timeline record.
 
