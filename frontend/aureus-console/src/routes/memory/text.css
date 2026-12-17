@@ -4,7 +4,7 @@
 .console-text-controls .memory-search { max-width: 100%; }
 .console-text-controls input[inputmode='numeric'] { width: 5.5rem; }
 .console-text-list { --console-text-row:104px; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:var(--space-xs); flex:none; height:440px; max-height:60dvh; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-top:var(--space-xs); padding-right:2px; contain:size; }
-.console-text-list:empty { height:auto; min-height:0; contain:none; }
+.console-text-list:empty { height:auto; min-height:0; padding-top:0; contain:none; }
 .console-text-list article { box-sizing:border-box; width:100%; display:flex; align-items:flex-start; gap:var(--layout-inline-gap); min-width:0; padding:var(--layout-row-pad-x) var(--layout-card-gap); }
 .console-text-list article:hover { border-color:color-mix(in srgb,var(--gold) 42%,var(--rule)); background:color-mix(in srgb,var(--gold-soft) 26%,var(--surface)); }
 .console-text-list article[data-removed] {opacity:.68}
