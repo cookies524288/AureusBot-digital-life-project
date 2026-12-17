@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 from time import monotonic, sleep
 
 import httpx
@@ -16,6 +17,7 @@ import pytest
 import uvicorn
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Receive, Scope, Send
 
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
@@ -44,6 +46,7 @@ class ProfileService:
     sessions: SessionStore
     people: PeopleDirectory
     live: LiveEventHub
+    home_requested: Event
 
 
 @pytest.fixture(scope="module")
@@ -173,18 +176,25 @@ def _profiles_service(
 
             app.add_api_route("/memory/profiles", console_index, include_in_schema=False)
             app.router.routes.insert(0, app.router.routes.pop())
+        home_requested = Event()
+
+        async def observe(scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] == "http" and scope["path"] == "/":
+                home_requested.set()
+            await app(scope, receive, send)
+
         with socket.socket() as listener:
             _bind_browser_listener(listener)
             listener.listen()
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
-            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            server = uvicorn.Server(uvicorn.Config(observe, access_log=False, log_level="warning"))
             thread = start_browser_server_thread(server, listener)
             try:
                 deadline = monotonic() + 5
                 while not server.started:
                     assert thread.is_alive() and monotonic() < deadline
                     sleep(0.01)
-                yield ProfileService(origin, sessions, people, live)
+                yield ProfileService(origin, sessions, people, live, home_requested)
             finally:
                 server.should_exit = True
                 thread.join(timeout=5)

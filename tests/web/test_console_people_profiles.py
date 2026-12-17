@@ -3,6 +3,7 @@
 import base64
 import json
 from pathlib import Path
+from time import monotonic
 from typing import cast
 
 import httpx
@@ -174,6 +175,9 @@ def test_people_details_open_profiles_and_cached_routes_meet_budget(
         _profiles_service(tmp_path, None) as service,
         _console_browser(tmp_path / "chrome", service.origin, width, 844) as browser,
     ):
+        cache_clear_started = monotonic()
+        browser.command("Network.clearBrowserCache")
+        cache_clear_ms = (monotonic() - cache_clear_started) * 1000
         _login_cookie(browser, service.origin)
         browser.command("Page.addScriptToEvaluateOnNewDocument", source=CONTROL)
         theme = "dark" if dark else "light"
@@ -181,7 +185,9 @@ def test_people_details_open_profiles_and_cached_routes_meet_budget(
             "Page.addScriptToEvaluateOnNewDocument",
             source=f"const expectedTheme = {json.dumps(theme)};" + PEOPLE_FIRST_PAINT,
         )
+        assert not service.home_requested.is_set()
         _navigate(browser, "/#people", location="/people")
+        assert service.home_requested.is_set()
         people_elapsed = cast(
             float,
             _evaluate(browser, "return await wait(() => window.peopleFirstPaint, '人际首屏可见');"),
@@ -217,13 +223,21 @@ for (const entry of resourceTimings) {
 }
 const navigation = performance.getEntriesByType('navigation').map(entry => ({
   category: 'document', start: entry.startTime, end: entry.responseEnd,
+  requestStart: entry.requestStart, responseStart: entry.responseStart,
+  responseEnd: entry.responseEnd,
 }));
 return {phases: window.peopleFirstPaintPhases, navigation, requests,
   overviewReads: reads.map(entry => ({start: entry.startTime, end: entry.responseEnd}))};
 """,
         )
         assert isinstance(cold_metrics, dict)
-        cold_report = {"width": width, "dark": dark, "first": people_elapsed, **cold_metrics}
+        cold_report = {
+            "width": width,
+            "dark": dark,
+            "cacheClearMs": cache_clear_ms,
+            "first": people_elapsed,
+            **cold_metrics,
+        }
         (tmp_path / "people-first-paint-metrics.json").write_text(
             json.dumps(cold_report), encoding="utf-8"
         )
