@@ -36,7 +36,7 @@ def register_picture_routes(
                 browse_pictures,
                 database,
                 memory is not None,
-                images is not None,
+                images,
                 q.strip(),
                 availability,
                 offset,

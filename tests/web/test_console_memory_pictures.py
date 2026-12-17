@@ -25,7 +25,8 @@ from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.heartbeat.inbox_images import InboxImageIndex
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
+from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
 from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.memory import MemoryIndex
@@ -88,6 +89,8 @@ def _picture_service(
     tmp_path: Path,
     assets: Path | None,
     configure: Callable[[FastAPI], None] | None = None,
+    *,
+    saved_incoming: bool = False,
 ) -> Iterator[PictureService]:
     clock = ManualClock(NOW)
     database = tmp_path / "pictures.sqlite"
@@ -143,6 +146,44 @@ def _picture_service(
             )
             assert message is not None
             images._save(message.id, attachment.file_id, "synthetic-space", (1.0, 0.0))
+        reader = None
+        if saved_incoming:
+            media = InboxMediaArchive(
+                database,
+                tmp_path / "saved",
+                clock,
+                max_bytes=1024,
+                total_bytes=4096,
+                retention_days=1,
+            )
+            original = inbox.add(
+                Perception(
+                    "qq",
+                    "synthetic",
+                    "合成原件",
+                    VisibilityScope.USER_ONLY,
+                    TrustLevel.VERIFIED_USER,
+                    route=MessageRoute("synthetic", "private", "saved", "archive"),
+                    attachments=(MediaReference("image", "left"), MediaReference("image", "right")),
+                ),
+                conversation_name="原件会话",
+            )
+            assert original is not None
+            for position, part in enumerate(original.perception.attachments):
+                media.save(original, part, image, "image/png")
+                note = InboxImageNote(
+                    "vlm", f"合成说明{position}" + ("长图注" * 180 if position else "")
+                )
+                assert inbox.save_image_note(original.id, original.perception, position, note)
+
+            async def read(
+                perception: Perception, part: MediaReference
+            ) -> tuple[bytes, str] | None:
+                assert original is not None and original.perception == perception
+                return media.read(original, part)
+
+            reader = read
+
         heartbeat = FakeHeartbeat()
         live = LiveEventHub()
         app = create_app(
@@ -156,6 +197,9 @@ def _picture_service(
             resource_images=images,
             resource_memory_dir=archive,
             resource_database=database,
+            inbox_store=inbox if saved_incoming else None,
+            allows_inbox_conversation=lambda key: key.recipient_id == "saved",
+            read_inbox_attachment=reader,
             clock=clock,
             live_events=live,
         )
@@ -301,6 +345,51 @@ await wait(() => tiles().some(tile => tile.querySelector('img')?.naturalWidth ==
         assert (
             client.get(f"/api/resources/media/{service.digest}").headers["content-type"]
             == "image/png"
+        )
+
+
+def test_picture_candidate_unindexed_archive_uses_authorized_original(
+    tmp_path: Path, picture_assets: Path
+) -> None:
+    with (
+        _picture_service(tmp_path, picture_assets, saved_incoming=True) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 390, 844) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=CONTROL)
+        _navigate(browser, FIXTURE)
+        _evaluate(
+            browser,
+            INPUT
+            + """
+await wait(() => tiles().length, '初读');
+const search = document.querySelector('input[type=search]');
+fill(search, '合成说明'); await sleep(16); search.form.requestSubmit();
+await wait(() => tiles().length === 2, '按合成图注搜索');
+for (const [position, caption] of ['合成说明0', '合成说明1'].entries()) {
+  tiles().find(tile => tile.getAttribute('aria-label')?.startsWith(caption)).click();
+  const dialog = await wait(() => document.querySelector('dialog[open]'), '打开原件 ' + position);
+  await wait(() => dialog.querySelector('img')?.naturalWidth === 40, '从授权会话加载图片');
+  if (!dialog.querySelector('img').src.includes('/images/' + position + '?') ||
+      dialog.scrollWidth > dialog.clientWidth + 1) throw Error('图片位置或详情宽度错误');
+  if (![caption, '原件会话', '尚未建立图片索引'].every(label => dialog.innerText.includes(label))) {
+    throw Error('图片详情不匹配');
+  }
+  if (button('查找相似图片')) throw Error('未建索引图片不能提供相似查询');
+  document.querySelector('[aria-label="关闭图片详情"]').click();
+  await wait(() => !document.querySelector('dialog[open]'), '关闭详情');
+}
+if (pictureRequests.some(url => url.startsWith('/api/resources/images?'))) {
+  throw Error('未建索引图片触发了相似查询');
+}
+""",
         )
 
 

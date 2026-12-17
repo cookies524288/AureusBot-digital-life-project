@@ -1,8 +1,23 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { browsePictures, pictureCapacity, pictureMedia, pictureSource, pictureTitle, type PictureSelection } from './picture-data'
+import { browsePictures, pictureCapacity, pictureIdentity, pictureIndexStatus, pictureMedia, pictureSource, pictureTitle, type PictureSelection } from './picture-data'
 
 afterEach(() => { vi.unstubAllGlobals() })
+
+test('unindexed pictures retain distinct original locations and explain similarity availability', () => {
+  const picture = { kind: 'inbox', id: null, position: 0, message_id: 25, index_status: 'missing',
+    text: '合成图注', conversation: '合成会话' } as const
+  expect(pictureIdentity(picture)).not.toBe(pictureIdentity({ ...picture, position: 1 }))
+  expect(pictureIdentity(picture)).not.toBe(pictureIdentity({ ...picture, message_id: 23 }))
+  expect(pictureIdentity(picture)).toBe(pictureIdentity({ ...picture, id: 7, index_status: 'ready' }))
+  expect(pictureSource(picture)).toBe('合成会话')
+  expect(pictureTitle(picture)).toBe('合成图注')
+  expect(pictureIndexStatus(picture)).toContain('尚未建立')
+  expect(pictureIndexStatus({ ...picture, index_status: 'disabled' })).toContain('模型')
+  expect(pictureIndexStatus({ ...picture, index_status: 'retry' })).toContain('重试')
+  expect(pictureIndexStatus({ ...picture, id: 7, index_status: 'ready' })).toBeUndefined()
+  expect(pictureIndexStatus({ id: 7, kind: 'archive' })).toBeUndefined()
+})
 
 test('图片列表保留搜索与原图筛选、分页；相似查询使用独立实际接口', async () => {
   const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: async () => ({ enabled: true, items: [], total: 0 }) })

@@ -15,6 +15,7 @@ from typing import Any
 from aureus.common import Clock, SystemClock
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.heartbeat.inbox_media import AttachmentReader
+from aureus.heartbeat.inbox_queries import read_attachment_note
 from aureus.heartbeat.inbox_store import (
     USER_VISIBLE_INBOX_MESSAGE,
     ConversationKey,
@@ -56,14 +57,20 @@ CREATE TABLE IF NOT EXISTS inbox_image_retries (
 )
 """,
 )
+_ALLOWED_CONVERSATION = """
+    JOIN inbox_conversations c ON c.id = m.conversation_id AND picture_allowed(
+        c.platform, c.account_id, c.kind, c.recipient_id, nullif(c.temporary_group_id,''))
+"""
+_VECTOR_POSITION = """
+    SELECT min(candidate.key) FROM json_each(m.attachments) candidate
+    WHERE candidate.value->>'$[0]' = 'image' AND candidate.value->>'$[1]' = v.attachment
+"""
 _SOURCE = f"""
     FROM inbox_image_vectors v
     JOIN inbox_messages m ON m.id = v.message_id AND {USER_VISIBLE_INBOX_MESSAGE}
         AND m.direction != 'recalled'
-    JOIN inbox_conversations c ON c.id = m.conversation_id
-    JOIN json_each(m.attachments) attachment ON attachment.key = (
-        SELECT min(candidate.key) FROM json_each(m.attachments) candidate
-        WHERE candidate.value->>'$[0]' = 'image' AND candidate.value->>'$[1]' = v.attachment)
+    {_ALLOWED_CONVERSATION}
+    JOIN json_each(m.attachments) attachment ON attachment.key = ({_VECTOR_POSITION})
     LEFT JOIN inbox_media_links link ON link.message_id=m.id AND link.position=attachment.key
         AND link.file_id=v.attachment
     LEFT JOIN inbox_media_assets asset ON asset.digest=link.digest AND asset.available
@@ -71,9 +78,10 @@ _SOURCE = f"""
 _MEDIA_FIELDS = """asset.digest, attachment.key AS position, c.platform, c.account_id,
     c.kind AS conversation_kind, c.recipient_id,
     nullif(c.temporary_group_id,'') AS temporary_group_id"""
-_PUBLIC_FIELDS = (
-    f"v.id, v.attachment, m.id AS message_id, m.timestamp, c.name AS conversation, {_MEDIA_FIELDS}"
-)
+_CAPTION = """CASE WHEN NOT coalesce(attachment.value->>'$[2]', 0)
+    THEN picture_caption(m.image_notes, attachment.key) END"""
+_PUBLIC_FIELDS = f"""v.id, v.attachment, m.id AS message_id, m.timestamp, c.name AS conversation,
+    {_CAPTION} AS text, {_MEDIA_FIELDS}"""
 _CONVERSATION_KEY = (
     "c.platform = ? AND c.account_id = ? AND c.kind = ? AND c.recipient_id = ? "
     "AND c.temporary_group_id = ?"
@@ -91,13 +99,30 @@ FROM candidates p JOIN inbox_conversations c ON c.id = p.conversation_id
 LEFT JOIN inbox_image_vectors v ON v.message_id = p.message_id AND v.attachment = p.file_id
 GROUP BY c.id, v.space
 """
-PICTURE_REFERENCES = (
-    f"""
-    SELECT 'inbox', v.id, unixepoch(m.timestamp, 'subsec'), c.name, NULL, NULL,
-           v.attachment, m.id, c.name, m.timestamp, {_MEDIA_FIELDS}
+# D401. A saved image and a vector are independent. Keep a position for each saved
+# attachment, and resolve older vector-only references against the current original.
+PICTURE_REFERENCES = f"""
+    SELECT 'inbox', v.id, unixepoch(m.timestamp, 'subsec'), coalesce({_CAPTION}, c.name),
+           NULL, NULL, coalesce(link.file_id, v.attachment), m.id, c.name, m.timestamp,
+           {_MEDIA_FIELDS}, picture_index_status(v.space, retry.retry_after)
+    FROM inbox_media_links link FULL OUTER JOIN inbox_image_vectors v
+        ON v.message_id = link.message_id AND v.attachment = link.file_id
+    JOIN inbox_messages m ON m.id = coalesce(link.message_id, v.message_id)
+        AND {USER_VISIBLE_INBOX_MESSAGE} AND m.direction = 'incoming'
+    {_ALLOWED_CONVERSATION}
+    JOIN json_each(m.attachments) attachment
+        ON attachment.key = coalesce(link.position, ({_VECTOR_POSITION}))
+        AND attachment.value->>'$[0]' = 'image'
+        AND attachment.value->>'$[1]' = coalesce(link.file_id, v.attachment)
+    LEFT JOIN inbox_media_assets asset ON asset.digest = link.digest AND asset.available
+    LEFT JOIN inbox_image_retries retry ON retry.message_id = m.id
+        AND retry.attachment = coalesce(link.file_id, v.attachment)
 """
-    + _SOURCE
-)
+
+
+def _picture_caption(raw: str, position: int) -> str | None:
+    note = read_attachment_note(raw, position)
+    return note.value if note and note.source == "vlm" and note.value.strip() else None
 
 
 class InboxImageIndex:
@@ -110,9 +135,11 @@ class InboxImageIndex:
         enabled: Callable[[], bool],
         *,
         clock: Clock | None = None,
+        allows: Callable[[ConversationKey], bool] | None = None,
     ) -> None:
         self._path, self._call, self._enabled = path, call, enabled
         self._clock = clock or SystemClock()
+        self._allows = allows
         # 后台回填持有这一批的写权；此时按需索引跳过，等下一轮回填统一处理。
         self._backfilling = False
         with write_transaction(path, operation="inbox_images.open") as connection:
@@ -123,6 +150,29 @@ class InboxImageIndex:
     def enabled(self) -> bool:
         """图片嵌入模型当前是否可用。"""
         return self._enabled()
+
+    def prepare_picture_queries(self, connection: Connection) -> None:
+        """Apply the current inbox route to both counts and rows in the read snapshot."""
+        enabled = self.enabled
+        now = self._clock.now().isoformat(timespec="microseconds")
+
+        def allowed(
+            platform: str, account: str, kind: str, recipient: str, group: str | None
+        ) -> bool:
+            return self._allows is None or self._allows(
+                ConversationKey(platform, account, kind, recipient, group)
+            )
+
+        def status(space: str | None, retry_after: str | None) -> str:
+            if space is not None:
+                return "ready"
+            if not enabled:
+                return "disabled"
+            return "retry" if retry_after and retry_after > now else "missing"
+
+        connection.create_function("picture_allowed", 5, allowed)
+        connection.create_function("picture_caption", 2, _picture_caption, deterministic=True)
+        connection.create_function("picture_index_status", 2, status, deterministic=True)
 
     async def index(self, perception: Perception, attachment: MediaReference, image: bytes) -> None:
         """收到有效图片时保存向量；被网关拒绝或模型失败时保留原消息。"""
@@ -375,6 +425,7 @@ class InboxImageIndex:
     def browse_page(self, before: int | None, limit: int) -> tuple[list[dict[str, Any]], int]:
         """返回收件箱图片当前页和不受翻页游标影响的总条数。"""
         with closing(open_connection(self._path)) as connection:
+            self.prepare_picture_queries(connection)
             connection.execute("BEGIN")
             total = connection.execute("SELECT count(*) " + _SOURCE).fetchone()[0]
             rows = connection.execute(
@@ -391,6 +442,8 @@ class InboxImageIndex:
         from heapq import nlargest
 
         with closing(open_connection(self._path)) as connection:
+            self.prepare_picture_queries(connection)
+            connection.execute("BEGIN")
             source = connection.execute(
                 "SELECT v.vector, v.space " + _SOURCE + " WHERE v.id = ?", (source_id,)
             ).fetchone()

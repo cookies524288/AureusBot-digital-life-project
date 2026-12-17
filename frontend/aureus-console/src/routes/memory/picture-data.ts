@@ -8,8 +8,9 @@ export type PictureSize = keyof typeof pictureSizes
 export type PictureAvailability = '' | 'archived' | 'reference'
 
 export interface PictureEntry {
-  id: number
+  id: number | null
   kind?: 'archive' | 'inbox'
+  index_status?: 'ready' | 'missing' | 'disabled' | 'retry' | null
   text?: string | null
   conversation?: string | null
   timestamp?: string | null
@@ -60,6 +61,19 @@ export function pictureTitle(item: PictureEntry) {
   return item.text || item.conversation || '未填写描述'
 }
 
+export function pictureIdentity(item: PictureEntry) {
+  if (item.message_id != null && item.position != null) return `inbox-${item.message_id}-${item.position}`
+  return `${item.kind ?? 'inbox'}-${item.id}`
+}
+
+export function pictureIndexStatus(item: PictureEntry) {
+  if (item.kind !== 'inbox' || item.score !== undefined) return undefined
+  if (item.index_status === 'disabled') return '图片嵌入模型不可用，暂时无法查找相似图片。'
+  if (item.index_status === 'retry') return '图片索引建立失败，等待后台重试。'
+  if (item.id == null || item.index_status === 'missing') return '尚未建立图片索引，暂时无法查找相似图片。'
+  return undefined
+}
+
 export function pictureMedia(item: PictureEntry) {
   if (item.platform && item.account_id && item.conversation_kind && item.recipient_id && item.message_id && item.position != null) {
     const scope = conversationScope({ platform: item.platform, account_id: item.account_id, kind: item.conversation_kind,
@@ -71,7 +85,7 @@ export function pictureMedia(item: PictureEntry) {
 
 export function pictureSource(item: PictureEntry) {
   const source = item.source
-  if (!source) return undefined
+  if (!source) return item.conversation && item.conversation !== item.text ? item.conversation : undefined
   const instances: Record<string, string> = { aureus: 'Aureus', 'a-memorix-bundle': '记忆包' }
   const kinds: Record<string, string> = { image_assets: '图片资产', images: '图片' }
   const kind = source.table ?? source.kind
