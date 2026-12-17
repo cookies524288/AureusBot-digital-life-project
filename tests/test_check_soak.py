@@ -127,8 +127,10 @@ def test_strict_accepts_exact_limit_and_preserves_independent_measurements(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     first, second = _at_limit()
-    first.update(active_tasks=4, python_heap_bytes=2048, resident_bytes=35000)
-    second.update(database_bytes=8192, resident_bytes=40000)
+    first.update(
+        active_tasks=4, python_heap_bytes=2048, resident_bytes=35000, wal_bytes=0, shm_bytes=32768
+    )
+    second.update(database_bytes=8192, resident_bytes=40000, wal_bytes=8256, shm_bytes=0)
     first_save, second_save = first["writes"]["save"], second["writes"]["save"]
     first_save.update(max_queue_wait_ms=400, count=2)
     second_save.update(max_queue_wait_ms=0, max_wait_ms=1500)
@@ -153,6 +155,17 @@ def test_strict_accepts_exact_limit_and_preserves_independent_measurements(
     assert resources["python_heap_bytes"]["last"] == 1024
     assert resources["database_bytes"]["max"] == 8192
     assert resources["resident_bytes"]["max_window"] == 2
+    assert resources["wal_bytes"] == {
+        "first": 0,
+        "first_window": 1,
+        "last": 8256,
+        "last_window": 2,
+        "max": 8256,
+        "max_window": 2,
+        "samples": 2,
+    }
+    assert resources["shm_bytes"]["first"] == resources["shm_bytes"]["max"] == 32768
+    assert resources["shm_bytes"]["last"] == 0 and resources["shm_bytes"]["max_window"] == 1
     saved = result["writes"]["save"]
     assert saved["max_wait_ms"] == 1500 and saved["max_wait_window"] == 2
     assert saved["max_queue_wait_ms"] == 400 and saved["max_queue_wait_window"] == 1
@@ -205,6 +218,7 @@ def test_partial_legacy_evidence_never_approves_strict_performance(
     assert result["failed_write_windows"] == int(failure)
     assert result["writes"]["review"]["failed_count"] is None
     assert "resident_bytes" not in result["resources"]
+    assert "wal_bytes" not in result["resources"] and "shm_bytes" not in result["resources"]
     assert _run(report, "--strict") == 1
     assert json.loads(capsys.readouterr().out) == result
 
@@ -292,6 +306,13 @@ def test_request_max_peak_keeps_first_window_on_tie(tmp_path: Path) -> None:
         ("writes.save.max_held_sample.phases_ms.begin", False),
         ("active_tasks", True),
         ("database_bytes", 0),
+        ("wal_bytes", True),
+        ("wal_bytes", -1),
+        ("wal_bytes", None),
+        ("shm_bytes", False),
+        ("shm_bytes", -1),
+        ("shm_bytes", None),
+        ("shm_bytes", 0.0),
         ("python_heap_bytes", -1),
         ("resident_bytes", False),
         ("resident_bytes", 0),

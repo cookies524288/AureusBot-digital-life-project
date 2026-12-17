@@ -15,6 +15,7 @@ from scripts.bench_web_load import Scale
 _SCALE_KEYS = {item.name for item in fields(Scale)}
 _PHASE_KEYS = {item.name.removesuffix("_seconds") for item in fields(WritePhases)}
 _LATENCIES = ("p50_ms", "p95_ms", "p99_ms", "max_ms")
+_SIDECAR_SIZES = ("wal_bytes", "shm_bytes")
 
 
 def _read_row(line: bytes) -> dict[str, Any]:
@@ -144,12 +145,21 @@ class _Summary:
 
     def add_resources(self, row: dict[str, Any], window: int) -> None:
         """Record only observed values, including the first window of each peak."""
-        for key in ("active_tasks", "python_heap_bytes", "database_bytes", "resident_bytes"):
+        for key in (
+            "active_tasks",
+            "python_heap_bytes",
+            "database_bytes",
+            "resident_bytes",
+            *_SIDECAR_SIZES,
+        ):
             value = row.get(key)
             if key == "resident_bytes" and value is None:
                 continue
-            if type(value) is not int or value <= 0:
-                raise ValueError(f"{key} 必须为正整数")
+            if key in _SIDECAR_SIZES and key not in row:
+                continue
+            minimum = 0 if key in _SIDECAR_SIZES else 1
+            if type(value) is not int or value < minimum:
+                raise ValueError(f"{key} 必须为不小于 {minimum} 的整数")
             trend = self.resources.setdefault(
                 key, {"first": value, "first_window": window, "samples": 0}
             )

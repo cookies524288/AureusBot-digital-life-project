@@ -882,6 +882,15 @@ if sys.platform == "win32":
     _memory_info.restype = wintypes.BOOL
 
 
+def _sidecar_size(database: Path, suffix: str) -> int:
+    """Measure SQLite sidecars without opening the database or triggering a checkpoint."""
+    try:
+        return database.with_name(database.name + suffix).stat().st_size
+    except FileNotFoundError:
+        # SQLite can remove either file as the last connection closes.
+        return 0
+
+
 def _resident_bytes() -> int | None:
     """Sample the current process working set at the window boundary on Windows."""
     if sys.platform != "win32":
@@ -1029,6 +1038,8 @@ class WindowReport:
             python_heap_bytes=tracemalloc.get_traced_memory()[0],
             resident_bytes=_resident_bytes(),
             database_bytes=environment.paths.database_file.stat().st_size,
+            wal_bytes=_sidecar_size(environment.paths.database_file, "-wal"),
+            shm_bytes=_sidecar_size(environment.paths.database_file, "-shm"),
             ok=bool(endpoints) and not missing and not stats.failures,
         )
         self.stream.write(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n")

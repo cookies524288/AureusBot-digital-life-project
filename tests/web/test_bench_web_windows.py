@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import asdict, replace
 from io import StringIO
+from os import stat_result
 from pathlib import Path
 from threading import Event, Thread, current_thread
 from types import SimpleNamespace
@@ -489,3 +490,56 @@ async def test_window_rejects_missing_or_failed_sample(tmp_path: Path, failure: 
         with pytest.raises(RuntimeError, match="第 2 窗"):
             report.write(environment, [endpoint], stats, writes, 1, True)
         assert not json.loads(stream.getvalue().splitlines()[-1])["ok"]
+
+
+@pytest.mark.asyncio
+async def test_window_samples_live_sqlite_sidecars_and_their_removal(tmp_path: Path) -> None:
+    environment = Mock(spec=bench.BenchEnvironment)
+    environment.paths = bench.AureusPaths(tmp_path)
+    database = environment.paths.database_file
+    database.parent.mkdir(parents=True)
+    wal = database.with_name(database.name + "-wal")
+    shm = database.with_name(database.name + "-shm")
+    endpoint = Mock(spec=bench.Endpoint)
+    endpoint.name = "feed"
+    stream = StringIO()
+    report = bench.WindowReport(stream, 1, SCALE, 2)
+
+    def sample() -> None:
+        stats = bench.RequestStats()
+        stats.add(endpoint.name, 10, 200)
+        report.write(environment, [endpoint], stats, bench.WriteStats(), 1, True)
+
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        connection.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY)")
+        connection.commit()
+        main_size = database.stat().st_size
+        wal_size, shm_size = wal.stat().st_size, shm.stat().st_size
+        assert wal_size > 0 and shm_size > 0
+        sample()
+        # Copying pages back to the main file would change the workload under test.
+        assert database.stat().st_size == main_size
+    assert not wal.exists() and not shm.exists()
+    sample()
+    first, last = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert first["database_bytes"] == main_size
+    assert first["wal_bytes"] == wal_size and first["shm_bytes"] == shm_size
+    assert last["database_bytes"] == database.stat().st_size
+    assert last["wal_bytes"] == last["shm_bytes"] == 0
+
+
+def test_sidecar_permission_error_is_not_reported_as_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "example.db"
+    stat = Path.stat
+
+    def deny_wal(path: Path, *, follow_symlinks: bool = True) -> stat_result:
+        if path.name == "example.db-wal":
+            raise PermissionError("synthetic denial")
+        return stat(path, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", deny_wal)
+    with pytest.raises(PermissionError, match="synthetic denial"):
+        bench._sidecar_size(database, "-wal")
