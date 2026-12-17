@@ -485,7 +485,6 @@ class ConversationPlanning:
             for tool in visible_tools
         )
         jargon = await self._recall._jargon_reference(job, recall.jargon)
-        heuristic = recall.heuristic
         heuristic_recall, initial_hits = await self._recall.plan_material(
             job, recall, self._timezone
         )
@@ -645,7 +644,7 @@ class ConversationPlanning:
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             request = await self._context._with_vision(job, request)
-            block = await self._recall.brief_profiles(job, heuristic, len(heuristic_recall))
+            block = await self._recall.brief_profiles(job, recall, len(heuristic_recall))
             if block:
                 request = replace(request, prompt=join_prompt([request.prompt, block]))
             await self._recall._require_current_recall(job, recall)

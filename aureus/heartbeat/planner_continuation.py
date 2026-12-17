@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field, replace
 
+from aureus.heartbeat.heuristic_recall import PersonProfileSummary, PrefetchKey
 from aureus.heartbeat.tool_result_store import ToolResultStore
 from aureus.memory import MemoryHit, SummaryScope
 from aureus.memory.language_matching import LanguageEntry
@@ -10,11 +11,14 @@ from aureus.organs import ToolExchange
 
 @dataclass(frozen=True)
 class RecallEvidence:
-    """Keep the source checks for a query with its original conversation."""
+    """Keep selected sources with the conversation in which they were shown."""
 
     session: str
     scope: SummaryScope | None
     hits: tuple[MemoryHit, ...]
+    briefs: tuple[PrefetchKey, tuple[PersonProfileSummary, ...]] | None = field(
+        default=None, repr=False
+    )
 
 
 @dataclass(frozen=True)

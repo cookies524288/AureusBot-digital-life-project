@@ -35,7 +35,7 @@ from aureus.heartbeat.heuristic_recall import (
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
 from aureus.heartbeat.memory_summary_source import summary_scope_for
-from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords
 from aureus.heartbeat.session_notes import SessionSettingsStore
@@ -143,23 +143,24 @@ class ConversationRecall:
             status.automatic = "自动召回没有匹配"
         return text, (*memories, *shown_facts)
 
-    async def brief_profiles(
-        self, job: _ReplyJob, heuristic: HeuristicRecallResult | None, used: int
-    ) -> str:
+    async def brief_profiles(self, job: _ReplyJob, recall: _RoundRecall, used: int) -> str:
         """Check the current page, then count only profiles in the formatted block."""
-        key = job.recall_key
+        key, heuristic = job.recall_key, recall.heuristic
         self.status.profiles = self.status.eligible_profiles = 0
-        if not (heuristic and heuristic.profiles and key and self._can_recall_profiles()):
+        if not (heuristic and heuristic.profiles and key):
             return ""
         window = job.window_people
         allowed = tuple(p for p in heuristic.profiles if window is None or p.person_id in window)
-        profiles = await asyncio.to_thread(self._current_profile_summaries, key, allowed)
-        if not profiles or not self._route_allowed_for_recall(key):
-            return ""
+        profiles = await self._verified_briefs(key, allowed)
         self.status.eligible_profiles = len(profiles)
-        block, self.status.profiles = format_brief_profiles(
+        block, shown = format_brief_profiles(
             profiles, self.natural_recall_chars - used - (2 if used else 0)
         )
+        self.status.profiles = len(shown)
+        if shown:
+            batch = RecallEvidence(job.session_scope, job.summary_scope, (), (key, shown))
+            if batch not in recall.retained:
+                recall.retained = (*recall.retained, batch)
         return block
 
     async def call_with_recall(
@@ -339,6 +340,18 @@ class ConversationRecall:
             use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
         )
 
+    async def _verified_briefs(
+        self, key: PrefetchKey, profiles: tuple[PersonProfileSummary, ...]
+    ) -> tuple[PersonProfileSummary, ...]:
+        if (
+            not profiles
+            or not self._can_recall_profiles()
+            or not self._route_allowed_for_recall(key)
+        ):
+            return ()
+        current = await asyncio.to_thread(self._current_profile_summaries, key, profiles)
+        return current if self._route_allowed_for_recall(key) else ()
+
     def _current_profile_summaries(
         self, key: PrefetchKey, profiles: tuple[PersonProfileSummary, ...]
     ) -> tuple[PersonProfileSummary, ...]:
@@ -356,15 +369,7 @@ class ConversationRecall:
             if current is None or current[0].id != profile.person_id:
                 continue
             _, group = current
-            platforms = tuple(item for item in profile.platforms if item in group.platforms)
-            relationship_state = group.common.get("relationship_state", "")
-            summary = replace(
-                profile,
-                platforms=platforms,
-                relationship_state=relationship_state
-                if relationship_state == profile.relationship_state
-                else "",
-            )
+            summary = profile.current(group)
             if summary.text:
                 seen.update(group.person_ids)
                 verified.append(summary)
@@ -873,6 +878,10 @@ class ConversationRecall:
             jargon = (*jargon, *current.jargon)
         for batch in batches:
             await self._require_sources(batch.session, batch.scope, batch.hits)
+            if batch.briefs:
+                key, shown = batch.briefs
+                if await self._verified_briefs(key, shown) != shown:
+                    raise _SummaryRecallChangedError
         if jargon:
             language = self._capabilities._language
             if language is None or not self._can_recall_language():
