@@ -1,5 +1,10 @@
 # Phase 3 Handoff
 
+## Typo correction delay
+
+[D397](tasks/supplemental.md#typo-correction-delay) is ready for implementation.
+Use the existing receipt queue. Keep explicit recall delays intact.
+
 ## Console scroll edge blur
 
 The maintainer accepted the [D396](tasks/supplemental.md#console-scroll-edge-blur)

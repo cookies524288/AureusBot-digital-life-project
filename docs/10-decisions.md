@@ -21,7 +21,7 @@
 | Core principles (independent process / no decoration / organs only advise / clock / data root) | D1, D5, D6, D26, D28, D31, D38 | [Archive D1–D200](decisions-archive-d1-d200.md) |
 | Development and delivery workflow (design-implementation-review / no fallbacks / small serial merges / model responsibilities) | D75, D77, D78, D102–D104, D112 | [Archive D1–D200](decisions-archive-d1-d200.md) |
 | Memory and learning (working-memory boundaries / reranker / hybrid retrieval / corpus curation / `focus` curated working memory / online-learning alignment) | D125, D218, D293, D294, D296, D336, D337, D345, D356, D359, D360, D372, D373 | Archive + this page |
-| Relationships, monologue, and expression (social ledger / inner monologue / session prompts / tone correction / profile recall and relationship semantics / typo frequency) | D295, D297–D299, D301–D304, D309, D320, D354, D357, D358, D394 | This page |
+| Relationships, monologue, and expression (social ledger / inner monologue / session prompts / tone correction / profile recall and relationship semantics / typo frequency) | D295, D297–D299, D301–D304, D309, D320, D354, D357, D358, D394, D397 | This page |
 | Human-like behavior and active drives (expectation gaps / multiple targets / weariness / circadian rhythm / global boredom / flow coupling / minimal lobby wake-up closure) | D338, D341–D345 | This page |
 | Planner subagents and non-blocking background dispatch (slim main planner / single-round concurrency and waiting / dependency switch) | D339 | This page |
 | Planner simulated-platform frontend UI (pseudo-CLI paged viewport / cross-platform directory / native actions / monitor pseudo-CLI window / viewport synchronization and wake-up) | D340, D345, D355, D360 | This page |
@@ -677,3 +677,7 @@ The shared eight-item limit can discard a recent thought before it has a chance 
 ### D396 · Blur the top edge of scrolling console content (2026-12-17)
 
 Use one shared, stationary blur that fades downward over the first line or two of moving content. Place it just inside the actual scrolling area so fixed controls stay sharp even when headers wrap. Clear it at the top so the first row remains fully readable. Preserve D329 scrolling, layout measurements and theme colors. See the [supplemental task](tasks/supplemental.md#console-scroll-edge-blur).
+
+### D397 · Vary the delay before correcting a typo (2026-12-17)
+
+Give each D299 correction a short pause so it takes a moment to notice the typo. Schedule direct, quoted and recall corrections uniformly 1–2.5 seconds after the relevant delivery receipt, or after all receipts for a deferred correction. An explicit `chinese_typo.recall_delay_seconds` still replaces the default for recalls alone. Resend only after a successful recall without adding another delay. See the [supplemental task](tasks/supplemental.md#typo-correction-delay).

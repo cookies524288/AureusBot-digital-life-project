@@ -1,5 +1,37 @@
 # Supplemental Tasks and Historical Acceptance
 
+## Typo correction delay
+
+Status: Ready for implementation (Phase 3 supplement to 3.160, D397)
+
+### Goal and Acceptance
+
+Schedule each direct, quoted or recall correction once, using a uniform
+random delay of 1–2.5 seconds from confirmed delivery. For deferred plans,
+start after all segments are confirmed. Keep the original typo as the target.
+
+### Scope and Configuration
+
+Reuse the typo generator's random source, the heartbeat clock and the
+existing queue in `aureus/heartbeat/heartbeat_delivery.py`. Preserve explicit
+`chinese_typo.recall_delay_seconds` values including zero for recalls alone.
+Clarify the existing setting in the console hint, example and handbook.
+
+### Out of Scope
+
+Changing typo generation, weights, the disabled default, delivery checks,
+or the resend after a successful recall. No new settings or timers.
+
+### Self-Check
+
+- [ ] Exercise all three modes and timing boundaries with a fake clock.
+- [ ] Verify deferral, duplicate receipts, no correction and recall overrides.
+- [ ] Check the affected Python files, handbook export and document hygiene.
+
+### Acceptance Review
+
+Pending offline review.
+
 ## Console scroll edge blur
 
 Status: Complete (offline acceptance, Phase 3 supplement to 3.186, D396)
