@@ -1,4 +1,4 @@
-"""在隔离库验证先迁入后绑定、QQ 重启回放与共享召回额度。"""
+"""Replay QQ binding and restart with an independent budget for natural recall."""
 
 import asyncio
 import json
@@ -33,8 +33,9 @@ from tests.heartbeat.test_judging_flow import NOW
 QUESTION = "我说过 信物？"
 OWNER_FACT = "重要信物放在青铜匣。"
 CONTACT_FACT = "纪念信物收在白玉瓶。"
-SHARED_BUDGET = 900
+NATURAL_RECALL_LIMIT = 900
 RECALL_HEADING = "【启发式记忆·内部参考】"
+BRIEF_HEADING = "【人物画像（简略）·内部参考】"
 
 
 def stage_people(tmp_path: Path) -> Path:
@@ -84,7 +85,7 @@ def stage_people(tmp_path: Path) -> Path:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("focus_full", [True, False], ids=["default-full", "room-for-recall"])
+@pytest.mark.parametrize("focus_full", [True, False], ids=["default-full", "reduced-context"])
 async def test_verified_qq_recalls_imported_person_after_restart(
     tmp_path: Path, focus_full: bool
 ) -> None:
@@ -235,15 +236,22 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                 assert "mai_messages/" not in text
                 assert "信物藏在青铜匣" not in text and "信物藏在白玉瓶" not in text
                 assert "孤立画像" not in text and command not in text
-                assert (OWNER_FACT in text) == (not is_contact and (number == 11 or not focus_full))
-                assert (CONTACT_FACT in text) == (is_contact and not focus_full)
+                assert (OWNER_FACT in text) is not is_contact
+                assert (CONTACT_FACT in text) is is_contact
+                sections = [
+                    block
+                    for block in text.split("\n\n")
+                    if block.startswith((RECALL_HEADING, BRIEF_HEADING, "事实召回（独立配额）\n"))
+                ]
+                [recall] = [block for block in sections if block.startswith(RECALL_HEADING)]
+                assert (CONTACT_FACT if is_contact else OWNER_FACT) in recall
+                assert len("\n\n".join(sections)) <= NATURAL_RECALL_LIMIT
                 if is_contact:
                     if focus_full:
                         working_context = next(
                             line for line in text.splitlines() if line.startswith('{"精选消息"')
                         )
-                        assert len(working_context) >= SHARED_BUDGET
-                        assert RECALL_HEADING not in text
+                        assert len(working_context) > NATURAL_RECALL_LIMIT
                         items = json.loads(working_context)["精选消息"]
                         assert [(item["source_kind"], item["content"]) for item in items] == [
                             ("inbox", QUESTION),
@@ -257,9 +265,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                     else:
                         heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
                         working_context = f"{heading}\n{focus_json}"
-                        recall = text[text.index(RECALL_HEADING) :].split("\n\n", 1)[0]
-                        assert CONTACT_FACT in recall
-                        assert len(working_context) + len(recall) <= SHARED_BUDGET
+                        assert len(working_context) < NATURAL_RECALL_LIMIT
     people.open()
     try:
         bound = people.find("qq", "2100")
