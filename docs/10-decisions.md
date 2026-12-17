@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| SQLite checkpoint scheduling experiment | D209, D387, D388, D405 | [3.246](tasks/3.246-governance.md#f-bounded-checkpoint-experiment-d405) |
 | Inbox unread counts at large scale | D386, D404 | [3.246](tasks/3.246-governance.md) |
 | Manual Windows quality workflow | D387, D403 | [Developer guide](11-dev-guide.md) |
 | Shared natural recall count | D402 | [Phase 3 supplement](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#shared-natural-recall-count) |
@@ -77,3 +78,7 @@ The maintainer authorizes agents to dispatch and rerun the [Windows quality work
 ### D404 · Index visible incoming messages for unread counts (2026-12-17)
 
 The 3.246 million-message replay missed the 500 ms target for the conversation list. Almost all query time went to counting unread messages. Extend D386 with a partial index on conversation ID for incoming messages visible to the user. SQLite orders equal keys by row ID, so the unread cursor can restrict the scan to a compact range. Select this index explicitly for that count because the optimizer otherwise chooses the wider covering index. The trade-off is one index build during migration and additional storage and maintenance on incoming writes. Keep the existing indexes for other queries and preserve visibility, avatars, ordering and precise counts without cached state.
+
+### D405 · Test bounded SQLite checkpoint scheduling before any adoption (2026-12-18)
+
+The maintainer approved a controlled synthetic comparison after the current endurance run. The write-ahead log grew to 4.10 GB in under eight hours, and some long commits overlapped high disk latency. Compare the same workload with and without scheduled checkpoints. Preserve WAL, synchronous NORMAL, automatic checkpoints, the 250 ms limit, timing boundaries, and request and failure checks. Do not change production policy unless the comparison shows a repeatable benefit without compromising durability, responsiveness, recovery or shutdown. This decision authorizes the experiment and conditional adoption. It does not declare the write tail resolved.
