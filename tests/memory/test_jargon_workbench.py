@@ -19,6 +19,7 @@ from aureus.memory import (
 )
 from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_import import JARGON_TABLE, import_entry_key
+from aureus.memory.language_matching import format_language, match_jargons
 from aureus.web.learning_workbench_service import LearningWorkbench
 
 KIND = LanguageKind.JARGON
@@ -94,6 +95,34 @@ def _fixtures(path: Path) -> LearningWorkbench:
         ManualClock(NOW),
         lambda: {"origin": "来源", "online": "在线", "two": "第二个群"},
     )
+
+
+def test_reference_matches_the_full_mixed_catalog(tmp_path: Path) -> None:
+    path = tmp_path / "memory.db"
+    _fixtures(path)
+    store = LanguageStore(path)
+    store.add_entry(KIND, LanguageContent("new word", "first sense"))
+    store.add_entry(KIND, LanguageContent("new word", "second sense"))
+    messages = ["观察词 在线词 导入词 可复用 待维护 Straße 待移除 无义项 NEW\tword"]
+
+    def check_reference(texts: list[str]) -> None:
+        expected = match_jargons(texts, store.entries(KIND), {})
+        keys: list[str] = []
+        result = store.jargon_reference(texts, selected_keys=keys)
+        assert result == format_language(expected, jargon=True)
+        assert keys == [entry.entry_key for entry in expected]
+
+    check_reference(messages)
+    originals = store.entries(KIND)
+    assert len(originals) == 6
+    assert {row.text for row in originals} == {"观察词", "在线词", "导入词", "可复用", "new word"}
+    for index, row in enumerate(originals):
+        assert store.update_entry(
+            KIND, row.entry_key, LanguageContent("Mixed term", f"corrected {index}"), True
+        )
+    check_reference(messages)
+    check_reference(["MIXED\nterm"])
+    assert not store.jargon_reference(messages)
 
 
 def test_jargon_page_matches_previous_projection(tmp_path: Path) -> None:

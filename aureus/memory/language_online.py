@@ -166,6 +166,20 @@ def _evidence(connection: Connection, term_id: int) -> Sequence[Row]:
     ).fetchall()
 
 
+def jargon_support(
+    connection: Connection, term_id: int, check: EvidenceCheck | None
+) -> tuple[int, bool]:
+    """Return the current count and publication support without loading fragments."""
+    rows = connection.execute(
+        """SELECT scope, record_id, source_key FROM language_online_evidence
+           JOIN language_online_terms ON id = term_id
+           JOIN language_observations USING (source_key) WHERE term_id = ?""",
+        (term_id,),
+    ).fetchall()
+    keys = [row["source_key"] for row in _current(connection, rows, check)]
+    return len(keys), bool(_supported(_latest_decision(connection, term_id), keys, len(rows)))
+
+
 def online_entries(
     connection: Connection, kind: str, check: EvidenceCheck | None
 ) -> Iterator[LanguageEntry]:

@@ -26,6 +26,7 @@ from aureus.memory.expression_quality import (
     save_quality_decision,
     save_quality_term,
 )
+from aureus.memory.jargon_workbench import jargon_candidates
 from aureus.memory.language_import import (
     EXPRESSION_TABLE,
     ImportedLanguageRow,
@@ -838,7 +839,10 @@ class LanguageStore(LanguageWorkbenchStore):
         selected_keys: list[str] | None = None,
     ) -> str:
         """生成规划与回复的黑话参考，按统一库的高频词加权。"""
-        with closing(open_connection(self._path)) as connection:
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            entries = jargon_candidates(connection, texts, self.learning_evidence_current)
+            if not entries:
+                return ""
             frequencies = imported_frequencies(connection)
             rows = connection.execute(
                 """SELECT term, rank, occurrence_count FROM (
@@ -860,7 +864,6 @@ class LanguageStore(LanguageWorkbenchStore):
                 current = TermFrequency(row["rank"], row["occurrence_count"])
                 if previous is None or current.count > previous.count:
                     frequencies[key] = current
-        entries = self.entries(LanguageKind.JARGON)
         matches = match_jargons(texts, entries, frequencies)
         reference = format_language(matches, jargon=True)
         if reference and selected_keys is not None:

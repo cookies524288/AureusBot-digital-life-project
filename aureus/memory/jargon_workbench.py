@@ -1,9 +1,9 @@
-"""在权威语言库分页查询工作台黑话，不水合页外条目的证据。"""
+"""Project the effective jargon catalog for recall and workbench pagination."""
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from sqlite3 import Connection
 
 from aureus.memory.language_import import (
@@ -15,8 +15,15 @@ from aureus.memory.language_import import (
     imported_author_sql,
     packaged_jargon_status,
 )
-from aureus.memory.language_matching import MIN_JARGON_EVIDENCE, JargonStatus, LanguageAuthor
-from aureus.memory.language_online import EvidenceCheck, support_count
+from aureus.memory.language_matching import (
+    MIN_JARGON_EVIDENCE,
+    JargonStatus,
+    LanguageAuthor,
+    LanguageEntry,
+    message_text,
+    normalize,
+)
+from aureus.memory.language_online import EvidenceCheck, jargon_support
 from aureus.memory.learning_workbench_ids import report_missing
 
 
@@ -51,20 +58,15 @@ class JargonFilters:
     created_by: LanguageAuthor | None = None
 
 
-_CATALOG = f"""
+# The order columns preserve _read_entries' tie order. Online counts and decisions
+# are provisional until the matching row's originals have been checked.
+_SOURCES = f"""
 WITH observed AS (
     SELECT entry.id, entry.text, entry.detail, (
         SELECT count(*) FROM language_evidence AS evidence
         JOIN language_observations USING (source_key) WHERE evidence.entry_id = entry.id
     ) AS count
     FROM language_entries AS entry WHERE entry.kind = 'jargon'
-), online AS (
-    SELECT term.id, term.text, term.scope, (
-        SELECT json_group_array(CASE WHEN jargon_current(term.scope, source_key, record_id)
-            THEN source_key END) FROM language_online_evidence AS evidence
-        JOIN language_observations USING (source_key) WHERE evidence.term_id = term.id
-    ) AS evidence
-    FROM language_online_terms AS term WHERE term.kind = 'jargon'
 ), imported AS (
     SELECT instance, source_key, count,
            coalesce(nullif(text, ''), jargon_import_text(raw_values, 'content')) AS text,
@@ -74,31 +76,31 @@ WITH observed AS (
            {imported_author_sql("raw_values")} AS created_by
     FROM language_import_rows WHERE table_name = :import_table AND {VISIBLE_IMPORT_JARGON}
 ), sources(entry_key, text, detail, count, origin, digest, pending, classification,
-           created_at, created_by) AS (
+           created_at, created_by, source_order, item_order, suborder) AS (
     SELECT json_array('observed', id), text, detail, count, NULL, NULL, 0, 'confirmed',
-           NULL, 'AI'
+           NULL, 'AI', 1, id, NULL
     FROM observed WHERE count >= :minimum_evidence
     UNION ALL
     SELECT 'online:' || term.id, term.text, coalesce(decision.meaning, ''),
-           jargon_count(term.evidence),
+           NULL,
            term.scope, NULL, 0, CASE decision.outcome WHEN 'accepted' THEN 'confirmed'
-               WHEN 'similar' THEN 'non_jargon' ELSE 'candidate' END, NULL, 'AI'
-    FROM online AS term LEFT JOIN language_jargon_decisions AS decision
+               WHEN 'similar' THEN 'non_jargon' ELSE 'candidate' END, NULL, 'AI', 2, term.id, NULL
+    FROM language_online_terms AS term LEFT JOIN language_jargon_decisions AS decision
         ON decision.term_id = term.id AND decision.evidence_count = (
             SELECT max(evidence_count) FROM language_jargon_decisions WHERE term_id = term.id
             AND outcome IN ('accepted', 'similar')
-        ) AND jargon_supported(term.evidence, decision.evidence_count, (
-            SELECT source_keys FROM language_jargon_support WHERE term_id = term.id
-            AND evidence_count = decision.evidence_count
-        ))
-    WHERE json_array_length(term.evidence) > 0
+        )
+    WHERE term.kind = 'jargon' AND EXISTS (
+        SELECT 1 FROM language_online_evidence AS evidence
+        JOIN language_observations USING (source_key) WHERE evidence.term_id = term.id
+    )
     UNION ALL
     SELECT jargon_import_key(instance, source_key), text, detail, count + (
         SELECT count(*) FROM language_import_observations AS evidence
         JOIN language_observations AS sample ON sample.source_key = evidence.observation_key
         WHERE evidence.instance = imported.instance AND evidence.table_name = :import_table
           AND evidence.source_key = imported.source_key
-    ), NULL, NULL, 0, classification, created_at, created_by
+    ), NULL, NULL, 0, classification, created_at, created_by, 3, instance, source_key
     FROM imported WHERE text <> ''
     UNION ALL
     SELECT 'package:' || package.digest, package.text, package.detail, package.count, NULL,
@@ -106,69 +108,132 @@ WITH observed AS (
                SELECT 1 FROM language_reusable_packages AS reusable
                WHERE reusable.digest = package.digest
            ), jargon_package_status(package.original), NULL,
-           {imported_author_sql("package.original")}
+           {imported_author_sql("package.original")}, 4, package.digest, NULL
     FROM language_package_rows AS package
     WHERE package.kind = 'jargon'
     UNION ALL
     SELECT json_array('manual', id), text, detail, 0, NULL, NULL, 0,
-           CASE WHEN detail <> '' THEN 'confirmed' ELSE 'candidate' END, NULL, 'MANUAL'
+           CASE WHEN detail <> '' THEN 'confirmed' ELSE 'candidate' END,
+           NULL, 'MANUAL', 5, -id, NULL
     FROM language_manual WHERE kind = 'jargon'
-), visible AS (
-    SELECT identifier.id, sources.entry_key, sources.digest, sources.count, sources.pending,
-           coalesce(edit.text, sources.text) AS text,
-           CASE WHEN edit.text IS NULL THEN sources.detail ELSE edit.detail END AS detail,
-           CASE WHEN meta.entry_key IS NULL THEN sources.origin ELSE meta.origin_scope END
-               AS origin,
-           coalesce(meta.created_at, sources.created_at) AS created_at, sources.created_by,
-           NOT :removed AND NOT sources.pending AND edit.is_enabled IS NOT 0 AS enabled,
-           coalesce((SELECT status FROM language_jargon_reviews
-                    WHERE entry_key = sources.entry_key ORDER BY id DESC LIMIT 1),
-                    sources.classification) AS classification
+), effective AS (
+    SELECT sources.*, edit.text IS NOT NULL AS edited,
+           coalesce(edit.text, sources.text) AS current_text,
+           CASE WHEN edit.text IS NULL THEN sources.detail ELSE edit.detail END AS current_detail,
+           NOT :removed AND NOT sources.pending AND edit.is_enabled IS NOT 0 AS enabled
     FROM sources
-    LEFT JOIN learning_workbench_ids AS identifier
-        ON identifier.kind = 'jargon' AND identifier.entry_key = sources.entry_key
-    LEFT JOIN learning_workbench_metadata AS meta
-        ON meta.kind = 'jargon' AND meta.entry_key = sources.entry_key
     LEFT JOIN language_edits AS edit ON edit.entry_key = sources.entry_key
     LEFT JOIN language_removed AS removal ON removal.entry_key = sources.entry_key
     WHERE (removal.entry_key IS NOT NULL) = :removed
+)
+"""
+
+_REFERENCE = (
+    _SOURCES
+    + """
+SELECT entry_key, current_text, current_detail, count, edited
+FROM effective WHERE enabled AND current_detail <> '' AND jargon_hit(current_text)
+ORDER BY source_order, item_order, suborder
+"""
+)
+
+_CATALOG = (
+    _SOURCES
+    + """
+, visible AS (
+    SELECT identifier.id, effective.entry_key, effective.digest, effective.count, effective.pending,
+           current_text AS text, current_detail AS detail, edited,
+           CASE WHEN meta.entry_key IS NULL THEN effective.origin ELSE meta.origin_scope END
+               AS origin,
+           coalesce(meta.created_at, effective.created_at) AS created_at, effective.created_by,
+           enabled, classification, (SELECT status FROM language_jargon_reviews
+                    WHERE entry_key = effective.entry_key ORDER BY id DESC LIMIT 1) AS review
+    FROM effective
+    LEFT JOIN learning_workbench_ids AS identifier
+        ON identifier.kind = 'jargon' AND identifier.entry_key = effective.entry_key
+    LEFT JOIN learning_workbench_metadata AS meta
+        ON meta.kind = 'jargon' AND meta.entry_key = effective.entry_key
 ), matches AS MATERIALIZED (
-    SELECT *, id IS NOT NULL
+    SELECT *, CASE WHEN id IS NOT NULL
         AND (:targets = '[]' OR origin IN (SELECT value FROM json_each(:targets)) OR EXISTS (
             SELECT 1 FROM language_package_scopes AS source
             WHERE source.digest = visible.digest AND source.conversation_key IN (
                 SELECT value FROM json_each(:targets)
             )
         ))
-        AND (:search = '' OR instr(language_casefold('  ' || text || ' ' || detail), :search) > 0)
-        AND (:is_jargon IS NULL OR (classification = 'confirmed') = :is_jargon)
         AND (:is_global IS NULL OR (NOT pending) = :is_global)
-        AND (:is_complete IS NULL OR (detail <> '') = :is_complete)
-        AND (:classification IS NULL OR classification = :classification)
-        AND (:created_by IS NULL OR created_by = :created_by) AS matched
+        AND (:created_by IS NULL OR created_by = :created_by)
+        THEN jargon_matches(entry_key, text, detail, classification, edited, review)
+        ELSE 0 END AS matched
     FROM visible
 ), counts AS (
     SELECT count(*) FILTER (WHERE id IS NULL) AS unidentified,
            count(*) FILTER (WHERE matched) AS total FROM matches
 ), page AS (
-    SELECT * FROM matches WHERE matched ORDER BY id {{direction}} LIMIT :limit OFFSET :offset
+    SELECT * FROM matches WHERE matched ORDER BY id {direction} LIMIT :limit OFFSET :offset
 )
 SELECT page.*, counts.total, counts.unidentified,
        (SELECT json_group_array(conversation_key ORDER BY conversation_key)
         FROM language_package_scopes WHERE digest = page.digest AND conversation_key <> ''
        ) AS scopes
-FROM counts LEFT JOIN page ON TRUE ORDER BY page.id {{direction}}
+FROM counts LEFT JOIN page ON TRUE ORDER BY page.id {direction}
 """
+)
 
 
 def _import_text(raw: str, field: str) -> str:
     return str(json.loads(raw).get(field) or "").strip()
 
 
-def _supported(evidence: str, count: int, keys: str | None) -> bool:
-    sources = json.loads(evidence)
-    current = {key for key in sources if key is not None}
-    return bool(support_count(keys, current, len(sources), count))
+def _prepare_catalog(connection: Connection) -> None:
+    connection.create_function(
+        "jargon_import_key", 2, partial(import_entry_key, JARGON_TABLE), deterministic=True
+    )
+    connection.create_function("jargon_import_text", 2, _import_text, deterministic=True)
+    connection.create_function(
+        "jargon_package_status", 1, packaged_jargon_status, deterministic=True
+    )
+    connection.execute("BEGIN")
+
+
+def jargon_candidates(
+    connection: Connection, texts: Sequence[str], check: EvidenceCheck | None
+) -> list[LanguageEntry]:
+    """Load only fields used in ranking and rendering matching, available terms."""
+    messages = [normalize(message_text(text)) for text in texts]
+    if not any(messages):
+        return []
+
+    def hit(text: str) -> bool:
+        term = normalize(text)
+        return bool(term) and any(term in message for message in messages)
+
+    _prepare_catalog(connection)
+    connection.create_function("jargon_hit", 1, hit, deterministic=True)
+    rows = connection.execute(
+        _REFERENCE,
+        {"import_table": JARGON_TABLE, "minimum_evidence": MIN_JARGON_EVIDENCE, "removed": False},
+    )
+    entries = []
+    for row in rows:
+        key = row["entry_key"]
+        count = row["count"]
+        if key.startswith("online:"):
+            count, supported = jargon_support(connection, int(key[7:]), check)
+            if not supported and not row["edited"]:
+                continue
+        entries.append(
+            LanguageEntry(
+                row["current_text"],
+                row["current_detail"],
+                "",
+                count,
+                (),
+                frozenset(),
+                entry_key=key,
+            )
+        )
+    return entries
 
 
 def read_jargon_page(
@@ -182,40 +247,43 @@ def read_jargon_page(
     filters: JargonFilters = JargonFilters(),
     ascending: bool = False,
 ) -> tuple[list[WorkbenchJargon], int]:
-    """只读筛选与分页；缺编号照常报告但不显示。"""
+    """Apply filters and report missing identifiers without displaying them."""
+    search = search.casefold()
 
-    def current(scope: str, key: str, record_id: int) -> bool:
-        return check is None or check(scope, key, record_id, connection)
+    @cache
+    def support(key: str) -> tuple[int, bool]:
+        return jargon_support(connection, int(key[7:]), check)
 
-    connection.create_function("jargon_current", 3, current, deterministic=True)
-    connection.create_function("jargon_supported", 3, _supported, deterministic=True)
-    connection.create_function(
-        "jargon_count",
-        1,
-        lambda keys: sum(key is not None for key in json.loads(keys)),
-        deterministic=True,
-    )
-    connection.create_function(
-        "jargon_import_key", 2, partial(import_entry_key, JARGON_TABLE), deterministic=True
-    )
-    connection.create_function("jargon_import_text", 2, _import_text, deterministic=True)
-    connection.create_function(
-        "jargon_package_status", 1, packaged_jargon_status, deterministic=True
-    )
-    connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
-    connection.execute("BEGIN")
+    def matches(text: str, detail: str, status: str) -> bool:
+        return (
+            (not search or search in f"  {text} {detail}".casefold())
+            and (filters.is_complete is None or filters.is_complete == bool(detail))
+            and (filters.is_jargon is None or filters.is_jargon == (status == "confirmed"))
+            and (filters.jargon_status is None or filters.jargon_status == status)
+        )
+
+    def eligible(
+        key: str, text: str, detail: str, status: str, edited: bool, review: str | None
+    ) -> bool:
+        # Only check off-page originals if withdrawal could change the filtered total.
+        published = matches(text, detail, review or status)
+        if not key.startswith("online:"):
+            return published
+        withdrawn = matches(text, detail if edited else "", review or "candidate")
+        if published == withdrawn:
+            return published
+        return published if support(key)[1] else withdrawn
+
+    _prepare_catalog(connection)
+    connection.create_function("jargon_matches", 6, eligible, deterministic=True)
     rows = connection.execute(
         _CATALOG.format(direction="ASC" if ascending else "DESC"),
         {
             "targets": json.dumps(sorted(targets)),
-            "search": search.casefold(),
             "offset": offset,
             "limit": limit,
-            "classification": filters.jargon_status,
             "created_by": filters.created_by,
-            "is_jargon": filters.is_jargon,
             "is_global": filters.is_global,
-            "is_complete": filters.is_complete,
             "removed": filters.removed,
             "import_table": JARGON_TABLE,
             "minimum_evidence": MIN_JARGON_EVIDENCE,
@@ -226,20 +294,28 @@ def read_jargon_page(
     for row in rows:
         if row["id"] is None:
             continue
+        key = row["entry_key"]
+        count, detail, status = row["count"], row["detail"], row["classification"]
+        if key.startswith("online:"):
+            count, supported = support(key)
+            if not supported:
+                status = "candidate"
+                if not row["edited"]:
+                    detail = ""
         scopes = tuple(json.loads(row["scopes"]))
         entries.append(
             WorkbenchJargon(
                 row["id"],
-                row["entry_key"],
+                key,
                 row["text"],
-                row["detail"],
-                row["count"],
+                detail,
+                count,
                 row["origin"] or next(iter(scopes), ""),
                 scopes,
                 bool(row["enabled"]),
                 filters.removed,
                 bool(row["pending"]),
-                JargonStatus(row["classification"]),
+                JargonStatus(row["review"] or status),
                 row["created_at"],
                 row["created_by"],
             )
