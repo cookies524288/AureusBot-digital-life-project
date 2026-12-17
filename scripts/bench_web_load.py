@@ -13,10 +13,12 @@
 
 import argparse
 import asyncio
+import ctypes
 import json
 import logging
 import math
 import random
+import sys
 import time
 import tracemalloc
 from collections import Counter, defaultdict
@@ -142,7 +144,9 @@ class WriteStats:
     """写事务的次数、最长等待和最长持有；回调来自工作线程。"""
 
     counts: Counter[str] = field(default_factory=Counter)
+    failures: Counter[str] = field(default_factory=Counter)
     max_waited: dict[str, float] = field(default_factory=lambda: defaultdict(float))
+    max_queue_waited: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     max_held: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     max_held_sample: dict[str, dict[str, object]] = field(default_factory=dict)
     _lock: Lock = field(default_factory=Lock)
@@ -151,8 +155,13 @@ class WriteStats:
         """收到一次写事务的耗时。"""
         with self._lock:
             self.counts[timing.operation] += 1
+            if timing.result != "committed":
+                self.failures[timing.operation] += 1
             self.max_waited[timing.operation] = max(
                 self.max_waited[timing.operation], timing.waited_seconds
+            )
+            self.max_queue_waited[timing.operation] = max(
+                self.max_queue_waited[timing.operation], timing.queue_waited_seconds
             )
             previous = self.max_held.get(timing.operation)
             if previous is None or timing.held_seconds > previous:
@@ -183,6 +192,9 @@ def _write_sample(timing: WriteTiming) -> dict[str, object]:
         ),
         "gate_wait_ms": timing.waited_seconds * 1000.0,
         "queue_wait_ms": timing.queue_waited_seconds * 1000.0,
+        "writer_cpu_ms": (
+            timing.writer_cpu_seconds * 1000.0 if timing.writer_cpu_seconds is not None else None
+        ),
         "phases_ms": phases_ms,
         **(
             {
@@ -844,6 +856,47 @@ def _timeline_writer(timeline: TimelineDatabase) -> Callable[[], object]:
     return write
 
 
+if sys.platform == "win32":
+    from ctypes import wintypes
+
+    class _ProcessMemoryCounters(ctypes.Structure):
+        """Windows PROCESS_MEMORY_COUNTERS, using pointer-sized byte counts."""
+
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    _memory_info = _kernel.K32GetProcessMemoryInfo
+    _memory_info.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_ProcessMemoryCounters),
+        wintypes.DWORD,
+    ]
+    _memory_info.restype = wintypes.BOOL
+
+
+def _resident_bytes() -> int | None:
+    """Sample the current process working set at the window boundary on Windows."""
+    if sys.platform != "win32":
+        return None
+    counters = _ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(counters)
+    if not _memory_info(_kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return counters.WorkingSetSize
+
+
 @dataclass
 class _LoopDelay:
     """当窗事件循环回调次数和最迟一次的相对时间。"""
@@ -923,7 +976,9 @@ class WindowReport:
                 stats, writes, scale=self.scale, duration=elapsed, no_writers=no_writers
             )
             writes.counts.clear()
+            writes.failures.clear()
             writes.max_waited.clear()
+            writes.max_queue_waited.clear()
             writes.max_held.clear()
             writes.max_held_sample.clear()
         report_writes = payload["writes"]
@@ -976,6 +1031,7 @@ class WindowReport:
             missing_endpoints=missing,
             active_tasks=len(asyncio.all_tasks()),
             python_heap_bytes=tracemalloc.get_traced_memory()[0],
+            resident_bytes=_resident_bytes(),
             database_bytes=environment.paths.database_file.stat().st_size,
             ok=bool(endpoints) and not missing and not stats.failures,
         )
@@ -1167,7 +1223,9 @@ def report_payload(
     writes = {
         operation: {
             "count": write_stats.counts[operation],
+            "failed_count": write_stats.failures[operation],
             "max_wait_ms": write_stats.max_waited[operation] * 1000.0,
+            "max_queue_wait_ms": write_stats.max_queue_waited[operation] * 1000.0,
             "max_held_ms": write_stats.max_held[operation] * 1000.0,
             "max_held_sample": write_stats.max_held_sample[operation],
         }

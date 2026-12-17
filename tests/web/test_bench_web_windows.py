@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from dataclasses import asdict, replace
 from io import StringIO
@@ -158,6 +159,10 @@ def test_window_report_persists_independent_samples(
     for row in rows:
         assert row["ok"] and row["expected_windows"] == 2
         assert row["active_tasks"] and row["database_bytes"] and row["python_heap_bytes"]
+        if sys.platform == "win32":
+            assert type(row["resident_bytes"]) is int and row["resident_bytes"] > 0
+        else:
+            assert row["resident_bytes"] is None
         assert row["writes"] and row["totals"]["non_2xx"] == 0
         assert all(item["count"] and item["p99_ms"] >= 0 for item in row["endpoints"].values())
         assert row["peak_requests"].keys() == row["endpoints"].keys()
@@ -275,9 +280,17 @@ async def test_window_keeps_only_peak_hold_sample_for_each_operation(tmp_path: P
         stream = StringIO()
         report = bench.WindowReport(stream, 1, SCALE, 2)
         database = tmp_path / "private-database.db"
-        writes.record(WriteTiming("add", database, 9, 1, "committed"))
+        writes.record(WriteTiming("add", database, 9, 1, "error", writer_cpu_seconds=1))
         writes.record(
-            WriteTiming("add", database, 2, 15, "error", phases=WritePhases(1, 2, 3, 4, 5))
+            WriteTiming(
+                "add",
+                database,
+                2,
+                15,
+                "committed",
+                phases=WritePhases(1, 2, 3, 4, 5),
+                writer_cpu_seconds=0.5,
+            )
         )
         writes.record(WriteTiming("add", database, 3, 4, "committed", 8, queued=True))
         writes.record(WriteTiming("other", database, 5, 0, "gate_timeout", 7, queued=True))
@@ -293,10 +306,13 @@ async def test_window_keeps_only_peak_hold_sample_for_each_operation(tmp_path: P
     first, second = [json.loads(line)["writes"] for line in stream.getvalue().splitlines()]
     assert first["add"] == {
         "count": 3,
+        "failed_count": 1,
         "max_wait_ms": 9000,
+        "max_queue_wait_ms": 8000,
         "max_held_ms": 15000,
         "max_held_sample": {
-            "result": "error",
+            "result": "committed",
+            "writer_cpu_ms": 500,
             "queued": False,
             "timing_scope": "gate_acquired_to_release",
             "gate_wait_ms": 2000,
@@ -313,11 +329,14 @@ async def test_window_keeps_only_peak_hold_sample_for_each_operation(tmp_path: P
         },
     }
     timeout = first["other"]["max_held_sample"]
+    assert first["other"]["failed_count"] == 1 and first["other"]["max_queue_wait_ms"] == 7000
+    assert timeout["writer_cpu_ms"] is None
     assert timeout["queued"] and timeout["result"] == "gate_timeout"
     assert timeout["queue_wait_ms"] == 7000 and timeout["gate_wait_ms"] == 5000
     assert timeout["phases_ms"] is None
     assert list(second) == ["add"]
     assert second["add"]["count"] == 1 and second["add"]["max_held_ms"] == 3000
+    assert second["add"]["failed_count"] == second["add"]["max_queue_wait_ms"] == 0
     peak = second["add"]["max_held_sample"]
     assert peak["queued"] and peak["timing_scope"] == "begin_to_transaction_exit"
     assert peak["queue_wait_ms"] == peak["gate_wait_ms"] == 0

@@ -59,6 +59,20 @@ class WriteTiming:
     queued: bool = False
     monotonic_started: float | None = None
     monotonic_ended: float | None = None
+    writer_cpu_seconds: float | None = None
+
+
+def _writer_cpu_time() -> float | None:
+    """Read the calling thread's CPU clock only during observed writes."""
+    if _write_timing_observers and hasattr(time, "thread_time"):
+        return time.thread_time()
+    return None
+
+
+def _writer_cpu_elapsed(started: float | None) -> float | None:
+    if started is None:
+        return None
+    return time.thread_time() - started
 
 
 def add_write_timing_observer(observer: Callable[[WriteTiming], None]) -> None:
@@ -154,8 +168,11 @@ def write_transaction(
     _active_write_paths.paths = active_paths
     gate_acquired_at = monotonic()
     connected_at = began_at = body_ended_at = transaction_ended_at = None
+    cpu_started = writer_cpu_seconds = None
     outcome = "error"
     try:
+        if queue_waited_seconds is None:
+            cpu_started = _writer_cpu_time()
         with closing(
             open_connection(database, busy_timeout=busy_timeout, create=create)
         ) as connection:
@@ -164,12 +181,16 @@ def write_transaction(
                 with connection:
                     connection.execute("BEGIN IMMEDIATE")
                     began_at = monotonic()
+                    if queue_waited_seconds is not None:
+                        cpu_started = _writer_cpu_time()
                     try:
                         yield connection
                     finally:
                         body_ended_at = monotonic()
             finally:
                 transaction_ended_at = monotonic()
+                if queue_waited_seconds is not None:
+                    writer_cpu_seconds = _writer_cpu_elapsed(cpu_started)
         outcome = "committed"
     finally:
         finished = monotonic()
@@ -182,8 +203,12 @@ def write_transaction(
                 else 0.0
             )
         )
-        active_paths.remove(key)
-        gate.release()
+        try:
+            if queue_waited_seconds is None:
+                writer_cpu_seconds = _writer_cpu_elapsed(cpu_started)
+        finally:
+            active_paths.remove(key)
+            gate.release()
         phases = _write_phases(
             gate_acquired_at, connected_at, began_at, body_ended_at, transaction_ended_at, finished
         )
@@ -200,6 +225,7 @@ def write_transaction(
             monotonic_ended=(
                 transaction_ended_at if queue_waited_seconds is not None else finished
             ),
+            writer_cpu_seconds=writer_cpu_seconds,
         )
         level = None
         if queue_waited_seconds is not None:
@@ -287,8 +313,10 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
     active_paths.add(key)
     _active_write_paths.paths = active_paths
     started = time.monotonic()
+    cpu_started = None
     outcome = "error"
     try:
+        cpu_started = _writer_cpu_time()
         with closing(open_connection(database)) as connection:
             try:
                 yield connection
@@ -301,8 +329,11 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
                 raise
     finally:
         held = time.monotonic() - started
-        active_paths.remove(key)
-        gate.release()
+        try:
+            writer_cpu_seconds = _writer_cpu_elapsed(cpu_started)
+        finally:
+            active_paths.remove(key)
+            gate.release()
         elapsed = max(waited, held)
         if elapsed >= SLOW_WRITE_WARNING_SECONDS:
             log = logger.error if elapsed >= SLOW_WRITE_ERROR_SECONDS else logger.warning
@@ -316,7 +347,11 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
                 held * 1000,
                 outcome,
             )
-        _notify_write_timing(WriteTiming(operation, database, waited, held, outcome))
+        _notify_write_timing(
+            WriteTiming(
+                operation, database, waited, held, outcome, writer_cpu_seconds=writer_cpu_seconds
+            )
+        )
 
 
 def open_connection(

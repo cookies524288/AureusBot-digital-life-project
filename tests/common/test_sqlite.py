@@ -224,6 +224,7 @@ def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
         assert "test.waiter" in str(raised.value) and str(db_path.resolve()) in str(raised.value)
         (timeout,) = write_timings
         assert timeout.result == "gate_timeout" and timeout.held_seconds == 0
+        assert timeout.writer_cpu_seconds is None
         assert timeout.queued is (queue_wait is not None) and timeout.phases is None
     finally:
         release.set()
@@ -276,7 +277,20 @@ def test_write_timing_phases_match_log_and_hold_scope(
     with sqlite_support.write_connection(database, operation="test.setup"):
         pass
     ticks = iter([0.0, 6.0, 6.0, 7.0, 9.0, 12.0, 16.0, 21.0])
-    monkeypatch.setattr(sqlite_support, "monotonic", lambda: next(ticks))
+    wall = 0.0
+    cpu_reads: list[float] = []
+
+    def monotonic() -> float:
+        nonlocal wall
+        wall = next(ticks)
+        return wall
+
+    def thread_time() -> float:
+        cpu_reads.append(wall)
+        return wall / 2
+
+    monkeypatch.setattr(sqlite_support, "monotonic", monotonic)
+    monkeypatch.setattr(time, "thread_time", thread_time, raising=False)
     with sqlite_support.write_transaction(
         database, operation="test.write", queue_waited_seconds=queue_wait
     ) as connection:
@@ -285,11 +299,54 @@ def test_write_timing_phases_match_log_and_hold_scope(
     assert not setup.queued and setup.phases is None
     assert write.queued is (queue_wait is not None)
     assert write.waited_seconds == 6 and write.held_seconds == held
+    assert cpu_reads == ([6, 21] if queue_wait is None else [9, 16])
+    assert write.writer_cpu_seconds == held / 2
     assert write.phases == sqlite_support.WritePhases(1, 2, 3, 4, 5)
     assert (
         "connection_ms=1000.0 begin_ms=2000.0 body_ms=3000.0 "
         "finish_ms=4000.0 close_ms=5000.0 result=committed"
     ) in caplog.text
+
+
+def test_cpu_timing_stops_after_observer_removal_even_on_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "cpu.db"
+    ticks = iter([0.0, 0.125, 1.0, 1.25])
+    monkeypatch.setattr(time, "thread_time", lambda: next(ticks), raising=False)
+    samples: list[sqlite_support.WriteTiming] = []
+    observer = samples.append
+    sqlite_support.add_write_timing_observer(observer)
+    try:
+        with sqlite_support.write_connection(database, operation="test.setup"):
+            pass
+        with (
+            pytest.raises(ValueError, match="rollback"),
+            sqlite_support.write_transaction(
+                database, operation="test.error", queue_waited_seconds=1
+            ),
+        ):
+            raise ValueError("rollback")
+    finally:
+        sqlite_support.remove_write_timing_observer(observer)
+    with sqlite_support.write_transaction(database, operation="test.after"):
+        pass
+    with sqlite_support.write_connection(database, operation="test.after_setup"):
+        pass
+    assert [(s.result, s.writer_cpu_seconds) for s in samples] == [
+        ("committed", 0.125),
+        ("error", 0.25),
+    ]
+
+
+def test_write_timing_without_thread_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_timings: list[sqlite_support.WriteTiming]
+) -> None:
+    monkeypatch.delattr(time, "thread_time", raising=False)
+    with sqlite_support.write_transaction(tmp_path / "test.db", operation="test.unavailable"):
+        pass
+    (sample,) = write_timings
+    assert sample.result == "committed" and sample.writer_cpu_seconds is None
 
 
 def test_write_timing_failed_begin_has_no_body_or_transaction_exit(
@@ -308,6 +365,7 @@ def test_write_timing_failed_begin_has_no_body_or_transaction_exit(
         pytest.fail("BEGIN 失败不应进入事务体")
     (write,) = write_timings
     assert write.queued and write.held_seconds == 0 and write.result == "error"
+    assert write.writer_cpu_seconds is None
     assert write.phases == sqlite_support.WritePhases(1, 2, None, None, 3)
 
 
