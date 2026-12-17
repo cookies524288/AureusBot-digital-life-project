@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
@@ -33,6 +34,7 @@ from aureus.heartbeat.inbox_attention import (
     InboxSelection,
     MentionPull,
 )
+from aureus.heartbeat.inbox_media import DeferredImage
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.judging import Judgment
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
@@ -222,6 +224,8 @@ class _ReplyJob:
     scoped_thought_context: bool = False
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
+    deferred_images: deque[DeferredImage] | None = None
+    images_ready: Callable[[], None] | None = None
     image_history: Sequence[TimelineRecord] = ()
     vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
     planner_run: "_PlannerRun | None" = None

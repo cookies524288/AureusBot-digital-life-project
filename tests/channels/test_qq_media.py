@@ -20,7 +20,7 @@ from aureus.common import ManualClock, QQConfig
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat import MediaReference, MessageRoute
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
-from aureus.heartbeat.inbox_media import InboxMedia, describe_ordinary_image
+from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia, describe_ordinary_image
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore
 from aureus.memory import EmojiStore
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
@@ -92,22 +92,36 @@ async def test_qq_collects_marked_emoji_and_preserves_moderation(tmp_path: Path)
         content=source.content,
         visibility=source.visibility,
     )
-    await flow.enrich([record], [message.perception], ModelPreference.PREFERRED)
+
+    async def recognize_in_background() -> InboxImageNote | None:
+        deferred: list[DeferredImage] = []
+        initial = len(prompts)
+        [current] = await flow.enrich(
+            [record], [message.perception], ModelPreference.PREFERRED, deferred=deferred
+        )
+        assert current == record and len(prompts) == initial
+        if not deferred:
+            return None
+        [recognition] = deferred
+        return await recognition.recognize()
+
+    assert await recognize_in_background() is None
     [prompt] = prompts
     assert prompt.startswith("输入类型：STATIC\n")
     [entry] = store.browse("", 0, 10)
     assert entry.collection_count == 1 and not entry.is_registered
 
     rejected = False
-    await flow.enrich([record], [message.perception], ModelPreference.PREFERRED)
+    recognized = await recognize_in_background()
     [entry] = store.candidates()
     assert entry.description == "高兴，打招呼" and entry.collection_count == 2
     assert entry.tags == ("高兴", "打招呼")
     assert entry.grouped_tags.emotion == ("高兴",)
     assert entry.grouped_tags.content == ("打招呼",)
     assert entry.digest is not None
+    assert recognized == InboxImageNote("emoji_catalog", entry.digest)
     store.set_status(entry.digest, is_registered=False, is_banned=True)
-    await flow.enrich([record], [message.perception], ModelPreference.PREFERRED)
+    assert await recognize_in_background() is None
     assert not store.candidates()
     [entry] = store.browse("", 0, 10)
     assert entry.collection_count == 3 and entry.is_banned and not entry.is_registered
@@ -180,9 +194,14 @@ async def test_qq_legacy_emoji_uses_only_this_incoming_image(tmp_path: Path, sta
         content=source.content,
         visibility=source.visibility,
     )
-    [current] = await flow.enrich([record], [source], ModelPreference.PREFERRED)
-    expected_note = "\n[表情识别] 惊讶，庆祝" if state == "active" else ""
-    assert current.content == record.content + expected_note
+    deferred: list[DeferredImage] = []
+    [current] = await flow.enrich([record], [source], ModelPreference.PREFERRED, deferred=deferred)
+    assert current == record and calls == []
+    if state == "active":
+        [recognition] = deferred
+        assert await recognition.recognize() == InboxImageNote("vlm", "惊讶，庆祝")
+    else:
+        assert deferred == []
     assert len(calls) == int(state == "active")
     [after] = store.browse_page("", 0, 10, removed=state == "removed")[0]
     assert after == replace(before, collection_count=before.collection_count + 1)
@@ -234,7 +253,13 @@ async def test_invalid_emoji_recognition_keeps_original_unregistered(
         content=source.content,
         visibility=source.visibility,
     )
-    assert await flow.enrich([record], [source], ModelPreference.PREFERRED) == [record]
+    deferred: list[DeferredImage] = []
+    assert await flow.enrich([record], [source], ModelPreference.PREFERRED, deferred=deferred) == [
+        record
+    ]
+    assert not calls
+    [recognition] = deferred
+    assert await recognition.recognize() is None
     assert len(calls) == int(format_name == "PNG")
     assert not store.candidates()
     [entry] = store.browse("", 0, 10, "unregistered")

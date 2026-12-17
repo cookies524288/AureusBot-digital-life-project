@@ -451,9 +451,14 @@ class ConversationFlow:
                         )
                 if job.media_sources:
                     messages = await self.inbox_media.enrich(
-                        job.messages, job.media_sources, job.strategy.model_preference
+                        job.messages,
+                        job.media_sources,
+                        job.strategy.model_preference,
+                        deferred=job.deferred_images,
                     )
                     job = replace(job, messages=messages)
+                if job.images_ready is not None:
+                    job.images_ready()
                 if job.viewport_page is not None:
                     page = sync_viewport_page(job.viewport_page, (*job.history, *job.messages))
                     job = replace(job, viewport_page=page)

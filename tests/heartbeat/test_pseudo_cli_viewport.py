@@ -1,6 +1,6 @@
 """3.208 伪 CLI 页面内容、位置与快照投影。"""
 
-from collections.abc import Sequence
+from collections.abc import MutableSequence, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,6 +12,7 @@ from aureus.common import HeartbeatConfig
 from aureus.heartbeat.conversation import _RoundRecall
 from aureus.heartbeat.conversation_context import ConversationRoundMaterial
 from aureus.heartbeat.conversation_round import RoundViewport, _Heard
+from aureus.heartbeat.inbox_media import DeferredImage
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.pseudo_cli import (
@@ -206,6 +207,8 @@ async def test_viewport_syncs_enriched_media_and_references(
         messages: Sequence[TimelineRecord],
         sources: Sequence[Perception],
         preference: ModelPreference,
+        *,
+        deferred: MutableSequence[DeferredImage] | None = None,
     ) -> Sequence[TimelineRecord]:
         return [enriched]
 

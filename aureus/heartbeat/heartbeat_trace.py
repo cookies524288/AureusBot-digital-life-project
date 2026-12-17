@@ -89,7 +89,7 @@ async def _wait_for_background_images(self: Heartbeat) -> None:
 def _schedule_background_images(
     self: Heartbeat, job: _ReplyJob, round_id: int
 ) -> Callable[[], None] | None:
-    """多许可时立即补图；单许可时由本轮结果通过有效性检查后启动。"""
+    """Start after media lookup, or after reply thinking when only one permit exists."""
     worker = self._background_image_worker
     key = job.residence.conversation if job.residence is not None else job.history_route
     scope = (key, job.history_visibility) if key is not None else None
@@ -101,7 +101,7 @@ def _schedule_background_images(
         return None
     describe = self._conversation.vision.background_descriptions and "vlm" in self._available_organs
     index = media.index_image is not None and "image_embedding" in self._available_organs
-    if not (describe or index):
+    if not (describe or index or job.deferred_images is not None):
         return None
     self._background_image_scope = scope
 
@@ -109,20 +109,20 @@ def _schedule_background_images(
         # 取消或换会话会替换 scope，就算随后回到同一会话也不会启动旧轮次。
         if self._background_image_scope is not scope or not history.permits(key):
             return
+        if not (describe or index or job.deferred_images):
+            return
         worker.start(
             key,
             job.history_visibility,
             round_id,
-            job.image_history,
-            job.messages,
+            job.image_history if describe or index else (),
+            job.messages if describe or index else (),
             job.media_sources,
             vlm_enabled=describe,
+            deferred=tuple(job.deferred_images or ()),
         )
 
-    if self._serial_organ_calls:
-        return start
-    start()
-    return None
+    return start
 
 
 def _round_metadata(thought: _Thought) -> dict[str, Any]:

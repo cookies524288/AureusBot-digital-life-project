@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import asdict, replace
@@ -50,8 +49,6 @@ from .perception import (
     TrustLevel,
     VisibilityScope,
 )
-
-logger = logging.getLogger(__name__)
 
 
 def _resolve_components(
@@ -521,36 +518,8 @@ class InboxStore(InboxQueries):
         self, conversation: ConversationKey, identifier: int, position: int
     ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:
         """从同一原件快照取附件及已有图注，不读图片字节。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
-            row = _find_visible_message(database, conversation, identifier)
-        if row is None:
-            return None
-        perception = _message(row).perception
-        if not 0 <= position < len(perception.attachments):
-            return None
-        attachment = perception.attachments[position]
-        if attachment.kind != "image":
-            return None
-        try:
-            notes = json.loads(row["image_notes"])
-            if not isinstance(notes, dict):
-                raise ValueError("image_notes 不是对象")
-            note = notes.get(str(position))
-            if note is None:
-                parsed = None
-            elif (
-                isinstance(note, list)
-                and len(note) == 2
-                and note[0] in {"vlm", "emoji_catalog", "voice", "document", "video"}
-                and isinstance(note[1], str)
-            ):
-                parsed = InboxImageNote(note[0], note[1])
-            else:
-                raise ValueError("image_notes 条目格式不对")
-        except (TypeError, ValueError, json.JSONDecodeError):
-            logger.warning("收件箱图片说明格式损坏，按无说明处理")
-            return perception, attachment, None
-        return perception, attachment, parsed
+        snapshot = self.get_visible_attachment(conversation, identifier, position)
+        return snapshot if snapshot is not None and snapshot[1].kind == "image" else None
 
     def save_image_note(
         self, identifier: int, source: Perception, position: int, note: InboxImageNote

@@ -2,18 +2,26 @@
 
 import asyncio
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from threading import Event
 
 import pytest
 
-from aureus.common import ManualClock
+from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat.emoji_match import EmojiImageMatcher
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
+from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.round_trace import CURRENT_TRACE, BackgroundImageTrace
+from aureus.memory import EmojiStore
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
+from tests.heartbeat.test_vision_selection import image_bytes
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
 KEY = ConversationKey("qq", "bot", "group", "room")
@@ -112,6 +120,67 @@ async def test_worker_describes_only_visible_recent_non_emoji_images_and_saves_n
     assert worker.trace is not None and worker.trace.status == "completed"
     assert worker.trace.image_count == 1
     assert worker.trace.duration_ms is not None
+
+
+@pytest.mark.asyncio
+async def test_emoji_collection_reuses_first_registration_and_drains_next_round(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    store = InboxStore(tmp_path / "inbox.db", clock)
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    catalog.open()
+    started, release = asyncio.Event(), asyncio.Event()
+    red, blue = (image_bytes(color, size=(4, 4)) for color in ("red", "blue"))
+    calls: list[bytes | None] = []
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        return (blue if attachment.file_id == "next" else red), "image/png"
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        calls.append(request.media_bytes)
+        assert request.context["task"] == "emoji_grouped_tags"
+        started.set()
+        await release.wait()
+        return OrganResponse("vlm", '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
+
+    matcher = EmojiImageMatcher(catalog, call, HeartbeatConfig(), lambda: ())
+    media = InboxMedia(call, catalog, store, image_matcher=matcher, collect_emojis=True)
+    media.available = frozenset({"vlm"})
+    media.read = read
+    worker = ImageDescriptionWorker(store, read, describe=None)
+
+    async def enqueue(round_id: int, source: Perception) -> TimelineRecord:
+        message = store.add(source)
+        assert message is not None
+        record = inbox_message_to_record(message)
+        deferred: list[DeferredImage] = []
+        assert await media.enrich(
+            [record], [source], ModelPreference.PREFERRED, deferred=deferred
+        ) == [record]
+        worker.start(KEY, source.visibility, round_id, (), [record], [source], deferred=deferred)
+        return record
+
+    first = _source("first", emoji=True)
+    duplicate = MediaReference("image", "copy", is_emoji=True)
+    try:
+        async with asyncio.timeout(5):
+            pair = await enqueue(1, replace(first, attachments=(*first.attachments, duplicate)))
+            await started.wait()
+            following = await enqueue(2, _source("next", emoji=True))
+            assert calls == [red]
+    finally:
+        release.set()
+        await worker.wait()
+    assert calls == [red, blue]
+    assert worker.trace and worker.trace.round_id == 2 and worker.trace.status == "completed"
+    for record, position, data in ((pair, 0, red), (pair, 1, red), (following, 0, blue)):
+        saved = store.get_visible_image(KEY, record.id, position)
+        assert saved and saved[2] == InboxImageNote("emoji_catalog", sha256(data).hexdigest())
+    [visible] = await media.cached_descriptions([pair], KEY)
+    assert visible.content.count("[表情识别] 开心，挥手") == 2
+    catalog.set_status(sha256(red).hexdigest(), is_registered=True, is_banned=True)
+    assert await media.cached_descriptions([pair], KEY) == [pair]
 
 
 @pytest.mark.asyncio

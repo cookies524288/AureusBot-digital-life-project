@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ from .perception import (
 
 if TYPE_CHECKING:
     from aureus.timeline import TimelineRecord
+
+logger = logging.getLogger(__name__)
 
 _KEY = (
     "platform = ? AND account_id = ? AND kind = ? AND recipient_id = ? AND temporary_group_id = ?"
@@ -142,8 +145,10 @@ def _note_source(item: MediaReference) -> str:
 
 
 def _note_matches(item: MediaReference, source: str) -> bool:
-    return source == _note_source(item) or (
-        item.kind == "file" and source in ("voice", "vlm", "video")
+    return (
+        source == _note_source(item)
+        or (item.kind == "image" and item.is_emoji and source == "vlm")
+        or (item.kind == "file" and source in ("voice", "vlm", "video"))
     )
 
 
@@ -220,6 +225,39 @@ class InboxQueries:
     """读取会话原件、历史版本和活动计数。"""
 
     _path: Path
+
+    def get_visible_attachment(
+        self, conversation: ConversationKey, identifier: int, position: int
+    ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:
+        """Read the original and note together, including images sent as files."""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            row = _find_visible_message(database, conversation, identifier)
+        if row is None:
+            return None
+        perception = _message(row).perception
+        if not 0 <= position < len(perception.attachments):
+            return None
+        attachment = perception.attachments[position]
+        try:
+            notes = json.loads(row["image_notes"])
+            if not isinstance(notes, dict):
+                raise ValueError("image_notes 不是对象")
+            note = notes.get(str(position))
+            if note is None:
+                parsed = None
+            elif (
+                isinstance(note, list)
+                and len(note) == 2
+                and note[0] in {"vlm", "emoji_catalog", "voice", "document", "video"}
+                and isinstance(note[1], str)
+            ):
+                parsed = InboxImageNote(note[0], note[1])
+            else:
+                raise ValueError("image_notes 条目格式不对")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            logger.warning("收件箱图片说明格式损坏，按无说明处理")
+            return perception, attachment, None
+        return perception, attachment, parsed
 
     def find_visible_avatar_message(
         self, conversation: ConversationKey, sender_id: str

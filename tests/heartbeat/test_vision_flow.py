@@ -1,7 +1,7 @@
 """用收件箱和心跳真正记录的来信验证视觉规划、回复和历史原件。"""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import MutableSequence, Sequence
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -13,6 +13,7 @@ from aureus.attention import WorkingMemory
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
+from aureus.heartbeat.inbox_media import DeferredImage
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage
 from aureus.identity import Identity
@@ -282,6 +283,8 @@ async def test_planner_vision_read_runs_while_context_is_enriched(
         messages: Sequence[TimelineRecord],
         sources: Sequence[Perception],
         preference: ModelPreference,
+        *,
+        deferred: MutableSequence[DeferredImage] | None = None,
     ) -> Sequence[TimelineRecord]:
         await read_started.wait()
         context_started.set()

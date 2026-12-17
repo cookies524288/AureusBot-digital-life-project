@@ -34,6 +34,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxS
 from aureus.heartbeat.main_loop import SHUTDOWN_REQUESTED
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
+from aureus.memory import EmojiStore
 from aureus.organs import CallPurpose, OrganBus, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import (
@@ -188,12 +189,18 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("describe", "index"),
-    [(True, False), (False, True), (False, False)],
-    ids=["slow-vlm", "only-index", "no-image-work"],
+    ("attachment", "describe", "index"),
+    [
+        (MediaReference("image", "picture"), True, False),
+        (MediaReference("image", "picture"), False, True),
+        (MediaReference("image", "picture"), False, False),
+        (MediaReference("image", "picture", is_emoji=True), False, False),
+        (MediaReference("file", "picture", name="photo.png"), True, False),
+    ],
+    ids=["slow-vlm", "only-index", "no-image-work", "unknown-emoji", "image-file"],
 )
 async def test_background_work_is_independent_of_text_delivery(
-    tmp_path: Path, describe: bool, index: bool
+    tmp_path: Path, attachment: MediaReference, describe: bool, index: bool
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     path = tmp_path / "synthetic.db"
@@ -202,7 +209,8 @@ async def test_background_work_is_independent_of_text_delivery(
     store = InboxStore(path, clock)
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     started, release = asyncio.Event(), asyncio.Event()
-    description = "紫色方块上有蓝色三角形"
+    expect_vlm = describe or attachment.is_emoji
+    description = "开心，挥手" if attachment.is_emoji else "紫色方块上有蓝色三角形"
     payload = image_bytes("purple", size=(4, 4))
 
     class GatedOrgans(Organs):
@@ -212,6 +220,9 @@ async def test_background_work_is_independent_of_text_delivery(
                 assert request.purpose == CallPurpose.OPTIONAL and request.media_bytes == payload
                 started.set()
                 await release.wait()
+                if attachment.is_emoji:
+                    assert request.context["task"] == "emoji_grouped_tags"
+                    return OrganResponse("vlm", '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
                 return OrganResponse("vlm", description)
             if request.organ_id == "image_embedding":
                 self.requests.append(request)
@@ -269,12 +280,14 @@ async def test_background_work_is_independent_of_text_delivery(
             Perception(
                 "qq",
                 "owner",
-                "[图片]" if number == 1 else "之前的图是什么？",
+                ("[文件]photo.png" if attachment.kind == "file" else "[图片]")
+                if number == 1
+                else "之前的图是什么？",
                 VisibilityScope.GROUP,
                 TrustLevel.VERIFIED_CONTACT,
                 route=MessageRoute("bot", "group", "room", str(number)),
-                attachments=(MediaReference("image", "picture"),) if number == 1 else (),
-                components=(MessageComponent("image", 0, attachment_index=0),)
+                attachments=(attachment,) if number == 1 else (),
+                components=(MessageComponent(attachment.kind, 0, attachment_index=0),)
                 if number == 1
                 else (),
             )
@@ -287,7 +300,7 @@ async def test_background_work_is_independent_of_text_delivery(
     try:
         async with asyncio.timeout(8):
             identifier = await receive(1)
-            if describe:
+            if expect_vlm:
                 await started.wait()
             await heart.wait_for_thought()
             await heart.beat()
@@ -299,7 +312,7 @@ async def test_background_work_is_independent_of_text_delivery(
             assert "planner" in calls and "replyer" in calls and "vlm" not in calls
             assert "image_embedding" not in calls and "background_images" not in metadata
             assert all(not request.vision_images for request in organs.requests)
-            if describe:
+            if expect_vlm:
                 running = heart.live_background_image_snapshot(key)
                 assert (
                     running
@@ -307,17 +320,18 @@ async def test_background_work_is_independent_of_text_delivery(
                     and running["round_id"] == metadata["round_id"]
                 )
                 assert not timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
-            snapshot = store.get_visible_image(key, identifier, 0)
+            snapshot = store.get_visible_attachment(key, identifier, 0)
             assert snapshot and snapshot[2] is None
             release.set()
             await heart._wait_for_background_images()
             await heart.flush_channel_records()
-            saved = InboxStore(path, clock).get_visible_image(key, identifier, 0)
-            assert saved and saved[2] == (InboxImageNote("vlm", description) if describe else None)
+            saved = InboxStore(path, clock).get_visible_attachment(key, identifier, 0)
+            expected = InboxImageNote("vlm", description) if expect_vlm else None
+            assert saved and saved[2] == expected
             assert len(image_index.browse(None, 10)) == int(index)
-            assert reads == (["picture"] if describe or index else [])
-            assert [req.organ_id for req in organs.requests].count("vlm") == int(describe)
-            if describe:
+            assert reads == (["picture"] if expect_vlm or index else [])
+            assert [req.organ_id for req in organs.requests].count("vlm") == int(expect_vlm)
+            if expect_vlm:
                 (background,) = timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
                 summary = background.metadata["background_images"]
                 assert (summary["round_id"], summary["image_count"], summary["status"]) == (
@@ -345,6 +359,8 @@ async def test_background_work_is_independent_of_text_delivery(
                     for request in text_calls
                 )
                 assert len(sent) == 2
+                await heart._wait_for_background_images()
+                assert all(req.organ_id != "vlm" for req in organs.requests)
     finally:
         release.set()
         await heart.shut_down()
@@ -362,18 +378,19 @@ class _ScriptedOrgan:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("background_organ", "finish"),
+    ("background_organ", "finish", "emoji"),
     [
-        ("vlm", "next-message"),
-        ("image_embedding", "next-message"),
-        ("vlm", "stop"),
-        ("vlm", "revoke"),
-        ("vlm", "planner-stop-complete"),
-        ("vlm", "planner-stop-preempt"),
+        ("vlm", "next-message", False),
+        ("vlm", "next-message", True),
+        ("image_embedding", "next-message", False),
+        ("vlm", "stop", False),
+        ("vlm", "revoke", False),
+        ("vlm", "planner-stop-complete", False),
+        ("vlm", "planner-stop-preempt", False),
     ],
 )
 async def test_single_gateway_permit_prioritizes_chat_over_images(
-    tmp_path: Path, background_organ: str, finish: str
+    tmp_path: Path, background_organ: str, finish: str, emoji: bool
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     path = tmp_path / "synthetic.db"
@@ -404,6 +421,8 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
                 await release_image.wait()
             except asyncio.CancelledError:
                 image_cancelled.set()
+                if emoji:
+                    return OrganResponse("vlm", '{"emotion_tags":["迟到"],"content_tags":[]}')
                 raise
             return OrganResponse(request.organ_id, "后台合成说明")
         if request.context.get("task") == "plan":
@@ -417,13 +436,21 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
     gateway = SafetyGateway(
         bus, ledger, timeline, clock, SafetyConfig(max_concurrent_organ_calls=1), permissions
     )
+    catalog = EmojiStore(path, tmp_path / "memory", clock) if emoji else None
+    if catalog is not None:
+        catalog.open()
     heart = Heartbeat(
         clock=clock,
         timeline=timeline,
         organs=gateway,
         serial_organ_calls=True,
         identity=Identity.model_validate(_IDENTITY),
-        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        config=HeartbeatConfig(
+            message_debounce_mode="off",
+            split_reply_enabled=False,
+            qq_emoji_collection_enabled=emoji,
+        ),
+        emoji_store=catalog,
         indexing=IndexingConfig(auto_build_enabled=False),
         vision=VisionConfig(enabled=False, background_descriptions=background_organ == "vlm"),
         permissions=permissions,
@@ -452,7 +479,9 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
                 VisibilityScope.GROUP,
                 TrustLevel.VERIFIED_CONTACT,
                 route=MessageRoute("bot", "group", "room", str(number)),
-                attachments=(MediaReference("image", "picture"),) if number == 1 else (),
+                attachments=(MediaReference("image", "picture", is_emoji=emoji),)
+                if number == 1
+                else (),
             )
         )
         assert message is not None
@@ -475,9 +504,10 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
         async with asyncio.timeout(5):
             image_message_id = await receive(1)
             await planner_started.wait()
-            # 在 Planner 持有唯一许可时，连等许可的后台图片任务也不能启动。
+            # Emoji lookup reads the original before planning. Recognition waits for the permit.
             await heart._wait_for_background_images()
-            assert reads == []
+            assert reads == (["picture"] if emoji else [])
+            assert not image_started.is_set()
             allow_plan.set()
             await heart.wait_for_thought()
             if finish == "stop":
@@ -512,6 +542,12 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
                     assert image_cancelled.is_set()
                     await heart.beat()
                     assert len(sent) == (1 if planner_stops else 2)
+                    if catalog is not None:
+                        await heart._wait_for_background_images()
+                        saved = store.get_visible_image(key, image_message_id, 0)
+                        assert saved is not None and saved[2] is None
+                        [item] = catalog.browse("", 0, 1)
+                        assert not item.is_registered and not item.tags
             if finish in {"stop", "revoke"}:
                 await heart._wait_for_background_images()
                 assert reads == [] and not image_started.is_set()

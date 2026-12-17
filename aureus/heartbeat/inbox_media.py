@@ -6,7 +6,8 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, MutableSequence, Sequence
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Protocol
 
@@ -62,19 +63,82 @@ def build_image_description_request(
     )
 
 
-async def describe_ordinary_image(call: OrganCall, data: bytes, mime: str) -> str:
+async def describe_ordinary_image(
+    call: OrganCall, data: bytes, mime: str, preference: ModelPreference = ModelPreference.PREFERRED
+) -> str:
     """经现有可选器官路径识别普通图片；动图保留按帧描述方式。"""
-    request = build_image_description_request(data=data, mime=mime)
+    request = build_image_description_request(preference, data=data, mime=mime)
     if mime == "image/gif":
         _, payload, payload_mime = await asyncio.to_thread(prepare_emoji_image, data, mime)
         request = OrganRequest(
             "vlm",
             "这是普通动图，拼图从左到右按时间顺序。描述前后动作或画面变化，不猜测未呈现的情节。",
             purpose=CallPurpose.OPTIONAL,
+            model_preference=preference,
             media_bytes=payload,
             media_type=payload_mime,
         )
     return (await call(request)).suggestion
+
+
+def exact_emoji_match(catalog: EmojiStore, digest: str) -> EmojiMatch | None:
+    """Resolve a sendable catalog entry by digest without embedding the image."""
+    try:
+        exact = catalog.read_sendable_catalog_match(digest)
+    except (sqlite3.Error, ValueError):
+        logger.debug("入站表情精确目录读取失败，继续原识别流程", exc_info=True)
+        return None
+    if exact is None:
+        return None
+    description, tags = exact
+    return EmojiMatch(digest, description, (*tags.emotion, *tags.content), 1.0, "exact", None)
+
+
+@dataclass(frozen=True)
+class DeferredImage:
+    """An unmatched emoji or image file already read for the current turn (D399)."""
+
+    identifier: int | None
+    source: Perception
+    position: int
+    data: bytes
+    mime: str
+    preference: ModelPreference
+    call: OrganCall
+    registration: tuple[EmojiStore, str] | None = None
+
+    async def recognize(
+        self, current: Callable[[], Awaitable[bool]] | None = None
+    ) -> InboxImageNote | None:
+        """Run only in the image worker, checking the original again before registration."""
+        if not self.source.attachments[self.position].is_emoji:
+            text = await describe_ordinary_image(self.call, self.data, self.mime, self.preference)
+            return InboxImageNote("vlm", text.strip()) if text.strip() else None
+        try:
+            image_type, payload, payload_mime = await asyncio.to_thread(
+                prepare_emoji_image, self.data, self.mime
+            )
+        except ValueError:
+            logger.warning("QQ 表情不能安全识别，保留原件")
+            return None
+        request = build_emoji_analysis_request(
+            image_type, self.preference, data=payload, mime=payload_mime
+        )
+        try:
+            tags = parse_grouped_tags((await self.call(request)).suggestion.strip())
+        except (CallRejectedError, OrganCallError):
+            logger.debug("收件箱附件识别暂不可用（%s）", request.organ_id)
+            return None
+        if not tags:
+            return None
+        if self.registration is None:
+            return InboxImageNote("vlm", "，".join((*tags.emotion, *tags.content)))
+        store, digest = self.registration
+        if current is not None and not await current():
+            return None
+        if await asyncio.to_thread(store.register_recognition, digest, tags):
+            return InboxImageNote("emoji_catalog", digest)
+        return None
 
 
 class InboxMedia:
@@ -112,9 +176,8 @@ class InboxMedia:
             return records
         return await asyncio.to_thread(self._cached_descriptions, store, records, conversation)
 
-    @staticmethod
     def _cached_descriptions(
-        store: InboxStore, records: Sequence[TimelineRecord], conversation: ConversationKey
+        self, store: InboxStore, records: Sequence[TimelineRecord], conversation: ConversationKey
     ) -> Sequence[TimelineRecord]:
         result = []
         labels = {"image": "[图片]", "record": "[语音]", "file": "[文件]", "video": "[视频]"}
@@ -138,23 +201,29 @@ class InboxMedia:
             rendered = list(placeholders)
             additions: list[str] = []
             for position, item in enumerate(attachments):
-                if item.kind != "image" or item.is_emoji:
+                if item.kind not in ("image", "file"):
                     continue
-                snapshot = store.get_visible_image(conversation, identifier, position)
-                if snapshot is not None and snapshot[:2] == (source.perception, item):
-                    note = snapshot[2]
+                snapshot = store.get_visible_attachment(conversation, identifier, position)
+                if snapshot is None or snapshot[:2] != (source.perception, item):
+                    continue
+                note = snapshot[2]
+                if note is None or not note.value:
+                    continue
+                if note.source == "vlm":
+                    text = (
+                        f"[表情识别] {note.value}" if item.is_emoji else f"[图片识别] {note.value}"
+                    )
+                elif note.source == "emoji_catalog" and item.is_emoji and self._emoji_store:
+                    match = exact_emoji_match(self._emoji_store, note.value)
+                    if match is None:
+                        continue
+                    text = f"[表情识别] {match.text}"
                 else:
-                    note = None
-                text = (
-                    f"[图片识别] {note.value}"
-                    if note and note.source == "vlm" and note.value
-                    else "[图片]"
-                )
+                    continue
                 rendered[position] = text
-                if text != "[图片]":
-                    if item.forward_sender:
-                        text = f"[转发引文 · {item.forward_sender} · 附件 {position + 1}] {text}"
-                    additions.append(text)
+                if item.forward_sender:
+                    text = f"[转发引文 · {item.forward_sender} · 附件 {position + 1}] {text}"
+                additions.append(text)
             if not additions:
                 result.append(record)
                 continue
@@ -171,6 +240,8 @@ class InboxMedia:
         messages: Sequence[TimelineRecord],
         sources: Sequence[Perception],
         preference: ModelPreference,
+        *,
+        deferred: MutableSequence[DeferredImage] | None = None,
     ) -> Sequence[TimelineRecord]:
         """把识别结果加入本次对话材料，保留时间线中的正文与原始附件。"""
         if self.read is None or not sources:
@@ -184,6 +255,7 @@ class InboxMedia:
                 self.read,
                 identifier if type(identifier) is int else None,
                 source.content,
+                deferred,
             )
             if (
                 not source.attachments
@@ -210,6 +282,7 @@ class InboxMedia:
                         self.read,
                         original.id,
                         source.content,
+                        deferred,
                     )
                     notes.extend(f"[被引用的附件] {text}" for text in acquired)
             if notes:
@@ -225,6 +298,7 @@ class InboxMedia:
         read: AttachmentReader,
         identifier: int | None,
         question: str,
+        deferred: MutableSequence[DeferredImage] | None,
     ) -> list[str]:
         notes: list[str] = []
         for position, attachment in enumerate(source.attachments):
@@ -240,14 +314,7 @@ class InboxMedia:
                 self.index_image
                 if image
                 and "image_embedding" in self.available
-                and not (
-                    is_emoji
-                    and matching_enabled
-                    and self._emoji_store is not None
-                    and not (
-                        self._robot_sender and self._robot_sender(source.channel, source.sender_id)
-                    )
-                )
+                and not (matching_enabled and catalog is not None)
                 else None
             )
             if (
@@ -269,7 +336,6 @@ class InboxMedia:
                     kind = "record"
                 elif mime.startswith("video/"):
                     kind = "video"
-                image = kind == "image"
                 organ = "voice" if kind == "record" else "vlm"
             if kind == "file":
                 excerpt = await asyncio.to_thread(document_excerpt, data, attachment.name, question)
@@ -280,28 +346,11 @@ class InboxMedia:
                     )
             elif is_emoji:
                 if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
-                    catalog = None
                     collect = None
-                    if "image_embedding" in self.available:
-                        index = self.index_image
                 match = None
                 digest = sha256(data).hexdigest()
                 if catalog is not None and matching_enabled:
-                    try:
-                        exact = await asyncio.to_thread(catalog.read_sendable_catalog_match, digest)
-                    except (sqlite3.Error, ValueError):
-                        logger.debug("入站表情精确目录读取失败，继续原识别流程", exc_info=True)
-                    else:
-                        if exact is not None:
-                            description, tags = exact
-                            match = EmojiMatch(
-                                digest,
-                                description,
-                                (*tags.emotion, *tags.content),
-                                1.0,
-                                "exact",
-                                None,
-                            )
+                    match = await asyncio.to_thread(exact_emoji_match, catalog, digest)
                 if (
                     match is None
                     and catalog is not None
@@ -321,34 +370,26 @@ class InboxMedia:
                     )
                     notes.append(f"[表情识别] {match.text}")
                     continue
-                if collect is not None:
-                    await self._save_image_note(
-                        identifier,
-                        source,
-                        position,
-                        InboxImageNote("emoji_catalog", digest),
-                    )
-                if description := await self._recognize_emoji(collect, preference, data, mime):
+                item = DeferredImage(
+                    identifier, source, position, data, mime, preference, self._call
+                )
+                if description := await self._prepare_emoji(collect, item, deferred):
                     notes.append(f"[表情识别] {description}")
+            elif kind == "image":
+                if deferred is not None and "vlm" in self.available:
+                    deferred.append(
+                        DeferredImage(
+                            identifier, source, position, data, mime, preference, self._call
+                        )
+                    )
             elif organ in self.available:
-                prompt = _IMAGE_DESCRIPTION if image else ""
+                prompt = ""
                 second = requested_second(question)
                 timed = kind == "video" or (
                     kind == "record" and (second is not None or attachment.kind == "file")
                 )
                 payload, payload_mime = data, mime
-                if image and mime == "image/gif":
-                    try:
-                        _, payload, payload_mime = await asyncio.to_thread(
-                            prepare_emoji_image, data, mime
-                        )
-                    except ValueError:
-                        continue
-                    prompt = (
-                        "这是普通动图，拼图从左到右按时间顺序。描述前后动作或画面变化，"
-                        "不猜测未呈现的情节。"
-                    )
-                elif timed:
+                if timed:
                     audio = kind == "record"
                     clip = await asyncio.to_thread(
                         sample_clip, data, mime, second or 0, audio=audio
@@ -370,20 +411,13 @@ class InboxMedia:
                 if description := await self._suggest(request):
                     if timed:
                         description = f"{second or 0} 秒附近：{description}"
-                    label = {
-                        "image": "图片识别",
-                        "video": "视频画面",
-                        "record": "语音转写",
-                    }[kind]
+                    label = "视频画面" if kind == "video" else "语音转写"
                     notes.append(f"[{label}] {description}")
                     await self._save_image_note(
                         identifier,
                         source,
                         position,
-                        InboxImageNote(
-                            "vlm" if image else "video" if kind == "video" else "voice",
-                            description,
-                        ),
+                        InboxImageNote("video" if kind == "video" else "voice", description),
                     )
             if index is not None:
                 await index(source, attachment, data)
@@ -403,13 +437,15 @@ class InboxMedia:
         except sqlite3.Error:
             logger.warning("未保存收件箱附件的已有描述")
 
-    async def _recognize_emoji(
-        self, store: EmojiStore | None, preference: ModelPreference, data: bytes, mime: str
+    async def _prepare_emoji(
+        self,
+        store: EmojiStore | None,
+        item: DeferredImage,
+        deferred: MutableSequence[DeferredImage] | None,
     ) -> str:
-        registration_digest = None
         if store is not None:
             try:
-                entry = await asyncio.to_thread(store.collect, data)
+                entry = await asyncio.to_thread(store.collect, item.data)
             except (OSError, sqlite3.Error, ValueError):
                 logger.warning("QQ 表情收集未完成")
                 return ""
@@ -417,37 +453,21 @@ class InboxMedia:
                 return ""
             if entry.is_registered:
                 if existing := (*entry.grouped_tags.emotion, *entry.grouped_tags.content):
+                    if entry.digest:
+                        await self._save_image_note(
+                            item.identifier,
+                            item.source,
+                            item.position,
+                            InboxImageNote("emoji_catalog", entry.digest),
+                        )
                     return "，".join(existing) if "vlm" in self.available else ""
             elif entry.description or entry.grouped_tags.emotion or entry.grouped_tags.content:
                 return ""
-            else:
-                registration_digest = entry.digest
-
-        if "vlm" not in self.available:
-            return ""
-        try:
-            image_type, payload, payload_mime = await asyncio.to_thread(
-                prepare_emoji_image, data, mime
-            )
-        except ValueError:
-            logger.warning("QQ 表情不能安全识别，保留原件")
-            return ""
-        request = build_emoji_analysis_request(
-            image_type, preference, data=payload, mime=payload_mime
-        )
-        if not (tags := parse_grouped_tags(await self._suggest(request))):
-            return ""
-        if store is not None and registration_digest is not None:
-            try:
-                registered = await asyncio.to_thread(
-                    store.register_recognition, registration_digest, tags
-                )
-                if not registered:
-                    return ""
-            except (OSError, sqlite3.Error, ValueError):
-                logger.warning("QQ 表情登记未完成")
-                return ""
-        return "，".join((*tags.emotion, *tags.content))
+            elif entry.digest:
+                item = replace(item, registration=(store, entry.digest))
+        if deferred is not None and "vlm" in self.available:
+            deferred.append(item)
+        return ""
 
     async def _suggest(self, request: OrganRequest) -> str:
         try:

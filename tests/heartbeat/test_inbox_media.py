@@ -14,7 +14,7 @@ from aureus.common import HeartbeatConfig, ManualClock
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.context import _dialogue_line, prompt_speakers
 from aureus.heartbeat.emoji_match import EmojiImageMatcher, EmojiMatch
-from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import trimmed_learning_sample
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
@@ -166,10 +166,12 @@ async def test_ordinary_image_enrichment_never_reads_or_calls_vlm(tmp_path: Path
 @pytest.mark.asyncio
 @pytest.mark.parametrize("collect_emojis", [True, False])
 @pytest.mark.parametrize("embedding_available", [True, False])
+@pytest.mark.parametrize("robot", [False, True])
 async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collection(
     tmp_path: Path,
     collect_emojis: bool,
     embedding_available: bool,
+    robot: bool,
 ) -> None:
     clock = ManualClock(NOW)
     emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
@@ -193,7 +195,12 @@ async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collect
 
     matcher = EmojiImageMatcher(emoji_store, call, HeartbeatConfig(), lambda: ((1, "space"),))
     flow = InboxMedia(
-        call, emoji_store, inbox, image_matcher=matcher, collect_emojis=collect_emojis
+        call,
+        emoji_store,
+        inbox,
+        image_matcher=matcher,
+        collect_emojis=collect_emojis,
+        robot_sender=lambda _channel, _sender: robot,
     )
     flow.available = frozenset({"image_embedding", "vlm"} if embedding_available else {"vlm"})
     flow.read = read
@@ -204,17 +211,23 @@ async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collect
 
     flow.index_image = index
     before = emoji_store.candidates()[0].collection_count
-    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+    deferred: list[DeferredImage] = []
+    [enriched] = await flow.enrich(
+        [_record(message.id)], [source], ModelPreference.PREFERRED, deferred=deferred
+    )
 
     saved = inbox.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
     assert enriched.content.endswith("[表情识别] 精确摘要描述")
-    assert requests == [] and indexed == []
+    assert requests == [] and indexed == [] and deferred == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
     assert emoji_store.candidates()[0].collection_count == before
 
 
 @pytest.mark.asyncio
-async def test_disabled_collection_does_not_register_vlm_recognition(tmp_path: Path) -> None:
+@pytest.mark.parametrize("matching", [False, True])
+async def test_disabled_collection_does_not_register_vlm_recognition(
+    tmp_path: Path, matching: bool
+) -> None:
     clock = ManualClock(NOW)
     emoji_store = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
     emoji_store.open()
@@ -234,14 +247,30 @@ async def test_disabled_collection_does_not_register_vlm_recognition(tmp_path: P
     async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
         return incoming, "image/png"
 
-    flow = InboxMedia(call, emoji_store, inbox, collect_emojis=False)
+    if not matching:
+        emoji_store.upload(incoming, registration_description="匹配已关闭")
+    matcher = EmojiImageMatcher(emoji_store, call, HeartbeatConfig(), lambda: ())
+    flow = InboxMedia(
+        call,
+        emoji_store,
+        inbox,
+        collect_emojis=False,
+        image_matcher=matcher,
+        image_match_enabled=matching,
+    )
     flow.available = frozenset({"vlm"})
     flow.read = read
-    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+    before = emoji_store.browse("", 0, 10)
+    deferred: list[DeferredImage] = []
+    [enriched] = await flow.enrich(
+        [_record(message.id)], [source], ModelPreference.PREFERRED, deferred=deferred
+    )
 
-    assert enriched.content.endswith("[表情识别] 开心，挥手")
+    assert enriched.content == source.content and organs == []
+    [recognition] = deferred
+    assert await recognition.recognize() == InboxImageNote("vlm", "开心，挥手")
     assert organs == ["vlm"]
-    assert emoji_store.browse("", 0, 10) == []
+    assert emoji_store.browse("", 0, 10) == before
     saved = inbox.get_visible_image(message.conversation, message.id, 0)
     assert saved is not None and saved[2] is None
 
@@ -285,10 +314,15 @@ async def test_exact_catalog_read_failure_falls_back_to_vlm(
     flow.available = frozenset({"image_embedding", "vlm"})
     flow.image_spaces = ((1, "space"),)
     flow.read = read
+    deferred: list[DeferredImage] = []
     with caplog.at_level("DEBUG", logger="aureus.heartbeat.inbox_media"):
-        [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+        [enriched] = await flow.enrich(
+            [_record(message.id)], [source], ModelPreference.PREFERRED, deferred=deferred
+        )
 
-    assert enriched.content.endswith("[表情识别] 开心，挥手")
+    assert enriched.content == source.content and organs == []
+    [recognition] = deferred
+    assert await recognition.recognize() == InboxImageNote("vlm", "开心，挥手")
     assert organs == ["vlm"]
     assert emoji_store.browse("", 0, 10) == []
     assert any(entry.exc_info and entry.exc_info[1] is failure for entry in caplog.records)
@@ -337,11 +371,14 @@ async def test_single_space_vector_hit_embeds_once_and_skips_vlm(tmp_path: Path)
         indexed.append(data)
 
     flow.index_image = index
-    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+    deferred: list[DeferredImage] = []
+    [enriched] = await flow.enrich(
+        [_record(message.id)], [source], ModelPreference.PREFERRED, deferred=deferred
+    )
 
     saved = inbox.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
     assert enriched.content.endswith("[表情识别] 向量命中描述")
-    assert request_organs == ["image_embedding"] and indexed == []
+    assert request_organs == ["image_embedding"] and indexed == [] and deferred == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
 
 
@@ -384,12 +421,20 @@ async def test_missing_primary_match_falls_back_to_existing_emoji_vlm_flow(
     flow.available = frozenset({"image_embedding", "vlm"})
     flow.image_spaces = spaces
     flow.read = read
-    [enriched] = await flow.enrich([_record(message.id)], [source], ModelPreference.PREFERRED)
+    deferred: list[DeferredImage] = []
+    [enriched] = await flow.enrich(
+        [_record(message.id)], [source], ModelPreference.PREFERRED, deferred=deferred
+    )
 
+    assert enriched.content == source.content and organs == []
+    pending = inbox.get_visible_image(message.conversation, message.id, 0)
+    assert pending is not None and pending[2] is None
+    [recognition] = deferred
+    result = await recognition.recognize()
     [registered] = emoji_store.browse("挥手", 0, 1)
-    assert enriched.content.endswith("[表情识别] 开心，挥手")
     assert organs == ["vlm"]
     assert registered.digest is not None and registered.description == "开心，挥手"
+    assert result == InboxImageNote("emoji_catalog", registered.digest)
 
 
 @pytest.mark.asyncio

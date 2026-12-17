@@ -340,7 +340,13 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     if self._config.planner_message_steering and key is not None:
         run = _PlannerRun()
         job = replace(job, planner_run=run)
+    if job.media_sources and "vlm" in self._available_organs:
+        limit = self._conversation.vision.background_description_limit
+        job = replace(job, deferred_images=deque(maxlen=limit))
     start_images = self._schedule_background_images(job, trace.id)
+    if not self._serial_organ_calls:
+        job = replace(job, images_ready=start_images)
+        start_images = None
     thought_slot.start(
         self,
         self._conversation._think(job, self._register_judgment),

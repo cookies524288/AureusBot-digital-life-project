@@ -40,7 +40,7 @@ from aureus.heartbeat.context import (
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
-from aureus.heartbeat.inbox_media import InboxMedia, describe_ordinary_image
+from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia, describe_ordinary_image
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import learn_language
 from aureus.heartbeat.memory_consolidation import _extract, summary_material
@@ -713,24 +713,41 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
                 TrustLevel.UNVERIFIED,
                 attachments=(emoji,),
             )
+            deferred: list[DeferredImage] = []
             [blocked] = await paused.enrich(
                 [_dialogue(1, ActorType.PERSON, paused_source.content)],
                 [paused_source],
                 ModelPreference.CHEAPEST,
+                deferred=deferred,
             )
+            [denied] = deferred
+            assert await denied.recognize() is None
             assert blocked.content == "[表情]" and not captured
             assert stop.release()
-            [record] = await flow.enrich([message_record], [source], ModelPreference.CHEAPEST)
+            deferred.clear()
+            [record] = await flow.enrich(
+                [message_record], [source], ModelPreference.CHEAPEST, deferred=deferred
+            )
             rendered_tags = "惊讶，犹豫，无奈，庆祝，打招呼"
-            assert record.content.splitlines()[1:] == [
-                f"[表情识别] {rendered_tags}",
-                f"[表情识别] {rendered_tags}",
-            ]
+            assert record == message_record and len(deferred) == 2
             assert reads == [emoji, gif]
-            assert len(captured) == 2
-            worker.start(saved.conversation, source.visibility, 1, (), [message_record], [source])
+            assert not captured
+            worker.start(
+                saved.conversation,
+                source.visibility,
+                1,
+                (),
+                [message_record],
+                [source],
+                deferred=deferred,
+            )
             await worker.wait()
             assert worker.trace is not None and worker.trace.status == "completed"
+            for position, data in ((1, image_bytes), (2, gif_bytes)):
+                note = inbox.get_visible_image(saved.conversation, saved.id, position)
+                assert note is not None and note[2] == InboxImageNote(
+                    "emoji_catalog", sha256(data).hexdigest()
+                )
             for position in (0, 3):
                 note = inbox.get_visible_image(saved.conversation, saved.id, position)
                 assert note is not None and note[2] == InboxImageNote("vlm", "模拟图片说明")

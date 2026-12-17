@@ -2,11 +2,18 @@
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from functools import partial
 from hashlib import sha256
 from typing import Literal
 
-from aureus.heartbeat.inbox_media import AttachmentReader, ImageIndexer
+from aureus.heartbeat.inbox_media import (
+    AttachmentReader,
+    DeferredImage,
+    ImageIndexer,
+    exact_emoji_match,
+)
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.perception import MediaReference, Perception
 from aureus.heartbeat.round_timing import timing_now
@@ -52,6 +59,7 @@ class ImageDescriptionWorker:
         self._started_at = 0.0
         self._failed_digests: set[str] = set()
         self._write_lock = asyncio.Lock()
+        self._pending: deque[tuple[int, DeferredImage]] = deque(maxlen=max_images)
 
     @property
     def trace(self) -> BackgroundImageTrace | None:
@@ -68,17 +76,16 @@ class ImageDescriptionWorker:
         sources: Sequence[Perception],
         *,
         vlm_enabled: bool = True,
+        deferred: Sequence[DeferredImage] = (),
     ) -> None:
-        """排入当前会话最新缺说明普通图片；不等待后台器官。"""
-        if (
-            self._last_started is not None
-            and self._last_started[0] == conversation
-            and (
-                (self._task is not None and not self._task.done())
-                or round_id <= self._last_started[1]
-            )
-        ):
-            return
+        """Serialize all image calls so a second worker never takes the reply permit."""
+        deferred = deferred[-self._max_images :]
+        if self._last_started is not None and self._last_started[0] == conversation:
+            if round_id <= self._last_started[1]:
+                return
+            if self._task is not None and not self._task.done():
+                self._pending.extend((round_id, item) for item in deferred)
+                return
         self.cancel()
         if self._digest_conversation != conversation:
             self._failed_digests.clear()
@@ -89,21 +96,22 @@ class ImageDescriptionWorker:
             if type(record.metadata.get("inbox_message_id")) is int
         }
         recent_records = (*history[-self._history_limit :], *messages)[-self._history_limit :]
-        if not recent_records:
+        if not recent_records and not deferred:
             return
         describe = self._describe if vlm_enabled else None
-        if describe is None and self._index_image is None:
+        if describe is None and self._index_image is None and not deferred:
             return
         self._last_started = conversation, round_id
         self._started_at = timing_now()
         task = asyncio.create_task(
-            self._run(
+            self._run_batches(
                 conversation,
                 visibility,
                 round_id,
                 recent_records,
                 source_by_id,
                 describe,
+                deferred,
             ),
             name="aureus-background-image-description",
         )
@@ -113,6 +121,7 @@ class ImageDescriptionWorker:
 
     def cancel(self) -> None:
         """切换会话或停机时阻止新写入，不阻塞已开始的存储事务。"""
+        self._pending.clear()
         task = self._task
         self._task = None
         if task is None or task.done():
@@ -159,13 +168,11 @@ class ImageDescriptionWorker:
         identifier: int,
         source: Perception,
         position: int,
-        description: str,
+        note: InboxImageNote,
     ) -> bool:
         if self._task is not task:
             return False
-        return self._store.save_image_note(
-            identifier, source, position, InboxImageNote("vlm", description)
-        )
+        return self._store.save_image_note(identifier, source, position, note)
 
     async def _write_note(
         self,
@@ -173,18 +180,72 @@ class ImageDescriptionWorker:
         identifier: int,
         source: Perception,
         position: int,
-        description: str,
+        note: InboxImageNote,
     ) -> bool:
         async with self._write_lock:
             if not self._active(task):
                 return False
             try:
                 return await asyncio.to_thread(
-                    self._save_note, task, identifier, source, position, description
+                    self._save_note, task, identifier, source, position, note
                 )
             except Exception as error:
                 logger.warning("后台图片说明写入失败，原因类型：%s", type(error).__name__)
                 return False
+
+    async def _run_batches(
+        self,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        round_id: int,
+        records: Sequence[TimelineRecord],
+        source_by_id: dict[int, Perception],
+        describe: ImageDescriber | None,
+        deferred: Sequence[DeferredImage],
+    ) -> None:
+        await self._run(
+            conversation, visibility, round_id, records, source_by_id, describe, deferred
+        )
+        while self._task is asyncio.current_task() and self._pending:
+            round_id = self._pending[0][0]
+            batch: list[DeferredImage] = []
+            while self._pending and self._pending[0][0] == round_id:
+                batch.append(self._pending.popleft()[1])
+            self._last_started = conversation, round_id
+            self._started_at = timing_now()
+            await self._run(conversation, visibility, round_id, (), {}, None, batch)
+
+    async def _current(
+        self, task: asyncio.Task[None], conversation: ConversationKey, item: DeferredImage
+    ) -> bool:
+        if not self._active(task) or item.identifier is None:
+            return False
+        stored = await asyncio.to_thread(
+            self._store.get_visible_attachment, conversation, item.identifier, item.position
+        )
+        if not self._active(task) or stored is None:
+            return False
+        original, attachment, note = stored
+        return (
+            original.route == item.source.route
+            and original.sender_id == item.source.sender_id
+            and original.visibility is item.source.visibility
+            and attachment == item.source.attachments[item.position]
+            and note is None
+        )
+
+    async def _persist(
+        self,
+        task: asyncio.Task[None],
+        identifier: int,
+        source: Perception,
+        position: int,
+        note: InboxImageNote,
+    ) -> bool:
+        write = asyncio.create_task(self._write_note(task, identifier, source, position, note))
+        self._tasks.add(write)
+        write.add_done_callback(self._tasks.discard)
+        return await asyncio.shield(write)
 
     async def _run(
         self,
@@ -194,16 +255,84 @@ class ImageDescriptionWorker:
         records: Sequence[TimelineRecord],
         source_by_id: dict[int, Perception],
         describe: ImageDescriber | None,
+        deferred: Sequence[DeferredImage],
     ) -> None:
         task = asyncio.current_task()
         assert task is not None
         processed = 0
         attempts = 0
         reason = ""
-        trace_started = False
         seen_digests: set[str] = set()
+
+        async def ordinary(
+            source: Perception, attachment: MediaReference, data: bytes, mime: str
+        ) -> InboxImageNote | None:
+            assert describe is not None
+            text = (await describe(source, attachment, data, mime)).strip()
+            return InboxImageNote("vlm", text) if text else None
+
+        async def process(
+            identifier: int,
+            source: Perception,
+            position: int,
+            recognize: Callable[[], Awaitable[InboxImageNote | None]],
+            digest: str | None = None,
+        ) -> None:
+            nonlocal attempts, reason
+            attempts += 1
+            self._publish(
+                BackgroundImageTrace(
+                    conversation, round_id, visibility, attempts, "running", self._elapsed_ms()
+                )
+            )
+            try:
+                note = await recognize()
+                if not self._active(task):
+                    return
+                if note is not None:
+                    saved = await self._persist(task, identifier, source, position, note)
+                    if saved or not self._active(task):
+                        return
+                    reason = reason or "说明未保存"
+                    logger.warning("后台图片说明写入失败，原因类型：说明未保存")
+                else:
+                    reason = reason or "空图片说明"
+                    logger.warning("后台图片描述失败，原因类型：空图片说明")
+            except Exception as error:
+                reason = reason or type(error).__name__
+                logger.warning("后台图片描述任务失败，原因类型：%s", type(error).__name__)
+            if digest is not None and self._active(task):
+                self._failed_digests.add(digest)
+
         token = CURRENT_TRACE.set(None)
         try:
+            for item in deferred:
+                if item.identifier is None or item.source.visibility is not visibility:
+                    continue
+                current = partial(self._current, task, conversation, item)
+                if not await current():
+                    continue
+                # An earlier item can have registered these bytes while this turn was queued.
+                if item.registration:
+                    catalog, digest = item.registration
+                    if await asyncio.to_thread(exact_emoji_match, catalog, digest):
+                        saved = await self._persist(
+                            task,
+                            item.identifier,
+                            item.source,
+                            item.position,
+                            InboxImageNote("emoji_catalog", digest),
+                        )
+                        if not saved and self._active(task):
+                            logger.warning("后台图片说明写入失败，原因类型：说明未保存")
+                        continue
+                if self._active(task):
+                    await process(
+                        item.identifier,
+                        item.source,
+                        item.position,
+                        partial(item.recognize, current),
+                    )
             async for identifier, source, attachment, position in self._candidates(
                 conversation, visibility, records, source_by_id
             ):
@@ -227,43 +356,13 @@ class ImageDescriptionWorker:
                 seen_digests.add(digest)
                 processed += 1
                 if describe is not None:
-                    attempts += 1
-                    self._publish(
-                        BackgroundImageTrace(
-                            conversation,
-                            round_id,
-                            visibility,
-                            attempts,
-                            "running",
-                            self._elapsed_ms(),
-                        )
+                    await process(
+                        identifier,
+                        source,
+                        position,
+                        partial(ordinary, source, attachment, data, mime),
+                        digest,
                     )
-                    trace_started = True
-                    try:
-                        description = (await describe(source, attachment, data, mime)).strip()
-                        if description and self._active(task):
-                            write = asyncio.create_task(
-                                self._write_note(task, identifier, source, position, description)
-                            )
-                            self._tasks.add(write)
-                            write.add_done_callback(self._tasks.discard)
-                            saved = await asyncio.shield(write)
-                            if not saved and self._active(task):
-                                self._failed_digests.add(digest)
-                                if not reason:
-                                    reason = "说明未保存"
-                                logger.warning("后台图片说明写入失败，原因类型：说明未保存")
-                        elif not description and self._active(task):
-                            self._failed_digests.add(digest)
-                            if not reason:
-                                reason = "空图片说明"
-                            logger.warning("后台图片描述失败，原因类型：空图片说明")
-                    except Exception as error:
-                        if self._active(task):
-                            self._failed_digests.add(digest)
-                        if not reason:
-                            reason = type(error).__name__
-                        logger.warning("后台图片描述失败，原因类型：%s", type(error).__name__)
                 if self._index_image is not None and self._active(task):
                     try:
                         await self._index_image(source, attachment, data)
@@ -276,7 +375,7 @@ class ImageDescriptionWorker:
             logger.warning("后台图片描述任务失败，原因类型：%s", reason)
         finally:
             CURRENT_TRACE.reset(token)
-            if self._active(task) and trace_started:
+            if self._active(task) and attempts:
                 status: Literal["completed", "failed"] = "failed" if reason else "completed"
                 self._publish(
                     BackgroundImageTrace(

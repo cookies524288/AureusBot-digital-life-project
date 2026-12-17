@@ -2,11 +2,11 @@
 
 ## Incoming emoji and background recognition
 
-Status: In progress (Phase 3.14 and 3.232, D399).
+Status: Offline acceptance complete (Phase 3.14 and 3.232, D399). In-product acceptance pending.
 
 ### Goal and scope
 
-Read D166–167, D178, D185, D366 and the handbook entries for incoming messages, vision and emoji. Trace InboxMedia.enrich, Conversation, ImageDescriptionWorker and heartbeat scheduling. Today the Planner awaits the emoji VLM on a miss and treats an image uploaded as a file the same way. Preserve immediate library lookup, remove both waits and give later turns useful results.
+Read D166–167, D178, D185, D366 and the handbook entries for incoming messages, vision and emoji. Previously the Planner waited for the emoji VLM on a miss and for an image uploaded as a file. Preserve immediate library lookup, remove both waits and give later turns useful results.
 
 - For QQ-marked emoji with matching enabled, try a sendable digest first, then the existing unique-space similarity check. Use a hit immediately, saving its catalog reference without VLM, collection or indexing. Permit read-only matching for marked robots while excluding them from collection. Keep ordinary images and direct Planner image input separate.
 - Hand off misses and image files to the managed background image path. Preserve independent collection and ordinary description settings, original validation, grouped-tag parsing, optional model gateway, separate trace, permission checks, cancellation and shutdown. Keep work bounded. With a single permit defer calls until reply thinking finishes and give the next reply priority. With multiple permits allow parallel work without taking the last permit for a second background image call.
@@ -15,13 +15,13 @@ Read D166–167, D178, D185, D366 and the handbook entries for incoming messages
 
 ### Self-Check
 
-- [ ] Exact and vector hits bypass VLM, including read-only robot matches. Verify disabled matching, misses, collection on and off, invalid media and unavailable organs.
-- [ ] Hold a fake VLM open and prove real heartbeat text delivery, independent tracing and later reuse for emoji and image files. Check single-permit scheduling, cancellation, ordinary images and mixed attachments.
-- [ ] Run relevant offline tests, formatting, lint, type and repository checks.
+- [x] `test_inbox_media.py`, `test_emoji_match.py` and `test_qq_media.py` cover exact and vector hits, robot senders, disabled matching, unavailable models, invalid input and collection controls.
+- [x] In `test_background_image_runtime.py`, both stalled emoji and image-file cases timed out before the fix. Both now deliver while the VLM is held open, record separate traces and reuse notes in a later turn. A single gateway permit goes to the next reply even if the cancelled recognizer returns tags. `test_image_description_worker.py` covers repeated emoji, queued work and removal of banned descriptions from context. Mock HTTP tests exercise mixed ordinary and animated images.
+- [x] 200 focused offline tests passed across 19 files. The final 80-test worker and media recheck also passed. Ruff lint and formatting and Pyright passed on all 15 changed Python files. All 11 import contracts, backend guardrails, handbook export and document hygiene passed.
 
 ### Acceptance Review
 
-Pending offline verification.
+Approved. The managed image worker shares the model gateway and checks the original before recognition and registration. Review caught a second VLM call for identical collected emoji queued before the first registration. The worker now repeats the exact lookup before registering a queued miss and uses the same error handling as the foreground lookup. Both the incoming batch and pending queue retain the latest `vision.background_description_limit` deferred items. A single permit, loss of access or a conversation change can cancel pending recognition. The current turn still waits for media retrieval and the optional similarity lookup. Verify in-product behavior after restarting the root `Aureus.exe`.
 
 ## QQ Zone browsing and replies
 
