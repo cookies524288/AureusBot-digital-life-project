@@ -8,13 +8,13 @@ import json
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 
 from aureus.common import MemoryConfig
 from aureus.common.prompt_text import PromptTemplate
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
-from aureus.memory import MemoryIndex, SummaryDelta, SummaryWindow, parse_delta
+from aureus.memory import MemoryIndex, SummaryDelta, SummaryScope, SummaryWindow, parse_delta
 from aureus.memory.summary_protocol import SummaryEvidenceError
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
@@ -105,6 +105,9 @@ class ConsolidationOutcome:
 
     completed: bool = False
     reflection_material: str = ""
+    scope: SummaryScope | None = field(default=None, repr=False)
+    reason: str = ""
+    facts_written: int = 0
 
 
 class MemoryConsolidator:
@@ -116,14 +119,25 @@ class MemoryConsolidator:
         self.source: PlatformSummarySource | None = None
         self.has_organ = False
         self.next_check: datetime | None = None
+        self._retry_after: dict[SummaryScope, datetime] = {}
 
     def due(self, now: datetime) -> bool:
-        """空批次和失败后等待一分钟再检查。"""
+        """Wait between idle scans, leaving other scopes runnable after a rejection."""
         return self.next_check is None or now >= self.next_check
 
     def finish(self, outcome: ConsolidationOutcome, now: datetime) -> None:
-        """有完整批次时下一拍可继续处理。"""
-        self.next_check = None if outcome.completed else now + _EMPTY_BATCH_INTERVAL
+        """D401 gives a rejected scope its own cooldown without moving its cursor."""
+        self.next_check = None
+        if outcome.scope is not None:
+            if outcome.completed:
+                self._retry_after.pop(outcome.scope, None)
+            else:
+                self._retry_after[outcome.scope] = now + _EMPTY_BATCH_INTERVAL
+        elif not outcome.completed:
+            self._retry_after = {
+                scope: when for scope, when in self._retry_after.items() if when > now
+            }
+            self.next_check = min(self._retry_after.values(), default=now + _EMPTY_BATCH_INTERVAL)
 
     async def run(
         self,
@@ -132,38 +146,44 @@ class MemoryConsolidator:
         bot_name: str = "",
     ) -> ConsolidationOutcome:
         """读和写都在工作线程，器官建议通过本地结构和证据检查。"""
+        window = None
         try:
             source = self.source
             if self.config.consolidation_extract_enabled and self.has_organ and source is not None:
                 window = await asyncio.to_thread(
-                    source.next_window, self.config.consolidation_batch
+                    source.next_window, self.config.consolidation_batch, self._retry_after.copy()
                 )
-                if window is not None and source.allows_scope(window.scope):
+                if window is not None:
+                    if not source.allows_scope(window.scope):
+                        return ConsolidationOutcome(scope=window.scope, reason="source_changed")
                     delta = await _extract(window, call, preference, bot_name)
-                    if delta is None:
-                        return ConsolidationOutcome()
-                    committed = await self.index.async_commit_summary(
+                    if isinstance(delta, str):
+                        return ConsolidationOutcome(scope=window.scope, reason=delta)
+                    count = await self.index.async_commit_summary_count(
                         window, delta, source.check_window
                     )
-                    if not committed:
-                        return ConsolidationOutcome()
+                    if count is None:
+                        return ConsolidationOutcome(scope=window.scope, reason="commit_rejected")
                     return ConsolidationOutcome(
                         completed=True,
+                        scope=window.scope,
+                        facts_written=count,
+                        reason="deduplicated" if count < len(delta.facts) else "accepted",
                         reflection_material=(
                             f"这轮复查了 {len(window.previous_summaries)} 条旧摘要、"
                             f"{len(window.previous_facts)} 项旧事实，"
-                            f"确认了 {len(delta.facts)} 项新增或更正的事实。"
+                            f"确认了 {count} 项新增或更正的事实。"
                         ),
                     )
             batch = await asyncio.to_thread(
                 self.index.consolidation_batch, self.config.consolidation_batch
             )
             if batch is None:
-                return ConsolidationOutcome()
+                return ConsolidationOutcome(reason="idle")
             written = await asyncio.to_thread(self.index.save_consolidation, batch, ())
         except (sqlite3.Error, ValueError):
             logger.exception("睡眠记忆整理失败")
-            return ConsolidationOutcome()
+            return ConsolidationOutcome(scope=window.scope if window else None, reason="error")
         return ConsolidationOutcome(
             completed=written,
             reflection_material="完成一批非会话记忆的整理。" if written else "",
@@ -175,7 +195,7 @@ async def _extract(
     call: Callable[[OrganRequest], Awaitable[OrganResponse]],
     preference: ModelPreference,
     bot_name: str = "",
-) -> SummaryDelta | None:
+) -> SummaryDelta | str:
     try:
         response = await call(
             OrganRequest(
@@ -199,4 +219,4 @@ async def _extract(
             except ValueError:
                 reason = "format"
     logger.warning("长期记忆总结未成功；保留原游标 start=%d reason=%s", window.start, reason)
-    return None
+    return reason

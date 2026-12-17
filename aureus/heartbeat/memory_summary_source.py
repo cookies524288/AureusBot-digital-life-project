@@ -1,9 +1,10 @@
 """把已授权的平台原件适配为总结窗口与只读证据。"""
 
-from collections.abc import Callable
-from datetime import datetime
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
 from sqlite3 import Connection
 
+from aureus.common import Clock
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
@@ -12,6 +13,8 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 
 WEB_PRIVATE_SCOPE: SummaryScope = (f"{WEB_CHANNEL_NAME}:{WEB_USER_ID}", VisibilityScope.USER_ONLY)
 VISIBLE_SUMMARY_SCOPES = (VisibilityScope.USER_ONLY, VisibilityScope.GROUP, VisibilityScope.PUBLIC)
+# D401 lets quiet conversations finish a short window during nighttime checks.
+_QUIET_INTERVAL = timedelta(hours=1)
 
 
 def summary_scope_for(
@@ -77,17 +80,26 @@ class PlatformSummarySource:
     """在取材、写入与召回时复用当前通道范围，不凭历史授权推断。"""
 
     def __init__(
-        self, store: InboxStore | None, index: MemoryIndex, timeline: TimelineDatabase | None = None
+        self,
+        store: InboxStore | None,
+        index: MemoryIndex,
+        timeline: TimelineDatabase | None = None,
+        *,
+        clock: Clock,
     ) -> None:
         self.store = store
         self.index = index
         self.timeline = timeline
+        self._clock = clock
         self.allows: Callable[[ConversationKey], bool] | None = None
         self.web_enabled: Callable[[], bool] | None = None
 
-    def next_window(self, size: int) -> SummaryWindow | None:
-        """读取达到既有批量门槛的最早已授权单范围窗口。"""
+    def next_window(
+        self, size: int, retry_after: Mapping[SummaryScope, datetime] | None = None
+    ) -> SummaryWindow | None:
+        """Choose the oldest ready scope, rotating rejected windows behind pending work."""
         store, timeline = self.store, self.timeline
+        now = self._clock.now()
         scopes: list[SummaryScope] = (
             [
                 (key.language_scope_key(), visibility)
@@ -101,14 +113,23 @@ class PlatformSummarySource:
             scopes.append(WEB_PRIVATE_SCOPE)
         earliest: tuple[datetime, SummaryWindow] | None = None
         for scope in scopes:
+            retry_at = retry_after.get(scope) if retry_after else None
+            if retry_at is not None and now < retry_at:
+                continue
             start, summaries, facts = self.index.summary_reference(scope)
-            messages, timestamp = self._window(scope, start, size)
-            if (
-                len(messages) == size
-                and timestamp is not None
-                and (earliest is None or timestamp < earliest[0])
-            ):
-                earliest = timestamp, SummaryWindow(scope, start, messages, summaries, facts)
+            messages, first, last = self._window(scope, start, size)
+            if first is None or last is None:
+                continue
+            partial = len(messages) < size
+            if partial and now - last < _QUIET_INTERVAL:
+                continue
+            # A busy thought slot can delay the very next scan beyond the cooldown.
+            ready_since = retry_at or first
+            if earliest is None or ready_since < earliest[0]:
+                earliest = (
+                    ready_since,
+                    SummaryWindow(scope, start, messages, summaries, facts, quiet_tail=partial),
+                )
         if earliest is not None and self.allows_scope(earliest[1].scope):
             return earliest[1]
         return None
@@ -133,18 +154,20 @@ class PlatformSummarySource:
         size: int,
         *,
         connection: Connection | None = None,
-    ) -> tuple[tuple[SummaryMessage, ...], datetime | None]:
+    ) -> tuple[tuple[SummaryMessage, ...], datetime | None, datetime | None]:
         if not self.allows_scope(scope):
-            return (), None
+            return (), None, None
         if scope == WEB_PRIVATE_SCOPE and self.timeline is not None:
             records = self.timeline.platform_history.web_private_window(
                 start,
                 size,
                 connection=connection,
             )
-            return tuple(map(_web_material, records)), records[0].timestamp if records else None
+            if not records:
+                return (), None, None
+            return tuple(map(_web_material, records)), records[0].timestamp, records[-1].timestamp
         if self.store is None:
-            return (), None
+            return (), None, None
         route, visibility = scope
         messages = self.store.summary_window(
             ConversationKey.from_scope_key(route),
@@ -153,14 +176,19 @@ class PlatformSummarySource:
             size,
             connection=connection,
         )
-        return tuple(map(_material, messages)), messages[0].timestamp if messages else None
+        if not messages:
+            return (), None, None
+        # Backfilled platform timestamps can predate the last real arrival by days.
+        last = messages[-1].received_at or messages[-1].timestamp
+        return tuple(map(_material, messages)), messages[0].timestamp, last
 
     def check_window(self, connection: Connection, window: SummaryWindow) -> bool:
         """在提交事务内确认仍是同一批当前获准原件。"""
-        messages, _ = self._window(
+        # A new arrival during extraction invalidates a quiet tail, even if its prefix survives.
+        messages, _, _ = self._window(
             window.scope,
             window.start,
-            len(window.messages),
+            len(window.messages) + int(window.quiet_tail),
             connection=connection,
         )
         return window.messages == messages and self.allows_scope(window.scope)

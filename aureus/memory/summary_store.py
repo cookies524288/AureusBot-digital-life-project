@@ -15,6 +15,7 @@ from aureus.memory.summary_protocol import (
     SummaryDelta,
     SummaryScope,
     SummaryWindow,
+    new_fact_delta,
     validate_delta,
 )
 
@@ -514,6 +515,33 @@ def _write_delta(
                 record_correction(connection, fact.replaces, identifier, timestamp, person)
 
 
+def _repeated_facts(
+    connection: Connection, scope: SummaryScope, delta: SummaryDelta, check: EvidenceCheck
+) -> set[str]:
+    """Check every proposed identity beyond the limited model reference window."""
+    proposals = {
+        (fact.claim_owner, fact.predicate, fact.value): fact.fact_id for fact in delta.facts
+    }
+    slots = ",".join("(?,?,?)" for _ in proposals)
+    # Suppression and manual edits survive loss of evidence. Otherwise a genuinely
+    # independent confirmation can re-establish a fact whose original was withdrawn.
+    rows = connection.execute(
+        _RESOURCE_ROWS
+        + f""" WHERE delta.route=? AND delta.visibility=? AND fact.superseded_by IS NULL
+              AND (fact.sender_id, fact.predicate, fact.value) IN ({slots})""",
+        (*scope, *(part for claim in proposals for part in claim)),
+    )
+    return {
+        proposals[row["sender_id"], row["predicate"], row["value"]]
+        for row in rows
+        if not row["is_enabled"]
+        or row["is_removed"]
+        or row["is_bundle_removed"]
+        or row["edited_content"] is not None
+        or _source_exists(connection, scope, row, check)
+    }
+
+
 def save_summary(
     connection: Connection,
     window: SummaryWindow,
@@ -524,29 +552,30 @@ def save_summary(
     *,
     audit_corrections: bool = True,
     person_for_claim: PersonForClaim | None = None,
-) -> bool:
-    """在调用方事务内比较游标、重验来源、去重并登记整批新事实。"""
+) -> int | None:
+    """Return a count only after atomically validating sources and advancing the cursor."""
     if (
         not window.messages
         or summary_cursor(connection, window.scope) != window.start
         or not check_window(connection, window)
     ):
-        return False
+        return None
     summary, previous_facts = previous_summary(connection, window.scope, check_evidence)
     if (summary, previous_facts) != (window.previous_summaries, window.previous_facts):
-        return False
-    validate_delta(delta, window)
+        return None
+    entity_groups = validate_delta(delta, window)
     if delta.facts:
-        proposals = {(fact.claim_owner, fact.predicate, fact.value) for fact in delta.facts}
-        for row in _facts(connection, window.scope):
-            if (
-                row["sender_id"],
-                row["predicate"],
-                row["value"],
-            ) in proposals and _source_exists(connection, window.scope, row, check_evidence):
-                return False
-        if not audit_corrections and any(fact.replaces is not None for fact in delta.facts):
-            return False
+        repeated = _repeated_facts(connection, window.scope, delta, check_evidence)
+        if any(
+            fact.replaces is not None and (not audit_corrections or fact.fact_id in repeated)
+            for fact in delta.facts
+        ):
+            return None
+        filtered = new_fact_delta(delta, entity_groups, repeated, window)
+        if filtered is None:
+            return None
+        delta = filtered
+    if delta.facts:
         _write_delta(
             connection,
             window,
@@ -560,7 +589,7 @@ def save_summary(
         ON CONFLICT(route, visibility) DO UPDATE SET sequence=excluded.sequence""",
         (*window.scope, window.messages[-1].sequence),
     )
-    return True
+    return len(delta.facts)
 
 
 def search_summaries(

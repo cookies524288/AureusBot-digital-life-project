@@ -120,7 +120,7 @@ def rig(
     )
     index = MemoryIndex(path, timeline, clock, config=config)
     index.open()
-    source = PlatformSummarySource(inbox, index)
+    source = PlatformSummarySource(inbox, index, clock=clock)
     key = ConversationKey("qq", "100", "group", "300")
     source.allows = lambda candidate: candidate == key
     index.summary_evidence = source.check_evidence
@@ -230,7 +230,7 @@ async def test_cancelled_async_commit_can_finish_its_started_write_transaction(
     transaction_entered = asyncio.Event()
     allow_transaction = threading.Event()
     commit_returned = asyncio.Event()
-    original_commit = rig.index.commit_summary
+    original_commit = rig.index._write_summary
     queue = DatabaseWriteQueue(rig.path) if queued else None
 
     def blocked_check(connection: sqlite3.Connection, batch: SummaryWindow) -> bool:
@@ -243,7 +243,7 @@ async def test_cancelled_async_commit_can_finish_its_started_write_transaction(
 
     def observe_commit(
         batch: SummaryWindow, changes: SummaryDelta, check_window: WindowCheck
-    ) -> bool:
+    ) -> int | None:
         try:
             return original_commit(batch, changes, check_window)
         finally:
@@ -251,7 +251,7 @@ async def test_cancelled_async_commit_can_finish_its_started_write_transaction(
 
     try:
         monkeypatch.setattr(rig.index, "_write_queue", queue)
-        monkeypatch.setattr(rig.index, "commit_summary", observe_commit)
+        monkeypatch.setattr(rig.index, "_write_summary", observe_commit)
         async with asyncio.timeout(3), asyncio.TaskGroup() as group:
             task = group.create_task(rig.index.async_commit_summary(window, delta, blocked_check))
             await transaction_entered.wait()
@@ -280,7 +280,7 @@ async def test_cancelled_commit_still_waiting_in_write_queue_is_not_started(
     blocker_started = threading.Event()
     release_blocker = threading.Event()
     transaction_entered = threading.Event()
-    submitted: asyncio.Future[Future[bool]] = asyncio.get_running_loop().create_future()
+    submitted: asyncio.Future[Future[int | None]] = asyncio.get_running_loop().create_future()
 
     def block_queue(_connection: sqlite3.Connection) -> None:
         blocker_started.set()
@@ -295,8 +295,8 @@ async def test_cancelled_commit_still_waiting_in_write_queue_is_not_started(
     original_submit = queue.submit
 
     def observe_submit(
-        operation: str, priority: WritePriority, change: Callable[[sqlite3.Connection], bool]
-    ) -> Future[bool]:
+        operation: str, priority: WritePriority, change: Callable[[sqlite3.Connection], int | None]
+    ) -> Future[int | None]:
         receipt = original_submit(operation, priority, change)
         submitted.set_result(receipt)
         return receipt

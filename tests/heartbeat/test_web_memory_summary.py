@@ -31,7 +31,7 @@ def test_web_and_qq_consume_separate_originals_and_recall_only_same_scope(tmp_pa
     )
     index.open()
     store = InboxStore(path, clock)
-    source = PlatformSummarySource(store, index, timeline)
+    source = PlatformSummarySource(store, index, timeline, clock=clock)
     key = ConversationKey("qq", "100", "private", "200")
     scope = key.language_scope_key(), VisibilityScope.USER_ONLY
     source.allows = lambda route: route == key

@@ -471,7 +471,7 @@ class Heartbeat:
             )
             and not config.roleplay_mode
         ):
-            source = PlatformSummarySource(inbox_store, memory, timeline)
+            source = PlatformSummarySource(inbox_store, memory, timeline, clock=clock)
             self._platform_summary_source = source
             source.web_enabled = lambda: WEB_CHANNEL_NAME in self._sinks
             if self._memory_consolidator is not None:

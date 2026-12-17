@@ -84,6 +84,7 @@ class SummaryWindow:
     messages: tuple[SummaryMessage, ...]
     previous_summaries: tuple[str, ...] = ()
     previous_facts: tuple[PreviousFact, ...] = ()
+    quiet_tail: bool = False
 
 
 class _Strict(BaseModel):
@@ -253,7 +254,7 @@ def _validate_corrections(
         for item in window.previous_facts
         if item.sender_id == fact.claim_owner and item.predicate == fact.predicate
     ]
-    if any(item.value == fact.value for item in old):
+    if any(item.value == fact.value for item in old) and fact.replaces is not None:
         raise ValueError("历史事实没有变化")
     changed = any(_CORRECTION.search(part) for part in parts)
     retired = {item.value for item in old if item.identifier == fact.replaces}
@@ -290,12 +291,12 @@ def _validate_corrections(
     return retired
 
 
-def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> None:
-    """四空之外的任一项目无效即拒绝整批，防止略过坏输出。"""
+def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]:
+    """Validate the entire proposal and retain each fact's supported entity set."""
     if not delta.facts:
         if delta.summary != "" or delta.entities or delta.relations:
             raise ValueError("没有事实时只接受四空")
-        return
+        return []
     if not has_knowledge_text(delta.summary) or any(
         _is_copy(delta.summary, item) for item in window.messages
     ):
@@ -330,6 +331,63 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> None:
         raise ValueError("有无法追溯到已验证事实的实体")
     _reject_multiple_stages(delta.facts, material)
     _validate_relations(delta, entity_groups, retired)
+    previous = {(item.sender_id, item.predicate, item.value) for item in window.previous_facts}
+    for fact in delta.facts:
+        if (fact.claim_owner, fact.predicate, fact.value) in previous and not _plain_repeat(
+            fact, delta, window
+        ):
+            raise ValueError("没有明确定位到同一项既有事实的更正")
+    return entity_groups
+
+
+def _plain_repeat(fact: SummaryFact, delta: SummaryDelta, window: SummaryWindow) -> bool:
+    """A repeat must not consume a conflicting or unresolved correction in the same window."""
+    resolved = {
+        other.source.message_id
+        for other in delta.facts
+        if other.replaces is not None and other.predicate != fact.predicate
+    }
+    return not any(
+        item.is_human
+        and (fact.shared or item.sender_id == fact.claim_owner)
+        and item.message_id not in resolved
+        and any(_CORRECTION.search(part) for part in _plain_statements(item))
+        for item in window.messages
+    )
+
+
+def new_fact_delta(
+    delta: SummaryDelta, entity_groups: list[set[str]], repeated: set[str], window: SummaryWindow
+) -> SummaryDelta | None:
+    """Rebuild a mixed proposal exclusively from the remaining grounded facts."""
+    if not repeated:
+        return delta
+    facts = []
+    groups = []
+    for fact, group in zip(delta.facts, entity_groups, strict=True):
+        if fact.fact_id in repeated:
+            if not _plain_repeat(fact, delta, window):
+                return None
+        else:
+            facts.append(fact)
+            groups.append(group)
+    # The free-form paragraph can contain discarded facts, including manually hidden values.
+    summary = ""
+    for fact in facts:
+        candidate = f"{summary} {fact.text}".strip()
+        if len(candidate) > _MAX_SUMMARY:
+            break
+        summary = candidate
+    return SummaryDelta(
+        summary=summary,
+        facts=facts,
+        entities=[name for name in delta.entities if any(name in group for group in groups)],
+        relations=[
+            relation
+            for relation in delta.relations
+            if any({relation.subject, relation.object} <= group for group in groups)
+        ],
+    )
 
 
 def _reject_multiple_stages(

@@ -170,7 +170,7 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         old = store.add(private_message, sender_name="阿禾")
         assert old is not None
         store.mark_read([old.id])
-        source = PlatformSummarySource(store, index, timeline)
+        source = PlatformSummarySource(store, index, timeline, clock=clock)
         source.allows = lambda key: key in allowed
         window = source.next_window(1)
         assert window is not None

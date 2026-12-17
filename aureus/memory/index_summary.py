@@ -264,9 +264,11 @@ class MemorySummaryIndex(MemoryIndexStore):
         window: SummaryWindow,
         delta: SummaryDelta,
         check_window: WindowCheck,
-    ) -> bool:
+    ) -> int | None:
         check = self.summary_evidence
-        return check is not None and save_summary(
+        if check is None:
+            return None
+        return save_summary(
             conn,
             window,
             delta,
@@ -277,12 +279,17 @@ class MemorySummaryIndex(MemoryIndexStore):
             person_for_claim=self.summary_person_for_claim,
         )
 
+    def _write_summary(
+        self, window: SummaryWindow, delta: SummaryDelta, check_window: WindowCheck
+    ) -> int | None:
+        with write_transaction(self._db_path, operation="memory.commit_summary") as conn:
+            return self._commit_summary(conn, window, delta, check_window)
+
     def commit_summary(
         self, window: SummaryWindow, delta: SummaryDelta, check_window: WindowCheck
     ) -> bool:
-        """整批写入派生事实及来源；没有授权读取器时不推进游标。"""
-        with write_transaction(self._db_path, operation="memory.commit_summary") as conn:
-            return self._commit_summary(conn, window, delta, check_window)
+        """Return whether the window advanced, even if every fact was already known."""
+        return self._write_summary(window, delta, check_window) is not None
 
     async def async_commit_summary(
         self,
@@ -290,9 +297,15 @@ class MemorySummaryIndex(MemoryIndexStore):
         delta: SummaryDelta,
         check_window: WindowCheck,
     ) -> bool:
-        """生产运行的记忆总结经专用写队列提交。"""
+        """Retain cursor-advance semantics for callers that only need a success flag."""
+        return await self.async_commit_summary_count(window, delta, check_window) is not None
+
+    async def async_commit_summary_count(
+        self, window: SummaryWindow, delta: SummaryDelta, check_window: WindowCheck
+    ) -> int | None:
+        """Return newly written facts, or None when the window did not advance."""
         if self._write_queue is None:
-            return await asyncio.to_thread(self.commit_summary, window, delta, check_window)
+            return await asyncio.to_thread(self._write_summary, window, delta, check_window)
         return await asyncio.wrap_future(
             self._write_queue.submit(
                 "memory.commit_summary",
