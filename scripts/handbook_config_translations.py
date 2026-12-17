@@ -2,8 +2,13 @@
 
 TRANSLATIONS: dict[str, str] = {
     "top.config_version.title": "Configuration Version",
-    "top.config_version.hint": "Marks the configuration format version that the program should use to read this file.",
-    "top.config_version.readonly_reason": "The program maintains the configuration format; the web interface only displays the current version.",
+    "top.config_version.hint": (
+        "Marks the configuration format version that the program should use to read this file."
+    ),
+    "top.config_version.readonly_reason": (
+        "The program maintains the configuration format; the web interface only displays the "
+        "current version."
+    ),
     "top.log_level.title": "Log Level",
     "top.log_level.hint": "Controls how much detail is recorded in logs.",
     "top.log_level.choice.DEBUG": "Debug",
@@ -13,90 +18,208 @@ TRANSLATIONS: dict[str, str] = {
     "style_guard.enabled.title": "Enable Style Guard",
     "style_guard.enabled.hint": "Use local rules to refine replies.",
     "style_guard.strip_markdown_in_casual_chat.title": "Simplify Casual-Chat Formatting",
-    "style_guard.strip_markdown_in_casual_chat.hint": "Remove headings, bold text, and list markers from casual chat.",
+    "style_guard.strip_markdown_in_casual_chat.hint": (
+        "Remove headings, bold text, and list markers from casual chat."
+    ),
     "style_guard.clean_ai_tropes.title": "Remove Formulaic Openers and Closers",
-    "style_guard.clean_ai_tropes.hint": "Remove excessive customer-service phrasing from casual conversation.",
+    "style_guard.clean_ai_tropes.hint": (
+        "Remove excessive customer-service phrasing from casual conversation."
+    ),
     "style_guard.block_upstream_policy_errors.title": "Block Upstream Policy Errors",
-    "style_guard.block_upstream_policy_errors.hint": "Count a matched upstream error as a failed call.",
+    "style_guard.block_upstream_policy_errors.hint": (
+        "Count a matched upstream error as a failed call."
+    ),
     "section.style_guard": "Local style-guard settings applied before replies are sent.",
-    "section.body": "Tunable bodily-signal parameters (`[body]` in `aureus.toml`; design in document 04 and D53).",
-    "section.time": "Definitions of a ‘day’ and a ‘month’ (`[time]` in `aureus.toml`; item 4 of D53).",
+    "section.body": (
+        "Tunable bodily-signal parameters (`[body]` in `aureus.toml`; design in "
+        "document 04 and D53)."
+    ),
+    "section.time": (
+        "Definitions of a ‘day’ and a ‘month’ (`[time]` in `aureus.toml`; item 4 of D53)."
+    ),
     "section.snapshots": "Snapshot retention rules (D46).",
-    "section.background": "Background read-model refresh settings (`[background]` in `aureus.toml`; D283).",
+    "section.background": (
+        "Background read-model refresh settings (`[background]` in `aureus.toml`; D283)."
+    ),
     "section.interests": "Interest switches, capacity, and autonomous-change limits (D79).",
-    "section.exploration": "Read-only lightweight exploration frequency, webpage limits, and summarizer organ (D79).",
+    "section.exploration": (
+        "Read-only lightweight exploration frequency, webpage limits, and summarizer organ (D79)."
+    ),
     "heartbeat.qq_emoji_collection_enabled.title": "Emoji Collection",
-    "heartbeat.qq_emoji_collection_enabled.hint": "Collect emojis from received QQ messages and identify their content.",
+    "heartbeat.qq_emoji_collection_enabled.hint": (
+        "Collect emojis from received QQ messages and identify their content."
+    ),
     "heartbeat.qq_emoji_selection_enabled.title": "Reply Emoji Selection",
-    "heartbeat.qq_emoji_selection_enabled.hint": "Allow selecting from sendable candidates when the reply plan calls for an emoji.",
+    "heartbeat.qq_emoji_selection_enabled.hint": (
+        "Allow selecting from sendable candidates when the reply plan calls for an emoji."
+    ),
     "heartbeat.qq_emoji_followup_enabled.title": "Send Emoji After the Main Reply",
-    "heartbeat.qq_emoji_followup_enabled.hint": "After the full main reply is delivered, an emoji not yet selected by the plan may be sent. If none was planned, match one to the reply's tone; send nothing if no suitable emoji is found.",
+    "heartbeat.qq_emoji_followup_enabled.hint": (
+        "After the full main reply is delivered, an emoji not yet selected by the plan may be "
+        "sent. If none was planned, match one to the reply's tone; send nothing if no "
+        "suitable emoji is found."
+    ),
     "heartbeat.qq_emoji_followup_seconds.title": "Emoji Follow-Up Deadline (Seconds)",
-    "heartbeat.qq_emoji_followup_seconds.hint": "Maximum time to wait before sending a follow-up emoji. Do not send it after the deadline.",
+    "heartbeat.qq_emoji_followup_seconds.hint": (
+        "Maximum time to wait before sending a follow-up emoji. Do not send it after the deadline."
+    ),
     "heartbeat.qq_emoji_followup_threshold.title": "Follow-Up Emoji Match Threshold",
-    "heartbeat.qq_emoji_followup_threshold.hint": "Minimum match score for follow-up emoji tags after the main reply is delivered; range 0–1. Does not affect emojis explicitly selected by Planner.",
+    "heartbeat.qq_emoji_followup_threshold.hint": (
+        "Minimum match score for follow-up emoji tags after the main reply is delivered; range "
+        "0–1. Does not affect emojis explicitly selected by Planner."
+    ),
     "heartbeat.qq_emoji_followup_quiet_seconds.title": "Quiet Period Before Follow-Up (Seconds)",
-    "heartbeat.qq_emoji_followup_quiet_seconds.hint": "After the main reply is fully delivered, wait at least this long before selecting an emoji; a new message in the same session cancels the attempt.",
-    "heartbeat.qq_emoji_followup_round_window_seconds.title": "Random Follow-Up Round Deadline (Seconds)",
-    "heartbeat.qq_emoji_followup_round_window_seconds.hint": "Start timing when delivery of this round begins; use the earlier of this deadline and the emoji follow-up deadline.",
+    "heartbeat.qq_emoji_followup_quiet_seconds.hint": (
+        "After the main reply is fully delivered, wait at least this long before selecting an "
+        "emoji; a new message in the same session cancels the attempt."
+    ),
+    "heartbeat.qq_emoji_followup_round_window_seconds.title": (
+        "Random Follow-Up Round Deadline (Seconds)"
+    ),
+    "heartbeat.qq_emoji_followup_round_window_seconds.hint": (
+        "Start timing when delivery of this round begins; use the earlier of this deadline and "
+        "the emoji follow-up deadline."
+    ),
     "heartbeat.qq_emoji_followup_cooldown_seconds.title": "Main-Reply Emoji Cooldown (Seconds)",
-    "heartbeat.qq_emoji_followup_cooldown_seconds.hint": "Starts after the most recent successful follow-up emoji or automatic emoji duel in the same session; failures do not reset it. Range 0–86400; default 60; 0 imposes no follow-up cooldown.",
+    "heartbeat.qq_emoji_followup_cooldown_seconds.hint": (
+        "Starts after the most recent successful follow-up emoji or automatic emoji duel in the "
+        "same session; failures do not reset it. Range 0–86400; default 60; 0 imposes no "
+        "follow-up cooldown."
+    ),
     "heartbeat.qq_emoji_duel_cooldown_seconds.title": "Automatic Emoji-Duel Cooldown (Seconds)",
-    "heartbeat.qq_emoji_duel_cooldown_seconds.hint": "Starts after the most recent successful follow-up emoji or automatic emoji duel in the same session; failures do not reset it. Range 0–86400; default 180; 0 imposes no duel cooldown.",
+    "heartbeat.qq_emoji_duel_cooldown_seconds.hint": (
+        "Starts after the most recent successful follow-up emoji or automatic emoji duel in the "
+        "same session; failures do not reset it. Range 0–86400; default 180; 0 imposes "
+        "no duel cooldown."
+    ),
     "heartbeat.qq_emoji_had_emoji_window_seconds.title": "Recent Emoji Window (Seconds)",
-    "heartbeat.qq_emoji_had_emoji_window_seconds.hint": "If an image emoji was sent or a native emoji was used within this period before the round began, do not send a random follow-up emoji.",
+    "heartbeat.qq_emoji_had_emoji_window_seconds.hint": (
+        "If an image emoji was sent or a native emoji was used within this period before the "
+        "round began, do not send a random follow-up emoji."
+    ),
     "heartbeat.qq_emoji_play_enabled.title": "Planned Emoji Duels and Repetition",
-    "heartbeat.qq_emoji_play_enabled.hint": "Allow a reply plan to echo a similar emoji, image, or short phrase when different group members post similar content in succession.",
+    "heartbeat.qq_emoji_play_enabled.hint": (
+        "Allow a reply plan to echo a similar emoji, image, or short phrase when different group "
+        "members post similar content in succession."
+    ),
     "heartbeat.qq_emoji_duel_enabled.title": "Random Emoji Duels",
-    "heartbeat.qq_emoji_duel_enabled.hint": "When different group members post images in succession, occasionally respond with a similar registered emoji.",
+    "heartbeat.qq_emoji_duel_enabled.hint": (
+        "When different group members post images in succession, occasionally respond with a "
+        "similar registered emoji."
+    ),
     "heartbeat.qq_emoji_duel_threshold.title": "Group Size for Random Emoji Duels",
-    "heartbeat.qq_emoji_duel_threshold.hint": "At least this many distinct group members must post images in succession before attempting a duel.",
+    "heartbeat.qq_emoji_duel_threshold.hint": (
+        "At least this many distinct group members must post images in succession before "
+        "attempting a duel."
+    ),
     "heartbeat.qq_emoji_duel_probability.title": "Random Emoji-Duel Probability",
-    "heartbeat.qq_emoji_duel_probability.hint": "Range 0–1; 0 disables random duels and does not affect explicitly planned group-chat actions.",
+    "heartbeat.qq_emoji_duel_probability.hint": (
+        "Range 0–1; 0 disables random duels and does not affect explicitly planned "
+        "group-chat actions."
+    ),
     "heartbeat.qq_emoji_duel_window_seconds.title": "Consecutive Group-Image Window (Seconds)",
-    "heartbeat.qq_emoji_duel_window_seconds.hint": "Only consider consecutive images posted within this time window.",
+    "heartbeat.qq_emoji_duel_window_seconds.hint": (
+        "Only consider consecutive images posted within this time window."
+    ),
     "heartbeat.qq_reaction_enabled.title": "Random Native-Emoji Reactions",
-    "heartbeat.qq_reaction_enabled.hint": "React with an emoji to other group members' original messages in authorized groups only; do not send text.",
+    "heartbeat.qq_reaction_enabled.hint": (
+        "React with an emoji to other group members' original messages in authorized groups only; "
+        "do not send text."
+    ),
     "heartbeat.qq_reaction_probability.title": "Ordinary-Message Reaction Probability",
-    "heartbeat.qq_reaction_probability.hint": "Range 0–1; applies to group messages without obvious emotion keywords.",
+    "heartbeat.qq_reaction_probability.hint": (
+        "Range 0–1; applies to group messages without obvious emotion keywords."
+    ),
     "heartbeat.qq_reaction_keyword_probability.title": "Keyword-Message Reaction Probability",
-    "heartbeat.qq_reaction_keyword_probability.hint": "Range 0–1; applies to group messages containing obvious emotion keywords.",
+    "heartbeat.qq_reaction_keyword_probability.hint": (
+        "Range 0–1; applies to group messages containing obvious emotion keywords."
+    ),
     "heartbeat.qq_reaction_cooldown_seconds.title": "Reaction Cooldown (Seconds)",
-    "heartbeat.qq_reaction_cooldown_seconds.hint": "Independent of random follow-up emojis and duels; starts only after a successful random native-emoji reaction in the same session.",
+    "heartbeat.qq_reaction_cooldown_seconds.hint": (
+        "Independent of random follow-up emojis and duels; starts only after a successful random "
+        "native-emoji reaction in the same session."
+    ),
     "heartbeat.qq_reaction_min_text_length.title": "Minimum Text Length for a Reaction",
     "heartbeat.qq_reaction_min_text_length.hint": "Do not react to text shorter than this length.",
     "heartbeat.qq_reaction_allowed_ids.title": "Native-Emoji Reaction Allowlist",
-    "heartbeat.qq_reaction_allowed_ids.hint": "Enter QQ native-emoji numeric IDs separated by commas or spaces; leave empty to disable random reactions.",
+    "heartbeat.qq_reaction_allowed_ids.hint": (
+        "Enter QQ native-emoji numeric IDs separated by commas or spaces; leave empty to disable "
+        "random reactions."
+    ),
     "heartbeat.qq_emoji_maintenance_enabled.title": "Periodic Emoji Review",
-    "heartbeat.qq_emoji_maintenance_enabled.hint": "Periodically check candidate availability in the emoji library and update sendable candidates.",
+    "heartbeat.qq_emoji_maintenance_enabled.hint": (
+        "Periodically check candidate availability in the emoji library and update "
+        "sendable candidates."
+    ),
     "heartbeat.qq_emoji_registration_limit.title": "Emoji Registration Limit",
-    "heartbeat.qq_emoji_registration_limit.hint": "Limits new active registrations; does not automatically revoke existing registrations.",
+    "heartbeat.qq_emoji_registration_limit.hint": (
+        "Limits new active registrations; does not automatically revoke existing registrations."
+    ),
     "heartbeat.qq_emoji_review_auto_register.title": "Register Automatically After Review",
-    "heartbeat.qq_emoji_review_auto_register.hint": "Register automatically when review passes and the original, description, and capacity are available; if capacity is full, clearly show that registration is pending.",
+    "heartbeat.qq_emoji_review_auto_register.hint": (
+        "Register automatically when review passes and the original, description, and capacity "
+        "are available; if capacity is full, clearly show that registration is pending."
+    ),
     "heartbeat.qq_emoji_candidate_limit.title": "Emoji Candidate Limit",
-    "heartbeat.qq_emoji_candidate_limit.hint": "Limit applied after vector-ranking the full candidate set; range 1–200.",
+    "heartbeat.qq_emoji_candidate_limit.hint": (
+        "Limit applied after vector-ranking the full candidate set; range 1–200."
+    ),
     "heartbeat.qq_emoji_image_similarity_enabled.title": "Image-Similarity Emoji Selection",
-    "heartbeat.qq_emoji_image_similarity_enabled.hint": "Use image vectors only for emoji duels or similar-image selection; do not match text against image vectors.",
+    "heartbeat.qq_emoji_image_similarity_enabled.hint": (
+        "Use image vectors only for emoji duels or similar-image selection; do not match text "
+        "against image vectors."
+    ),
     "heartbeat.qq_emoji_inbound_match_enabled.title": "Match Incoming Emojis Against the Library",
-    "heartbeat.qq_emoji_inbound_match_enabled.hint": "For QQ images marked as emojis, search registered emojis in the single primary image-vector space. On a match, reuse the existing description without calling the vision organ. When disabled, use the original recognition flow.",
+    "heartbeat.qq_emoji_inbound_match_enabled.hint": (
+        "For QQ images marked as emojis, search registered emojis in the single primary "
+        "image-vector space. On a match, reuse the existing description without calling the "
+        "vision organ. When disabled, use the original recognition flow."
+    ),
     "heartbeat.qq_emoji_inbound_match_threshold.title": "Incoming-Emoji Match Threshold",
-    "heartbeat.qq_emoji_inbound_match_threshold.hint": "A match requires the highest cosine similarity to reach this value; range 0.50–0.99. Higher values are more conservative.",
+    "heartbeat.qq_emoji_inbound_match_threshold.hint": (
+        "A match requires the highest cosine similarity to reach this value; range 0.50–0.99. "
+        "Higher values are more conservative."
+    ),
     "heartbeat.qq_emoji_inbound_match_margin.title": "Incoming-Emoji Match Lead Margin",
-    "heartbeat.qq_emoji_inbound_match_margin.hint": "A match requires the top result to exceed the second result by at least this margin; range 0–0.20, to avoid ambiguous similar candidates.",
+    "heartbeat.qq_emoji_inbound_match_margin.hint": (
+        "A match requires the top result to exceed the second result by at least this margin; "
+        "range 0–0.20, to avoid ambiguous similar candidates."
+    ),
     "heartbeat.qq_emoji_cooldown_seconds.title": "Emoji Cooldown (Seconds)",
-    "heartbeat.qq_emoji_cooldown_seconds.hint": "Minimum interval between automatic or follow-up emojis; 0 disables the cooldown. Range 0–86400 seconds.",
+    "heartbeat.qq_emoji_cooldown_seconds.hint": (
+        "Minimum interval between automatic or follow-up emojis; 0 disables the cooldown. Range "
+        "0–86400 seconds."
+    ),
     "heartbeat.qq_emoji_replacement_suggestion_enabled.title": "Emoji Replacement Suggestions",
-    "heartbeat.qq_emoji_replacement_suggestion_enabled.hint": "Disabled by default. Only when manually requested, the emoji organ may suggest an existing registration, which may incur charges; the catalog is not changed automatically.",
+    "heartbeat.qq_emoji_replacement_suggestion_enabled.hint": (
+        "Disabled by default. Only when manually requested, the emoji organ may suggest an "
+        "existing registration, which may incur charges; the catalog is not changed automatically."
+    ),
     "heartbeat.qq_emoji_visual_enabled.title": "Visual Emoji Selection",
-    "heartbeat.qq_emoji_visual_enabled.hint": "Let the vision model select directly from candidate emoji images. When enabled, semantic and text selection are not used.",
-    "heartbeat.qq_emoji_semantic_refresh_seconds.title": "Emoji Semantic-Cache Refresh Interval (Seconds)",
-    "heartbeat.qq_emoji_semantic_refresh_seconds.hint": "How long vector candidates based on emoji descriptions are used before being checked again.",
+    "heartbeat.qq_emoji_visual_enabled.hint": (
+        "Let the vision model select directly from candidate emoji images. When enabled, semantic "
+        "and text selection are not used."
+    ),
+    "heartbeat.qq_emoji_semantic_refresh_seconds.title": (
+        "Emoji Semantic-Cache Refresh Interval (Seconds)"
+    ),
+    "heartbeat.qq_emoji_semantic_refresh_seconds.hint": (
+        "How long vector candidates based on emoji descriptions are used before "
+        "being checked again."
+    ),
     "heartbeat.qq_emoji_semantic_threshold.title": "Minimum Emoji Semantic Similarity",
-    "heartbeat.qq_emoji_semantic_threshold.hint": "Minimum similarity between an emoji and the current context required for semantic selection.",
+    "heartbeat.qq_emoji_semantic_threshold.hint": (
+        "Minimum similarity between an emoji and the current context required for "
+        "semantic selection."
+    ),
     "style_guard.max_replace_per_rule.title": "Maximum Replacements per Rule",
-    "style_guard.max_replace_per_rule.hint": "Limit how many times each rule can replace text in one reply.",
+    "style_guard.max_replace_per_rule.hint": (
+        "Limit how many times each rule can replace text in one reply."
+    ),
     "style_guard.rules.title": "Style Replacement Rules",
-    "style_guard.rules.hint": "Enter a JSON array of rules, each with name, pattern, replacement, and enabled.",
+    "style_guard.rules.hint": (
+        "Enter a JSON array of rules, each with name, pattern, replacement, and enabled."
+    ),
     "style_guard.policy_error_patterns.title": "Policy-Error Detection Patterns",
     "style_guard.policy_error_patterns.hint": "Enter a JSON array of regular-expression strings.",
     "attention_drift.drift_level.choice.subtle": "Subtle Drift",
@@ -111,67 +234,125 @@ TRANSLATIONS: dict[str, str] = {
     "attention_drift.reaction_style.choice.lively": "Lively Short Replies",
     "section.chinese_typo": "Offline Chinese typo experiment settings; disabled by default.",
     "chinese_typo.enabled.title": "Enable Chinese Typos",
-    "chinese_typo.enabled.hint": "Occasionally include a correctable Chinese typo in ordinary QQ text replies.",
+    "chinese_typo.enabled.hint": (
+        "Occasionally include a correctable Chinese typo in ordinary QQ text replies."
+    ),
     "chinese_typo.error_rate.title": "Character Replacement Probability",
-    "chinese_typo.error_rate.hint": "Probability that a character is replaced with a commonly confused character.",
+    "chinese_typo.error_rate.hint": (
+        "Probability that a character is replaced with a commonly confused character."
+    ),
     "chinese_typo.min_freq.title": "Minimum Character Frequency",
-    "chinese_typo.min_freq.hint": "Filter replacement candidates by normalized Chinese character frequency from the jieba dictionary (0–1000); higher values select more common candidates.",
+    "chinese_typo.min_freq.hint": (
+        "Filter replacement candidates by normalized Chinese character frequency from the jieba "
+        "dictionary (0–1000); higher values select more common candidates."
+    ),
     "chinese_typo.tone_error_rate.title": "Tone Error Probability",
-    "chinese_typo.tone_error_rate.hint": "Probability of selecting a candidate with the wrong tone during replacement.",
+    "chinese_typo.tone_error_rate.hint": (
+        "Probability of selecting a candidate with the wrong tone during replacement."
+    ),
     "chinese_typo.word_replace_rate.title": "Whole-Word Replacement Probability",
-    "chinese_typo.word_replace_rate.hint": "Probability of replacing an entire word with a commonly confused word.",
+    "chinese_typo.word_replace_rate.hint": (
+        "Probability of replacing an entire word with a commonly confused word."
+    ),
     "chinese_typo.correction_max_cjk.title": "Maximum Correction Length",
-    "chinese_typo.correction_max_cjk.hint": "Attempt correction only on text containing no more than this many Chinese characters.",
+    "chinese_typo.correction_max_cjk.hint": (
+        "Attempt correction only on text containing no more than this many Chinese characters."
+    ),
     "chinese_typo.blacklist.title": "Protected-Word List",
     "chinese_typo.blacklist.hint": "Enter a JSON array of protected words.",
     "chinese_typo.weight_direct.title": "Direct Correction Weight",
     "chinese_typo.weight_direct.hint": "Relative probability of choosing direct correction.",
     "chinese_typo.weight_quote.title": "Quoted-Message Correction Weight",
-    "chinese_typo.weight_quote.hint": "Relative probability of correcting by quoting the original message.",
+    "chinese_typo.weight_quote.hint": (
+        "Relative probability of correcting by quoting the original message."
+    ),
     "chinese_typo.weight_recall.title": "Recall-and-Resend Weight",
-    "chinese_typo.weight_recall.hint": "Relative probability of recalling and resending the message.",
+    "chinese_typo.weight_recall.hint": (
+        "Relative probability of recalling and resending the message."
+    ),
     "chinese_typo.weight_none.title": "Keep-Typo Weight",
     "chinese_typo.weight_none.hint": "Relative probability of leaving the typo unchanged.",
     "chinese_typo.last_correction_enabled.title": "Allow Correction in Final Segment",
-    "chinese_typo.last_correction_enabled.hint": "When sending segmented replies, allow correction to be delayed until the final segment.",
+    "chinese_typo.last_correction_enabled.hint": (
+        "When sending segmented replies, allow correction to be delayed until the final segment."
+    ),
     "chinese_typo.last_correction_probability.title": "Delayed-Correction Probability",
-    "chinese_typo.last_correction_probability.hint": "When delayed correction is allowed, probability of postponing it until the final segment.",
+    "chinese_typo.last_correction_probability.hint": (
+        "When delayed correction is allowed, probability of postponing it until the final segment."
+    ),
     "chinese_typo.recall_delay_seconds.title": "Recall Delay (Seconds)",
     "chinese_typo.recall_delay_seconds.hint": (
         "Corrections wait a random 1–2.5 seconds by default. "
         "Set a fixed delay here for recall and resend only."
     ),
     "chinese_typo.disable_recall_in_private.title": "Disable Recall-Correction in Direct Messages",
-    "chinese_typo.disable_recall_in_private.hint": "Keep other correction methods in ordinary direct messages, but disable recall and resend.",
+    "chinese_typo.disable_recall_in_private.hint": (
+        "Keep other correction methods in ordinary direct messages, but disable recall and resend."
+    ),
     "section.attention_drift": "Attention-drift intensity and anchor-policy settings.",
     "attention_drift.enabled.title": "Enable Attention Drift",
-    "attention_drift.enabled.hint": "When extended periods of passive input occur, show more follow-up prompts and join more conversations proactively.",
+    "attention_drift.enabled.hint": (
+        "When extended periods of passive input occur, show more follow-up prompts and join more "
+        "conversations proactively."
+    ),
     "attention_drift.drift_level.title": "Drift Level",
-    "attention_drift.drift_level.hint": "Controls the intensity of proactive replies and topic changes.",
+    "attention_drift.drift_level.hint": (
+        "Controls the intensity of proactive replies and topic changes."
+    ),
     "attention_drift.anchor_policy.title": "Return-to-Anchor Policy",
-    "attention_drift.anchor_policy.hint": "Controls how strongly the agent returns to its current task after a topic change.",
+    "attention_drift.anchor_policy.hint": (
+        "Controls how strongly the agent returns to its current task after a topic change."
+    ),
     "attention_drift.reaction_style.title": "Short-Reply Style",
-    "attention_drift.reaction_style.hint": "Controls whether short replies use brief text, an emoji, or a colloquial opener.",
+    "attention_drift.reaction_style.hint": (
+        "Controls whether short replies use brief text, an emoji, or a colloquial opener."
+    ),
     "section.indexing": "Background-indexing settings.",
     "indexing.auto_build_enabled.title": "Build Indexes Automatically",
-    "indexing.auto_build_enabled.hint": "Build indexes in the background when a vector model is configured. When disabled, only indexes explicitly maintained by the application are built.",
+    "indexing.auto_build_enabled.hint": (
+        "Build indexes in the background when a vector model is configured. When disabled, only "
+        "indexes explicitly maintained by the application are built."
+    ),
     "indexing.batch_size.title": "Index Batch Size",
-    "indexing.batch_size.hint": "Maximum number of dialogue, expression, jargon, or image records processed in each background batch.",
+    "indexing.batch_size.hint": (
+        "Maximum number of dialogue, expression, jargon, or image records processed in each "
+        "background batch."
+    ),
     "indexing.interval_seconds.title": "Indexing Interval (Seconds)",
-    "indexing.interval_seconds.hint": "How long to wait between background indexing batches; a longer interval spreads work out.",
+    "indexing.interval_seconds.hint": (
+        "How long to wait between background indexing batches; a longer interval spreads work out."
+    ),
     "section.vision": "Vision-model settings.",
     "vision.enabled.title": "Allow Vision Models to View Images",
-    "vision.enabled.hint": "Only planner and reply models configured for image input receive images. This does not affect the monitor's access to image descriptions.",
+    "vision.enabled.hint": (
+        "Only planner and reply models configured for image input receive images. This does not "
+        "affect the monitor's access to image descriptions."
+    ),
     "vision.max_images_per_request.title": "Maximum Images per Request",
-    "vision.max_images_per_request.hint": "Maximum number of ordinary images attached to each model request; zero disables image input.",
+    "vision.max_images_per_request.hint": (
+        "Maximum number of ordinary images attached to each model request; zero "
+        "disables image input."
+    ),
     "vision.history_scan_limit.title": "Image-Selection History Scan Limit",
-    "vision.history_scan_limit.hint": "Maximum number of history records to scan when selecting ordinary images, to avoid making planning too slow.",
+    "vision.history_scan_limit.hint": (
+        "Maximum number of history records to scan when selecting ordinary images, to avoid "
+        "making planning too slow."
+    ),
     "vision.image_max_side.title": "Maximum Image Side (Pixels)",
-    "vision.image_max_side.hint": "Resize an image proportionally if its longer side exceeds this size; smaller images remain unchanged.",
+    "vision.image_max_side.hint": (
+        "Resize an image proportionally if its longer side exceeds this size; smaller images "
+        "remain unchanged."
+    ),
     "vision.background_descriptions.title": "Background Image Descriptions",
-    "vision.background_descriptions.hint": "Provide descriptions of ordinary images missing from the current conversation's background when making a plan.",
+    "vision.background_descriptions.hint": (
+        "Provide descriptions of ordinary images missing from the current conversation's "
+        "background when making a plan."
+    ),
     "vision.background_description_limit.title": "Maximum Background Descriptions per Kind",
-    "vision.background_description_limit.hint": "Maximum number of missing descriptions for each kind of ordinary image processed per batch.",
+    "vision.background_description_limit.hint": (
+        "Maximum number of missing descriptions for each kind of ordinary image "
+        "processed per batch."
+    ),
     "time.timezone.title": "Time Zone",
     "time.timezone.hint": "Name of the local time zone used by the application.",
     "time.day_start_hour.title": "Day Start Hour",
@@ -181,56 +362,108 @@ TRANSLATIONS: dict[str, str] = {
     "section.web": "Web-server settings.",
     "web.enabled.title": "Enable Web Interface",
     "web.enabled.hint": "Whether to enable the Web interface.",
-    "web.enabled.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "web.enabled.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "web.allow_remote.title": "Allow Remote Connections",
-    "web.allow_remote.hint": "Whether other devices on the same network may access the Web interface.",
-    "web.allow_remote.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "web.allow_remote.hint": (
+        "Whether other devices on the same network may access the Web interface."
+    ),
+    "web.allow_remote.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "web.port.title": "Web Port",
     "web.port.hint": "Port used to serve the Web interface.",
     "web.port.readonly_reason": "This setting can only be changed in the local configuration file.",
     "web.session_days.title": "Login Session Lifetime (Days)",
-    "web.session_days.hint": "How long a login session lasts before authentication is required again.",
+    "web.session_days.hint": (
+        "How long a login session lasts before authentication is required again."
+    ),
     "web.login_max_failures.title": "Maximum Login Failures",
-    "web.login_max_failures.hint": "Number of login failures within the counting window before login is blocked.",
+    "web.login_max_failures.hint": (
+        "Number of login failures within the counting window before login is blocked."
+    ),
     "web.login_window_seconds.title": "Failure Counting Window (Seconds)",
     "web.login_window_seconds.hint": "Window length for counting failed login attempts.",
     "web.login_lockout_seconds.title": "Login Lockout Duration (Seconds)",
     "web.login_lockout_seconds.hint": "How long to wait before another login attempt is allowed.",
     "web.qq_avatars_enabled.title": "Platform-Session QQ Avatars",
-    "web.qq_avatars_enabled.hint": "Read standard-session QQ avatars through the backend only; when disabled, show default avatars.",
+    "web.qq_avatars_enabled.hint": (
+        "Read standard-session QQ avatars through the backend only; when disabled, show "
+        "default avatars."
+    ),
     "web.incremental_updates_enabled.title": "Incremental Web Updates",
-    "web.incremental_updates_enabled.hint": "Use event-triggered refreshes to keep pages up to date while avoiding repeated full-list reads.",
+    "web.incremental_updates_enabled.hint": (
+        "Use event-triggered refreshes to keep pages up to date while avoiding repeated "
+        "full-list reads."
+    ),
     "web.inbound_queue_limit.title": "Web Direct-Message Queue Limit",
-    "web.inbound_queue_limit.hint": "Maximum number of Web messages waiting for confirmation (range 10–5000; 0 disables). QQ channel receipts are unaffected. Takes effect after restart.",
+    "web.inbound_queue_limit.hint": (
+        "Maximum number of Web messages waiting for confirmation (range 10–5000; 0 disables). QQ "
+        "channel receipts are unaffected. Takes effect after restart."
+    ),
     "web.loop_stall_log_seconds.title": "Event-Loop Stall Logging Threshold",
-    "web.loop_stall_log_seconds.hint": "Log a traceback when the event loop is unresponsive longer than this duration. Range 0.1–10 seconds; 0 disables. Takes effect after restart.",
+    "web.loop_stall_log_seconds.hint": (
+        "Log a traceback when the event loop is unresponsive longer than this duration. Range "
+        "0.1–10 seconds; 0 disables. Takes effect after restart."
+    ),
     "section.qq": "QQ channel settings.",
     "qq.enabled.title": "Enable QQ Channel",
     "qq.enabled.hint": "Whether to receive and send QQ messages while the application is running.",
-    "qq.enabled.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "qq.enabled.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "qq.endpoint.title": "QQ Gateway Address",
     "qq.endpoint.hint": "WebSocket address of the QQ gateway to connect to.",
-    "qq.endpoint.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "qq.endpoint.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "qq.account_id.title": "QQ Bot Account ID",
     "qq.account_id.hint": "Ensure the account logged in to the gateway matches this QQ number.",
-    "qq.account_id.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "qq.account_id.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "qq.allowed_group_id.title": "Allowed QQ Group ID (Optional)",
-    "qq.allowed_group_id.hint": "Set to allow one group and direct messages; leave empty to allow only direct messages from the bound user.",
-    "qq.allowed_group_id.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "qq.allowed_group_id.hint": (
+        "Set to allow one group and direct messages; leave empty to allow only direct messages "
+        "from the bound user."
+    ),
+    "qq.allowed_group_id.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "qq.action_timeout_seconds.title": "QQ Action Timeout (Seconds)",
-    "qq.action_timeout_seconds.hint": "Maximum wait for a response from the QQ gateway after an action request.",
-    "qq.action_timeout_seconds.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "qq.action_timeout_seconds.hint": (
+        "Maximum wait for a response from the QQ gateway after an action request."
+    ),
+    "qq.action_timeout_seconds.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "qq.reconnect_seconds.title": "QQ Reconnect Wait (Seconds)",
-    "qq.reconnect_seconds.hint": "Wait duration before reconnecting after the QQ gateway disconnects or connection fails.",
-    "qq.reconnect_seconds.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "qq.reconnect_seconds.hint": (
+        "Wait duration before reconnecting after the QQ gateway disconnects or connection fails."
+    ),
+    "qq.reconnect_seconds.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "qq.chat_actions_enabled.title": "QQ Native Chat Actions",
-    "qq.chat_actions_enabled.hint": "Allow native actions in eligible sessions, such as stickers, images, pokes, or recall. The platform may not confirm success.",
+    "qq.chat_actions_enabled.hint": (
+        "Allow native actions in eligible sessions, such as stickers, images, pokes, or recall. "
+        "The platform may not confirm success."
+    ),
     "qq.poke_response_enabled.title": "Respond to Pokes",
-    "qq.poke_response_enabled.hint": "When a platform notification indicates that the bot was poked, decide whether to respond.",
+    "qq.poke_response_enabled.hint": (
+        "When a platform notification indicates that the bot was poked, decide whether to respond."
+    ),
     "qq.poke_cooldown_seconds.title": "Poke Cooldown (Seconds)",
-    "qq.poke_cooldown_seconds.hint": "Minimum interval between poke responses from the same sender in the same session, to avoid repeated poking.",
+    "qq.poke_cooldown_seconds.hint": (
+        "Minimum interval between poke responses from the same sender in the same session, to "
+        "avoid repeated poking."
+    ),
     "qq.follow_recall_enabled.title": "Recall on Original-Message Recall",
-    "qq.follow_recall_enabled.hint": "Disabled by default. Recall only when the platform reports the source message was recalled; ignore attempts to recall the bot's own messages and direct replies to them.",
+    "qq.follow_recall_enabled.hint": (
+        "Disabled by default. Recall only when the platform reports the source message was "
+        "recalled; ignore attempts to recall the bot's own messages and direct replies to them."
+    ),
     "section.qzone": "QQ Qzone settings.",
     "qzone.enabled.title": "Enable QQ Qzone",
     "qzone.enabled.hint": "Enable Qzone activity, subject to permissions and budget.",
@@ -239,11 +472,16 @@ TRANSLATIONS: dict[str, str] = {
     "qzone.like_enabled.title": "Allow Liking Feeds",
     "qzone.like_enabled.hint": "Allow liking Qzone feeds, subject to the daily limit.",
     "qzone.comment_enabled.title": "Allow Feed Comments (Requires Permission)",
-    "qzone.comment_enabled.hint": "Allow commenting on Qzone feeds; requires separate authorization.",
+    "qzone.comment_enabled.hint": (
+        "Allow commenting on Qzone feeds; requires separate authorization."
+    ),
     "qzone.post_enabled.title": "Allow Qzone Posts (Requires Permission)",
     "qzone.post_enabled.hint": "Allow publishing Qzone posts; requires separate authorization.",
     "qzone.bot_work_directory.title": "Bot Library Working Directory",
-    "qzone.bot_work_directory.hint": "Directory for the Bot-generated image library. The Gallery field must point inside this directory; disabling the library disables image expansion.",
+    "qzone.bot_work_directory.hint": (
+        "Directory for the Bot-generated image library. The Gallery field must point inside this "
+        "directory; disabling the library disables image expansion."
+    ),
     "qzone.browse_cooldown_seconds.title": "Browse Cooldown (Seconds)",
     "qzone.browse_cooldown_seconds.hint": (
         "Minimum wait between visits. Zero allows immediate reentry. Paging is unrestricted."
@@ -268,9 +506,13 @@ TRANSLATIONS: dict[str, str] = {
     "feedback.enabled.title": "Enable Feedback Statistics",
     "feedback.enabled.hint": "Whether to evaluate outcomes using historical feedback.",
     "feedback.window_size.title": "Feedback Sample Window",
-    "feedback.window_size.hint": "Number of recent outcomes to consider for statistical evaluation.",
+    "feedback.window_size.hint": (
+        "Number of recent outcomes to consider for statistical evaluation."
+    ),
     "feedback.min_samples.title": "Minimum Sample Count",
-    "feedback.min_samples.hint": "Minimum number of outcomes required before statistics are considered sufficient.",
+    "feedback.min_samples.hint": (
+        "Minimum number of outcomes required before statistics are considered sufficient."
+    ),
     "section.judge": "Planner assessment of incoming messages.",
     "judge.enabled.title": "Assess incoming emotion",
     "judge.enabled.hint": (
@@ -287,49 +529,82 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "section.cortisol": "Cortisol settings.",
     "cortisol.enabled.title": "Enable Cortisol",
-    "cortisol.enabled.hint": "Use local time and promise-failure feedback to delay optional actions.",
-    "cortisol.enabled.readonly_reason": "This setting can only be changed in the local configuration file.",
+    "cortisol.enabled.hint": (
+        "Use local time and promise-failure feedback to delay optional actions."
+    ),
+    "cortisol.enabled.readonly_reason": (
+        "This setting can only be changed in the local configuration file."
+    ),
     "cortisol.rise_seconds.title": "Rise Time (Seconds)",
     "cortisol.rise_seconds.hint": "Time from a failure event until cortisol reaches its peak.",
-    "cortisol.rise_seconds.readonly_reason": "This value must be edited in the local configuration file.",
+    "cortisol.rise_seconds.readonly_reason": (
+        "This value must be edited in the local configuration file."
+    ),
     "cortisol.half_life_seconds.title": "Decay Half-Life (Seconds)",
     "cortisol.half_life_seconds.hint": "Time for the value to halve after reaching its peak.",
-    "cortisol.half_life_seconds.readonly_reason": "This value must be edited in the local configuration file.",
+    "cortisol.half_life_seconds.readonly_reason": (
+        "This value must be edited in the local configuration file."
+    ),
     "cortisol.baseline_span.title": "Overnight Baseline Range",
     "cortisol.baseline_span.hint": "The range of overnight baseline drift from its peak value.",
-    "cortisol.baseline_span.readonly_reason": "This value must be edited in the local configuration file.",
+    "cortisol.baseline_span.readonly_reason": (
+        "This value must be edited in the local configuration file."
+    ),
     "cortisol.failure_peak.title": "Failure-Induced Peak",
     "cortisol.failure_peak.hint": "Amount added by a single failure event.",
-    "cortisol.failure_peak.readonly_reason": "This value must be edited in the local configuration file.",
+    "cortisol.failure_peak.readonly_reason": (
+        "This value must be edited in the local configuration file."
+    ),
     "cortisol.defer_at.title": "Delay Threshold",
-    "cortisol.defer_at.hint": "When this threshold is reached, delay optional actions using this factor.",
-    "cortisol.defer_at.readonly_reason": "This value must be edited in the local configuration file.",
+    "cortisol.defer_at.hint": (
+        "When this threshold is reached, delay optional actions using this factor."
+    ),
+    "cortisol.defer_at.readonly_reason": (
+        "This value must be edited in the local configuration file."
+    ),
     "section.diary": "Daily-diary organ, local writing time, and length-limit settings (D80).",
     "diary.enabled.title": "Enable Diary",
     "diary.enabled.hint": "Whether to write a diary from the day's experiences.",
     "diary.write_after_hour.title": "Diary Writing Start Hour",
     "diary.write_after_hour.hint": "Hour after which diary writing may begin each day.",
     "diary.max_input_chars.title": "Maximum Input Characters",
-    "diary.max_input_chars.hint": "Maximum number of experience characters referenced when writing a diary.",
+    "diary.max_input_chars.hint": (
+        "Maximum number of experience characters referenced when writing a diary."
+    ),
     "diary.max_chars.title": "Maximum Diary Length",
     "diary.max_chars.hint": "Maximum characters retained in one diary entry.",
-    "section.persona_growth": "Slow persona-adjustment rules that may change behavior; disabled by default (D81).",
+    "section.persona_growth": (
+        "Slow persona-adjustment rules that may change behavior; disabled by default (D81)."
+    ),
     "persona_growth.enabled.title": "Enable Persona Growth",
-    "persona_growth.enabled.hint": "Whether experience may adjust the persona layers that are allowed to grow.",
+    "persona_growth.enabled.hint": (
+        "Whether experience may adjust the persona layers that are allowed to grow."
+    ),
     "persona_growth.max_input_chars.title": "Maximum Input Characters",
-    "persona_growth.max_input_chars.hint": "Maximum number of material characters considered before making a proposal.",
+    "persona_growth.max_input_chars.hint": (
+        "Maximum number of material characters considered before making a proposal."
+    ),
     "persona_growth.layer_cooldown_days.title": "Per-Layer Cooldown (Days)",
-    "persona_growth.layer_cooldown_days.hint": "Minimum number of days between adjustments to the same persona layer.",
+    "persona_growth.layer_cooldown_days.hint": (
+        "Minimum number of days between adjustments to the same persona layer."
+    ),
     "persona_growth.min_similarity.title": "Minimum Similarity to Existing Text",
-    "persona_growth.min_similarity.hint": "Minimum similarity required between proposed content and existing content before accepting it.",
+    "persona_growth.min_similarity.hint": (
+        "Minimum similarity required between proposed content and existing content "
+        "before accepting it."
+    ),
     "persona_growth.max_chars_from_empty.title": "Maximum Initial Text for Empty Layer",
-    "persona_growth.max_chars_from_empty.hint": "Maximum characters allowed when first filling an empty persona layer.",
+    "persona_growth.max_chars_from_empty.hint": (
+        "Maximum characters allowed when first filling an empty persona layer."
+    ),
     "persona_growth.max_layer_chars.title": "Maximum Layer Length",
     "persona_growth.max_layer_chars.hint": "Maximum characters retained in one persona layer.",
     "def.SpeechRule": "A speech rule configured by the maintainer.",
     "def.SpeechRuleGroup": "A group of rules selectable globally or for a specific session.",
     "def.StyleRule": "A zero-token outbound text replacement rule.",
-    "section.hormones": "Hormone settings (`[hormones]` in `aureus.toml`; see D69 in `docs/10-decisions.md`).",
+    "section.hormones": (
+        "Hormone settings (`[hormones]` in `aureus.toml`; see D69 in `docs/10-decisions.md`)."
+    ),
     "hormones.enabled.title": "Hormone Regulation",
     "hormones.enabled.hint": "Whether to enable the full set of hormone responses.",
     "hormones.anger_enabled.title": "Anger Response",
@@ -341,13 +616,21 @@ TRANSLATIONS: dict[str, str] = {
     "hormones.surprise_enabled.title": "Surprise Response",
     "hormones.surprise_enabled.hint": "Whether events may cause changes in surprise.",
     "hormones.anger_half_life_seconds.title": "Anger Half-Life (Seconds)",
-    "hormones.anger_half_life_seconds.hint": "Seconds required for anger to halve without a new stimulus.",
+    "hormones.anger_half_life_seconds.hint": (
+        "Seconds required for anger to halve without a new stimulus."
+    ),
     "hormones.joy_half_life_seconds.title": "Joy Half-Life (Seconds)",
-    "hormones.joy_half_life_seconds.hint": "Seconds required for joy to halve without a new stimulus.",
+    "hormones.joy_half_life_seconds.hint": (
+        "Seconds required for joy to halve without a new stimulus."
+    ),
     "hormones.hurt_half_life_seconds.title": "Hurt Half-Life (Seconds)",
-    "hormones.hurt_half_life_seconds.hint": "Seconds required for hurt to halve without a new stimulus.",
+    "hormones.hurt_half_life_seconds.hint": (
+        "Seconds required for hurt to halve without a new stimulus."
+    ),
     "hormones.surprise_half_life_seconds.title": "Surprise Half-Life (Seconds)",
-    "hormones.surprise_half_life_seconds.hint": "Seconds required for surprise to halve without a new stimulus.",
+    "hormones.surprise_half_life_seconds.hint": (
+        "Seconds required for surprise to halve without a new stimulus."
+    ),
     "hormones.base_amount.title": "Base Increase",
     "hormones.base_amount.hint": "Starting increase used when calculating one hormone response.",
     "hormones.max_single_rise.title": "Maximum Single Increase",
@@ -355,9 +638,13 @@ TRANSLATIONS: dict[str, str] = {
     "hormones.min_confidence.title": "Minimum Confidence",
     "hormones.min_confidence.hint": "Minimum confidence required to trigger a response.",
     "hormones.repeat_decay.title": "Repeat-Stimulus Factor",
-    "hormones.repeat_decay.hint": "Factor by which later responses weaken when the same kind of stimulus repeats.",
+    "hormones.repeat_decay.hint": (
+        "Factor by which later responses weaken when the same kind of stimulus repeats."
+    ),
     "hormones.repeat_window_seconds.title": "Repeat-Counting Window (Seconds)",
-    "hormones.repeat_window_seconds.hint": "Stimuli of the same kind within this many seconds count as repeats.",
+    "hormones.repeat_window_seconds.hint": (
+        "Stimuli of the same kind within this many seconds count as repeats."
+    ),
     "hormones.calm_below.title": "Anger Resolution Threshold",
     "hormones.calm_below.hint": "Anger level below which a conflict is considered resolved.",
     "hormones.retaliate_at.title": "Retaliation Threshold",
@@ -371,67 +658,132 @@ TRANSLATIONS: dict[str, str] = {
     "hormones.surprise_at.title": "Immediate-Reply Threshold for Surprise",
     "hormones.surprise_at.hint": "Surprise level that triggers an immediate reply.",
     "hormones.surprise_gap.title": "Expectation-Deviation Threshold",
-    "hormones.surprise_gap.hint": "Difference between the actual and expected outcome required to count as surprising.",
-    "section.people": "People settings (`[people]` in `aureus.toml`; affinity design is in D71 of `docs/10-decisions.md`).",
-    "section.empathy": "Empathy settings (`[empathy]` in `aureus.toml`; see D72 in `docs/10-decisions.md`).",
+    "hormones.surprise_gap.hint": (
+        "Difference between the actual and expected outcome required to count as surprising."
+    ),
+    "section.people": (
+        "People settings (`[people]` in `aureus.toml`; affinity design is in D71 of "
+        "`docs/10-decisions.md`)."
+    ),
+    "section.empathy": (
+        "Empathy settings (`[empathy]` in `aureus.toml`; see D72 in `docs/10-decisions.md`)."
+    ),
     "empathy.enabled.title": "Empathy",
     "empathy.enabled.hint": "Whether to respond empathetically based on another person's feelings.",
     "section.mood": "Mood settings (`[mood]` in `aureus.toml`; see D73 in `docs/10-decisions.md`).",
     "mood.enabled.title": "Mood Regulation",
     "mood.enabled.hint": "Whether recent experiences affect mood.",
-    "section.agenda": "Agenda settings (`[agenda]` in `aureus.toml`; see D74 in `docs/10-decisions.md`).",
+    "section.agenda": (
+        "Agenda settings (`[agenda]` in `aureus.toml`; see D74 in `docs/10-decisions.md`)."
+    ),
     "agenda.enabled.title": "Agenda Management",
     "agenda.enabled.hint": "Whether to record and follow up on commitments and to-dos.",
-    "section.initiative": "Proactive-contact settings (`[initiative]` in `aureus.toml`; see D76 and D338).",
+    "section.initiative": (
+        "Proactive-contact settings (`[initiative]` in `aureus.toml`; see D76 and D338)."
+    ),
     "initiative.enabled.title": "Proactive Contact",
-    "initiative.enabled.hint": "Allow proactive messages to multiple targets and conversations when bored.",
+    "initiative.enabled.hint": (
+        "Allow proactive messages to multiple targets and conversations when bored."
+    ),
     "initiative.max_per_day.title": "Daily Contact Limit",
     "initiative.max_per_day.hint": "Maximum number of proactive contacts per day.",
     "initiative.min_interval_hours.title": "Minimum Contact Interval (Hours)",
     "initiative.min_interval_hours.hint": "Minimum number of hours between proactive contacts.",
     "initiative.allow_friends.title": "Proactive DMs to Friends",
-    "initiative.allow_friends.hint": "Allow contact with high-affinity friends who have enabled auto-reply.",
+    "initiative.allow_friends.hint": (
+        "Allow contact with high-affinity friends who have enabled auto-reply."
+    ),
     "initiative.allow_groups.title": "Proactive Group-Chat Messages",
-    "initiative.allow_groups.hint": "Allow posting in recently active groups with auto-reply enabled.",
+    "initiative.allow_groups.hint": (
+        "Allow posting in recently active groups with auto-reply enabled."
+    ),
     "initiative.answer_window_hours.title": "Response Window (Hours)",
-    "initiative.answer_window_hours.hint": "How long after proactive contact a reply counts as a response.",
+    "initiative.answer_window_hours.hint": (
+        "How long after proactive contact a reply counts as a response."
+    ),
     "initiative.friend_min_affinity.title": "Minimum Friend Affinity",
     "initiative.friend_min_affinity.hint": "Affinity required for proactive DMs to friends.",
     "initiative.give_up_after.title": "Maximum Unanswered Contacts",
-    "initiative.give_up_after.hint": "Stop trying after this many consecutive contacts receive no response.",
+    "initiative.give_up_after.hint": (
+        "Stop trying after this many consecutive contacts receive no response."
+    ),
     "initiative.group_cooldown_hours.title": "Group-Contact Interval (Hours)",
-    "initiative.group_cooldown_hours.hint": "Minimum interval between proactive messages in the same group.",
+    "initiative.group_cooldown_hours.hint": (
+        "Minimum interval between proactive messages in the same group."
+    ),
     "initiative.group_silent_minutes.title": "Group Quiet Period (Minutes)",
-    "initiative.group_silent_minutes.hint": "Consider proactive posting only after a group has been quiet this long.",
+    "initiative.group_silent_minutes.hint": (
+        "Consider proactive posting only after a group has been quiet this long."
+    ),
     "initiative.max_interval_hours.title": "Maximum Contact Interval (Hours)",
     "initiative.max_interval_hours.hint": "Maximum interval when adjusting contact frequency.",
     "initiative.share_findings_independently.title": "Share Exploration Findings Proactively",
-    "initiative.share_findings_independently.hint": "Allow unshared exploration findings to independently trigger proactive contact.",
+    "initiative.share_findings_independently.hint": (
+        "Allow unshared exploration findings to independently trigger proactive contact."
+    ),
     "initiative.share_reflection_independently.title": "Share Overnight Consolidation Proactively",
-    "initiative.share_reflection_independently.hint": "Allow unshared consolidation from last night to independently trigger proactive contact.",
+    "initiative.share_reflection_independently.hint": (
+        "Allow unshared consolidation from last night to independently trigger proactive contact."
+    ),
     "initiative.skip_cooldown_minutes.title": "Reconsideration Interval (Minutes)",
-    "initiative.skip_cooldown_minutes.hint": "Wait this long after Planner chooses not to speak before reconsidering the same target.",
-    "section.language": "Recall, incremental learning, and expression-vector candidate limits for learned language (D89 and D119).",
+    "initiative.skip_cooldown_minutes.hint": (
+        "Wait this long after Planner chooses not to speak before reconsidering the same target."
+    ),
+    "section.language": (
+        "Recall, incremental learning, and expression-vector candidate limits for learned "
+        "language (D89 and D119)."
+    ),
     "language.cleanup_enabled.title": "Periodic Learning-Entry Cleanup",
-    "language.cleanup_enabled.hint": "Merge duplicate expressions and slang, and deactivate entries without definitions that have never been used as reply context; entries are retained and can be restored.",
+    "language.cleanup_enabled.hint": (
+        "Merge duplicate expressions and slang, and deactivate entries without definitions that "
+        "have never been used as reply context; entries are retained and can be restored."
+    ),
     "language.cleanup_interval_hours.title": "Learning Cleanup Interval (Hours)",
-    "language.cleanup_interval_hours.hint": "Interval for background checks of duplicate and unused learning entries; restored entries are protected for at least one day.",
+    "language.cleanup_interval_hours.hint": (
+        "Interval for background checks of duplicate and unused learning entries; restored "
+        "entries are protected for at least one day."
+    ),
     "language.cleanup_batch_limit.title": "Learning Cleanup Batch Limit",
-    "language.cleanup_batch_limit.hint": "Maximum number of entries deactivated per maintenance run, shared by expressions and slang; remaining entries are handled in later batches.",
+    "language.cleanup_batch_limit.hint": (
+        "Maximum number of entries deactivated per maintenance run, shared by expressions and "
+        "slang; remaining entries are handled in later batches."
+    ),
     "language.expression_quality_enabled.title": "Independent Expression Quality Check",
-    "language.expression_quality_enabled.hint": "Enabled by default. The judge organ checks at most 10 extra expressions per batch, using the optional model budget. Unsuitable entries, failed checks, and budget-rejected entries are not stored; approved entries need no manual approval.",
+    "language.expression_quality_enabled.hint": (
+        "Enabled by default. The judge organ checks at most 10 extra expressions per batch, using "
+        "the optional model budget. Unsuitable entries, failed checks, and budget-rejected "
+        "entries are not stored; approved entries need no manual approval."
+    ),
     "language.expression_vector_candidates.title": "Expression Retrieval Candidates",
-    "language.expression_vector_candidates.hint": "When reranking is disabled or unavailable, the expression-vector retrieval candidate limit (range 1–50; default 20). With reranking enabled, the reranker's coarse-retrieval limit is used instead (default 50).",
+    "language.expression_vector_candidates.hint": (
+        "When reranking is disabled or unavailable, the expression-vector retrieval candidate "
+        "limit (range 1–50; default 20). With reranking enabled, the reranker's coarse-retrieval "
+        "limit is used instead (default 50)."
+    ),
     "language.expression_selector_enabled.title": "Second-Stage Model Expression Selection",
-    "language.expression_selector_enabled.hint": "After reranking, optionally call a fast model to select 0–5 expressions from the reranked candidates. Disabled by default to avoid extra model latency. If reranking is not configured, fall back to the fast model.",
+    "language.expression_selector_enabled.hint": (
+        "After reranking, optionally call a fast model to select 0–5 expressions from the "
+        "reranked candidates. Disabled by default to avoid extra model latency. If reranking is "
+        "not configured, fall back to the fast model."
+    ),
     "language.expression_rerank_min_score.title": "Minimum Reranking Relevance Score",
-    "language.expression_rerank_min_score.hint": "When selecting expressions directly from reranked results, candidates below this score are filtered. If none qualify, no expressions are injected. Adjust for the score range of the reranking model.",
+    "language.expression_rerank_min_score.hint": (
+        "When selecting expressions directly from reranked results, candidates below this score "
+        "are filtered. If none qualify, no expressions are injected. Adjust for the score range "
+        "of the reranking model."
+    ),
     "language.recall_enabled.title": "Use Learned Language as Reply Context",
-    "language.recall_enabled.hint": "Retrieve usable expressions and slang before replying. When a local embedding model is configured, expression vectors are used automatically; ordinary candidates are used when no vector results are available.",
+    "language.recall_enabled.hint": (
+        "Retrieve usable expressions and slang before replying. When a local embedding model is "
+        "configured, expression vectors are used automatically; ordinary candidates are used when "
+        "no vector results are available."
+    ),
     "memory.enabled.title": "Memory Index",
     "memory.enabled.hint": "Whether to maintain a searchable index for memories.",
     "memory.consolidation_enabled.title": "Background Memory Consolidation",
-    "memory.consolidation_enabled.hint": "Allow background consolidation of previously unprocessed memory records.",
+    "memory.consolidation_enabled.hint": (
+        "Allow background consolidation of previously unprocessed memory records."
+    ),
     "memory.consolidation_batch.title": "Memory-Consolidation Batch Size",
     "memory.consolidation_batch.hint": (
         "Maximum number of candidate records per background consolidation batch. "
@@ -439,15 +791,30 @@ TRANSLATIONS: dict[str, str] = {
         "for consolidation during nighttime idle checks."
     ),
     "memory.consolidation_extract_enabled.title": "Extract Memory Insights During Consolidation",
-    "memory.consolidation_extract_enabled.hint": "Whether to use the summarizer organ to extract facts or relationships when background memory consolidation is enabled.",
+    "memory.consolidation_extract_enabled.hint": (
+        "Whether to use the summarizer organ to extract facts or relationships when background "
+        "memory consolidation is enabled."
+    ),
     "memory.consolidation_half_life_days.title": "Base Memory Half-Life (Days)",
-    "memory.consolidation_half_life_days.hint": "For a memory not yet recalled, its time weight halves every this many days. Lower-weight memories rank lower during retrieval.",
+    "memory.consolidation_half_life_days.hint": (
+        "For a memory not yet recalled, its time weight halves every this many days. Lower-weight "
+        "memories rank lower during retrieval."
+    ),
     "memory.reinforcement_enabled.title": "Long-Term Memory Decay and Reinforcement",
-    "memory.reinforcement_enabled.hint": "A long-term memory counts as recalled when it actually enters Planner's input, even if there is no reply this round. Recollection resets its timer and slows decay.",
+    "memory.reinforcement_enabled.hint": (
+        "A long-term memory counts as recalled when it actually enters Planner's input, even if "
+        "there is no reply this round. Recollection resets its timer and slows decay."
+    ),
     "memory.reinforcement_max_half_life_days.title": "Maximum Half-Life After Reinforcement (Days)",
-    "memory.reinforcement_max_half_life_days.hint": "Each recollection adds half the base duration to the half-life, up to this configured number of days.",
+    "memory.reinforcement_max_half_life_days.hint": (
+        "Each recollection adds half the base duration to the half-life, up to this "
+        "configured number of days."
+    ),
     "memory.removal_operations_enabled.title": "Allow Reversible Removal of Memory Material",
-    "memory.removal_operations_enabled.hint": "Whether removal and restoration operations are available for memory material; this does not delete original records.",
+    "memory.removal_operations_enabled.hint": (
+        "Whether removal and restoration operations are available for memory material; this does "
+        "not delete original records."
+    ),
     "memory.max_results.title": "Memory Retrieval Limit",
     "memory.max_results.hint": "Maximum number of relevant memories retrieved at once.",
     "memory.heuristic_max_results.title": "Natural Retrieval Count",
@@ -456,11 +823,18 @@ TRANSLATIONS: dict[str, str] = {
         "planning round (1–20). Brief profiles count separately."
     ),
     "memory.heuristic_profile_max_results.title": "Brief Profile Count",
-    "memory.heuristic_profile_max_results.hint": "Maximum number of known senders' profiles provided before each planning round; range 0–5, with 0 disabling it.",
+    "memory.heuristic_profile_max_results.hint": (
+        "Maximum number of known senders' profiles provided before each planning round; range "
+        "0–5, with 0 disabling it."
+    ),
     "memory.heuristic_profile_chars.title": "Brief Profile Character Limit",
-    "memory.heuristic_profile_chars.hint": "Maximum characters in each sender's brief profile; range 40–300.",
+    "memory.heuristic_profile_chars.hint": (
+        "Maximum characters in each sender's brief profile; range 40–300."
+    ),
     "memory.query_default_limit.title": "Default Query-Tool Result Count",
-    "memory.query_default_limit.hint": "Default result count when Planner queries memory without specifying a count; range 1–20.",
+    "memory.query_default_limit.hint": (
+        "Default result count when Planner queries memory without specifying a count; range 1–20."
+    ),
     "memory.max_recall_chars.title": "Multi-Query Retrieval Character Limit",
     "memory.max_recall_chars.hint": (
         "Planner shares this character limit across multiple memory queries (100–20,000). "

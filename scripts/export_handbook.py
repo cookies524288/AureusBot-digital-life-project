@@ -1,4 +1,4 @@
-"""Generate handbook indexes for configuration, HTTP operations, and timeline events from public declarations."""
+"""Generate and validate the Developer Handbook reference pages."""
 
 import argparse
 import inspect
@@ -13,16 +13,21 @@ from aureus.common.config import RuntimeConfig
 from aureus.heartbeat import events
 from aureus.web.config_files import HIDDEN_CONFIG, NO_DEFAULT_CONFIG, READONLY_CONFIG
 from aureus.web.schema_app import build_schema_app
+from scripts.export_openapi import HTTP_METHODS
 from scripts.handbook_config_translations import TRANSLATIONS as CONFIG_TRANSLATIONS
-from scripts.handbook_config_translations_body_social import TRANSLATIONS as BODY_SOCIAL_TRANSLATIONS
+from scripts.handbook_config_translations_body_social import (
+    TRANSLATIONS as BODY_SOCIAL_TRANSLATIONS,
+)
 from scripts.handbook_config_translations_platform_speech import (
     TRANSLATIONS as PLATFORM_SPEECH_TRANSLATIONS,
 )
-from scripts.export_openapi import HTTP_METHODS
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = ROOT / "docs" / "handbook"
-NOTICE = "This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)"
+NOTICE = (
+    "This page is generated from declarations. Run `uv run python scripts/export_handbook.py` "
+    "to update it. [Handbook index](README.md)"
+)
 
 
 def handbook_link_errors(directory: Path, *, root: Path = ROOT) -> list[str]:
@@ -126,11 +131,14 @@ def _config() -> str:
         "",
         NOTICE,
         "",
-        "The prefix before the dot is the section in `aureus.toml`. Values in the table are code defaults; `null` means unspecified. "
-        "Numeric ranges, lengths, and format constraints come from JSON Schema; see each section's source for cross-field validation.",
+        "The prefix before the dot is the section in `aureus.toml`. Values in the table are code "
+        "defaults; `null` means unspecified. Numeric ranges, lengths, and format constraints come "
+        "from JSON Schema; see each section's source for cross-field validation.",
         "",
-        "The web column follows the [configuration editing rules](../../aureus/web/config_files.py). “Hidden” means omitted from ordinary forms. "
-        "The appearance page can apply theme packs immediately. Password verification for `safety` and `web` is handled by the same service.",
+        "The web column follows the "
+        "[configuration editing rules](../../aureus/web/config_files.py). “Hidden” means omitted "
+        "from ordinary forms. The appearance page can apply theme packs immediately. Password "
+        "verification for `safety` and `web` is handled by the same service.",
         "",
         _contents(["Top-level", *models, *nested]),
         "",
@@ -195,14 +203,17 @@ def _config() -> str:
             )
             if choices := meta.get("choice_labels"):
                 rendered_choices = [
-                    f"`{choice}`: {_config_translation(f'{translation_prefix}.choice.{choice}', label)}"
+                    f"`{choice}`: "
+                    f"{_config_translation(f'{translation_prefix}.choice.{choice}', label)}"
                     for choice, label in choices.items()
                 ]
                 note = " ".join(filter(None, (note, "Choices: " + "; ".join(rendered_choices))))
             if depends := meta.get("depends_on"):
                 note += f" Depends on `{depends}`."
             default = (
-                f"`{json.dumps(values[name], ensure_ascii=False)}`" if name in values else "Required"
+                f"`{json.dumps(values[name], ensure_ascii=False)}`"
+                if name in values
+                else "Required"
             )
             lines.append(
                 _row(
@@ -240,14 +251,15 @@ def _http() -> str:
         "",
         NOTICE,
         "",
-        f"The offline Web contract contains {len(paths)} paths and {count} operations. Search by the first path segment. "
-        "Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in "
+        f"The offline Web contract contains {len(paths)} paths and {count} operations. "
+        "Search by the first path segment. Parameter prefixes indicate their source; "
+        "`?` means optional. Request and response schema names can be found in "
         "[OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json) "
         " under `components.schemas` or in the "
         "[console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).",
         "",
-        "A response shown as “unspecified” means the contract does not describe its structure. Search handlers in "
-        "[web](../../aureus/web/) using the operation ID prefix. "
+        "A response shown as “unspecified” means the contract does not describe its structure. "
+        "Search handlers in [web](../../aureus/web/) using the operation ID prefix. "
         "See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.",
         "",
         _contents(list(groups)),
@@ -273,7 +285,9 @@ def _http() -> str:
                     for (kind, name), p in params.items()
                 ]
                 body = op.get("requestBody")
-                request = ("" if body.get("required") else "Optional ") + _media(body) if body else "—"
+                request = (
+                    ("" if body.get("required") else "Optional ") + _media(body) if body else "—"
+                )
                 responses = [
                     f"{status} {_media(r)}"
                     for status, r in op["responses"].items()
@@ -298,8 +312,8 @@ def _events() -> str:
         "",
         NOTICE,
         "",
-        "`TimelineRecord.event_type` records the event kind. Heartbeat producers and consumers share the "
-        "[event constants](../../aureus/heartbeat/events.py). Only events with "
+        "`TimelineRecord.event_type` records the event kind. Heartbeat producers and consumers "
+        "share the [event constants](../../aureus/heartbeat/events.py). Only events with "
         "[effective activity completion evidence](behavior.md) reset global boredom.",
         "",
         "| Persisted label | Python constant |",
@@ -315,7 +329,12 @@ def main(
     arguments: list[str] | None = None, *, output_dir: Path = DIRECTORY, root: Path = ROOT
 ) -> int:
     """Write or read-only check the three reference pages and return an exit code."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Generate handbook indexes for configuration, HTTP operations, and timeline events "
+            "from public declarations."
+        )
+    )
     parser.add_argument("--check", action="store_true", help="Check for generated-output drift")
     check = parser.parse_args(arguments).check
     if not check:
