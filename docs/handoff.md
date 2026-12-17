@@ -11,7 +11,7 @@
 1. The maintainer should restart the root `Aureus.exe` to try D401. Confirm that a busy conversation retains eligible memories, a small quiet conversation progresses during an eligible nighttime check, and an unsupported definition disappears from subsequent requests. Check Overview under additional status or open Monitor for the reason when a step waits.
 2. Confirm that saved pictures appear before indexing. Search by a saved caption, then check similarity after a compatible index is ready. Confirm the saved description appears once per attachment. In an opted-in conversation, verify that expression and jargon counts advance independently when each has ten valid originals.
 3. Keep [the default system opening](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#english-system-prompt-opening) on the observation list. The English declaration should appear on line three of Planner and Replier previews, before the identity block. Saved custom openings take precedence. Live model quality, cost and latency remain unmeasured.
-4. Continue remaining [Phase 3 features](08-roadmap.md) before resuming release acceptance. Use the [Developer Handbook](handbook/README.md) for subsystem entry points.
+4. Continue [3.246 F/G](tasks/3.246-governance.md). Use the [Developer Handbook](handbook/README.md) for subsystem entry points.
 
 ## Pitfalls
 
@@ -20,8 +20,8 @@
 - Use synthetic data and fake organs only. Do not open real user data, private MaiBot data or secrets. Do not launch or restart the installed application. Keep Windows checks isolated from the running instance.
 - The scoped Pyright run that included `planner_tools.py` completed successfully after about 37 minutes. Allow time for that file. These focused checks do not establish release acceptance.
 
-## Paused Windows release acceptance
+## Windows release acceptance
 
-- [3.246 governance](tasks/3.246-governance.md) remains paused by maintainer decision. A–E passed offline. F and G remain open. Windows run `49573092100` on `0191e19b` passed the strict gate with 6,237 pytest passes and two skips. That evidence applies only to that revision. Worker restart and health, 3.141/3.142/3.145 checks and a final unique console build remain open.
+- [3.246 governance](tasks/3.246-governance.md) has resumed by maintainer request. A–E passed offline. F and G remain open. Windows run `49573092100` on `0191e19b` passed the strict gate with 6,237 pytest passes and two skips. That evidence applies only to that revision. Worker restart and health, 3.141/3.142/3.145 checks and a final unique console build remain open.
 - The 24-hour `fd5ff5c9` soak completed 1,440 windows and 8,818,697 requests without failed windows or non-2xx responses. The write-performance gate failed. There were 89 samples across 74 windows over 250 ms, including peaks of 10,084.2 ms for `inbox.add` and 8,373.0 ms for `timeline.write`. The integrity check and two 60-second comparisons cannot clear that failure. Retain the full evidence and report paths in the governance task.
 - After Phase 3, reassess 72-hour and seven-day durability, fault drills, million-record capacity, dependency licenses, clean-machine upgrade and rollback, worker health, maintainer acceptance and the final full gate. The inventory covers all 106 extras. Compare notices and embedded components against the locked release package before accepting.
