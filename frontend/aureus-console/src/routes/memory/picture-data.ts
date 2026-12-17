@@ -10,7 +10,7 @@ export type PictureAvailability = '' | 'archived' | 'reference'
 export interface PictureEntry {
   id: number | null
   kind?: 'archive' | 'inbox'
-  index_status?: 'ready' | 'missing' | 'disabled' | 'retry' | null
+  index_status?: 'ready' | 'missing' | 'disabled' | 'retry' | 'stale' | null
   text?: string | null
   conversation?: string | null
   timestamp?: string | null
@@ -70,6 +70,7 @@ export function pictureIndexStatus(item: PictureEntry) {
   if (item.kind !== 'inbox' || item.score !== undefined) return undefined
   if (item.index_status === 'disabled') return '图片嵌入模型不可用，暂时无法查找相似图片。'
   if (item.index_status === 'retry') return '图片索引建立失败，等待后台重试。'
+  if (item.index_status === 'stale') return '图片模型已变更，需要重新建立索引才能查找相似图片。'
   if (item.id == null || item.index_status === 'missing') return '尚未建立图片索引，暂时无法查找相似图片。'
   return undefined
 }

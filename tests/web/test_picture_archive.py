@@ -205,3 +205,24 @@ def test_route_revocation_applies_to_catalog_counts_and_similarity(gallery: Gall
             assert result["total"] == 1 and result["items"][0]["account_id"] == "account"
         assert client.get(IMAGES, params={"similar_to": 1}).json()["items"] == []
         assert client.get(IMAGES, params={"similar_to": 2}).status_code == 404
+
+
+def test_changed_embedding_space_preserves_archive_and_explains_stale_id(gallery: Gallery) -> None:
+    spaces = ((1, "old"),)
+    images = InboxImageIndex(
+        gallery.path, _no_embedding, lambda: True, clock=gallery.clock, spaces=lambda: spaces
+    )
+    row = gallery.receive("one", MediaReference("image", "file-id"))
+    images._save(row.id, "file-id", "old", (1.0,))
+    app = FastAPI()
+    register_resource_routes(app, _require_session, None, None, images, database=gallery.path)
+    with TestClient(app, cookies={"session": "fixture"}) as client:
+        [original] = client.get(PICTURES).json()["items"]
+        assert original["index_status"] == "ready"
+        spaces = ((1, "new"),)
+        [stale] = client.get(PICTURES, params={"availability": "archived"}).json()["items"]
+        assert stale == dict(original, index_status="stale")
+        assert client.get(IMAGES, params={"similar_to": stale["id"]}).status_code == 404
+        images._save(row.id, "file-id", "new", (1.0,))
+        assert client.get(PICTURES).json()["items"] == [original]
+        assert client.get(IMAGES, params={"similar_to": original["id"]}).status_code == 200

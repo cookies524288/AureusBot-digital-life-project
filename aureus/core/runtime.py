@@ -696,6 +696,7 @@ def open_core(
                 lambda: "image_embedding" in models.available_organs,
                 clock=the_clock,
                 allows=qq.allows_inbox_conversation,
+                spaces=lambda: models.embedding_spaces.image,
             )
             heartbeat.set_inbox_image_indexer(inbox_images)
             heartbeat.set_inbox_attachment_reader(qq.read_inbox_attachment)

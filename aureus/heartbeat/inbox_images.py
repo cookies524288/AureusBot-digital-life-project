@@ -6,7 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from datetime import datetime, timedelta
-from math import hypot, sumprod
+from math import hypot, isfinite, sumprod
 from pathlib import Path
 from sqlite3 import Connection, Row
 from sqlite3 import Error as SQLiteError
@@ -68,7 +68,7 @@ _VECTOR_POSITION = """
 _SOURCE = f"""
     FROM inbox_image_vectors v
     JOIN inbox_messages m ON m.id = v.message_id AND {USER_VISIBLE_INBOX_MESSAGE}
-        AND m.direction != 'recalled'
+        AND m.direction != 'recalled' AND picture_space_current(v.space)
     {_ALLOWED_CONVERSATION}
     JOIN json_each(m.attachments) attachment ON attachment.key = ({_VECTOR_POSITION})
     LEFT JOIN inbox_media_links link ON link.message_id=m.id AND link.position=attachment.key
@@ -136,10 +136,12 @@ class InboxImageIndex:
         *,
         clock: Clock | None = None,
         allows: Callable[[ConversationKey], bool] | None = None,
+        spaces: Callable[[], tuple[tuple[int, str], ...]] | None = None,
     ) -> None:
         self._path, self._call, self._enabled = path, call, enabled
         self._clock = clock or SystemClock()
         self._allows = allows
+        self._spaces = spaces
         # 后台回填持有这一批的写权；此时按需索引跳过，等下一轮回填统一处理。
         self._backfilling = False
         with write_transaction(path, operation="inbox_images.open") as connection:
@@ -149,11 +151,16 @@ class InboxImageIndex:
     @property
     def enabled(self) -> bool:
         """图片嵌入模型当前是否可用。"""
-        return self._enabled()
+        return self._enabled() and (self._spaces is None or bool(self._spaces()))
+
+    def _active_spaces(self) -> frozenset[str] | None:
+        """A vector on any configured route is current. Route numbers may change."""
+        return frozenset(space for _, space in self._spaces()) if self._spaces else None
 
     def prepare_picture_queries(self, connection: Connection) -> None:
         """Apply the current inbox route to both counts and rows in the read snapshot."""
         enabled = self.enabled
+        spaces = self._active_spaces()
         now = self._clock.now().isoformat(timespec="microseconds")
 
         def allowed(
@@ -163,14 +170,20 @@ class InboxImageIndex:
                 ConversationKey(platform, account, kind, recipient, group)
             )
 
+        def current(space: str) -> bool:
+            return spaces is None or space in spaces
+
         def status(space: str | None, retry_after: str | None) -> str:
-            if space is not None:
+            if space is not None and current(space):
                 return "ready"
             if not enabled:
                 return "disabled"
-            return "retry" if retry_after and retry_after > now else "missing"
+            if retry_after and retry_after > now:
+                return "retry"
+            return "stale" if space is not None else "missing"
 
         connection.create_function("picture_allowed", 5, allowed)
+        connection.create_function("picture_space_current", 1, current, deterministic=True)
         connection.create_function("picture_caption", 2, _picture_caption, deterministic=True)
         connection.create_function("picture_index_status", 2, status, deterministic=True)
 
@@ -178,7 +191,7 @@ class InboxImageIndex:
         """收到有效图片时保存向量；被网关拒绝或模型失败时保留原消息。"""
         if (
             self._backfilling
-            or not self._enabled()
+            or not self.enabled
             or perception.route is None
             or attachment.kind != "image"
         ):
@@ -205,7 +218,7 @@ class InboxImageIndex:
             （是否还有未建索引的图片，本批是否写入过向量）；本批没有写入任何向量时
             两者都为假，构建器结束本轮，不再连续空转。
         """
-        if not self._enabled():
+        if not self.enabled:
             return False, False
         if self._backfilling:
             return False, False
@@ -220,7 +233,7 @@ class InboxImageIndex:
             for conversation in conversations:
                 if remaining <= 0 or scanned <= 0:
                     break
-                if not allows(conversation):
+                if not allows(conversation) or (self._allows and not self._allows(conversation)):
                     continue
                 rows = await asyncio.to_thread(self._unindexed_images, conversation, scanned, now)
                 scanned -= len(rows)
@@ -230,23 +243,21 @@ class InboxImageIndex:
                     loaded = await asyncio.to_thread(
                         store.get_visible_image, conversation, message_id, position
                     )
-                    if loaded is None:
-                        await asyncio.to_thread(
-                            self._mark_retry, message_id, file_id, "附件不可见", now
-                        )
-                        skipped += 1
+                    if loaded is None or loaded[1].file_id != file_id or not allows(conversation):
                         continue
                     perception, attachment, _note = loaded
                     media = await read(perception, attachment)
+                    if not self.enabled or not allows(conversation):
+                        break
                     if media is None:
                         await asyncio.to_thread(
-                            self._mark_retry, message_id, file_id, "读取附件失败", now
+                            self._mark_retry, message_id, file_id, "读取附件失败", now, perception
                         )
                         skipped += 1
                         continue
                     data, _mime = media
                     try:
-                        saved = await self._index(perception, attachment, data)
+                        saved = await self._index(perception, attachment, data, allows)
                     except OrganCallError as error:
                         if not error.skipped_by_circuit:
                             raise
@@ -255,9 +266,9 @@ class InboxImageIndex:
                     if saved:
                         written += 1
                         remaining -= 1
-                    else:
+                    elif saved is False:
                         await asyncio.to_thread(
-                            self._mark_retry, message_id, file_id, "未保存向量", now
+                            self._mark_retry, message_id, file_id, "未保存向量", now, perception
                         )
                         skipped += 1
             if skipped:
@@ -276,8 +287,9 @@ class InboxImageIndex:
         """
         stamp = now.isoformat(timespec="microseconds")
         with closing(open_connection(self._path, read_only=True)) as connection:
+            self.prepare_picture_queries(connection)
             rows = connection.execute(
-                f"""SELECT m.id, attachment.key, attachment.value ->> '$[1]'
+                f"""SELECT m.id, min(attachment.key), attachment.value ->> '$[1]'
                     FROM inbox_messages m JOIN json_each(m.attachments) attachment
                     WHERE m.direction = 'incoming' AND {USER_VISIBLE_INBOX_MESSAGE}
                     AND attachment.type = 'array' AND attachment.value ->> '$[0]' = 'image'
@@ -290,6 +302,7 @@ class InboxImageIndex:
                         SELECT 1 FROM inbox_image_vectors v
                         WHERE v.message_id = m.id
                         AND v.attachment = attachment.value ->> '$[1]'
+                        AND picture_space_current(v.space)
                     )
                     AND NOT EXISTS (
                         SELECT 1 FROM inbox_image_retries r
@@ -297,7 +310,8 @@ class InboxImageIndex:
                         AND r.attachment = attachment.value ->> '$[1]'
                         AND r.retry_after > ?
                     )
-                    ORDER BY m.id, attachment.key LIMIT ?""",
+                    GROUP BY m.id, attachment.value ->> '$[1]'
+                    ORDER BY m.id, min(attachment.key) LIMIT ?""",
                 (*conversation.parameters(), stamp, limit),
             ).fetchall()
         return [(int(row[0]), int(row[1]), str(row[2])) for row in rows]
@@ -307,44 +321,83 @@ class InboxImageIndex:
         perception: Perception,
         attachment: MediaReference,
         image: bytes,
-    ) -> bool:
-        """写入一张图片的向量；返回是否真的保存了。"""
-        message_id = await asyncio.to_thread(self._unindexed_source, perception, attachment)
-        if message_id is None:
-            return False
+        allows: Callable[[ConversationKey], bool] | None = None,
+    ) -> bool | None:
+        """Return None if the source or routes changed, reserving retry for invalid vectors."""
+        if attachment not in perception.attachments:
+            return None
+        message_id = await asyncio.to_thread(self._unindexed_source, perception, attachment.file_id)
+        if message_id is None or not self.enabled:
+            return None
+        key = ConversationKey.from_perception(perception)
+        if allows and not allows(key):
+            return None
+        before = self._active_spaces()
         response = await self._call(OrganRequest("image_embedding", "", embedding_inputs=(image,)))
+        if not self.enabled or (allows and not allows(key)):
+            return None
+        current = self._active_spaces()
         if len(response.embeddings) != 1 or not isinstance(
             space := response.metadata.get("embedding_space"), str
         ):
             return False
+        if current is not None and space not in current:
+            return None if current != before else False
         vector = response.embeddings[0]
         norm = hypot(*vector)
-        if not norm:
+        if not norm or not isfinite(norm):
             return False
-        await asyncio.to_thread(
-            self._save, message_id, attachment.file_id, space, tuple(x / norm for x in vector)
+        saved = await asyncio.to_thread(
+            self._save,
+            message_id,
+            attachment.file_id,
+            space,
+            tuple(x / norm for x in vector),
+            perception,
         )
-        return True
+        return True if saved else None
 
-    def _unindexed_source(self, perception: Perception, attachment: MediaReference) -> int | None:
+    def _unindexed_source(
+        self, perception: Perception, attachment: str, connection: Connection | None = None
+    ) -> int | None:
+        if connection is None:
+            with closing(open_connection(self._path, read_only=True)) as database:
+                self.prepare_picture_queries(database)
+                return self._unindexed_source(perception, attachment, database)
         route = perception.route
         assert route is not None
         key = ConversationKey.from_perception(perception)
-        with closing(open_connection(self._path)) as connection:
-            row = connection.execute(
-                """SELECT m.id FROM inbox_messages m
-                   JOIN inbox_conversations c ON c.id = m.conversation_id
-                   WHERE c.platform = ? AND c.account_id = ? AND c.kind = ?
-                   AND c.recipient_id = ? AND c.temporary_group_id = ? AND m.message_id = ?
-                   AND NOT EXISTS (SELECT 1 FROM inbox_image_vectors v
-                                   WHERE v.message_id = m.id AND v.attachment = ?)""",
-                (*key.parameters(), route.message_id, attachment.file_id),
-            ).fetchone()
-        return int(row[0]) if row is not None else None
+        row = connection.execute(
+            f"""SELECT m.id, m.attachments FROM inbox_messages m {_ALLOWED_CONVERSATION}
+                WHERE {_CONVERSATION_KEY} AND m.message_id = ? AND m.direction = 'incoming'
+                AND {USER_VISIBLE_INBOX_MESSAGE}
+                AND NOT EXISTS (SELECT 1 FROM inbox_image_vectors v
+                    WHERE v.message_id = m.id AND v.attachment = ?
+                    AND picture_space_current(v.space))""",
+            (*key.parameters(), route.message_id, attachment),
+        ).fetchone()
+        if row is None:
+            return None
+        originals = tuple(MediaReference(*item) for item in json.loads(row["attachments"]))
+        return int(row["id"]) if originals == perception.attachments else None
 
-    def _mark_retry(self, message_id: int, attachment: str, reason: str, now: datetime) -> None:
+    def _mark_retry(
+        self,
+        message_id: int,
+        attachment: str,
+        reason: str,
+        now: datetime,
+        source: Perception | None = None,
+    ) -> None:
         """记录一次读不到或没保存，并按次数延长退避（D151）。"""
         with write_transaction(self._path, operation="inbox_images.retry") as connection:
+            if source is not None:
+                self.prepare_picture_queries(connection)
+                if (
+                    not self.enabled
+                    or self._unindexed_source(source, attachment, connection) != message_id
+                ):
+                    return
             row = connection.execute(
                 "SELECT attempts FROM inbox_image_retries WHERE message_id=? AND attachment=?",
                 (message_id, attachment),
@@ -362,19 +415,37 @@ class InboxImageIndex:
             )
 
     def _save(
-        self, message_id: int, attachment: str, space: str, vector: tuple[float, ...]
-    ) -> None:
+        self,
+        message_id: int,
+        attachment: str,
+        space: str,
+        vector: tuple[float, ...],
+        source: Perception | None = None,
+    ) -> bool:
         with write_transaction(self._path, operation="inbox_images.save") as connection:
-            connection.execute(
-                "INSERT OR IGNORE INTO inbox_image_vectors(message_id, attachment, space, vector)"
-                " SELECT id, ?, ?, ? FROM inbox_messages WHERE id=?",
-                (attachment, space, json.dumps(vector), message_id),
+            self.prepare_picture_queries(connection)
+            if source is not None and (
+                not self.enabled
+                or self._unindexed_source(source, attachment, connection) != message_id
+            ):
+                return False
+            # Replace only stale rows. Updating in place preserves public similarity IDs.
+            result = connection.execute(
+                """INSERT INTO inbox_image_vectors(message_id, attachment, space, vector)
+                   SELECT id, ?, ?, ? FROM inbox_messages WHERE id=? AND picture_space_current(?)
+                   ON CONFLICT(message_id, attachment) DO UPDATE
+                   SET space=excluded.space, vector=excluded.vector
+                   WHERE NOT picture_space_current(inbox_image_vectors.space)""",
+                (attachment, space, json.dumps(vector), message_id, space),
             )
+            if not result.rowcount:
+                return False
             # 写成功说明附件又读得到了，退避记录随之失效（D151）。
             connection.execute(
                 "DELETE FROM inbox_image_retries WHERE message_id=? AND attachment=?",
                 (message_id, attachment),
             )
+            return True
 
     @staticmethod
     def retention_vectors(connection: Connection, ids: str, *, remove: bool = False) -> int:

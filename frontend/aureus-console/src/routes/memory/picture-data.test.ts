@@ -15,6 +15,7 @@ test('unindexed pictures retain distinct original locations and explain similari
   expect(pictureIndexStatus(picture)).toContain('尚未建立')
   expect(pictureIndexStatus({ ...picture, index_status: 'disabled' })).toContain('模型')
   expect(pictureIndexStatus({ ...picture, index_status: 'retry' })).toContain('重试')
+  expect(pictureIndexStatus({ ...picture, id: 7, index_status: 'stale' })).toContain('重新建立')
   expect(pictureIndexStatus({ ...picture, id: 7, index_status: 'ready' })).toBeUndefined()
   expect(pictureIndexStatus({ id: 7, kind: 'archive' })).toBeUndefined()
 })
