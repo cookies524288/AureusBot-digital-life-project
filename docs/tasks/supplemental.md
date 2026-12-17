@@ -2,7 +2,7 @@
 
 ## QQ Zone browsing and replies
 
-Status: Complete offline (Phase 3, steps 3.161 and 3.208, D398). Pending in-product verification.
+Status: Complete (Phase 3, steps 3.161 and 3.208, D398). Maintainer confirmed in-product acceptance.
 
 ### Read first and acceptance
 
@@ -24,7 +24,7 @@ No live account, secret, data-root or persona edits. No automatic enabling of pu
 
 ### Acceptance review
 
-The initial review found that the lobby tool depended on the separate subagent switch. Long threads were reduced to a preview before the Planner saw the new reply. Both paths now have offline tests. The upgrade check reuses the previous timeline original for selected context. QQ evidence now closes the corresponding target even if its send receipt was lost. Fresh replies remain independent. Long pages stay accessible after history compaction. A rejected or oversized draft returns to the Planner. Only the final checked Replier draft reaches the public transport. The default entry path keeps separate public switches and uses the normal idle wake interval for legacy automatic checks. Accepted locally in `ac94a302` and `0cc6b7bc`. SnowLuma can omit nested replies or older feed items, and live compatibility remains unverified.
+The initial review found that the lobby tool depended on the separate subagent switch. Long threads were reduced to a preview before the Planner saw the new reply. Both paths now have offline tests. The upgrade check reuses the previous timeline original for selected context. QQ evidence now closes the corresponding target even if its send receipt was lost. Fresh replies remain independent. Long pages stay accessible after history compaction. A rejected or oversized draft returns to the Planner. Only the final checked Replier draft reaches the public transport. The default entry path keeps separate public switches and uses the normal idle wake interval for legacy automatic checks. Accepted locally in `ac94a302` and `0cc6b7bc`. The maintainer confirmed the in-product checks passed. SnowLuma can still omit nested replies or older feed items.
 
 ## English system prompt opening
 
