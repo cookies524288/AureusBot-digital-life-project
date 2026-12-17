@@ -72,6 +72,7 @@ from aureus.hormones import (
 from aureus.memory import (
     MemoryHit,
 )
+from aureus.memory.language_matching import LanguageEntry
 from aureus.mood import MoodReading
 from aureus.organs import (
     CallPurpose,
@@ -106,6 +107,7 @@ class _RoundRecall:
     automatic: _Recall | None = None
     heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
+    jargon: list[LanguageEntry] = field(default_factory=list, repr=False)
     remembered: set[str] = field(default_factory=set)
 
     def track(self, hits: Sequence[MemoryHit]) -> None:
@@ -122,6 +124,7 @@ def _carry_recall(
     previous: PlannerContinuation | None,
     job: "_ReplyJob | None" = None,
     recalled: _Recalled | None = None,
+    jargon: Sequence[LanguageEntry] = (),
 ) -> Plan | None:
     """Retain query sources across navigation, including queries in the action batch."""
     if plan is None or plan.continuation is None:
@@ -134,7 +137,13 @@ def _carry_recall(
         if queries.seen:
             batch = RecallEvidence(job.session_scope, job.summary_scope, tuple(queries.seen))
             evidence = (*evidence, batch)
-    return replace(plan, continuation=replace(plan.continuation, recall=evidence))
+    retained = previous.jargon if previous else ()
+    continuation = replace(
+        plan.continuation,
+        recall=evidence,
+        jargon=tuple(dict.fromkeys((*retained, *jargon))),
+    )
+    return replace(plan, continuation=continuation)
 
 
 def recent_dialogue(

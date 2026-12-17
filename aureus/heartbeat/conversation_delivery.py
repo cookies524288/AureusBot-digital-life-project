@@ -557,7 +557,6 @@ class ConversationDelivery:
                 max_chars=self._recall.natural_recall_chars,
             )
         recall.track(hits)
-        used_jargon: list[str] = []
         used_expressions: list[str] = []
         messages = (
             viewport_messages(
@@ -598,7 +597,9 @@ class ConversationDelivery:
             focus = "\n".join(targets)
             messages = f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}"
         people_history = await self._context.reply_people_history(job)
-        jargon = await self._recall._jargon_reference(job, used_jargon)
+        first_entry = len(recall.jargon)
+        jargon = await self._recall._jargon_reference(job, recall.jargon)
+        used_jargon = [entry.entry_key for entry in recall.jargon[first_entry:]]
         with _time_phase(job, "expression_recall_ms"):
             expressions = await self._recall._expression_reference(
                 job, plan, recall, used_expressions

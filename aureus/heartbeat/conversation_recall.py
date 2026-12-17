@@ -7,12 +7,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import tzinfo
 
-from aureus.common import (
-    Clock,
-    LanguageConfig,
-    MemoryConfig,
-    PeopleConfig,
-)
+from aureus.common import Clock, LanguageConfig, MemoryConfig, PeopleConfig
 from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
@@ -49,10 +44,8 @@ from aureus.heartbeat.recall import (
 )
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.tool_result_store import MemoryToolText
-from aureus.memory import (
-    MemoryHit,
-    MemoryIndex,
-)
+from aureus.memory import MemoryHit, MemoryIndex
+from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import (
     CallPurpose,
     OrganCallCancelled,
@@ -63,14 +56,8 @@ from aureus.organs import (
     RerankResponse,
 )
 from aureus.people import PeopleDirectory, Person, PersonRecallGroup
-from aureus.safety import (
-    CallRejectedError,
-)
-from aureus.timeline import (
-    ActorType,
-    TimelineRecord,
-    VisibilityScope,
-)
+from aureus.safety import CallRejectedError
+from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
 logger = logging.getLogger(__name__)
 
@@ -467,9 +454,7 @@ class ConversationRecall:
     def _can_recall_language(self) -> bool:
         return self._capabilities._language is not None and self._language_config.recall_enabled
 
-    async def _jargon_reference(
-        self, job: _ReplyJob, selected_keys: list[str] | None = None
-    ) -> str:
+    async def _jargon_reference(self, job: _ReplyJob, selected: list[LanguageEntry]) -> str:
         if self._capabilities._language is None or not self._can_recall_language():
             return ""
         texts = [
@@ -482,7 +467,7 @@ class ConversationRecall:
                 self._capabilities._language.jargon_reference,
                 texts,
                 conversation_key=job.language_scope_key,
-                selected_keys=selected_keys,
+                selected_entries=selected,
             )
         except sqlite3.Error:
             logger.exception("读取黑话参考失败")
@@ -879,14 +864,27 @@ class ConversationRecall:
         if len(await self._verified_memory(scope, hits)) != len(hits):
             raise _SummaryRecallChangedError
 
-    async def require_continuation(self, continuation: PlannerContinuation | None) -> None:
+    async def require_continuation(
+        self, continuation: PlannerContinuation | None, jargon: Sequence[LanguageEntry] = ()
+    ) -> None:
         """Validate retained tool results even on screens without a current chat."""
         if continuation is not None:
             for batch in continuation.recall:
                 await self._require_sources(batch.session, batch.scope, batch.hits)
+            jargon = (*continuation.jargon, *jargon)
+        if jargon:
+            language = self._capabilities._language
+            if language is None or not self._can_recall_language():
+                raise _SummaryRecallChangedError
+            try:
+                if not await asyncio.to_thread(language.jargon_current, jargon):
+                    raise _SummaryRecallChangedError
+            except sqlite3.Error as error:
+                logger.warning("黑话来源核验失败，原因类型：%s", type(error).__name__)
+                raise _SummaryRecallChangedError from error
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
         if not self._context.history_current(job.round_trace):
             raise _SummaryRecallChangedError
-        await self.require_continuation(job.planner_continuation)
         await self._require_sources(job.session_scope, job.summary_scope, recall.seen)
+        await self.require_continuation(job.planner_continuation, recall.jargon)

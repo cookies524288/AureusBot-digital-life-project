@@ -4,7 +4,7 @@ import json
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from functools import cache, partial
-from sqlite3 import Connection
+from sqlite3 import Connection, Cursor
 
 from aureus.memory.language_import import (
     IMPORT_JARGON_CLASSIFICATION,
@@ -58,15 +58,30 @@ class JargonFilters:
     created_by: LanguageAuthor | None = None
 
 
-# The order columns preserve _read_entries' tie order. Online counts and decisions
-# are provisional until the matching row's originals have been checked.
-_SOURCES = f"""
+def _sources(*, selected: bool = False) -> str:
+    # Drive each recheck from the selected primary keys, even when SQLite would
+    # otherwise prefer scanning every jargon row through an index on kind.
+    def source(table: str, keys: str, match: str) -> str:
+        if not selected:
+            return table
+        return f"json_each(:{keys}) AS chosen CROSS JOIN {table} ON {match}"
+
+    imported = source(
+        "language_import_rows",
+        JARGON_TABLE,
+        "instance = json_extract(chosen.value, '$[0]') "
+        "AND source_key = json_extract(chosen.value, '$[1]')",
+    )
+    # Preserve _read_entries' tie order. Online decisions are provisional
+    # until the matching row's originals have been checked.
+    return f"""
 WITH observed AS (
     SELECT entry.id, entry.text, entry.detail, (
         SELECT count(*) FROM language_evidence AS evidence
         JOIN language_observations USING (source_key) WHERE evidence.entry_id = entry.id
     ) AS count
-    FROM language_entries AS entry WHERE entry.kind = 'jargon'
+    FROM {source("language_entries AS entry", "observed", "entry.id = chosen.value")}
+    WHERE entry.kind = 'jargon'
 ), imported AS (
     SELECT instance, source_key, count,
            coalesce(nullif(text, ''), jargon_import_text(raw_values, 'content')) AS text,
@@ -74,7 +89,7 @@ WITH observed AS (
            {IMPORT_JARGON_CLASSIFICATION} AS classification,
            {IMPORT_JARGON_TIMESTAMP} AS created_at,
            {imported_author_sql("raw_values")} AS created_by
-    FROM language_import_rows WHERE table_name = :import_table AND {VISIBLE_IMPORT_JARGON}
+    FROM {imported} WHERE table_name = :import_table AND {VISIBLE_IMPORT_JARGON}
 ), sources(entry_key, text, detail, count, origin, digest, pending, classification,
            created_at, created_by, source_order, item_order, suborder) AS (
     SELECT json_array('observed', id), text, detail, count, NULL, NULL, 0, 'confirmed',
@@ -85,7 +100,8 @@ WITH observed AS (
            NULL,
            term.scope, NULL, 0, CASE decision.outcome WHEN 'accepted' THEN 'confirmed'
                WHEN 'similar' THEN 'non_jargon' ELSE 'candidate' END, NULL, 'AI', 2, term.id, NULL
-    FROM language_online_terms AS term LEFT JOIN language_jargon_decisions AS decision
+    FROM {source("language_online_terms AS term", "online", "term.id = chosen.value")}
+    LEFT JOIN language_jargon_decisions AS decision
         ON decision.term_id = term.id AND decision.evidence_count = (
             SELECT max(evidence_count) FROM language_jargon_decisions WHERE term_id = term.id
             AND outcome IN ('accepted', 'similar')
@@ -109,13 +125,14 @@ WITH observed AS (
                WHERE reusable.digest = package.digest
            ), jargon_package_status(package.original), NULL,
            {imported_author_sql("package.original")}, 4, package.digest, NULL
-    FROM language_package_rows AS package
+    FROM {source("language_package_rows AS package", "package", "package.digest = chosen.value")}
     WHERE package.kind = 'jargon'
     UNION ALL
-    SELECT json_array('manual', id), text, detail, 0, NULL, NULL, 0,
+    SELECT json_array('manual', manual.id), text, detail, 0, NULL, NULL, 0,
            CASE WHEN detail <> '' THEN 'confirmed' ELSE 'candidate' END,
-           NULL, 'MANUAL', 5, -id, NULL
-    FROM language_manual WHERE kind = 'jargon'
+           NULL, 'MANUAL', 5, -manual.id, NULL
+    FROM {source("language_manual AS manual", "manual", "manual.id = chosen.value")}
+    WHERE kind = 'jargon'
 ), effective AS (
     SELECT sources.*, edit.text IS NOT NULL AS edited,
            coalesce(edit.text, sources.text) AS current_text,
@@ -128,17 +145,19 @@ WITH observed AS (
 )
 """
 
-_REFERENCE = (
-    _SOURCES
-    + """
+
+_AVAILABLE = """
 SELECT entry_key, current_text, current_detail, count, edited
-FROM effective WHERE enabled AND current_detail <> '' AND jargon_hit(current_text)
-ORDER BY source_order, item_order, suborder
+FROM effective WHERE enabled AND current_detail <> ''
 """
+_SELECTED = _sources(selected=True) + _AVAILABLE
+_REFERENCE = (
+    _sources() + _AVAILABLE + " AND jargon_hit(current_text) "
+    "ORDER BY source_order, item_order, suborder"
 )
 
 _CATALOG = (
-    _SOURCES
+    _sources()
     + """
 , visible AS (
     SELECT identifier.id, effective.entry_key, effective.digest, effective.count, effective.pending,
@@ -214,6 +233,41 @@ def jargon_candidates(
         _REFERENCE,
         {"import_table": JARGON_TABLE, "minimum_evidence": MIN_JARGON_EVIDENCE, "removed": False},
     )
+    return _available_entries(connection, rows, check)
+
+
+def selected_jargon_current(
+    connection: Connection, selected: Sequence[LanguageEntry], check: EvidenceCheck | None
+) -> bool:
+    """Check each exact displayed term and meaning, independently of later ranking."""
+    expected = {(entry.entry_key, entry.text, entry.detail) for entry in selected}
+    keys: dict[str, list[object]] = {
+        name: [] for name in ("observed", "manual", "online", "package", JARGON_TABLE)
+    }
+    for key in {entry.entry_key for entry in selected}:
+        if key.startswith("["):
+            origin, *parts = json.loads(key)
+            keys[origin].append(parts if origin == JARGON_TABLE else parts[0])
+        else:
+            origin, value = key.split(":", 1)
+            keys[origin].append(value)
+    _prepare_catalog(connection)
+    rows = connection.execute(
+        _SELECTED,
+        {
+            "import_table": JARGON_TABLE,
+            "minimum_evidence": MIN_JARGON_EVIDENCE,
+            "removed": False,
+            **{name: json.dumps(values) for name, values in keys.items()},
+        },
+    )
+    current = _available_entries(connection, rows, check)
+    return expected == {(entry.entry_key, entry.text, entry.detail) for entry in current}
+
+
+def _available_entries(
+    connection: Connection, rows: Cursor, check: EvidenceCheck | None
+) -> list[LanguageEntry]:
     entries = []
     for row in rows:
         key = row["entry_key"]

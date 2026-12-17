@@ -267,6 +267,7 @@ class ConversationPlanning:
                 dispatch_planner_tools,
                 allowed,
                 open_loop_operation=open_loop_operation if open_loops_enabled else None,
+                check_recall=partial(self._recall.require_continuation, continuation),
             )
 
         continuation = continuation or PlannerContinuation()
@@ -489,7 +490,7 @@ class ConversationPlanning:
             )
             for tool in visible_tools
         )
-        jargon = await self._recall._jargon_reference(job)
+        jargon = await self._recall._jargon_reference(job, recall.jargon)
         heuristic = recall.heuristic
         heuristic_recall, initial_hits = await self._recall.plan_material(
             job, recall, self._timezone
@@ -746,7 +747,7 @@ class ConversationPlanning:
                 child_options = replace(
                     options, subagent=False, platform_cleanup=False, qq_conversation=None
                 )
-                child_recall = _RoundRecall()
+                child_recall = _RoundRecall(jargon=recall.jargon.copy())
                 execute = partial(
                     dispatch_planner_tools,
                     retrieve=partial(retrieve, target=child_recall, direct=False),
@@ -880,7 +881,7 @@ class ConversationPlanning:
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
             plan, recalled = result
-            return _carry_recall(plan, carry, job, recalled), recalled
+            return _carry_recall(plan, carry, job, recalled, recall.jargon), recalled
         except (CallRejectedError, _SummaryRecallChangedError):
             raise
         except OrganCallError as failure:

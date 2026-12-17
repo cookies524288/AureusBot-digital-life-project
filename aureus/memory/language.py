@@ -26,7 +26,7 @@ from aureus.memory.expression_quality import (
     save_quality_decision,
     save_quality_term,
 )
-from aureus.memory.jargon_workbench import jargon_candidates
+from aureus.memory.jargon_workbench import jargon_candidates, selected_jargon_current
 from aureus.memory.language_import import (
     EXPRESSION_TABLE,
     ImportedLanguageRow,
@@ -827,6 +827,7 @@ class LanguageStore(LanguageWorkbenchStore):
         *,
         conversation_key: str | None = None,
         selected_keys: list[str] | None = None,
+        selected_entries: list[LanguageEntry] | None = None,
     ) -> str:
         """生成规划与回复的黑话参考，按统一库的高频词加权。"""
         with closing(open_connection(self._path, read_only=True)) as connection:
@@ -858,7 +859,14 @@ class LanguageStore(LanguageWorkbenchStore):
         reference = format_language(matches, jargon=True)
         if reference and selected_keys is not None:
             selected_keys.extend(entry.entry_key for entry in matches)
+        if reference and selected_entries is not None:
+            selected_entries.extend(matches)
         return reference
+
+    def jargon_current(self, selected: Sequence[LanguageEntry]) -> bool:
+        """Recheck only the terms supplied to this conversation."""
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            return selected_jargon_current(connection, selected, self.learning_evidence_current)
 
     def expression_reference(
         self,

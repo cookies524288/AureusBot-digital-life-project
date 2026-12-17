@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 
 from aureus.heartbeat.tool_result_store import ToolResultStore
 from aureus.memory import MemoryHit, SummaryScope
+from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import ToolExchange
 
 
@@ -30,6 +31,7 @@ class PlannerContinuation:
     terminal_wait: int | None = None
     remembered: set[str] = field(default_factory=set, compare=False)
     recall: tuple[RecallEvidence, ...] = field(default=(), repr=False)
+    jargon: tuple[LanguageEntry, ...] = field(default=(), repr=False)
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:
         """判断已执行动作后是否还有下一次决策的额度。"""
