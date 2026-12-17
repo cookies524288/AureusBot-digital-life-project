@@ -79,6 +79,85 @@ def test_disabled_store_has_no_effect(database: Path) -> None:
     assert store.list_active() == (first,)
 
 
+def _todo(title: str) -> OpenLoopDraft:
+    return OpenLoopDraft(title, "share", "reflection", intent="say", thought_record_id=7)
+
+
+def _stored_statuses(database: Path) -> dict[str, str]:
+    with write_transaction(database, operation="test.open_loops") as connection:
+        return dict(connection.execute("SELECT title, status FROM open_loops"))
+
+
+def test_todo_age_uses_creation_even_after_refresh_and_preserves_history(database: Path) -> None:
+    clock = ManualClock(NOW)
+    store = OpenLoopStore(database, clock)
+    for status in ("done", "dropped"):
+        item = store.add(_todo(status))
+        assert item and store.close(item.id, status, scope=None)
+    draft = _todo("pending")
+    first = store.add(draft)
+    clock.advance(timedelta(days=2))
+    refreshed = store.add(replace(draft, importance=5))
+    assert first and refreshed and refreshed.id == first.id
+    clock.advance(timedelta(days=1))
+    assert store.list_active() == (refreshed,)
+    clock.advance(timedelta(microseconds=1))
+    assert store.list_active() == ()
+    assert _stored_statuses(database) == {"done": "done", "dropped": "dropped"}
+    assert not store.close(first.id, "done", scope=None)
+
+
+def test_todo_default_capacity_is_independent_of_ordinary_loops(database: Path) -> None:
+    store = OpenLoopStore(database, ManualClock(NOW), max_active=1)
+    store.add(OpenLoopDraft("ordinary", "personal", "subagent"))
+    store.add(replace(_todo("oldest"), importance=5))
+    for index in range(30):
+        store.add(_todo(str(index)))
+    expected = {str(index): "open" for index in range(30)}
+    assert _stored_statuses(database) == {"ordinary": "open", **expected}
+    store.add(OpenLoopDraft("new", "personal", "subagent"))
+    assert _stored_statuses(database) == {"ordinary": "dropped", "new": "open", **expected}
+
+
+def test_reduced_todo_limit_applies_across_scopes_before_projection(database: Path) -> None:
+    clock = ManualClock(NOW)
+    store = OpenLoopStore(database, clock)
+    first = replace(_todo("old"), importance=5, target_scope="chat")
+    store.add(first)
+    clock.advance(timedelta(hours=1))
+    store.add(replace(_todo("private"), internal_only=True))
+    store.add(replace(_todo("other"), target_scope="other", intent="ask"))
+    clock.advance(timedelta(hours=1))
+    store.add(first)
+    reduced = OpenLoopStore(database, clock, thought_todo_max_pending=2)
+    assert reduced.list_active(scope="chat") == ()
+    assert _stored_statuses(database) == {"private": "open", "other": "open"}
+
+
+def test_todo_custom_lifetime_ignores_ordinary_decay_and_grace(database: Path) -> None:
+    clock = ManualClock(NOW)
+    store = OpenLoopStore(database, clock, thought_todo_retention_days=7, decay_hours=1)
+    item = store.add(replace(_todo("pending"), due_at=NOW))
+    clock.advance(timedelta(days=6))
+    assert item and store.list_active() == (item,)
+    clock.advance(timedelta(days=2))
+    disabled = OpenLoopStore(database, clock, enabled=False)
+    assert disabled.list_active() == ()
+    assert not store.close(item.id, "done", scope=None, authorized=lambda: False)
+    assert store.add(_todo("denied"), authorized=lambda: False) is None
+    assert _stored_statuses(database) == {"pending": "open"}
+    assert not store.close(item.id, "done", scope=None)
+    assert _stored_statuses(database) == {}
+
+
+def test_todo_capacity_prefers_creation_time_over_id(database: Path) -> None:
+    newer = OpenLoopStore(database, ManualClock(NOW + timedelta(hours=1)))
+    newer.add(_todo("first"))
+    earlier = OpenLoopStore(database, ManualClock(NOW), thought_todo_max_pending=1)
+    assert earlier.add(_todo("second")) is None
+    assert _stored_statuses(database) == {"first": "open"}
+
+
 def test_duplicate_retains_higher_passion_and_refreshes_metadata(database: Path) -> None:
     store = OpenLoopStore(database, ManualClock(NOW))
     first = store.add(OpenLoopDraft("查木卫二", "curiosity", "subagent", passion=0.9))

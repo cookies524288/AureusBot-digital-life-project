@@ -24,16 +24,16 @@ class HeartbeatPlanningConfig(BaseModel):
             "自主未完之事",
             "允许记录并继续推进惦记的事。",
             "heartbeat",
-            order=140,
+            order=138,
         ),
     ] = True
     open_loops_max_active: Annotated[
         int,
         meta_field(
             "同时惦记的事上限",
-            "超限时放下热情最低、最久未碰的旧条目。",
+            "不计入联想待办。超限时放下热情最低、最久未碰的旧条目。",
             "heartbeat",
-            order=141,
+            order=139,
             depends_on="heartbeat.open_loops_enabled",
         ),
     ] = Field(default=8, ge=1, le=30)
@@ -41,12 +41,32 @@ class HeartbeatPlanningConfig(BaseModel):
         float,
         meta_field(
             "念头热情半衰期（小时）",
-            "经过这么久未推进，念头热情减半。",
+            "经过这么久未推进，念头热情减半。联想待办按保留天数和数量清理。",
+            "heartbeat",
+            order=140,
+            depends_on="heartbeat.open_loops_enabled",
+        ),
+    ] = Field(default=48.0, ge=1, le=720)
+    thought_todo_retention_days: Annotated[
+        int,
+        meta_field(
+            "联想待办保留天数",
+            "从首次创建起算，超过此天数仍未完成的联想待办会被永久删除。",
+            "heartbeat",
+            order=141,
+            depends_on="heartbeat.open_loops_enabled",
+        ),
+    ] = Field(default=3, ge=1, le=365)
+    thought_todo_max_pending: Annotated[
+        int,
+        meta_field(
+            "未完成联想待办上限",
+            "所有会话和仅供自己回想的待办共用此上限，超出时永久删除最早创建的未完成待办。",
             "heartbeat",
             order=142,
             depends_on="heartbeat.open_loops_enabled",
         ),
-    ] = Field(default=48.0, ge=1, le=720)
+    ] = Field(default=30, ge=1, le=500)
     impulse_arbiter_enabled: Annotated[
         bool,
         meta_field(

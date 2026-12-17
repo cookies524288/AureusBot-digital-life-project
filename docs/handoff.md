@@ -2,9 +2,11 @@
 
 ## Pending to-do retention
 
-[D395](tasks/supplemental.md#pending-to-do-retention) separates pending
-Monitor to-dos from ordinary open loops. Implementation and verification
-are pending. Keep existing visibility rules and private monologues.
+[D395](tasks/supplemental.md#pending-to-do-retention) passed offline review.
+After restarting the root `Aureus.exe`, verify the heartbeat settings show
+3 days and 30 items. On the next active read or write, pending Monitor
+to-dos beyond either limit are permanently deleted across all scopes.
+Priority still controls display. Source monologues and closed rows remain.
 
 ## Planner addressee guidance
 

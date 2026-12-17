@@ -74,7 +74,7 @@ exercise validation, correction limits and protection of private input.
 
 ## Pending to-do retention
 
-Status: Ready for implementation
+Status: Complete (offline acceptance)
 
 ### Goal and Acceptance
 
@@ -106,12 +106,24 @@ new jobs, migrations, live data access and application restarts.
 
 ### Self-Check
 
-- [ ] Verify strict age, refresh, recency ties, default and custom limits,
-  storage deletion, reduced limits, history and ordinary loop isolation.
-- [ ] Verify settings and runtime behavior with fabricated data, plus
-  Monitor projection, prompt visibility and receipt regressions.
-- [ ] Verify handbook export, document hygiene and focused code checks.
+- [x] All 12 tests in `tests/agenda/test_open_loops.py` passed, including
+  direct database checks for deletion, refresh, ties, cross-scope limits,
+  disabled and unauthorized operations, history and ordinary loop isolation.
+- [x] The fake-organ core test applied both custom limits. The configuration
+  API rejected out-of-range and fractional values. The bundled settings
+  form showed 3 and 30 and saved 5 and 18 at 375px and 1280px.
+- [x] 210 focused heartbeat, web and handbook tests passed. All 20 frontend
+  settings and Monitor tests passed.
+- [x] Handbook, OpenAPI, document hygiene, Pyright and formatting passed.
+  Ruff passed on runtime and test files. The handbook translation table
+  has 172 pre-existing line-length findings, down from 173 with none added.
 
 ### Acceptance Review
 
-Pending.
+Approved for offline use. A synthetic run with 31 simultaneous entries
+confirmed that the oldest high-priority item disappears from the cached
+Monitor view and Planner. Exactly 72 hours retained 30 entries. One
+microsecond later both views were empty. The store rechecks stale rows
+inside its transaction and leaves delivery, visibility and timeline
+ownership unchanged. Review prompted an explicit split of retained and
+excess entries to avoid relying on a helper's in-place sorting.

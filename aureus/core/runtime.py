@@ -530,6 +530,8 @@ def open_core(
                         enabled=runtime.heartbeat.open_loops_enabled and not roleplay,
                         max_active=runtime.heartbeat.open_loops_max_active,
                         decay_hours=runtime.heartbeat.open_loops_decay_hours,
+                        thought_todo_retention_days=runtime.heartbeat.thought_todo_retention_days,
+                        thought_todo_max_pending=runtime.heartbeat.thought_todo_max_pending,
                     ),
                     search=SearxngSearch(
                         exploration.search_endpoint, exploration.fetch_timeout_seconds

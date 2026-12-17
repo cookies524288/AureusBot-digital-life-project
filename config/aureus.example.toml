@@ -51,6 +51,9 @@ config_version = 1
 # open_loops_enabled = true
 # open_loops_max_active = 8
 # open_loops_decay_hours = 48.0
+# Pending thought to-dos are permanently deleted past either limit, by creation time.
+# thought_todo_retention_days = 3
+# thought_todo_max_pending = 30
 # 开启后按当前状态竞争空闲任务。关闭可恢复固定顺序。
 # impulse_arbiter_enabled = true
 # impulse_min_score = 0.35

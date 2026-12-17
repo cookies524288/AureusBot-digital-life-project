@@ -183,6 +183,31 @@ def test_priority_handoff_settings_restore_legacy_value(rig: ConfigRig, save_fir
     assert legacy not in path.read_text(encoding="utf-8")
 
 
+def test_thought_todo_limits_are_editable_and_validated(rig: ConfigRig) -> None:
+    data = rig.client.get("/api/config").json()
+    fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
+    for name, default, maximum in (
+        ("thought_todo_retention_days", 3, 365),
+        ("thought_todo_max_pending", 30, 500),
+    ):
+        assert data["config"]["heartbeat"][name] == default
+        field = fields[name]
+        assert (field["type"], field["minimum"], field["maximum"]) == ("integer", 1, maximum)
+        meta = field["x-aureus-meta"]
+        assert meta["tab"] == "heartbeat" and not meta["hidden"]
+        assert meta["effect"] == "restart" and meta["depends_on"] == "heartbeat.open_loops_enabled"
+        for invalid in (0, maximum + 1, 1.5):
+            response = rig.client.put(
+                "/api/config", json={"changes": {"heartbeat": {name: invalid}}}
+            )
+            assert response.status_code == 422
+    changes = {"thought_todo_retention_days": 7, "thought_todo_max_pending": 50}
+    saved = rig.client.put("/api/config", json={"changes": {"heartbeat": changes}})
+    assert saved.status_code == 200 and saved.json()["restart_required"]
+    config = load_runtime_config(rig.paths).heartbeat
+    assert (config.thought_todo_retention_days, config.thought_todo_max_pending) == (7, 50)
+
+
 def test_chat_settings_save_scalars_but_only_report_glossary_size(rig: ConfigRig) -> None:
     path = rig.paths.runtime_config_file
     original = '[heartbeat.chat_meme_glossary]\n"本机测试词" = "未发布的释义" # 保留\n'

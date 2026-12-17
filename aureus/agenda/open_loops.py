@@ -63,7 +63,7 @@ class OpenLoop:
 
 
 class OpenLoopStore:
-    """存取未完之事，将结局保留为已完成或已放下。"""
+    """Store open loops and prune pending thought to-dos separately (D395)."""
 
     def __init__(
         self,
@@ -73,11 +73,15 @@ class OpenLoopStore:
         enabled: bool = True,
         max_active: int = 8,
         decay_hours: float = 48.0,
+        thought_todo_retention_days: int = 3,
+        thought_todo_max_pending: int = 30,
     ) -> None:
         self._path, self._clock = path, clock
         self.enabled = enabled
         self._max_active = max_active
         self._half_life = timedelta(hours=decay_hours)
+        self._todo_retention = timedelta(days=thought_todo_retention_days)
+        self._todo_max_pending = thought_todo_max_pending
 
     def list_active(
         self,
@@ -154,8 +158,10 @@ class OpenLoopStore:
                     ),
                 )
                 item_id = cursor.lastrowid
-                for item in items[self._max_active - 1 :]:
-                    self._close(conn, item.id, "dropped", now)
+                if draft.intent is None:
+                    ordinary = [item for item in items if item.intent is None]
+                    for item in ordinary[self._max_active - 1 :]:
+                        self._close(conn, item.id, "dropped", now)
             else:
                 item_id = previous.id
                 conn.execute(
@@ -175,7 +181,16 @@ class OpenLoopStore:
                     ),
                 )
             row = conn.execute("SELECT * FROM open_loops WHERE id = ?", (item_id,)).fetchone()
-            return _from_row(row)
+            saved = _from_row(row)
+            if previous is None and saved.intent is not None:
+                todos = [item for item in items if item.intent is not None]
+                todos.append(saved)
+                _, overflow = self._split_todos(todos)
+                for item in overflow:
+                    self._delete_todo(conn, item.id)
+                    if item.id == saved.id:
+                        return None
+            return saved
 
     def close(
         self,
@@ -204,27 +219,56 @@ class OpenLoopStore:
 
     def _active(self, conn: Connection, now: datetime) -> list[OpenLoop]:
         active, stale = self._read_active(conn, now)
-        for item_id in stale:
-            self._close(conn, item_id, "dropped", now)
+        for item in stale:
+            if item.intent is not None:
+                self._delete_todo(conn, item.id)
+            else:
+                self._close(conn, item.id, "dropped", now)
         return active
 
-    def _read_active(self, conn: Connection, now: datetime) -> tuple[list[OpenLoop], list[int]]:
+    def _read_active(
+        self, conn: Connection, now: datetime
+    ) -> tuple[list[OpenLoop], list[OpenLoop]]:
         active = []
         stale = []
+        todos = []
         for row in conn.execute("SELECT * FROM open_loops WHERE status = 'open'"):
             item = _from_row(row)
+            if item.intent is not None:
+                if now - item.created_at > self._todo_retention:
+                    stale.append(item)
+                else:
+                    todos.append(item)
+                continue
             age = max(timedelta(), now - item.last_touched_at)
             passion = item.passion * 0.5 ** (age / self._half_life)
             expired = item.due_at is not None and now > item.due_at + OPEN_LOOP_DUE_GRACE
             if passion < MIN_OPEN_LOOP_PASSION or expired:
-                stale.append(item.id)
+                stale.append(item)
             else:
                 active.append(replace(item, passion=passion))
+        retained, overflow = self._split_todos(todos)
+        stale.extend(overflow)
+        active.extend(retained)
         active.sort(
             key=lambda item: (item.importance, item.passion, item.last_touched_at, item.id),
             reverse=True,
         )
         return active, stale
+
+    def _split_todos(self, todos: list[OpenLoop]) -> tuple[list[OpenLoop], list[OpenLoop]]:
+        """Keep the newest pending to-dos regardless of display priority or scope."""
+        if len(todos) <= self._todo_max_pending:
+            return todos, []
+        newest = sorted(todos, key=lambda item: (item.created_at, item.id), reverse=True)
+        return newest[: self._todo_max_pending], newest[self._todo_max_pending :]
+
+    @staticmethod
+    def _delete_todo(conn: Connection, item_id: int) -> None:
+        conn.execute(
+            "DELETE FROM open_loops WHERE id = ? AND status = 'open' AND intent IS NOT NULL",
+            (item_id,),
+        )
 
     @staticmethod
     def _close(conn: Connection, item_id: int, status: str, now: datetime) -> None:

@@ -16,6 +16,7 @@ from time import monotonic, sleep
 import pytest
 from PIL import Image
 
+from aureus.agenda.open_loops import OpenLoopDraft
 from aureus.attention.working_memory import CHECKPOINT
 from aureus.common import (
     AureusPaths,
@@ -121,6 +122,24 @@ async def test_assembles_with_fake_organs_and_closes_cleanly(paths: AureusPaths)
         pass
     # 退出 with 块后数据库已经关掉：Windows 上文件没被锁住，能删掉。
     paths.database_file.unlink()
+
+
+def test_core_applies_configured_thought_todo_limits(paths: AureusPaths) -> None:
+    paths.runtime_config_file.write_text(
+        "[heartbeat]\nthought_todo_retention_days = 1\nthought_todo_max_pending = 1\n",
+        encoding="utf-8",
+    )
+    clock = ManualClock(START)
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        store = core.heartbeat._open_loop_runtime.store
+        assert store is not None
+        for index, title in enumerate(("First", "Second"), start=1):
+            store.add(
+                OpenLoopDraft(title, "share", "reflection", intent="say", thought_record_id=index)
+            )
+        assert [item.title for item in store.list_active()] == ["Second"]
+        clock.advance(timedelta(days=1, seconds=1))
+        assert store.list_active() == ()
 
 
 @pytest.mark.asyncio

@@ -78,9 +78,24 @@ TRANSLATIONS: dict[str, str] = {
     "自主未完之事": "Autonomous open loops",
     "允许记录并继续推进惦记的事。": "Allow recording and continued progress on things to remember.",
     "同时惦记的事上限": "Maximum active open loops",
-    "超限时放下热情最低、最久未碰的旧条目。": "When over the limit, drop the least enthusiastic item not touched for the longest time.",
+    "不计入联想待办。超限时放下热情最低、最久未碰的旧条目。": (
+        "Excludes thought to-dos. When over the limit, drop the least enthusiastic item "
+        "not touched for the longest time."
+    ),
     "念头热情半衰期（小时）": "Open-loop enthusiasm half-life (hours)",
-    "经过这么久未推进，念头热情减半。": "Enthusiasm halves after this long without progress.",
+    "经过这么久未推进，念头热情减半。联想待办按保留天数和数量清理。": (
+        "Enthusiasm halves after this long without progress. Thought to-dos have separate "
+        "age and count limits."
+    ),
+    "联想待办保留天数": "Thought to-do retention (days)",
+    "从首次创建起算，超过此天数仍未完成的联想待办会被永久删除。": (
+        "Permanently delete pending thought to-dos older than this many days from initial creation."
+    ),
+    "未完成联想待办上限": "Maximum pending thought to-dos",
+    "所有会话和仅供自己回想的待办共用此上限，超出时永久删除最早创建的未完成待办。": (
+        "All sessions and private reminiscences share this limit. Permanently delete the oldest "
+        "pending items by creation time when over the limit."
+    ),
     "空闲冲动竞争": "Idle-impulse arbitration",
     "按当下状态选择空闲行为，关闭时恢复原有顺序。": "Choose idle behavior based on current state; when off, restore the original order.",
     "空闲行动最低分": "Minimum idle-action score",
