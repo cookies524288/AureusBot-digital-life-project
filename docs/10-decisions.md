@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Memory and learning reliability | D401 | [Phase 3 supplement](tasks/memory-learning-reliability.md) |
 | Incoming-message planning and emotional judgment | D68, D110, D117, D400 | [D400](decisions-archive-d301-d400.md#d400--return-incoming-message-judgment-with-the-planner-action-2026-12-17) |
 | Project communication and progress language | D393 | [D301–D400](decisions-archive-d301-d400.md) |
 | Runtime concurrency and fault diagnosis | D374 | [D301–D400](decisions-archive-d301-d400.md) |
@@ -57,3 +58,7 @@
 ---
 
 ## Active Decisions (D401 onward)
+
+### D401 · Keep memory retrieval and learning usable as conversations grow (2026-12-17)
+
+The maintainer requested repairs after synthetic replays showed that working memory consumed the entire automatic recall allowance, a failed summary delayed other conversations, and withdrawn or incorrectly resolved evidence affected learning. Give natural recall its own existing budget and verify the current contents of long profile hits before reuse. Treat the consolidation batch as a maximum and admit a partial window after one quiet hour during eligible nighttime checks. Apply the retry interval to the affected scope. An exact existing fact requires no second copy. Preserve strict evidence checks and all prior originals. Use current evidence for learning and curation. List archived pictures independently of embedding coverage, use verified descriptions as context and rebuild stale image vectors. Limit expensive verification to relevant candidates and explain outcomes through existing state and console surfaces. Keep the explicit switches and quota defaults in D176 and D337. See [scope and acceptance](tasks/memory-learning-reliability.md).

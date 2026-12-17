@@ -1,5 +1,9 @@
 # Phase 3 Handoff
 
+## Memory and learning reliability
+
+[D401](tasks/memory-learning-reliability.md) starts from the accepted D400 baseline. Implement P0 recall, consolidation and evidence integrity before P1 learning and image repairs, then P2 lookup performance and diagnostics. Use synthetic offline checks only. The maintainer authorized pushing the reviewed result to main.
+
 ## Planner judgment
 
 [D400](tasks/supplemental.md#one-round-planning-and-judgment), Phase 3.15 item 21, passed maintainer acceptance. The focused run passed 1,404 backend and 364 console tests. Pyright stalled on `planner_tools.py` as on the earlier baseline. Live token usage and latency remain unmeasured.
