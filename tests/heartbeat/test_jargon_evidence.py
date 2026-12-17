@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from sqlite3 import Connection
 
 import pytest
 from alembic import command
@@ -218,6 +219,152 @@ async def test_manual_correction_survives_withdrawal_and_fresh_decision(
     [row], _ = replay.store.workbench_jargon_page(set(), "", 0, 10)
     assert row.detail == "manual meaning"
     assert row.detail in replay.store.jargon_reference(["GG"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_new_matching_extraction_retries_a_failed_full_set(
+    replay: LearningReplay, replacement: bool
+) -> None:
+    for _ in range(4 if replacement else 3):
+        await replay.learn(25)
+    if replacement:
+        replay.inbox.mark_recalled(GROUP, "100")
+    prior = replay.decisions()
+    count = len(replay.contexts())
+    samples = [
+        replay.sample(not replacement or index == 0)
+        for index in range(MIN_LEARNING_MESSAGES if replacement else 25)
+    ]
+
+    async def invalid_comparison(request: OrganRequest) -> OrganResponse:
+        response = await replay.call(request)
+        if request.context["task"] == COMPARISON:
+            return OrganResponse(request.organ_id, '{"is_similar":"invalid"}')
+        return response
+
+    async def attempt() -> bool:
+        return await learn_language(
+            replay.store,
+            "summarizer",
+            invalid_comparison,
+            samples,
+            conversation_key=SCOPE,
+            kinds=(LanguageKind.JARGON,),
+            minimum=MIN_LEARNING_MESSAGES,
+        )
+
+    assert not await attempt()
+    calls = len(replay.requests)
+    await attempt()
+    assert len(replay.requests) == calls
+    await replay.learn(0)
+    assert len(replay.contexts()) == count + 1
+    assert replay.decisions() == prior
+    if replacement:
+        assert not replay.store.jargon_reference(["GG"])
+    replay.meaning = "recovered"
+    await replay.learn(10)
+    assert replay.decisions() == [*prior, replay.meaning]
+    assert replay.meaning in replay.store.jargon_reference(["GG"])
+    [entry] = replay.store.entries(LanguageKind.JARGON)
+    assert entry.count == 100
+    assert entry.evidence_ids[-1] == (101 if replacement else 100)
+    if replacement:
+        assert 100 not in entry.evidence_ids
+        assert "first interpretation" not in replay.contexts()[-1].prompt
+        assert all(
+            "sample 100." not in text for _, text in replay.contexts()[-1].preceding_messages
+        )
+    await replay.learn(10)
+    assert len(replay.contexts()) == count + 2
+    assert replay.decisions() == [*prior, replay.meaning]
+
+
+@pytest.mark.asyncio
+async def test_full_jargon_checks_its_capacity_once_per_term(replay: LearningReplay) -> None:
+    for _ in range(4):
+        await replay.learn(25)
+    checked = []
+
+    def current(scope: str, key: str, record_id: int, connection: Connection) -> bool:
+        if record_id <= 100:
+            checked.append(record_id)
+        return learning_evidence_current(scope, key, record_id, connection)
+
+    replay.store.learning_evidence_current = current
+    for size in (10, 20, 40):
+        checked.clear()
+        await replay.learn(size)
+        assert sorted(checked) == list(range(1, 101))
+    assert len(replay.contexts()) == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_crossing_the_cap_fills_withdrawn_slots_in_proposal_order(
+    replay: LearningReplay,
+) -> None:
+    for size in (25, 25, 25, 23):
+        await replay.learn(size)
+    replay.inbox.mark_recalled(GROUP, "98")
+    samples = [replay.sample(True) for _ in range(10)]
+
+    async def answer(request: OrganRequest) -> OrganResponse:
+        if request.context["task"] == "learn_jargon":
+            proposals = [
+                {"id": 5, "content": "GG"},
+                {"id": 3, "content": "gg"},
+                {"id": 4, "content": "gG"},
+                {"id": 1, "content": "Gg"},
+            ]
+            return OrganResponse(request.organ_id, json.dumps(proposals))
+        return await replay.call(request)
+
+    assert await learn_language(
+        replay.store,
+        "summarizer",
+        answer,
+        samples,
+        conversation_key=SCOPE,
+        kinds=(LanguageKind.JARGON,),
+        minimum=MIN_LEARNING_MESSAGES,
+    )
+    [entry] = replay.store.entries(LanguageKind.JARGON)
+    assert entry.count == 100 and entry.evidence_ids[-3:] == (101, 102, 103)
+    assert '"gG"' in replay.contexts()[-1].prompt
+    assert 98 not in entry.evidence_ids
+
+
+@pytest.mark.asyncio
+async def test_grouped_jargon_preserves_source_order_and_spelling(replay: LearningReplay) -> None:
+    samples = [replay.sample(True) for _ in range(10)]
+    proposals = [
+        {"id": 2, "content": "Gg"},
+        {"id": 2, "content": "GG"},
+        {"id": 4, "content": "gg"},
+        {"id": 1, "content": "GG"},
+        {"id": 3, "content": "gG"},
+        {"id": 3, "content": "GG"},
+    ]
+
+    async def answer(request: OrganRequest) -> OrganResponse:
+        if request.context["task"] == "learn_jargon":
+            return OrganResponse(request.organ_id, json.dumps(proposals))
+        return await replay.call(request)
+
+    assert await learn_language(
+        replay.store,
+        "summarizer",
+        answer,
+        samples,
+        conversation_key=SCOPE,
+        kinds=(LanguageKind.JARGON,),
+        minimum=MIN_LEARNING_MESSAGES,
+    )
+    [entry] = replay.store.entries(LanguageKind.JARGON)
+    assert entry.text == "Gg" and entry.evidence_ids == (1, 2, 3, 4)
+    [context] = replay.contexts()
+    assert '"gG"' in context.prompt
 
 
 @pytest.mark.asyncio

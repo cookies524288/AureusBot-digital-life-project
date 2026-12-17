@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing, nullcontext
 from datetime import date, datetime
+from functools import cache
 from pathlib import Path
 from sqlite3 import Connection
 
@@ -46,6 +47,7 @@ from aureus.memory.language_matching import (
 from aureus.memory.language_online import (
     JargonInference,
     ready_inferences,
+    save_jargon_group,
     save_online_term,
 )
 from aureus.memory.language_store import (
@@ -581,29 +583,28 @@ class LanguageStore(LanguageWorkbenchStore):
         accepted: Mapping[int, tuple[str, str]],
         proposals: Sequence[LanguageProposal],
     ) -> list[JargonInference]:
-        terms: dict[int, str] = {}
+        groups: dict[tuple[str, str], dict[str, tuple[str, str]]] = {}
         for proposal in proposals:
             text, detail = proposal.text.strip(), proposal.detail.strip()
             if proposal.kind != LanguageKind.JARGON or not _online_text(text, MAX_TEXT):
                 continue
-            sources = [
-                accepted[record_id]
-                for record_id in dict.fromkeys(proposal.record_ids)
-                if record_id in accepted and normalize(text) in normalize(accepted[record_id][1])
-            ]
-            if sources:
-                term = save_online_term(
-                    connection,
-                    proposal.kind,
-                    scope,
-                    text,
-                    detail,
-                    sources,
-                    self.learning_evidence_current,
-                )
-                if term is not None:
-                    terms[term] = text
-        return ready_inferences(connection, terms, self.learning_evidence_current)
+            normalized = normalize(text)
+            for label in proposal.record_ids:
+                if label not in accepted:
+                    continue
+                key, fragment = accepted[label]
+                if normalized in normalize(fragment):
+                    group = groups.setdefault((normalized, detail), {})
+                    group.setdefault(key, (text, fragment))
+        terms: dict[int, str] = {}
+        # Capacity and threshold checks share this write snapshot. Later model
+        # calls and publication still perform their own fresh validations.
+        check = cache(self.learning_evidence_current) if self.learning_evidence_current else None
+        for (_, detail), sources in groups.items():
+            term = save_jargon_group(connection, scope, detail, sources, check)
+            if term is not None:
+                terms[term[0]] = term[1]
+        return ready_inferences(connection, terms, check)
 
     def jargon_inference_current(
         self, attempt: JargonInference, connection: Connection | None = None

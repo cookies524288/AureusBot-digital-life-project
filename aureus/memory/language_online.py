@@ -74,6 +74,45 @@ def save_online_term(
     check: EvidenceCheck | None = None,
 ) -> int | None:
     """按可信会话分别保存候选和本轮展示的来源前缀。"""
+    term_id, added = _append_sources(connection, kind, scope, text, detail, dict(sources), check)
+    return term_id if added else None
+
+
+def save_jargon_group(
+    connection: Connection,
+    scope: str,
+    detail: str,
+    sources: Mapping[str, tuple[str, str]],
+    check: EvidenceCheck | None,
+) -> tuple[int, str] | None:
+    """Keep the first spelling for storage and the last admitted spelling for inference."""
+    spellings = [text for text, _ in sources.values()]
+    fragments = {key: fragment for key, (_, fragment) in sources.items()}
+    term_id, added = _append_sources(
+        connection, "jargon", scope, spellings[0], detail, fragments, check
+    )
+    if added:
+        return term_id, spellings[added - 1]
+    # Only freshly extracted matches reach this point. A full set cannot gain another
+    # source, but it can still be waiting for a decision after a failed model call.
+    judged = connection.execute(
+        """SELECT 1 FROM language_jargon_decisions WHERE term_id = ? AND evidence_count = (
+               SELECT count(*) FROM language_online_evidence WHERE term_id = ?
+           )""",
+        (term_id, term_id),
+    ).fetchone()
+    return None if judged else (term_id, spellings[0])
+
+
+def _append_sources(
+    connection: Connection,
+    kind: str,
+    scope: str,
+    text: str,
+    detail: str,
+    sources: Mapping[str, str],
+    check: EvidenceCheck | None,
+) -> tuple[int, int]:
     key = (kind, scope, normalize(text), detail)
     connection.execute(
         "INSERT OR IGNORE INTO language_online_terms VALUES (NULL, ?, ?, ?, ?, ?)",
@@ -89,16 +128,18 @@ def save_online_term(
         total = connection.execute(
             "SELECT count(*) FROM language_online_evidence WHERE term_id = ?", (term_id,)
         ).fetchone()[0]
-        if total >= limit:
+        if total + len(sources) > limit:
             # Keep old samples for audit, but let new examples fill vacated places.
             limit += total - len(_current(connection, _evidence(connection, term_id), check))
+        if total >= limit:
+            return term_id, 0
     added = connection.executemany(
         """INSERT OR IGNORE INTO language_online_evidence
            SELECT ?, ?, ?
            WHERE (SELECT count(*) FROM language_online_evidence WHERE term_id = ?) < ?""",
-        ((term_id, key, fragment, term_id, limit) for key, fragment in sources),
+        ((term_id, key, fragment, term_id, limit) for key, fragment in sources.items()),
     )
-    return term_id if added.rowcount else None
+    return term_id, added.rowcount
 
 
 def _current(connection: Connection, rows: Sequence[Row], check: EvidenceCheck | None) -> list[Row]:
