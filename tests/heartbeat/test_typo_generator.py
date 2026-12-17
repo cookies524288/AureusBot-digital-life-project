@@ -2,6 +2,7 @@
 
 import re
 from datetime import timedelta
+from pathlib import Path
 from random import Random
 
 import pytest
@@ -74,15 +75,8 @@ def test_word_combination_limit_skips_path_exceeding_the_bound(caplog) -> None:
     assert "超过上限" in caplog.text
 
 
-@pytest.mark.asyncio
-async def test_failed_recall_neither_corrects_nor_changes_delivered_history(tmp_path) -> None:
-    env = Env(tmp_path)
-    rig, _, _ = env.build([], agenda_enabled=False)
-    sent: list[OutgoingMessage] = []
-    heart = rig.heartbeat
-    heart.attach_channel("qq", sent.append, confirms_delivery=True, can_quote=lambda _: True)
-    heart._typos = _generator(TypoConfig(enabled=True, recall_delay_seconds=1))
-    target = Perception(
+def _group_target() -> Perception:
+    return Perception(
         "qq",
         "person",
         "来信",
@@ -90,6 +84,71 @@ async def test_failed_recall_neither_corrects_nor_changes_delivered_history(tmp_
         TrustLevel.VERIFIED_CONTACT,
         route=MessageRoute("bot", "group", "room", "incoming"),
     )
+
+
+@pytest.mark.asyncio
+async def test_each_text_correction_waits_from_its_eligible_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = Env(tmp_path)
+    rig, _, _ = env.build([], agenda_enabled=False)
+    sent: list[OutgoingMessage] = []
+    heart = rig.heartbeat
+    heart.attach_channel("qq", sent.append, confirms_delivery=True, can_quote=lambda _: True)
+    heart._typos = _generator(TypoConfig(enabled=True, recall_delay_seconds=0))
+    delays = iter((1.0, 2.5))
+
+    def draw(low: float, high: float) -> float:
+        assert (low, high) == (1.0, 2.5)
+        return next(delays)
+
+    monkeypatch.setattr(heart._typos.rng, "uniform", draw)
+    plans = (
+        TypoPlan("因", "音", "音", "direct", False),
+        TypoPlan("音", "因", "因", "quote", True),
+        TypoPlan("尾", "尾", "", "none", False),
+    )
+    try:
+        receipt = heart._typo_receipt(_group_target(), plans, lambda: True)
+        assert receipt is not None
+        receipt(1, "first")
+        receipt(1, "duplicate")
+        receipt(2, "second")
+        env.clock.advance(timedelta(milliseconds=999))
+        await heart._deliver_due_typo_corrections()
+        assert sent == []
+        env.clock.advance(timedelta(milliseconds=1))
+        await heart._deliver_due_typo_corrections()
+        [direct] = sent
+        assert direct.content == "音" and not direct.quote_source
+
+        receipt(3, "last")
+        env.clock.advance(timedelta(milliseconds=2499))
+        await heart._deliver_due_typo_corrections()
+        assert sent == [direct]
+        env.clock.advance(timedelta(milliseconds=1))
+        await heart._deliver_due_typo_corrections()
+        _, quote = sent
+        assert quote.content == "因" and quote.quote_source
+        assert quote.route is not None and quote.route.message_id == "second"
+    finally:
+        await heart.shut_down()
+        env.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override", [None, 0.0, 1.0])
+async def test_failed_recall_neither_corrects_nor_changes_delivered_history(
+    tmp_path: Path, override: float | None
+) -> None:
+    env = Env(tmp_path)
+    rig, _, _ = env.build([], agenda_enabled=False)
+    sent: list[OutgoingMessage] = []
+    heart = rig.heartbeat
+    heart.attach_channel("qq", sent.append, confirms_delivery=True, can_quote=lambda _: True)
+    heart._typos = _generator(TypoConfig(enabled=True, recall_delay_seconds=override))
+    delay = Random(1).uniform(1.0, 2.5) if override is None else override
+    target = _group_target()
     original = rig.timeline.append("message", "因", ActorType.ME, visibility=VisibilityScope.GROUP)
     try:
         plan = TypoPlan("因", "音", "音", "recall", True)
@@ -102,7 +161,11 @@ async def test_failed_recall_neither_corrects_nor_changes_delivered_history(tmp_
         await heart._deliver_due_typo_corrections()
         assert sent == []
         receipt(2, "last")
-        env.clock.advance(timedelta(seconds=1))
+        if delay:
+            env.clock.advance(timedelta(seconds=delay, milliseconds=-1))
+            await heart._deliver_due_typo_corrections()
+            assert sent == []
+            env.clock.advance(timedelta(milliseconds=1))
         await heart._deliver_due_typo_corrections()
         [recall] = sent
         assert recall.qq_action is not None and recall.qq_action.target_id == "typo"

@@ -2,8 +2,10 @@
 
 ## Typo correction delay
 
-[D397](tasks/supplemental.md#typo-correction-delay) is ready for implementation.
-Use the existing receipt queue. Keep explicit recall delays intact.
+[D397](tasks/supplemental.md#typo-correction-delay) passed 586 offline tests.
+After restarting the root `Aureus.exe`, check that enabled QQ typo corrections
+pause for 1–2.5 seconds after delivery or after the final segment if deferred.
+A configured recall delay overrides the pause for recalls alone.
 
 ## Console scroll edge blur
 

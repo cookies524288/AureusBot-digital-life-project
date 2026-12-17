@@ -85,6 +85,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _EMPTY_REPLY_OPTIONS = ReplyDeliveryOptions()
 _EMPTY_MESSAGE_OPTIONS = MessageDeliveryOptions()
+_TYPO_CORRECTION_DELAY_SECONDS = (1.0, 2.5)
 
 
 def _register_sticker_followup(
@@ -408,16 +409,16 @@ def _typo_receipt(
     can_deliver: Callable[[], bool],
 ) -> PlatformPartReceipt | None:
     route = target.route
-    if route is None or not any(plan.mode != "none" for plan in plans):
+    typos = self._typos
+    if route is None or typos is None or not any(plan.mode != "none" for plan in plans):
         return None
     seen: dict[int, str] = {}
 
     def queue(plan: TypoPlan, message_id: str) -> None:
         correction_target = replace(target, route=replace(route, message_id=message_id))
-        delay = 0.0
-        if plan.mode == "recall" and self._typos is not None:
-            configured = self._typos.config.recall_delay_seconds
-            delay = 2.0 if configured is None else configured
+        delay = typos.config.recall_delay_seconds if plan.mode == "recall" else None
+        if delay is None:
+            delay = typos.rng.uniform(*_TYPO_CORRECTION_DELAY_SECONDS)
         self._typo_due.append(
             (
                 self._clock.now() + timedelta(seconds=delay),

@@ -137,7 +137,10 @@ TRANSLATIONS: dict[str, str] = {
     "chinese_typo.last_correction_probability.title": "Delayed-Correction Probability",
     "chinese_typo.last_correction_probability.hint": "When delayed correction is allowed, probability of postponing it until the final segment.",
     "chinese_typo.recall_delay_seconds.title": "Recall Delay (Seconds)",
-    "chinese_typo.recall_delay_seconds.hint": "Minimum wait after the typo message is delivered before recalling it.",
+    "chinese_typo.recall_delay_seconds.hint": (
+        "Corrections wait a random 1–2.5 seconds by default. "
+        "Set a fixed delay here for recall and resend only."
+    ),
     "chinese_typo.disable_recall_in_private.title": "Disable Recall-Correction in Direct Messages",
     "chinese_typo.disable_recall_in_private.hint": "Keep other correction methods in ordinary direct messages, but disable recall and resend.",
     "section.attention_drift": "Attention-drift intensity and anchor-policy settings.",

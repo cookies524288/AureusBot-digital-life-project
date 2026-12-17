@@ -783,6 +783,8 @@ recall_enabled = true
 # weight_none = 0.20
 # last_correction_enabled = true
 # last_correction_probability = 0.5
+# Corrections wait a random 1–2.5 seconds by default.
+# Uncomment to use a fixed delay for recall only.
 # recall_delay_seconds = 2.0
 # disable_recall_in_private = true
 

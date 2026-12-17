@@ -210,7 +210,10 @@ class TypoConfig(BaseModel):
     recall_delay_seconds: Annotated[
         float | None,
         meta_field(
-            "撤回延迟秒数", "错字消息送达后，至少等待多少秒再撤回。", "chinese_typo", order=35
+            "撤回延迟秒数",
+            "纠错前默认随机等待 1–2.5 秒。填写后仅撤回重发使用指定秒数。",
+            "chinese_typo",
+            order=35,
         ),
     ] = Field(default=None, ge=0.0, le=30.0)
     disable_recall_in_private: Annotated[

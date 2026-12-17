@@ -2,7 +2,7 @@
 
 ## Typo correction delay
 
-Status: Ready for implementation (Phase 3 supplement to 3.160, D397)
+Status: Complete (offline acceptance, Phase 3 supplement to 3.160, D397)
 
 ### Goal and Acceptance
 
@@ -24,13 +24,20 @@ or the resend after a successful recall. No new settings or timers.
 
 ### Self-Check
 
-- [ ] Exercise all three modes and timing boundaries with a fake clock.
-- [ ] Verify deferral, duplicate receipts, no correction and recall overrides.
-- [ ] Check the affected Python files, handbook export and document hygiene.
+- [x] All 16 tests in `tests/heartbeat/test_typo_generator.py` passed.
+  The fake clock checked direct delivery at 1 second and deferred quotes
+  at 2.5 seconds, including one millisecond before each deadline.
+- [x] Duplicate and no-correction receipts added no extra sends. Default,
+  zero and one-second recall delays preserved failed-recall history.
+- [x] The 570 related offline tests passed. Pyright, formatting, handbook,
+  OpenAPI and document hygiene passed. Ruff passed on runtime and tests.
+  The translation table has 156 existing line-length findings, none added.
 
 ### Acceptance Review
 
-Pending offline review.
+Approved. The heartbeat schedules one deadline per correction and keeps
+the original target. A synthetic heartbeat confirmed a successful recall
+resends immediately and a lost route permission suppresses a pending send.
 
 ## Console scroll edge blur
 

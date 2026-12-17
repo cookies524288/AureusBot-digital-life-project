@@ -8,6 +8,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |
 | Verify incoming-message evidence and execution permissions for session notes | [Backend · Behavior and Activity](behavior.md) | `PlannerSessionNotes`, `note_evidence_ref`, `SessionSettingsStore.bot_change` |
 | Adjust cross-session handoff for high-priority messages | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `priority_handoff_enabled`, `is_priority` |
+| Check when a QQ typo correction is sent | [Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery), [Chinese typo settings](config.md#chinese_typo) | `_typo_receipt`, `recall_delay_seconds` |
 | Verify suspended-residence recovery and original time limits after a temporary cross-session handoff | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `InboxAttention.has_suspended`, `resume_suspended` |
 | Read QQ merged forwards, or work with channels, models, plugins, or background jobs | [Backend · Runtime and Extensions](backend.md#runtime-and-extensions) | `open_core`, `SafetyGateway`, `PluginContext`, `register_handler` |
 | Find write and query entry points for messages, people, and long-term memory | [Backend · State and Source Records](backend.md#state-and-source-records) | `ConversationKey`, `TimelineQuery`, `PeopleDirectory`, `MemoryIndex` |
