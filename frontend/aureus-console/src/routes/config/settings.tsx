@@ -1,4 +1,4 @@
-import { Badge, Button, Inline, Input, Select, Stack, Textarea, Switch } from '../../ui'
+import { Badge, Button, Inline, Input, ScrollEdge, Select, Stack, Textarea, Switch } from '../../ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -436,7 +436,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
               </Button>
             })}
           </div>
-          <nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
+          <ScrollEdge><nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
             {sidebarGroups.map(([group, keys]) => {
               const groupTabs = tabs.filter(([key]) => keys.some(candidate => candidate === key))
               if (!groupTabs.length) return null
@@ -451,9 +451,9 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                 })}
               </section>
             })}
-          </nav>
+          </nav></ScrollEdge>
         </aside>
-        <div className="qq-settings-detail-column cfg-detail-column">
+        <ScrollEdge className="qq-settings-detail-column cfg-detail-column">
           <fieldset id="cf-details" className="qq-settings-fields cfg-details" role="region" aria-label="设置项"
             tabIndex={0} disabled={busy}>
             <legend className="console-sr-only">配置字段</legend>
@@ -529,7 +529,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             <Button type="button" disabled={busy || !count} onClick={discard}>放弃修改</Button>
             <Button type="button" variant="primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</Button>
           </footer>}
-        </div>
+        </ScrollEdge>
       </div> : <div className="qq-settings-workarea">
       <aside className="config-sidebar"><div className="qq-settings-search-area" onKeyDown={searchKeyDown}>
         <label className="qq-settings-search">搜索 QQ 设置<Input ref={searchInput} type="search" disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label>

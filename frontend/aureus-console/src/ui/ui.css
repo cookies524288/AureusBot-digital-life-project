@@ -440,6 +440,28 @@ dialog::backdrop {
 .ui-page-frame[data-layout-width='full'] { max-width: var(--page-frame-width); }
 .ui-page-frame[data-layout-bleed='true'] { padding: 0; max-width: var(--page-frame-width); }
 
+.ui-scroll-edge {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.ui-scroll-edge[data-fill] { flex: 1; }
+@media not all and (forced-colors: active) {
+  .ui-scroll-edge:has(> [data-scrolled])::before {
+    content: '';
+    position: absolute;
+    inset: 0 var(--ui-scrollbar-width) auto 0;
+    height: min(100%, var(--ui-scroll-edge-height));
+    z-index: var(--layer-local-overlay);
+    pointer-events: none;
+    background: var(--mat-scroll-edge-bg);
+    backdrop-filter: var(--ui-backdrop-filter);
+    mask-image: linear-gradient(to bottom, currentColor, transparent);
+  }
+}
+
 :where(.ui-stack, .ui-inline, .ui-grid) { min-width: 0; }
 :where(.ui-stack, .ui-inline) { display: flex; --ui-layout-align: stretch; align-items: var(--ui-layout-align); }
 :where(.ui-stack) { --ui-layout-gap: var(--layout-stack-gap); flex-direction: column; gap: var(--ui-layout-gap); }

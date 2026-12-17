@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { Button, Disclosure, Field, Input, Select } from '../../ui'
+import { Button, Disclosure, Field, Input, ScrollEdge, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
@@ -126,12 +126,12 @@ export default function MemoryFlowView() {
       {!data.items.length ? <EmptyState
         title="没有符合条件的记忆事件"
         description="调整时间范围或事件类型后再试。"
-      /> : <div className="console-audit-list" role="region" aria-label="记忆流事件" aria-busy={result.isFetching} tabIndex={0}>
+      /> : <ScrollEdge><div className="console-audit-list" role="region" aria-label="记忆流事件" aria-busy={result.isFetching} tabIndex={0}>
         {data.items.map(item => <Button className="console-audit-event" key={eventKey(item)} type="button" onClick={event => { setOpener(event.currentTarget); setOpened(eventKey(item)) }}>
           <span>{displayText(item.summary)}</span>
           <small>{eventNames[item.event_type]} · {item.recorded_at ? profileTime(item.recorded_at) : '时间未记录'}</small>
         </Button>)}
-      </div>}
+      </div></ScrollEdge>}
       <AuditPager label="记忆流分页" page={page} total={data.total} move={target => {
         setOpened(undefined); setSelection({ filters, page: target })
       }} />

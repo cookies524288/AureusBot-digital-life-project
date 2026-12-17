@@ -2,9 +2,11 @@
 
 ## Console scroll edge blur
 
-[D396](tasks/supplemental.md#console-scroll-edge-blur) is ready for implementation.
-Check the route viewport and independent page bodies at wide and narrow
-widths. Preserve measured list capacity and message scrolling.
+[D396](tasks/supplemental.md#console-scroll-edge-blur) passed 363 frontend
+and 24 focused browser tests. The tracked console is rebuilt. After restarting
+the root `Aureus.exe`, scroll Timeline, Chat and Settings. Check that controls
+stay sharp, content fades just below them and returning to the top clears
+the effect. Use [ScrollEdge](handbook/frontend.md#components) for new page bodies.
 
 ## Pending to-do retention
 

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { Button } from '../../ui'
+import { Button, ScrollEdge } from '../../ui'
 import { queryKeys } from '../../lib/query'
 import { readCurationReports } from './audit-data'
 import type { CurationReport } from './audit-data'
@@ -28,9 +28,9 @@ export function CurationReports() {
     {result.error && <div role="alert">{result.error.message} <Button type="button" onClick={() => { void result.refetch() }}>重新读取</Button></div>}
     {data && !data.enabled && <p>策展报告库当前不可用。</p>}
     {data?.enabled && <>
-      {data.items.length ? <div className="console-audit-list" role="region" aria-label="策展运行记录" aria-busy={result.isFetching}>
+      {data.items.length ? <ScrollEdge><div className="console-audit-list" role="region" aria-label="策展运行记录" aria-busy={result.isFetching}>
         {data.items.map(report => <CurationReportRecord key={report.run_id} report={report} />)}
-      </div> : <p>没有策展报告。</p>}
+      </div></ScrollEdge> : <p>没有策展报告。</p>}
       <AuditPager label="策展报告分页" page={page} total={data.total} move={setPage} />
     </>}
   </section>

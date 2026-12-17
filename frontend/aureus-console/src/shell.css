@@ -26,7 +26,7 @@
   :where(.console-nav,.console-nav *, .console-route:not([data-page='people']) *,
     :is(.console-route,.console-route-skeleton):not([data-page='people'])) {
     @supports selector(::-webkit-scrollbar) {
-      &::-webkit-scrollbar { width:12px; height:12px; }
+      &::-webkit-scrollbar { width:var(--ui-scrollbar-width); height:var(--ui-scrollbar-width); }
       &::-webkit-scrollbar-track,&::-webkit-scrollbar-corner { background:transparent; }
       &::-webkit-scrollbar-thumb { background-color:var(--text-2); border:3px solid transparent; border-radius:var(--radius-pill); background-clip:content-box; }
       &.scrollbar-edge::-webkit-scrollbar-thumb { border-width:1px; }

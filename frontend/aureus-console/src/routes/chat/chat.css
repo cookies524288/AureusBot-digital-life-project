@@ -4,7 +4,7 @@
 .console-chat-connection i {width:8px;height:8px;border-radius:50%;background:var(--danger)}
 .console-chat-connection[data-connected=true] i {background:var(--ok)}
 .console-chat-pages {display:flex;flex-wrap:wrap;gap:var(--space-xs);justify-content:center;padding:var(--space-xs)}
-.console-chat-log {flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;padding:var(--layout-header-gap) var(--layout-page-x)}
+.console-chat-log {min-height:0;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;padding:var(--layout-header-gap) var(--layout-page-x)}
 .console-chat-content {display:flex;flex-direction:column;gap:var(--layout-inline-gap);min-height:100%}
 .console-chat-day {align-self:center;display:flex;align-items:center;gap:var(--space-xs-plus);color:var(--stream-muted);font-size:var(--text-meta);padding:var(--space-2xs) 0}
 .console-chat-day::before,.console-chat-day::after {content:'';width:15px;height:1px;background:repeating-linear-gradient(90deg,var(--stream-stitch) 0 3px,transparent 3px 6px)}

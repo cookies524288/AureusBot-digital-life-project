@@ -43,6 +43,6 @@
   .inbox-catalog-header h1 {font-size:var(--text-h2)}
   .inbox-catalog-layout {grid-template-columns:minmax(0,1fr)}
   .inbox-catalog-list {border-inline-end:0}
-  .inbox-catalog-layout[data-thread-open=true] .inbox-catalog-list,
+  .inbox-catalog-layout[data-thread-open=true] :is(.inbox-catalog-viewport,.inbox-catalog-list),
   .inbox-catalog-layout[data-thread-open=false] .inbox-catalog-thread {display:none}
 }

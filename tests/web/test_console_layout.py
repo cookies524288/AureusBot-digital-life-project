@@ -142,3 +142,62 @@ return [await visit('/timeline', 'full', true), await visit('/memory', 'wide'),
             assert standard["width"] == pytest.approx(1280, abs=1)
         else:
             assert wide["inset"] == standard["inset"] == pytest.approx(16, abs=1)
+
+
+@pytest.mark.parametrize("width", [390, 1600])
+def test_scroll_edge_blur(tmp_path: Path, built_console: None, width: int) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, _fixture, sessions),
+        _console_browser(tmp_path / "chrome", origin, width, 844) as browser,
+    ):
+        browser.command(
+            "Network.setCookie", url=origin, name=SESSION_COOKIE, value=sessions.create()
+        )
+        _navigate(browser, "/config")
+        _evaluate(
+            browser,
+            """
+const checkEdge = async (scroller, content) => {
+  await document.fonts.ready;
+  const frame = scroller.parentElement;
+  const edge = () => getComputedStyle(frame, '::before');
+  const visible = () => {
+    const style = edge();
+    return style.content !== 'none' && style.display !== 'none' && Number(style.opacity) > 0
+      && style.backdropFilter.includes('blur(');
+  };
+  if (scroller.scrollTop || visible()) throw Error('The first row should start clear');
+  const {top, left, width} = scroller.getBoundingClientRect();
+  const contentTop = content.getBoundingClientRect().top;
+  const height = scroller.scrollHeight;
+  scroller.scrollTo({top: 80, behavior: 'instant'});
+  await wait(visible, 'Show the scroll edge blur');
+  const style = edge();
+  const edgeTop = frame.getBoundingClientRect().top + parseFloat(style.top);
+  if (style.position !== 'absolute' || edgeTop !== top
+      || !style.maskImage.includes('linear-gradient') || style.pointerEvents !== 'none'
+      || !(parseFloat(style.height) > 0 && parseFloat(style.height) <= 48)) {
+    throw Error('Expected a narrow, masked, pointer-transparent blur');
+  }
+  if (scroller.scrollHeight !== height || scroller.getBoundingClientRect().top !== top
+      || content.getBoundingClientRect().top !== contentTop - 80) {
+    throw Error('The blur displaced the scrolling content');
+  }
+  if (!content.contains(document.elementFromPoint(left + width / 2, top + 8))) {
+    throw Error('The scrolling content is not reachable under the blur');
+  }
+  scroller.scrollTo({top: 0, behavior: 'instant'});
+  await wait(() => !visible(), 'Clear the blur at the top');
+};
+const details = await wait(() => document.querySelector('.console-route:not([inert]) #cf-details'),
+  'Settings ready');
+await checkEdge(details, details.querySelector('.config-detail-stack'));
+link('/overview').click();
+const overview = await wait(() => document.querySelector(
+  '.console-route:not([inert]) .console-overview-page:has(.ov-meta time)'
+), 'Overview ready');
+// Make the short synthetic overview overflow even on a wide screen.
+overview.style.minHeight = '150vh';
+await checkEdge(overview.closest('.console-route'), overview);
+""",
+        )

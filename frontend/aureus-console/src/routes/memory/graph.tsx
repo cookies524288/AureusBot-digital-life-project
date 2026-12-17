@@ -1,4 +1,4 @@
-import { Button, Input } from '../../ui'
+import { Button, Input, ScrollEdge } from '../../ui'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ConsoleLive } from '../../lib/console-live'
@@ -101,13 +101,13 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
       <GraphCanvas items={data.items} open={reading.open} />
       <section className="console-graph-directory" aria-labelledby="graph-list-title">
         <h3 id="graph-list-title">当前页图谱列表</h3>
-        <div className="console-graph-list" role="region" aria-label="当前页图谱列表" tabIndex={0}>
+        <ScrollEdge><div className="console-graph-list" role="region" aria-label="当前页图谱列表" tabIndex={0}>
           {data.items.map(item => <Button type="button" key={item.source} onClick={() => reading.open(item.source)}
             aria-label={`${graphLabel(item)} · 来源：${graphSourceLabel(item.source)}`} title={`${graphLabel(item)} · 来源：${graphSourceLabel(item.source)}`}>
             <span className="console-graph-label"><span className="console-graph-item-title">{graphLabel(item)}</span>
               <span className="console-graph-meta">{item.kind === 'relation' ? '关系' : '实体'}</span></span>
           </Button>)}
-        </div>
+        </div></ScrollEdge>
         <Pager
           className="console-graph-pager"
           page={current}

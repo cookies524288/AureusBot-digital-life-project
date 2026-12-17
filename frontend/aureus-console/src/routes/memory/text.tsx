@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { Button, Input, SearchField, Select, Switch } from '../../ui'
+import { Button, Input, ScrollEdge, SearchField, Select, Switch } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
@@ -129,11 +129,11 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
       title={selection.removed ? '没有已移除的文字记忆' : '没有符合条件的文字记忆'}
       description={selection.removed ? undefined : '可以先在私聊里聊几句，或调整筛选条件后查询。'}
     />}
-    <div ref={list} className="console-text-list" aria-label="文字记忆结果" aria-busy={result.isFetching}>
+    <ScrollEdge><div ref={list} className="console-text-list" aria-label="文字记忆结果" aria-busy={result.isFetching}>
       {items.map(item => <TextCard key={memoryId(item)} item={item} changed={changed} open={action => {
         setReceipt(''); setTarget({ id: memoryId(item), action })
       }} />)}
-    </div>
+    </div></ScrollEdge>
     {data?.enabled && pages > 0 && <Pager
       jumpLabel="文字记忆分页"
       page={selection.page + 1}

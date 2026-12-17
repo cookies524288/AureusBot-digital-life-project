@@ -1,5 +1,5 @@
 import { Icon } from '../../ui/icons/Icon'
-import { Badge, Button } from '../../ui'
+import { Badge, Button, ScrollEdge } from '../../ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -167,7 +167,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
     {catalog && showing !== 'desktop' && !groups.length && <p role="status">{showing === 'qq' && !catalog.enabled
       ? 'QQ 收件箱未启用。可返回平台桌面，右键 QQ 图标打开平台设置。' : '暂无可查看的消息。'}</p>}
     {showing !== 'desktop' && groups.length > 0 && <div className="inbox-catalog-layout" data-thread-open={threadOpen}>
-      <nav id="inbox-catalog-conversations" className="inbox-catalog-list" aria-label="收件箱会话">
+      <ScrollEdge className="inbox-catalog-viewport"><nav id="inbox-catalog-conversations" className="inbox-catalog-list" aria-label="收件箱会话">
         {groups.map(group => <section key={group.title} aria-label={group.title}>
           <h2>{group.title}</h2><ul>{group.entries.map(entry => {
             const id = conversationId(entry)
@@ -195,7 +195,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
             </li>
           })}</ul>
         </section>)}
-      </nav>
+      </nav></ScrollEdge>
       {selected && <section aria-label={selected.name} className="inbox-catalog-thread" key={selectedId}>
         {readThread(selected, backToList)}
       </section>}

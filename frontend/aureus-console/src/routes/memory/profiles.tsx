@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Button, Inline, Input, SearchField } from '../../ui'
+import { Button, Inline, Input, ScrollEdge, SearchField } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
@@ -68,7 +68,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
       title={selection.search ? '没有符合条件的人物画像' : '还没有人物画像'}
       description={selection.search ? '试试清空搜索。' : '人物在聊天中出现并被整理后会显示在这里。'}
     />}
-    <div ref={list} className="console-profile-list" aria-label="人物画像结果" aria-busy={result.isFetching}>
+    <ScrollEdge className="console-profile-viewport"><div ref={list} className="console-profile-list" aria-label="人物画像结果" aria-busy={result.isFetching}>
       {data?.items.map(item => {
         const profile = item.entry_type === 'profile' ? item.record : undefined
         const card = profile?.group_cardname ?? profile?.original?.group_cardname
@@ -85,7 +85,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
           </>}</small>
         </article>
       })}
-    </div>
+    </div></ScrollEdge>
     {data?.enabled && pages > 0 && <Pager
       jumpLabel="人物画像分页"
       className="console-profile-pagination"

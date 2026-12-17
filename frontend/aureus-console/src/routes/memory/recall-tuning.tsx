@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, Field, Input, SearchField, Select } from '../../ui'
+import { Button, Field, Input, ScrollEdge, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { configError, configKey } from '../config/config-data'
@@ -192,12 +192,12 @@ export function RecallTuning({ back }: { back: () => void }) {
       {catalogError && <p role="alert">{catalogError}</p>}
       {facts && <>
         {facts.total === 0 && <p>没有可选的获准资料。可修改搜索词；无授权或已失效的资料不会列出。</p>}
-        <div className="console-audit-list">{facts.items.map(fact => {
+        <ScrollEdge><div className="console-audit-list">{facts.items.map(fact => {
           const checked = drafts[active].facts.some(item => item.key === fact.key)
           return <label className="console-audit-record" key={fact.key}>
             <Input type="checkbox" checked={checked} disabled={!checked && drafts[active].facts.length >= 5} onChange={() => toggleFact(fact)} />{fact.text}
           </label>
-        })}</div>
+        })}</div></ScrollEdge>
         {facts.total > 0 && <AuditPager label="可用资料分页" page={facts.page} total={facts.total} move={page => { void loadFacts(facts.search, page) }} />}
       </>}
     </fieldset>

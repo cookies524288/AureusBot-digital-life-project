@@ -1,6 +1,7 @@
 /* D310：默认材质沿用语义颜色；覆写可使用 CSS 颜色、纹理和九宫格边框。 */
 :root,
 [data-ui-preview-theme] {
+  --mat-scroll-edge-bg: color-mix(in srgb, var(--bg) 84%, transparent);
   --mat-card-bg: var(--surface);
   --mat-card-border: var(--rule);
   --mat-card-radius: var(--radius-panel);

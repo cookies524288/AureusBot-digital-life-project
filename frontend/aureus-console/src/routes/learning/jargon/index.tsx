@@ -1,4 +1,4 @@
-import { Badge, Button, ButtonGroup, Card, EmptyState, Field, Inline, Input, NoticeSurface, Pager, SearchField, Select, Stack } from '../../../ui'
+import { Badge, Button, ButtonGroup, Card, EmptyState, Field, Inline, Input, NoticeSurface, Pager, ScrollEdge, SearchField, Select, Stack } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
 import { learningError } from '../api'
 import { jargonBatchLimit, jargonPageSizes, jargonSorts, jargonStatuses, type Jargon } from './jargon-data'
@@ -63,7 +63,7 @@ function JargonScope({ browser }: { browser: JargonBrowser }) {
   const active = browser.filters.source
   return <Card className="learning-scope-panel">
     <div className="learning-scope-heading"><strong>聊天范围</strong><span>{chats.length} 个</span></div>
-    <nav className="learning-scope-list" aria-label="黑话聊天范围">
+    <ScrollEdge><nav className="learning-scope-list" aria-label="黑话聊天范围">
       <button type="button" className="learning-scope-item" aria-current={!active ? 'true' : undefined} onClick={() => browser.setFilter('jargonSource', '')}>
         <span className="learning-scope-copy"><strong>全部聊天</strong><small>汇总所有来源</small></span>
         <span className="learning-scope-count">{browser.stats.data?.data.total ?? '—'}</span>
@@ -75,7 +75,7 @@ function JargonScope({ browser }: { browser: JargonBrowser }) {
       </button>)}
       {browser.chats.isPending && <p className="learning-scope-empty">正在读取聊天…</p>}
       {browser.chats.error && <p className="learning-scope-empty">{learningError(browser.chats.error)}</p>}
-    </nav>
+    </nav></ScrollEdge>
   </Card>
 }
 

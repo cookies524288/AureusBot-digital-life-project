@@ -143,6 +143,8 @@
   --layer-dialog: 200;
   --layer-toast: 900;
   --ui-touch: var(--touch-size);
+  --ui-scrollbar-width: 12px;
+  --ui-scroll-edge-height: 32px;
   --ui-backdrop-filter: blur(2px);
 }
 

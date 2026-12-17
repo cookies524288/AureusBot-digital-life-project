@@ -8,7 +8,7 @@
 .console-profile-pagination [role=status] {font-size:var(--text-caption);color:var(--text-2)}
 .console-profile-controls input[inputmode='numeric'] {width:4em;min-height:0;padding:var(--space-2xs);border-radius:var(--radius-control);text-align:center;font-size:var(--text-caption);line-height:1.6}
 .console-profile-list { display:grid;align-content:start;gap:var(--space-xs);height:440px;max-height:60dvh;padding-right:2px;overflow-y:auto;overscroll-behavior:contain;contain:size; }
-.console-profile-list:empty { display:none; }
+.console-profile-viewport:has(> .console-profile-list:empty) { display:none; }
 
 .console-profile-list article {display:grid;gap:var(--space-xs);min-width:0;padding:var(--layout-row-pad-x) var(--layout-card-gap);transition:background .23s var(--shell-ease),border-color .23s var(--shell-ease)}
 .console-profile-list article:hover {border-color:color-mix(in srgb,var(--gold) 42%,var(--rule));background:color-mix(in srgb,var(--gold-soft) 26%,var(--surface))}

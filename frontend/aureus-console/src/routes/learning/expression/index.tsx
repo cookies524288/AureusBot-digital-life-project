@@ -1,4 +1,4 @@
-import { Badge, Button, ButtonGroup, Card, ConfirmDialog, EmptyState, Field, Inline, Input, NoticeSurface, Pager, SearchField, Select, Stack, Tabs } from '../../../ui'
+import { Badge, Button, ButtonGroup, Card, ConfirmDialog, EmptyState, Field, Inline, Input, NoticeSurface, Pager, ScrollEdge, SearchField, Select, Stack, Tabs } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
 import { pageSizes, sortLabels, type Chat, type Expression, type Filters } from './expression-api'
 import { chatLabel, expressionDate, useExpressionModel } from './expression-data'
@@ -46,16 +46,16 @@ function ExpressionScope({ model }: { model: Model }) {
         {mode === 'chat' ? '会话' : mode === 'group' ? '共享组' : '全部'}
       </Button>)}
     </div>
-    {(model.browseMode === 'chat' || model.browseMode === 'all') && <nav className="learning-scope-list" aria-label="表达方式会话范围">
+    {(model.browseMode === 'chat' || model.browseMode === 'all') && <ScrollEdge><nav className="learning-scope-list" aria-label="表达方式会话范围">
       {chats.map(chat => scopeItem(chat.chat_name || chat.chat_id, [chat.account_id, chat.is_legacy ? '历史来源' : ''].filter(Boolean).join(' · ') || '会话', chat.expression_count,
         selectedScope === `chat:${chat.chat_id}`, () => model.move({ scope: `chat:${chat.chat_id}` })))}
       {!chats.length && <p className="learning-scope-empty">{model.chats.isPending ? '正在读取会话…' : '暂无可选会话'}</p>}
-    </nav>}
-    {model.browseMode === 'group' && <nav className="learning-scope-list" aria-label="表达方式共享组范围">
+    </nav></ScrollEdge>}
+    {model.browseMode === 'group' && <ScrollEdge><nav className="learning-scope-list" aria-label="表达方式共享组范围">
       {groups.map(group => scopeItem(group.name, group.is_global ? '全局共享组' : `${group.members.length} 个成员会话`, undefined,
         selectedScope === `group:${group.index}`, () => model.move({ scope: `group:${group.index}` })))}
       {!groups.length && <p className="learning-scope-empty">{model.groups.isPending ? '正在读取共享组…' : '暂无可选共享组'}</p>}
-    </nav>}
+    </nav></ScrollEdge>}
     {model.browseMode === 'all' && <p className="learning-scope-empty">选择会话筛选；当前列表包含全部会话与共享组。</p>}
   </Card>
 }

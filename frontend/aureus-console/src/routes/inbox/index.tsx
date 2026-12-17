@@ -1,5 +1,5 @@
 import { Icon } from '../../ui/icons/Icon'
-import { Badge, Button } from '../../ui'
+import { Badge, Button, ScrollEdge } from '../../ui'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -155,7 +155,7 @@ export function InboxThread({ entry, backToList, live }: {
     {thread.loading && <p role="status">正在加载消息…</p>}
     {!thread.accessDenied && <>
       {!('archive' in entry) && entry.key.platform === 'qq' && <InboxRetention entry={entry} refreshThread={thread.refresh} />}
-      <div className="inbox-message-scroll" tabIndex={0} role="region" aria-label="会话消息" ref={scroll} aria-busy={busy}
+      <ScrollEdge fill className="inbox-message-viewport"><div className="inbox-message-scroll" tabIndex={0} role="region" aria-label="会话消息" ref={scroll} aria-busy={busy}
         onScroll={event => {
           const element = event.currentTarget
           position.current = { top: element.scrollTop, nearLatest: element.scrollHeight - element.clientHeight - element.scrollTop <= latestThreshold }
@@ -178,7 +178,7 @@ export function InboxThread({ entry, backToList, live }: {
         })}
         {typing && !replaced && <p role="status" className="ui-anim-shimmer-text">正在输入…</p>}
         </div>
-      </div>
+      </div></ScrollEdge>
       {!('archive' in entry) && <InboxActivity entry={entry} live={live} setTyping={onTyping} onDenied={onDenied} />}
     </>}
   </div>

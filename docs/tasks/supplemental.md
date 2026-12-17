@@ -2,40 +2,44 @@
 
 ## Console scroll edge blur
 
-Status: Ready for Implementation (Phase 3, supplement to 3.186, D396)
+Status: Complete (offline acceptance, Phase 3 supplement to 3.186, D396)
 
 ### Goal and Acceptance
 
-Content should soften as it passes beneath the top edge of a scrolling page.
-Keep the existing frame, stationary headers, controls, type, and spacing.
-Use a narrow strip, about 32 CSS pixels, strongest at the top and fading
-smoothly to clear. Use real backdrop blur and a light wash of the local
-theme color. Show it only when content has scrolled above the visible area.
+Soften content as it passes under the top of a scrolling page. Keep fixed
+controls sharp, the first row clear at rest, and the original scroll geometry.
 
 ### Scope and Interfaces
 
-Read D310, D316, D329 and the [frontend handbook](../handbook/frontend.md).
-Define the effect once under `frontend/aureus-console/src/ui/`. Apply it to
-the shared route viewport and independent page bodies such as Timeline,
-Chat, Inbox, Settings and vertically scrolling result lists. Follow the
-actual scroll boundary through header wrapping and viewport changes.
-Keep the effect out of layout and pointer hit testing. Preserve native
-scrollbars, keyboard use, route resets, message anchoring and measured
-list capacity. No animation is needed. Respect forced colors.
+The [shared ScrollEdge component](../handbook/frontend.md#components) wraps
+the route viewport and independent scrolling bodies. Its direct child marks
+whether content has scrolled above the viewport. A stationary, pointer-transparent
+overlay uses the existing blur and a theme tint, fading to clear over 32 px.
+A nested list only activates its own edge. Forced colors disable the overlay.
 
 ### Self-Check
 
-- [ ] Check the shared and independent scroll areas in an offline browser
-  at desktop and mobile widths, including top, scrolled, and reset states.
-  Verify sharp headers, a stationary gradient, and unchanged geometry.
-- [ ] Run frontend type, UI and unit checks. Rebuild and verify the tracked
-  console separately. Check chat scrolling and measured list regressions.
+- [x] Both new cases in `tests/web/test_console_layout.py` failed on the old
+  bundle and passed at 390 and 1600 px with the change. They verify activation,
+  reset, position, pointer access and stable content geometry in Settings and
+  Overview. All 24 focused Chromium cases passed, including Inbox, Chat,
+  Timeline, memory paging, graph interaction and Learning.
+- [x] TypeScript, UI checks and all 363 frontend tests passed.
+  `scripts/build_console.py` rebuilt the tracked console and `--verify-only`
+  verified 182 release files. Ruff and Pyright passed on the test file.
 
 ### Out of Scope
 
-Do not pin new headers, change scrolling mechanics or add settings.
-Navigation, dialogs, popups, text inputs and draggable canvases are not
-page bodies. No runtime or API changes.
+No new pinned headers, scroll mechanics, settings or API changes. Navigation,
+dialogs, popups, text inputs and draggable canvases keep their existing behavior.
+
+### Acceptance Review
+
+The overlay sits outside measured lists so it cannot add a row. Comparing
+light and dark screenshots and measurements showed unchanged positions and
+scroll ranges in Chat, Timeline, Overview and Settings. Review restored the
+mobile Inbox list's explicit hidden state and raised the blur above Timeline
+markers so they fade with the text. The final screenshots confirmed the fix.
 
 ## Long-term memory page loading
 

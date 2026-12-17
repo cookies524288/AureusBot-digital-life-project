@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, Inline } from '../../ui'
+import { Button, Inline, ScrollEdge } from '../../ui'
 import { queryKeys } from '../../lib/query'
 import { beginActiveRequest } from '../../lib/wait'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
@@ -60,14 +60,14 @@ export function CorrectionOperations() {
     {result.error && <div role="alert">{result.error.message} <Button type="button" onClick={() => { void result.refetch() }}>重新读取</Button></div>}
     {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
     {data?.enabled && <>
-      {data.items.length ? <div className="console-audit-list" aria-label="自动纠错操作" role="region" aria-busy={result.isFetching}>
+      {data.items.length ? <ScrollEdge><div className="console-audit-list" aria-label="自动纠错操作" role="region" aria-busy={result.isFetching}>
         {data.items.map(item => <Inline className="console-audit-record" justify="between" key={item.operation_id}>
           <code>{item.operation_id}</code>
           <time dateTime={item.created_at}>{profileTime(item.created_at)}</time>
           {item.can_rollback ? <Button type="button" disabled={pending} onClick={() => { setNotice(undefined); setSelected(item.operation_id) }}>回滚</Button>
             : <span>{item.status === 'rolled_back' ? '已回滚' : '有后续更正或状态已变更'}</span>}
         </Inline>)}
-      </div> : <p>没有可见的纠错记录。</p>}
+      </div></ScrollEdge> : <p>没有可见的纠错记录。</p>}
       <AuditPager label="纠错记录分页" page={page} total={data.total} move={setPage} />
     </>}
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}

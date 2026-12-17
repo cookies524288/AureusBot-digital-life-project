@@ -20,6 +20,7 @@ import { Icon } from './ui/icons/Icon'
 import { Button } from './ui/Button'
 import { NoticeSurface } from './ui/NoticeSurface'
 import { PageFrame } from './ui/PageFrame'
+import { ScrollEdge } from './ui/ScrollEdge'
 import { revealReadyRoute } from './ui/motion/controller'
 import { useSmoothScrolling } from './ui/motion/smooth-scroll'
 import { trackScrollbarEdge } from './shell-scrollbar'
@@ -180,7 +181,7 @@ export function ConsoleShell() {
       <main className="console-main" id="main-content" tabIndex={-1}>
         <WaitStatus />
         {appearanceMessage && <NoticeSurface tone="warn">{appearanceMessage}</NoticeSurface>}
-        <div className="console-route-viewport">
+        <ScrollEdge className="console-route-viewport">
           <PageFrame {...pageLayout} className="console-route" ref={routeRef} data-page={page}>
             <ConsoleLiveContext.Provider value={live}><ChatProvider><Outlet /></ChatProvider></ConsoleLiveContext.Provider>
           </PageFrame>
@@ -192,7 +193,7 @@ export function ConsoleShell() {
               <div className="console-route-skeleton-panel" />
             </div>
           </PageFrame>
-        </div>
+        </ScrollEdge>
       </main>
       <ToastHost />
       {showLicense && <SourceLicenseDialog onClose={() => setShowLicense(false)} />}

@@ -1,4 +1,4 @@
-import { Button, Inline, Input, Select, Stack } from '../../ui'
+import { Button, Inline, Input, ScrollEdge, Select, Stack } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -121,7 +121,7 @@ export default function ModelsPage() {
             <Button type="button" iconOnly className="models-add-provider" aria-label="添加厂商" title="添加厂商"
               disabled={saving || readback} onClick={() => open({ type: 'provider', view: data })}><Icon name="plus" /><span className="models-sr-only">添加厂商</span></Button>
           </Inline>
-          <div className="models-provider-list">
+          <ScrollEdge><div className="models-provider-list">
             <Button type="button" variant="ghost" data-motion-press="none" className={`models-provider${!activeFilter ? ' is-active' : ''}`} aria-pressed={!activeFilter}
               aria-disabled={!activeFilter || undefined} onClick={() => { if (activeFilter) setSelected('') }}>
               <strong>全部</strong><span>{matching.length}</span></Button>
@@ -130,7 +130,7 @@ export default function ModelsPage() {
               aria-disabled={activeFilter === entry.name || undefined} onClick={() => { if (activeFilter !== entry.name) setSelected(entry.name) }}>
               <strong>{entry.name}</strong>
               {entry.base_url != null && <small>{entry.base_url || '默认地址'}</small>}<span>{counts.get(entry.name) ?? 0}</span></Button>)}
-          </div>
+          </div></ScrollEdge>
         </aside>
         <div className="models-main">
           <div className="models-toolbar">

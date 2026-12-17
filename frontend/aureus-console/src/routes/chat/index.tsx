@@ -1,5 +1,5 @@
 import { Icon } from '../../ui/icons/Icon'
-import { Badge, Button, EmptyState, PageHeader, Textarea } from '../../ui'
+import { Badge, Button, EmptyState, PageHeader, ScrollEdge, Textarea } from '../../ui'
 import { SessionSettingsDialog } from '../inbox/session-settings';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useBotPronoun } from '../../lib/auth';
@@ -89,7 +89,7 @@ export default function ChatPage() {
         onClick={() => { scroll.capturePosition(); void history.loadOlder(); }}>更早的消息</Button>}
       {readingOlder && <Button type="button" disabled={history.paging} onClick={showLatest}>返回最新消息</Button>}
     </div>}
-    <div className="console-chat-log" ref={scroll.log} onScroll={scroll.recordPosition} tabIndex={0}
+    <ScrollEdge fill><div className="console-chat-log" ref={scroll.log} onScroll={scroll.recordPosition} tabIndex={0}
       role="region" aria-label="私聊消息" aria-live="polite">
       <div className="console-chat-content" ref={scroll.contents}>
         {history.pending && <p role="status">正在读取聊天记录…</p>}
@@ -99,7 +99,7 @@ export default function ChatPage() {
         {history.data && !entries.length && <EmptyState className="console-chat-empty" title="还没有对话" description="在下方输入第一条消息，消息会通过网页提交。" />}
         <Messages entries={entries} />
       </div>
-    </div>
+    </div></ScrollEdge>
     {typing && !readingOlder && <div className="console-chat-typing" role="status"><span className="console-chat-label">{pronoun}正在输入…</span>
       <span aria-hidden="true"><span className="ui-anim-shimmer-text">输入中</span><span className="console-chat-dots"><span className="ui-anim-activity-blink ui-anim-activity-dots">...</span></span></span></div>}
     {state.failure && !history.denied && <div className="console-chat-error" role="alert">

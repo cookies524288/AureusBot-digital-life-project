@@ -1,4 +1,4 @@
-import { Badge, Card, Disclosure, Grid, Inline, Stack } from '../../ui'
+import { Badge, Card, Disclosure, Grid, Inline, ScrollEdge, Stack } from '../../ui'
 import { useRef, type ReactNode } from 'react'
 import { useOverviewTilt } from '../overview-motion'
 import { formatRecordTime, type TimelinePage } from '../timeline-data'
@@ -91,11 +91,11 @@ export function FeedCard({ feed, data, notice }: {
 }) {
   return <StatusCard title={feed.title} label={feed.title}>
     {notice}
-    {data && <div className="monitor-feed">
+    {data && <ScrollEdge><div className="monitor-feed">
       {data.records.length ? [...data.records].reverse().map(record =>
         <TimelineItem key={record.id} record={record.visibility === 'private' ? { ...record, visibility: 'user_only' } : record}
           inContext={false} feedbackId={record.recall_feedback_reply_id
             ?? (record.recall_feedback_available ? record.id : null)} />) : <p className="monitor-empty">{feed.empty}</p>}
-    </div>}
+    </div></ScrollEdge>}
   </StatusCard>
 }

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, Field, SearchField, Select } from '../../ui'
+import { Button, Field, ScrollEdge, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
@@ -141,7 +141,7 @@ export default function PictureMemoryView() {
             onClick={() => setSize(value)}>{['小', '中', '大'][index]}</Button>)}
         </div>
         {result.error && <div role="alert"><p>{result.error.message}</p><Button type="button" onClick={() => void result.refetch()}>重新读取</Button></div>}
-        <div className="console-picture-grid" ref={grid} data-size={size} aria-label="图片结果" aria-busy={result.isFetching}>
+        <ScrollEdge fill className="console-picture-viewport"><div className="console-picture-grid" ref={grid} data-size={size} aria-label="图片结果" aria-busy={result.isFetching}>
           {result.isPending && <p role="status">正在读取图片…</p>}
           {data && !data.enabled && <p>此功能当前关闭。</p>}
           {data?.enabled && !data.items.length && <EmptyState
@@ -152,7 +152,7 @@ export default function PictureMemoryView() {
             aria-label={pictureTitle(item)} aria-haspopup="dialog" onClick={() => setEditing(pictureIdentity(item))}>
             <PictureImage key={item.digest} item={item} /><span>{pictureTitle(item)}</span>
           </Button>)}
-        </div>
+        </div></ScrollEdge>
         {selection.similarTo === null && <div className="console-picture-pagination" inert={!showPager}>
           {/* 查询切换期间保留分页区域的高度，避免网格容量反复改变查询。 */}
           <Pager
