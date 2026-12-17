@@ -235,7 +235,7 @@ Per D96, accept [rolling summaries, recent focus, and timeline boundaries](https
 
 ### 3.14 · Emoji Library, Collection, and Sending (In Progress)
 [Focused acceptance](tasks/3.14.md) covers legacy emoji-library registration, MaiBot collection rules, Emoji Text Selector, and actual QQ sending path.
-[D399 inbound recognition](tasks/supplemental.md#incoming-emoji-and-background-recognition) reuses matching emoji immediately and processes VLM misses in the background. Offline checks passed. In-product acceptance is pending.
+[D399 inbound recognition](tasks/supplemental.md#incoming-emoji-and-background-recognition) reuses matching emoji immediately and processes VLM misses in the background. Offline checks passed and the maintainer confirmed in-product acceptance.
 
 ### 3.15 · Align Planner-Driven Conversations and Management UI (In Progress)
 See [3.15 implementation ledger](tasks/3.15.md). First connect real planner tools to conditional replyer, then integrate per-turn timeline, platform reading, and long-term memory. Empathy, rolling summaries, and independent UI fixes can be developed in parallel and merged serially; per D104, remind maintainer to restart manually, but do not block further work while waiting. Acceptance is based on observable results, not merely bringing up a service.

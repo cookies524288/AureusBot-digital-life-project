@@ -2,7 +2,7 @@
 
 ## Incoming emoji and background recognition
 
-Status: Offline acceptance complete (Phase 3.14 and 3.232, D399). In-product acceptance pending.
+Status: Complete (Phase 3.14 and 3.232, D399). The maintainer confirmed in-product acceptance.
 
 ### Goal and scope
 
@@ -21,7 +21,7 @@ Read D166–167, D178, D185, D366 and the handbook entries for incoming messages
 
 ### Acceptance Review
 
-Approved. The managed image worker shares the model gateway and checks the original before recognition and registration. Review caught a second VLM call for identical collected emoji queued before the first registration. The worker now repeats the exact lookup before registering a queued miss and uses the same error handling as the foreground lookup. Both the incoming batch and pending queue retain the latest `vision.background_description_limit` deferred items. A single permit, loss of access or a conversation change can cancel pending recognition. The current turn still waits for media retrieval and the optional similarity lookup. Verify in-product behavior after restarting the root `Aureus.exe`.
+Approved. The managed image worker shares the model gateway and checks the original before recognition and registration. Review caught a second VLM call for identical collected emoji queued before the first registration. The worker now repeats the exact lookup before registering a queued miss and uses the same error handling as the foreground lookup. Both the incoming batch and pending queue retain the latest `vision.background_description_limit` deferred items. A single permit, loss of access or a conversation change can cancel pending recognition. The current turn still waits for media retrieval and the optional similarity lookup.
 
 ## QQ Zone browsing and replies
 

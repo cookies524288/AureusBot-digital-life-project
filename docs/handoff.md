@@ -2,7 +2,7 @@
 
 ## Incoming images
 
-[D399](tasks/supplemental.md#incoming-emoji-and-background-recognition) passed focused offline checks. After restarting the root `Aureus.exe`, check that a registered QQ emoji supplies its description without an image recognition call. For a new emoji or an image sent as a file, check that text replies continue during recognition and later turns can use the saved result. With a single model permit, the next turn can cancel unfinished recognition. Collection remains opt-in.
+[D399](tasks/supplemental.md#incoming-emoji-and-background-recognition) passed 200 focused offline tests and maintainer in-product acceptance. Registered QQ emoji matches bypass VLM recognition. Misses and images sent as files run in the background. With a single model permit, the next turn can cancel unfinished recognition. Collection remains opt-in.
 
 ## QQ Zone
 
