@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Inbox unread counts at large scale | D386, D404 | [3.246](tasks/3.246-governance.md) |
 | Manual Windows quality workflow | D387, D403 | [Developer guide](11-dev-guide.md) |
 | Shared natural recall count | D402 | [Phase 3 supplement](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#shared-natural-recall-count) |
 | Memory and learning reliability | D401 | [Phase 3 supplement](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/memory-learning-reliability.md) |
@@ -72,3 +73,7 @@ At the maintainer’s request, one limit controls the amount of material retriev
 ### D403 · Standing approval for manual Windows quality checks (2026-12-17)
 
 The maintainer authorizes agents to dispatch and rerun the [Windows quality workflow](../.github/workflows/quality.yml) whenever needed without asking for approval. This lets agents verify a candidate or a repair on an independent Windows runner. D387 continues to govern enabling automatic push, pull request and scheduled runs. Manual checks leave the repository variable unchanged and grant no release or deployment authority.
+
+### D404 · Index visible incoming messages for unread counts (2026-12-17)
+
+The 3.246 million-message replay missed the 500 ms target for the conversation list. Almost all query time went to counting unread messages. Extend D386 with a partial index on conversation ID for incoming messages visible to the user. SQLite orders equal keys by row ID, so the unread cursor can restrict the scan to a compact range. Select this index explicitly for that count because the optimizer otherwise chooses the wider covering index. The trade-off is one index build during migration and additional storage and maintenance on incoming writes. Keep the existing indexes for other queries and preserve visibility, avatars, ordering and precise counts without cached state.
