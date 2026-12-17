@@ -1,5 +1,9 @@
 # Phase 3 Handoff
 
+## Incoming images
+
+[D399](tasks/supplemental.md#incoming-emoji-and-background-recognition) is in progress. Exact and vector emoji matches should reach the current reply immediately. Move VLM misses and images sent as files off the reply path. Verify with fake organs only.
+
 ## QQ Zone
 
 [D398, Phase 3.161 / 3.208](tasks/supplemental.md#qq-zone-browsing-and-replies) passed 532 offline tests and maintainer in-product acceptance. Existing saved settings still apply. Public posting and commenting have separate opt-in switches.

@@ -33,7 +33,7 @@
 | Acceptance criteria, Phase 4 hands sandbox and Manual/Auto/Bypass, Phase 5 skill review | D313, D314, D315 | This page |
 | Model management and circuit breakers (three-layer configuration / thought levels / per-model circuit breaker) | D30, D148, D346 | Archive + this page |
 | Reply-chain latency governance (deduplication index / ledger index / end-to-end timing / fast path / budgets / retrieval hot path) | D347–D353, D359, D361 | This page |
-| Concurrent vision requests and background image descriptions | D185 (archived), D366 | Archive + this page |
+| Concurrent vision requests and background image descriptions | D178 and D185 (archived), D366, D399 | Archive + this page |
 
 ---
 
@@ -685,3 +685,7 @@ Give each D299 correction a short pause so it takes a moment to notice the typo.
 ### D398 · Autonomous QQ Zone reading and message-level replies (2026-12-17)
 
 Supersede D300 and D305 for the master and read defaults. Start with browsing enabled, no browsing delay and no daily browsing cap. Respect saved restrictions and keep separate public action permissions. A visit may span several pages. Reading selects the original messages in working memory. New replies to Aureus reopen the available thread, while each successfully answered target stays closed. The Planner selects an intent and the Replier supplies public text. This fixes lost follow-ups and repeated comments without giving the Planner a direct publishing path. See the [supplemental task](tasks/supplemental.md#qq-zone-browsing-and-replies).
+
+### D399 · Recall incoming emoji before background recognition (2026-12-17)
+
+Keep D178's immediate exact and high-confidence vector lookup for QQ-marked emoji, including read-only matches from robot senders under D167. Supersede D185 item 7 only for recognition misses. An optional VLM call for an unmatched emoji or an image supplied as a file must never hold up planning or reply delivery. Use D366 scheduling and scoped inbox notes so subsequent turns can use completed results. Collection remains opt-in and separate from per-message recognition. See the [supplemental task](tasks/supplemental.md#incoming-emoji-and-background-recognition).

@@ -1,5 +1,28 @@
 # Supplemental Tasks and Historical Acceptance
 
+## Incoming emoji and background recognition
+
+Status: In progress (Phase 3.14 and 3.232, D399).
+
+### Goal and scope
+
+Read D166–167, D178, D185, D366 and the handbook entries for incoming messages, vision and emoji. Trace InboxMedia.enrich, Conversation, ImageDescriptionWorker and heartbeat scheduling. Today the Planner awaits the emoji VLM on a miss and treats an image uploaded as a file the same way. Preserve immediate library lookup, remove both waits and give later turns useful results.
+
+- For QQ-marked emoji with matching enabled, try a sendable digest first, then the existing unique-space similarity check. Use a hit immediately, saving its catalog reference without VLM, collection or indexing. Permit read-only matching for marked robots while excluding them from collection. Keep ordinary images and direct Planner image input separate.
+- Hand off misses and image files to the managed background image path. Preserve independent collection and ordinary description settings, original validation, grouped-tag parsing, optional model gateway, separate trace, permission checks, cancellation and shutdown. Keep work bounded. With a single permit defer calls until reply thinking finishes and give the next reply priority. With multiple permits allow parallel work without taking the last permit for a second background image call.
+- Keep successful collected emoji linked to the catalog. Otherwise retain successful recognition as a scoped VLM note on the source message only. Reuse verified notes in later context, never as raw digests. No placeholder writes or late writes after cancellation. No global cache or bulk history recognition.
+- Out of scope are video frame queries, audio, document extraction, outbound emoji selection, QQ classification, model routing, new settings and UI changes.
+
+### Self-Check
+
+- [ ] Exact and vector hits bypass VLM, including read-only robot matches. Verify disabled matching, misses, collection on and off, invalid media and unavailable organs.
+- [ ] Hold a fake VLM open and prove real heartbeat text delivery, independent tracing and later reuse for emoji and image files. Check single-permit scheduling, cancellation, ordinary images and mixed attachments.
+- [ ] Run relevant offline tests, formatting, lint, type and repository checks.
+
+### Acceptance Review
+
+Pending offline verification.
+
 ## QQ Zone browsing and replies
 
 Status: Complete (Phase 3, steps 3.161 and 3.208, D398). Maintainer confirmed in-product acceptance.
