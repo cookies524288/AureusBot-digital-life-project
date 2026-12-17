@@ -120,7 +120,9 @@ class ConversationRecall:
         except Exception as error:
             logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
             facts = ()
-        current = await self._verified_memory(job, heuristic.memories)
+        # A revoked paragraph selected for display must cancel this round at
+        # _require_current_recall. Only discard stale profile suggestions here.
+        current = await self._verified_profiles(heuristic.memories)
         text, memories, shown_facts = format_heuristic_recall(
             heuristic.words,
             HeuristicRecallPayload(tuple(current), (), tuple(facts)),
@@ -791,21 +793,24 @@ class ConversationRecall:
             logger.warning("知识向量召回失败，原因类型：%s", type(error).__name__)
             return []
 
+    async def _verified_profiles(self, hits: Sequence[MemoryHit]) -> Sequence[MemoryHit]:
+        if not any(hit.requires_profile_recheck for hit in hits):
+            return hits
+        if self._memory is None:
+            return [hit for hit in hits if not hit.requires_profile_recheck]
+        return await asyncio.to_thread(self._memory.recheck_profile_hits, hits)
+
     async def _verified_memory(
         self, job: _ReplyJob, hits: Sequence[MemoryHit]
     ) -> Sequence[MemoryHit]:
-        if not any(hit.requires_summary_recheck or hit.requires_profile_recheck for hit in hits):
-            return hits
-        if self._memory is None:
-            return [
-                hit
-                for hit in hits
-                if not hit.requires_summary_recheck and not hit.requires_profile_recheck
-            ]
-        summaries = await asyncio.to_thread(
-            self._memory.recheck_summary_hits, hits, job.summary_scope
-        )
-        return await asyncio.to_thread(self._memory.recheck_profile_hits, summaries)
+        if any(hit.requires_summary_recheck for hit in hits):
+            if self._memory is None:
+                hits = [hit for hit in hits if not hit.requires_summary_recheck]
+            else:
+                hits = await asyncio.to_thread(
+                    self._memory.recheck_summary_hits, hits, job.summary_scope
+                )
+        return await self._verified_profiles(hits)
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
         if self._session_settings is not None and not self._session_settings.enabled(
