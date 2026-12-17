@@ -267,6 +267,19 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     liked_by_me INTEGER NOT NULL DEFAULT 0,
     commented_by_me INTEGER NOT NULL DEFAULT 0
 )""",
+    ("table", "qzone_messages"): """CREATE TABLE qzone_messages (
+    account_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL REFERENCES qzone_feeds(feed_id),
+    message_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    answered INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (feed_id, account_id, message_id)
+)""",
+    ("table", "qzone_private_posts"): """CREATE TABLE qzone_private_posts (
+    account_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    PRIMARY KEY (account_id, feed_id)
+)""",
     ("table", "qzone_action_ledger"): """CREATE TABLE qzone_action_ledger (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     action_kind TEXT NOT NULL,

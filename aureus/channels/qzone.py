@@ -9,6 +9,7 @@ from aureus.channels.onebot_transport import OneBotError, OneBotTransport, OneBo
 logger = logging.getLogger(__name__)
 QzoneAction = Literal[
     "get_qzone_feeds",
+    "get_qzone_msg_detail",
     "get_qzone_msg_list",
     "send_qzone_msg",
     "delete_qzone_msg",
@@ -19,6 +20,7 @@ QzoneAction = Literal[
 QZONE_ACTIONS = frozenset(
     {
         "get_qzone_feeds",
+        "get_qzone_msg_detail",
         "get_qzone_msg_list",
         "send_qzone_msg",
         "delete_qzone_msg",
