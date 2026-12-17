@@ -6,6 +6,7 @@ from sqlite3 import Connection
 
 from aureus.common import Clock
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
+from aureus.heartbeat.inbox_queries import attachment_placeholders
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
 from aureus.memory import MemoryIndex, SummaryMessage, SummaryScope, SummaryWindow
@@ -46,20 +47,40 @@ def _material(message: InboxMessage) -> SummaryMessage:
     perception = message.perception
     route = perception.route
     assert route is not None
+    human = (
+        message.direction == "incoming"
+        and perception.sender_id != route.account_id
+        and perception.trust in (TrustLevel.VERIFIED_USER, TrustLevel.VERIFIED_CONTACT)
+    )
+    positions = [
+        index
+        for index, item in enumerate(perception.attachments)
+        if item.kind == "image" and not item.is_emoji and item.file_id.strip()
+    ]
+    placeholder_only = (
+        bool(positions)
+        and perception.content == " ".join(attachment_placeholders(perception))
+        and not any(
+            part.kind == "text" and part.text and part.text.strip()
+            for part in perception.components
+        )
+    )
     return SummaryMessage(
         message.id,
         route.message_id,
         perception.sender_id,
         message.sender_name,
-        perception.content,
-        message.direction == "incoming"
-        and perception.sender_id != route.account_id
-        and perception.trust in (TrustLevel.VERIFIED_USER, TrustLevel.VERIFIED_CONTACT),
+        "" if placeholder_only else perception.content,
+        human,
         quoted_message_id=perception.quoted_message_id,
-        images=tuple(
-            str(index)
-            for index, item in enumerate(perception.attachments)
-            if item.kind == "image" and not item.is_emoji and item.file_id.strip()
+        images=tuple(map(str, positions)),
+        image_context=tuple(
+            (str(index), perception.attachments[index].file_id, note.value)
+            for index in positions
+            if human
+            and message.attachment_notes
+            and (note := message.attachment_notes[index]) is not None
+            and note.source == "vlm"
         ),
     )
 

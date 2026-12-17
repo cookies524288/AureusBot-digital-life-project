@@ -16,6 +16,7 @@ from aureus.common import (
     StyleGuardConfig,
 )
 from aureus.common.config import SpeechRulesConfig
+from aureus.heartbeat.chat_history import RENDERED_ATTACHMENTS
 from aureus.heartbeat.chat_play import followup_emotion, group_repeat
 from aureus.heartbeat.chat_plugins import ChatPluginTools
 from aureus.heartbeat.context import (
@@ -42,7 +43,7 @@ from aureus.heartbeat.conversation_round import (
     _time_phase,
     _trace_action,
 )
-from aureus.heartbeat.dialogue_format import viewport_messages
+from aureus.heartbeat.dialogue_format import _dialogue_line, viewport_messages
 from aureus.heartbeat.emoji_followups import StartSelection
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.events import (
@@ -576,9 +577,25 @@ class ConversationDelivery:
                 != {heard.record.id for heard in job.target_candidates}
             )
         ):
-            focus = "\n".join(
-                f"- {record.actor_id or '未知发言人'}：{record.content}" for record in job.messages
-            )
+            # Refer to captions already displayed on this page. A target scrolled
+            # out of view still needs its complete material in the reply request.
+            page = job.viewport.page
+            displayed = {
+                row.metadata["inbox_message_id"]: row
+                for row in (page.messages if page else ())
+                if row.metadata.get(RENDERED_ATTACHMENTS)
+            }
+            targets = []
+            for record in job.messages:
+                content = record.content
+                row = displayed.get(record.metadata.get("inbox_message_id"))
+                if row is not None and row.content == record.content:
+                    reference = f"[来信编号 m{row.id}]"
+                    line = _dialogue_line(row, job.user_name, self._timezone)
+                    if f"{reference} {line}" in job.viewport.snapshot.body_text:
+                        content = reference
+                targets.append(f"- {record.actor_id or '未知发言人'}：{content}")
+            focus = "\n".join(targets)
             messages = f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}"
         people_history = await self._context.reply_people_history(job)
         jargon = await self._recall._jargon_reference(job, used_jargon)

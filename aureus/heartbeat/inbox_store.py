@@ -676,7 +676,7 @@ class InboxStore(InboxQueries):
                 ORDER BY m.id LIMIT ?""",
             (*conversation.parameters(), visibility, after_id, limit),
         )
-        return tuple(_message(row) for row in rows)
+        return tuple(_message(row, history_notes=True) for row in rows)
 
     def summary_evidence(
         self,

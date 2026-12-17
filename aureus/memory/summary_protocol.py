@@ -50,6 +50,9 @@ class SummaryMessage:
     is_human: bool
     quoted_message_id: str | None = None
     images: tuple[str, ...] = ()
+    # (component path, original attachment ID, untrusted description).
+    # The ID is for transactional comparison only. None of this is authored text.
+    image_context: tuple[tuple[str, str, str], ...] = ()
 
     @property
     def authored_text(self) -> str:

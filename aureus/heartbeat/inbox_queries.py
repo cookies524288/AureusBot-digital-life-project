@@ -35,6 +35,7 @@ _UNREAD = "m.direction = 'incoming' AND m.id > COALESCE(c.last_read_id, 0)"
 USER_VISIBLE_INBOX_MESSAGE = "m.visibility IN ('user_only', 'group', 'public')"
 _SUMMARY_MESSAGE = f"{USER_VISIBLE_INBOX_MESSAGE} AND m.direction IN ('incoming', 'outgoing')"
 _PREVIEW_LENGTH = 80
+_MEDIA_LABELS = {"image": "图片", "record": "语音", "file": "文件", "video": "视频"}
 _MESSAGE_COLUMNS = f"""
 m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
        NOT ({_UNREAD}) AS is_read
@@ -117,7 +118,25 @@ class InboxMessage:
     direction: str = "incoming"
     # 消息实际收到的时刻（D142）：防抖按它算批次起点，不用平台给的发送时间。
     received_at: datetime | None = None
-    media_notes: tuple[str, ...] = ()
+    attachment_notes: tuple[InboxImageNote | None, ...] = ()
+
+    @property
+    def media_notes(self) -> tuple[str, ...]:
+        """Render visible descriptions without losing positions or forward attribution."""
+        result: list[str] = []
+        for position, note in enumerate(self.attachment_notes):
+            item = self.perception.attachments[position]
+            label = "表情" if item.is_emoji else _MEDIA_LABELS[item.kind]
+            text = note.value if note else "没有已取得的说明"
+            if item.forward_sender:
+                text = f"[转发引文 · {item.forward_sender}] {text}"
+            result.append(f"[附件 {position + 1} · {label}] {text}")
+        return tuple(result)
+
+
+def attachment_placeholders(perception: Perception) -> list[str]:
+    """Recognize OneBot's attachment-only projection, including any display names."""
+    return [f"[{_MEDIA_LABELS[item.kind]}]{item.name}" for item in perception.attachments]
 
 
 @dataclass(frozen=True)
@@ -128,12 +147,21 @@ class InboxImageNote:
     value: str
 
 
-def read_attachment_note(raw: str, position: int) -> InboxImageNote | None:
-    """Read a saved note at its original position after validating its source and shape."""
+def _parse_notes(raw: str) -> dict[str, object]:
     try:
         notes = json.loads(raw)
         if not isinstance(notes, dict):
             raise ValueError("image_notes 不是对象")
+        return notes
+    except (TypeError, ValueError):
+        logger.warning("收件箱图片说明格式损坏，按无说明处理")
+        return {}
+
+
+def read_attachment_note(raw: str | dict[str, object], position: int) -> InboxImageNote | None:
+    """Read a saved note at its original position after validating its source and shape."""
+    try:
+        notes = _parse_notes(raw) if isinstance(raw, str) else raw
         note = notes.get(str(position))
         if note is None:
             return None
@@ -174,14 +202,21 @@ def _note_matches(item: MediaReference, source: str) -> bool:
     )
 
 
-def _history_notes(perception: Perception, notes: dict[str, list[str]]) -> tuple[str, ...]:
-    labels = {"image": "图片", "record": "语音", "file": "文件", "video": "视频"}
-    result: list[str] = []
+def _history_notes(perception: Perception, raw: str) -> tuple[InboxImageNote | None, ...]:
+    if not perception.attachments:
+        return ()
+    notes = _parse_notes(raw)
+    result: list[InboxImageNote | None] = []
     for position, item in enumerate(perception.attachments):
-        label = "表情" if item.is_emoji else labels[item.kind]
-        source, text = notes.get(str(position), ["", ""])
-        description = text if source != "emoji_catalog" and _note_matches(item, source) else ""
-        result.append(f"[附件 {position + 1} · {label}] {description or '没有已取得的说明'}")
+        note = read_attachment_note(notes, position)
+        if (
+            note is None
+            or note.source == "emoji_catalog"
+            or not note.value.strip()
+            or not _note_matches(item, note.source)
+        ):
+            note = None
+        result.append(note)
     return tuple(result)
 
 
@@ -239,7 +274,7 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
         "read" if row["is_read"] else "unread",
         row["direction"],
         datetime.fromisoformat(row["received_at"]) if row["received_at"] else None,
-        _history_notes(perception, json.loads(row["image_notes"])) if history_notes else (),
+        _history_notes(perception, row["image_notes"]) if history_notes else (),
     )
 
 

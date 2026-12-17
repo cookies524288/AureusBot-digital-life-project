@@ -16,9 +16,10 @@ from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganReq
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
-from .chat_history import record_route
+from .chat_history import RENDERED_ATTACHMENTS, record_route
 from .emoji_match import EmojiMatch
 from .emoji_recognition import build_emoji_analysis_request, parse_grouped_tags, prepare_emoji_image
+from .inbox_queries import attachment_placeholders
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
 from .media_extract import document_excerpt, requested_second, sample_clip
 from .perception import MediaReference, Perception
@@ -180,7 +181,6 @@ class InboxMedia:
         self, store: InboxStore, records: Sequence[TimelineRecord], conversation: ConversationKey
     ) -> Sequence[TimelineRecord]:
         result = []
-        labels = {"image": "[图片]", "record": "[语音]", "file": "[文件]", "video": "[视频]"}
         for record in records:
             identifier = record.metadata.get("inbox_message_id")
             if type(identifier) is not int or record_route(record) != conversation:
@@ -197,11 +197,12 @@ class InboxMedia:
                 result.append(record)
                 continue
             attachments = source.perception.attachments
-            placeholders = [labels[item.kind] + item.name for item in attachments]
+            placeholders = attachment_placeholders(source.perception)
             rendered = list(placeholders)
+            shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
             additions: list[str] = []
             for position, item in enumerate(attachments):
-                if item.kind not in ("image", "file"):
+                if position in shown or item.kind not in ("image", "file"):
                     continue
                 snapshot = store.get_visible_attachment(conversation, identifier, position)
                 if snapshot is None or snapshot[:2] != (source.perception, item):
@@ -220,9 +221,10 @@ class InboxMedia:
                     text = f"[表情识别] {match.text}"
                 else:
                     continue
-                rendered[position] = text
                 if item.forward_sender:
                     text = f"[转发引文 · {item.forward_sender} · 附件 {position + 1}] {text}"
+                shown.add(position)
+                rendered[position] = text
                 additions.append(text)
             if not additions:
                 result.append(record)
@@ -232,7 +234,14 @@ class InboxMedia:
                 if record.content == " ".join(placeholders)
                 else "\n".join((record.content, *additions))
             )
-            result.append(record.model_copy(update={"content": content}))
+            result.append(
+                record.model_copy(
+                    update={
+                        "content": content,
+                        "metadata": {**record.metadata, RENDERED_ATTACHMENTS: sorted(shown)},
+                    }
+                )
+            )
         return result
 
     async def enrich(
@@ -256,6 +265,7 @@ class InboxMedia:
                 identifier if type(identifier) is int else None,
                 source.content,
                 deferred,
+                shown=message.metadata.get(RENDERED_ATTACHMENTS, ()),
             )
             if (
                 not source.attachments
@@ -299,9 +309,13 @@ class InboxMedia:
         identifier: int | None,
         question: str,
         deferred: MutableSequence[DeferredImage] | None,
+        *,
+        shown: Sequence[int] = (),
     ) -> list[str]:
         notes: list[str] = []
         for position, attachment in enumerate(source.attachments):
+            if position in shown:
+                continue
             image = attachment.kind == "image"
             is_emoji = image and source.channel == "qq" and attachment.is_emoji
             if image and not is_emoji:

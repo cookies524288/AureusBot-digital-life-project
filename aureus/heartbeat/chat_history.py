@@ -30,6 +30,8 @@ from aureus.timeline import (
 )
 
 CHAT_EVENTS = (EVENT_MESSAGE, *REPLY_DELIVERY_EVENTS)
+# Per-record attachment positions, never inferred from human-authored text.
+RENDERED_ATTACHMENTS = "rendered_attachment_positions"
 type _Originals = dict[tuple[ConversationKey, str], InboxMessage]
 
 
@@ -178,9 +180,17 @@ class ChatHistory:
         for row in rows:
             person = people.get(row.perception.sender_id) if row.direction == "incoming" else None
             record = self.references(inbox_message_to_record(row, person=person), known)
-            if row.media_notes:
+            if notes := row.media_notes:
                 record = record.model_copy(
-                    update={"content": "\n".join((record.content, *row.media_notes))}
+                    update={
+                        "content": "\n".join((record.content, *notes)),
+                        "metadata": {
+                            **record.metadata,
+                            RENDERED_ATTACHMENTS: [
+                                i for i, note in enumerate(row.attachment_notes) if note is not None
+                            ],
+                        },
+                    }
                 )
             records.append(record)
         return records, has_older
