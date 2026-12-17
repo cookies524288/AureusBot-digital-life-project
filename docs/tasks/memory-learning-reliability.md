@@ -1,6 +1,6 @@
 # Phase 3 supplement · Memory and learning reliability
 
-Status: P1 reviewed. Navigation follow-up and P2 in progress.
+Status: Navigation and lookup changes reviewed. Diagnostics and integrated checks in progress.
 Design: [D401](../10-decisions.md). Applies to 3.4, 3.5, 3.11, 3.155, 3.197, 3.218, 3.220, 3.226, 3.232, 3.238 and 3.239.
 
 ## Read first
@@ -25,13 +25,13 @@ Implement regression tests first. Work in priority order with separate runnable 
 
 ### P1 · Learning and image memory
 
-1. Filter unavailable learning samples before applying the twenty-message expression limit and ten-message threshold. Retire permanently invalid pending samples, preserve valid samples on failure or cancellation and honor the cooldown. Session changes may cancel only that session's learning task. Resolve online evidence by its actual source key and route for curation, including group jargon counts. Cover colliding inbox and timeline IDs and legacy observations.
+1. Filter unavailable learning samples before applying the twenty-message expression limit and ten-message threshold. Retire permanently invalid pending samples, preserve valid samples on failure or cancellation and honor the cooldown. Session changes may cancel only that session's learning task. Resolve online evidence by its actual source key and route for curation, including group jargon counts. Cover colliding inbox and timeline IDs and legacy observations. Resolve consumed, scope-bound aliases before selecting the first twenty. Keep distinct originals with equal numeric IDs separate through extraction and acceptance. A collision must never shorten a qualifying request below ten, misattribute an observation or discard an unprocessed sample.
 2. Show saved incoming images on Image Memory without requiring a vector. Search verified captions, conversation names and attachment identifiers. Preserve archive status, authorization, paging, imported images, source links and similarity for indexed rows only. Explain unavailable similarity in Chinese on the existing page. Reuse each completed description once in conversation context. Pass ordinary picture descriptions as labeled, untrusted context tied to their actual message and attachment when summarizing. Never treat an image caption alone as human confirmation, use hidden catalog labels, or call vision again for summarization.
 3. Rebuild stale incoming image vectors on demand and during background work when the configured embedding space changes. Keep existing similarity IDs stable, compare only compatible vectors, and guard against stale completions. Preserve backoff, throttling and opt-outs. Verify with deterministic image bytes, fake embeddings and a configuration change.
 
 ### P2 · Performance and diagnostics
 
-1. Filter paragraph and jargon candidates before expensive source verification. Restrict summary rechecks to the requested sources, including every fact in a selected paragraph. Preserve edits, disabling, corrections, current provenance, Unicode matching, ranking and global learning semantics. Check query work and compare synthetic no-match lookups at 100, 1,000 and 5,000 entries. Keep timings informational and assert behavior and operation counts. A 5,000-paragraph replay also found 5,000 source checks on an empty vector space and on graph misses. Limit verification there too, retaining live ranking, fingerprint checks, same-scope graph edges and two-hop results. On the learning workbench, avoid rechecking every term on a ten-row unfiltered page and avoid verifying unrelated terms on a text miss. Keep filtered totals and visibility correct.
+1. Filter paragraph and jargon candidates before expensive source verification. Restrict summary rechecks to the requested sources, including every fact in a selected paragraph. Preserve edits, disabling, corrections, current provenance, Unicode matching, ranking and global learning semantics. Check query work and compare synthetic no-match lookups at 100, 1,000 and 5,000 entries. Keep timings informational and assert behavior and operation counts. A 5,000-paragraph replay also found 5,000 source checks on an empty vector space and on graph misses. Limit verification there too, retaining live ranking, fingerprint checks, same-scope graph edges and two-hop results. On the learning workbench, avoid rechecking every term on a ten-row unfiltered page and avoid verifying unrelated terms on a text miss. Keep filtered totals and visibility correct. A 100-conversation replay found 3,170 unnecessary evidence checks on an idle summary scan. Select a ready scope before loading its prior references. Preserve the same cursor, complete authorized references, fairness and commit-time rechecks. If the cursor changes during selection, discard obsolete material.
 2. Reuse existing state and console surfaces to show why recall, consolidation or learning waited, was rejected, or produced fewer entries. Give actionable Chinese status text. Show only reason categories and aggregate counts. No conversation text, identifiers or new activity logs. Expose picture indexing status alongside the affected item. On the existing overview and Monitor state text, distinguish recall candidates from included results, explicit queries from automatic recall, and insufficient space from a lack of matches. Give the last substantive consolidation outcome and its current scheduling gate, including nighttime, optional budget, cooldown and short-window waits. For learning, show separate expression and jargon queue counts and explain the applicable threshold, cooldown, consent, missing model or retained work. Read only in-memory status on the heartbeat thread.
 
 ## Interfaces and configuration
@@ -74,4 +74,21 @@ None at planning.
 - Reviewed `43d600c4`, `3e3d882f` and `7a3a571e`. The image-note group passed 205 tests and the picture browser and API group passed 22. A mobile replay opened two different photos with no vector IDs. The Planner and Replier saw each distinct attachment description once, including identical descriptions attached to different pictures. Truncated and off-page reply targets retained the full material. Generated attachment placeholders cannot justify a fact.
 - Reviewed `4bd64c93`. A combined 108 tests passed for indexing, model routes, inbox and picture APIs. Validated stable similarity IDs through a model change, duplicate attachment positions, support for secondary routes, late completions, opt-outs, invalid vectors and retry intervals. Console checks passed 365 tests and verified 182 packaged files.
 
-Counts above overlap. Navigation follow-up, P2 and the integrated run remain pending.
+### Navigation and P2 lookups
+
+- Reviewed `44815cb9` after a synthetic replay exposed a withdrawn profile in the lobby. Six cases failed on the old path. The revised suite passed all 11 continuation cases and 183 broader checks, including valid continuations, paged results, delegated work and revoked sources. The replay stopped before the next lobby request.
+- Reviewed `b67ffd64` and `835d3ea8`. The focused groups passed 163 language and 255 retrieval tests. The operation-count assertions in [summary lookup](../../tests/heartbeat/test_summary_lookup_work.py) and [jargon lookup](../../tests/memory/test_jargon_lookup.py) run against synthetic sources. A separate cosine ranking calculation agreed on all 1,512 combinations of query, limit, content type, speaker, time and evidence state. Counts across development runs overlap.
+
+#### Lookup measurements
+
+Local temporary SQLite databases held one fact per paragraph or four separate inbox observations per accepted term. Each keyword miss is the median of three timed runs after a warm-up. The numbers below are milliseconds, measured before the repairs and after the corresponding P2 change. These are local measurements with fabricated data. They exclude model calls and network time.
+
+| Entries | Paragraph miss before → after | Jargon miss before → after | Recheck one paragraph before → after, single run |
+|---:|---:|---:|---:|
+| 100 | 7.1 → 2.3 | 22.5 → 2.9 | 6.2 → 2.1 |
+| 1,000 | 50.2 → 3.3 | 135.2 → 5.4 | 51.1 → 1.9 |
+| 5,000 | 242.3 → 8.3 | 683.1 → 18.6 | 226.3 → 2.2 |
+
+At 5,000 entries, paragraph and jargon misses went from 5,000 and 20,000 original-message checks respectively to zero. Rechecking one paragraph took one check. A unique term required four. On the learning workbench, a ten-row unfiltered page went from 60,000 checks after P0 to 40 after P2. A text miss took zero.
+
+A graph miss and a query against an empty vector space each went from 5,000 original checks to zero. Single runs took 295.7 → 43.6 ms and 408.6 → 2.6 ms respectively. Among 4,999 equally ranked vectors, three valid top results took three source checks. When every source was withdrawn, the search correctly examined all candidates and returned none. Arbitrary substrings and graph relationships can still require a scan. Filters that depend on current evidence still require validation.
