@@ -1,35 +1,12 @@
 # Phase 3 Handoff
 
-## Typo correction delay
+## English system prompt opening
 
-[D397](tasks/supplemental.md#typo-correction-delay) passed 586 offline tests.
-After restarting the root `Aureus.exe`, check that enabled QQ typo corrections
-pause for 1–2.5 seconds after delivery or after the final segment if deferred.
-A configured recall delay overrides the pause for recalls alone.
-
-## Console scroll edge blur
-
-The maintainer accepted the [D396](tasks/supplemental.md#console-scroll-edge-blur)
-blur. The Overview call details follow-up passed 363 frontend tests and four
-focused browser cases. After restarting the root `Aureus.exe`, scroll a long
-call list. Its heading should stay sharp and the first row should clear on
-returning to the top.
-
-## Pending to-do retention
-
-[D395](tasks/supplemental.md#pending-to-do-retention) passed offline review.
-After restarting the root `Aureus.exe`, verify the heartbeat settings show
-3 days and 30 items. On the next active read or write, pending Monitor
-to-dos beyond either limit are permanently deleted across all scopes.
-Priority still controls display. Source monologues and closed rows remain.
-
-## Planner addressee guidance
-
-The [supplemental change](tasks/supplemental.md#planner-addressee-guidance)
-passed 534 focused offline tests. After a manual restart of the root
-`Aureus.exe`, check the default Planner prompt preview and a group reply.
-The prompt should suggest considering who is being addressed. The `reply`
-tool should omit `addressed_to_me`. Existing custom `plan_task` text is preserved.
+[Phase 3 prompt management](tasks/supplemental.md#english-system-prompt-opening)
+updates the default `system_opening`. After restarting the root `Aureus.exe`,
+check the Planner and Replier previews. The English declaration should
+appear on line three, followed by the existing identity block. Saved
+custom openings continue to take precedence.
 
 ## Paused Windows Release Acceptance
 

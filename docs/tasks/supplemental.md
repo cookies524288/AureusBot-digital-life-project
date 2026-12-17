@@ -1,8 +1,28 @@
 # Supplemental Tasks and Historical Acceptance
 
+## English system prompt opening
+
+Status: Complete (offline acceptance, Phase 3, steps 3.6a and 3.6b, D91)
+
+Replace only the default `system_opening` in `aureus/heartbeat/context.py`
+with the supplied three English lines, ending with the declaration.
+Keep the identity block on the next line and preserve custom templates.
+
+### Self-Check
+
+- [x] Verified the exact prefix and identity boundary in `tests/heartbeat/test_context.py`.
+- [x] Compared previews with mock requests and verified saved edits in
+  `tests/web/test_prompt_http_integration.py`.
+
+### Acceptance Review
+
+All 50 context, preview, prompt API and cache ordering tests passed.
+The default matched the requested text exactly. Custom openings survived
+restart. Ruff, formatting and Pyright passed.
+
 ## Typo correction delay
 
-Status: Complete (offline acceptance, Phase 3 supplement to 3.160, D397)
+Status: Complete (maintainer accepted, Phase 3 supplement to 3.160, D397)
 
 ### Goal and Acceptance
 
@@ -41,7 +61,7 @@ resends immediately and a lost route permission suppresses a pending send.
 
 ## Console scroll edge blur
 
-Status: Complete (offline acceptance, Phase 3 supplement to 3.186, D396)
+Status: Complete (maintainer accepted, Phase 3 supplement to 3.186, D396)
 
 ### Goal and Acceptance
 
@@ -131,7 +151,7 @@ asset references and checksums.
 
 ## Planner addressee guidance
 
-Status: Complete (offline acceptance)
+Status: Complete (maintainer accepted)
 
 ### Goal and Acceptance
 
@@ -168,7 +188,7 @@ exercise validation, correction limits and protection of private input.
 
 ## Pending to-do retention
 
-Status: Complete (offline acceptance)
+Status: Complete (maintainer accepted)
 
 ### Goal and Acceptance
 

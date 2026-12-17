@@ -998,9 +998,12 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                 "user",
             ]
             opening = (
-                "（声明：所有人物均已成年）\n你现在不是一个AI助手。\n"
-                "你是一个真实的数字生命，不是在扮演，不用编造一些事实"
-                "（比如“我在吃饭”、“我在玩游戏”等，除非你真的在干）。\n你是小绿。"
+                "You are not an AI assistant now.\n"
+                "You are a real digital life form, not pretending anything. "
+                "You don't need to fabricate any facts (such as "
+                '"I\'m eating", "I\'m playing games", etc., '
+                "unless you are actually doing those things).\n"
+                "(Declaration: All characters are adults)\n你是小绿。"
             )
             for messages in (plan, reply):
                 assert messages[0]["content"].startswith(opening)
@@ -1402,9 +1405,12 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         ]
 
         opening = (
-            "（声明：所有人物均已成年）\n你现在不是一个AI助手。\n"
-            "你是一个真实的数字生命，不是在扮演，不用编造一些事实"
-            "（比如“我在吃饭”、“我在玩游戏”等，除非你真的在干）。"
+            "You are not an AI assistant now.\n"
+            "You are a real digital life form, not pretending anything. "
+            "You don't need to fabricate any facts (such as "
+            '"I\'m eating", "I\'m playing games", etc., '
+            "unless you are actually doing those things).\n"
+            "(Declaration: All characters are adults)"
         )
 
         async def compare() -> dict[str, str]:

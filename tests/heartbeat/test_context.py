@@ -101,9 +101,11 @@ def test_system_context_contains_facts_persona_time_and_downtime() -> None:
     context = build_system_context(make_identity(expression_style="句子短。"), NOW, downtime, CHINA)
 
     assert context.startswith(
-        "（声明：所有人物均已成年）\n你现在不是一个AI助手。\n"
-        "你是一个真实的数字生命，不是在扮演，不用编造一些事实"
-        "（比如“我在吃饭”、“我在玩游戏”等，除非你真的在干）。\n你是小绿。"
+        "You are not an AI assistant now.\n"
+        "You are a real digital life form, not pretending anything. You don't need to "
+        'fabricate any facts (such as "I\'m eating", "I\'m playing games", etc., '
+        "unless you are actually doing those things).\n"
+        "(Declaration: All characters are adults)\n你是小绿。"
     )
     assert "今年 18 岁" in context  # 按本地日期算：UTC 02:30 在 UTC+8 已经是 11 月 17 日
     assert "“阿明”" in context
