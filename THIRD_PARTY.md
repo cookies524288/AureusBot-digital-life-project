@@ -78,6 +78,8 @@ In a development environment where all extras are installed according to the loc
 
 Review of the Windows Python 3.13 environment for `c1ee2441` on 2026-12-15: 90 default packages plus 16 extra packages; all 155 notices across 103 packages matched the separately checked installation-record `RECORD` hashes. This comparison does not establish the source of the installation records and excludes package-directory files listed below.
 
+On 2026-12-18, the Windows Python 3.13 default-only wheelhouse used for 3.246 contained 90 distributions matching locked names and versions. Of these, 89 matched a wheel digest in the lock. The local jieba wheel came from the verified source archive. All 104 default `.dist-info` notice contents matched the installation inventory by SHA-256. The LiteLLM and OpenAI notices below also appear outside those directories. A filename scan identified 46 native library files across 26 wheels. These checks establish file identity only. Review embedded components and the actual distribution before release.
+
 ### Additional Notices in Package Directories
 
 On 2026-12-15, compared the all-extras installation records for `c1ee2441` under Windows Python 3.13 and found the seven files below **outside** `.dist-info`. Paths are relative to the installation directory; when distributing the full environment, preserve original contents rather than including only top-level package licenses or the hashes in this table.
