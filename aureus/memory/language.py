@@ -189,26 +189,30 @@ class LanguageStore(LanguageWorkbenchStore):
         available, retired = [], []
         with closing(open_connection(self._path, read_only=True)) as connection:
             connection.execute("BEGIN")
-            consumed = set()
-            if kind is not None:
-                consumed = {
-                    row[0]
-                    for row in connection.execute(
-                        "SELECT source_key FROM language_extractions WHERE kind = ? "
-                        "AND source_key IN (SELECT value FROM json_each(?))",
-                        (kind, json.dumps([sample.source_key for sample in samples])),
-                    )
-                }
+            consumed, deferred = (
+                self._unavailable_sources(connection, kind, samples) if kind else (set(), set())
+            )
             for sample in samples:
                 if sample.source_key in consumed or not _is_learnable(sample):
                     retired.append(sample)
+                elif sample.source_key in deferred:
+                    continue
                 elif check is None or check(scope, sample.source_key, sample.record_id, connection):
                     available.append(sample)
                 elif current and not current(
                     scope, sample.source_key, sample.record_id, connection
                 ):
                     retired.append(sample)
-        return available, retired
+        # A legacy original can be queued alongside its inbox wrapper. Keep the original,
+        # regardless of their order or numeric IDs, and count the evidence only once.
+        originals = {item.source_key for item in available if item.scope == scope}
+        selected = []
+        for sample in available:
+            if sample.scope == scope and sample.previous_source_key in originals:
+                retired.append(sample)
+            else:
+                selected.append(sample)
+        return selected, retired
 
     def merge_frequency_terms(self, scope: str, samples: Sequence[LanguageSample]) -> int:
         """同事务消费稳定样本键并合并词频；不保存正文或重复计数。"""
@@ -276,33 +280,6 @@ class LanguageStore(LanguageWorkbenchStore):
             return tuple(
                 (row["term"], row["occurrence_count"], row["message_count"]) for row in rows
             )
-
-    def _observation(
-        self, connection: Connection, sample: LanguageSample
-    ) -> tuple[str, int | None] | None:
-        row = connection.execute(
-            "SELECT record_id FROM language_observations WHERE source_key = ?", (sample.source_key,)
-        ).fetchone()
-        if row is not None:
-            return sample.source_key, row["record_id"]
-        if sample.previous_source_key is None:
-            return None
-        previous = connection.execute(
-            "SELECT record_id FROM language_observations WHERE source_key = ?",
-            (sample.previous_source_key,),
-        ).fetchone()
-        if previous is None:
-            return None
-        old_scope = (
-            self._old_source_scope(previous["record_id"], sample.previous_source_key)
-            if self._old_source_scope
-            else None
-        )
-        if old_scope is None or sample.scope is None:
-            return sample.previous_source_key, None
-        if old_scope == sample.scope:
-            return sample.previous_source_key, previous["record_id"]
-        return None
 
     def publish(
         self,
@@ -389,16 +366,18 @@ class LanguageStore(LanguageWorkbenchStore):
         def observe(connection: Connection) -> bool:
             if scope is not None and not self.learning_source_allowed(scope):
                 return False
-            accepted: dict[int, LanguageSample] = {}
+            observations = []
             for sample in pending:
                 cursor = connection.execute(
                     "INSERT OR IGNORE INTO language_observations VALUES (?, ?, ?)",
                     (sample.source_key, sample.record_id, sample.speaker),
                 )
                 if cursor.rowcount:
-                    accepted[sample.record_id] = sample
-            if accepted:
-                self._observe_existing(connection, accepted)
+                    observations.append(sample)
+            if observations:
+                self._observe_existing(connection, observations)
+            if observations and proposals:
+                accepted = {sample.record_id: sample for sample in observations}
                 supported = (
                     {
                         record_id: content
@@ -457,18 +436,14 @@ class LanguageStore(LanguageWorkbenchStore):
 
     def _pending_extractions(
         self,
-        samples: Sequence[LanguageSample],
+        samples: Mapping[int, LanguageSample],
         presented: Mapping[int, str],
     ) -> list[tuple[int, str, str]]:
-        """门闩外预查本条提取路可能需要的写入。
-
-        返回（record_id、观察来源键、展示片段）；是否真的写入仍以门闩内
-        INSERT OR IGNORE 的 rowcount 为准（D210 第三条）。
-        """
+        """Resolve proposal labels to stable evidence keys before the write (D210)."""
         with closing(open_connection(self._path, read_only=True)) as connection:
             prepared: list[tuple[int, str, str]] = []
-            for sample in samples:
-                fragment = presented.get(sample.record_id, "")
+            for label, sample in samples.items():
+                fragment = presented.get(label, "")
                 if (
                     not fragment
                     or not sample.content.startswith(fragment)
@@ -478,7 +453,7 @@ class LanguageStore(LanguageWorkbenchStore):
                 observation = self._observation(connection, sample)
                 if observation is None or observation[1] != sample.record_id:
                     continue
-                prepared.append((sample.record_id, observation[0], fragment))
+                prepared.append((label, observation[0], fragment))
             return prepared
 
     def observe_extraction(
@@ -492,7 +467,8 @@ class LanguageStore(LanguageWorkbenchStore):
         quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None = None,
     ) -> list[JargonInference]:
         """独立消费成功的抽取，并返回本轮达到门槛的黑话候选。"""
-        change = self._prepare_extractions(kind, scope, samples, presented, proposals, quality)
+        records = {sample.record_id: sample for sample in samples}
+        change = self._prepare_extractions(kind, scope, records, presented, proposals, quality)
         if change is None:
             return []
         attempts, _ = self._write_observation("memory.language.observe_extractions", change)
@@ -502,15 +478,16 @@ class LanguageStore(LanguageWorkbenchStore):
         self,
         kind: LanguageKind,
         scope: str,
-        samples: Sequence[LanguageSample],
+        samples: Sequence[LanguageSample] | Mapping[int, LanguageSample],
         presented: Mapping[int, str],
         proposals: Sequence[LanguageProposal],
         *,
         quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None = None,
     ) -> tuple[list[JargonInference], bool]:
-        """后台保存抽取；等待期间被撤权时返回未处理。"""
+        """Keep prompt labels separate from persisted IDs across inbox and timeline sources."""
+        records = samples if isinstance(samples, Mapping) else {s.record_id: s for s in samples}
         change = await asyncio.to_thread(
-            self._prepare_extractions, kind, scope, samples, presented, proposals, quality
+            self._prepare_extractions, kind, scope, records, presented, proposals, quality
         )
         if change is None:
             return [], self.learning_source_allowed(scope)
@@ -520,7 +497,7 @@ class LanguageStore(LanguageWorkbenchStore):
         self,
         kind: LanguageKind,
         scope: str,
-        samples: Sequence[LanguageSample],
+        samples: Mapping[int, LanguageSample],
         presented: Mapping[int, str],
         proposals: Sequence[LanguageProposal],
         quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None,
@@ -535,7 +512,8 @@ class LanguageStore(LanguageWorkbenchStore):
             if not self.learning_source_allowed(scope):
                 return [], False
             accepted: dict[int, tuple[str, str]] = {}
-            for record_id, source_key, fragment in pending:
+            for label, source_key, fragment in pending:
+                record_id = samples[label].record_id
                 check = self.learning_evidence_current
                 if check is not None and not check(scope, source_key, record_id, connection):
                     continue
@@ -543,9 +521,9 @@ class LanguageStore(LanguageWorkbenchStore):
                     "INSERT OR IGNORE INTO language_extractions VALUES (?, ?)", (kind, source_key)
                 )
                 if changed.rowcount:
-                    accepted[record_id] = (source_key, fragment)
+                    accepted[label] = (source_key, fragment)
             if kind == LanguageKind.EXPRESSION:
-                self._save_expressions(connection, scope, accepted, proposals, quality)
+                self._save_expressions(connection, scope, samples, accepted, proposals, quality)
                 return [], True
             return self._save_jargons(connection, scope, accepted, proposals), True
 
@@ -555,6 +533,7 @@ class LanguageStore(LanguageWorkbenchStore):
     def _save_expressions(
         connection: Connection,
         scope: str,
+        samples: Mapping[int, LanguageSample],
         accepted: Mapping[int, tuple[str, str]],
         proposals: Sequence[LanguageProposal],
         quality: Mapping[LanguageProposal, ExpressionQualityDecision] | None,
@@ -563,8 +542,8 @@ class LanguageStore(LanguageWorkbenchStore):
             proposals, {record_id: fragment for record_id, (_, fragment) in accepted.items()}
         )
         for candidate in candidates:
-            record_id = candidate.record_ids[0]
-            source_key, fragment = accepted[record_id]
+            label = candidate.record_ids[0]
+            source_key, fragment = accepted[label]
             if quality is None:
                 save_online_term(
                     connection,
@@ -579,7 +558,13 @@ class LanguageStore(LanguageWorkbenchStore):
             if decision is None:
                 continue
             save_quality_decision(
-                connection, scope, source_key, record_id, candidate.text, candidate.detail, decision
+                connection,
+                scope,
+                source_key,
+                samples[label].record_id,
+                candidate.text,
+                candidate.detail,
+                decision,
             )
             if decision.status == ExpressionQualityStatus.PASSED:
                 save_quality_term(connection, scope, candidate.text, candidate.detail, source_key)
@@ -703,7 +688,7 @@ class LanguageStore(LanguageWorkbenchStore):
             return apply_quality_action(connection, row, actions, action, now)
 
     @staticmethod
-    def _observe_existing(connection: Connection, samples: dict[int, LanguageSample]) -> None:
+    def _observe_existing(connection: Connection, samples: Sequence[LanguageSample]) -> None:
         """表达原样再次出现时补证据，保留原有的情景和例句。"""
         entries = connection.execute(
             "SELECT id, text_key FROM language_entries WHERE kind = ?", (LanguageKind.EXPRESSION,)
@@ -716,7 +701,7 @@ class LanguageStore(LanguageWorkbenchStore):
                 (EXPRESSION_TABLE,),
             )
         ]
-        for sample in samples.values():
+        for sample in samples:
             content = normalize(sample.content)
             connection.executemany(
                 "INSERT OR IGNORE INTO language_evidence VALUES (?, ?)",

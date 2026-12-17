@@ -427,7 +427,7 @@ def _parse_proposals(
         else:
             phrase, detail = proposal.get("content"), ""
         if isinstance(phrase, str) and isinstance(detail, str):
-            parsed.append(LanguageProposal(kind, phrase, detail, (sample.record_id,)))
+            parsed.append(LanguageProposal(kind, phrase, detail, (int(number),)))
     return parsed
 
 
@@ -507,16 +507,15 @@ async def _extract(
     fresh = await asyncio.to_thread(store.available_learning_samples, scope, fresh)
     if not fresh or (minimum is not None and len(fresh) < minimum):
         return [], False
-    evidence = {sample.record_id: sample for sample in fresh}
-    presented = {
-        record_id: sample.content[:_MAX_SAMPLE_CHARS] for record_id, sample in evidence.items()
-    }
+    # Inbox IDs and timeline IDs overlap. Only prompt positions identify rows in this batch.
+    evidence = dict(enumerate(fresh, start=1))
+    presented = {label: sample.content[:_MAX_SAMPLE_CHARS] for label, sample in evidence.items()}
     result, succeeded = await _ask(call, build_extraction(organ, kind, tuple(presented.values())))
     if not succeeded:
         return [], False
     if not isinstance(result, list):
         return [], False
-    records = {str(number): sample for number, sample in enumerate(evidence.values(), start=1)}
+    records = {str(label): sample for label, sample in evidence.items()}
     proposals = _parse_proposals(result, kind, records, banned_names)
     quality = None
     if expression_quality is not None:
@@ -528,7 +527,7 @@ async def _extract(
     return await store.observe_learning_extraction(
         kind,
         scope,
-        fresh,
+        evidence,
         presented,
         proposals,
         quality=quality,

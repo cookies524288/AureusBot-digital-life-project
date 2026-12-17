@@ -293,6 +293,70 @@ class LanguageSqlStore(SqliteStoreBase):
         self.learning_evidence_available: Callable[[str, str, int, Connection], bool] | None = None
         self.learning_evidence_current: Callable[[str, str, int, Connection], bool] | None = None
 
+    def _observation(
+        self, connection: Connection, sample: LanguageSample
+    ) -> tuple[str, int | None] | None:
+        row = connection.execute(
+            "SELECT record_id FROM language_observations WHERE source_key = ?", (sample.source_key,)
+        ).fetchone()
+        if row is not None:
+            return sample.source_key, row["record_id"]
+        if sample.previous_source_key is None:
+            return None
+        previous = connection.execute(
+            "SELECT record_id FROM language_observations WHERE source_key = ?",
+            (sample.previous_source_key,),
+        ).fetchone()
+        if previous is None:
+            return None
+        old_scope = (
+            self._old_source_scope(previous["record_id"], sample.previous_source_key)
+            if self._old_source_scope
+            else None
+        )
+        if old_scope is None or sample.scope is None:
+            return sample.previous_source_key, None
+        if old_scope == sample.scope:
+            return sample.previous_source_key, previous["record_id"]
+        return None
+
+    def _unavailable_sources(
+        self, connection: Connection, kind: LanguageKind, samples: Sequence[LanguageSample]
+    ) -> tuple[set[str], set[str]]:
+        """Skip consumed or replayed keys and defer ambiguous legacy aliases before batching."""
+        keys = [
+            key
+            for sample in samples
+            for key in (sample.source_key, sample.previous_source_key)
+            if key is not None
+        ]
+        observed = {
+            row["source_key"]: row
+            for row in connection.execute(
+                """SELECT observation.source_key, observation.record_id,
+                          extraction.kind IS NOT NULL AS consumed
+                   FROM language_observations AS observation
+                   LEFT JOIN language_extractions AS extraction
+                      ON extraction.source_key = observation.source_key AND extraction.kind = ?
+                   WHERE observation.source_key IN (SELECT value FROM json_each(?))""",
+                (kind, json.dumps(keys)),
+            )
+        }
+        retired, deferred = set(), set()
+        for sample in samples:
+            row = observed.get(sample.source_key)
+            if row is None and sample.previous_source_key in observed:
+                alias = self._observation(connection, sample)
+                if alias is None:
+                    continue  # A different scope owns that old key.
+                if alias[1] is None:
+                    deferred.add(sample.source_key)
+                    continue
+                row = observed[alias[0]]
+            if row is not None and (row["consumed"] or row["record_id"] != sample.record_id):
+                retired.add(sample.source_key)
+        return retired, deferred
+
     def open(self) -> None:
         """初始化语言子系统持有的表。"""
         with write_transaction(self._path, operation="memory.language_schema") as connection:
