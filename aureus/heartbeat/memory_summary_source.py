@@ -1,6 +1,7 @@
 """把已授权的平台原件适配为总结窗口与只读证据。"""
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from sqlite3 import Connection
 
@@ -140,29 +141,38 @@ class PlatformSummarySource:
             scopes.append(WEB_PRIVATE_SCOPE)
         earliest: tuple[datetime, SummaryWindow] | None = None
         quiet_until = None
-        for scope in scopes:
-            retry_at = retry_after.get(scope) if retry_after else None
-            if retry_at is not None and now < retry_at:
-                continue
-            start, summaries, facts = self.index.summary_reference(scope)
-            messages, first, last = self._window(scope, start, size)
-            if first is None or last is None:
-                continue
-            partial = len(messages) < size
-            if partial and now - last < _QUIET_INTERVAL:
-                deadline = last + _QUIET_INTERVAL
-                if quiet_until is None or deadline < quiet_until:
-                    quiet_until = deadline
-                continue
-            # A busy thought slot can delay the very next scan beyond the cooldown.
-            ready_since = retry_at or first
-            if earliest is None or ready_since < earliest[0]:
-                earliest = (
-                    ready_since,
-                    SummaryWindow(scope, start, messages, summaries, facts, quiet_tail=partial),
-                )
-        if earliest is not None and self.allows_scope(earliest[1].scope):
-            return earliest[1], None
+        # Share the connection, without pinning a stale snapshot across the full scan.
+        with self.index.read_connection() as connection:
+            for scope in scopes:
+                retry_at = retry_after.get(scope) if retry_after else None
+                if retry_at is not None and now < retry_at:
+                    continue
+                start = self.index.summary_cursor(connection, scope)
+                messages, first, last = self._window(scope, start, size, connection=connection)
+                if first is None or last is None:
+                    continue
+                partial = len(messages) < size
+                if partial and now - last < _QUIET_INTERVAL:
+                    deadline = last + _QUIET_INTERVAL
+                    if quiet_until is None or deadline < quiet_until:
+                        quiet_until = deadline
+                    continue
+                # A busy thought slot can delay the very next scan beyond the cooldown.
+                ready_since = retry_at or first
+                if earliest is None or ready_since < earliest[0]:
+                    earliest = (
+                        ready_since,
+                        SummaryWindow(scope, start, messages, quiet_tail=partial),
+                    )
+            if earliest is not None and self.allows_scope(earliest[1].scope):
+                window = earliest[1]
+                start, summaries, facts = self.index.summary_reference(window.scope)
+                if (
+                    start == window.start
+                    and self.check_window(connection, window)
+                    and self.index.summary_cursor(connection, window.scope) == start
+                ):
+                    return replace(window, previous_summaries=summaries, previous_facts=facts), None
         return None, quiet_until
 
     def allows_scope(self, scope: SummaryScope) -> bool:

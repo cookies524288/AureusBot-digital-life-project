@@ -292,6 +292,11 @@ class MemorySummaryIndex(MemoryIndexStore):
             for item, score in matches
         ]
 
+    @staticmethod
+    def summary_cursor(connection: sqlite3.Connection, scope: SummaryScope) -> int:
+        """Read only the scoped cursor on an existing read connection during selection."""
+        return summary_cursor(connection, scope)
+
     def summary_reference(
         self, scope: SummaryScope
     ) -> tuple[int, tuple[str, ...], tuple[PreviousFact, ...]]:
