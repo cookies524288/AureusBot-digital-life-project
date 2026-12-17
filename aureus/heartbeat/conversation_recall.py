@@ -37,6 +37,7 @@ from aureus.heartbeat.heuristic_recall import (
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
 from aureus.heartbeat.memory_summary_source import summary_scope_for
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planning import (
     Plan,
 )
@@ -116,7 +117,7 @@ class ConversationRecall:
         if (heuristic := recall.heuristic) is None:
             return "", ()
         try:
-            facts = await self._verified_memory(job, heuristic.facts)
+            facts = await self._verified_memory(job.summary_scope, heuristic.facts)
         except Exception as error:
             logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
             facts = ()
@@ -801,23 +802,31 @@ class ConversationRecall:
         return await asyncio.to_thread(self._memory.recheck_profile_hits, hits)
 
     async def _verified_memory(
-        self, job: _ReplyJob, hits: Sequence[MemoryHit]
+        self, scope: tuple[str, str] | None, hits: Sequence[MemoryHit]
     ) -> Sequence[MemoryHit]:
         if any(hit.requires_summary_recheck for hit in hits):
             if self._memory is None:
                 hits = [hit for hit in hits if not hit.requires_summary_recheck]
             else:
-                hits = await asyncio.to_thread(
-                    self._memory.recheck_summary_hits, hits, job.summary_scope
-                )
+                hits = await asyncio.to_thread(self._memory.recheck_summary_hits, hits, scope)
         return await self._verified_profiles(hits)
 
+    async def _require_sources(
+        self, session: str, scope: tuple[str, str] | None, hits: Sequence[MemoryHit]
+    ) -> None:
+        if self._session_settings is not None and not self._session_settings.enabled(session):
+            raise _SummaryRecallChangedError
+        if len(await self._verified_memory(scope, hits)) != len(hits):
+            raise _SummaryRecallChangedError
+
+    async def require_continuation(self, continuation: PlannerContinuation | None) -> None:
+        """Validate retained tool results even on screens without a current chat."""
+        if continuation is not None:
+            for batch in continuation.recall:
+                await self._require_sources(batch.session, batch.scope, batch.hits)
+
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
-        if self._session_settings is not None and not self._session_settings.enabled(
-            job.session_scope
-        ):
+        if not self._context.history_current(job.round_trace):
             raise _SummaryRecallChangedError
-        if not self._context.history_current(job.round_trace) or len(
-            await self._verified_memory(job, recall.seen)
-        ) != len(recall.seen):
-            raise _SummaryRecallChangedError
+        await self.require_continuation(job.planner_continuation)
+        await self._require_sources(job.session_scope, job.summary_scope, recall.seen)

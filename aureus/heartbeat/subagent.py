@@ -12,6 +12,7 @@ from pydantic import Field
 from aureus.actions.search import SearchProvider
 from aureus.actions.web import WebPage, WebReader
 from aureus.common import Clock, HeartbeatConfig
+from aureus.heartbeat.conversation_round import _SummaryRecallChangedError
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
@@ -176,6 +177,7 @@ class SubagentRunner[Recall]:
         still_authorized: Callable[[], bool],
         *,
         open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]] | None = None,
+        check_recall: Callable[[], Awaitable[None]] | None = None,
     ) -> SubagentToolResult[Recall]:
         """执行一次同步派发并返回精炼结果。"""
         started = self._clock.now()
@@ -195,8 +197,12 @@ class SubagentRunner[Recall]:
 
         async def call(request: OrganRequest) -> OrganResponse:
             nonlocal rounds
+            if check_recall is not None:
+                await check_recall()
             rounds += 1
             response = await self._call(request)
+            if check_recall is not None:
+                await check_recall()
             if (
                 response.suggestion.strip()
                 and not response.tool_calls
@@ -260,6 +266,8 @@ class SubagentRunner[Recall]:
                 summary = "子代理未在工具预算内完成。"
         except TimeoutError:
             status, summary = "timeout", "子代理执行超时。"
+        except _SummaryRecallChangedError:
+            status, summary = "cancelled", "记忆来源已变化。"
         except CallRejectedError:
             summary = "安全网关拒绝了子代理调用。"
         except (OrganCallError, OSError) as error:

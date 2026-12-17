@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import date
 from functools import partial
@@ -21,6 +21,7 @@ from aureus.heartbeat.conversation_deps import (
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_round import (
+    _carry_recall,
     _mention_pull_prompt,
     _organ_request,
     _person_id_of,
@@ -62,7 +63,6 @@ from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.subagent_manager import SubagentManager
 from aureus.heartbeat.subagent_tools import subagent_guidance
-from aureus.memory import MemoryHit
 from aureus.organs import (
     OrganCallError,
     OrganRequest,
@@ -272,11 +272,14 @@ class ConversationPlanning:
         continuation = continuation or PlannerContinuation()
 
         async def call_lobby(current: OrganRequest) -> OrganResponse:
+            await self._recall.require_continuation(continuation)
             if record_context is not None:
                 record_context(current)
-            return await self._recall.call_with_recall(
+            response = await self._recall.call_with_recall(
                 current, self._call, set(), continuation.remembered
             )
+            await self._recall.require_continuation(continuation)
+            return response
 
         try:
             async with asyncio.timeout(self._config.thought_deadline_seconds or None):
@@ -301,10 +304,15 @@ class ConversationPlanning:
                         max_total_calls=self._config.planner_max_total_calls,
                     ),
                 )
-        except (TimeoutError, OrganCallError, CallRejectedError) as error:
+        except (
+            TimeoutError,
+            OrganCallError,
+            CallRejectedError,
+            _SummaryRecallChangedError,
+        ) as error:
             logger.warning("大厅规划未完成：%s", type(error).__name__)
             return None
-        return plan
+        return _carry_recall(plan, continuation)
 
     async def _plan(
         self,
@@ -484,7 +492,7 @@ class ConversationPlanning:
         heuristic_recall, initial_hits = await self._recall.plan_material(
             job, recall, self._timezone
         )
-        pending_hits: Sequence[MemoryHit] = initial_hits
+        recall.track(initial_hits)
         shown_keys = {identifier for hit in initial_hits if (identifier := hit.recall_key)}
         social_context = job.social_context
         if self._social_ledger is not None and job.target_builder is not None and key is not None:
@@ -601,8 +609,8 @@ class ConversationPlanning:
         if run is not None:
             run.is_planning = True
 
-        async def retrieve_memory(
-            words: tuple[str, ...], limit: int | None
+        async def retrieve(
+            words: tuple[str, ...], limit: int | None, *, target: _RoundRecall = recall
         ) -> tuple[str, _Recall] | None:
             with _time_phase(job, "memory_recall_ms"):
                 hits = await self._recall._retrieve(
@@ -615,23 +623,14 @@ class ConversationPlanning:
                     return None
                 content, current_hits = format_recall_hits(
                     words,
-                    await self._recall._verified_memory(job, hits),
+                    await self._recall._verified_memory(job.summary_scope, hits),
                     self._timezone,
                     track_sources=True,
                 )
+                target.track(current_hits)
                 return content, (words, current_hits)
 
-        async def retrieve(words: tuple[str, ...], limit: int | None) -> tuple[str, _Recall] | None:
-            nonlocal pending_hits
-            found = await retrieve_memory(words, limit)
-            if found is not None:
-                pending_hits = (*pending_hits, *found[1][1])
-            return found
-
         async def call_planner(request: OrganRequest) -> OrganResponse:
-            nonlocal pending_hits
-            recall.track(pending_hits)
-            pending_hits = ()
             request = await self._context._with_vision(job, request)
             key = job.recall_key
             if heuristic and heuristic.profiles and key and self._recall._can_recall_profiles():
@@ -729,6 +728,7 @@ class ConversationPlanning:
                     ),
                     synchronous_authorized,
                     open_loop_operation=synchronous_loop if loop_operation is not None else None,
+                    check_recall=partial(self._recall._require_current_recall, job, recall),
                 )
 
             def spawn(task: SubagentRequest) -> str:
@@ -747,9 +747,10 @@ class ConversationPlanning:
                 child_options = replace(
                     options, subagent=False, platform_cleanup=False, qq_conversation=None
                 )
+                child_recall = _RoundRecall()
                 execute = partial(
                     dispatch_planner_tools,
-                    retrieve=retrieve_memory,
+                    retrieve=partial(retrieve, target=child_recall),
                     read_history=read_scoped_history if child_options.platform_history else None,
                     chat_lookup=chat_lookup if child_options.chat_operations else None,
                     session_note=notes.bind(delegate_authorized) if notes is not None else None,
@@ -762,6 +763,7 @@ class ConversationPlanning:
                     execute,
                     delegate_authorized,
                     open_loop_operation=background_loop if loop_operation is not None else None,
+                    check_recall=partial(self._recall._require_current_recall, job, child_recall),
                 )
                 try:
                     record = manager.spawn(
@@ -878,9 +880,8 @@ class ConversationPlanning:
             )
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
-            if result[0] is not None and result[0].should_reply:
-                recall.track(pending_hits)
-            return result
+            plan, recalled = result
+            return _carry_recall(plan, carry, job, recalled), recalled
         except (CallRejectedError, _SummaryRecallChangedError):
             raise
         except OrganCallError as failure:

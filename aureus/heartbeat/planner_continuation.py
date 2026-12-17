@@ -3,7 +3,17 @@
 from dataclasses import dataclass, field, replace
 
 from aureus.heartbeat.tool_result_store import ToolResultStore
+from aureus.memory import MemoryHit, SummaryScope
 from aureus.organs import ToolExchange
+
+
+@dataclass(frozen=True)
+class RecallEvidence:
+    """Keep the source checks for a query with its original conversation."""
+
+    session: str
+    scope: SummaryScope | None
+    hits: tuple[MemoryHit, ...]
 
 
 @dataclass(frozen=True)
@@ -19,6 +29,7 @@ class PlannerContinuation:
     call_counts: tuple[tuple[tuple[str, str], int], ...] = ()
     terminal_wait: int | None = None
     remembered: set[str] = field(default_factory=set, compare=False)
+    recall: tuple[RecallEvidence, ...] = field(default=(), repr=False)
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:
         """判断已执行动作后是否还有下一次决策的额度。"""

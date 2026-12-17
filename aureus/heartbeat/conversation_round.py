@@ -46,7 +46,7 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.persona_growth_runner import PersonaReviewOutcome
-from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
 from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_tool_catalog import PlannerTool
 from aureus.heartbeat.planner_tools import (
@@ -115,6 +115,26 @@ class _RoundRecall:
                 hit.requires_summary_recheck or hit.requires_profile_recheck
             ) and hit not in self.seen:
                 self.seen.append(hit)
+
+
+def _carry_recall(
+    plan: Plan | None,
+    previous: PlannerContinuation | None,
+    job: "_ReplyJob | None" = None,
+    recalled: _Recalled | None = None,
+) -> Plan | None:
+    """Retain query sources across navigation, including queries in the action batch."""
+    if plan is None or plan.continuation is None:
+        return plan
+    evidence = previous.recall if previous else ()
+    if job is not None and recalled:
+        queries = _RoundRecall()
+        for _, hits in recalled:
+            queries.track(hits)
+        if queries.seen:
+            batch = RecallEvidence(job.session_scope, job.summary_scope, tuple(queries.seen))
+            evidence = (*evidence, batch)
+    return replace(plan, continuation=replace(plan.continuation, recall=evidence))
 
 
 def recent_dialogue(
