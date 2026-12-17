@@ -131,7 +131,7 @@
 - Organ: judge (moved from Phase 1, D53).
 - Feedback: record expectations for actions, collect outcomes, calculate error; calculate actual success rates by category as “confidence”.
 - Hormones: anger, joy, hurt, surprise; triggered by events and decay by half-life; push back to maintain boundaries.
-- Empathy (D44): judge reads emotions of other people or animals, raises same emotion in hormones; stronger affinity means stronger response; judge first, then reply.
+- Empathy (D44) responds to emotion in other people or animals. Higher affinity strengthens the response. D400 defines how Planner reports the evidence.
 - Mood: driven by accumulated hormones, action outcomes, and bodily state; decays and can explain its causes.
 - Persona growth: overnight organization after writing diary reviews the day's experiences and adjusts mutable persona, behavior style, and expression style by rules (D81).
 - Agenda: commitments, follow-ups, and its own small tasks.
@@ -146,10 +146,10 @@
 | Step | Scope | Acceptance | Status |
 |---|---|---|---|
 | 2.1 | Feedback `feedback`: record expectation before action and outcome afterward; calculate error; actual success rate per category as confidence; missing expectation means impulse; unclear outcome is unknown | On simulated tasks, stated confidence gradually approaches actual success rate | Complete (2026-11-19, D67: independent `feedback_records` table, fixed categories, last 50 records; simulated task ECE was lower later than early on, measured over 20 seeds: mean 0.16 for first 10 rounds and 0.053 for later 100 rounds; real-reply categories connected after 2.2) |
-| 2.2 | Judge organ `judge`: return structured suggestions (who, what emotion, intensity, confidence); malformed output means no judgment; do not call at low-power or overdraw-protection tiers | Malformed output does not affect reply; no call at lower tiers | Complete (2026-11-19, implementation in D68: report another person's emotion and whether it targets the bot in one call; entire call discarded if either fails; not called from low-power tier, counted as optional, runs before planning and reply, result only in timeline, disabled by default) |
+| 2.2 | Structured emotional judgment for hormones and empathy | Preserve the action on malformed output and skip judgment at low-power and overdraw-protection tiers | Complete (D68, integrated into Planner under D400) |
 | 2.3 | Hormones `hormones`: anger, joy, hurt, surprise; event-triggered, decay by half-life; push back to maintain boundaries; remove old four neurotransmitters (D66) | Get angry and push back when mocked as an AI, calm down later, and explain why (move “become cautious after repeated failures” to 2.6, D69) | Complete (D69, 2026-11-19) |
 | 2.4 | Relationship impressions and affinity (D66): maximum 100; harder to rise at high values and harder to fall at low values; sourced from initial value, interaction volume, and interaction quality | Affinity never reaches 0 or 100; spamming does not increase affinity | Complete (D71) |
-| 2.5 | Empathy (D44): judge first, then reply; higher affinity makes empathy stronger; cap and decay | The same sad message causes more hurt for someone with high affinity than a stranger; spamming does not create emotion | Complete (D72) |
+| 2.5 | Empathy (D44) increases with affinity and has a cap and decay | The same sad message causes more hurt for someone with high affinity than a stranger; spamming does not create emotion | Complete (D72) |
 | 2.6 | Mood `mood`: driven by accumulated hormones, action outcomes, and bodily state; decays and can explain its causes | Ask why it is in a certain mood; it becomes cautious after repeated failures and gradually recovers after success (moved from 2.3, D69) | Complete (D73) |
 | 2.7 | Agenda `agenda`: commitments, follow-ups, and its own small tasks (social need moved to 2.8, D74) | Heartbeat reminds it of due tasks; commitments are completed or their reason explained | Complete (D74) |
 | 2.8 | Social need (moved from 2.7) and proactive contact with user (off by default, D66, D74, D76): when social need is high or a commitment is due, code gates it and planner decides whether to speak | It can give a real reason for every proactive contact; retreats if ignored instead of spamming | Complete (2026-11-20, D76, D78; full checks 1772 passed, Claude review passed; see `docs/tasks/2.8.md`) |
@@ -246,7 +246,7 @@ Merged locally: [learning and memory page sections](tasks/3.15-resource-console.
 
 The maintainer later **deferred new UI design for the relationship graph**: retain merged code; do not add visual redesign. Relationship data, backend authorization, and non-graphical management remain in item 4; learning, maintenance, package interoperability, and platform-history boundaries continue.
 
-Item 19 automatically enables according to the actual embedded route per D107. Item 20 follows [D109 expression, jargon, and defaults task](tasks/3.15-language-policy.md), separately accepting unaudited use, continuous learning, and current-parameter mapping. Item 21 follows [D400](tasks/supplemental.md#one-round-planning-and-judgment) (in progress). Planner returns the action and emotional judgment in one response. A missing report must leave the action usable and Heartbeat must apply valid evidence once.
+Item 19 automatically enables according to the actual embedded route per D107. Item 20 follows [D109 expression, jargon, and defaults task](tasks/3.15-language-policy.md), separately accepting unaudited use, continuous learning, and current-parameter mapping. Item 21 follows [D400](tasks/supplemental.md#one-round-planning-and-judgment) (complete offline, pending in-product acceptance). Planner returns the action and emotional judgment in one response. A missing report must leave the action usable and Heartbeat must apply valid evidence once.
 
 ### 3.16–3.153 · Phase 3 Evolution and Closure Milestones (Complete)
 > Detailed history of late Phase 3 interaction alignment, performance improvements, plugin host, and database migrations remains in Git history and corresponding task documents; this section retains only the structured milestone index.

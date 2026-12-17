@@ -293,7 +293,7 @@ excess entries to avoid relying on a helper's in-place sorting.
 
 ## One-round planning and judgment
 
-Status: Ready for Implementation
+Status: Complete offline on local `main` in `67990287`. Maintainer restart and in-product acceptance pending.
 
 Design: D400, Phase 3.15 item 21. Read D68, D110, D117, D345, D394, the behavior handbook, and the conversation and tool dispatch paths.
 
@@ -305,20 +305,25 @@ A direct chat decision and its optional emotional assessment share one Planner r
 
 - Enable the new field only for real incoming conversations when [judge] enabled and judge_allowed permit. Exclude callbacks, timed rechecks without new messages, lobby, initiative and subagents. No dedicated Judge binding is required. Use the same approved Planner context. Bound same-session history guidance with context_messages and respect state_context_enabled and roleplay. Do not add readings or history to Planner for judgment. Retire the separate timeout, accepting the old setting on load.
 - Pass judgment guidance through build_plan_prompt as judgment_instruction (str, default empty). Share build_judgment_instruction(context_messages: int, state_context_enabled: bool, *, multiple_senders: bool = False) from heartbeat/context.py with prompt preview. Include actual record numbers when needed, including viewport mode. Use a compact immutable instruction. Preserve existing saved prompt compatibility without injecting old standalone JSON-only directions.
-- Use with_judgment (bool, default False) on PlannerTool.definition and dispatch_planner_tools. Offer a judgment object alongside reply, stop, wait or robot_mark. Describe others and toward_me once in the prompt. Keep the schema compact. Strip the optional field before action validation and deduplication. Carry a validated Judgment or None in Plan.judgment. Ignore unrequested reports. Invalid or absent reports never invalidate a valid action or cause a retry. Keep the first accepted decision's report for combined reply plus wait/stop. Never expose it to Replier, the public conversation or tool history.
+- Use with_judgment (bool, default False) on PlannerTool.definition and PlannerToolLoopConfig. The caller deducts fixed prompt and schema costs from the context budget before calling build_plan_prompt. Offer a judgment object alongside reply, stop, wait or robot_mark. Describe others and toward_me once in the prompt. Keep the schema compact. Strip the optional field before action validation and deduplication. Carry a validated Judgment or None in Plan.judgment. Ignore unrequested reports. Invalid or absent reports never invalidate a valid action or cause a retry. Keep the first accepted decision's report for combined reply plus wait/stop. Never expose it to Replier, the public conversation or tool history.
 - Heartbeat owns adoption. Replace the independent Judge request and task lifecycle with completed suggestions. Keep source and round checks, private timeline provenance, invalidation, hormone, empathy, affinity and social ledger effects, and the original start-of-turn snapshot. Register once on the first accepted single-sender decision even if silent or Replier fails. For mixed senders use only the verified selected target on the successful final reply, including review changes. Never attribute a different sender's evidence to them. Keep missing or malformed assessment failures private and free of state effects. No valid decision means no assessment.
 - Update Planner preview, model topology, configuration help, and the incoming-round diagram. Preserve historical events and separate checks for session notes, expression quality and persona changes.
 
 ### Self-check
 
-- [ ] Verify one Planner call for direct reply and silence, one-tool limits, combined decisions, malformed and omitted assessment, low tiers and off switch.
-- [ ] Exercise source attribution, authorization loss, cancellation, review, side effects and timing with fabricated inputs.
-- [ ] Verify prompt, settings, routing and console coverage, targeted lint and type checks, handbook and document checks.
+- [x] `test_judging_flow.py` and `test_planner_tools.py` exercise direct reply and silence, a one-call budget, combined decisions, malformed and omitted reports, effective energy tier and off switch.
+- [x] `test_inbox_reply_review.py` changes recipient after a veto and rejects evidence for the previous recipient. `test_hormones_flow.py`, `test_empathy_flow.py`, `test_affinity_flow.py` and QQ replay cover timing, private attribution and downstream behavior. Halt, cancellation and permission changes discard unadopted suggestions.
+- [x] The combined offline run passed 1,404 tests in 64 files with 87 warnings, including model routing, simulated HTTP, configuration compatibility and preview checks. Console checks passed 364 tests, TypeScript and architecture rules. The rebuilt package verified all 182 assets.
+- [x] All 11 import contracts, backend guardrails, handbook export, document hygiene and diff checks passed. Ruff formatting passed 41 Python files. Lint passed all 39 application and test files. Two translation tables retain pre-existing long lines. Pyright passed 40 files. Checking `planner_tools.py` alone stalled as at the prior baseline and was stopped without a result.
 
 ### Out of scope
 
-No changes to persona, model providers, normal planning budgets, unrelated Judge consumers, or live acceptance. Do not start the application or contact models.
+Persona, provider settings, ordinary tool budgets and independent Judge checks remain unchanged. No live models or user data were used.
 
 ### Acceptance Review
 
-Pending offline checks and local review.
+Approved for local integration. The assessment shares a decision tool and is removed before action validation, history replay and duplicate detection. Invalid assessment data inside a valid tool call cannot request another planning step. The model still has to return syntactically valid tool arguments. Heartbeat retains ownership of state. A revised mixed-sender reply uses the final verified target. Supplied source IDs outside its scope cannot trigger effects.
+
+The project token estimator compared Planner prompt text, its six tool parameter schemas and the former Judge prompt and persona on fabricated messages. With no history, input fell from 2,626 to 2,492 estimated tokens. With five history messages it fell from 2,935 to 2,647. Both comparisons exclude the unchanged Planner system context, transport overhead and output tokens. Real provider usage and elapsed time remain unmeasured. Retrieval and Replier vetoes may still require more planning.
+
+After restart, check a direct reply and a silent decision. Look for a single Planner call and the corresponding private judgment in the round. A later turn should reflect applicable emotional changes. Existing `judge_task` overrides remain stored and inactive.
