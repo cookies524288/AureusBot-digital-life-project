@@ -21,7 +21,7 @@
 | Core principles (independent process / no decoration / organs only advise / clock / data root) | D1, D5, D6, D26, D28, D31, D38 | [Archive D1–D200](decisions-archive-d1-d200.md) |
 | Development and delivery workflow (design-implementation-review / no fallbacks / small serial merges / model responsibilities) | D75, D77, D78, D102–D104, D112 | [Archive D1–D200](decisions-archive-d1-d200.md) |
 | Memory and learning (working-memory boundaries / reranker / hybrid retrieval / corpus curation / `focus` curated working memory / online-learning alignment) | D125, D218, D293, D294, D296, D336, D337, D345, D356, D359, D360, D372, D373 | Archive + this page |
-| Relationships, monologue, and expression (social ledger / inner monologue / session prompts / tone correction / profile recall and relationship semantics / typo frequency) | D295, D297–D299, D301–D304, D309, D320, D354, D357, D358 | This page |
+| Relationships, monologue, and expression (social ledger / inner monologue / session prompts / tone correction / profile recall and relationship semantics / typo frequency) | D295, D297–D299, D301–D304, D309, D320, D354, D357, D358, D394 | This page |
 | Human-like behavior and active drives (expectation gaps / multiple targets / weariness / circadian rhythm / global boredom / flow coupling / minimal lobby wake-up closure) | D338, D341–D345 | This page |
 | Planner subagents and non-blocking background dispatch (slim main planner / single-round concurrency and waiting / dependency switch) | D339 | This page |
 | Planner simulated-platform frontend UI (pseudo-CLI paged viewport / cross-platform directory / native actions / monitor pseudo-CLI window / viewport synchronization and wake-up) | D340, D345, D355, D360 | This page |
@@ -665,3 +665,7 @@ SQLite Alembic revision 0021 forcibly exited the process after two DDL statement
 ### D393 · Use English for Project Communication and Progress (2026-12-17)
 
 Use English for project communication, progress records, development documents, commit messages, code comments, and docstrings. Keep the main README and user-facing UI text in Chinese. A single working language keeps new decisions, handoffs, and progress updates consistent across the project. This rule applies going forward and does not require rewriting historical records or changing runtime language behavior. [Collaboration guidelines](../AGENTS.md#project-language-d393).
+
+### D394 · Keep the Planner's addressee judgment in the prompt (2026-12-17)
+
+Requiring an explicit addressee classification can reject a valid reply. Ask the Planner to consider who is being addressed before deciding whether and how to reply. Remove `addressed_to_me` from the tool declaration, Plan, new metadata and replyer context. This supersedes D180's normalization of that field. Ignore the retired argument on legacy `reply` calls. Preserve D358 monologue behavior and all unrelated validation. See [supplemental task](tasks/supplemental.md#planner-addressee-guidance).

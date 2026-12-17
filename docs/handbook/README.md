@@ -5,6 +5,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Task | Where to look | Searchable names |
 |---|---|---|
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
+| Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |
 | Verify incoming-message evidence and execution permissions for session notes | [Backend · Behavior and Activity](behavior.md) | `PlannerSessionNotes`, `note_evidence_ref`, `SessionSettingsStore.bot_change` |
 | Adjust cross-session handoff for high-priority messages | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `priority_handoff_enabled`, `is_priority` |
 | Verify suspended-residence recovery and original time limits after a temporary cross-session handoff | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `InboxAttention.has_suspended`, `resume_suspended` |
