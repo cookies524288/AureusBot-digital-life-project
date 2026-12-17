@@ -147,6 +147,8 @@ def _describe_state(
         )
         lines.append(f"{energy}，信心 {state.confidence_note}")
     lines.extend(self._describe_signals())
+    if recall := self._conversation.recall.describe_recall():
+        lines.append(recall)
     levels = self._hormone_levels(empathy)
     if levels is not None:
         lines.append(

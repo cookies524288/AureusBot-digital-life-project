@@ -396,7 +396,9 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["none", "unlink", "disable", "relationship", "budget"])
+@pytest.mark.parametrize(
+    "change", ["none", "unlink", "disable", "relationship", "budget", "large_context"]
+)
 async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -426,6 +428,9 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
     organs = ReplyOrgans()
     sent = []
     config = HeartbeatConfig(split_reply_enabled=False, focus_working_memory_enabled=False)
+    memory = MemoryConfig(heuristic_profile_max_results=5)
+    if change == "budget":
+        memory = memory.model_copy(update={"max_recall_chars": 100})
     heart = Heartbeat(
         clock=clock,
         timeline=timeline,
@@ -434,7 +439,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         config=config,
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
-        memory_config=MemoryConfig(heuristic_profile_max_results=5),
+        memory_config=memory,
         inbox_store=store,
         people=people,
         working_memory=WorkingMemory(timeline, config),
@@ -444,12 +449,13 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
     heart.wake_up()
     focus_text = "用于合成预算回放的近期经历，仍保留原件。" * 18
     focus_records = []
-    if change == "budget":
+    if change in {"budget", "large_context"}:
         for number in range(3):
             focus_records.append(
                 timeline.append("message", f"{number} {focus_text}", ActorType.USER)
             )
-    own = "当前平台最新画像保留完整正文" * 2
+    # The linked brief, including its heading, must exceed the 100-character minimum.
+    own = "当前平台最新画像保留完整正文" * 3
     linked = "关联平台当前画像保留完整正文" * 2
     stable = "同批第二人只有关系状态"
     previous = "当前平台较旧的版本"
@@ -561,9 +567,9 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         [planner] = [request for request in organs.requests if request.context["task"] == "plan"]
         text = dialogue_text(planner)
         assert (own in text) is (change != "budget")
-        assert (linked in text) is (change in {"none", "relationship"})
+        assert (linked in text) is (change in {"none", "relationship", "large_context"})
         assert (stable in text) is (change not in {"budget", "relationship"})
-        if change == "none":
+        if change in {"none", "large_context"}:
             assert text.index(own) < text.index(linked)
         assert all(marker not in text for marker in (previous, unrelated, third, owner))
         assert loaded_batches == [(f"{own}；{linked}", stable)]
@@ -574,14 +580,14 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         assert unrelated not in reply_text and owner not in reply_text
         assert (linked in reply_text) is (change not in {"unlink", "disable"})
         assert own in reply_text and previous not in reply_text
-        if change == "budget":
+        if change in {"budget", "large_context"}:
             heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
             assert len(f"{heading}\n{focus_json}") >= 900
             assert {record.content for record in focus_records} <= {
                 item["content"] for item in json.loads(focus_json)["近期焦点"]
             }
             assert all(timeline.get(record.id) == record for record in focus_records)
-            assert "人物画像（简略）" not in text
+            assert ("人物画像（简略）" in text) is (change == "large_context")
         assert sent
         for account in ("2000", "2001", "3000", "4000"):
             original = people.historical_record(

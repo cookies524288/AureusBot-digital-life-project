@@ -54,6 +54,11 @@ async def test_busy_turn_preserves_natural_recall(
     assert passage in dialogue_text(reply)
     assert (fact_text in dialogue_text(reply)) is query
     assert len(continued) == int(query)
+    status = rig._conversation.recall.describe_recall()
+    assert "自动召回候选 2 条，已送入规划器 2 条" in status
+    assert "事实 1 条" in status
+    assert ("主动查询 1 次，候选 2 条，可见 2 条" in status) is query
+    assert "木卫二" not in status and paragraph.encode() not in status
     with closing(open_connection(env.database)) as conn:
         assert dict(conn.execute("SELECT item_key, reinforce_count FROM memory_reinforcement")) == {
             paragraph.encode(): 1,
@@ -81,6 +86,10 @@ async def test_natural_recall_budget_charges_only_complete_entries(
     )
     await env.exchange(rig)
     plan, reply = env.organs.requests
+    status = rig._conversation.recall.describe_recall()
+    assert "候选 10 条" in status and "空间不足" in status
+    assert ("已送入规划器 0 条" if budget == 100 else "已送入规划器 3 条") in status
+    assert "合成黑话" not in status and "甲" not in status
     for request in (plan, reply):
         prompt = dialogue_text(request)
         assert "合成黑话" in prompt
@@ -150,6 +159,10 @@ async def test_brief_profile_shares_only_the_natural_recall_budget(
     plan = dialogue_text(env.organs.requests[0])
     assert text in plan
     assert (profile in plan) is (budget == 900)
+    status = rig._conversation.recall.describe_recall()
+    assert ("简略画像 1 条" in status) is (budget == 900)
+    assert ("空间不足" in status) is (budget == 125)
+    assert "小青" not in status and "alice" not in status and profile not in status
 
 
 async def _profile_hit(
@@ -211,9 +224,11 @@ async def test_explicit_profile_verified_through_delivery(
     if change == "none":
         [reply] = remaining
         assert hit.text in dialogue_text(reply) and summary not in dialogue_text(reply)
+        assert "主动查询 1 次，候选 1 条，可见 1 条" in rig._conversation.recall.describe_recall()
     else:
         assert not remaining
         assert not env.sent
+        assert "来源已变化" in rig._conversation.recall.describe_recall()
 
 
 @pytest.mark.asyncio

@@ -393,8 +393,13 @@ class ConversationFlow:
         register_judgment: Callable[["_PendingJudgment"], None] | None,
     ) -> _ThoughtOutcome:
         """一次性回合持有按需选图任务，取消时一并收回。"""
+        self.recall.begin_turn()
         async with AsyncExitStack() as cleanup:
-            return await self._generate_reply_in_scope(job, register_judgment, cleanup)
+            try:
+                return await self._generate_reply_in_scope(job, register_judgment, cleanup)
+            except asyncio.CancelledError:
+                self.recall.status.phase = "本轮规划已中止"
+                raise
 
     async def _generate_reply_in_scope(
         self,
@@ -519,6 +524,7 @@ class ConversationFlow:
                 else _ThoughtOutcome(plan=plan, declined=True)
             )
         except _SummaryRecallChangedError:
+            self.recall.status.phase = "来源已变化，本轮已中止"
             if job.round_trace is not None:
                 job.round_trace.actions[:] = [
                     action

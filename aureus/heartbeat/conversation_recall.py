@@ -17,6 +17,7 @@ from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
+from aureus.heartbeat.conversation_recall_status import RecallStatus
 from aureus.heartbeat.conversation_round import (
     _PREFETCH_PROFILE_LIMIT,
     _Heard,
@@ -32,6 +33,7 @@ from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallResult,
     PersonProfileSummary,
     PrefetchKey,
+    format_brief_profiles,
     format_heuristic_recall,
 )
 from aureus.heartbeat.inbox_store import ConversationKey
@@ -104,6 +106,23 @@ class ConversationRecall:
         self._context = context
         self._feedback = feedback
         self._capabilities = capabilities
+        self.status = RecallStatus()
+
+    def describe_recall(self) -> str:
+        """Render the in-memory foreground status without reading any source records."""
+        return f"记忆召回：{self.status.describe()}。"
+
+    def begin_turn(self) -> None:
+        """Clear previous counts before any new turn can be interrupted."""
+        self.status = RecallStatus(phase="本轮尚未发出规划请求")
+        if self._memory is None:
+            self.status.automatic = "未连接记忆索引"
+        elif not self._memory_config.enabled:
+            self.status.automatic = "记忆索引已关闭"
+        elif not self._memory_config.recall_enabled:
+            self.status.automatic = "回复记忆检索已关闭"
+        elif not self._memory_config.heuristic_recall_enabled:
+            self.status.automatic = "自动召回已关闭"
 
     @property
     def natural_recall_chars(self) -> int:
@@ -131,23 +150,54 @@ class ConversationRecall:
             self.natural_recall_chars,
         )
         recall.automatic = (heuristic.words, memories) if memories else None
+        status = self.status
+        status.candidates = len(heuristic.memories) + len(heuristic.facts) + len(heuristic.profiles)
+        status.eligible = len(current) + len(facts)
+        status.selected = len(memories) + len(shown_facts)
+        status.facts = len(shown_facts)
+        status.automatic_failed = heuristic.lookup == "failed"
+        if heuristic.lookup == "completed":
+            status.automatic = "自动召回没有匹配"
         return text, (*memories, *shown_facts)
 
+    async def brief_profiles(
+        self, job: _ReplyJob, heuristic: HeuristicRecallResult | None, used: int
+    ) -> str:
+        """Check the current page, then count only profiles in the formatted block."""
+        key = job.recall_key
+        self.status.profiles = self.status.eligible_profiles = 0
+        if not (heuristic and heuristic.profiles and key and self._can_recall_profiles()):
+            return ""
+        window = job.window_people
+        allowed = tuple(p for p in heuristic.profiles if window is None or p.person_id in window)
+        profiles = await asyncio.to_thread(self._current_profile_summaries, key, allowed)
+        if not profiles or not self._route_allowed_for_recall(key):
+            return ""
+        self.status.eligible_profiles = len(profiles)
+        block, self.status.profiles = format_brief_profiles(
+            profiles, self.natural_recall_chars - used - (2 if used else 0)
+        )
+        return block
+
     async def call_with_recall(
-        self, request: OrganRequest, call: OrganCall, natural: set[str], remembered: set[str]
+        self,
+        request: OrganRequest,
+        call: OrganCall,
+        natural: set[str],
+        remembered: set[str],
+        *,
+        status: RecallStatus | None = None,
+        clipped: set[str] | None = None,
     ) -> OrganResponse:
         """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
-        if self._memory is None or not self._memory_config.reinforcement_enabled:
-            return await call(request)
-        shown = natural.union(
+        visible = {
             span.key
             for exchange in request.tool_history
             for result in exchange.results
             if isinstance(result.content, MemoryToolText)
             for span in result.content.spans
-        ).difference(remembered)
-        if not shown:
-            return await call(request)
+        }
+        shown = natural.union(visible).difference(remembered)
         sent = False
         try:
             response = await call(request)
@@ -160,7 +210,17 @@ class ConversationRecall:
             sent = rejection.sent
             raise
         finally:
-            if sent:
+            if status is not None:
+                status.phase = "" if sent else "规划请求未发出"
+                status.query_visible = len(visible) if sent else 0
+                status.query_pending = False
+                status.previewed = bool(clipped and clipped.difference(visible))
+            if (
+                sent
+                and shown
+                and self._memory is not None
+                and self._memory_config.reinforcement_enabled
+            ):
                 await self._memory.reinforce_recall(shown)
                 remembered.update(shown)
 
@@ -341,7 +401,7 @@ class ConversationRecall:
         if not self._route_allowed_for_recall(key):
             return HeuristicRecallPayload()
 
-        async def memory() -> tuple[tuple[MemoryHit, ...], tuple[MemoryHit, ...]]:
+        async def memory() -> HeuristicRecallPayload:
             if (
                 not (words or impression)
                 or not self._can_recall()
@@ -350,12 +410,12 @@ class ConversationRecall:
                     or _self_recall(records[-1].content)
                 )
             ):
-                return (), ()
+                return HeuristicRecallPayload()
             person_id = _person_id_of(records[-1])
             if _self_recall(records[-1].content) and any(
                 record.actor_id != records[-1].actor_id for record in records
             ):
-                return (), ()
+                return HeuristicRecallPayload()
             window = self._window_people(key[0], records)
             hits = await self._search_memory(
                 words,
@@ -370,7 +430,7 @@ class ConversationRecall:
                 query=impression,
                 window=window,
             )
-            facts = None
+            facts: Sequence[MemoryHit] | None = ()
             if self._memory_config.heuristic_fact_max_results:
                 facts = await self._search_memory(
                     words,
@@ -385,7 +445,7 @@ class ConversationRecall:
                     query=impression,
                     window=window,
                 )
-            return tuple(hits or ()), tuple(facts or ())
+            return HeuristicRecallPayload.from_search(hits, facts)
 
         async def profiles() -> tuple[PersonProfileSummary, ...]:
             return (
@@ -394,8 +454,8 @@ class ConversationRecall:
                 else ()
             )
 
-        (memories, facts), summaries = await asyncio.gather(memory(), profiles())
-        return HeuristicRecallPayload(memories, summaries, facts)
+        payload, summaries = await asyncio.gather(memory(), profiles())
+        return replace(payload, profiles=summaries)
 
     def _can_recall(self) -> bool:
         return (
@@ -482,7 +542,9 @@ class ConversationRecall:
                 if self.heuristic_prefetch.has(key, ids):
                     self.heuristic_prefetch.cancel(key)
                 else:
-                    return HeuristicRecallResult(words, (), (), ids, self._clock.now(), ())
+                    return HeuristicRecallResult(
+                        words, (), (), ids, self._clock.now(), lookup="failed"
+                    )
             if result is None:
                 self.heuristic_prefetch.cancel(key)
             if not self._route_allowed_for_recall(key):
@@ -512,7 +574,7 @@ class ConversationRecall:
                 fact_only=False,
                 semantic=False,
             )
-            facts = None
+            facts: Sequence[MemoryHit] | None = ()
             if self._memory_config.heuristic_fact_max_results:
                 facts = await self._retrieve(
                     job,
@@ -521,8 +583,8 @@ class ConversationRecall:
                     fact_only=True,
                     semantic=False,
                 )
-            return HeuristicRecallResult(
-                words, tuple(memories or ()), (), ids, self._clock.now(), tuple(facts or ())
+            return HeuristicRecallPayload.from_search(memories, facts).result(
+                words, ids, self._clock.now()
             )
         payload = await self._load_heuristic(
             words,
@@ -532,9 +594,7 @@ class ConversationRecall:
             job.summary_scope,
             job.legacy_user_extractions,
         )
-        return HeuristicRecallResult(
-            words, payload.memories, payload.profiles, ids, self._clock.now(), payload.facts
-        )
+        return payload.result(words, ids, self._clock.now())
 
     @staticmethod
     def _window_people(

@@ -34,7 +34,6 @@ from aureus.heartbeat.conversation_round import (
 )
 from aureus.heartbeat.dialogue_format import planning_trigger, viewport_messages
 from aureus.heartbeat.emoji_selection import EmojiSelector
-from aureus.heartbeat.heuristic_recall import HeuristicRecallPayload, format_heuristic_recall
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
@@ -235,6 +234,7 @@ class ConversationPlanning:
         screen: str = "",
     ) -> Plan | None:
         """在不带会话身份的大厅内运行规划工具。"""
+        self._recall.begin_turn()
         tools = self._lobby_tools(platforms)
         request = OrganRequest(
             self._config.plan_organ,
@@ -276,7 +276,7 @@ class ConversationPlanning:
             if record_context is not None:
                 record_context(current)
             response = await self._recall.call_with_recall(
-                current, self._call, set(), continuation.remembered
+                current, self._call, set(), continuation.remembered, status=self._recall.status
             )
             await self._recall.require_continuation(continuation)
             return response
@@ -310,6 +310,8 @@ class ConversationPlanning:
             CallRejectedError,
             _SummaryRecallChangedError,
         ) as error:
+            if isinstance(error, _SummaryRecallChangedError):
+                self._recall.status.phase = "来源已变化，本轮已中止"
             logger.warning("大厅规划未完成：%s", type(error).__name__)
             return None
         return _carry_recall(plan, continuation)
@@ -609,8 +611,16 @@ class ConversationPlanning:
         if run is not None:
             run.is_planning = True
 
+        status = self._recall.status
+        preview = self._config.tool_result_preview_chars
+        clipped: set[str] = set()
+
         async def retrieve(
-            words: tuple[str, ...], limit: int | None, *, target: _RoundRecall = recall
+            words: tuple[str, ...],
+            limit: int | None,
+            *,
+            target: _RoundRecall = recall,
+            direct: bool = True,
         ) -> tuple[str, _Recall] | None:
             with _time_phase(job, "memory_recall_ms"):
                 hits = await self._recall._retrieve(
@@ -619,46 +629,35 @@ class ConversationPlanning:
                     self._memory_config.query_default_limit if limit is None else limit,
                     all_people=True,
                 )
+                if direct:
+                    status.queries += 1
                 if hits is None:
+                    if direct:
+                        status.query_failed = True
                     return None
+                verified = await self._recall._verified_memory(job.summary_scope, hits)
                 content, current_hits = format_recall_hits(
-                    words,
-                    await self._recall._verified_memory(job.summary_scope, hits),
-                    self._timezone,
-                    track_sources=True,
+                    words, verified, self._timezone, track_sources=True
                 )
+                if direct:
+                    clipped.update(
+                        status.record_query(
+                            len(hits), len(verified), len(current_hits), content, preview
+                        )
+                    )
                 target.track(current_hits)
                 return content, (words, current_hits)
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             request = await self._context._with_vision(job, request)
-            key = job.recall_key
-            if heuristic and heuristic.profiles and key and self._recall._can_recall_profiles():
-                window = job.window_people
-                allowed = tuple(
-                    item
-                    for item in heuristic.profiles
-                    if window is None or item.person_id in window
-                )
-                profiles = await asyncio.to_thread(
-                    self._recall._current_profile_summaries, key, allowed
-                )
-                if profiles and self._recall._route_allowed_for_recall(key):
-                    block, _, _ = format_heuristic_recall(
-                        heuristic.words,
-                        HeuristicRecallPayload(profiles=profiles),
-                        self._timezone,
-                        self._recall.natural_recall_chars
-                        - len(heuristic_recall)
-                        - (2 if heuristic_recall else 0),
-                    )
-                    if block:
-                        request = replace(request, prompt=join_prompt([request.prompt, block]))
+            block = await self._recall.brief_profiles(job, heuristic, len(heuristic_recall))
+            if block:
+                request = replace(request, prompt=join_prompt([request.prompt, block]))
             await self._recall._require_current_recall(job, recall)
             if job.viewport_record_context is not None:
                 job.viewport_record_context(request)
             response = await self._recall.call_with_recall(
-                request, self._call, shown_keys, remembered
+                request, self._call, shown_keys, remembered, status=status, clipped=clipped
             )
             await self._recall._require_current_recall(job, recall)
             return response
@@ -720,7 +719,7 @@ class ConversationPlanning:
                     ),
                     partial(
                         dispatch_planner_tools,
-                        retrieve=retrieve,
+                        retrieve=partial(retrieve, direct=False),
                         read_history=read_scoped_history if options.platform_history else None,
                         chat_lookup=chat_lookup if options.chat_operations else None,
                         session_note=foreground_note,
@@ -750,7 +749,7 @@ class ConversationPlanning:
                 child_recall = _RoundRecall()
                 execute = partial(
                     dispatch_planner_tools,
-                    retrieve=partial(retrieve, target=child_recall),
+                    retrieve=partial(retrieve, target=child_recall, direct=False),
                     read_history=read_scoped_history if child_options.platform_history else None,
                     chat_lookup=chat_lookup if child_options.chat_operations else None,
                     session_note=notes.bind(delegate_authorized) if notes is not None else None,
