@@ -162,7 +162,7 @@ def _console_browser(profile: Path, origin: str, width: int, height: int) -> Ite
         stderr=subprocess.DEVNULL,
     )
     try:
-        with connect(_console_debug_socket(profile), proxy=None) as connection:
+        with connect(_debug_socket(profile, process), proxy=None) as connection:
             browser = Browser(connection, origin)
             browser.command("Page.enable")
             browser.command("Emulation.setFocusEmulationEnabled", enabled=True)
@@ -185,18 +185,6 @@ def _set_motion_preference(browser: Browser, *, reduced: bool) -> None:
         "Emulation.setEmulatedMedia",
         features=[{"name": "prefers-reduced-motion", "value": value}],
     )
-
-
-def _console_debug_socket(profile: Path) -> str:
-    """Chrome 在 Windows 写端口文件时暂时独占，等写完后再读取。"""
-    deadline = monotonic() + 10
-    while True:
-        try:
-            return _debug_socket(profile)
-        except PermissionError as error:
-            if error.filename != str(profile / "DevToolsActivePort") or monotonic() >= deadline:
-                raise
-            sleep(0.02)
 
 
 @pytest.fixture

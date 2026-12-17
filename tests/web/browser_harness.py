@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
 import sys
 from http.client import HTTPConnection
 from pathlib import Path
@@ -70,13 +71,50 @@ def _chrome() -> str:
     pytest.skip("浏览器验收需要 Chrome、Chromium 或 Edge")
 
 
-def _debug_socket(profile: Path) -> str:
+def _debug_port(profile: Path, process: subprocess.Popen[bytes]) -> int:
+    """Share one startup deadline across file creation and Windows exclusive writes."""
     port_file = profile / "DevToolsActivePort"
     deadline = monotonic() + 10
-    while not port_file.exists():
-        assert monotonic() < deadline, "独立浏览器未启动调试端口"
-        sleep(0.05)
-    port = int(port_file.read_text(encoding="utf-8").splitlines()[0])
+    locked: PermissionError | None = None
+    while True:
+        code = process.poll()
+        if code is not None:
+            raise AssertionError(
+                f"Chromium exited with code {code} before the debug port was ready"
+            )
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            message = "Chromium still running after 10 seconds without a readable debug port"
+            if locked is not None:
+                locked.add_note(message)
+                raise locked
+            raise AssertionError(message)
+        try:
+            contents = port_file.read_text(encoding="utf-8")
+        except FileNotFoundError as error:
+            if error.filename != str(port_file):
+                raise
+            contents = ""
+        except PermissionError as error:
+            if error.filename != str(port_file):
+                raise
+            locked = error
+            sleep(min(remaining, 0.02))
+            continue
+        if not contents:
+            locked = None
+            sleep(min(remaining, 0.05))
+            continue
+        first = contents.splitlines()[0]
+        if first.isascii() and first.isdecimal() and len(first) <= 5:
+            port = int(first)
+            if 1 <= port <= 65535:
+                return port
+        raise ValueError("Chromium published an invalid debug port")
+
+
+def _debug_socket(profile: Path, process: subprocess.Popen[bytes]) -> str:
+    port = _debug_port(profile, process)
     connection = HTTPConnection("127.0.0.1", port, timeout=5)
     try:
         connection.request("GET", "/json/list")
