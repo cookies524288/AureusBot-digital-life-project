@@ -350,6 +350,16 @@ def _run_bench_serial(
     )
 
 
+def _load_report(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read one report without conflating invalid evidence with a missing run."""
+    try:
+        return _read_json_object(path.read_bytes()), None
+    except OSError as error:
+        return None, f"无法读取 JSON 报告：{type(error).__name__}"
+    except ValueError as error:
+        return None, f"JSON 报告无效：{error}"
+
+
 def _run_bench_command(
     workdir: Path,
     *,
@@ -412,34 +422,13 @@ def _run_bench_command(
             _tail(completed.stdout),
             _tail(completed.stderr),
         )
-    try:
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        return BackendRun(
-            mode,
-            index,
-            command,
-            None,
-            f"压测报告无法读取：{type(error).__name__}",
-            _tail(completed.stdout),
-            _tail(completed.stderr),
-        )
-    if not isinstance(report, dict):
-        return BackendRun(
-            mode,
-            index,
-            command,
-            None,
-            "压测报告不是 JSON 对象",
-            _tail(completed.stdout),
-            _tail(completed.stderr),
-        )
+    report, report_error = _load_report(report_path)
     return BackendRun(
         mode,
         index,
         command,
         report,
-        None,
+        report_error,
         _tail(completed.stdout),
         _tail(completed.stderr),
     )
@@ -503,22 +492,19 @@ def _run_browser(workdir: Path, runs: int) -> BrowserRun:
     _write_text(workdir / "logs" / "browser.stdout.log", completed.stdout)
     _write_text(workdir / "logs" / "browser.stderr.log", completed.stderr)
     report: dict[str, Any] | None = None
-    if report_path.is_file():
-        try:
-            parsed = json.loads(report_path.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                report = parsed
-        except (OSError, json.JSONDecodeError):
-            report = None
-    error = None
+    errors: list[str] = []
     if completed.returncode != 0:
-        error = f"浏览器基线 pytest 退出码 {completed.returncode}"
-    elif report is None:
-        error = "浏览器基线报告缺失（可能因缺少 Chrome 被跳过）"
+        errors.append(f"浏览器基线 pytest 退出码 {completed.returncode}")
+    if report_path.is_file():
+        report, report_error = _load_report(report_path)
+        if report_error:
+            errors.append(report_error)
+    elif not errors:
+        errors.append("浏览器基线报告缺失（可能因缺少 Chrome 被跳过）")
     return BrowserRun(
         command,
         report,
-        error,
+        "；".join(errors) if errors else None,
         completed.returncode,
         _tail(completed.stdout),
         _tail(completed.stderr),
@@ -770,6 +756,15 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
                         "detail": f"写事务失败计数应为整数 0：failed_count={failed_count!r}。",
                     }
                 )
+            elif "max_held_sample" in stats:
+                peak = stats["max_held_sample"]
+                if not isinstance(peak, dict) or peak.get("result") != "committed":
+                    failures.append(
+                        {
+                            "gate": f"{gate}.failed_count",
+                            "detail": "failed_count 为 0，但最长持有样本未确认提交。",
+                        }
+                    )
             for field in ("max_held_ms", "max_wait_ms"):
                 value = stats.get(field)
                 if not _valid_duration(value):

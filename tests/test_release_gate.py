@@ -94,6 +94,7 @@ def _backend_report(
                     "failed_count": 0,
                     "max_wait_ms": 1.0,
                     "max_held_ms": max_held_ms,
+                    "max_held_sample": {"result": "committed"},
                 }
             }
             if writes
@@ -143,6 +144,23 @@ def _serial_report(*, p95_ms: float = 10.0, non_2xx: int = 0) -> dict[str, Any]:
 
 def _clean_commit() -> dict[str, object]:
     return {"hash": "synthetic-commit", "branch": "synthetic", "dirty": False, "changed_files": 0}
+
+
+def _install_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(release_gate, "_git_info", _clean_commit)
+    monkeypatch.setattr(
+        release_gate,
+        "_run_migration",
+        lambda workdir: {
+            "status": "passed",
+            "aureus_package": _candidate_package(),
+            "from_version": None,
+            "to_version": "0002_background_jobs_read_models",
+            "fresh": True,
+            "backup_created": True,
+            "error": None,
+        },
+    )
 
 
 def _install_fakes(
@@ -196,24 +214,83 @@ def _install_fakes(
         payload = browser if browser is not None else _browser_report()
         return BrowserRun(["fake-browser"], payload, None, 0, "", "")
 
-    monkeypatch.setattr(release_gate, "_git_info", _clean_commit)
-    monkeypatch.setattr(
-        release_gate,
-        "_run_migration",
-        lambda workdir: {
-            "status": "passed",
-            "aureus_package": _candidate_package(),
-            "from_version": None,
-            "to_version": "0002_background_jobs_read_models",
-            "fresh": True,
-            "backup_created": True,
-            "error": None,
-        },
-    )
+    _install_candidate(monkeypatch)
     monkeypatch.setattr(release_gate, "_run_bench_mode", fake_backend)
     monkeypatch.setattr(release_gate, "_run_bench_serial", fake_serial)
     monkeypatch.setattr(release_gate, "_run_browser", fake_browser)
     return calls
+
+
+@pytest.mark.parametrize(
+    ("target", "field", "conflicting", "exit_code", "gate"),
+    [
+        ("default", "failed_count", "1", 0, "backend.default.run1"),
+        ("serial", "p95_ms", "151", 0, "backend.serial.run1"),
+        ("browser", "refresh_ms", "[1001]", 0, "browser.run"),
+        ("browser", "click_ms", "NaN", 0, "browser.run"),
+        ("browser", "tab_ms", "[400]", 7, "browser.run"),
+        ("browser", "", "", 7, "browser.run"),
+        ("default", "", "", 7, "backend.default.run1"),
+    ],
+)
+def test_report_files_cannot_hide_a_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    field: str,
+    conflicting: str,
+    exit_code: int,
+    gate: str,
+) -> None:
+    def run(
+        command: list[str], *, env: dict[str, str], **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        if "--json-report" in command:
+            path = Path(command[command.index("--json-report") + 1])
+            mode = "no_writers" if "--no-writers" in command else "default"
+            if "--serial" in command:
+                mode = "serial"
+            payload = (
+                _serial_report()
+                if mode == "serial"
+                else _backend_report(no_writers=mode == "no_writers")
+            )
+        else:
+            path = Path(env["AUREUS_RELEASE_BROWSER_REPORT"])
+            mode = "browser"
+            payload = _browser_report()
+        raw = json.dumps(payload)
+        if mode == target and field:
+            key = f'"{field}":'
+            assert key in raw
+            raw = raw.replace(key, f"{key} {conflicting}, {key}", 1)
+        path.write_text(raw, encoding="utf-8")
+        return subprocess.CompletedProcess(command, exit_code if mode == target else 0, "", "")
+
+    _install_candidate(monkeypatch)
+    monkeypatch.setattr(release_gate.subprocess, "run", run)
+    assert release_gate.main(["--strict", "--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert [item["gate"] for item in report["failures"]] == [gate]
+    detail = report["failures"][0]["detail"]
+    if exit_code:
+        assert "退出码 7" in detail
+    if field:
+        assert "JSON" in detail
+
+
+@pytest.mark.parametrize("result", ["error", "gate_timeout"])
+def test_zero_failure_count_cannot_hide_a_failed_peak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: str
+) -> None:
+    backend = _backend_report()
+    backend["writes"]["bench.seed_language"]["max_held_sample"] = {"result": result}
+    _install_fakes(monkeypatch, backend=backend)
+    assert release_gate.main(["--workdir", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "release-gate.json").read_text(encoding="utf-8"))
+    assert [item["gate"] for item in report["failures"]] == [
+        f"backend.{mode}.bench.seed_language.failed_count" for mode in ("default", "no_writers")
+    ]
 
 
 def test_backend_thresholds_pass() -> None:
