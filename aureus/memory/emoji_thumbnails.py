@@ -70,6 +70,16 @@ class EmojiThumbnailCache:
         with self._lock:
             return self._cached_bytes(self._usable_directory() / f"{digest}.webp")
 
+    def evict(self, digest: str) -> None:
+        """Remove one derived file without invalidating a concurrent renderer's inventory."""
+        if not _DIGEST.fullmatch(digest):
+            raise ValueError("表情编号无效。")
+        with self._lock:
+            path = self._usable_directory() / f"{digest}.webp"
+            if path.is_symlink():
+                raise OSError("缩略图缓存文件不可用。")
+            path.unlink(missing_ok=True)
+
     @staticmethod
     def _is_thumbnail(path: Path) -> bool:
         """只读文件头和大小确认缓存文件可用，不算内容哈希。"""

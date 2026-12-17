@@ -225,10 +225,6 @@ class BenchEnvironment:
     vector_values: list[tuple[float, ...]]
     first_conversation: ConversationKey
 
-    def thumbnail_path(self, digest: str) -> Path:
-        """派生缩略图缓存的位置；与 EmojiThumbnailCache 的落盘规则一致（3.123 会改快路径）。"""
-        return self.paths.memory_dir / "emoji_thumbnails" / f"{digest}.webp"
-
 
 @dataclass(frozen=True)
 class Endpoint:
@@ -275,6 +271,7 @@ def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
         language.open()
         emojis = EmojiStore(paths.database_file, paths.memory_dir, clock)
         emojis.open()
+        stack.callback(emojis.thumbnails.close)
         index = ExpressionVectorIndex(paths.database_file)
         inbox = InboxStore(paths.database_file, clock)
 
@@ -675,8 +672,7 @@ def _endpoints(
 
     async def thumbnail_cold(client: httpx.AsyncClient, worker: int) -> int:
         identifier, digest = cold_targets[worker % len(cold_targets)]
-        # 删掉派生缩略图，让这次请求走当前代码的未命中路径；原件和数据库不动。
-        environment.thumbnail_path(digest).unlink(missing_ok=True)
+        await asyncio.to_thread(environment.emojis.thumbnails.evict, digest)
         response = await client.get(f"/api/webui/emoji/{identifier}/thumbnail")
         return response.status_code
 

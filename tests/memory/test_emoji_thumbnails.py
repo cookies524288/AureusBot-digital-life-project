@@ -46,3 +46,31 @@ def test_close_is_idempotent(tmp_path: Path) -> None:
     cache = EmojiThumbnailCache(tmp_path, lambda: set())
     cache.close()
     cache.close()
+
+
+def test_evict_validates_digest_and_managed_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = EmojiThumbnailCache(tmp_path, lambda: set())
+    digest = sha256(_image("red")).hexdigest()
+    cache.evict(digest)
+    with pytest.raises(ValueError, match="表情编号无效"):
+        cache.evict(f"../{digest}")
+    monkeypatch.setattr(Path, "is_junction", lambda path: path.name == "emoji_thumbnails")
+    with pytest.raises(OSError, match="缓存目录不可用"):
+        cache.evict(digest)
+
+
+def test_evict_reports_deletion_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = EmojiThumbnailCache(tmp_path, lambda: set())
+    source = _image("blue")
+    digest = sha256(source).hexdigest()
+    thumbnail, _ = cache.render(digest, source)
+
+    def locked(path: Path, *, missing_ok: bool = False) -> None:
+        raise PermissionError("busy")
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    with pytest.raises(PermissionError, match="busy"):
+        cache.evict(digest)
+    assert cache.cached(digest) == thumbnail

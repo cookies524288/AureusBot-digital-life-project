@@ -4,10 +4,12 @@ import asyncio
 import json
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import asdict, replace
 from io import StringIO
 from pathlib import Path
+from threading import Event, Thread, current_thread
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -18,6 +20,90 @@ from aureus.common.sqlite import WritePhases, WriteTiming
 from scripts import bench_web_load as bench
 
 SCALE = bench.Scale(20, 5, 5, 50, 10, 123)
+
+
+@pytest.mark.asyncio
+async def test_cold_thumbnail_waits_for_render_inventory_off_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with bench.open_environment(tmp_path, replace(SCALE, emojis=2)) as environment:
+        cache = environment.emojis.thumbnails
+        first, second = sorted(environment.emojis.thumbnail_digests())
+        original = environment.emojis.read_catalog_media(first)
+        source = environment.emojis.read_catalog_media(second)
+        assert original and source
+        cache.render(first, original)
+        cached = cache.cached_path(first)
+        assert cached
+        targets = [(1, second), (2, first)]
+        cold = next(e for e in bench._endpoints(environment, targets) if e.name == "thumbnail_cold")
+        inventory_ready = Event()
+        attempted = Event()
+        contenders: list[Thread] = []
+        lock = cache._lock
+        inventory = cache._files
+
+        class ObservedLock:
+            def __enter__(self) -> None:
+                if lock.locked():
+                    contenders.append(current_thread())
+                    attempted.set()
+                lock.acquire()
+
+            def __exit__(self, *_args: object) -> None:
+                lock.release()
+
+        def pause_after_inventory() -> dict[str, tuple[Path, int]]:
+            files = inventory()
+            assert first in files
+            inventory_ready.set()
+            assert attempted.wait(timeout=5)
+            return files
+
+        def cold_response(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/api/webui/emoji/2/thumbnail"
+            assert not cached.exists()
+            return httpx.Response(202)
+
+        monkeypatch.setattr(cache, "_lock", ObservedLock())
+        monkeypatch.setattr(cache, "_files", pause_after_inventory)
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(cold_response), base_url=bench.BENCH_ORIGIN
+        ) as client:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                rendering = pool.submit(cache.render, second, source)
+                try:
+                    assert await asyncio.to_thread(inventory_ready.wait, 5)
+                    assert await cold.request(client, 0) == 202
+                finally:
+                    # A direct unlink bypasses the lock and invalidates the renderer's inventory.
+                    attempted.set()
+                assert rendering.result(timeout=5)[1]
+        assert len(contenders) == 1 and contenders[0] is not current_thread()
+        assert cache.cached(first) is None and cache.cached(second)
+        assert environment.emojis.read_catalog_media(first) == original
+        assert environment.emojis.read_catalog_media(second) == source
+
+
+def test_benchmark_environment_closes_thumbnail_workers(tmp_path: Path) -> None:
+    started = Event()
+    workers: list[Thread] = []
+    with bench.open_environment(tmp_path, SCALE) as environment:
+        cache = environment.emojis.thumbnails
+        digest = next(iter(environment.emojis.thumbnail_digests()))
+
+        def read() -> bytes | None:
+            workers.append(current_thread())
+            started.set()
+            return environment.emojis.read_catalog_media(digest)
+
+        cache.schedule(digest, read)
+        assert started.wait(timeout=5)
+    with pytest.raises(RuntimeError, match="关闭"):
+        cache.schedule(digest, read)
+    (worker,) = workers
+    worker.join(timeout=5)
+    assert not worker.is_alive()
 
 
 def test_bench_reuses_only_the_initial_scale(tmp_path: Path) -> None:
