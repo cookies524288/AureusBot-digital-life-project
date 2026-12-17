@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from datetime import datetime
+from math import ceil
 from typing import TYPE_CHECKING
 
 from aureus.attention import (
@@ -20,6 +21,7 @@ from aureus.heartbeat.live import (
     TOPIC_RESOURCES,
     LiveEvent,
 )
+from aureus.heartbeat.memory_consolidation import TASK as CONSOLIDATION_TASK
 from aureus.heartbeat.pending_learning_buffer import PendingLearningBuffer
 from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
@@ -78,9 +80,11 @@ def _maybe_learn_language(self: Heartbeat) -> None:
         or self._thought is not None
         or self._unanswered
         or self._stop_requested
-        or not self._permissions.check(ACTION_CALL_ORGAN).allowed
-        or not self._has_language_organ()
     ):
+        return
+    # The permission check reads the emergency-stop file. Never repeat it for an observer.
+    self._language_permission_blocked = not self._permissions.check(ACTION_CALL_ORGAN).allowed
+    if self._language_permission_blocked or not self._has_language_organ():
         return
     now = self._clock.now()
     learner = next(
@@ -94,7 +98,6 @@ def _maybe_learn_language(self: Heartbeat) -> None:
         None,
     )
     if learner is None:
-        self._language_last_status = "等待裁切素材或学习间隔"
         return
     store = self._language
     batch: list[language_runner.LanguageSample] = []
@@ -122,7 +125,6 @@ def _maybe_learn_language(self: Heartbeat) -> None:
         )
 
     learner.next_at = now + language_runner.LEARNING_COOLDOWN
-    self._language_last_status = "学习中"
     thought_slot.start(
         self,
         learn(),
@@ -145,16 +147,21 @@ def _finish_language_task(
     except asyncio.CancelledError:
         error = None
     if task.cancelled():
-        self._language_last_status = "已取消，样本保留"
+        result = "已取消，样本保留"
     elif error is not None:
         logger.error("语言学习任务失败（%s）；保留样本供重试。", type(error).__name__)
-        self._language_last_status = "失败，样本保留"
+        result = "失败，样本保留"
     elif task.result() is True:
         learner.pending.discard(batch)
-        self._language_last_status = "本批结束"
+        result = f"处理 {len(batch)} 条"
         self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_LANGUAGE}))
+    elif len(batch) < language_runner.MIN_LEARNING_MESSAGES:
+        result = "有效样本不足" + ("，保留待学样本" if len(learner.pending) else "")
     else:
-        self._language_last_status = "未完成，样本保留"
+        result = "未完成，样本保留"
+    if self._language_learners.get((learner.scope, learner.kind)) is not learner:
+        result = "会话学习关闭，队列已清空"
+    self._language_last_status[learner.kind] = result
     self._on_thought_done(task)
 
 
@@ -200,32 +207,51 @@ async def _maybe_summarize_working_memory(self: Heartbeat) -> None:
         )
 
 
+def _consolidation_gate(self: Heartbeat) -> str:
+    """Use the scheduler's current body reading and slot state for both callers."""
+    reading = self._reading
+    if reading is None:
+        return "等待夜间状态"
+    if not reading.sleep.night:
+        return "等待夜间" if reading.sleep.enabled else "夜间信号已关闭"
+    if self._halt_status.halted:
+        return "急停中"
+    if reading.energy.tier is EnergyTier.OVERDRAFT:
+        return "精力透支"
+    if (
+        reading.energy.optional_ceiling is not None
+        and reading.energy.used_today is not None
+        and reading.energy.used_today >= reading.energy.optional_ceiling
+    ):
+        return "今日可选预算已用完"
+    if self._stop_requested:
+        return "正在停止"
+    if self._thought or self._unanswered or self._pending:
+        return "等待空闲"
+    return ""
+
+
+def describe_consolidation(self: Heartbeat) -> str:
+    """Describe automatic consolidation without reading the index or source windows."""
+    if self._memory_consolidator is None:
+        return "长期记忆整理：已关闭。"
+    if self._thought and self._thought.task.get_name() == CONSOLIDATION_TASK:
+        gate = "等待处理整理结果" if self._thought.task.done() else "正在整理"
+    else:
+        gate = "维护暂停" if self._maintenance_paused else _consolidation_gate(self)
+    return self._memory_consolidator.describe(self._clock.now(), gate)
+
+
 def _maybe_consolidate_memory(self: Heartbeat) -> None:
     """夜间空闲时才检查积累量，沿用唯一后台思考槽。"""
-    consolidator, reading = self._memory_consolidator, self._reading
-    if (
-        consolidator is None
-        or reading is None
-        or not reading.sleep.night
-        or self._halt_status.halted
-        or reading.energy.tier is EnergyTier.OVERDRAFT
-        or (
-            reading.energy.optional_ceiling is not None
-            and reading.energy.used_today is not None
-            and reading.energy.used_today >= reading.energy.optional_ceiling
-        )
-        or self._stop_requested
-        or self._thought
-        or self._unanswered
-        or self._pending
-        or not consolidator.due(self._clock.now())
-    ):
+    consolidator = self._memory_consolidator
+    if consolidator is None or _consolidation_gate(self) or not consolidator.due(self._clock.now()):
         return
     strategy = self._current_strategy()
     thought_slot.start(
         self,
         consolidator.run(self._call_organ, strategy.model_preference, self._identity.facts.name),
-        name="aureus-memory-consolidation",
+        name=CONSOLIDATION_TASK,
         strategy=strategy,
     )
 
@@ -292,13 +318,71 @@ def handle_session_settings_changed(self: Heartbeat, scope: str, settings: Sessi
         self._clear_session_learning_buffer(scope)
 
 
+def _queue_status(self: Heartbeat, kind: language_runner.LanguageKind, now: datetime) -> str:
+    """Each conversation and kind has its own threshold and cooldown."""
+    store = self._language
+    assert store is not None
+    learners = [item for item in self._language_learners.values() if item.kind == kind]
+    pending = [item for item in learners if len(item.pending)]
+    allowed = [item for item in pending if store.learning_source_allowed(item.scope)]
+    eligible = [
+        item for item in allowed if len(item.pending) >= language_runner.MIN_LEARNING_MESSAGES
+    ]
+    label = "表达" if kind == language_runner.LanguageKind.EXPRESSION else "黑话"
+    text = f"{label} {sum(len(item.pending) for item in pending)} 条"
+    reasons = []
+    if any(item.running for item in learners):
+        reasons.append("学习中")
+    elif pending:
+        if len(allowed) != len(pending):
+            reasons.append("有来源未获授权")
+        if allowed and not eligible:
+            reasons.append("单会话不足")
+        if eligible and any(item.next_at is None or item.next_at <= now for item in eligible):
+            reasons.append("已达门槛")
+        elif waits := [
+            item.next_at - now
+            for item in (eligible or allowed)
+            if item.next_at is not None and item.next_at > now
+        ]:
+            reasons.append(f"冷却 {ceil(min(waits).total_seconds())} 秒")
+    if result := self._language_last_status.get(kind):
+        reasons.append(f"上次{result}")
+    return text + ("（" + "，".join(reasons) + "）" if reasons else "")
+
+
+def _learning_status_text(self: Heartbeat, pending: int) -> str:
+    if self._language is None:
+        return "未启用语言学习"
+    now = self._clock.now()
+    parts = [_queue_status(self, kind, now) for kind in language_runner.LanguageKind]
+    if self.session_settings is not None and not self.session_settings.has_learning_sessions():
+        parts.append("未开启会话学习，请在会话设置中开启")
+    elif self._maintenance_paused or self._stop_requested or self._halt_status.halted:
+        parts.append("已暂停")
+    elif not self._has_language_organ():
+        parts.append("缺少学习模型")
+    elif not pending:
+        parts.append("等待新样本")
+    elif self._language_permission_blocked:
+        parts.append("模型调用权限受限")
+    elif self._unanswered or (
+        self._thought is not None and self._thought.task.get_name() != language_runner.TASK_NAME
+    ):
+        parts.append("等待空闲")
+    if pending:
+        parts.append(f"每个会话每类至少 {language_runner.MIN_LEARNING_MESSAGES} 条有效样本")
+    return "；".join(parts)
+
+
 def language_learning_status(self: Heartbeat) -> dict[str, object]:
     """只读后台语言学习状态，不包含消息正文或会话标识。"""
+    pending = self._language_pending()
     return {
-        "pending": self._language_pending(),
+        "pending": pending,
         "dropped": sum(
             learner.pending.dropped_count for learner in self._language_learners.values()
         ),
-        "status": self._language_last_status,
+        "status": _learning_status_text(self, pending),
         "next_at": next_at.isoformat() if (next_at := self._language_due_at()) else None,
     }

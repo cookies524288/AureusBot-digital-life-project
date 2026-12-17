@@ -14,6 +14,7 @@ from aureus.body.signals import GlobalBoredomReading
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat import (
     heartbeat_flow,
+    heartbeat_learning,
     language_runner,
 )
 from aureus.heartbeat.events import (
@@ -160,12 +161,14 @@ def _describe_state(
     if mood is not None:
         caution = "，谨慎中" if mood.cautious else ""
         lines.append(f"心情 {mood.valence:+.2f}{caution}")
-    if self._thought is not None and self._thought.task.get_name() != language_runner.TASK_NAME:
+    if self._thought is not None and self._thought.task.get_name() not in (
+        language_runner.TASK_NAME,
+        heartbeat_learning.CONSOLIDATION_TASK,
+    ):
         lines.append(f"正在想怎么回复 {len(self._thought.replying_to)} 条消息。")
+    lines.append(heartbeat_learning.describe_consolidation(self))
     if self._language is not None:
-        lines.append(
-            f"语言学习：{self._language_last_status}；{self._language_pending()} 条待处理。"
-        )
+        lines.append(f"语言学习：{self.language_learning_status()['status']}。")
     if self._halt_status.halted:
         lines.append(f"急停中：{self._halt_status.reason}。收到的消息只记录，不回复。")
     waiting = len(self._unanswered) + len(self._pending)

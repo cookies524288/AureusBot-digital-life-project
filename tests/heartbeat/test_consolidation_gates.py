@@ -1,5 +1,6 @@
 """用同一个合成网页窗口对照验证整理开关、预算与来源授权。"""
 
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -54,9 +55,38 @@ async def test_platform_summary_respects_gates(tmp_path: Path, gate: str) -> Non
         )
         await heart.beat()
         await heart.wait_for_thought()
+        await heart._collect_finished_thought()
         assert [r.context.get("task") for r in env.organs.requests] == (
             ["memory_consolidation"] if gate == "allowed" else []
         )
+        state = await heart.async_describe_state()
+        line = next(line for line in state.splitlines() if line.startswith("长期记忆整理"))
+        assert {
+            "allowed": "格式",
+            "disabled": "已关闭",
+            "no_extract": "会话提取已关闭",
+            "overdraft": "精力透支",
+            "no_web": "暂无",
+        }[gate] in line
+        assert "合成的网页来信" not in state
+        if gate == "allowed":
+            reading = heart._reading
+            assert reading is not None
+            heart._reading = replace(reading, sleep=replace(reading.sleep, night=False))
+            assert "等待夜间" in heart.describe_state()
+            heart._reading = replace(
+                reading, energy=replace(reading.energy, optional_ceiling=10, used_today=10)
+            )
+            assert "可选预算" in heart.describe_state()
+            heart._reading = reading
+            await heart.beat()
+            await heart.wait_for_thought()
+            await heart._collect_finished_thought()
+            assert "冷却" in heart.describe_state() and "格式" in heart.describe_state()
+            heart.update_available_organs(frozenset())
+            assert "缺少总结模型" in heart.describe_state()
+            assert "格式" in heart.describe_state()
+            assert len(env.organs.requests) == 1
     finally:
         for heart in env.rigs:
             await heart.shut_down()

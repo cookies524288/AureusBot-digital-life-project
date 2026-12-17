@@ -342,7 +342,8 @@ class Heartbeat:
         self._language_learners: dict[
             tuple[str, language_runner.LanguageKind], language_runner.TrimmedLearner
         ] = {}
-        self._language_last_status = "等待新样本"
+        self._language_last_status: dict[language_runner.LanguageKind, str] = {}
+        self._language_permission_blocked = False
         if self._language is not None and self.session_settings is not None:
             self._language.set_learning_source_filter(self._session_learning_enabled)
         if self.session_settings is not None:

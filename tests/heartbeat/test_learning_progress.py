@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
 
 from aureus.common import LanguageConfig, ManualClock
 from aureus.common.sqlite import open_connection
@@ -28,6 +29,8 @@ from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_judging_flow import NOW
 from tests.test_exploration_runtime import _paths
 from tests.test_language_runtime import enable_learning, learning_samples
+from tests.web.test_timeline_api import GOOD
+from tests.web.test_timeline_api import Rig as Console
 
 pytestmark = pytest.mark.asyncio
 GROUP = ConversationKey("qq", "42", "group", "10")
@@ -115,6 +118,13 @@ async def test_expression_limit_applies_after_withdrawals(
     assert seen == [sample.content for sample in samples[11:31]]
     assert learner.pending.snapshot() == samples[31 if outcome == "success" else 11 :]
     assert learner.next_at == clock.now() + LEARNING_COOLDOWN
+    status = str(heart.language_learning_status()["status"])
+    assert "表达" in status and "黑话" in status
+    assert {"success": "处理 20", "failed": "未完成", "cancelled": "已取消"}[outcome] in status
+    if outcome != "success":
+        assert "保留" in status
+    assert "冷却" in status
+    assert "GG sample" not in status and SCOPE not in status
 
 
 async def test_below_threshold_keeps_only_eligible_samples(
@@ -139,6 +149,7 @@ async def test_below_threshold_keeps_only_eligible_samples(
     assert (
         heart._language_learners[SCOPE, LanguageKind.EXPRESSION].pending.snapshot() == samples[1:]
     )
+    assert "有效样本不足" in str(heart.language_learning_status()["status"])
 
 
 async def test_settings_cancel_only_the_running_scope(
@@ -171,6 +182,95 @@ async def test_settings_cancel_only_the_running_scope(
         await heart.wait_for_thought()
     assert task.cancelled()
     assert (SCOPE, LanguageKind.EXPRESSION) not in heart._language_learners
+    assert "已清空" in str(heart.language_learning_status()["status"])
+    assert "保留" not in str(heart.language_learning_status()["status"])
+
+
+async def test_learning_diagnostics_on_overview(
+    rig: tuple[Core, ManualClock], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, _ = rig
+    heart = core.heartbeat
+    assert heart.session_settings is not None
+    for index in range(1, 13):
+        add(core, index, route=GROUP if index <= 6 else PRIVATE, prefix="private_example")
+    status = str(heart.language_learning_status()["status"])
+    assert "表达 12" in status and "黑话 12" in status
+    assert "每个会话" in status and "10 条" in status and "不足" in status
+    assert "24 条" not in status and "private_example" not in status
+    assert SCOPE not in status and "friend" not in status
+    heart.update_available_organs(frozenset())
+    path = tmp_path / "console"
+    path.mkdir()
+    console = Console(path)
+    monkeypatch.setattr(console.heartbeat, "async_describe_state", heart.async_describe_state)
+    try:
+        transport = ASGITransport(app=console.client.app)
+        async with AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            assert (await client.post("/api/login", json={"password": GOOD})).status_code == 200
+            response = await client.get("/api/overview")
+            assert response.status_code == 200
+            state = response.json()["state_text"]
+            assert "记忆整理" in state and "语言学习" in state and "缺少学习模型" in state
+            assert "private_example" not in state and "friend" not in state
+    finally:
+        console.close()
+    for scope in (SCOPE, PRIVATE.language_scope_key()):
+        await heart.session_settings.set_settings(scope, SessionSettings())
+    assert "未开启会话学习" in str(heart.language_learning_status()["status"])
+    await enable_learning(heart, SCOPE)
+    heart.update_available_organs(frozenset({"summarizer", "judge"}))
+    assert "等待新样本" in str(heart.language_learning_status()["status"])
+
+
+async def test_learning_failure_survives_other_queue_and_idle_check(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, clock = rig
+    heart = core.heartbeat
+    for index in range(1, 11):
+        add(core, index)
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.context["task"] == "learn_style":
+            raise RuntimeError("private_error")
+        return OrganResponse(request.organ_id, "[]")
+
+    monkeypatch.setattr(heart, "_call_organ", call)
+    for _ in range(3):
+        heart._maybe_learn_language()
+        await heart.wait_for_thought()
+        await heart._collect_finished_thought()
+    status = str(heart.language_learning_status()["status"])
+    assert "失败" in status and "保留" in status and "冷却" in status
+    assert "处理 10" in status and "private_error" not in status
+    clock.advance(LEARNING_COOLDOWN)
+    status = str(heart.language_learning_status()["status"])
+    assert "冷却" not in status and "失败" in status
+
+
+async def test_state_reads_only_live_diagnostics(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, _ = rig
+    heart = core.heartbeat
+    assert core.language is not None and heart._platform_summary_source is not None
+    for index in range(1, 11):
+        add(core, index, prefix="private_phrase")
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("A status read must not inspect storage, revalidate samples or call a model")
+
+    monkeypatch.setattr(heart._permissions, "check", forbidden)
+    monkeypatch.setattr(heart, "_call_organ", forbidden)
+    monkeypatch.setattr(core.language, "partition_learning_samples", forbidden)
+    monkeypatch.setattr(heart._platform_summary_source, "scan_windows", forbidden)
+    monkeypatch.setattr(heart, "session_settings", None)
+    state = heart._describe_state((), "", None)
+    assert "已达门槛" in state and "未开启会话学习" not in state
+    assert "private_phrase" not in state and SCOPE not in state
+    heart.set_inbox_route_filter(lambda _key: False)
+    assert "未获授权" in heart._describe_state((), "", None)
 
 
 async def test_withdrawal_after_extraction_skips_quality_and_frequency(

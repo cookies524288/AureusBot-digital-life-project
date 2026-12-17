@@ -119,6 +119,12 @@ class PlatformSummarySource:
         self, size: int, retry_after: Mapping[SummaryScope, datetime] | None = None
     ) -> SummaryWindow | None:
         """Choose the oldest ready scope, rotating rejected windows behind pending work."""
+        return self.scan_windows(size, retry_after)[0]
+
+    def scan_windows(
+        self, size: int, retry_after: Mapping[SummaryScope, datetime] | None
+    ) -> tuple[SummaryWindow | None, datetime | None]:
+        """Return the selected window or the earliest quiet-tail deadline from this scan."""
         store, timeline = self.store, self.timeline
         now = self._clock.now()
         scopes: list[SummaryScope] = (
@@ -133,6 +139,7 @@ class PlatformSummarySource:
         if timeline is not None and self.allows_scope(WEB_PRIVATE_SCOPE):
             scopes.append(WEB_PRIVATE_SCOPE)
         earliest: tuple[datetime, SummaryWindow] | None = None
+        quiet_until = None
         for scope in scopes:
             retry_at = retry_after.get(scope) if retry_after else None
             if retry_at is not None and now < retry_at:
@@ -143,6 +150,9 @@ class PlatformSummarySource:
                 continue
             partial = len(messages) < size
             if partial and now - last < _QUIET_INTERVAL:
+                deadline = last + _QUIET_INTERVAL
+                if quiet_until is None or deadline < quiet_until:
+                    quiet_until = deadline
                 continue
             # A busy thought slot can delay the very next scan beyond the cooldown.
             ready_since = retry_at or first
@@ -152,8 +162,8 @@ class PlatformSummarySource:
                     SummaryWindow(scope, start, messages, summaries, facts, quiet_tail=partial),
                 )
         if earliest is not None and self.allows_scope(earliest[1].scope):
-            return earliest[1]
-        return None
+            return earliest[1], None
+        return None, quiet_until
 
     def allows_scope(self, scope: SummaryScope) -> bool:
         """授权随通道改变，不能以曾经成功的窗口代替。"""

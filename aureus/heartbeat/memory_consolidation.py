@@ -10,6 +10,7 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
+from math import ceil
 
 from aureus.common import MemoryConfig
 from aureus.common.prompt_text import PromptTemplate
@@ -28,7 +29,25 @@ from aureus.safety import CallRejectedError
 
 logger = logging.getLogger(__name__)
 ORGAN = "summarizer"
+TASK = "aureus-memory-consolidation"
 _EMPTY_BATCH_INTERVAL = timedelta(minutes=1)
+_REJECTIONS = {
+    "source_changed": "来源授权已变更",
+    "commit_rejected": "写入前复核未通过",
+    "unexpected_tools": "模型误用了工具",
+    "evidence": "事实证据未通过核验",
+    "format": "模型输出格式不符",
+    "error": "存储或数据校验失败",
+    "OrganCallError": "总结模型调用失败",
+    "PermissionError": "调用权限不足",
+    "PermissionDeniedError": "调用权限不足",
+    "BudgetExceededError": "预算不足",
+    "EnergyDepletedError": "精力不足",
+    "RunawayBlockedError": "调用频率受限",
+    "LedgerUnavailableError": "预算账本不可用",
+    "CallRejectedError": "模型调用被拒绝",
+    "ValueError": "模型请求无效",
+}
 EXTRACTION_FORMAT = PromptTemplate(
     "extraction_format",
     "长期记忆总结输出格式",
@@ -127,6 +146,21 @@ class ConsolidationOutcome:
     scope: SummaryScope | None = field(default=None, repr=False)
     reason: str = ""
     facts_written: int = 0
+    duplicates: int = 0
+    quiet_until: datetime | None = None
+
+    def result_text(self) -> str:
+        """Never include scope, generated text or an unrecognized exception name."""
+        if self.reason == "idle":
+            return ""
+        if self.completed:
+            if self.scope is None:
+                return "已完成非会话记忆整理"
+            result = f"核验后写入 {self.facts_written} 项事实"
+            if self.duplicates:
+                result += f"，跳过重复 {self.duplicates} 项"
+            return result
+        return _REJECTIONS.get(self.reason, "整理未完成")
 
 
 class MemoryConsolidator:
@@ -139,6 +173,9 @@ class MemoryConsolidator:
         self.has_organ = False
         self.next_check: datetime | None = None
         self._retry_after: dict[SummaryScope, datetime] = {}
+        self._last_result = ""
+        self._quiet_until: datetime | None = None
+        self._idle_scan = False
 
     def due(self, now: datetime) -> bool:
         """Wait between idle scans, leaving other scopes runnable after a rejection."""
@@ -146,6 +183,9 @@ class MemoryConsolidator:
 
     def finish(self, outcome: ConsolidationOutcome, now: datetime) -> None:
         """D401 gives a rejected scope its own cooldown without moving its cursor."""
+        self._last_result = outcome.result_text() or self._last_result
+        self._quiet_until = outcome.quiet_until
+        self._idle_scan = outcome.reason == "idle"
         self.next_check = None
         if outcome.scope is not None:
             if outcome.completed:
@@ -158,6 +198,34 @@ class MemoryConsolidator:
             }
             self.next_check = min(self._retry_after.values(), default=now + _EMPTY_BATCH_INTERVAL)
 
+    def describe(self, now: datetime, gate: str = "") -> str:
+        """Explain current scheduling and the last substantive result from memory only."""
+        parts = [gate] if gate else []
+        if not self.config.consolidation_extract_enabled:
+            parts.append("会话提取已关闭")
+        elif not self.has_organ:
+            parts.append("缺少总结模型")
+        elif self.source is None:
+            parts.append("未连接会话来源")
+        elif self._quiet_until is not None:
+            if now < self._quiet_until:
+                minutes = ceil((self._quiet_until - now).total_seconds() / 60)
+                parts.append(
+                    f"不足 {self.config.consolidation_batch} 条，还需静默约 {minutes} 分钟"
+                )
+            else:
+                parts.append("静默期已满，等待复查")
+        if any(now < deadline for deadline in self._retry_after.values()):
+            parts.append("未通过的会话冷却中")
+        if not parts:
+            if self.due(now):
+                parts.append("等待检查")
+            else:
+                parts.append("暂无待整理素材，稍后复查" if self._idle_scan else "冷却后重试")
+        if self._last_result:
+            parts.append(f"上次{self._last_result}")
+        return "长期记忆整理：" + "；".join(parts) + "。"
+
     async def run(
         self,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
@@ -166,11 +234,12 @@ class MemoryConsolidator:
     ) -> ConsolidationOutcome:
         """读和写都在工作线程，器官建议通过本地结构和证据检查。"""
         window = None
+        quiet_until = None
         try:
             source = self.source
             if self.config.consolidation_extract_enabled and self.has_organ and source is not None:
-                window = await asyncio.to_thread(
-                    source.next_window, self.config.consolidation_batch, self._retry_after.copy()
+                window, quiet_until = await asyncio.to_thread(
+                    source.scan_windows, self.config.consolidation_batch, self._retry_after.copy()
                 )
                 if window is not None:
                     if not source.allows_scope(window.scope):
@@ -187,6 +256,7 @@ class MemoryConsolidator:
                         completed=True,
                         scope=window.scope,
                         facts_written=count,
+                        duplicates=len(delta.facts) - count,
                         reason="deduplicated" if count < len(delta.facts) else "accepted",
                         reflection_material=(
                             f"这轮复查了 {len(window.previous_summaries)} 条旧摘要、"
@@ -198,7 +268,7 @@ class MemoryConsolidator:
                 self.index.consolidation_batch, self.config.consolidation_batch
             )
             if batch is None:
-                return ConsolidationOutcome(reason="idle")
+                return ConsolidationOutcome(reason="idle", quiet_until=quiet_until)
             written = await asyncio.to_thread(self.index.save_consolidation, batch, ())
         except (sqlite3.Error, ValueError):
             logger.exception("睡眠记忆整理失败")
@@ -206,6 +276,7 @@ class MemoryConsolidator:
         return ConsolidationOutcome(
             completed=written,
             reflection_material="完成一批非会话记忆的整理。" if written else "",
+            quiet_until=quiet_until,
         )
 
 

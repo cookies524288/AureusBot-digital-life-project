@@ -9,6 +9,7 @@ import pytest
 
 from aureus.common import MemoryConfig
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
 from aureus.memory import LifecycleAction, parse_delta
 from aureus.organs import OrganRequest, OrganResponse
@@ -47,17 +48,53 @@ async def test_quiet_tail_waits_an_hour_after_last_eligible_message(rig: Rig, we
     rig.clock.advance(timedelta(minutes=55))
     add("latest")
     rig.clock.advance(timedelta(minutes=59, seconds=59))
-    await rig.runner.run(answer, _PREFERENCE)
+    idle = await rig.runner.run(answer, _PREFERENCE)
+    rig.runner.finish(idle, rig.clock.now())
+    assert "静默" in rig.runner.describe(rig.clock.now())
     assert not requests
     assert rig.index.summary_reference(scope)[0] == 0
     rig.clock.advance(timedelta(seconds=1))
+    assert "等待复查" in rig.runner.describe(rig.clock.now())
     outcome = await rig.runner.run(answer, _PREFERENCE)
     assert outcome.completed
+    rig.runner.finish(outcome, rig.clock.now())
+    assert "写入 0 项" in rig.runner.describe(rig.clock.now())
     assert len(requests) == 1
     assert "earlier" in requests[0].prompt and "latest" in requests[0].prompt
     assert rig.index.summary_reference(scope)[0] == 2
-    await rig.runner.run(answer, _PREFERENCE)
+    idle = await rig.runner.run(answer, _PREFERENCE)
+    rig.runner.finish(idle, rig.clock.now())
+    state = rig.runner.describe(rig.clock.now())
+    assert "暂无" in state and "写入 0 项" in state and "静默" not in state
+    assert "earlier" not in state and "latest" not in state and scope[0] not in state
     assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("reason", "category"),
+    [
+        ("evidence", "证据"),
+        ("commit_rejected", "写入前复核"),
+        ("source_changed", "授权"),
+        ("OrganCallError", "模型调用失败"),
+        ("PermissionDeniedError", "权限"),
+        ("BudgetExceededError", "预算"),
+        ("private_error", "未完成"),
+    ],
+)
+def test_consolidation_reports_categories_without_text(
+    rig: Rig, reason: str, category: str
+) -> None:
+    now = rig.clock.now()
+    rejected = ConsolidationOutcome(
+        scope=rig.scope, reflection_material="private_note", reason=reason
+    )
+    rig.runner.finish(rejected, now)
+    rig.runner.finish(ConsolidationOutcome(reason="idle"), now)
+    status = rig.runner.describe(now)
+    assert category in status and "冷却" in status
+    assert "private_" not in status and rig.scope[0] not in status
+    assert "冷却" not in rig.runner.describe(now + timedelta(minutes=1))
 
 
 @pytest.mark.asyncio
@@ -90,6 +127,8 @@ async def test_rejected_scope_does_not_block_a_healthy_scope(
     assert not rejected.completed
     assert rejected.reason == ("format" if failure == "format" else "error")
     rig.runner.finish(rejected, rig.clock.now())
+    status = rig.runner.describe(rig.clock.now())
+    assert "冷却" in status and ("格式" if failure == "format" else "存储") in status
     rig.clock.advance(timedelta(seconds=delay))
     assert rig.runner.due(rig.clock.now())
     accepted = await rig.runner.run(answer, _PREFERENCE)
@@ -152,6 +191,10 @@ async def test_duplicate_facts_advance_once_and_only_new_evidence_is_published(
     outcome = await rig.runner.run(propose, _PREFERENCE)
     assert outcome.completed
     assert outcome.reason == "deduplicated" and outcome.facts_written == int(mixed)
+    rig.runner.finish(outcome, rig.clock.now())
+    status = rig.runner.describe(rig.clock.now())
+    assert "重复 1 项" in status and f"写入 {int(mixed)} 项" in status
+    assert "City00" not in status and "NewTown" not in status
     assert f"确认了 {int(mixed)} 项" in outcome.reflection_material
     assert rig.index.summary_reference(rig.scope)[0] == 2 * existing + 2
     assert rig.source.next_window(2) is None

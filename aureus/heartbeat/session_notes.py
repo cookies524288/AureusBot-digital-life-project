@@ -105,6 +105,10 @@ class SessionSettingsStore(SqliteStoreBase):
         """默认全关闭，仅显式开启的会话允许学习表达和黑话（D337）。"""
         return normalize_session_scope(scope) in self._learning_enabled
 
+    def has_learning_sessions(self) -> bool:
+        """Report whether any session has opted in, using only the committed snapshot."""
+        return bool(self._learning_enabled)
+
     def snapshot(
         self, scope: str, *, include_audit: bool = True
     ) -> tuple[SessionSettings, list[dict], list[dict]]:
