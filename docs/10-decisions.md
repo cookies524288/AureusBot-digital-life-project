@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Manual Windows quality workflow | D387, D403 | [Developer guide](11-dev-guide.md) |
 | Shared natural recall count | D402 | [Phase 3 supplement](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#shared-natural-recall-count) |
 | Memory and learning reliability | D401 | [Phase 3 supplement](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/memory-learning-reliability.md) |
 | Incoming-message planning and emotional judgment | D68, D110, D117, D400 | [D400](decisions-archive-d301-d400.md#d400--return-incoming-message-judgment-with-the-planner-action-2026-12-17) |
@@ -67,3 +68,7 @@ The maintainer requested repairs after synthetic replays showed that working mem
 ### D402 · Share the natural recall count across memories and facts (2026-12-17)
 
 At the maintainer’s request, one limit controls the amount of material retrieved automatically. This supersedes D118, D176 and D401 only for the separate counts and their defaults. Rank memories and facts together and keep up to `memory.heuristic_max_results` entries per round, default 5. Facts remain restricted to the Planner during automatic recall. Profiles, explicit queries and character limits keep their existing rules. Preserve existing configured capacity when loading the old keys, capped at 20. See [verification](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#shared-natural-recall-count).
+
+### D403 · Standing approval for manual Windows quality checks (2026-12-17)
+
+The maintainer authorizes agents to dispatch and rerun the [Windows quality workflow](../.github/workflows/quality.yml) whenever needed without asking for approval. This lets agents verify a candidate or a repair on an independent Windows runner. D387 continues to govern enabling automatic push, pull request and scheduled runs. Manual checks leave the repository variable unchanged and grant no release or deployment authority.

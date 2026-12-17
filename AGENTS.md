@@ -36,6 +36,8 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 ### Release and Restart (D102, D104)
 
+- The maintainer gives standing approval to run or rerun the manual [Windows quality workflow](.github/workflows/quality.yml) without asking first (D403). Automatic CI remains governed by D387.
+
 - After review, commit each runnable increment separately and merge serially into local `main`. Do not routinely run the full suite; use `uv run python scripts/check.py` (ruff, pyright, import-linter, pytest) for troubleshooting and isolated pre-release checks (D103).
 - When new code is ready for acceptance, remind the user to restart the root `Aureus.exe` and list observation points; do not remind for documentation-only changes. Agents do not restart or launch another instance. Waiting for acceptance must not block further work.
 - Write commit messages in English that clearly describe the change. Ask the user before pushing to a remote.
