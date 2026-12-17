@@ -1,4 +1,4 @@
-"""只读复核 bench_web_load 的分窗 JSONL；仅判断采样完整性，不作发布放行。"""
+"""Review benchmark windows for sampling completeness and write performance."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ import math
 import sys
 from dataclasses import dataclass, field, fields
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, Never
+from typing import Any
 
 from aureus.common.sqlite import WritePhases
 from scripts import release_gate
@@ -17,29 +17,10 @@ _PHASE_KEYS = {item.name.removesuffix("_seconds") for item in fields(WritePhases
 _LATENCIES = ("p50_ms", "p95_ms", "p99_ms", "max_ms")
 
 
-def _reject_constant(_value: str) -> Never:
-    raise ValueError("非法 JSON 数值")
-
-
-def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("JSON 字段重复")
-    return result
-
-
 def _read_row(line: bytes) -> dict[str, Any]:
     if not line.endswith(b"\n"):
         raise ValueError("分窗记录未完整写入")
-    try:
-        row = json.loads(
-            line.decode("utf-8"), parse_constant=_reject_constant, object_pairs_hook=_object
-        )
-    except (ValueError, RecursionError) as error:
-        raise ValueError("不是有效的 UTF-8 JSON 记录") from error
-    if not isinstance(row, dict):
-        raise ValueError("每行必须是一个对象")
-    return row
+    return release_gate._read_json_object(line)
 
 
 def _identity(row: dict[str, Any]) -> tuple[str, Scale, bool]:
@@ -99,6 +80,7 @@ def _peak_sample(stats: dict[str, Any]) -> dict[str, Any] | None:
         or not release_gate._valid_duration(sample.get("queue_wait_ms"))
         or not release_gate._valid_duration(sample.get("gate_wait_ms"))
         or sample["gate_wait_ms"] > stats["max_wait_ms"]
+        or ("max_queue_wait_ms" in stats and sample["queue_wait_ms"] > stats["max_queue_wait_ms"])
         or (not sample["queued"] and sample["queue_wait_ms"] != 0)
     ):
         raise ValueError("最长持有样本的计时口径、结果或等待时间无效")
@@ -116,17 +98,65 @@ def _peak_sample(stats: dict[str, Any]) -> dict[str, Any] | None:
     ):
         raise ValueError("phases_ms 阶段数据无效")
     keys = ("result", "queued", "timing_scope", "gate_wait_ms", "queue_wait_ms", "phases_ms")
+    if "writer_cpu_ms" in sample:
+        cpu = sample["writer_cpu_ms"]
+        if cpu is not None and not release_gate._valid_duration(cpu):
+            raise ValueError("writer_cpu_ms 无效")
+        keys = (*keys, "writer_cpu_ms")
     return {key: sample[key] for key in keys}
+
+
+def _record_failures(
+    peak: dict[str, Any], stats: dict[str, Any], sample: dict[str, Any] | None, window: int
+) -> bool:
+    """Count failed windows even when a legacy report preserved only the slowest result."""
+    sample_failed = sample is not None and sample["result"] != "committed"
+    if "failed_count" in stats:
+        failed = stats["failed_count"]
+        if not release_gate._valid_counts(stats["count"], failed):
+            raise ValueError("写入失败次数无效")
+        if (sample_failed and failed == 0) or (
+            sample is not None and not sample_failed and failed == stats["count"]
+        ):
+            raise ValueError("写入失败次数与最长持有样本结果矛盾")
+        if peak["failed_count"] is not None:
+            peak["failed_count"] += failed
+        observed = failed > 0
+    else:
+        peak["failed_count"] = None
+        observed = sample_failed
+    if observed:
+        peak["failed_windows"] += 1
+        peak.setdefault("first_failure_window", window)
+    return observed
 
 
 @dataclass
 class _Summary:
-    """跨窗只保存每个端点和写操作的峰值，不保留原始行。"""
+    """Keep bounded resource trends and per-operation peaks without retaining raw rows."""
 
     requests: int = 0
     over_limit_windows: int = 0
+    failed_write_windows: int = 0
+    resources: dict[str, dict[str, int]] = field(default_factory=dict)
     endpoints: dict[str, dict[str, int | float]] = field(default_factory=dict)
     writes: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def add_resources(self, row: dict[str, Any], window: int) -> None:
+        """Record only observed values, including the first window of each peak."""
+        for key in ("active_tasks", "python_heap_bytes", "database_bytes", "resident_bytes"):
+            value = row.get(key)
+            if key == "resident_bytes" and value is None:
+                continue
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{key} 必须为正整数")
+            trend = self.resources.setdefault(
+                key, {"first": value, "first_window": window, "samples": 0}
+            )
+            trend["samples"] += 1
+            trend.update(last=value, last_window=window)
+            if "max" not in trend or value > trend["max"]:
+                trend.update(max=value, max_window=window)
 
     def add_requests(self, row: dict[str, Any], window: int) -> None:
         """逐窗核对请求样本，保留各指标最差窗口及首次峰值窗口。"""
@@ -158,6 +188,7 @@ class _Summary:
     def add_writes(self, row: dict[str, Any], window: int) -> None:
         """最长持有只取同次样本；同一窗内多个操作超限也只计一窗。"""
         exceeded = False
+        failed = False
         for name, stats in _stats(row.get("writes"), "writes").items():
             count, held = stats.get("count"), stats.get("max_held_ms")
             if (
@@ -165,17 +196,31 @@ class _Summary:
                 or count <= 0
                 or not release_gate._valid_duration(held)
                 or not release_gate._valid_duration(stats.get("max_wait_ms"))
+                or (
+                    "max_queue_wait_ms" in stats
+                    and not release_gate._valid_duration(stats["max_queue_wait_ms"])
+                )
             ):
                 raise ValueError("写入次数、等待或持有耗时无效")
             sample = _peak_sample(stats)
-            peak = self.writes.setdefault(name, {"count": 0, "over_limit_windows": 0})
+            peak = self.writes.setdefault(
+                name, {"count": 0, "over_limit_windows": 0, "failed_count": 0, "failed_windows": 0}
+            )
             peak["count"] += count
+            if _record_failures(peak, stats, sample, window):
+                failed = True
+            for metric in ("max_wait", "max_queue_wait"):
+                key = f"{metric}_ms"
+                if key in stats and (key not in peak or stats[key] > peak[key]):
+                    peak[key] = stats[key]
+                    peak[f"{metric}_window"] = window
             if "max_held_ms" not in peak or held > peak["max_held_ms"]:
                 peak.update(max_held_ms=held, max_held_window=window, max_held_sample=sample)
             if held > release_gate.BACKEND_WRITE_HELD_MS:
                 peak["over_limit_windows"] += 1
                 exceeded = True
         self.over_limit_windows += int(exceeded)
+        self.failed_write_windows += int(failed)
 
 
 def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[str, object]:
@@ -200,9 +245,7 @@ def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[st
                         raise ValueError(f"{key} 必须为 {target}")
                 if row.get("ok") is not True or row.get("missing_endpoints") != []:
                     raise ValueError("窗口未成功或存在端点缺样")
-                for key in ("active_tasks", "python_heap_bytes", "database_bytes"):
-                    if type(row.get(key)) is not int or row[key] <= 0:
-                        raise ValueError(f"{key} 必须为正整数")
+                summary.add_resources(row, number)
                 actual = row.get("duration_seconds")
                 if not release_gate._valid_duration(actual) or actual <= 0:
                     raise ValueError("duration_seconds 必须为有限正数")
@@ -219,8 +262,18 @@ def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[st
         raise ValueError(f"文件只有 {number} 窗，预期 {expected} 窗")
     if not math.isfinite(elapsed) or elapsed < duration:
         raise ValueError("文件实际总时长不足或无效")
+    complete = all(write["failed_count"] is not None for write in summary.writes.values())
+    passed = None
+    if summary.over_limit_windows or summary.failed_write_windows:
+        passed = False
+    elif complete:
+        passed = True
     return {
         "sampling_complete": True,
+        "write_performance_passed": passed,
+        "write_failures_complete": complete,
+        "failed_write_windows": summary.failed_write_windows,
+        "resources": summary.resources,
         "windows": number,
         "duration_seconds": elapsed,
         "requests": summary.requests,
@@ -229,7 +282,8 @@ def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[st
         "write_limit_ms": release_gate.BACKEND_WRITE_HELD_MS,
         "over_limit_windows": summary.over_limit_windows,
         "note": (
-            "仅说明采样完整，P95/P99 是各自最差窗口值而非全局分位数。"
+            "P95/P99 是各自最差窗口值。缺少写入失败计数时，仅统计已知失败窗口，"
+            "不能判定写入通过。"
             "不能替代原压测退出码、证明候选版本或判定发布通过。"
         ),
     }
@@ -237,10 +291,15 @@ def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[st
 
 def main(arguments: list[str] | None = None) -> int:
     """读取已有报告，成功时向标准输出写一份 JSON 汇总。"""
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(
+        description="只读复核分窗报告，默认检查采样完整性，可加验写入表现。", allow_abbrev=False
+    )
     parser.add_argument("report", type=Path, metavar="REPORT")
     parser.add_argument("--duration", required=True, type=int)
     parser.add_argument("--window-seconds", required=True, type=int)
+    parser.add_argument(
+        "--strict", action="store_true", help="写入超限、写入失败或缺少失败计数时也返回失败"
+    )
     options = parser.parse_args(arguments)
     if (
         options.duration <= 0
@@ -259,6 +318,8 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"报告复核失败：{error}", file=sys.stderr)
         return 1
     print(json.dumps(summary, ensure_ascii=False, allow_nan=False))
+    if options.strict and summary["write_performance_passed"] is not True:
+        return 1
     return 0
 
 

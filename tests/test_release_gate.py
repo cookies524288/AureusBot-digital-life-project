@@ -3,13 +3,19 @@
 import json
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from aureus.host.app import create_host_app
+from aureus.host.supervisor import WorkerHealth
 from scripts import bench_web_load, release_gate
 from scripts.release_gate import BackendRun, BrowserRun
+from tests.host.test_health import FakeSupervisor
 
 
 @pytest.mark.parametrize(
@@ -85,6 +91,7 @@ def _backend_report(
             {
                 "bench.seed_language": {
                     "count": 2,
+                    "failed_count": 0,
                     "max_wait_ms": 1.0,
                     "max_held_ms": max_held_ms,
                 }
@@ -242,6 +249,13 @@ def test_backend_failures_are_explicit(report: dict[str, Any], gate: str) -> Non
         ("count", 0),
         ("count", True),
         ("count", 1.5),
+        ("failed_count", None),
+        ("failed_count", False),
+        ("failed_count", "0"),
+        ("failed_count", 0.0),
+        ("failed_count", -1),
+        ("failed_count", 1),
+        ("failed_count", 3),
         ("max_held_ms", None),
         ("max_held_ms", -1),
         ("max_held_ms", True),
@@ -483,6 +497,132 @@ def test_migration_and_health_failures() -> None:
     )
 
 
+def _host_health(restarts: int = 0) -> httpx.Response:
+    health = WorkerHealth(
+        "ready",
+        schema_version="0002_background_jobs_read_models",
+        scheduler="ready",
+        restarts=restarts,
+    )
+    with TestClient(create_host_app(FakeSupervisor(health))) as client:
+        response = client.get("/api/health")
+    return httpx.Response(response.status_code, content=response.content)
+
+
+def _run_with_health(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    response: httpx.Response | httpx.HTTPError,
+    *,
+    strict: bool = True,
+) -> dict[str, Any]:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/health"
+        if isinstance(response, httpx.HTTPError):
+            raise response
+        return response
+
+    _install_fakes(monkeypatch)
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(httpx, "Client", partial(httpx.Client, transport=transport))
+    url = "https://candidate.invalid/api/health?token=private-url"
+    flags = ["--strict", f"--health-url={url}"] if strict else ["--health-url", url]
+    code = release_gate.main(["--workdir", str(tmp_path), *flags])
+    raw = (tmp_path / "release-gate.json").read_text(encoding="utf-8")
+    report = json.loads(raw)
+    assert code == int(not report["passed"])
+    assert "private-upstream" not in raw
+    assert "private-url" not in raw
+    return report
+
+
+@pytest.mark.parametrize(
+    ("strict", "restarts", "passes"), [(True, 0, True), (True, 2, False), (False, 2, True)]
+)
+def test_gate_accepts_host_contract_and_enforces_restart_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: bool, restarts: int, passes: bool
+) -> None:
+    report = _run_with_health(tmp_path, monkeypatch, _host_health(restarts), strict=strict)
+    assert report["passed"] is passes
+    worker = report["process"]["worker"]
+    assert worker["restarts"] == restarts
+    assert worker["status"] == ("passed" if passes else "failed")
+    assert worker["schema_version"] == report["process"]["migration"]["to_version"]
+    assert [item["gate"] for item in report["failures"]] == (
+        [] if passes else ["process.worker.restarts"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "gate"),
+    [
+        ("role", "worker", "health"),
+        ("state", None, "health"),
+        ("status", "starting", "health"),
+        ("worker", None, "health"),
+        ("worker", ["private-upstream"], "health"),
+        ("scheduler", "failed", "health"),
+        ("error", "private-upstream", "health"),
+        ("schema_version", None, "schema"),
+        ("schema_version", "private-upstream", "schema"),
+        ("restarts", None, "restarts"),
+        ("restarts", False, "restarts"),
+        ("restarts", -1, "restarts"),
+        ("restarts", 0.0, "restarts"),
+        ("restarts", "0", "restarts"),
+    ],
+)
+def test_non_strict_gate_also_requires_valid_worker_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, value: object, gate: str
+) -> None:
+    payload = _host_health().json()
+    if value is None:
+        del payload[field]
+    else:
+        payload[field] = value
+    report = _run_with_health(
+        tmp_path, monkeypatch, httpx.Response(200, json=payload), strict=False
+    )
+    assert report["passed"] is False
+    assert report["process"]["worker"]["status"] == "failed"
+    assert [item["gate"] for item in report["failures"]] == [f"process.worker.{gate}"]
+
+
+def test_http_failure_overrides_ready_host_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    response = httpx.Response(503, content=_host_health().content)
+    report = _run_with_health(tmp_path, monkeypatch, response)
+    assert report["process"]["worker"]["http_status"] == 503
+    assert [item["gate"] for item in report["failures"]] == ["process.worker.health"]
+
+
+@pytest.mark.parametrize("prefix", [b'"restarts":2,', b'"invalid":NaN,'])
+def test_ambiguous_health_json_cannot_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: bytes
+) -> None:
+    body = _host_health().content
+    response = httpx.Response(200, content=b"{" + prefix + body[1:])
+    report = _run_with_health(tmp_path, monkeypatch, response)
+    assert [item["gate"] for item in report["failures"]] == ["process.worker.health"]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json=[]),
+        httpx.Response(200, text="private-upstream"),
+        httpx.ConnectError("private-upstream"),
+    ],
+)
+def test_health_probe_failure_is_reported_without_upstream_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, response: httpx.Response | httpx.HTTPError
+) -> None:
+    report = _run_with_health(tmp_path, monkeypatch, response)
+    assert report["passed"] is False
+    assert [item["gate"] for item in report["failures"]] == ["process.worker.health"]
+
+
 def test_main_no_browser_passes_backend_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -492,6 +632,8 @@ def test_main_no_browser_passes_backend_only(
     assert calls == {"backend": 2, "browser": 0, "serial": 0}
     assert report["passed"] is True
     assert report["browser"]["status"] == "not-run"
+    assert report["process"]["worker"]["status"] == "not-verified"
+    assert any("--health-url" in item for item in report["unverified"])
     assert any("--no-browser" in item for item in report["unverified"])
 
 

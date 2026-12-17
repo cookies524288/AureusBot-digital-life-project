@@ -19,7 +19,7 @@ import traceback
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, Never, TypeGuard
 
 import httpx
 
@@ -555,30 +555,77 @@ def _run_migration(workdir: Path) -> dict[str, object]:
         }
 
 
+def _reject_constant(_value: str) -> Never:
+    raise ValueError("非法 JSON 数值")
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("JSON 字段重复")
+    return result
+
+
+def _read_json_object(data: bytes) -> dict[str, Any]:
+    """Reject ambiguous restart counts and load samples before evaluating evidence."""
+    try:
+        payload = json.loads(
+            data.decode("utf-8"), parse_constant=_reject_constant, object_pairs_hook=_unique_fields
+        )
+    except (ValueError, RecursionError) as error:
+        raise ValueError("不是有效的 UTF-8 JSON 记录") from error
+    if not isinstance(payload, dict):
+        raise ValueError("JSON 记录必须是一个对象")
+    return payload
+
+
+def _report_arguments(arguments: list[str]) -> list[str]:
+    """Keep the invocation reproducible without storing health URLs or credentials."""
+    result = []
+    for index, argument in enumerate(arguments):
+        if index and arguments[index - 1] == "--health-url":
+            result.append("<redacted>")
+        elif argument.startswith("--health-url="):
+            result.append("--health-url=<redacted>")
+        else:
+            result.append(argument)
+    return result
+
+
 def _probe_health(url: str) -> dict[str, object]:
-    """读取隔离候选的 host/worker 健康摘要；不启动或停止实例。"""
+    """Require the aggregate host response. A direct worker cannot attest restarts."""
     try:
         with httpx.Client(timeout=3.0, trust_env=False) as client:
             response = client.get(url)
-        if response.status_code not in {200, 503}:
-            return {"status": "failed", "error": f"健康接口返回 {response.status_code}"}
-        payload = response.json()
-    except (httpx.HTTPError, OSError, ValueError) as error:
-        return {"status": "failed", "error": f"{type(error).__name__}: {error}"}
-    if not isinstance(payload, dict):
-        return {"status": "failed", "error": "健康接口不是 JSON 对象"}
-    state = payload.get("state") or payload.get("status")
-    worker = payload.get("worker")
-    ready = state == "ready" and worker in {None, "ready"}
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as error:
+        return {"status": "failed", "error": f"无法读取健康接口：{type(error).__name__}"}
+    if response.status_code != 200:
+        return {
+            "status": "failed",
+            "http_status": response.status_code,
+            "error": f"健康接口返回 HTTP {response.status_code}",
+        }
+    try:
+        payload = _read_json_object(response.content)
+    except ValueError as error:
+        return {"status": "failed", "error": f"健康接口响应无效：{error}"}
+    if payload.get("role") != "host":
+        return {"status": "failed", "error": "健康接口未返回 host 汇总状态。"}
+    for field in ("state", "status", "worker", "scheduler"):
+        if payload.get(field) != "ready":
+            return {"status": "failed", "error": f"健康接口的 {field} 缺失或未就绪。"}
+    if payload.get("error") is not None:
+        return {"status": "failed", "error": "健康接口同时返回就绪和错误状态。"}
+    restarts = payload.get("restarts")
     return {
-        "status": "passed" if ready else "failed",
+        "status": "passed",
         "http_status": response.status_code,
-        "state": state,
-        "worker": worker,
-        "scheduler": payload.get("scheduler"),
+        "state": payload["state"],
+        "worker": payload["worker"],
+        "scheduler": payload["scheduler"],
         "schema_version": payload.get("schema_version"),
-        "restarts": payload.get("restarts"),
-        "error": payload.get("error"),
+        "restarts": restarts if type(restarts) is int and restarts >= 0 else None,
+        "error": None,
     }
 
 
@@ -713,6 +760,14 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
                     {
                         "gate": f"{gate}.count",
                         "detail": f"无效写事务计数：count={count!r}。",
+                    }
+                )
+            failed_count = stats.get("failed_count")
+            if type(failed_count) is not int or failed_count != 0:
+                failures.append(
+                    {
+                        "gate": f"{gate}.failed_count",
+                        "detail": f"写事务失败计数应为整数 0：failed_count={failed_count!r}。",
                     }
                 )
             for field in ("max_held_ms", "max_wait_ms"):
@@ -867,17 +922,26 @@ def _evaluate_health(
         )
         return failures
     schema_version = report.get("schema_version")
-    if expected_schema and schema_version != expected_schema:
+    if (
+        not isinstance(expected_schema, str)
+        or not expected_schema
+        or schema_version != expected_schema
+    ):
         failures.append(
             {
                 "gate": "process.worker.schema",
-                "detail": (
-                    f"健康接口迁移版本 {schema_version!r} 与迁移冒烟 {expected_schema!r} 不一致。"
-                ),
+                "detail": "健康接口迁移版本缺失或与迁移冒烟结果不一致。",
             }
         )
     restarts = report.get("restarts")
-    if strict and isinstance(restarts, int) and restarts > 0:
+    if type(restarts) is not int or restarts < 0:
+        failures.append(
+            {
+                "gate": "process.worker.restarts",
+                "detail": "健康接口的 worker 重启次数必须为非负整数。",
+            }
+        )
+    elif strict and restarts > 0:
         failures.append(
             {
                 "gate": "process.worker.restarts",
@@ -1075,7 +1139,7 @@ def main(arguments: list[str] | None = None) -> int:
         "schema": 1,
         "started_at": started_at,
         "finished_at": None,
-        "command": [sys.executable, str(SCRIPT_PATH), *arguments],
+        "command": [sys.executable, str(SCRIPT_PATH), *_report_arguments(arguments)],
         "workdir": str(workdir),
         "environment": _environment_info(),
         "commit": commit,
@@ -1243,16 +1307,18 @@ def main(arguments: list[str] | None = None) -> int:
                 }
             )
 
-    if options.health_url:
+    if options.health_url is not None:
         health = _probe_health(options.health_url)
-        report["process"]["worker"] = health  # type: ignore[index]
-        failures.extend(
-            _evaluate_health(
-                health,
-                strict=options.strict,
-                expected_schema=migration.get("to_version"),
-            )
+        expected_schema = migration.get("to_version")
+        worker_failures = _evaluate_health(
+            health, strict=options.strict, expected_schema=expected_schema
         )
+        if worker_failures:
+            health["status"] = "failed"
+            if health.get("schema_version") != expected_schema:
+                health["schema_version"] = None
+            failures.extend(worker_failures)
+        report["process"]["worker"] = health  # type: ignore[index]
     else:
         worker = {
             "status": "not-verified",

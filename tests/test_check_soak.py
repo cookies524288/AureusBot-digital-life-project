@@ -57,8 +57,14 @@ def _line(row: dict[str, Any]) -> str:
     return json.dumps(row) + "\n"
 
 
-def _run(path: Path) -> int:
-    return check_soak.main([str(path), *_OPTIONS])
+def _run(path: Path, *options: str) -> int:
+    return check_soak.main([str(path), *_OPTIONS, *options])
+
+
+def _at_limit() -> tuple[dict[str, Any], dict[str, Any]]:
+    first, second = _row(1), _row(1)
+    second.update(window=2, duration_seconds=60.5)
+    return first, second
 
 
 def test_complete_report_summarizes_per_window_peaks_and_distinct_slow_windows(
@@ -98,6 +104,109 @@ def test_complete_report_summarizes_per_window_peaks_and_distinct_slow_windows(
     assert peak["gate_wait_ms"] == 125 and peak["queue_wait_ms"] == 250
     assert peak["phases_ms"]["connection"] is None
     assert peak["phases_ms"]["transaction_exit"] == 250
+
+
+def test_strict_rejects_slow_windows_without_losing_complete_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "slow.jsonl"
+    first, second = _row(1), _row(2)
+    report.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(report) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["sampling_complete"] is True
+    assert result["write_performance_passed"] is False
+    assert result["write_failures_complete"] is True
+    assert result["failed_write_windows"] == 0
+    assert result["over_limit_windows"] == 1
+    assert _run(report, "--strict") == 1
+    assert json.loads(capsys.readouterr().out) == result
+
+
+def test_strict_accepts_exact_limit_and_preserves_independent_measurements(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = _at_limit()
+    first.update(active_tasks=4, python_heap_bytes=2048, resident_bytes=35000)
+    second.update(database_bytes=8192, resident_bytes=40000)
+    first_save, second_save = first["writes"]["save"], second["writes"]["save"]
+    first_save.update(max_queue_wait_ms=400, count=2)
+    second_save.update(max_queue_wait_ms=0, max_wait_ms=1500)
+    first_save["max_held_sample"]["writer_cpu_ms"] = 0
+    second_save["max_held_sample"]["writer_cpu_ms"] = None
+    report = tmp_path / "exact.jsonl"
+    report.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(report, "--strict") == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["write_performance_passed"] is True
+    assert result["over_limit_windows"] == 0
+    resources = result["resources"]
+    assert resources["active_tasks"] == {
+        "first": 4,
+        "first_window": 1,
+        "last": 1,
+        "last_window": 2,
+        "max": 4,
+        "max_window": 1,
+        "samples": 2,
+    }
+    assert resources["python_heap_bytes"]["last"] == 1024
+    assert resources["database_bytes"]["max"] == 8192
+    assert resources["resident_bytes"]["max_window"] == 2
+    saved = result["writes"]["save"]
+    assert saved["max_wait_ms"] == 1500 and saved["max_wait_window"] == 2
+    assert saved["max_queue_wait_ms"] == 400 and saved["max_queue_wait_window"] == 1
+    assert saved["max_held_window"] == 1 and saved["max_held_sample"]["writer_cpu_ms"] == 0
+    assert saved["failed_count"] == saved["failed_windows"] == 0
+
+
+@pytest.mark.parametrize("failure", ["error", "gate_timeout"])
+def test_strict_detects_nonpeak_failures_and_counts_each_failed_window_once(
+    tmp_path: Path, failure: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = _at_limit()
+    first["writes"]["save"]["max_held_sample"]["result"] = failure
+    first["writes"]["save"]["failed_count"] = 1
+    first["writes"]["review"].update(count=4, failed_count=2)
+    second["writes"]["review"].update(count=2, failed_count=1)
+    report = tmp_path / "partial.jsonl"
+    report.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(report, "--strict") == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["write_performance_passed"] is False
+    assert result["over_limit_windows"] == 0
+    assert result["failed_write_windows"] == 2
+    review = result["writes"]["review"]
+    assert review["failed_count"] == 3 and review["failed_windows"] == 2
+    assert review["first_failure_window"] == 1
+    assert review["max_held_sample"]["result"] == "committed"
+    assert result["writes"]["save"]["failed_count"] == 1
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_partial_legacy_evidence_never_approves_strict_performance(
+    tmp_path: Path, failure: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = _at_limit()
+    first["resident_bytes"] = None
+    legacy = second["writes"]["review"]
+    del legacy["failed_count"]
+    del legacy["max_queue_wait_ms"]
+    if failure:
+        legacy["max_held_sample"]["result"] = "error"
+    else:
+        del legacy["max_held_sample"]
+    report = tmp_path / "legacy.jsonl"
+    report.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(report) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["write_failures_complete"] is False
+    assert result["write_performance_passed"] is (False if failure else None)
+    assert result["failed_write_windows"] == int(failure)
+    assert result["writes"]["review"]["failed_count"] is None
+    assert "resident_bytes" not in result["resources"]
+    assert _run(report, "--strict") == 1
+    assert json.loads(capsys.readouterr().out) == result
 
 
 def test_legacy_peak_never_borrows_another_sample(tmp_path: Path) -> None:
@@ -162,8 +271,19 @@ def test_request_max_peak_keeps_first_window_on_tie(tmp_path: Path) -> None:
         ("writes.save.count", 0),
         ("writes.review.count", True),
         ("writes.review.max_wait_ms", -1),
+        ("writes.review.failed_count", False),
+        ("writes.review.failed_count", -1),
+        ("writes.review.failed_count", 2),
+        ("writes.review.failed_count", 1),
+        ("writes.save.max_queue_wait_ms", 249),
+        ("writes.save.max_queue_wait_ms", True),
+        ("writes.save.max_queue_wait_ms", None),
+        ("writes.save.max_held_sample.writer_cpu_ms", -1),
+        ("writes.save.max_held_sample.writer_cpu_ms", False),
+        ("writes.save.max_held_sample.writer_cpu_ms", "0"),
         ("writes.save.max_held_ms", "0"),
         ("writes.save.max_held_sample", None),
+        ("writes.save.max_held_sample.result", "error"),
         ("writes.save.max_held_sample.queued", 1),
         ("writes.save.max_held_sample.timing_scope", "gate_acquired_to_release"),
         ("writes.save.max_held_sample.gate_wait_ms", 1001),
@@ -173,6 +293,9 @@ def test_request_max_peak_keeps_first_window_on_tie(tmp_path: Path) -> None:
         ("active_tasks", True),
         ("database_bytes", 0),
         ("python_heap_bytes", -1),
+        ("resident_bytes", False),
+        ("resident_bytes", 0),
+        ("resident_bytes", 1.5),
     ],
 )
 def test_invalid_window_rejected_without_printing_source_or_partial_summary(
@@ -214,6 +337,7 @@ def test_missing_or_damaged_lines_fail(tmp_path: Path, tail: bytes) -> None:
     report = tmp_path / "truncated.jsonl"
     report.write_bytes(_line(_row(1)).encode() + tail)
     assert _run(report) == 1
+    assert _run(report, "--strict") == 1
 
 
 def test_report_must_have_exactly_the_expected_lines(tmp_path: Path) -> None:
