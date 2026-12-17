@@ -145,7 +145,7 @@ class QzoneConfig(BaseModel):
         meta_field(
             "启用 QQ 空间", "开启后按下方权限和预算处理 QQ 空间动态。", "qq", group="qzone", order=1
         ),
-    ] = False
+    ] = True
     browse_enabled: Annotated[
         bool, meta_field("允许浏览", "允许查看空间动态。", "qq", group="qzone", order=2)
     ] = True
@@ -185,9 +185,13 @@ class QzoneConfig(BaseModel):
     browse_cooldown_seconds: Annotated[
         int,
         meta_field(
-            "浏览冷却（秒）", "距离上一次浏览至少要等待多少秒。", "qq", group="qzone", order=7
+            "浏览冷却（秒）",
+            "两次访问的最短间隔。0 表示无需等待，翻页不受影响。",
+            "qq",
+            group="qzone",
+            order=7,
         ),
-    ] = Field(default=3600, ge=300, le=86400)
+    ] = Field(default=0, ge=0, le=86400)
     post_cooldown_seconds: Annotated[
         int,
         meta_field(
@@ -201,8 +205,15 @@ class QzoneConfig(BaseModel):
         ),
     ] = Field(default=1800, ge=60, le=86400)
     max_browses_per_day: Annotated[
-        int, meta_field("每日浏览上限", "每天最多可浏览空间多少次。", "qq", group="qzone", order=10)
-    ] = Field(default=6, ge=0, le=48)
+        int,
+        meta_field(
+            "每日浏览上限",
+            "按访问次数计算，翻页不另计。-1 表示不限，0 表示禁止浏览。",
+            "qq",
+            group="qzone",
+            order=10,
+        ),
+    ] = Field(default=-1, ge=-1, le=48)
     max_posts_per_day: Annotated[
         int, meta_field("每日发帖上限", "每天最多可发布多少条动态。", "qq", group="qzone", order=11)
     ] = Field(default=1, ge=0, le=10)

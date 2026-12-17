@@ -1,0 +1,323 @@
+"""QQ Zone threads, original message identities and receipt-backed targets (D398)."""
+
+import json
+import re
+from hashlib import sha256
+from html.parser import HTMLParser
+from sqlite3 import Connection
+from typing import Any, NamedTuple
+
+from aureus.heartbeat.events import EVENT_QZONE_FEED_READ
+from aureus.timeline import ActorType
+from aureus.timeline.database import PrivateEvent
+
+type Row = dict[str, Any]
+
+
+class ViewedPage(NamedTuple):
+    """Visible threads and pre-D398 roots whose existing timeline IDs need selection."""
+
+    feeds: list[Row]
+    legacy_ids: list[str]
+
+
+def watched(connection: Connection, me: str) -> tuple[dict[str, Row], set[str]]:
+    """Read watched threads and confirmed privacy exclusions for this account."""
+    rows = connection.execute(
+        "SELECT feed_id,author_account_id,author_name,published_at FROM qzone_feeds f "
+        "WHERE author_account_id=? OR "
+        "EXISTS(SELECT 1 FROM qzone_messages m WHERE m.feed_id=f.feed_id "
+        "AND account_id=? AND answered=1) OR (commented_by_me=1 AND "
+        "NOT EXISTS(SELECT 1 FROM qzone_messages m WHERE m.feed_id=f.feed_id)) "
+        "ORDER BY first_seen_at DESC,feed_id",
+        (me, me),
+    )
+    roots = {
+        key: {"tid": key, "uin": owner, "nickname": name, "published_at": published}
+        for key, owner, name, published in rows
+    }
+    private = connection.execute(
+        "SELECT feed_id FROM qzone_private_posts WHERE account_id=?", (me,)
+    )
+    return roots, {key for (key,) in private}
+
+
+def identifier(value: object) -> str:
+    """Keep zero-valued comment IDs and reject lossy address conversion."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ""
+    token = str(value)
+    return token if re.fullmatch(r"\S{1,160}", token) else ""
+
+
+def account(value: object) -> str:
+    """Accept only the QQ account format supported by the configured connection."""
+    text = str(value)
+    return text if re.fullmatch(r"[1-9][0-9]{0,19}", text) else ""
+
+
+class _FeedText(HTMLParser):
+    """Extract visible feed text without interpreting links, markup or scripts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self.hidden = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("script", "style"):
+            self.hidden = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style"):
+            self.hidden = False
+
+    def handle_data(self, data: str) -> None:
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def feed_text(row: Row) -> str:
+    """Prefer structured detail content over the feed's HTML summary."""
+    if isinstance(row.get("content"), str):
+        return row["content"].strip()
+    parser = _FeedText()
+    parser.feed(str(row.get("html") or ""))
+    parser.close()
+    return " ".join(" ".join(parser.parts).split())
+
+
+def _message(row: Row, parent: Row | None, feed_id: str, owner: str, me: str) -> Row | None:
+    author = account(row.get("uin"))
+    original = identifier(row.get("comment_id"))
+    if not author or not original:
+        return None
+    # A nested reply has its own ID but SnowLuma addresses its first-level parent.
+    root = parent["comment_id"] if parent else original
+    root_author = parent["author_id"] if parent else author
+    address = [feed_id, root, root_author, original if parent else None, author]
+    opaque = sha256(json.dumps(address).encode()).hexdigest()
+    recipient = account(row.get("reply_uin")) or (root_author if parent else owner)
+    return {
+        "message_id": opaque,
+        "author_id": author,
+        "author": str(row.get("name") or "").strip(),
+        "text": feed_text(row),
+        "comment_id": root,
+        "comment_uin": root_author,
+        "nested": parent is not None,
+        "to_me": recipient == me and author != me,
+        "published_at": row.get("time"),
+    }
+
+
+def messages(
+    rows: list[Any],
+    feed_id: str,
+    owner: str,
+    me: str,
+    allowed: tuple[str, ...],
+    warnings: list[str],
+) -> list[Row]:
+    """Flatten the server's inline replies in thread order and keep their destinations."""
+    result: dict[str, Row] = {}
+    for row in rows:
+        parent = _message(row, None, feed_id, owner, me) if isinstance(row, dict) else None
+        if parent is None:
+            warnings.append("评论缺少可核验的编号或作者，无法读取。")
+            continue
+        if allowed and parent["author_id"] not in (*allowed, me):
+            continue
+        result[parent["message_id"]] = parent
+        replies = row.get("replies", [])
+        if not isinstance(replies, list):
+            warnings.append("平台未返回有效的楼中楼列表。")
+            continue
+        for child in replies:
+            reply = _message(child, parent, feed_id, owner, me) if isinstance(child, dict) else None
+            if reply is None:
+                warnings.append("回复缺少可核验的编号或作者，无法读取。")
+            elif not allowed or reply["author_id"] in (*allowed, me):
+                result[reply["message_id"]] = reply
+                # A reply addressed to another participant in the same branch
+                # cannot establish which individual message received an answer.
+                if reply["author_id"] == me and (
+                    "reply_uin" not in child or account(child["reply_uin"]) == parent["author_id"]
+                ):
+                    parent["answered"] = True
+    if any(item["nested"] for item in result.values()):
+        warnings.append("平台仅返回内联回复。未指定接收人时，按一级评论作者识别回复。")
+    return list(result.values())
+
+
+def _markers(connection: Connection, me: str, feed_id: str) -> dict[str, bool]:
+    return {
+        key: bool(answered)
+        for key, answered in connection.execute(
+            "SELECT message_id,answered FROM qzone_messages WHERE account_id=? AND feed_id=?",
+            (me, feed_id),
+        )
+    }
+
+
+def _confirmed_targets(replies: list[Row], me: str) -> set[str]:
+    """QQ may show our own answer even when the original send receipt was lost."""
+    targets = {item["message_id"] for item in replies if item.get("answered")}
+    if any(item["author_id"] == me and not item["nested"] for item in replies):
+        targets.add("")
+    return targets
+
+
+def record_page(
+    connection: Connection,
+    me: str,
+    feeds: tuple[Row, ...],
+    recorded: str,
+    include_read: bool,
+    events: list[PrivateEvent],
+    privacy_changes: dict[str, bool] | None,
+) -> ViewedPage:
+    """Only mark a thread read when this page will actually display it."""
+    visible: list[Row] = []
+    legacy_ids: list[str] = []
+    if privacy_changes:
+        for key, private in privacy_changes.items():
+            connection.execute(
+                "INSERT INTO qzone_private_posts(account_id,feed_id) VALUES (?,?)"
+                if private
+                else "DELETE FROM qzone_private_posts WHERE account_id=? AND feed_id=?",
+                (me, key),
+            )
+    for feed in feeds:
+        key = feed["id"]
+        seen = _markers(connection, me, key)
+        previous = connection.execute(
+            "SELECT author_account_id,commented_by_me,NOT EXISTS ("
+            "SELECT 1 FROM qzone_messages WHERE feed_id=? AND message_id='') "
+            "FROM qzone_feeds WHERE feed_id=?",
+            (key, key),
+        ).fetchone()
+        if previous and previous[0] != feed["author_id"]:
+            continue
+        # D300 has no reader account on legacy originals. Respect both original flags.
+        own = feed["author_id"] == me
+        legacy = bool(previous and previous[2] and not own)
+        unseen = not seen and not legacy and not own
+        replies = feed["messages"]
+        answers = _confirmed_targets(replies, me)
+        show = (
+            include_read
+            or unseen
+            or any(item["to_me"] and item["message_id"] not in seen for item in replies)
+        )
+        # A known own post can receive comments after it has left the feed.
+        # Discovery does not confer deletion rights or mark any comments read.
+        if not previous and (show or own):
+            connection.execute(
+                "INSERT INTO qzone_feeds(feed_id,author_account_id,author_name,content,"
+                "published_at,first_seen_at) VALUES (?,?,?,?,?,?)",
+                (
+                    key,
+                    feed["author_id"],
+                    feed["author"],
+                    feed["text"],
+                    feed["published_at"],
+                    recorded,
+                ),
+            )
+        if not show:
+            for message_id in answers:
+                if message_id in seen and not seen[message_id]:
+                    connection.execute(
+                        "UPDATE qzone_messages SET answered=1 "
+                        "WHERE account_id=? AND feed_id=? AND message_id=?",
+                        (me, key, message_id),
+                    )
+            continue
+        if legacy:
+            legacy_ids.append(key)
+        original = {k: v for k, v in feed.items() if k != "messages"}
+        feed["answered"] = "" in answers or seen.get("", bool(legacy and previous[1]))
+        for item in (original, *replies):
+            message_id = item.get("message_id", "")
+            answered = (
+                message_id in answers or seen.get(message_id, False)
+                if message_id
+                else feed["answered"]
+            )
+            payload = (
+                item
+                if message_id
+                else {**original, "visible_ids": [reply["message_id"] for reply in replies]}
+            )
+            connection.execute(
+                "INSERT INTO qzone_messages(account_id,feed_id,message_id,payload,answered)"
+                " VALUES (?,?,?,?,?) ON CONFLICT(account_id,feed_id,message_id) "
+                "DO UPDATE SET payload=excluded.payload,answered=excluded.answered",
+                (me, key, message_id, json.dumps(payload, ensure_ascii=False), answered),
+            )
+            if message_id:
+                item["answered"] = answered
+            if message_id not in seen and (message_id or not legacy):
+                events.append(
+                    PrivateEvent(
+                        EVENT_QZONE_FEED_READ,
+                        item["text"],
+                        ActorType.ME if item["author_id"] == me else ActorType.PERSON,
+                        {
+                            "channel": "qzone",
+                            "account_id": me,
+                            "id": key,
+                            **{k: v for k, v in item.items() if k != "text"},
+                        },
+                    )
+                )
+        visible.append(feed)
+    return ViewedPage(visible, legacy_ids)
+
+
+def comment_target(
+    connection: Connection, me: str, feed_id: str, message_id: str | None, allowed: tuple[str, ...]
+) -> tuple[Row, Row] | None:
+    """Resolve both text and destination from previously viewed originals."""
+    rows = connection.execute(
+        "SELECT message_id,payload,answered FROM qzone_messages "
+        "WHERE account_id=? AND feed_id=? AND (account_id,feed_id) NOT IN "
+        "(SELECT account_id,feed_id FROM qzone_private_posts)",
+        (me, feed_id),
+    )
+    thread = {
+        key: {**json.loads(payload), "answered": bool(answered)} for key, payload, answered in rows
+    }
+    root = thread.pop("", None)
+    if not root:
+        return None
+    owner = root["author_id"]
+    if allowed and owner not in (*allowed, me):
+        return None
+    visible_ids = root.pop("visible_ids")
+    root["messages"] = [
+        item
+        for item in (thread[key] for key in visible_ids)
+        if not allowed
+        or (item["author_id"] in (*allowed, me) and item["comment_uin"] in (*allowed, me))
+    ]
+    params: Row = {"tid": feed_id, "target_uin": int(owner)}
+    if message_id is None:
+        if owner == me or root["answered"]:
+            return None
+    else:
+        target = thread.get(message_id)
+        if (
+            not target
+            or target not in root["messages"]
+            or target["answered"]
+            or target["author_id"] == me
+        ):
+            return None
+        params.update(comment_id=target["comment_id"], comment_uin=int(target["comment_uin"]))
+        if target["nested"]:
+            if not target["author"]:
+                return None
+            params.update(reply_uin=int(target["author_id"]), reply_name=target["author"])
+    return root, params

@@ -188,7 +188,13 @@ class ConversationPlanning:
             lobby_exploration=(
                 not self._config.roleplay_mode and self._capabilities.exploration_available()
             ),
-            lobby_qzone=qzone is not None and qzone.config.browse_enabled,
+            lobby_qzone=(
+                not self._config.roleplay_mode
+                and qzone is not None
+                and qzone.enabled()
+                and qzone.config.browse_enabled
+                and qzone.config.max_browses_per_day != 0
+            ),
         )
         tools = tuple(
             tool

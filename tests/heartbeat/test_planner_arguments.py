@@ -338,10 +338,18 @@ def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
 
     browse_data = _validated(
         "qzone_browse_feeds",
-        {"limit": "12", "monologue": "我看看动态", "reply": False},
+        {
+            "limit": "12",
+            "page": "2",
+            "include_read": " TRUE ",
+            "monologue": "我看看动态",
+            "reply": False,
+        },
         PlannerToolOptions(qzone_browse=True),
     )
     assert browse_data["limit"] == 12
+    assert browse_data["page"] == 2
+    assert browse_data["include_read"] is True
 
     qzone_like = _validated(
         "qzone_like",
@@ -353,17 +361,24 @@ def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
 
     qzone_post = _validated(
         "qzone_post",
-        {"source_id": "7", "content": "今天天气不错", "monologue": "我发条说说", "reason": "忽略"},
+        {"source_id": "7", "intent": "分享今天的收获", "monologue": "我发条说说", "reason": "忽略"},
         PlannerToolOptions(qzone_only=True, qzone_post=True),
     )
     assert qzone_post["source_id"] == 7
 
     qzone_comment = _validated(
         "qzone_comment",
-        {"feed_id": 7766, "content": "哈哈", "monologue": "我评一句", "thought": "忽略"},
+        {
+            "feed_id": 7766,
+            "message_id": 0,
+            "intent": "表示赞同",
+            "monologue": "我评一句",
+            "thought": "忽略",
+        },
         PlannerToolOptions(qzone_only=True, qzone_comment=True),
     )
     assert qzone_comment["feed_id"] == "7766"
+    assert qzone_comment["message_id"] == "0"
 
     qzone_delete = _validated(
         "qzone_delete_post",
@@ -371,6 +386,26 @@ def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
         PlannerToolOptions(qzone_only=True, qzone_post=True),
     )
     assert qzone_delete["feed_id"] == "5544"
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("qzone_browse_feeds", {"page": 0}),
+        ("qzone_browse_feeds", {"include_read": "maybe"}),
+        ("qzone_post", {"source_id": 1, "content": "direct"}),
+        ("qzone_comment", {"feed_id": "post", "intent": "agree", "content": "direct"}),
+        ("qzone_comment", {"feed_id": "post", "intent": "agree", "message_id": ""}),
+    ],
+)
+def test_qzone_rejects_invalid_pages_and_direct_public_text(
+    tool: str, arguments: dict[str, Any]
+) -> None:
+    options = PlannerToolOptions(
+        qzone_only=True, qzone_browse=True, qzone_post=True, qzone_comment=True
+    )
+    with pytest.raises(ValidationError):
+        _validated(tool, arguments, options)
 
 
 def test_reply_and_lookup_normalize_prefix_and_blank_optionals() -> None:

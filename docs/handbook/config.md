@@ -408,13 +408,13 @@ Declared by [QzoneConfig](../../aureus/common/config_platform.py).
 |---|---|---|---|---|---|
 | `qzone.allowed_friend_account_ids` | `array<string>` | `[]` | items(pattern=^[1-9][0-9]{0,19}$) | Editable / Restart | Allowed Qzone Friend Accounts Enter a JSON array of QQ account ID strings. |
 | `qzone.bot_work_directory` | `string` | `""` | — | Editable / Restart | Bot Library Working Directory Directory for the Bot-generated image library. The Gallery field must point inside this directory; disabling the library disables image expansion. |
-| `qzone.browse_cooldown_seconds` | `integer` | `3600` | minimum=300, maximum=86400 | Editable / Restart | Browse Cooldown (Seconds) Minimum wait between feed-browse actions. |
+| `qzone.browse_cooldown_seconds` | `integer` | `0` | minimum=0, maximum=86400 | Editable / Restart | Browse Cooldown (Seconds) Minimum wait between visits. Zero allows immediate reentry. Paging is unrestricted. |
 | `qzone.browse_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Feed Browsing Allow viewing Qzone feeds. |
 | `qzone.comment_cooldown_seconds` | `integer` | `1800` | minimum=60, maximum=86400 | Editable / Restart | Comment Cooldown (Seconds) Minimum wait between comments. |
 | `qzone.comment_enabled` | `boolean` | `false` | — | Editable / Restart | Allow Feed Comments (Requires Permission) Allow commenting on Qzone feeds; requires separate authorization. |
-| `qzone.enabled` | `boolean` | `false` | — | Editable / Restart | Enable QQ Qzone Enable Qzone activity, subject to permissions and budget. |
+| `qzone.enabled` | `boolean` | `true` | — | Editable / Restart | Enable QQ Qzone Enable Qzone activity, subject to permissions and budget. |
 | `qzone.like_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Liking Feeds Allow liking Qzone feeds, subject to the daily limit. |
-| `qzone.max_browses_per_day` | `integer` | `6` | minimum=0, maximum=48 | Editable / Restart | Maximum Daily Browses Maximum number of Qzone feed-browse actions per day. |
+| `qzone.max_browses_per_day` | `integer` | `-1` | minimum=-1, maximum=48 | Editable / Restart | Maximum Daily Browses Counts visits, not pages. Use -1 for unlimited visits or 0 to disable browsing. |
 | `qzone.max_comments_per_day` | `integer` | `5` | minimum=0, maximum=50 | Editable / Restart | Maximum Daily Comments Maximum number of Qzone comments per day. |
 | `qzone.max_likes_per_day` | `integer` | `15` | minimum=0, maximum=100 | Editable / Restart | Maximum Daily Likes Maximum number of Qzone feed likes per day. |
 | `qzone.max_posts_per_day` | `integer` | `1` | minimum=0, maximum=10 | Editable / Restart | Maximum Daily Posts Maximum number of Qzone posts per day. |

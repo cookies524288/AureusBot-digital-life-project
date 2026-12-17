@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
 class _SpaceBrowseArguments(_ToolArguments):
     limit: int = Field(default=10, ge=1, le=30)
+    page: int = Field(default=1, ge=1, description="首页为 1，向后翻页加一，返回上一页减一。")
+    include_read: bool = Field(
+        default=False, description="默认只看新动态和收到的新回复。重看已读内容时设为 true。"
+    )
 
 
 class _SpaceLikeArguments(_ToolArguments):
@@ -24,7 +28,9 @@ class _SpaceLikeArguments(_ToolArguments):
 
 class _SpacePostArguments(_ToolArguments):
     source_id: int = Field(gt=0, description="本次空间访问提供的真实经历编号")
-    content: str = Field(min_length=1, max_length=1000)
+    intent: str = Field(
+        min_length=1, max_length=1000, description="想公开分享的收获，由回复器撰写正文。"
+    )
     image_asset_ids: list[str] | None = Field(
         default=None, max_length=9, description="可选的公开图库素材编号，来自本轮图库清单"
     )
@@ -35,7 +41,15 @@ class _SpaceDeleteArguments(_ToolArguments):
 
 
 class _SpaceCommentArguments(_SpaceDeleteArguments):
-    content: str = Field(min_length=1, max_length=500)
+    message_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=160,
+        description="回复某条消息时照抄它的 message_id，直接评论说说时省略。",
+    )
+    intent: str = Field(
+        min_length=1, max_length=500, description="想回应的内容或意图，由回复器撰写正文。"
+    )
 
 
 type PlatformActionName = Literal[
@@ -60,7 +74,12 @@ def qzone_tool_specs(
 ) -> tuple[tuple[bool, PlatformActionName, str, type[_Arguments]], ...]:
     """根据当前平台能力列出可用的空间动作。"""
     return (
-        (options.qzone_browse, "qzone_browse_feeds", "浏览 QQ 空间好友动态", _SpaceBrowseArguments),
+        (
+            options.qzone_browse,
+            "qzone_browse_feeds",
+            "查看 QQ 空间动态与回复，可翻页或重看已读内容",
+            _SpaceBrowseArguments,
+        ),
         (options.qzone_like, "qzone_like", "为已读空间动态点赞或取消点赞", _SpaceLikeArguments),
         (
             options.qzone_only and options.qzone_post,
@@ -71,7 +90,7 @@ def qzone_tool_specs(
         (
             options.qzone_only and options.qzone_comment,
             "qzone_comment",
-            "评论已读的空间动态",
+            "评论已读的空间动态，或回复其中的一条消息",
             _SpaceCommentArguments,
         ),
         (

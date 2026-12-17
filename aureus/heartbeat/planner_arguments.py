@@ -40,6 +40,7 @@ _LENGTH_ALIASES = {
 _INT_FIELDS = frozenset(
     {
         "limit",
+        "page",
         "days",
         "offset",
         "note_id",
@@ -111,10 +112,10 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "qq_resend_image": frozenset({"target_record_id", "image_number", "monologue"}),
     "qq_send_like": frozenset({"target_record_id", "user_id", "times", "monologue"}),
     "qq_open_private_chat": frozenset({"target_record_id", "user_id", "read_count", "monologue"}),
-    "qzone_browse_feeds": frozenset({"limit", "monologue"}),
+    "qzone_browse_feeds": frozenset({"limit", "page", "include_read", "monologue"}),
     "qzone_like": frozenset({"feed_id", "unlike", "monologue"}),
-    "qzone_post": frozenset({"source_id", "content", "image_asset_ids", "monologue"}),
-    "qzone_comment": frozenset({"feed_id", "content", "monologue"}),
+    "qzone_post": frozenset({"source_id", "intent", "image_asset_ids", "monologue"}),
+    "qzone_comment": frozenset({"feed_id", "message_id", "intent", "monologue"}),
     "qzone_delete_post": frozenset({"feed_id", "monologue"}),
 }
 
@@ -171,6 +172,8 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
         if "emoji_id" in normalized:
             normalized["emoji_id"] = _normalize_emoji_id(normalized["emoji_id"])
         return normalized
+    if name == "qzone_browse_feeds" and "include_read" in normalized:
+        normalized["include_read"] = _normalize_bool(normalized["include_read"])
     if name == "qzone_like":
         if "feed_id" in normalized:
             normalized["feed_id"] = _normalize_str_id(normalized["feed_id"])
@@ -180,6 +183,8 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
     if name in ("qzone_comment", "qzone_delete_post"):
         if "feed_id" in normalized:
             normalized["feed_id"] = _normalize_str_id(normalized["feed_id"])
+        if name == "qzone_comment" and "message_id" in normalized:
+            normalized["message_id"] = _normalize_str_id(normalized["message_id"])
         return normalized
     if name == "robot_mark":
         for field in ("platform", "account_id"):

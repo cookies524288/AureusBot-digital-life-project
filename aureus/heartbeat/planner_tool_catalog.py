@@ -758,7 +758,7 @@ def planner_tools(
                     lambda args, name=action: PlatformAction(
                         name, args.model_dump(exclude={"monologue"})
                     ),
-                    deferred=True,
+                    deferred=action != "qzone_browse_feeds",
                     brief=brief,
                 )
             )
@@ -813,16 +813,16 @@ def planner_tools(
                     category="lobby",
                 )
             )
-        if options.lobby_qzone:
-            tools.append(
-                PlannerTool(
-                    "visit_qzone",
-                    "在 QQ 空间访问已授权查看的好友动态。",
-                    _ToolArguments,
-                    lambda _arguments: LobbyAction("qzone"),
-                    category="lobby",
-                )
+    if options.lobby_qzone:
+        tools.append(
+            PlannerTool(
+                "visit_qzone",
+                "进入 QQ 空间，可翻页查看好友动态与回复。",
+                _ToolArguments,
+                lambda _arguments: LobbyAction("qzone"),
+                category="lobby",
             )
+        )
     if options.qq_conversation is not None:
         tools.extend(
             PlannerTool(

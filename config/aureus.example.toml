@@ -789,7 +789,7 @@ recall_enabled = true
 # disable_recall_in_private = true
 
 [qzone]
-# enabled = false
+# enabled = true
 # browse_enabled = true
 # like_enabled = true
 # post_enabled = false
@@ -797,10 +797,11 @@ recall_enabled = true
 # 放入 Gallery 的图片可用于公开发说说。
 # bot_work_directory = ""
 # comment_enabled = false
-# browse_cooldown_seconds = 3600
+# browse_cooldown_seconds = 0
 # post_cooldown_seconds = 21600
 # comment_cooldown_seconds = 1800
-# max_browses_per_day = 6
+# Paging within a visit does not count again. Use -1 for unlimited visits or 0 to disable browsing.
+# max_browses_per_day = -1
 # max_posts_per_day = 1
 # max_comments_per_day = 5
 # max_likes_per_day = 15

@@ -24,10 +24,11 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
     rig = ConfigRig(tmp_path)
     try:
         changes = {
-            "enabled": True,
+            "enabled": False,
             "post_enabled": True,
             "comment_enabled": True,
             "browse_cooldown_seconds": 1800,
+            "max_browses_per_day": 0,
             "bot_work_directory": str(tmp_path / "我的工作目录"),
             "allowed_friend_account_ids": ["20000"],
         }
@@ -39,9 +40,13 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
         rig.log_in()
         data = rig.client.get("/api/config").json()
         assert data["config"]["qzone"] == QzoneConfig().model_dump(mode="json")
-        assert (
-            data["schema"]["$defs"]["QzoneConfig"]["properties"]["post_enabled"]["default"] is False
-        )
+        fields = data["schema"]["$defs"]["QzoneConfig"]["properties"]
+        assert fields["enabled"]["default"] is True
+        assert fields["browse_enabled"]["default"] is True
+        assert fields["browse_cooldown_seconds"]["default"] == 0
+        assert fields["max_browses_per_day"]["default"] == -1
+        assert fields["post_enabled"]["default"] is False
+        assert fields["comment_enabled"]["default"] is False
         response = rig.client.put("/api/config", json={"changes": {"qzone": changes}})
         assert response.status_code == 200 and response.json()["restart_required"] is True
         stored = load_runtime_config(rig.paths).qzone.model_dump(mode="json")
@@ -61,7 +66,11 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
         )
         assert invalid.status_code == 422
         assert load_runtime_config(rig.paths).qzone.model_dump(mode="json") == stored
-        assert rig.client.get("/api/qzone/status").json()["enabled"] is False
+        for forbidden in ({"max_browses_per_day": -2}, {"browse_cooldown_seconds": -1}):
+            rejected = rig.client.put("/api/config", json={"changes": {"qzone": forbidden}})
+            assert rejected.status_code == 422
+        assert load_runtime_config(rig.paths).qzone.model_dump(mode="json") == stored
+        assert rig.client.get("/api/qzone/status").json()["enabled"] is True
         cleared = rig.client.put(
             "/api/config", json={"changes": {"qzone": {"bot_work_directory": ""}}}
         )
@@ -84,7 +93,7 @@ def test_qzone_status_distinguishes_enabled_and_disconnected(tmp_path: Path) -> 
             "connected": False,
             "post_enabled": True,
             "comment_enabled": False,
-            "browse_cooldown_seconds": 3600,
+            "browse_cooldown_seconds": 0,
             "feeds": [],
             "actions": [],
         }

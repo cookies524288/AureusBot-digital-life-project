@@ -245,13 +245,17 @@ TRANSLATIONS: dict[str, str] = {
     "qzone.bot_work_directory.title": "Bot Library Working Directory",
     "qzone.bot_work_directory.hint": "Directory for the Bot-generated image library. The Gallery field must point inside this directory; disabling the library disables image expansion.",
     "qzone.browse_cooldown_seconds.title": "Browse Cooldown (Seconds)",
-    "qzone.browse_cooldown_seconds.hint": "Minimum wait between feed-browse actions.",
+    "qzone.browse_cooldown_seconds.hint": (
+        "Minimum wait between visits. Zero allows immediate reentry. Paging is unrestricted."
+    ),
     "qzone.post_cooldown_seconds.title": "Post Cooldown (Seconds)",
     "qzone.post_cooldown_seconds.hint": "Minimum wait between posts.",
     "qzone.comment_cooldown_seconds.title": "Comment Cooldown (Seconds)",
     "qzone.comment_cooldown_seconds.hint": "Minimum wait between comments.",
     "qzone.max_browses_per_day.title": "Maximum Daily Browses",
-    "qzone.max_browses_per_day.hint": "Maximum number of Qzone feed-browse actions per day.",
+    "qzone.max_browses_per_day.hint": (
+        "Counts visits, not pages. Use -1 for unlimited visits or 0 to disable browsing."
+    ),
     "qzone.max_posts_per_day.title": "Maximum Daily Posts",
     "qzone.max_posts_per_day.hint": "Maximum number of Qzone posts per day.",
     "qzone.max_comments_per_day.title": "Maximum Daily Comments",

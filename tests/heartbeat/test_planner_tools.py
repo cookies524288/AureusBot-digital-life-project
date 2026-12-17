@@ -1,14 +1,18 @@
 """工具规划必须有真实、可校验的发言选择，不采用普通输出。"""
 
+import json
 import logging
 
 import pytest
 
 from aureus.heartbeat.monologue import MonologueAction
+from aureus.heartbeat.planner_navigation import LobbyAction
+from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
     PlannerToolLoopConfig,
     PlannerToolOptions,
+    PlatformAction,
     SubagentDispatch,
     dispatch_planner_tools,
     planner_tools,
@@ -16,9 +20,77 @@ from aureus.heartbeat.planner_tools import (
 from aureus.heartbeat.planning import ReplyLength
 from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qq_native_tools import QQNativeRequest
+from aureus.heartbeat.tool_result_store import PageToolText, ReadToolResult, ToolResultStore
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 _REPLY = ToolCall("reply", "reply-1", {"monologue": "我想只补充相关信息"})
+
+
+@pytest.mark.parametrize("subagent", [False, True])
+def test_qzone_entry_is_independent_of_subagent(subagent: bool) -> None:
+    options = PlannerToolOptions(lobby_qzone=True, subagent=subagent)
+    visit = next(
+        tool for tool in planner_tools(options, slimming=True) if tool.name == "visit_qzone"
+    )
+    assert not visit.deferred
+    assert visit.handle(visit.arguments.model_validate({})) == LobbyAction("qzone")
+    assert all(tool.name != "visit_qzone" for tool in planner_tools())
+
+
+def test_viewed_page_stays_readable_after_archival_and_normal_results_use_preview() -> None:
+    store = ToolResultStore(preview_chars=10)
+    content = "long post followed by a new reply"
+    page = store.preview("page", PageToolText(content))
+    assert page == content
+    archived = store.archive("page", page)
+    assert "result_id=result-1" in archived and content not in archived
+    restored = json.loads(store.read(ReadToolResult("result-1", 10, len(content))))
+    assert restored["content"] == content[10:] and restored["next_offset"] is None
+    ordinary = json.loads(store.preview("ordinary", content))
+    assert ordinary["preview"] == content[:10] and ordinary["result_id"] == "result-2"
+
+
+@pytest.mark.asyncio
+async def test_qzone_pages_reach_planner_in_full_and_allow_explicit_revisit() -> None:
+    options = PlannerToolOptions(qzone_only=True, qzone_browse=True)
+    pages = [{}, {"page": 2}, {"page": 1, "include_read": True}]
+    received: list[dict[str, object]] = []
+    thread = "post" * 300 + "new reply"
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        assert "qzone_browse_feeds" in {tool.name for tool in request.tools}
+        index = len(request.tool_history)
+        if index:
+            assert request.tool_history[-1].results[0].content == thread
+        action = (
+            ToolCall("qzone_browse_feeds", f"page-{index}", pages[index])
+            if index < len(pages)
+            else ToolCall("stop", "exit", {})
+        )
+        return OrganResponse(request.organ_id, "", tool_calls=(action,))
+
+    async def browse(action: PlatformAction) -> str:
+        received.append(action.arguments)
+        return PageToolText(thread)
+
+    async def no_memory(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail("Qzone browsing should not call chat memory tools")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "Read Qzone"),
+        planner_tools(options, slimming=True),
+        call,
+        no_memory,
+        platform_call=browse,
+        loop_config=PlannerToolLoopConfig(),
+        slimming=PlannerSlimmingConfig(),
+    )
+    assert plan is not None and not plan.should_reply
+    assert received == [
+        {"limit": 10, "page": 1, "include_read": False},
+        {"limit": 10, "page": 2, "include_read": False},
+        {"limit": 10, "page": 1, "include_read": True},
+    ]
 
 
 @pytest.mark.asyncio

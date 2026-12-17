@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import asdict
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from aureus.heartbeat.boredom_drive import BoredomActionKind
@@ -42,6 +43,7 @@ class IdleImpulseRuntime:
         self.arbiter = arbiter
         self._running: tuple[ImpulseKind, int, int | None] | None = None
         self._completed_loop_id: int | None = None
+        self.last_qzone_visit: datetime | None = None
 
     @property
     def last(self) -> LastImpulseSnapshot | None:
@@ -126,7 +128,7 @@ async def start_idle_impulse(heartbeat: Heartbeat) -> None:
         await heartbeat._maybe_start_initiative()
         await heartbeat._boredom_drive.maybe_start(heartbeat)
         await heartbeat._maybe_start_exploration()
-        await heartbeat._maybe_visit_qzone()
+        await heartbeat._maybe_visit_qzone(timed=True)
         return
     await heartbeat._initiative.settle_timeout(heartbeat._clock.now())
     if not _available(heartbeat):

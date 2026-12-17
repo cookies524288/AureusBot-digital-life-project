@@ -16,6 +16,10 @@ class MemorySpan:
     end: int
 
 
+class PageToolText(str):
+    """Display a viewed page in full before it becomes eligible for history compaction."""
+
+
 class MemoryToolText(str):
     """随工具结果在进程内流转的正文来源；模型仍只收到字符串。"""
 
@@ -59,6 +63,8 @@ class ToolResultStore:
         handle = f"result-{len(self._results) + 1}"
         self._results[handle] = content
         self._handles[call_id] = handle
+        if isinstance(content, PageToolText):
+            return content
         preview = json.dumps(
             {
                 "result_id": handle,

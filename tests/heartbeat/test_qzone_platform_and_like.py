@@ -71,10 +71,10 @@ async def test_space_browsing_deduplicates_and_checks_cooldown(
         assert "平台确认" in await platform.profile_like("2000", 2, frozenset())
         assert "配额" in await platform.profile_like("2000", 1, frozenset())
         assert requests == [
-            ("get_qzone_feeds", {"limit": 2}),
-            ("get_qzone_feeds", {"limit": 2}),
-            ("like_qzone", {"tid": "feed", "uin": 2000}),
-            ("unlike_qzone", {"tid": "feed", "uin": 2000}),
+            ("get_qzone_feeds", {"page_num": 1, "count": 2}),
+            ("get_qzone_feeds", {"page_num": 1, "count": 2}),
+            ("like_qzone", {"tid": "feed", "target_uin": 2000}),
+            ("unlike_qzone", {"tid": "feed", "target_uin": 2000}),
             ("2000", 2),
         ]
         assert len(platform.snapshot()["feeds"]) == 1

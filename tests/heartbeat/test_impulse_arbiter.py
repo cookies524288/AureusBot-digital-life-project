@@ -289,7 +289,8 @@ async def test_disabled_dispatch_preserves_fixed_order() -> None:
     async def explore():
         called.append("explore")
 
-    async def qzone():
+    async def qzone(*, timed: bool):
+        assert timed
         called.append("qzone")
 
     fake = SimpleNamespace(

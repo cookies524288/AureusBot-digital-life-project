@@ -11,8 +11,10 @@ from aureus.agenda.open_loops import OpenLoop
 from aureus.body import EnergyTier
 from aureus.heartbeat import events, thought_slot
 from aureus.heartbeat import persona_growth_runner as growth
+from aureus.heartbeat.context import build_identity_context
 from aureus.heartbeat.conversation import _ReplyJob, _ThoughtOutcome
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.navigation_context import lobby_context
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     Perception,
@@ -273,8 +275,18 @@ async def _qzone_ready(self: Heartbeat) -> bool:
     )
 
 
-async def _maybe_visit_qzone(self: Heartbeat) -> None:
+async def _maybe_visit_qzone(self: Heartbeat, *, timed: bool = False) -> None:
     platform = self._conversation.qzone
+    if platform is None:
+        return
+    # The legacy scheduler checks every beat. Direct entry and boredom have their own triggers.
+    if timed and not platform.config.browse_cooldown_seconds:
+        minutes = self._config.lobby_idle_wakeup_minutes
+        last = self._impulses.last_qzone_visit
+        if not minutes or (
+            last is not None and self._clock.now() < last + timedelta(minutes=minutes)
+        ):
+            return
     strategy = self._current_strategy()
     arrivals = self._bound_arrivals
 
@@ -288,8 +300,7 @@ async def _maybe_visit_qzone(self: Heartbeat) -> None:
         )
 
     if (
-        platform is None
-        or self._config.roleplay_mode
+        self._config.roleplay_mode
         or self._thought is not None
         or self._config.plan_organ not in self._available_organs
         or not allowed()
@@ -298,8 +309,15 @@ async def _maybe_visit_qzone(self: Heartbeat) -> None:
     ):
         return
 
+    # Public drafting is model work. Bound the complete visit, including setup and the
+    # Replier, with the same thinking deadline as chat. A late draft cannot be sent.
+    deadline = asyncio.timeout(self._config.thought_deadline_seconds or None)
+
+    def visit_allowed() -> bool:
+        return not deadline.expired() and allowed()
+
     def write_allowed() -> bool:
-        if not allowed() or not self._permissions.check(ACTION_CALL_ORGAN).allowed:
+        if not visit_allowed() or not self._permissions.check(ACTION_CALL_ORGAN).allowed:
             return False
         if self._body is None:
             return True
@@ -308,19 +326,58 @@ async def _maybe_visit_qzone(self: Heartbeat) -> None:
             and self._body.refusal_reason(CallPurpose.OPTIONAL) is None
         )
 
-    run_qzone = self._idle.prepare_qzone(
-        platform,
-        plan_organ=self._config.plan_organ,
-        preference=strategy.model_preference,
-        with_monologue=self._config.inner_monologue_enabled,
-        record_monologue=self._conversation.record_platform_monologue,
-        allowed=allowed,
-        write_allowed=write_allowed,
-    )
+    async def compose(source: str, intent: str) -> _ThoughtOutcome:
+        if self._config.reply_organ not in self._available_organs:
+            return _ThoughtOutcome(notice="回复器不可用，未发布。")
+        memories = ""
+        if platform.focus_memory is not None:
+            layers = await platform.focus_memory.context(self._config.focus_activity_retain)
+            memories = "\n\n".join(filter(None, layers))
+        if not write_allowed():
+            return _ThoughtOutcome(notice="公开发言未获准。")
+        return await self._conversation.delivery.qzone_reply(
+            source,
+            intent,
+            system_context=build_identity_context(
+                self._identity,
+                self._clock.now(),
+                self._timezone,
+                include_behavior_style=False,
+                contact_account="QQ空间",
+            ),
+            working_context=memories,
+            strategy=strategy,
+        )
+
+    async def visit() -> None:
+        system, memories = await lobby_context(self, self._clock.now())
+        if not visit_allowed():
+            return
+        self._impulses.last_qzone_visit = self._clock.now()
+        platform.authorize_visit()
+        try:
+            await self._idle.visit_qzone(
+                platform,
+                config=self._config,
+                system_context=system,
+                memories=memories,
+                preference=strategy.model_preference,
+                compose=compose,
+                record_monologue=self._conversation.record_platform_monologue,
+                allowed=visit_allowed,
+                write_allowed=write_allowed,
+            )
+        finally:
+            platform.finish_visit()
 
     async def run() -> _ThoughtOutcome:
-        await run_qzone()
-        return _ThoughtOutcome()
+        try:
+            async with deadline:
+                await visit()
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+        return _ThoughtOutcome(timed_out=deadline.expired())
 
     thought_slot.start(self, run(), name="aureus-qzone-visit", strategy=strategy)
 
