@@ -1,6 +1,6 @@
 # Phase 3 supplement · Memory and learning reliability
 
-Status: Ready for Implementation
+Status: P0 reviewed. P1 in progress.
 Design: [D401](../10-decisions.md). Applies to 3.4, 3.5, 3.11, 3.155, 3.197, 3.218, 3.220, 3.226, 3.232, 3.238 and 3.239.
 
 ## Read first
@@ -31,18 +31,18 @@ Implement regression tests first. Work in priority order with separate runnable 
 
 ### P2 · Performance and diagnostics
 
-1. Filter paragraph and jargon candidates before expensive source verification. Restrict summary rechecks to the requested sources, including every fact in a selected paragraph. Preserve edits, disabling, corrections, current provenance, Unicode matching, ranking and global learning semantics. Check query work and compare synthetic no-match lookups at 100, 1,000 and 5,000 entries. Keep timings informational and assert behavior and operation counts.
+1. Filter paragraph and jargon candidates before expensive source verification. Restrict summary rechecks to the requested sources, including every fact in a selected paragraph. Preserve edits, disabling, corrections, current provenance, Unicode matching, ranking and global learning semantics. Check query work and compare synthetic no-match lookups at 100, 1,000 and 5,000 entries. Keep timings informational and assert behavior and operation counts. A 5,000-paragraph replay also found 5,000 source checks on an empty vector space and on graph misses. Limit verification there too, retaining live ranking, fingerprint checks, same-scope graph edges and two-hop results. On the learning workbench, avoid rechecking every term on a ten-row unfiltered page and avoid verifying unrelated terms on a text miss. Keep filtered totals and visibility correct.
 2. Reuse existing state and console surfaces to show why recall, consolidation or learning waited, was rejected, or produced fewer entries. Give actionable Chinese status text. Show only reason categories and aggregate counts. No conversation text, identifiers or new activity logs. Expose picture indexing status alongside the affected item.
 
 ## Interfaces and configuration
 
-Keep the existing memory and language switches, defaults, per-session opt-in, night schedule, energy limits, optional model budgets and expression quality gates. The separate automatic fact quota defaults to zero under D176. Migration `0023_jargon_support` adds `language_jargon_support`, keyed by the historical decision identity, with the eligible source keys used for new judgments. Keep old evidence and decisions intact. If a legacy decision has no source list and withdrawals make its support uncertain, it cannot justify a later judgment. A replacement observation can qualify a new decision at the same live count. Reject downgrade when it would discard populated support records. Use internal helpers for live evidence, scheduling and queries. Keep HTTP changes additive, update the handbook and regenerate affected references. No new service or model calls during tests.
+Keep the existing memory and language switches, defaults, per-session opt-in, night schedule, energy limits, optional model budgets and expression quality gates. The separate automatic fact quota defaults to zero under D176. Migration `0023_jargon_support` adds `language_jargon_support`, keyed by the historical decision identity, with the eligible source keys used for new judgments. Keep old evidence and decisions intact. If a legacy decision has no source list and withdrawals make its support uncertain, it cannot justify a later judgment. A replacement observation can qualify a new decision at the same live count. Reject downgrade when it would discard populated support records. Use internal helpers for live evidence, scheduling and queries. Keep HTTP changes additive, update the handbook and regenerate affected references. In the existing picture catalog, use the inbox message and attachment position as the display identity. The similarity ID remains numeric for indexed rows and is null for new unindexed rows. Return `index_status` separately from archive availability. No new service or model calls during tests.
 
 ## Tests and self-check
 
-- [ ] P0 recall and profiles. Exercise actual Planner and Replier inputs with fake organs, late withdrawal and a long profile.
-- [ ] P0 consolidation. Exercise independent scopes, a quiet tail, exact duplicates, mixed new facts, cancellation and fresh-source checks.
-- [ ] P0 learning evidence. Replay withdrawal before and during inference, requalification and correct user-visible eligibility.
+- [x] P0 recall and profiles. Exercise actual Planner and Replier inputs with fake organs, late withdrawal and a long profile.
+- [x] P0 consolidation. Exercise independent scopes, a quiet tail, exact duplicates, mixed new facts, cancellation and fresh-source checks.
+- [x] P0 learning evidence. Replay withdrawal before and during inference, requalification and correct user-visible eligibility.
 - [ ] P1 learning. Exercise a blocked expression queue, session isolation, real group evidence and conflicting numeric IDs.
 - [ ] P1 images. Verify unindexed archives, caption search and reuse, current-space replacement and cancellation.
 - [ ] P2 lookups and diagnostics. Check source reads, search equivalence, status accuracy and content boundaries.
@@ -62,4 +62,10 @@ None at planning.
 
 ## Acceptance review
 
-Pending serial review and integrated checks.
+### P0
+
+- Reviewed `0d4775f8` and `d069d1e6`. All 17 new recall cases passed. An expanded run caught a revoked paragraph being silently dropped before the required round cancellation. The correction preserves cancellation for selected paragraphs and filters only stale profile suggestions at that point. The existing revocation assertion is unchanged.
+- Reviewed `5e33e40e`. A combined nine-file run passed 182 tests across recall, history, timing gates and consolidation. `tests/heartbeat/test_consolidation_progress.py` covers the one-hour boundary on both sources, changed evidence, isolated write failures, retry fairness, older duplicates, mixed batches, suppression, corrected values and new confirmation after withdrawal. An interrupted write that already began retains its existing transactional semantics.
+- Reviewed `e16f2d4f`. Two overlapping runs covered 294 distinct cases, including `tests/heartbeat/test_jargon_evidence.py` and migration checks. Eligible replacements restore support at the original threshold and at capacity. Old decisions remain available for audit. A workbench performance check found repeated validation of the same records, included in P2.
+
+P1, P2 and integrated checks pending.
