@@ -1,5 +1,9 @@
 # Phase 3 Handoff
 
+## Planner judgment
+
+[D400](tasks/supplemental.md#one-round-planning-and-judgment), Phase 3.15 item 21, is in progress. Verify direct conversational decisions and private judgment effects with fake organs. The independent review tasks still use Judge.
+
 ## Incoming images
 
 [D399](tasks/supplemental.md#incoming-emoji-and-background-recognition) passed 200 focused offline tests and maintainer in-product acceptance. Registered QQ emoji matches bypass VLM recognition. Misses and images sent as files run in the background. With a single model permit, the next turn can cancel unfinished recognition. Collection remains opt-in.

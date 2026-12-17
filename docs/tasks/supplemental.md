@@ -290,3 +290,35 @@ microsecond later both views were empty. The store rechecks stale rows
 inside its transaction and leaves delivery, visibility and timeline
 ownership unchanged. Review prompted an explicit split of retained and
 excess entries to avoid relying on a helper's in-place sorting.
+
+## One-round planning and judgment
+
+Status: Ready for Implementation
+
+Design: D400, Phase 3.15 item 21. Read D68, D110, D117, D345, D394, the behavior handbook, and the conversation and tool dispatch paths.
+
+### Goal and acceptance
+
+A direct chat decision and its optional emotional assessment share one Planner response. A reply still uses Replier. A silent decision needs only Planner. No extra call, model permit, tool slot, retry or duplicated conversation for judgment. Keep ordinary retrieval, navigation and reply review.
+
+### Interfaces and behavior
+
+- Enable the new field only for real incoming conversations when [judge] enabled and judge_allowed permit. Exclude callbacks, timed rechecks without new messages, lobby, initiative and subagents. No dedicated Judge binding is required. Use the same approved Planner context. Bound same-session history guidance with context_messages and respect state_context_enabled and roleplay. Do not add readings or history to Planner for judgment. Retire the separate timeout, accepting the old setting on load.
+- Pass judgment guidance through build_plan_prompt as judgment_instruction (str, default empty). Share build_judgment_instruction(context_messages: int, state_context_enabled: bool, *, multiple_senders: bool = False) from heartbeat/context.py with prompt preview. Include actual record numbers when needed, including viewport mode. Use a compact immutable instruction. Preserve existing saved prompt compatibility without injecting old standalone JSON-only directions.
+- Use with_judgment (bool, default False) on PlannerTool.definition and dispatch_planner_tools. Offer a judgment object alongside reply, stop, wait or robot_mark. Describe others and toward_me once in the prompt. Keep the schema compact. Strip the optional field before action validation and deduplication. Carry a validated Judgment or None in Plan.judgment. Ignore unrequested reports. Invalid or absent reports never invalidate a valid action or cause a retry. Keep the first accepted decision's report for combined reply plus wait/stop. Never expose it to Replier, the public conversation or tool history.
+- Heartbeat owns adoption. Replace the independent Judge request and task lifecycle with completed suggestions. Keep source and round checks, private timeline provenance, invalidation, hormone, empathy, affinity and social ledger effects, and the original start-of-turn snapshot. Register once on the first accepted single-sender decision even if silent or Replier fails. For mixed senders use only the verified selected target on the successful final reply, including review changes. Never attribute a different sender's evidence to them. Keep missing or malformed assessment failures private and free of state effects. No valid decision means no assessment.
+- Update Planner preview, model topology, configuration help, and the incoming-round diagram. Preserve historical events and separate checks for session notes, expression quality and persona changes.
+
+### Self-check
+
+- [ ] Verify one Planner call for direct reply and silence, one-tool limits, combined decisions, malformed and omitted assessment, low tiers and off switch.
+- [ ] Exercise source attribution, authorization loss, cancellation, review, side effects and timing with fabricated inputs.
+- [ ] Verify prompt, settings, routing and console coverage, targeted lint and type checks, handbook and document checks.
+
+### Out of scope
+
+No changes to persona, model providers, normal planning budgets, unrelated Judge consumers, or live acceptance. Do not start the application or contact models.
+
+### Acceptance Review
+
+Pending offline checks and local review.
