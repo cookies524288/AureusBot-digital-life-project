@@ -293,7 +293,7 @@ excess entries to avoid relying on a helper's in-place sorting.
 
 ## One-round planning and judgment
 
-Status: Complete offline on local `main` in `67990287`. Maintainer restart and in-product acceptance pending.
+Status: Maintainer accepted the one-round Planner integration in `67990287`.
 
 Design: D400, Phase 3.15 item 21. Read D68, D110, D117, D345, D394, the behavior handbook, and the conversation and tool dispatch paths.
 
@@ -326,4 +326,4 @@ Approved for local integration. The assessment shares a decision tool and is rem
 
 The project token estimator compared Planner prompt text, its six tool parameter schemas and the former Judge prompt and persona on fabricated messages. With no history, input fell from 2,626 to 2,492 estimated tokens. With five history messages it fell from 2,935 to 2,647. Both comparisons exclude the unchanged Planner system context, transport overhead and output tokens. Real provider usage and elapsed time remain unmeasured. Retrieval and Replier vetoes may still require more planning.
 
-After restart, check a direct reply and a silent decision. Look for a single Planner call and the corresponding private judgment in the round. A later turn should reflect applicable emotional changes. Existing `judge_task` overrides remain stored and inactive.
+The maintainer confirmed acceptance. Existing `judge_task` overrides remain stored and inactive.

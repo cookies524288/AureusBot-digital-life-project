@@ -246,7 +246,7 @@ Merged locally: [learning and memory page sections](tasks/3.15-resource-console.
 
 The maintainer later **deferred new UI design for the relationship graph**: retain merged code; do not add visual redesign. Relationship data, backend authorization, and non-graphical management remain in item 4; learning, maintenance, package interoperability, and platform-history boundaries continue.
 
-Item 19 automatically enables according to the actual embedded route per D107. Item 20 follows [D109 expression, jargon, and defaults task](tasks/3.15-language-policy.md), separately accepting unaudited use, continuous learning, and current-parameter mapping. Item 21 follows [D400](tasks/supplemental.md#one-round-planning-and-judgment) (complete offline, pending in-product acceptance). Planner returns the action and emotional judgment in one response. A missing report must leave the action usable and Heartbeat must apply valid evidence once.
+Item 19 automatically enables according to the actual embedded route per D107. Item 20 follows [D109 expression, jargon, and defaults task](tasks/3.15-language-policy.md), separately accepting unaudited use, continuous learning, and current-parameter mapping. Item 21 follows [D400](tasks/supplemental.md#one-round-planning-and-judgment) (maintainer accepted). Planner returns the action and emotional judgment in one response. A missing report must leave the action usable and Heartbeat must apply valid evidence once.
 
 ### 3.16–3.153 · Phase 3 Evolution and Closure Milestones (Complete)
 > Detailed history of late Phase 3 interaction alignment, performance improvements, plugin host, and database migrations remains in Git history and corresponding task documents; this section retains only the structured milestone index.

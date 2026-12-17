@@ -2,9 +2,9 @@
 
 ## Planner judgment
 
-[D400](tasks/supplemental.md#one-round-planning-and-judgment), Phase 3.15 item 21, landed locally in `67990287`. The focused run passed 1,404 backend and 364 console tests. Pyright stalled on `planner_tools.py` as on the earlier baseline. Other changed files passed type checks.
+[D400](tasks/supplemental.md#one-round-planning-and-judgment), Phase 3.15 item 21, passed maintainer acceptance. The focused run passed 1,404 backend and 364 console tests. Pyright stalled on `planner_tools.py` as on the earlier baseline. Live token usage and latency remain unmeasured.
 
-After restarting the root `Aureus.exe`, check that a direct turn shows one Planner request and a private judgment. Expect Replier only when speaking. Check that later turns can reflect the change. The former Judge timeout and saved `judge_task` are inactive. Session-note, persona and expression checks retain independent Judge use. Live token usage and latency remain unmeasured.
+Planner now returns emotional judgment with the action. The former Judge timeout and saved `judge_task` are inactive. Session-note, persona and expression checks still use Judge independently.
 
 ## Incoming images
 
