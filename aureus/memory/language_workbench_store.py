@@ -147,6 +147,8 @@ class LanguageWorkbenchStore(LanguageSqlStore):
                     entry.entry_key.startswith("online:")
                     and entry.is_enabled
                     and not entry.is_removed
+                    # Unsupported meanings can qualify independently in their original sessions.
+                    and (kind != LanguageKind.JARGON or entry.detail.strip())
                 ):
                     candidates.append(
                         _DeduplicateCandidate(

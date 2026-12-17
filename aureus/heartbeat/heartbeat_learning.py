@@ -96,13 +96,15 @@ def _maybe_learn_language(self: Heartbeat) -> None:
     if learner is None:
         self._language_last_status = "等待裁切素材或学习间隔"
         return
-    batch = learner.batch()
-    learner.next_at = now + language_runner.LEARNING_COOLDOWN
-    self._language_last_status = "学习中"
-    thought_slot.start(
-        self,
-        language_runner.learn_language(
-            self._language,
+    store = self._language
+    batch: list[language_runner.LanguageSample] = []
+
+    async def learn() -> bool:
+        batch.extend(await learner.batch(store))
+        if len(batch) < language_runner.MIN_LEARNING_MESSAGES:
+            return False
+        return await language_runner.learn_language(
+            store,
             self._language_config.organ,
             self._call_organ,
             batch,
@@ -117,11 +119,18 @@ def _maybe_learn_language(self: Heartbeat) -> None:
                 if self._language_config.expression_quality_enabled
                 else None
             ),
-        ),
+        )
+
+    learner.next_at = now + language_runner.LEARNING_COOLDOWN
+    self._language_last_status = "学习中"
+    thought_slot.start(
+        self,
+        learn(),
         name=language_runner.TASK_NAME,
         strategy=self._current_strategy(),
         on_done=lambda finished: self._finish_language_task(finished, learner, batch),
     )
+    learner.running = True
 
 
 def _finish_language_task(
@@ -130,6 +139,7 @@ def _finish_language_task(
     learner: language_runner.TrimmedLearner,
     batch: Sequence[language_runner.LanguageSample],
 ) -> None:
+    learner.running = False
     try:
         error = task.exception()
     except asyncio.CancelledError:
@@ -265,13 +275,9 @@ def clear_session_learning_buffer(self: Heartbeat, scope: str) -> None:
         for item_key in self._language_learners
         if normalize_session_scope(item_key[0]) == target
     ]:
-        del self._language_learners[key]
-    if (
-        self._thought is not None
-        and self._thought.task.get_name() == language_runner.TASK_NAME
-        and not self._session_learning_enabled(scope)
-    ):
-        self._cancel_language_task()
+        learner = self._language_learners.pop(key)
+        if learner.running and not self._session_learning_enabled(scope):
+            self._cancel_language_task()
 
 
 def handle_session_settings_changed(self: Heartbeat, scope: str, settings: SessionSettings) -> None:

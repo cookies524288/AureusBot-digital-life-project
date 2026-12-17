@@ -120,10 +120,14 @@ class TrimmedLearner:
     scope: str
     pending: PendingLearningBuffer[LanguageSample]
     next_at: datetime | None = None
+    running: bool = False
 
-    def batch(self) -> list[LanguageSample]:
-        """表达每批最多二十条，黑话取当前累积的全部材料。"""
-        pending = self.pending.snapshot()
+    async def batch(self, store: LanguageStore) -> list[LanguageSample]:
+        """Check the full queue before applying either the threshold or expression limit."""
+        pending, retired = await asyncio.to_thread(
+            store.partition_learning_samples, self.scope, self.pending.snapshot(), self.kind
+        )
+        self.pending.retire(retired)
         return (
             pending[:MAX_EXPRESSION_MESSAGES] if self.kind == LanguageKind.EXPRESSION else pending
         )
@@ -471,6 +475,7 @@ async def learn_language(
                 kind,
                 banned_names,
                 expression_quality if kind == LanguageKind.EXPRESSION else None,
+                minimum,
             )
             successful = successful and extracted
             for attempt in attempts:
@@ -492,12 +497,16 @@ async def _extract(
     kind: LanguageKind,
     banned_names: set[str],
     expression_quality: ExpressionQuality | None,
+    minimum: int | None,
 ) -> tuple[list[JargonInference], bool]:
     fresh = await asyncio.to_thread(store.pending_extraction, kind, samples)
     if not store.learning_source_allowed(scope):
         return [], False
     if not fresh:
         return [], True
+    fresh = await asyncio.to_thread(store.available_learning_samples, scope, fresh)
+    if not fresh or (minimum is not None and len(fresh) < minimum):
+        return [], False
     evidence = {sample.record_id: sample for sample in fresh}
     presented = {
         record_id: sample.content[:_MAX_SAMPLE_CHARS] for record_id, sample in evidence.items()
@@ -509,14 +518,13 @@ async def _extract(
         return [], False
     records = {str(number): sample for number, sample in enumerate(evidence.values(), start=1)}
     proposals = _parse_proposals(result, kind, records, banned_names)
-    quality = (
-        {
-            candidate: await expression_quality.assess(call, candidate)
-            for candidate in expression_proposals(proposals, presented)
-        }
-        if expression_quality is not None
-        else None
-    )
+    quality = None
+    if expression_quality is not None:
+        quality = {}
+        for candidate in expression_proposals(proposals, presented):
+            sample = evidence[candidate.record_ids[0]]
+            if await asyncio.to_thread(store.available_learning_samples, scope, [sample]):
+                quality[candidate] = await expression_quality.assess(call, candidate)
     return await store.observe_learning_extraction(
         kind,
         scope,

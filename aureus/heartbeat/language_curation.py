@@ -17,15 +17,37 @@ from aureus.heartbeat.emoji_recognition import (
     parse_grouped_tags,
     prepare_emoji_image,
 )
+from aureus.heartbeat.inbox_projection import inbox_message_to_record, record_source_kind
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.identity import Identity
 from aureus.memory import EmojiStore, ExpressionVectorIndex, LanguageKind, LanguageStore
 from aureus.memory.emoji import emoji_media_type
 from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 
 CURATION_REPORT_ITEM_LIMIT = 200
+CURATION_MESSAGE_LIMIT = 500
+
+
+def _group_route(record: TimelineRecord) -> ConversationKey | None:
+    metadata = record.metadata
+    if metadata.get("channel") != "qq" or metadata.get("message_type") != "group":
+        return None
+    account, recipient = metadata.get("account_id"), metadata.get("recipient_id")
+    temporary = metadata.get("temporary_group_id")
+    if not isinstance(account, str) or not isinstance(recipient, str):
+        return None
+    if temporary is not None and not isinstance(temporary, str):
+        return None
+    return ConversationKey("qq", account, "group", recipient, temporary)
 
 
 @dataclass(frozen=True)
@@ -57,12 +79,14 @@ class LanguageCuration:
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
         *,
         timeline: TimelineDatabase | None = None,
+        inbox: InboxStore | None = None,
         robot: Callable[[str, str], bool] | None = None,
         emoji: EmojiStore | None = None,
     ) -> None:
         self.store, self.index, self.clock, self.config = store, index, clock, config
         self.identity, self.call = identity, call
         self.timeline, self.robot = timeline, robot
+        self.inbox = inbox
         self.emoji = emoji
         self.emoji_space: str | None = None
         self.has_vision = False
@@ -166,32 +190,130 @@ class LanguageCuration:
         except (OrganCallError, CallRejectedError, KeyError, TypeError, ValueError):
             return set()
 
-    def _group_evidence(self, item: LanguageEntry) -> bool:
-        if self.timeline is None:
-            return False
-        evidence = [self.timeline.get(key) for key in item.evidence_ids]
-        return bool(evidence) and all(
-            record is not None
+    def _human_group_message(self, record: TimelineRecord) -> bool:
+        return (
+            record.event_type == "message"
+            and record.actor_type in (ActorType.USER, ActorType.PERSON)
             and record.visibility is VisibilityScope.GROUP
             and record.metadata.get("message_type") == "group"
             and (self.robot is None or not self.robot("qq", record.actor_id))
-            for record in evidence
         )
 
+    def _group_sources(self, entries: list[LanguageEntry]) -> dict[str, list[TimelineRecord]]:
+        """D360. Inbox and timeline IDs are independent, including older online samples."""
+        sources = self.store.curation_sources(entries)
+        inbox_ids: set[int] = set()
+        timeline_ids: set[int] = set()
+        for originals in sources.values():
+            for key, number, scope in originals:
+                if scope and not self.store.learning_source_allowed(scope):
+                    continue
+                if key.startswith("inbox:"):
+                    if key == f"inbox:{number}":
+                        inbox_ids.add(number)
+                else:
+                    timeline_ids.add(number)
+        legacy = (
+            {record.id: record for record in self.timeline.get_many(timeline_ids)}
+            if self.timeline and timeline_ids
+            else {}
+        )
+        inbox_ids.update(
+            identifier
+            for record in legacy.values()
+            if type(identifier := record.metadata.get("inbox_message_id")) is int
+        )
+        messages = self.inbox.get_messages_by_ids(inbox_ids) if self.inbox and inbox_ids else {}
+        groups: dict[str, list[TimelineRecord]] = {}
+        for entry, originals in sources.items():
+            for key, number, scope in originals:
+                if scope and not self.store.learning_source_allowed(scope):
+                    continue
+                record = None
+                if key.startswith("inbox:"):
+                    if key != f"inbox:{number}":
+                        continue
+                    identifier = number
+                else:
+                    record = legacy.get(number)
+                    if record is None:
+                        continue
+                    identifier = record.metadata.get("inbox_message_id")
+                if type(identifier) is int:
+                    message = messages.get(identifier)
+                    if message is None or message.direction != "incoming":
+                        continue
+                    if scope and message.conversation.language_scope_key() != scope:
+                        continue
+                    if record is not None and (
+                        _group_route(record) != message.conversation
+                        or record.actor_id != message.perception.sender_id
+                        or record.visibility != message.perception.visibility
+                        or record.content != message.perception.content
+                        or message.perception.route is None
+                        or record.metadata.get("message_id") != message.perception.route.message_id
+                    ):
+                        continue
+                    record = inbox_message_to_record(message)
+                if record is not None and self._human_group_message(record):
+                    groups.setdefault(entry, []).append(record)
+        return groups
+
     def _entries(self) -> list[LanguageEntry]:
-        return [
+        candidates = [
             item
             for item in self.store.expression_pool()
             if (item.entry_key.startswith('["observed",') or item.entry_key.startswith("online:"))
             and item.original is None
             and item.review_status in (None, "pending")
             and not item.is_removed
-            and self._group_evidence(item)
+            and item.evidence_ids
+        ]
+        groups = self._group_sources(candidates)
+        return [
+            item
+            for item in candidates
+            if len(groups.get(item.entry_key, ())) == len(item.evidence_ids)
+        ]
+
+    def _recent_group(
+        self, route: ConversationKey, source: str, cutoff: datetime, now: datetime
+    ) -> list[TimelineRecord]:
+        if source == "inbox" and self.inbox is not None:
+            records = [
+                inbox_message_to_record(message)
+                for message in self.inbox.list_messages(route, limit=CURATION_MESSAGE_LIMIT)
+                if message.direction == "incoming"
+            ]
+        elif self.timeline is not None:
+            records = self.timeline.query(
+                TimelineQuery(
+                    event_type="message",
+                    visibility=VisibilityScope.GROUP,
+                    since_time=cutoff,
+                    metadata={
+                        "channel": route.platform,
+                        "account_id": route.account_id,
+                        "recipient_id": route.recipient_id,
+                        "message_type": route.kind,
+                    },
+                    limit=CURATION_MESSAGE_LIMIT,
+                    latest=True,
+                )
+            )
+        else:
+            return []
+        return [
+            record
+            for record in records
+            if cutoff <= record.timestamp <= now
+            and _group_route(record) == route
+            and self._human_group_message(record)
+            and (source == "inbox" or "inbox_message_id" not in record.metadata)
         ]
 
     def _jargon_rechecks(self) -> None:
-        timeline = self.timeline
-        if timeline is None:
+        if self.timeline is None and self.inbox is None:
             return
         now = self.clock.now()
         cutoff = now - timedelta(days=self.config.curation_jargon_window_days)
@@ -204,47 +326,27 @@ class LanguageCuration:
                 )
             }
         results = []
-        for entry in self.store.entries(LanguageKind.JARGON):
-            previous = checked.get(entry.entry_key)
-            if previous is not None and previous > retry_before:
-                continue
-            if not entry.detail.strip() or not entry.evidence_ids:
-                continue
-            seeds = [timeline.get(key) for key in entry.evidence_ids]
+        entries = [
+            entry
+            for entry in self.store.entries(LanguageKind.JARGON)
+            if entry.evidence_ids and checked.get(entry.entry_key, retry_before) <= retry_before
+        ]
+        groups = self._group_sources(entries)
+        recent: dict[tuple[ConversationKey, str], list[TimelineRecord]] = {}
+        for entry in entries:
             routes = {
-                (record.metadata.get("account_id"), record.metadata.get("recipient_id"))
-                for record in seeds
-                if record is not None
-                and record.visibility is VisibilityScope.GROUP
-                and record.metadata.get("message_type") == "group"
-                and (self.robot is None or not self.robot("qq", record.actor_id))
+                (route, record_source_kind(record))
+                for record in groups.get(entry.entry_key, [])
+                if (route := _group_route(record)) is not None
             }
             count = 0
-            for account, recipient in routes:
-                if not isinstance(account, str) or not isinstance(recipient, str):
-                    continue
-                records = timeline.query(
-                    TimelineQuery(
-                        event_type="message",
-                        visibility=VisibilityScope.GROUP,
-                        since_time=cutoff,
-                        metadata={
-                            "channel": "qq",
-                            "account_id": account,
-                            "recipient_id": recipient,
-                            "message_type": "group",
-                        },
-                        limit=500,
-                        latest=True,
-                    )
-                )
+            for key in routes:
+                if key not in recent:
+                    recent[key] = self._recent_group(key[0], key[1], cutoff, now)
                 speakers = {
                     record.actor_id
-                    for record in records
-                    if record.timestamp <= now
-                    and record.actor_type in (ActorType.USER, ActorType.PERSON)
-                    and entry.text.casefold() in record.content.casefold()
-                    and (self.robot is None or not self.robot("qq", record.actor_id))
+                    for record in recent[key]
+                    if entry.text.casefold() in record.content.casefold()
                 }
                 count = max(count, len(speakers))
             if routes:

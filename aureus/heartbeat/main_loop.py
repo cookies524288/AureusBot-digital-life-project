@@ -363,6 +363,7 @@ class Heartbeat:
                 lambda: self._identity,
                 self._call_organ,
                 timeline=timeline,
+                inbox=inbox_store,
                 robot=people.is_robot_account if people is not None else None,
                 emoji=emoji_store,
             )

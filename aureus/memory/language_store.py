@@ -394,6 +394,32 @@ class LanguageSqlStore(SqliteStoreBase):
             connection.execute("BEGIN")
             return self._catalog_entries(connection, kind, include_disabled=include_disabled)
 
+    def curation_sources(
+        self, entries: Sequence[LanguageEntry]
+    ) -> dict[str, list[tuple[str, int, str | None]]]:
+        """Resolve original source keys without exposing them on the public entry projection."""
+        online = [int(e.entry_key[7:]) for e in entries if e.entry_key.startswith("online:")]
+        observed = [
+            json.loads(e.entry_key)[1] for e in entries if e.entry_key.startswith('["observed",')
+        ]
+        sources: dict[str, list[tuple[str, int, str | None]]] = {}
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            rows = connection.execute(
+                """SELECT 'online:' || term.id, source_key, record_id, scope
+                   FROM language_online_terms AS term
+                   JOIN language_online_evidence AS evidence ON evidence.term_id = term.id
+                   JOIN language_observations USING (source_key)
+                   WHERE term.id IN (SELECT value FROM json_each(?))
+                   UNION ALL
+                   SELECT json_array('observed', entry_id), source_key, record_id, NULL
+                   FROM language_evidence JOIN language_observations USING (source_key)
+                   WHERE entry_id IN (SELECT value FROM json_each(?))""",
+                (json.dumps(online), json.dumps(observed)),
+            )
+            for entry, key, record_id, scope in rows:
+                sources.setdefault(entry, []).append((key, record_id, scope))
+        return sources
+
     def _catalog_entries(
         self, connection: Connection, kind: LanguageKind, *, include_disabled: bool = False
     ) -> list[LanguageEntry]:

@@ -1,0 +1,366 @@
+"""Verify learning and maintenance against current synthetic inbox originals."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+
+from aureus.common import LanguageConfig, ManualClock
+from aureus.common.sqlite import open_connection
+from aureus.core.runtime import Core, open_core
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.language_runner import (
+    LEARNING_COOLDOWN,
+    MIN_LEARNING_MESSAGES,
+    learn_language,
+    trimmed_learning_sample,
+)
+from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.session_notes import SessionSettings
+from aureus.memory import LanguageKind, LanguageProposal, LanguageSample
+from aureus.organs import OrganRequest, OrganResponse
+from aureus.timeline import ActorType, VisibilityScope
+from tests.heartbeat.test_judging_flow import NOW
+from tests.test_exploration_runtime import _paths
+from tests.test_language_runtime import enable_learning, learning_samples
+
+pytestmark = pytest.mark.asyncio
+GROUP = ConversationKey("qq", "42", "group", "10")
+OTHER = ConversationKey("qq", "42", "group", "11")
+PRIVATE = ConversationKey("qq", "42", "private", "friend")
+SCOPE = GROUP.language_scope_key()
+
+
+@pytest_asyncio.fixture
+async def rig(tmp_path: Path) -> AsyncIterator[tuple[Core, ManualClock]]:
+    paths = _paths(tmp_path)
+    paths.runtime_config_file.write_text(
+        '[qq]\nenabled=true\naccount_id="42"\nendpoint="ws://127.0.0.1:1"\n',
+        encoding="utf-8",
+    )
+    clock = ManualClock(NOW)
+    with open_core(paths, clock=clock, fake_organs=True, to_console=False) as core:
+        heart = core.heartbeat
+        heart.set_inbox_route_filter(lambda _key: True)
+        heart.update_available_organs(frozenset({"summarizer", "judge"}))
+        await enable_learning(heart, SCOPE, PRIVATE.language_scope_key())
+        heart.wake_up()
+        try:
+            yield core, clock
+        finally:
+            await heart.shut_down()
+
+
+def add(
+    core: Core,
+    number: int,
+    *,
+    route: ConversationKey = GROUP,
+    sender: str = "friend",
+    prefix: str = "GG",
+) -> LanguageSample:
+    assert core.inbox_store is not None
+    message = core.inbox_store.add(
+        Perception(
+            "qq",
+            sender,
+            f"{prefix} sample {number}",
+            VisibilityScope.GROUP if route.kind == "group" else VisibilityScope.PRIVATE,
+            TrustLevel.VERIFIED_CONTACT,
+            source_message_id=f"42:{number}",
+            route=MessageRoute(
+                route.account_id,
+                route.kind,
+                route.recipient_id,
+                str(number),
+                route.temporary_group_id,
+            ),
+        )
+    )
+    assert message is not None
+    record = inbox_message_to_record(message)
+    core.heartbeat._collect_trimmed_learning([record])
+    sample = trimmed_learning_sample(record)
+    assert sample is not None
+    return sample.sample
+
+
+@pytest.mark.parametrize("outcome", ["success", "failed", "cancelled"])
+async def test_expression_limit_applies_after_withdrawals(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    core, clock = rig
+    heart = core.heartbeat
+    assert core.inbox_store is not None
+    samples = [add(core, number) for number in range(1, 41)]
+    for number in range(1, 12):
+        core.inbox_store.mark_recalled(GROUP, str(number))
+    learner = heart._language_learners[SCOPE, LanguageKind.EXPRESSION]
+    seen = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        seen.extend(item["text"] for item in learning_samples(request))
+        if outcome == "cancelled":
+            raise asyncio.CancelledError
+        return OrganResponse(request.organ_id, "[]" if outcome == "success" else "{")
+
+    monkeypatch.setattr(heart, "_call_organ", call)
+    heart._maybe_learn_language()
+    await heart.wait_for_thought()
+    assert seen == [sample.content for sample in samples[11:31]]
+    assert learner.pending.snapshot() == samples[31 if outcome == "success" else 11 :]
+    assert learner.next_at == clock.now() + LEARNING_COOLDOWN
+
+
+async def test_below_threshold_keeps_only_eligible_samples(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, _ = rig
+    assert core.inbox_store is not None
+    samples = [add(core, index) for index in range(1, 11)]
+    core.inbox_store.mark_recalled(GROUP, "1")
+    add(core, 11, prefix="[图片]")
+    calls = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        calls.append(request)
+        return OrganResponse(request.organ_id, "[]")
+
+    heart = core.heartbeat
+    monkeypatch.setattr(heart, "_call_organ", call)
+    heart._maybe_learn_language()
+    await heart.wait_for_thought()
+    assert not calls
+    assert (
+        heart._language_learners[SCOPE, LanguageKind.EXPRESSION].pending.snapshot() == samples[1:]
+    )
+
+
+async def test_settings_cancel_only_the_running_scope(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, _ = rig
+    heart = core.heartbeat
+    assert heart.session_settings is not None
+    for index in range(1, 11):
+        add(core, index)
+    started = asyncio.Event()
+
+    async def blocked(request: OrganRequest) -> OrganResponse:
+        started.set()
+        await asyncio.Event().wait()
+        raise AssertionError(request.organ_id)
+
+    monkeypatch.setattr(heart, "_call_organ", blocked)
+    heart._maybe_learn_language()
+    await asyncio.wait_for(started.wait(), timeout=3)
+    assert heart._thought is not None
+    task = heart._thought.task
+    try:
+        await heart.session_settings.set_settings(
+            OTHER.language_scope_key(), SessionSettings(manual_prompt="Updated note")
+        )
+        assert not task.cancelling()
+    finally:
+        await heart.session_settings.set_settings(SCOPE, SessionSettings())
+        await heart.wait_for_thought()
+    assert task.cancelled()
+    assert (SCOPE, LanguageKind.EXPRESSION) not in heart._language_learners
+
+
+async def test_withdrawal_after_extraction_skips_quality_and_frequency(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, _ = rig
+    heart = core.heartbeat
+    assert core.language is not None
+    for index in range(1, 11):
+        add(core, index, prefix="withdrawn withdrawn withdrawn" if index == 1 else "stable")
+    tasks = []
+
+    async def withdraw(request: OrganRequest) -> OrganResponse:
+        tasks.append(request.context["task"])
+        assert core.inbox_store is not None
+        core.inbox_store.mark_recalled(GROUP, "1")
+        proposal = [{"id": 1, "style": "withdrawn", "situation": "test"}]
+        return OrganResponse(request.organ_id, json.dumps(proposal))
+
+    monkeypatch.setattr(heart, "_call_organ", withdraw)
+    heart._maybe_learn_language()
+    await heart.wait_for_thought()
+    assert tasks == ["learn_style"]
+    assert not core.language.expression_pool()
+    assert "withdrawn" not in {term for term, *_ in core.language.frequency_terms(SCOPE)}
+
+
+@pytest.mark.parametrize("kind", list(LanguageKind))
+@pytest.mark.parametrize("size", [10, 11])
+async def test_withdrawal_after_bookkeeping_rechecks_extraction_threshold(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch, kind: LanguageKind, size: int
+) -> None:
+    core, _ = rig
+    assert core.language is not None
+    store = core.language
+    samples = [add(core, index) for index in range(1, size + 1)]
+    original = store.pending_extraction
+
+    def withdraw(kind: LanguageKind, batch: list[LanguageSample]) -> list[LanguageSample]:
+        fresh = original(kind, batch)
+        assert core.inbox_store is not None
+        core.inbox_store.mark_recalled(GROUP, "1")
+        return fresh
+
+    monkeypatch.setattr(store, "pending_extraction", withdraw)
+    requests = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse(request.organ_id, "[]")
+
+    success = await learn_language(
+        store,
+        "summarizer",
+        call,
+        samples,
+        conversation_key=SCOPE,
+        minimum=MIN_LEARNING_MESSAGES,
+        kinds=(kind,),
+    )
+    if size == 10:
+        assert not success and not requests
+        assert original(kind, samples[1:]) == samples[1:]
+    else:
+        assert success
+        [request] = requests
+        assert [item["text"] for item in learning_samples(request)] == [
+            sample.content for sample in samples[1:]
+        ]
+
+
+async def test_curation_uses_inbox_scope_despite_colliding_timeline_ids(
+    rig: tuple[Core, ManualClock],
+) -> None:
+    core, _ = rig
+    assert core.language is not None and core.inbox_store is not None
+    curation = core.heartbeat._language_curation
+    assert curation is not None
+    curation.config = LanguageConfig(curation_mode="apply")
+    curation.robot = lambda _platform, sender: sender == "robot"
+    group = [add(core, number) for number in range(1, 5)]
+    private = add(core, 5, route=PRIVATE)
+    while core.timeline.get_latest_id() < private.record_id:
+        core.timeline.append(
+            "message",
+            "unrelated",
+            ActorType.PERSON,
+            "other",
+            VisibilityScope.GROUP,
+            {"message_type": "group", "account_id": "99", "recipient_id": "8"},
+        )
+    core.language.observe([*group, private], ())
+    for scope, sample, text in [
+        (SCOPE, group[0], "group"),
+        (PRIVATE.language_scope_key(), private, "private"),
+    ]:
+        core.language.observe_extraction(
+            LanguageKind.EXPRESSION,
+            scope,
+            [sample],
+            {sample.record_id: sample.content},
+            [LanguageProposal(LanguageKind.EXPRESSION, text, "testing", (sample.record_id,))],
+        )
+    assert [entry.text for entry in curation._entries()] == ["group"]
+    [attempt] = core.language.observe_extraction(
+        LanguageKind.JARGON,
+        SCOPE,
+        group,
+        {sample.record_id: sample.content for sample in group},
+        [
+            LanguageProposal(
+                LanguageKind.JARGON, "GG", "", tuple(sample.record_id for sample in group)
+            )
+        ],
+    )
+    core.language.record_jargon_inference(attempt, "accepted", "team finish")
+    add(core, 6, sender="second")
+    add(core, 7, sender="withdrawn")
+    core.inbox_store.mark_recalled(GROUP, "7")
+    add(core, 8, sender="robot")
+    add(core, 9, sender="other", route=OTHER)
+    add(core, 10, sender="temporary", route=ConversationKey("qq", "42", "private", "10", "10"))
+    add(core, 11, sender="other-account", route=ConversationKey("qq", "77", "group", "10"))
+    curation._jargon_rechecks()
+    with closing(open_connection(core.language.database_path, read_only=True)) as connection:
+        row = connection.execute(
+            "SELECT evidence_count, passed FROM jargon_verification_state WHERE entry_key=?",
+            (f"online:{attempt.term_id}",),
+        ).fetchone()
+        assert row is not None and tuple(row) == (2, 1)
+
+
+async def test_unverified_meanings_stay_independent_during_maintenance(
+    rig: tuple[Core, ManualClock],
+) -> None:
+    core, clock = rig
+    store = core.language
+    assert store is not None and core.inbox_store is not None
+    for route, start in [(GROUP, 1), (PRIVATE, 10)]:
+        samples = [add(core, n, route=route) for n in range(start, start + 4)]
+        presented = {sample.record_id: sample.content for sample in samples}
+        store.observe(samples, ())
+        [attempt] = store.observe_extraction(
+            LanguageKind.JARGON,
+            route.language_scope_key(),
+            samples,
+            presented,
+            [LanguageProposal(LanguageKind.JARGON, "GG", "", tuple(presented))],
+        )
+        store.record_jargon_inference(attempt, "accepted", f"meaning {start}")
+        core.inbox_store.mark_recalled(route, str(start))
+    assert not store.jargon_reference(["GG"])
+    assert store.deduplicate(LanguageKind.JARGON) == 0
+    assert store.disable_unused(LanguageKind.JARGON, 10, clock.now()) == 0
+    entries = store.entries(LanguageKind.JARGON, include_disabled=True)
+    assert len(entries) == 2 and all(entry.is_enabled for entry in entries)
+
+
+async def test_legacy_pointer_must_match_original_group_and_sender(
+    rig: tuple[Core, ManualClock],
+) -> None:
+    core, _ = rig
+    assert core.language is not None and core.inbox_store is not None
+    curation = core.heartbeat._language_curation
+    assert curation is not None
+    original = add(core, 1, prefix="valid crossed group crossed sender")
+    samples, proposals = [], []
+    for route, sender, text in [
+        (GROUP, "friend", "valid"),
+        (OTHER, "friend", "crossed group"),
+        (GROUP, "other", "crossed sender"),
+    ]:
+        record = core.timeline.append(
+            "message",
+            original.content,
+            ActorType.PERSON,
+            sender,
+            VisibilityScope.GROUP,
+            {
+                "channel": "qq",
+                "message_type": "group",
+                "account_id": route.account_id,
+                "recipient_id": route.recipient_id,
+                "inbox_message_id": original.record_id,
+                "message_id": "1",
+            },
+        )
+        samples.append(LanguageSample(f"t:{record.id}", record.id, sender, original.content))
+        proposals.append(LanguageProposal(LanguageKind.EXPRESSION, text, "testing", (record.id,)))
+    core.language.observe(samples, proposals)
+    assert [entry.text for entry in curation._entries()] == ["valid"]
+    core.inbox_store.mark_recalled(GROUP, "1")
+    assert not curation._entries()

@@ -27,9 +27,13 @@ class PendingLearningBuffer[Sample]:
 
     def discard(self, items: Iterable[Sample]) -> None:
         """只消费已取得执行名额的批次，不影响运行期间收进来的新素材。"""
+        self.retire(items)
+        self.dropped_count = 0
+
+    def retire(self, items: Iterable[Sample]) -> None:
+        """Remove invalid originals without resetting the overflow count for this batch."""
         for item in items:
             self._items.pop(self._message_id(item), None)
-        self.dropped_count = 0
 
     def __len__(self) -> int:
         return len(self._items)

@@ -175,18 +175,39 @@ class LanguageStore(LanguageWorkbenchStore):
         self, scope: str, samples: Sequence[LanguageSample]
     ) -> list[LanguageSample]:
         """在请求前复验原件和来源，裁切后清理的消息不进入器官请求。"""
+        return self.partition_learning_samples(scope, samples)[0]
+
+    def partition_learning_samples(
+        self, scope: str, samples: Sequence[LanguageSample], kind: LanguageKind | None = None
+    ) -> tuple[list[LanguageSample], list[LanguageSample]]:
+        """Select eligible samples and retire only permanently invalid evidence (D401)."""
         if not self.learning_source_allowed(scope):
-            return []
-        check = self.learning_evidence_available
-        if check is None:
-            return list(samples)
+            return [], []
+        current = self.learning_evidence_current
+        check = self.learning_evidence_available or current
+        available, retired = [], []
         with closing(open_connection(self._path, read_only=True)) as connection:
             connection.execute("BEGIN")
-            return [
-                sample
-                for sample in samples
-                if check(scope, sample.source_key, sample.record_id, connection)
-            ]
+            consumed = set()
+            if kind is not None:
+                consumed = {
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT source_key FROM language_extractions WHERE kind = ? "
+                        "AND source_key IN (SELECT value FROM json_each(?))",
+                        (kind, json.dumps([sample.source_key for sample in samples])),
+                    )
+                }
+            for sample in samples:
+                if sample.source_key in consumed or not _is_learnable(sample):
+                    retired.append(sample)
+                elif check is None or check(scope, sample.source_key, sample.record_id, connection):
+                    available.append(sample)
+                elif current and not current(
+                    scope, sample.source_key, sample.record_id, connection
+                ):
+                    retired.append(sample)
+        return available, retired
 
     def merge_frequency_terms(self, scope: str, samples: Sequence[LanguageSample]) -> int:
         """同事务消费稳定样本键并合并词频；不保存正文或重复计数。"""
@@ -201,6 +222,11 @@ class LanguageStore(LanguageWorkbenchStore):
             coverage: Counter[str] = Counter()
             for sample in samples:
                 if not _is_learnable(sample):
+                    continue
+                check = self.learning_evidence_current
+                if check is not None and not check(
+                    scope, sample.source_key, sample.record_id, connection
+                ):
                     continue
                 observed = self._observation(connection, sample)
                 if observed is None or observed[1] != sample.record_id:
