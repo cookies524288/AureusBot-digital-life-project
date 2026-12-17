@@ -2,7 +2,9 @@
 
 ## QQ Zone
 
-[Phase 3.161 / 3.208](tasks/supplemental.md#qq-zone-browsing-and-replies) is in progress. D398 covers default access, paging, read and reply history, selected context and public text generation. Use synthetic accounts and offline fixtures only.
+[D398, Phase 3.161 / 3.208](tasks/supplemental.md#qq-zone-browsing-and-replies) passed 532 offline tests. After restarting the root `Aureus.exe`, verify direct lobby entry, page turns, suppression of already viewed posts, selected messages, and reopening a whole thread for a fresh reply. Confirm one Replier draft per valid intent and no repeat sends. Existing saved settings still apply. Public posting and commenting have separate opt-in switches.
+
+Migration 0022 retains the prior read and reply state. SnowLuma's HTML feed supports a window of up to 50 posts. Checks for replies on older threads rotate during visits. Only replies supplied by QQ can appear. Keep further automated checks offline.
 
 ## English system prompt opening
 

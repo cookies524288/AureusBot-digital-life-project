@@ -269,7 +269,7 @@ Per maintainer decision (D293–D300), uphold “no decoration” and “digital
 | 3.159 | D298 | [Per-session switches, manual prompts, and bot-managed “session notes”](tasks/3.159-session-prompts-and-notes.md) | Merged; maintainer confirms in-product acceptance passed |
 | 3.160 | D299/D304 | [Expression cleanup, loop upgrade, typo correction, and genuine overnight consolidation](tasks/3.160-expression-polish-typo-and-nightly-reflection.md) | Merged; maintainer confirms in-product acceptance passed |
 | 3.160 supplement | D397 | [Random delay before typo correction](tasks/supplemental.md#typo-correction-delay) | Maintainer confirmed in-product acceptance |
-| 3.161 | D300/D305/D306 | [Independent QQ Qzone channel and QQ contact-card like tool](tasks/3.161-qzone-platform-and-qq-like.md) | Merged; maintainer confirms in-product acceptance passed |
+| 3.161 | D300/D305/D306/D398 | Independent QQ Qzone channel and QQ contact-card like tool · [Autonomous browsing and replies](tasks/supplemental.md#qq-zone-browsing-and-replies) | Original feature accepted. D398 passed offline and awaits in-product verification |
 ### 3.162–3.165 · Frontend Architecture Reorganization, Shared Asset Library, and User Theme Packs (D310, Merged)
 | Step | Decision | Task | Status |
 |---|---|---|---|
