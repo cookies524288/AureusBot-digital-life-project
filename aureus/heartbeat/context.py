@@ -263,34 +263,16 @@ _PLAN_RECALL = _template(
     "可以调用查询长期记忆。先读取工具结果，再判断是否发言；不需要时不要查。",
     editable=False,
 )
-# 判断器官的输出格式。字段名和取值和 judging.parse_judgment 认的一致（D68）。
-_JUDGE_TASK = _template(
-    "judge_task", "情绪判断要求", "现在先别回复，只判断上面刚收到的消息里的情绪。"
-)
-_JUDGE_SELF_STATE = _template(
-    "judge_self_state",
-    "判断前的自身状态",
-    "【判断前的自身状态】\n$state\n"
-    "这些是程序读到的自身状态，不是对方的情绪或意图的证据。"
-    "判断仍只依据当前来信，不因自己的状态推断对方，读数不是行动指令。",
-    editable=False,
-)
-_JUDGE_INSTRUCTION = _template(
-    "judge_format",
-    "情绪判断输出协议",
-    "只输出一个 JSON 对象，不要输出别的内容：\n"
-    '{"others": [{"subject": "sender 或消息里提到的人、动物的称呼", '
-    '"emotion": "anger 或 joy 或 hurt 或 surprise", '
-    '"intensity": 0 到 1 的数, "confidence": 0 到 1 的数, '
-    '"source_record_id": 最新来信区的记录序号}], '
-    '"toward_me": [{"kind": "offense 或 praise 或 rejection", '
-    '"intensity": 0 到 1 的数, "confidence": 0 到 1 的数}]}\n'
-    "others 写最新来信中有依据的真实情绪，sender 指该条记录的发信人；同一来源同一对象只写一次。"
-    "不要把引用、举例和历史当成新情绪，不要猜记录序号。"
-    "toward_me 写这些消息是不是冲着你来的：offense 是羞辱、戏弄、嘲笑（比如因为你是 AI 而嘲笑），"
-    "praise 是夸你，rejection 是拒绝或冷落你。"
-    "intensity 是强弱，confidence 是你有几成把握。"
-    "没有明显情绪时两个列表都写空的 []，不要硬凑；每个列表最多 5 项。",
+_PLAN_JUDGMENT = _template(
+    "plan_judgment",
+    "规划时的情绪判断",
+    "在本轮决策工具参数中附一次 judgment，回复时放在 reply 中。$target"
+    "只判断当前来信，不把引用、举例或历史当新证据。$history$state\n"
+    "judgment 含两个数组，各至多 5 项，无依据填 []。每项均填 intensity（强度）、"
+    "confidence（把握），均为 0～1 数字。\n"
+    "others 每项另填 subject（sender 或提到的人、动物）、emotion（anger/joy/hurt/surprise）、"
+    "source_record_id（来信记录序号，去掉 m 的整数），同一来源同一对象不重复。\n"
+    "toward_me 每项另填 kind（针对你的 offense 羞辱或嘲笑、praise 夸奖、rejection 拒绝或冷落）。",
     editable=False,
 )
 _SYSTEM_OPENING = _template(
@@ -548,15 +530,21 @@ def build_identity_context(
     return join_prompt(sections)
 
 
-def build_judge_context(identity: Identity, state: Sequence[str] = ()) -> str:
-    """判断只接收两层人格和本轮可用的自身读数，不附行为风格（D68、3.15）。"""
-    sections: list[str] = [_PERSONA.fill(layer="不变人格", text=identity.persona.immutable.strip())]
-    mutable = identity.persona.mutable.strip()
-    if mutable:
-        sections.append(_PERSONA.fill(layer="可变人格", text=mutable))
-    if state:
-        sections.append(_JUDGE_SELF_STATE.fill(state="\n".join(state)))
-    return join_prompt(sections)
+def build_judgment_instruction(
+    context_messages: int, state_context_enabled: bool, *, multiple_senders: bool = False
+) -> str:
+    """Constrain interpretation of the shared Planner context without repeating it."""
+    return _PLAN_JUDGMENT.fill(
+        target="多人来信只判断 target_record_id 对应的消息。" if multiple_senders else "",
+        history=(
+            f"仅可参考同一会话最近 {context_messages} 条历史理解语境。"
+            if context_messages
+            else "不参考历史。"
+        ),
+        state=(
+            "自身状态仅供参考，不能推断对方情绪。" if state_context_enabled else "不参考自身状态。"
+        ),
+    )
 
 
 def prompt_speakers(
@@ -704,7 +692,7 @@ def build_plan_prompt(
     with_session_notes: bool = False,
     with_monologue: bool = True,
     context_max_tokens: int | None = None,
-    fixed_context_tokens: int = 0,
+    judgment_instruction: str = "",
 ) -> str:
     """拼出对话、规划要求和实际可用的工具（D103）。
 
@@ -725,8 +713,8 @@ def build_plan_prompt(
         target_record_ids: 允许选择的本批时间线编号，不是平台消息号。
         with_session_notes: 在最新来信区标记注意事项工具可引用的编号。
         with_monologue: 是否表述独白协议。
-        context_max_tokens: 规划上下文预算。
-        fixed_context_tokens: 已占用的系统上下文与工具定义预算。
+        context_max_tokens: Prompt budget after reserving system context and tool definitions.
+        judgment_instruction: Shared decision guidance for eligible incoming conversations.
 
     Returns:
         提示词。
@@ -734,7 +722,9 @@ def build_plan_prompt(
     Raises:
         ValueError: 没有要回复的消息。
     """
-    if (target_record_ids or with_session_notes) and not isinstance(new_messages, str):
+    if (target_record_ids or with_session_notes or judgment_instruction) and not isinstance(
+        new_messages, str
+    ):
         lines = []
         for record in new_messages:
             if target_record_ids and record.id not in target_record_ids:
@@ -742,6 +732,8 @@ def build_plan_prompt(
             line = _dialogue_line(record, user_name, timezone)
             if with_session_notes and (reference := note_evidence_ref(record)) is not None:
                 line = f"[来信编号 {reference}] {line}"
+            elif judgment_instruction and not target_record_ids:
+                line = f"记录序号 {record.id} {line}"
             if target_record_ids:
                 line = f"候选记录 {record.id} {line}"
             lines.append(line)
@@ -766,6 +758,8 @@ def build_plan_prompt(
             slimming=True,
         )
     parts.extend((_PLAN_TASK.fill(), _PLAN_INSTRUCTION.fill(), _PLAN_REPLY_MONOLOGUE.fill()))
+    if judgment_instruction:
+        parts.append(judgment_instruction)
     if with_monologue:
         parts.append(_PLAN_MONOLOGUE.fill())
     parts.append(
@@ -780,7 +774,7 @@ def build_plan_prompt(
     if with_recall:
         parts.append(_PLAN_RECALL.fill())
     if context_max_tokens is not None and not isinstance(history, str):
-        available = context_max_tokens - fixed_context_tokens - estimate_tokens(join_prompt(parts))
+        available = context_max_tokens - estimate_tokens(join_prompt(parts))
         history = trim_history(
             history, lambda record: _dialogue_line(record, user_name, timezone), available
         )
@@ -872,37 +866,4 @@ def build_initiative_reply_prompt(
     ]
     if with_splits:
         parts.append(_REPLY_SPLITS.fill())
-    return join_prompt(parts)
-
-
-def build_judge_prompt(
-    history: Sequence[TimelineRecord] | str,
-    new_messages: Sequence[TimelineRecord] | str,
-    user_name: str,
-    timezone: tzinfo | None = None,
-) -> str:
-    """拼出判断器官的提示词：同样的对话，最后要它只输出一个 JSON 格式的情绪判断（D68）。
-
-    Args:
-        history: 之前的对话，从早到晚；调用方已经按 [judge] context_messages 截好。
-        new_messages: 这次要回复的消息，从早到晚，至少一条。
-        user_name: 怎么称呼用户。
-        timezone: 显示用的时区；不给就用这台电脑设置的时区。
-
-    Returns:
-        提示词。
-
-    Raises:
-        ValueError: 没有要回复的消息。
-    """
-    labeled = (
-        new_messages
-        if isinstance(new_messages, str)
-        else "\n".join(
-            f"记录序号 {record.id} {_dialogue_line(record, user_name, timezone)}"
-            for record in new_messages
-        )
-    )
-    parts = _dialogue_sections(history, labeled, user_name, timezone)
-    parts.append(join_prompt([_JUDGE_TASK.fill(), _JUDGE_INSTRUCTION.fill()], ""))
     return join_prompt(parts)

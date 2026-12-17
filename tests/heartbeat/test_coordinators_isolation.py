@@ -170,8 +170,6 @@ async def test_proactive_decline_does_not_call_reply_organ() -> None:
             user_name="用户",
             full_context="背景",
             replyer_context="",
-            judge_context="",
-            judge_history=(),
             base_strategy=strategy,
             person_id=None,
             viewer_is_user=True,

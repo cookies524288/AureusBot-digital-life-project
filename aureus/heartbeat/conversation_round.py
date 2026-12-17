@@ -136,21 +136,6 @@ def _self_recall(text: str) -> bool:
     )
 
 
-def _same_judge_source(record: TimelineRecord, target: Perception) -> bool:
-    """判断用的历史只取同一个会话，不使用工作记忆中的跨会话材料。"""
-    metadata, route = record.metadata, target.route
-    if record.visibility is not target.visibility or metadata.get("channel") != target.channel:
-        return False
-    if route is None:
-        return metadata.get("account_id") is None
-    return (
-        metadata.get("account_id") == route.account_id
-        and metadata.get("recipient_id") == route.recipient_id
-        and metadata.get("message_type") == route.kind
-        and metadata.get("temporary_group_id") == route.temporary_group_id
-    )
-
-
 @dataclass(frozen=True)
 class _Heard:
     """已经记进时间线、还没回复的一条消息。"""
@@ -195,10 +180,6 @@ class _ReplyJob:
     full_context: str
     # 规划之后的回复器看的背景：没有行为风格，什么时候开口、怎么回应已经由规划器定了。
     replyer_context: str
-    # 判断器官看的背景：两层人格和允许附加的本轮自身读数（D68、3.15）。
-    judge_context: str
-    # 判断器官要带的之前的对话；已经按 [judge] context_messages 截好。
-    judge_history: Sequence[TimelineRecord]
     # 激素影响之前的做法；激素的影响（降长度）每次都从它重新算，不叠加。
     base_strategy: ReplyStrategy
     # 回复的对象：认不出是谁时为 None；对象是不是用户。
@@ -250,6 +231,7 @@ class _ReplyJob:
     )
     recall_key: PrefetchKey | None = None
     has_inbound_source: bool = False
+    judgment_instruction: str = ""
     subagent_callback_text: str = ""
     subagent_destination: Perception | None = None
     navigation_opened: bool = False
@@ -353,14 +335,6 @@ def _mention_pull_prompt(job: _ReplyJob) -> str:
     )
 
 
-@dataclass(frozen=True)
-class _JudgeAttempt:
-    """一次判断的结果：读懂了就有 judgment，否则 failure 写没判断出来的原因（D68 第 8 条）。"""
-
-    judgment: Judgment | None = None
-    failure: str = ""
-
-
 @dataclass
 class _RoundTrace:
     """真实收件批次的首条记录序号，以及供收结果时追加的可展示证据。"""
@@ -416,19 +390,39 @@ class _RoundTrace:
 
 @dataclass(eq=False)
 class _PendingJudgment:
-    """还在后台跑、或跑完还没被心跳收取的判断（D110、D117）。
+    """Completed Planner report awaiting Heartbeat authorization and adoption."""
 
-    判断和回复各走各的：回复交付后这里仍可保留，下一拍由心跳复核来源权限和轮次后
-    再写状态；轮次被抢占、重开、撤权、急停或关闭时由心跳取消并丢弃结果。
-    """
-
-    task: asyncio.Task[_JudgeAttempt | None]
+    judgment: Judgment | None
     messages: Sequence[TimelineRecord]
     person_id: int | None
     round_trace: _RoundTrace | None
     residence: InboxResidence | None
     source_key: ConversationKey | None
     invalidated: bool = False
+
+    @classmethod
+    def from_plan(cls, job: _ReplyJob, plan: Plan) -> "_PendingJudgment":
+        """Never transfer an assessment across source messages or a revised recipient."""
+        messages, person_id = job.messages, job.person_id
+        mixed = job.target_builder is not None
+        if mixed:
+            # _targeted_job has already checked this final decision and recipient.
+            messages = tuple(row for row in messages if row.id == plan.target_record_id)
+            person_id = _person_id_of(messages[0])
+        judgment = plan.judgment
+        if judgment is not None and judgment.others:
+            sources = {record.id for record in messages}
+            known = tuple(
+                item
+                for item in judgment.others
+                if item.source_record_id in sources
+                or (item.source_record_id is None and len(messages) == 1)
+            )
+            if not known or (mixed and len(known) != len(judgment.others)):
+                judgment = None
+            elif known != judgment.others:
+                judgment = replace(judgment, others=known)
+        return cls(judgment, messages, person_id, job.round_trace, job.residence, job.history_route)
 
 
 def _trace_action(job: _ReplyJob, action: PlannerAction) -> None:

@@ -6,7 +6,8 @@ from aureus.heartbeat import EVENT_SHUT_DOWN, assess_downtime
 from aureus.heartbeat.context import (
     _dialogue_line,
     age_on,
-    build_judge_prompt,
+    build_judgment_instruction,
+    build_plan_prompt,
     build_reply_request,
     build_system_context,
     describe_aliases,
@@ -223,23 +224,36 @@ def test_system_context_for_the_user_is_unchanged_by_the_new_argument() -> None:
     assert "不是你的用户" not in context
 
 
-def test_judge_prompt_has_dialogue_and_the_json_format() -> None:
+def test_planner_judgment_reuses_the_incoming_message_and_history() -> None:
     history = [message(1, ActorType.ME, "早上好", 30)]
     new = [message(2, ActorType.USER, "你就是个破程序", 1)]
 
-    prompt = build_judge_prompt(history, new, "阿明", CHINA)
+    prompt = build_plan_prompt(
+        history, new, "阿明", CHINA, judgment_instruction=build_judgment_instruction(3, True)
+    )
 
-    assert "之前的对话" in prompt and "早上好" in prompt
-    assert "刚收到、还没回复的消息" in prompt and "你就是个破程序" in prompt
+    assert prompt.count("早上好") == prompt.count("你就是个破程序") == 1
     assert "记录序号 2" in prompt and "记录序号 1" not in prompt
-    assert '"source_record_id"' in prompt
+    assert "source_record_id" in prompt and "同一会话最近 3 条" in prompt
+    assert "自身状态仅供参考" in prompt and "只输出一个 JSON 对象" not in prompt
     for word in ("others", "toward_me", "anger", "offense", "praise", "rejection"):
         assert word in prompt
-    # 判断器官只判断，不写要说的话。
-    assert "不要加名字或时间前缀" not in prompt
-    assert prompt.rstrip().endswith("每个列表最多 5 项。")
+    assert "judgment" not in build_plan_prompt(history, new, "阿明", CHINA)
 
 
-def test_judge_prompt_without_new_messages_is_an_error() -> None:
-    with pytest.raises(ValueError):
-        build_judge_prompt([], [], "阿明", CHINA)
+def test_judgment_reuses_candidate_and_note_references() -> None:
+    instruction = build_judgment_instruction(0, False, multiple_senders=True)
+    assert "不参考历史" in instruction and "不参考自身状态" in instruction
+    assert "只判断 target_record_id" in instruction
+    new = [message(2, ActorType.USER, "早上好", 1)]
+    for labels, expected in [(True, "[来信编号 m2]"), (False, "候选记录 2")]:
+        prompt = build_plan_prompt(
+            [],
+            new,
+            "阿明",
+            CHINA,
+            judgment_instruction=instruction,
+            with_session_notes=labels,
+            target_record_ids=() if labels else (2,),
+        )
+        assert expected in prompt and "记录序号 2" not in prompt

@@ -1,13 +1,10 @@
-"""判断器官接进心跳的测试（路线图 2.2，D68；D110 改为与规划并行）。
-
-判断和规划从同一轮材料同时出发，任何失败都不影响回复；低档位和开关关着时不调用；
-结果由心跳在后续拍收取，每次真正调用留一条记录。
-"""
+"""One Planner decision with an optional private emotional assessment (D400)."""
 
 import asyncio
-import logging
+import json
+import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -27,7 +24,7 @@ from aureus.heartbeat import (
 )
 from aureus.identity import Identity
 from aureus.organs import CallAttempt, CallPurpose, OrganCallError, OrganRequest, OrganResponse
-from aureus.safety import CallRejectedError, EmergencyStop, Ledger, PermissionChecker
+from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -35,6 +32,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from tests.planner_fixtures import plan_response
 
 pytestmark = pytest.mark.asyncio
 
@@ -50,40 +48,40 @@ GOOD_JUDGMENT = (
 
 
 class ScriptedOrgans:
-    """判断器官按预设给结果或异常；没配判断器官时像真网关一样报“未注册”。"""
+    """Attach a scripted assessment to the Planner action when requested."""
 
     def __init__(self, judge: list[str | BaseException] | None) -> None:
         self.judge = judge
         self.requests: list[OrganRequest] = []
 
+    def plan(self, request: OrganRequest) -> OrganResponse:
+        return plan_response(request, PLAN)
+
     async def call(self, request: OrganRequest) -> OrganResponse:
         self.requests.append(request)
-        if request.organ_id == "judge":
-            if self.judge is None:
-                raise ValueError("器官 judge 未注册")
-            outcome = self.judge.pop(0)
-            if isinstance(outcome, BaseException):
-                raise outcome
-            await asyncio.sleep(0)
-            return OrganResponse(organ_id="judge", suggestion=outcome)
-        text = PLAN if request.organ_id == "planner" else "好的。"
-        from tests.planner_fixtures import plan_response
-
-        if request.context.get("task") == "plan":
-            return plan_response(request, text)
-        return OrganResponse(organ_id=request.organ_id, suggestion=text)
-
-
-class SlowJudge(ScriptedOrgans):
-    async def call(self, request: OrganRequest) -> OrganResponse:
-        if request.organ_id == "judge":
-            self.requests.append(request)
-            await asyncio.sleep(5)
-        return await super().call(request)
+        assert request.organ_id != "judge"
+        if request.context.get("task") != "plan":
+            return OrganResponse(organ_id=request.organ_id, suggestion="好的。")
+        response = self.plan(request)
+        if not self.judge or not response.tool_calls:
+            return response
+        first, *rest = response.tool_calls
+        tool = next(item for item in request.tools if item.name == first.name)
+        if "judgment" not in tool.parameters["properties"]:
+            return response
+        report = self.judge.pop(0)
+        if isinstance(report, BaseException):
+            raise report
+        try:
+            value = json.loads(report)
+        except ValueError:
+            value = report
+        first = replace(first, arguments={**first.arguments, "judgment": value})
+        return replace(response, tool_calls=(first, *rest))
 
 
-class GatedJudge(ScriptedOrgans):
-    """第一次判断卡在闸门上，之后按剧本返回；被取消时记下来，便于断言。"""
+class GatedReplyer(ScriptedOrgans):
+    """Hold the first reply while Heartbeat can collect the completed assessment."""
 
     def __init__(
         self,
@@ -95,25 +93,17 @@ class GatedJudge(ScriptedOrgans):
         self.gate = gate
         self.started = started
         self.cancelled = False
-        self.block_next = True
 
     async def call(self, request: OrganRequest) -> OrganResponse:
-        if request.organ_id != "judge":
-            return await super().call(request)
-        self.requests.append(request)
-        assert self.judge is not None
-        outcome = self.judge.pop(0)
-        if self.block_next:
-            self.block_next = False
+        response = await super().call(request)
+        if request.organ_id == "replyer" and not self.started.is_set():
             self.started.set()
             try:
                 await self.gate.wait()
             except asyncio.CancelledError:
                 self.cancelled = True
                 raise
-        if isinstance(outcome, BaseException):
-            raise outcome
-        return OrganResponse(organ_id="judge", suggestion=outcome)
+        return response
 
 
 @dataclass
@@ -139,11 +129,7 @@ class Rig:
         await self.heartbeat.beat()
         await self.settle_judgments()
 
-    async def settle_judgments(self, timeout: float = 6.0) -> None:
-        """等后台判断跑完，再跳一拍让心跳收取（D110：判断不再挡着回复）。"""
-        pending = self.heartbeat._pending_judgments
-        if pending:
-            await asyncio.wait({item.task for item in pending}, timeout=timeout)
+    async def settle_judgments(self) -> None:
         await self.heartbeat.beat()
 
     def records(self, event_type: str) -> list[TimelineRecord]:
@@ -172,8 +158,6 @@ def make_rig(
     *,
     enabled: bool = True,
     used_today: int = 0,
-    slow: bool = False,
-    timeout_seconds: float = 10.0,
     context_messages: int = 5,
     organs: ScriptedOrgans | None = None,
     config: HeartbeatConfig | None = None,
@@ -189,7 +173,7 @@ def make_rig(
             "replyer", [CallAttempt("m", "p", prompt_tokens=used_today, completion_tokens=0)]
         )
     emergency_stop = EmergencyStop(tmp_path / "halt.json", clock)
-    organs = organs or (SlowJudge(judge) if slow else ScriptedOrgans(judge))
+    organs = organs or ScriptedOrgans(judge)
     beating = Heartbeat(
         clock=clock,
         timeline=timeline,
@@ -206,9 +190,7 @@ def make_rig(
         emergency_stop=emergency_stop,
         timezone=UTC,
         body=Body(BodyConfig(), MONTHLY_LIMIT, ledger, clock, CALENDAR, timeline=timeline),
-        judge=JudgeConfig(
-            enabled=enabled, timeout_seconds=timeout_seconds, context_messages=context_messages
-        ),
+        judge=JudgeConfig(enabled=enabled, context_messages=context_messages),
     )
     rig = Rig(ledger, timeline, organs, beating)
     beating.attach_channel(CHANNEL, rig.sent.append)
@@ -217,149 +199,106 @@ def make_rig(
     return rig
 
 
-async def test_judgment_runs_alongside_planning_and_records_the_result(
+async def test_planner_returns_action_and_judgment_in_one_call(
     made: list[Rig], tmp_path: Path
 ) -> None:
-    """D110：判断和规划并行，不再规定谁先调用；判断结果仍按时记进时间线。"""
-    rig = make_rig(made, tmp_path, [GOOD_JUDGMENT])
+    config = HeartbeatConfig(
+        planner_max_rounds=1, planner_max_calls_per_round=1, planner_max_total_calls=1
+    )
+    rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], config=config)
     await rig.exchange("你这个破 AI")
 
-    assert set(rig.organ_ids()) == {"judge", "planner", "replyer"}
-    [judge] = [request for request in rig.organs.requests if request.organ_id == "judge"]
-    assert judge.purpose is CallPurpose.OPTIONAL
-    # 只看不变人格和可变人格，不看行为风格。
-    assert "【不变人格】" in judge.system_context
-    assert "【行为风格】" not in judge.system_context
+    assert rig.organ_ids() == ["planner", "replyer"]
+    planner, replyer = rig.organs.requests
+    assert planner.purpose is CallPurpose.USER_REPLY
+    assert planner.prompt.count("你这个破 AI") == 1
+    assert "toward_me" in planner.prompt
+    assert "toward_me" not in replyer.prompt + replyer.system_context
+    assert rig.replies() == ["好的。"]
     [record] = rig.records(EVENT_JUDGMENT)
     assert record.visibility is VisibilityScope.PRIVATE
     assert record.metadata["judgment"]["toward_me"][0]["kind"] == "offense"
-    assert len(record.metadata["in_reply_to"]) == 1
+    user, reply = rig.records(EVENT_MESSAGE)
+    assert record.metadata["in_reply_to"] == [user.id]
+    assert record.metadata["round_id"] == reply.metadata["round_id"]
+    assert "judgment" not in reply.metadata
 
 
 @pytest.mark.parametrize(
-    ("outcome", "reason"),
+    "outcome",
     [
-        ("乱码", "看不懂"),
-        ('{"others": [], "toward_me": [{"kind": "x", "intensity": 1, "confidence": 1}]}', "看不懂"),
-        (OrganCallError("judge", ["小：超时"]), "调用失败"),
-        (RuntimeError("bug"), "调用出错"),
-        (CallRejectedError("judge", "可选额度用完"), "可选额度用完"),
+        None,
+        "乱码",
+        '{"others":[],"toward_me":[{"kind":"x","intensity":1,"confidence":1}]}',
+        '{"others":[{"source_record_id":999,"subject":"sender","emotion":"joy",'
+        '"intensity":1,"confidence":1}],"toward_me":[]}',
     ],
 )
-async def test_a_failed_judgment_leaves_the_reply_unchanged(
-    made: list[Rig], tmp_path: Path, outcome: str | BaseException, reason: str
+async def test_missing_or_invalid_judgment_leaves_the_reply_unchanged(
+    made: list[Rig], tmp_path: Path, outcome: str | None
 ) -> None:
-    rig = make_rig(made, tmp_path, [outcome])
+    rig = make_rig(made, tmp_path, [outcome] if outcome is not None else None)
     await rig.exchange("在吗")
-
-    assert set(rig.organ_ids()) == {"judge", "planner", "replyer"}
+    assert rig.organ_ids() == ["planner", "replyer"]
     assert rig.replies() == ["好的。"]
     [record] = rig.records(EVENT_JUDGMENT)
     assert "judgment" not in record.metadata
-    assert reason in record.metadata["failure"]
+    assert record.metadata["failure"]
+    assert record.visibility is VisibilityScope.PRIVATE
 
 
-async def test_a_judge_that_times_out_is_skipped(made: list[Rig], tmp_path: Path) -> None:
-    rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], slow=True, timeout_seconds=0.05)
+@pytest.mark.parametrize(("enabled", "used_today"), [(False, 0), (True, 90_000)])
+async def test_disabled_or_low_energy_omits_the_field_and_instruction(
+    made: list[Rig], tmp_path: Path, enabled: bool, used_today: int
+) -> None:
+    rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], enabled=enabled, used_today=used_today)
     await rig.exchange("在吗")
-
-    assert rig.replies() == ["好的。"]
-    [record] = rig.records(EVENT_JUDGMENT)
-    assert record.metadata["failure"] == "超时"
-
-
-async def test_disabled_judge_is_never_called(made: list[Rig], tmp_path: Path) -> None:
-    rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], enabled=False)
-    await rig.exchange("在吗")
-
-    assert "judge" not in rig.organ_ids()
-    assert rig.records(EVENT_JUDGMENT) == []
-
-
-async def test_low_energy_skips_the_judge(made: list[Rig], tmp_path: Path) -> None:
-    rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], used_today=90_000)  # 今日剩 10%
-    await rig.exchange("在吗")
-
-    assert "judge" not in rig.organ_ids()
+    assert rig.organ_ids() == ["planner", "replyer"]
+    planner = rig.organs.requests[0]
+    assert "toward_me" not in planner.prompt
+    assert all("judgment" not in tool.parameters["properties"] for tool in planner.tools)
     assert rig.replies() == ["好的。"]
     assert rig.records(EVENT_JUDGMENT) == []
 
 
-async def test_missing_judge_organ_is_skipped_and_logged_once(
-    made: list[Rig], tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    rig = make_rig(made, tmp_path, None)
-    with caplog.at_level(logging.WARNING):
-        await rig.exchange("在吗")
-        await rig.exchange("还在吗")
-
-    assert rig.replies() == ["好的。", "好的。"]
-    assert rig.records(EVENT_JUDGMENT) == []
-    assert sum("没有配判断器官" in r.getMessage() for r in caplog.records) == 1
-
-
-async def test_judge_gets_only_the_configured_amount_of_history(
+async def test_single_sender_review_uses_only_the_initial_assessment(
     made: list[Rig], tmp_path: Path
 ) -> None:
-    rig = make_rig(made, tmp_path, [GOOD_JUDGMENT, GOOD_JUDGMENT], context_messages=0)
-    await rig.exchange("第一句")
-    await rig.exchange("第二句")
+    class ReviewingOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            response = await super().call(request)
+            if request.organ_id == "replyer" and len(self.requests) == 2:
+                marker = re.search(r"<(reply_review_[0-9a-f]{32})>", request.prompt)
+                assert marker is not None
+                tag = marker.group(1)
+                return OrganResponse(request.organ_id, f"<{tag}>改成口语</{tag}>")
+            return response
 
-    prompts = [r.prompt for r in rig.organs.requests if r.organ_id == "judge"]
-    assert "第一句" in prompts[0]
-    assert "第一句" not in prompts[1]
-    assert "第二句" in prompts[1]
-
-
-async def test_late_judgment_keeps_the_round_key_and_does_not_extend_typing(
-    made: list[Rig], tmp_path: Path
-) -> None:
-    gate, started = asyncio.Event(), asyncio.Event()
-    organs = GatedJudge([GOOD_JUDGMENT], gate, started)
-    rig = make_rig(made, tmp_path, [], organs=organs)
-    assert rig.heartbeat.submit(
-        Perception(
-            channel=CHANNEL,
-            sender_id="local",
-            content="你这家伙",
-            visibility=VisibilityScope.USER_ONLY,
-            trust=TrustLevel.VERIFIED_USER,
-        )
-    )
-    await rig.heartbeat.beat()
-    await asyncio.wait_for(started.wait(), timeout=5)
-    await rig.heartbeat.wait_for_thought()
-    await rig.heartbeat.beat()
-
-    records = rig.records(EVENT_MESSAGE)
-    user = next(record for record in records if record.actor_type is ActorType.USER)
-    reply = next(record for record in records if record.actor_type is ActorType.ME)
-    # 正文已经投递、想法也结束了；判断还在跑，不能再让输入提示一直亮着。
-    assert rig.heartbeat.is_thinking is False
-    assert not rig.heartbeat.is_replying_to(web_visibility=VisibilityScope.USER_ONLY)
-
-    gate.set()
-    await rig.settle_judgments()
-    [judgment] = rig.records(EVENT_JUDGMENT)
-    assert judgment.metadata["round_id"] == reply.metadata["round_id"]
-    assert judgment.metadata["in_reply_to"] == [user.id]
+    organs = ReviewingOrgans([GOOD_JUDGMENT])
+    rig = make_rig(made, tmp_path, [], organs=organs, context_messages=0)
+    await rig.exchange("在吗")
+    assert rig.organ_ids() == ["planner", "replyer", "planner", "replyer"]
+    first, _, revised, _ = organs.requests
+    assert "不参考历史" in first.prompt
+    assert "toward_me" not in revised.prompt
+    assert all("judgment" not in tool.parameters["properties"] for tool in revised.tools)
+    [report] = rig.records(EVENT_JUDGMENT)
+    assert report.metadata["judgment"]["others"][0]["emotion"] == "hurt"
+    assert rig.replies() == ["好的。"]
 
 
 async def test_declined_reply_still_collects_the_judgment(made: list[Rig], tmp_path: Path) -> None:
     class DecliningOrgans(ScriptedOrgans):
-        async def call(self, request: OrganRequest) -> OrganResponse:
-            if request.context.get("task") != "plan":
-                return await super().call(request)
-            self.requests.append(request)
-            from tests.planner_fixtures import plan_response
-
+        def plan(self, request: OrganRequest) -> OrganResponse:
             return plan_response(request, {"reply": False, "reason": "不想回"})
 
     rig = make_rig(made, tmp_path, [], organs=DecliningOrgans([GOOD_JUDGMENT]))
     await rig.exchange("在吗")
 
+    assert rig.organ_ids() == ["planner"]
     assert rig.replies() == []
-    assert len(rig.records(EVENT_JUDGMENT)) == 1
+    [record] = rig.records(EVENT_JUDGMENT)
+    assert record.metadata["judgment"]["others"][0]["emotion"] == "hurt"
 
 
 async def test_reply_failure_still_collects_the_judgment(made: list[Rig], tmp_path: Path) -> None:
@@ -377,49 +316,22 @@ async def test_reply_failure_still_collects_the_judgment(made: list[Rig], tmp_pa
     assert len(rig.records(EVENT_JUDGMENT)) == 1
 
 
-async def test_emergency_stop_cancels_pending_judgment_without_state(
-    made: list[Rig], tmp_path: Path
+async def test_failed_planner_has_no_judgment(made: list[Rig], tmp_path: Path) -> None:
+    rig = make_rig(made, tmp_path, [OrganCallError("planner", ["模型失败"])])
+    await rig.exchange("在吗")
+    assert rig.organ_ids() == ["planner"]
+    assert not rig.replies()
+    assert not rig.records(EVENT_JUDGMENT)
+
+
+@pytest.mark.parametrize("cause", ["halt", "shutdown", "invalidated", "revoked"])
+async def test_invalidated_suggestion_is_discarded_before_adoption(
+    made: list[Rig], tmp_path: Path, cause: str
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
-    organs = GatedJudge([GOOD_JUDGMENT], gate, started)
-    rig = make_rig(made, tmp_path, [], organs=organs)
-    assert rig.heartbeat.submit(
-        Perception(
-            channel=CHANNEL,
-            sender_id="local",
-            content="在吗",
-            visibility=VisibilityScope.USER_ONLY,
-            trust=TrustLevel.VERIFIED_USER,
-        )
-    )
-    await rig.heartbeat.beat()
-    await asyncio.wait_for(started.wait(), timeout=5)
-    await rig.heartbeat.wait_for_thought()
-    await rig.heartbeat.beat()
-
-    rig.heartbeat.halt("测试急停")
-    for _ in range(50):
-        await rig.heartbeat.beat()
-        if not rig.heartbeat._pending_judgments:
-            break
-        await asyncio.sleep(0)
-
-    assert organs.cancelled
-    assert rig.heartbeat._pending_judgments == []
-    assert rig.records(EVENT_JUDGMENT) == []
-
-
-async def test_shutdown_cancels_pending_judgment_without_deadlock(
-    made: list[Rig], tmp_path: Path
-) -> None:
-    gate, started = asyncio.Event(), asyncio.Event()
-    organs = GatedJudge([GOOD_JUDGMENT], gate, started)
+    organs = GatedReplyer([GOOD_JUDGMENT], gate, started)
     rig = make_rig(
-        made,
-        tmp_path,
-        [],
-        organs=organs,
-        config=HeartbeatConfig(shutdown_grace_seconds=0.01),
+        made, tmp_path, [], organs=organs, config=HeartbeatConfig(shutdown_grace_seconds=0.01)
     )
     assert rig.heartbeat.submit(
         Perception(
@@ -428,87 +340,39 @@ async def test_shutdown_cancels_pending_judgment_without_deadlock(
             content="在吗",
             visibility=VisibilityScope.USER_ONLY,
             trust=TrustLevel.VERIFIED_USER,
+            route=MessageRoute("bot", "group", "group-1", "message-1")
+            if cause == "revoked"
+            else None,
         )
     )
     await rig.heartbeat.beat()
     await asyncio.wait_for(started.wait(), timeout=5)
-    await rig.heartbeat.wait_for_thought()
-    await rig.heartbeat.beat()
-
-    await asyncio.wait_for(rig.heartbeat.shut_down(), timeout=5)
-
-    assert organs.cancelled
-    assert rig.heartbeat._pending_judgments == []
-    assert rig.records(EVENT_JUDGMENT) == []
-
-
-async def test_lost_source_permission_discards_late_judgment(
-    made: list[Rig], tmp_path: Path
-) -> None:
-    class FakeInbox:
-        allowed = True
-
-        def allows(self, key: object) -> bool:
-            return self.allowed
-
-        def permits(self, residence: object) -> bool:
-            return False
-
-    gate, started = asyncio.Event(), asyncio.Event()
-    organs = GatedJudge([GOOD_JUDGMENT], gate, started)
-    rig = make_rig(made, tmp_path, [], organs=organs)
-    assert rig.heartbeat.submit(
-        Perception(
-            channel=CHANNEL,
-            sender_id="local",
-            content="在吗",
-            visibility=VisibilityScope.USER_ONLY,
-            trust=TrustLevel.VERIFIED_USER,
-            route=MessageRoute("bot", "group", "group-1", "message-1"),
-        )
-    )
-    await rig.heartbeat.beat()
-    await asyncio.wait_for(started.wait(), timeout=5)
-    await rig.heartbeat.wait_for_thought()
-    await rig.heartbeat.beat()
-
     [pending] = rig.heartbeat._pending_judgments
-    inbox = FakeInbox()
-    inbox.allowed = False
-    rig.heartbeat._platform_inbox = cast(Any, inbox)
-    gate.set()
-    await asyncio.wait({pending.task}, timeout=5)
-    await rig.heartbeat._collect_finished_judgments()
+    assert pending.judgment is not None
+    if cause == "halt":
+        rig.heartbeat.halt("测试急停")
+        await rig.heartbeat.beat()
+        await rig.heartbeat.wait_for_thought()
+        await rig.heartbeat.beat()
+        assert organs.cancelled
+    elif cause == "shutdown":
+        await asyncio.wait_for(rig.heartbeat.shut_down(), timeout=5)
+        assert organs.cancelled
+    else:
+        if cause == "revoked":
 
-    assert organs.cancelled is False  # 任务本身跑完了，是采纳前复核时发现来源已撤权
-    assert rig.heartbeat._pending_judgments == []
-    assert rig.records(EVENT_JUDGMENT) == []
+            class DeniedInbox:
+                def allows(self, key: object) -> bool:
+                    return False
 
-
-async def test_invalidated_round_discards_late_judgment(made: list[Rig], tmp_path: Path) -> None:
-    gate, started = asyncio.Event(), asyncio.Event()
-    organs = GatedJudge([GOOD_JUDGMENT], gate, started)
-    rig = make_rig(made, tmp_path, [], organs=organs)
-    assert rig.heartbeat.submit(
-        Perception(
-            channel=CHANNEL,
-            sender_id="local",
-            content="在吗",
-            visibility=VisibilityScope.USER_ONLY,
-            trust=TrustLevel.VERIFIED_USER,
-        )
-    )
-    await rig.heartbeat.beat()
-    await asyncio.wait_for(started.wait(), timeout=5)
-    await rig.heartbeat.wait_for_thought()
-    await rig.heartbeat.beat()
-
-    [pending] = rig.heartbeat._pending_judgments
-    # 防抖重开、抢占和撤权都走这条路径：轮次作废后，迟到的判断不再写状态。
-    rig.heartbeat._invalidate_judgments(round_trace=pending.round_trace)
-    await asyncio.wait({pending.task}, timeout=5)
-    await rig.heartbeat._collect_finished_judgments()
-
-    assert organs.cancelled
-    assert rig.heartbeat._pending_judgments == []
-    assert rig.records(EVENT_JUDGMENT) == []
+            assert pending.source_key is not None
+            rig.heartbeat._platform_inbox = cast(Any, DeniedInbox())
+        else:
+            rig.heartbeat._invalidate_judgments(round_trace=pending.round_trace)
+        await rig.heartbeat._collect_finished_judgments()
+        rig.heartbeat._platform_inbox = None
+        gate.set()
+        await rig.heartbeat.wait_for_thought()
+        await rig.heartbeat.beat()
+    assert not rig.heartbeat._pending_judgments
+    assert not rig.records(EVENT_JUDGMENT)

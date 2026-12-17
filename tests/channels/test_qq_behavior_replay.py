@@ -73,8 +73,6 @@ class ReplayOrgan:
     async def process(self, request: OrganRequest) -> OrganResponse:
         if request.context["task"] == "expression_quality":
             text = '{"suitable":true,"reason":"matched"}'
-        elif self.organ_id == "judge":
-            text = self.judgment
         elif self.organ_id == "planner":
             plan = self.plan
             if self.decline_when_cold_shouldered and "可以选择这次不回复这个人" in request.prompt:
@@ -84,7 +82,11 @@ class ReplayOrgan:
             text = "收到。"
         self.calls.append((self.clock.now(), request, text))
         if request.context["task"] == "plan":
-            return plan_response(request, text)
+            response = plan_response(request, text)
+            if "toward_me" in request.prompt:
+                [action] = response.tool_calls
+                action.arguments["judgment"] = json.loads(self.judgment)
+            return response
         return OrganResponse(self.organ_id, text)
 
 
@@ -619,11 +621,9 @@ async def test_group_replay_hormone_state_changes_silence_and_delivery(
             await replay.receive(event(201, 2400, "你这个破 AI，不值得回复。", group=GROUP))
             await replay.step()
             await replay.assert_sent()
-            pending = replay.core.heartbeat._pending_judgments
-            if pending:
-                await asyncio.gather(*(item.task for item in pending))
-            await replay.core.heartbeat.beat()
-            assert len(replay.judge.calls) == 1
+            assert not replay.judge.calls
+            [report] = replay.records("judgment")
+            assert report.metadata["judgment"]["toward_me"][0]["kind"] == "offense"
             assert len(replay.planner.calls) == 1
             assert "可以选择这次不回复这个人" not in replay.planner.calls[0][1].prompt
             await replay.receive(event(202, 2400, "又来一句冒犯。", group=GROUP))

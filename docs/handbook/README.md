@@ -5,6 +5,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Task | Where to look | Searchable names |
 |---|---|---|
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
+| Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |
 | Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |
 | Follow a QQ Zone visit from entry through reading, selected messages and a public reply | [Backend · QQ Zone](behavior.md#qq-zone) · [Settings](config.md#qzone) | `visit_qzone`, `qzone_browse_feeds`, `include_read`, `message_id`, `qzone_post`, `qzone_comment` |
 | Verify incoming-message evidence and execution permissions for session notes | [Backend · Behavior and Activity](behavior.md) | `PlannerSessionNotes`, `note_evidence_ref`, `SessionSettingsStore.bot_change` |

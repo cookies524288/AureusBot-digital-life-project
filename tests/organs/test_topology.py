@@ -36,11 +36,13 @@ def test_flow_shows_builtin_planner_and_replyer_despite_legacy_names() -> None:
     edges = organ_connections(["legacy"], runtime)
     relays = {(e["source"], e["target"]) for e in edges if e["kind"] == "relay"}
     assert relays == {
-        ("judge", "planner"),
-        ("judge", "replyer"),
         ("planner", "replyer"),
         ("reranker", "fast_model"),
     }
+    tasks = organ_tasks(runtime, {"planner", "fast_model", "judge"})
+    assert "judge" not in tasks
+    assert tasks["expression_quality"] == "judge"
+    assert any(e["target"] == "planner" and "判断来信情绪" in (e["label"] or "") for e in edges)
     assert any(
         e["source"] is None and e["target"] == "replyer" and "生成回复" in (e["label"] or "")
         for e in edges

@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any
 
 from aureus.heartbeat.chat_plugins import ChatRequest
+from aureus.heartbeat.judging import planner_judgment
 from aureus.heartbeat.monologue import MonologueAction
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_arguments import (
@@ -188,8 +189,9 @@ async def dispatch_planner_tools[Recall](
     if continuation and continuation.result_store is not None:
         store = continuation.result_store
     compactor = ToolMicroCompactor(slimming) if slimming is not None else None
+    with_judgment = loop_config.with_judgment
     visible = {
-        tool.name: tool.definition(with_monologue=with_monologue)
+        tool.name: tool.definition(with_monologue=with_monologue, with_judgment=with_judgment)
         for tool in tools
         if not (slimming and slimming.deferred_tools and tool.deferred)
     }
@@ -384,6 +386,12 @@ async def dispatch_planner_tools[Recall](
         reply_plan: Plan | None = None
 
         for index, call in enumerate(selected):
+            # Never echo this private suggestion in validation retries or continuations.
+            report = None
+            if isinstance(call.arguments, dict) and "judgment" in call.arguments:
+                arguments_without_report = call.arguments.copy()
+                report = arguments_without_report.pop("judgment")
+                call = replace(call, arguments=arguments_without_report)
             if not final_call and budget_expired():
                 for pending_call in selected[index:]:
                     mark_not_run(pending_call, "工具时间预算已用完")
@@ -576,6 +584,8 @@ async def dispatch_planner_tools[Recall](
                             query_results.append(ToolResult(call.call_id, result.detail))
                             continue
                     if isinstance(result, Plan):
+                        if with_judgment and tool.accepts_judgment and report is not None:
+                            result = replace(result, judgment=planner_judgment(report))
                         reason = (
                             result.reason
                             if result.should_reply
@@ -722,7 +732,12 @@ async def dispatch_planner_tools[Recall](
                         elif isinstance(result, SearchPlannerTools):
                             found = search_tools(tools, result)
                             visible.update(
-                                (m.name, m.definition(with_monologue=with_monologue))
+                                (
+                                    m.name,
+                                    m.definition(
+                                        with_monologue=with_monologue, with_judgment=with_judgment
+                                    ),
+                                )
                                 for m in found
                                 if m.name not in visible
                             )

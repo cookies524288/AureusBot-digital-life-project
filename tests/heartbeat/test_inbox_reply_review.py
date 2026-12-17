@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 
 from aureus.attention import WorkingMemory
-from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common import HeartbeatConfig, JudgeConfig, ManualClock
 from aureus.heartbeat import (
+    EVENT_JUDGMENT,
     EVENT_MESSAGE,
     EVENT_REPLY_REFERENCE,
     Heartbeat,
@@ -31,7 +32,8 @@ _FINAL_REPLY = "行呀，周六见"
 
 
 class _StreamingOrgans:
-    def __init__(self, *, speak: bool) -> None:
+    def __init__(self, *, speak: bool, stale_source: bool) -> None:
+        self.stale_source = stale_source
         self.speak = speak
         self.plans: list[OrganRequest] = []
         self.replies: list[OrganRequest] = []
@@ -74,7 +76,23 @@ class _StreamingOrgans:
 
             choice = json.loads(plan)
             if choice["reply"]:
-                choice["target_record_id"] = request.context["in_reply_to_inbox_ids"][-1]
+                target = request.context["in_reply_to_inbox_ids"][0 if turn == 2 else -1]
+                source = (
+                    request.context["in_reply_to_inbox_ids"][0] if self.stale_source else target
+                )
+                choice["target_record_id"] = target
+                choice["judgment"] = {
+                    "others": [
+                        {
+                            "subject": "sender",
+                            "emotion": "joy",
+                            "source_record_id": source,
+                            "intensity": 0.4,
+                            "confidence": 0.8,
+                        }
+                    ],
+                    "toward_me": [],
+                }
             return plan_response(request, choice)
         assert task == "reply" and not request.stream
         self.replies.append(request)
@@ -90,9 +108,13 @@ class _StreamingOrgans:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("speak", [True, False], ids=["rewrite", "silence"])
+@pytest.mark.parametrize(
+    ("speak", "stale_source"),
+    [(True, False), (False, False), (True, True)],
+    ids=["rewrite", "silence", "wrong-source"],
+)
 async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
-    tmp_path: Path, speak: bool
+    tmp_path: Path, speak: bool, stale_source: bool
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
@@ -100,7 +122,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
     timeline.open()
     store = InboxStore(database, clock)
     stop = EmergencyStop(tmp_path / "halt.json", clock)
-    organs = _StreamingOrgans(speak=speak)
+    organs = _StreamingOrgans(speak=speak, stale_source=stale_source)
     config = HeartbeatConfig(
         planner_steering_max_interrupts=1,
         split_reply_enabled=False,
@@ -113,6 +135,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         timeline=timeline,
         organs=organs,
         config=config,
+        judge=JudgeConfig(),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -206,10 +229,22 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         source_ids = retried.context["in_reply_to_inbox_ids"]
         assert len(source_ids) == 2
         assert review.context["in_reply_to_inbox_ids"] == source_ids
-        assert all(
-            request.context["in_reply_to_inbox_ids"] == [source_ids[-1]]
-            for request in organs.replies
-        )
+        assert organs.replies[0].context["in_reply_to_inbox_ids"] == [source_ids[0]]
+        assert all("toward_me" in request.prompt for request in (retried, review))
+        assert all("toward_me" not in request.prompt for request in organs.replies)
+        reports = timeline.query(TimelineQuery(event_type=EVENT_JUDGMENT))
+        if speak:
+            assert organs.replies[1].context["in_reply_to_inbox_ids"] == [source_ids[-1]]
+            [report] = reports
+            assert report.metadata["in_reply_to_inbox_ids"] == [source_ids[-1]]
+            if stale_source:
+                assert "failure" in report.metadata and "judgment" not in report.metadata
+            else:
+                assert (
+                    report.metadata["judgment"]["others"][0]["source_record_id"] == source_ids[-1]
+                )
+        else:
+            assert not reports
         for request in (retried, review, *organs.replies):
             text = dialogue_text(request)
             assert "滚动小结：约过周末碰面、别群的私事" in text

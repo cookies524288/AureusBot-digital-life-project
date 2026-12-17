@@ -53,13 +53,12 @@ class PlanOrgans(ScriptedOrgans):
         super().__init__(judge)
         self.plans = plans
 
-    async def call(self, request: OrganRequest) -> OrganResponse:
-        if request.organ_id == "planner" and self.plans:
-            self.requests.append(request)
+    def plan(self, request: OrganRequest) -> OrganResponse:
+        if self.plans:
             from tests.planner_fixtures import plan_response
 
             return plan_response(request, self.plans.pop(0))
-        return await super().call(request)
+        return super().plan(request)
 
 
 class Env:

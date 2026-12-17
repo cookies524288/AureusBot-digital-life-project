@@ -14,8 +14,7 @@ from aureus.common import HeartbeatConfig
 from aureus.heartbeat.planning import ReplyLength
 from aureus.organs import ModelPreference
 
-# 判断器官只在精力还够的档位调用（D68 第 3 条）。写成「允许的档位」而不是「禁止的档位」：
-# 以后新增档位时，默认不调用，朝省钱的方向倒。没有身体读数（tier 为 None）按正常档处理。
+# New tiers must explicitly opt into the extra assessment tokens (D68, D400).
 _JUDGE_TIERS = frozenset({EnergyTier.NORMAL, EnergyTier.UNLIMITED, EnergyTier.SAVING})
 
 _PREFERENCE_DESCRIPTIONS = {
@@ -49,7 +48,7 @@ class ReplyStrategy:
 
     @property
     def effective_tier(self) -> EnergyTier | None:
-        """实际按哪一档做：压力降档时比精力档位低一档（D70），判断器官按它决定调不调。"""
+        """Apply the stress adjustment before deciding whether to request judgment (D70)."""
         return lowered_tier(self.tier) if self.stress_lowered else self.tier
 
     def describe(self) -> str:
@@ -145,9 +144,5 @@ def choose_strategy(
 
 
 def judge_allowed(tier: EnergyTier | None) -> bool:
-    """这个档位该不该调用判断器官：正常、节省、不限和没有读数调用，低电量和透支保护不调用。
-
-    Args:
-        tier: 此刻的精力档位；None（没有身体、还没读到）按正常档处理。
-    """
+    """Allow Planner assessment at normal, saving, unlimited or unmeasured energy."""
     return tier is None or tier in _JUDGE_TIERS

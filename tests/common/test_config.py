@@ -1180,18 +1180,17 @@ def test_feedback_min_samples_cannot_exceed_the_window(tmp_path: Path) -> None:
     assert "min_samples" in error_message_of(paths)
 
 
-# ---------- [judge] 判断器官配置（D68） ----------
+# ---------- [judge] Planner emotion assessment (D400) ----------
 
 JUDGE_FIELDS = tuple(JudgeConfig.model_fields)
 
 
-def test_judge_defaults_follow_d68(tmp_path: Path) -> None:
+def test_planner_judgment_defaults(tmp_path: Path) -> None:
     judge = load_runtime_config(AureusPaths(tmp_path)).judge
     assert judge == JudgeConfig()
-    # 2.3 激素读判断结果，所以默认开；没配 judge 器官时会跳过。
     assert judge.enabled is True
-    assert judge.organ == "judge"
-    assert (judge.timeout_seconds, judge.context_messages) == (120.0, 5)  # D135
+    assert judge.state_context_enabled is True
+    assert judge.context_messages == 5
 
 
 def test_judge_example_values_equal_the_defaults(tmp_path: Path) -> None:
@@ -1217,19 +1216,15 @@ def test_judge_values_from_file_are_used(tmp_path: Path) -> None:
     )
     judge = load_runtime_config(paths).judge
     assert judge.enabled is False
-    # organ 已固定为 "judge"（D107）
-    assert judge.organ == "judge"
-    assert (judge.timeout_seconds, judge.context_messages) == (3.0, 0)
+    assert judge.context_messages == 0
+    assert "timeout_seconds" not in judge.model_dump()
 
 
 @pytest.mark.parametrize(
     ("field", "text"),
     [
         ("enabled", "1"),  # 数字 1 不是 true
-        ("timeout_seconds", "0"),
-        ("timeout_seconds", "-1.5"),
-        ("timeout_seconds", '"10"'),
-        ("timeout_seconds", "true"),
+        ("state_context_enabled", "1"),
         ("context_messages", "-1"),
         ("context_messages", "2.5"),
         ("context_messages", "true"),
@@ -1277,7 +1272,7 @@ def test_legacy_removed_switches_ignored_d107(tmp_path: Path, switch: str) -> No
     assert config.language.organ == "summarizer"
     assert config.language.expression_quality_organ == "judge"
     assert config.language.expression_selector_organ == "fast_model"
-    assert config.judge.organ == "judge"
+    assert "organ" not in config.judge.model_dump()
     assert config.exploration.organ == "summarizer"
     assert config.diary.organ == "summarizer"
     assert config.persona_growth.organ == "summarizer"

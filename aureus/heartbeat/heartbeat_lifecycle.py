@@ -296,7 +296,7 @@ async def _shut_down(self: Heartbeat, reason: str) -> None:
         finish_after(lambda: self._index_lifecycle.close(_CANCEL_WAIT_SECONDS)),
         finish_after(maintenance.wait if maintenance is not None else None),
         finish_after(language_maintenance.wait if language_maintenance is not None else None),
-        finish_after(self._settle_judgments_before_shutdown),
+        finish_after(self._collect_finished_judgments),
     ):
         await self._settle_thought_before_shutdown()
     if self._pending_social:
@@ -386,23 +386,6 @@ async def _settle_thought_before_shutdown(self: Heartbeat) -> None:
     if latest is None:
         return
     await self._record_abandoned(latest, halted=False)
-
-
-async def _settle_judgments_before_shutdown(self: Heartbeat) -> None:
-    """关闭前给后台判断一段时间，收下已完成的有效结果，再取消其余的（D41、D110）。"""
-    running = {pending.task for pending in self._pending_judgments if not pending.task.done()}
-    if running:
-        await asyncio.wait(running, timeout=self._config.shutdown_grace_seconds)
-    await self._collect_finished_judgments()
-    remaining = [pending for pending in self._pending_judgments if not pending.task.done()]
-    for pending in remaining:
-        pending.invalidated = True
-        pending.task.cancel()
-    if remaining:
-        await asyncio.wait({pending.task for pending in remaining}, timeout=_CANCEL_WAIT_SECONDS)
-        if any(not pending.task.done() for pending in remaining):
-            logger.warning("判断任务取消后 %s 秒还没停下，不再等它", _CANCEL_WAIT_SECONDS)
-    self._pending_judgments.clear()
 
 
 def _cancel_focus_tasks(self: Heartbeat) -> set[asyncio.Task[None]]:

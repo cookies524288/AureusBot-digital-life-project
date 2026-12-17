@@ -84,6 +84,7 @@ HIDDEN_CONFIG = frozenset(
         "heartbeat.reply_organ",
         "heartbeat.qq_emoji_semantic_enabled",
         "judge.organ",
+        "judge.timeout_seconds",
         "exploration.organ",
         "language.organ",
         "language.expression_quality_organ",

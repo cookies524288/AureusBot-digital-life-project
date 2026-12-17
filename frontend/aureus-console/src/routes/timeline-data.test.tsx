@@ -183,6 +183,19 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).toContain('2');
   });
 
+  test('Planner displays incoming emotion without a separate Judge call', () => {
+    const incoming = record(10);
+    const waiting = renderToStaticMarkup(<RoundFlow records={[incoming]} live={{
+      id: 10, calls: [], tools: [], suggestion: null, total_first_token_ms: null,
+    }} />);
+    expect(waiting).not.toContain('<strong>判断</strong>');
+    expect(waiting).toContain('<strong>规划</strong>');
+    const judgment = record(11, 'judgment', { round_id: 10, content: '情绪判断结果' });
+    const html = renderToStaticMarkup(<RoundFlow records={[incoming, judgment]} live={null} />);
+    expect(html).not.toContain('<strong>判断</strong>');
+    expect(html).toContain('<strong>规划</strong><div><p>情绪判断结果</p>');
+  });
+
   test('总览和收件箱共享九类调用分组并优先显示实时独白', () => {
     const records = [record(10), record(11, 'reply_reference', {
       round_id: 10,

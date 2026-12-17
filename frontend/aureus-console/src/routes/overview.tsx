@@ -166,7 +166,10 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
   const calls = liveDetail?.calls ?? objectEntries(measured?.organ_calls);
   const tools = liveDetail?.tools ?? objectEntries(measured?.planner_tools);
   const messageRows = round.messages.length > 2 ? [round.messages[0], round.messages[round.messages.length - 1]] : round.messages;
+  const separateJudge = calls.some(call => call.organ === 'judge');
+  const judgmentsContent = judgments.map(record => <p key={record.id}>{record.content}</p>);
   const planningContent = [
+    ...(!separateJudge ? judgmentsContent : []),
     ...planningOutcomes.map(record => <p key={record.id}>{record.content}</p>),
     ...plans.flatMap(record => objectEntries(record.metadata.actions).map((action, index) => {
       const status = String(action.status);
@@ -182,7 +185,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
         {sender}：{Array.from(record.content).slice(0, 160).join('')}
         {Array.from(record.content).length > 160 && '…'}</p>;
     }),
-    judgments.map(record => <p key={record.id}>{record.content}</p>),
+    separateJudge ? judgmentsContent : [],
     planningContent,
     [], [], [], [], [],
     deliveries.map(record => <p key={record.id}>{record.event_type === 'reply_delivered' ? '已送达' : record.content}</p>),
@@ -199,7 +202,8 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
   const runningCalls = calls.filter(call => ['running', 'requested'].includes(String(call.status)));
   const ongoing = Math.max(-1, ...runningCalls.map(call => callStage(call, false)),
     tools.some(tool => ['running', 'requested'].includes(String(tool.status))) ? 2 : -1);
-  const active = terminal ? -1 : ongoing >= 0 ? ongoing : liveDetail ? Math.min(lastStarted + 1, flowStages.length - 1) : -1;
+  const nextStage = lastStarted === 0 && !separateJudge ? 2 : Math.min(lastStarted + 1, flowStages.length - 1);
+  const active = terminal ? -1 : ongoing >= 0 ? ongoing : liveDetail ? nextStage : -1;
   const total = liveDetail?.total_first_token_ms ?? measured?.total_first_token_ms;
   const endToEnd = liveDetail?.total_end_to_end_ms ?? measured?.total_end_to_end_ms;
   const completedBackground = [...round.events].reverse().find(record => record.event_type === 'background_images')?.metadata.background_images;

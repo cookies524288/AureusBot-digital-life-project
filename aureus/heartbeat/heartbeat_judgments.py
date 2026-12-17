@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import sqlite3
 from collections.abc import Callable, Sequence
@@ -15,7 +14,6 @@ from aureus.common import (
 )
 from aureus.feedback import Outcome
 from aureus.heartbeat.conversation import (
-    _JudgeAttempt,
     _PendingJudgment,
     _RoundTrace,
 )
@@ -59,66 +57,46 @@ _AFFINITY_REASONS = {
 
 
 def _register_judgment(self: Heartbeat, pending: _PendingJudgment) -> None:
-    """收下后台判断的所有权，跑完时叫醒心跳来收取（D110）。"""
+    """Queue the Planner suggestion for Heartbeat, including on a silent decision."""
     self._pending_judgments.append(pending)
-    pending.task.add_done_callback(self._on_thought_done)
+    self._wake.set()
 
 
 async def _collect_finished_judgments(self: Heartbeat) -> None:
-    """收取跑完的判断；来源权限失效或轮次作废的迟到建议只丢弃，不写状态（D110）。"""
-    if not self._pending_judgments:
-        return
-    remaining: list[_PendingJudgment] = []
-    for pending in self._pending_judgments:
-        if pending.invalidated or not self._judgment_source_allowed(pending):
-            pending.invalidated = True
-            if pending.task.done():
-                self._discard_judgment_result(pending)
-            else:
-                pending.task.cancel()
-                remaining.append(pending)
-            continue
-        if not pending.task.done():
-            remaining.append(pending)
-            continue
+    """Keep each report invalidatable until adoption, and never replay a partial write."""
+    while self._pending_judgments:
+        pending = self._pending_judgments[0]
         try:
-            attempt = pending.task.result()
-        except asyncio.CancelledError:
-            continue
-        except Exception:
-            logger.exception("判断任务出错，丢弃这次结果")
-            continue
-        if attempt is not None:
-            await self._adopt_judgment(pending, attempt)
-    self._pending_judgments = remaining
+            if not pending.invalidated and self._judgment_source_allowed(pending):
+                await self._adopt_judgment(pending)
+        finally:
+            self._pending_judgments.pop(0)
 
 
-async def _adopt_judgment(
-    self: Heartbeat, pending: _PendingJudgment, attempt: _JudgeAttempt
-) -> None:
-    """在心跳这一拍采纳判断：按采纳时的时钟算触发，再走既有接口写状态（D110）。"""
+async def _adopt_judgment(self: Heartbeat, pending: _PendingJudgment) -> None:
+    """Use the adoption clock and current source permissions for all effects."""
     triggers = (
         await self._conversation.judgment_triggers(
-            attempt.judgment, pending.messages, pending.person_id
+            pending.judgment, pending.messages, pending.person_id
         )
-        if attempt.judgment is not None
+        if pending.judgment is not None
         else ()
     )
     if pending.invalidated or not self._judgment_source_allowed(pending):
         return
-    record = await self._record_adopted_judgment(pending, attempt)
+    record = await self._record_adopted_judgment(pending)
     if pending.invalidated or not self._judgment_source_allowed(pending):
         return
     await self._record_triggers(triggers)
-    await self._record_affinity(pending.person_id, attempt.judgment, record)
+    await self._record_affinity(pending.person_id, pending.judgment, record)
     if (
         self._social_ledger is not None
         and pending.person_id is not None
-        and attempt.judgment is not None
+        and pending.judgment is not None
     ):
         minimum = self._hormones.config.min_confidence if self._hormones else 0.3
         observations = tuple(
-            item.kind for item in attempt.judgment.toward_me if item.confidence >= minimum
+            item.kind for item in pending.judgment.toward_me if item.confidence >= minimum
         )
         await self._social_ledger.note_judge(
             pending.person_id,
@@ -127,19 +105,17 @@ async def _adopt_judgment(
         )
 
 
-async def _record_adopted_judgment(
-    self: Heartbeat, pending: _PendingJudgment, attempt: _JudgeAttempt
-) -> TimelineRecord:
+async def _record_adopted_judgment(self: Heartbeat, pending: _PendingJudgment) -> TimelineRecord:
     """判断记录沿用原轮次的 round_id 和来源，允许晚于回复出现（D68、D110）。"""
     metadata: dict[str, Any] = dict(reply_sources(pending.messages))
     if pending.round_trace is not None:
         metadata["round_id"] = pending.round_trace.id
-    if attempt.judgment is not None:
+    if pending.judgment is not None:
         content = "判断了刚收到的消息里的情绪。"
-        metadata["judgment"] = attempt.judgment.to_metadata()
+        metadata["judgment"] = pending.judgment.to_metadata()
     else:
-        content = f"没判断出刚收到的消息里的情绪：{attempt.failure}"
-        metadata["failure"] = attempt.failure
+        metadata["failure"] = "规划建议缺少有效的情绪判断"
+        content = f"没判断出刚收到的消息里的情绪：{metadata['failure']}"
     return await self._timeline.async_append(
         event_type=EVENT_JUDGMENT,
         content=content,
@@ -161,21 +137,13 @@ def _judgment_source_allowed(self: Heartbeat, pending: _PendingJudgment) -> bool
     return True
 
 
-def _discard_judgment_result(pending: _PendingJudgment) -> None:
-    """丢掉不要的结果，取走任务的异常，免得事件循环报“异常没有被接住”。"""
-    if pending.task.cancelled():
-        return
-    with contextlib.suppress(Exception):
-        pending.task.result()
-
-
 def _invalidate_judgments(
     self: Heartbeat,
     *,
     round_trace: _RoundTrace | None = None,
     residence: InboxResidence | None = None,
 ) -> None:
-    """轮次作废或来源撤权时，取消对应的判断并丢弃结果（D110）。"""
+    """Discard the pending report if the source or round becomes invalid."""
     if round_trace is None and residence is None:
         return
     for pending in self._pending_judgments:
@@ -186,16 +154,12 @@ def _invalidate_judgments(
         if residence is not None and pending.residence is not residence:
             continue
         pending.invalidated = True
-        if not pending.task.done():
-            pending.task.cancel()
 
 
 def _invalidate_all_judgments(self: Heartbeat) -> None:
     """急停等全局原因：所有还挂着的判断都不再采纳。"""
     for pending in self._pending_judgments:
         pending.invalidated = True
-        if not pending.task.done():
-            pending.task.cancel()
 
 
 async def _record_affinity(

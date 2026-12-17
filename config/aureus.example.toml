@@ -457,23 +457,17 @@ config_version = 1
 # 至少 1，不能大于 window_size。
 # min_samples = 10
 
-# 判断（设计见 docs/10-decisions.md 的 D68）：回复前先让判断器官看一眼这条消息，
-# 报告别人的情绪，和有没有冲着它来的冒犯、夸奖、拒绝。
-# 判断结果会触发激素（怒气、愉悦、低落），所以默认开启。
+# Incoming emotion assessment shares the Planner request and deadline (D400).
+# Low-power and overdraw-protection tiers skip it. No Judge binding is required.
 [judge]
-# 判断的总开关。打开后每次回复前会多调用一次便宜的模型；没配 judge 器官时自动跳过。
-# 精力在低电量和透支保护档、或可选额度用完时不调用。
 # enabled = true
-# 判断前附上允许给当前会话的自身读数；关闭不影响判断及下游调节。
+# Allow interpretation of existing self-state readings outside roleplay.
 # state_context_enabled = true
-# 固定使用 judge；没配时跳过判断，只记一次日志。
-# 判断最多等多少秒，超时就不要判断结果，回复照常。默认 120 秒（D135），必须大于 0。
-# timeout_seconds = 120.0
-# 除了这次要回复的消息，再带之前几条对话。0 表示只看这一条。
+# Maximum visible same-session history to consider. Zero limits evidence to new messages.
 # context_messages = 5
 
 # 激素（设计见 docs/10-decisions.md 的 D69）：怒气、愉悦、低落、惊讶四种几分钟尺度的短期情绪。
-# 由判断器官报告的事和反馈的结果触发，按半衰期消退；浓度由代码算，不由大模型决定。
+# Planner assessments and feedback trigger changes. Code applies the rise and decay rules.
 # 下面的值都是默认值，没有实测依据，跑起来之后按表现调整。
 [hormones]
 # 激素的总开关。关掉后不触发、不写进状态摘要、不影响行为。
@@ -488,7 +482,7 @@ config_version = 1
 # joy_half_life_seconds = 900.0
 # hurt_half_life_seconds = 1800.0
 # surprise_half_life_seconds = 180.0
-# 判断器官报的事：上涨量 = 基础量 × 强度 × 把握，单次不超过上限。都在 0 到 1 之间。
+# Each assessed event raises the level by base × intensity × confidence, capped per event.
 # base_amount = 0.5
 # max_single_rise = 0.4
 # 把握低于这个值的判断不算。
@@ -548,7 +542,7 @@ config_version = 1
 # 初值：用户和其他人。只在第一次用到时采用，之后改这里不会改已有的好感。要在 0 和 100 之间（不含两端）。
 # user_initial_affinity = 80.0
 # stranger_affinity = 30.0
-# 判断器官报的事：变化量 = 基础量 × 强度 × 把握，再按好感高低打折。
+# Affinity changes use base × intensity × confidence, adjusted by current affinity.
 # praise_amount = 3.0
 # offense_amount = 4.0
 # rejection_amount = 2.0
@@ -558,10 +552,10 @@ config_version = 1
 # daily_rise_cap = 5.0
 # daily_fall_cap = 8.0
 
-# 同理心（设计见 docs/10-decisions.md 的 D72）：判断器官读出别人（人或动物）的情绪，
-# 它自己同种情绪也上涨，对越有好感的人共情越强。单次上限、刷屏递减等沿用 [hormones] 的。
+# Empathy mirrors the emotions of people and animals reported by Planner (D72).
+# Higher affinity strengthens the effect. The caps and repeat decay come from [hormones].
 [empathy]
-# 共情的开关。关掉后判断器官照常调用，只是不产生共情。
+# Turning off empathy leaves Planner judgment available.
 # enabled = true
 # 基础量：上涨量 = 基础量 × 强度 × 把握 × 好感系数。
 # base_amount = 0.3

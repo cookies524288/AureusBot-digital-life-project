@@ -1,25 +1,18 @@
 """独白、判断、激素与回复用词记账。"""
 
 import asyncio
-import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime, tzinfo
+from datetime import datetime
 
 from aureus.common import (
     Clock,
     EmpathyConfig,
     HeartbeatConfig,
-    JudgeConfig,
 )
-from aureus.heartbeat.context import (
-    build_judge_prompt,
-)
-from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
+from aureus.heartbeat.conversation_deps import ConversationCapabilities
 from aureus.heartbeat.conversation_round import (
     _DEFAULT_STRANGER_AFFINITY,
-    _JudgeAttempt,
-    _PendingJudgment,
     _person_id_of,
     _ReplyJob,
 )
@@ -27,14 +20,12 @@ from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,
 )
-from aureus.heartbeat.judging import SENDER_SUBJECT, Judgment, parse_judgment
+from aureus.heartbeat.judging import SENDER_SUBJECT, Judgment
 from aureus.heartbeat.monologue import GlobalMonologueBuffer, InnerMonologueEntry, MonologueAction
 from aureus.heartbeat.planning import (
     Plan,
     ReplyLength,
 )
-from aureus.heartbeat.reply_sources import reply_sources
-from aureus.heartbeat.reply_strategy import judge_allowed
 from aureus.hormones import (
     Hormones,
     HormoneTrigger,
@@ -45,23 +36,13 @@ from aureus.hormones import (
 from aureus.memory import (
     LanguageKind,
 )
-from aureus.organs import (
-    CallPurpose,
-    OrganCallError,
-    OrganRequest,
-)
 from aureus.people import AffinityBook
-from aureus.safety import (
-    CallRejectedError,
-)
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
     TimelineRecord,
     VisibilityScope,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class ConversationFeedback:
@@ -71,30 +52,23 @@ class ConversationFeedback:
         self,
         *,
         affinity: AffinityBook | None,
-        call: OrganCall,
         clock: Clock,
         config: HeartbeatConfig,
         empathy: EmpathyConfig | None,
         empathy_focus: EmpathyFocus,
         hormones: Hormones | None,
-        judge: JudgeConfig | None,
         timeline: TimelineDatabase,
-        timezone: tzinfo | None,
         capabilities: ConversationCapabilities,
     ) -> None:
         self._affinity = affinity
-        self._call = call
         self._clock = clock
         self._config = config
         self._empathy = empathy
         self._empathy_focus = empathy_focus
         self._hormones = hormones
-        self._judge = judge
         self._timeline = timeline
-        self._timezone = timezone
         self._capabilities = capabilities
         self._monologue = GlobalMonologueBuffer()
-        self._judge_missing_logged = False
 
     def restore_monologue(self, now: datetime) -> None:
         """醒来时恢复全局最近的角色自白。"""
@@ -255,78 +229,6 @@ class ConversationFeedback:
             effects=effects,
             mood_reading=mood,
         )
-
-    def _start_judgment(
-        self,
-        job: _ReplyJob,
-        register_judgment: Callable[["_PendingJudgment"], None] | None,
-    ) -> None:
-        """把判断放进独立任务，和规划同时出发（D110、D117）；本轮不再等它。"""
-        config = self._judge
-        if (
-            register_judgment is None
-            or config is None
-            or not config.enabled
-            or not judge_allowed(job.strategy.effective_tier)
-        ):
-            return
-        task = asyncio.create_task(self._judge_emotion(job), name="aureus-judgment")
-        register_judgment(
-            _PendingJudgment(
-                task=task,
-                messages=job.messages,
-                person_id=job.person_id,
-                round_trace=job.round_trace,
-                residence=job.residence,
-                source_key=job.history_route,
-            )
-        )
-
-    async def _judge_emotion(self, job: _ReplyJob) -> _JudgeAttempt | None:
-        """调判断器官（D68），结果交给心跳在后续轮次收取。任何失败都不影响回复。
-
-        为什么都不抛：判断只是参考，它被网关拒绝不代表回复也会被拒（回复算「回应用户」）。
-        """
-        config = self._judge
-        if config is None or not config.enabled or not judge_allowed(job.strategy.effective_tier):
-            return None
-        request = OrganRequest(
-            organ_id=config.organ,
-            prompt=build_judge_prompt(
-                job.judge_history, job.messages, job.user_name, self._timezone
-            ),
-            context={"task": "judge", **reply_sources(job.messages)},
-            purpose=CallPurpose.OPTIONAL,
-            system_context=job.judge_context,
-            model_preference=job.strategy.model_preference,
-        )
-        try:
-            async with asyncio.timeout(config.timeout_seconds):
-                response = await self._call(request)
-        except TimeoutError:
-            logger.warning(
-                "判断器官 %s 超过 %s 秒没有返回，跳过判断", config.organ, config.timeout_seconds
-            )
-            return _JudgeAttempt(failure="超时")
-        except CallRejectedError as rejection:
-            return _JudgeAttempt(failure=f"被安全网关拒绝：{rejection.reason}")
-        except OrganCallError as failure:
-            logger.warning("判断器官调用失败，跳过判断：%s", failure)
-            return _JudgeAttempt(failure="调用失败")
-        except ValueError:
-            # 器官没注册：用户没配这个器官，不算出错，只提醒一次（D68 第 7 条）。
-            if not self._judge_missing_logged:
-                self._judge_missing_logged = True
-                logger.warning("没有配判断器官 %s，跳过判断", config.organ)
-            return None
-        except Exception:
-            logger.exception("调用判断器官 %s 时出错，跳过判断", config.organ)
-            return _JudgeAttempt(failure="调用出错")
-        judgment = parse_judgment(response.suggestion)
-        if judgment is None:
-            logger.warning("判断器官的建议看不懂，跳过判断")
-            return _JudgeAttempt(failure="返回的内容看不懂")
-        return _JudgeAttempt(judgment=judgment)
 
     async def judgment_triggers(
         self,

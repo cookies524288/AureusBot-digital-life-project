@@ -48,6 +48,7 @@ from aureus.heartbeat.planner_tools import (
 )
 from aureus.heartbeat.qq_native_tools import QQ_NATIVE_NAMES
 from aureus.heartbeat.qzone_platform import QzonePlatform
+from aureus.heartbeat.reply_strategy import judge_allowed
 from aureus.organs import (
     ToolDefinition,
 )
@@ -185,8 +186,17 @@ def planner_tool_definitions(
         tools = planner_tools(replace(options, conversation_wait=bool(platforms)), slimming=True)
         if platforms:
             tools += navigation_tools((), lobby=False)
+    with_judgment = (
+        mode in ("in_conversation", "qq_group")
+        and self._judge is not None
+        and self._judge.enabled
+        and judge_allowed(self._current_strategy().effective_tier)
+    )
     return tuple(
-        tool.definition(with_monologue=self._config.inner_monologue_enabled) for tool in tools
+        tool.definition(
+            with_monologue=self._config.inner_monologue_enabled, with_judgment=with_judgment
+        )
+        for tool in tools
     )
 
 

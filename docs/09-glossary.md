@@ -45,10 +45,10 @@
 | Interests | `interests` | What it is interested in: initial interests written by the user, plus interests it changes by rule based on conversations with the user (D79); exploratory downtime selects topics from here |
 | Findings | `findings` | An interesting fact found while exploring an interest, recorded with its webpage source; it can bring it up during proactive contact (D79) |
 | Organs | `organs` | Unified entry point for all large-model calls |
-| Planner | `planner` | Organ that decides what to do next and what to expect (inspired by MaiBot) |
+| Planner | `planner` | Organ that proposes the next action and can include an emotional assessment of incoming messages |
 | Subagent | `subagent` | Independent-context tool executor dispatched by the planner: makes multiple calls to authorized tools and returns only concise conclusions to the planner; does not speak externally (D339) |
 | Replyer | `replyer` | Organ that turns the planner's intent into human-like language (inspired by MaiBot) |
-| Judge | `judge` | Organ for classification, scoring, and extraction, such as deciding “is this message making fun of me?” |
+| Judge | `judge` | Organ used for separate checks of expression quality, persona changes and session notes |
 | Summarizer | `summarizer` | Organ that writes diaries, distills memories, organizes impressions, and proposes persona adjustments |
 | Vision | `vision` | Organ that interprets screenshots and images |
 | Actions | `actions` | Turn decisions into real actions |

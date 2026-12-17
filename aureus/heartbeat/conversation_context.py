@@ -18,11 +18,10 @@ from aureus.common import (
 )
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import interest_changes
-from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state, describe_judge_body
+from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state
 from aureus.heartbeat.chat_history import CHAT_EVENTS, ChatHistory, record_route
 from aureus.heartbeat.context import (
     build_identity_context,
-    build_judge_context,
     prompt_speakers,
     round_context_notices,
 )
@@ -39,7 +38,6 @@ from aureus.heartbeat.conversation_round import (
     _person_id_of,
     _ReplyJob,
     _RoundTrace,
-    _same_judge_source,
 )
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
@@ -122,7 +120,6 @@ class ConversationContext:
         self._affinity = social.affinity
         self._clock = core.clock
         self._config = core.config
-        self._judge = social.judge
         self._people = social.people
         self._people_config = social.people_config or PeopleConfig()
         self._session_settings = social.session_settings
@@ -403,12 +400,6 @@ class ConversationContext:
                         ),
                     ),
                 )
-        judge_count = self._judge.context_messages if self._judge is not None else 0
-        judge_history = (
-            [record for record in history if _same_judge_source(record, target)][-judge_count:]
-            if judge_count > 0
-            else []
-        )
         history_ids = (
             *experience_ids,
             *(
@@ -445,8 +436,6 @@ class ConversationContext:
             user_name=identity.user.name,
             full_context=context(include_behavior_style=True),
             replyer_context=context(include_behavior_style=False),
-            judge_context=build_judge_context(identity),
-            judge_history=judge_history,
             base_strategy=strategy,
             person_id=person_id,
             viewer_is_user=not contact,
@@ -560,29 +549,7 @@ class ConversationContext:
                         if part
                     ),
                 )
-        job = await self._feedback._apply_hormones(job, (), now=now)
-        owner_private = not contact and target.visibility is VisibilityScope.USER_ONLY
-        if (
-            messages
-            and (owner_private or target.route is not None)
-            and target.trust is not TrustLevel.UNVERIFIED
-            and not self._config.roleplay_mode
-            and self._judge is not None
-            and self._judge.enabled
-            and self._judge.state_context_enabled
-        ):
-            state = (
-                describe_judge_body(reading, body.config, owner_private=owner_private)
-                if body is not None and reading is not None
-                else []
-            )
-            if job.effects is not None and (levels := job.effects.describe_levels()):
-                state.append(f"情绪（0 至 1）：{levels}")
-            if job.mood_reading is not None:
-                state.append(f"心情（−1 至 1）：{job.mood_reading.valence:+.2f}")
-            if state:
-                job = replace(job, judge_context=build_judge_context(identity, state))
-        return job
+        return await self._feedback._apply_hormones(job, (), now=now)
 
     def _body_state_for_context(
         self, strategy: ReplyStrategy, body: Body | None, reading: BodyReading | None

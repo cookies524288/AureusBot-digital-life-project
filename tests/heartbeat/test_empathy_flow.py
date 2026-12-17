@@ -33,7 +33,7 @@ from tests.heartbeat.test_judging_flow import (
     CHANNEL,
     MONTHLY_LIMIT,
     NOW,
-    GatedJudge,
+    GatedReplyer,
     Rig,
     ScriptedOrgans,
 )
@@ -221,7 +221,8 @@ async def test_unmentioned_animal_does_not_contribute_empathy(env: Env) -> None:
     rig, hormones, _ = env.build([SAD_CAT])
     await env.say(rig, "我家猫病了，蔫蔫的")
 
-    assert any(request.organ_id == "judge" for request in rig.organs.requests)
+    [judgment] = rig.records("judgment")
+    assert judgment.metadata["judgment"]["others"][0]["subject"] == "小橘"
     assert rig.records(EVENT_EMPATHY) == []
     assert hormones.level(HormoneKind.HURT, env.clock.now()) == 0
     assert "低落 0.00" in rig.heartbeat.describe_state()
@@ -236,11 +237,12 @@ async def test_empathic_anger_is_felt_but_does_not_start_a_fight(env: Env) -> No
     assert "允许质疑" not in replyer.prompt
 
 
-async def test_switching_empathy_off_keeps_the_judge_and_affinity_working(env: Env) -> None:
+async def test_switching_empathy_off_keeps_judgment_and_affinity_working(env: Env) -> None:
     rig, hormones, affinity = env.build([SAD], empathy=EmpathyConfig(enabled=False))
     await env.say(rig, "我今天被裁员了")
 
-    assert [r.organ_id for r in rig.organs.requests].count("judge") == 1
+    [judgment] = rig.records("judgment")
+    assert judgment.metadata["judgment"]["others"][0]["emotion"] == "hurt"
     assert rig.records(EVENT_EMPATHY) == []
     assert hormones.level(HormoneKind.HURT, env.clock.now()) == 0
     assert affinity is not None and len(affinity.history(1)) >= 1  # 互动量照常记
@@ -349,11 +351,10 @@ async def test_batched_judgment_uses_the_explicit_source_and_not_the_last_messag
     assert record.metadata["empathy_for"] == "小橘"
 
 
-async def test_late_empathy_is_dropped_when_the_source_left_the_focus(env: Env) -> None:
-    """D110：判断晚到时来源已经离开工作记忆保留区，就不能再添回一份共情。"""
+async def test_empathy_is_dropped_when_the_source_leaves_focus_before_adoption(env: Env) -> None:
     config = HeartbeatConfig(working_memory_capacity=20, working_memory_retain=5)
     gate, started = asyncio.Event(), asyncio.Event()
-    organs = GatedJudge([SAD], gate, started)
+    organs = GatedReplyer([SAD], gate, started)
     rig, hormones, _ = env.build([], config=config, organs=organs)
 
     assert rig.heartbeat.submit(
@@ -367,15 +368,15 @@ async def test_late_empathy_is_dropped_when_the_source_left_the_focus(env: Env) 
     )
     await rig.heartbeat.beat()
     await asyncio.wait_for(started.wait(), timeout=5)
-    await rig.heartbeat.wait_for_thought()
-    await rig.heartbeat.beat()
-    assert len(rig.replies()) == 1
+    assert len(rig.heartbeat._pending_judgments) == 1
 
     for index in range(6):
         rig.timeline.append("agenda_added", f"后来的经历 {index}", ActorType.ME)
 
     gate.set()
+    await rig.heartbeat.wait_for_thought()
     await rig.settle_judgments()
 
+    assert len(rig.replies()) == 1
     assert rig.records(EVENT_EMPATHY) == []
     assert hormones.level(HormoneKind.HURT, env.clock.now()) == 0

@@ -19,21 +19,16 @@ class OrganDefinition:
 ORGAN_DEFINITIONS = {
     "replyer": OrganDefinition("生成回复", "返回回复文本"),
     "planner": OrganDefinition(
-        "请求行动规划", "返回行动建议", (("replyer", "核心采纳发言计划后传递回复意图"),)
+        "规划行动并按需判断来信情绪",
+        "返回行动建议和可选的情绪判断",
+        (("replyer", "核心采纳发言计划后传递回复意图"),),
     ),
-    "judge": OrganDefinition(
-        "按需判断来信",
-        "返回判断建议",
-        (
-            ("planner", "判断触发情绪变化时，核心调整规划上下文"),
-            ("replyer", "核心将判断触发的情绪变化带入回复上下文"),
-        ),
-    ),
+    "judge": OrganDefinition("核验会话注意事项、人设修改或表达质量", "返回核验建议"),
     "summarizer": OrganDefinition("提交待整理的材料", "返回整理结果"),
     "memory": OrganDefinition("提取有原文依据的事实与偏好", "返回候选记忆"),
     "utils": OrganDefinition("压缩工作记忆，在专职器官未配置时整理材料", "返回摘要或整理建议"),
     "focus": OrganDefinition("筛选当前页值得保留的消息", "返回值得记住的消息编号与理由"),
-    "fast_model": OrganDefinition("为表达候选终选，也可代替判断器官", "返回终选或判断建议"),
+    "fast_model": OrganDefinition("为表达候选终选", "返回终选建议"),
     "emoji": OrganDefinition("按 QQ 对话和情绪挑选表情", "返回单个候选编号"),
     "vlm": OrganDefinition("理解 QQ 来信中的图片", "返回图片描述"),
     "voice": OrganDefinition("转写 QQ 来信中的语音", "返回转写文本"),
@@ -84,7 +79,6 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "initiative_plan": runtime.heartbeat.plan_organ,
         "reply": runtime.heartbeat.reply_organ,
         "initiative_reply": runtime.heartbeat.reply_organ,
-        "judge": runtime.judge.organ,
         "exploration_summary": runtime.exploration.organ,
         "diary": runtime.diary.organ,
         "persona_review": runtime.persona_growth.organ,
@@ -119,7 +113,6 @@ def organ_connections(
         {
             "planner": (tasks["plan"],),
             "replyer": (tasks["reply"],),
-            "judge": (tasks["judge"],),
             "summarizer": tuple(
                 dict.fromkeys(
                     tasks[key]

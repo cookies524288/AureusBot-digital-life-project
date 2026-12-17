@@ -288,7 +288,7 @@ class HormonesConfig(BaseModel):
             readonly_reason="调整此项需编辑本机配置文件。",
         ),
     ] = Field(default=180.0, gt=0)
-    # 判断器官报的事：上涨量 = 基础量 × 强度 × 把握，单次不超过上限（D69 第 2 条）。
+    # Planner assessment raises levels by base × intensity × confidence, capped per event (D69).
     base_amount: Annotated[
         float,
         meta_field(
@@ -504,7 +504,7 @@ class EmpathyConfig(BaseModel):
     # 严格类型，理由同 SafetyConfig：开关写成数字要报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    # 共情的开关（D5）。关掉后判断器官照常调用，只是不产生共情触发（D72 第 1 条）。
+    # Disabling empathy leaves the Planner assessment available for direct stimuli (D72).
     enabled: Annotated[
         bool, meta_field("同理心", "是否根据对方的感受产生共情反应。", "empathy", order=184)
     ] = True

@@ -34,8 +34,7 @@ EVENT_RECALL_FEEDBACK = "recall_feedback"
 # 用户在 identity.toml 里改了设定（D62）：醒来后记一条，metadata 里有改了哪几层、
 # 和已经记到哪个版本（下次醒来从它之后找新的修改）。
 EVENT_IDENTITY_CHANGED = "identity_changed"
-# 判断器官看了刚收到的消息（D68）：只有自己可见，metadata 里有读懂的结果，
-# 或者没判断出来的原因（失败、超时、被拒、看不懂）。
+# Private Planner assessment of incoming messages, or the reason it was unusable (D400).
 EVENT_JUDGMENT = "judgment"
 # 激素被触发一次（D69）：只有自己可见，metadata 是 HormoneTrigger.to_metadata() 的样子
 # （种类、上涨量、时刻、对象、原因、来源记录序号和来源的可见范围）。重启时靠它还原浓度。

@@ -8,12 +8,15 @@
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import LobbyAction, NavigationPlan
 from aureus.heartbeat.quote_distance import QuoteMode, normalize_quote_mode
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.judging import Judgment
 
 _MAX_INTEREST_REASON_CHARS = 100
 # D80 第 3 条：召回关键词最多 3 个，每个 2～20 字。
@@ -171,6 +174,8 @@ class Plan:
     navigation: NavigationPlan | None = None
     lobby_action: LobbyAction | None = None
     continuation: PlannerContinuation | None = None
+    # Heartbeat records this privately, outside the action metadata (D400).
+    judgment: "Judgment | None" = None
 
     @property
     def quote_source(self) -> bool:

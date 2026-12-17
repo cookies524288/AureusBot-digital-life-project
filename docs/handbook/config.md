@@ -437,16 +437,15 @@ Declared by [FeedbackConfig](../../aureus/common/config_social.py).
 
 ## judge
 
-Event-judgment settings.
+Planner assessment of incoming messages.
 
 Declared by [JudgeConfig](../../aureus/common/config_social.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `judge.context_messages` | `integer` | `5` | minimum=0 | Editable / Restart | Judgment Context Messages Number of conversation messages provided as judgment context. |
-| `judge.enabled` | `boolean` | `true` | — | Editable / Restart | Enable Event Judgment Whether to judge events before recording them. |
-| `judge.state_context_enabled` | `boolean` | `true` | — | Editable / Restart | Read Body State Before Judgment Use current energy, hormones, and mood as context for judgment. Disabling does not affect judgments already awaiting a reply. |
-| `judge.timeout_seconds` | `number` | `120.0` | exclusiveMinimum=0 | Editable / Restart | Judgment Timeout (Seconds) Maximum wait for a single judgment. |
+| `judge.context_messages` | `integer` | `5` | minimum=0 | Editable / Restart | Judgment history limit Ask Planner to consider at most this many visible messages from the same session. Zero limits assessment to the incoming batch. |
+| `judge.enabled` | `boolean` | `true` | — | Editable / Restart | Assess incoming emotion Eligible turns return a judgment with the Planner action in one model response. |
+| `judge.state_context_enabled` | `boolean` | `true` | — | Editable / Restart | Consider existing self-state readings Allow Planner to use available self-state readings for judgment outside roleplay. |
 
 ## hormones
 

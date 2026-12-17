@@ -11,11 +11,10 @@ const stages: readonly [string, readonly Node[]][] = [
   ['2 · 上下文准备', [
     { name: '媒体与视觉准备', detail: '读取平台缓存，按需使用视觉模型富化消息。', kind: 'conditional' },
     { name: '启发式召回', detail: '由 memory.heuristic_recall_enabled 控制，产出长期记忆、事实召回与人物画像简报。', kind: 'conditional' },
-    { name: '按需判断', detail: '满足条件时并行提供情绪与状态建议，不阻断规划。', kind: 'parallel' },
   ]],
   ['3 · 会话规划', [
     { name: '黑话召回 · 规划侧', detail: '由 language.recall_enabled 控制，扫描近期消息并注入释义。', kind: 'conditional' },
-    { name: '按会话规划', detail: '按精力档位决定是否回复，防抖流式规划最多重开 4 次。' },
+    { name: '会话规划与情绪判断', detail: '规划器决定是否回复。开启来信情绪判断且精力允许时，规划器在同一次调用中返回判断结果。防抖流式规划最多重开 4 次。' },
     { name: '记忆召回', detail: '规划器按需调用 query_memory，整合全文、向量、知识图谱与重排器。', kind: 'loop' },
     { name: '沉默 / 放弃', detail: '沉默、超时、读取失败或记忆来源变更时记录决定并结束本轮。', kind: 'terminal' },
   ]],

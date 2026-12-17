@@ -13,6 +13,7 @@ from aureus.common import (
     VisionConfig,
 )
 from aureus.heartbeat.chat_plugins import ChatPluginTools
+from aureus.heartbeat.context import build_judgment_instruction
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_delivery import ConversationDelivery
 from aureus.heartbeat.conversation_deps import (
@@ -25,7 +26,6 @@ from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_round import (
     _Heard,
     _InitiativeJob,
-    _JudgeAttempt,
     _organ_request,
     _PendingJudgment,
     _person_id_of,
@@ -62,6 +62,7 @@ from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.recall import (
     heuristic_keywords,
 )
+from aureus.heartbeat.reply_strategy import judge_allowed
 from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
 from aureus.heartbeat.vision_selection import SelectedImage, select_vision_images
 from aureus.safety import (
@@ -72,7 +73,6 @@ __all__ = [
     "ConversationFlow",
     "_Heard",
     "_InitiativeJob",
-    "_JudgeAttempt",
     "_PendingJudgment",
     "_PlannerRun",
     "_ReplyJob",
@@ -121,7 +121,7 @@ class ConversationFlow:
         config = deps.core.config
         call = deps.core.call
         timezone = deps.core.timezone
-        judge = deps.social.judge
+        self._judge = deps.social.judge
         hormones = deps.social.hormones
         affinity = deps.social.affinity
         empathy = deps.social.empathy
@@ -183,15 +183,12 @@ class ConversationFlow:
         )
         self.feedback = ConversationFeedback(
             affinity=affinity,
-            call=call,
             clock=clock,
             config=config,
             empathy=empathy,
             empathy_focus=empathy_focus,
             hormones=hormones,
-            judge=judge,
             timeline=timeline,
-            timezone=timezone,
             capabilities=self._capabilities,
         )
         self.context = ConversationContext(
@@ -353,6 +350,27 @@ class ConversationFlow:
         register_judgment: Callable[["_PendingJudgment"], None] | None = None,
     ) -> _ThoughtOutcome:
         """普通回复和到期回看共用单轮时限；外部取消不冒充超时（D148）。"""
+        judge = self._judge
+        if (
+            register_judgment is not None
+            and job.has_inbound_source
+            and not job.subagent_callback_text
+            and not (job.round_trace and job.round_trace.is_timed_recheck)
+            and judge is not None
+            and judge.enabled
+            and judge_allowed(job.strategy.effective_tier)
+        ):
+            instruction = build_judgment_instruction(
+                judge.context_messages,
+                judge.state_context_enabled and not self._config.roleplay_mode,
+                multiple_senders=job.target_builder is not None,
+            )
+            if job.viewport_page is not None:
+                identifiers = "、".join(str(row.id) for row in job.messages)
+                instruction += f"本轮来信记录序号：{identifiers}。"
+            job = replace(job, judgment_instruction=instruction)
+        else:
+            register_judgment = None
         token = CURRENT_TRACE.set(job.round_trace)
         deadline = asyncio.timeout(self._config.thought_deadline_seconds or None)
         try:
@@ -384,7 +402,7 @@ class ConversationFlow:
         register_judgment: Callable[["_PendingJudgment"], None] | None,
         cleanup: AsyncExitStack,
     ) -> _ThoughtOutcome:
-        """在后台规划、回复；判断从同一份材料并行启动，不回写本轮状态（D110）。"""
+        """Plan and generate the reply against the same start-of-turn snapshot (D400)."""
         originals = job.messages
         with _time_phase(job, "context_ms"):
             if (
@@ -471,8 +489,6 @@ class ConversationFlow:
                         job.viewport.page = page
                 recall = _RoundRecall()
                 if not job.subagent_callback_text:
-                    if job.target_builder is None:
-                        self.feedback._start_judgment(job, register_judgment)
                     with _time_phase(job, "memory_recall_ms"):
                         recall.heuristic = await self.recall._heuristic_for_plan(job, originals)
             except BaseException:
@@ -488,9 +504,17 @@ class ConversationFlow:
                 return _ThoughtOutcome(declined=True)
             if job.round_trace is not None and plan is not None:
                 job.round_trace.suggestion = SuggestionSnapshot.from_plan(plan)
+            if (
+                register_judgment is not None
+                and job.target_builder is None
+                and plan is not None
+                and plan.navigation is None
+                and plan.lobby_action is None
+            ):
+                register_judgment(_PendingJudgment.from_plan(job, plan))
             plan = _require_conflict_reply(job, plan)
             outcome = (
-                await self._reply_with_review(job, plan, recall, recalled, register_judgment)
+                await self._reply_with_review(job, plan, recall, recalled)
                 if plan is not None and plan.should_reply
                 else _ThoughtOutcome(plan=plan, declined=True)
             )
@@ -514,6 +538,14 @@ class ConversationFlow:
                 _trace_action(job, PlannerAction("replyer", "failed", "没有可发送的正文"))
             else:
                 _trace_action(job, PlannerAction("replyer", "completed", "已生成正文，等待投递"))
+        if (
+            register_judgment is not None
+            and job.target_builder is not None
+            and outcome.plan is not None
+            and outcome.target_record_id is not None
+            and (outcome.response or outcome.emoji or outcome.qq_action)
+        ):
+            register_judgment(_PendingJudgment.from_plan(job, outcome.plan))
         return replace(
             outcome,
             reference_plan=outcome.reference_plan or plan,
@@ -526,7 +558,6 @@ class ConversationFlow:
         plan: Plan,
         recall: _RoundRecall,
         recalled: _Recalled | None,
-        register_judgment: Callable[[_PendingJudgment], None] | None = None,
     ) -> _ThoughtOutcome:
         """把有效的驳回理由交给规划器重审一次。"""
 
@@ -598,8 +629,6 @@ class ConversationFlow:
                         else None
                     ),
                 )
-            if job.target_builder is not None and result.response is not None:
-                self.feedback._start_judgment(selected, register_judgment)
             return replace(
                 result,
                 effects=selected.effects,

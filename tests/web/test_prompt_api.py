@@ -9,7 +9,13 @@ from pathlib import Path
 import pytest
 
 from aureus.actions.web import WebPage
-from aureus.common import AttentionDriftConfig, HeartbeatConfig, LanguageConfig, RuntimeConfig
+from aureus.common import (
+    AttentionDriftConfig,
+    HeartbeatConfig,
+    JudgeConfig,
+    LanguageConfig,
+    RuntimeConfig,
+)
 from aureus.common.config import ConfigError
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import ReplyLength, build_prompt_scenes, registered_templates
@@ -19,8 +25,7 @@ from aureus.heartbeat.context import (
     build_exploration_prompt,
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
-    build_judge_context,
-    build_judge_prompt,
+    build_judgment_instruction,
     build_plan_prompt,
     build_reply_request,
     build_system_context,
@@ -153,22 +158,50 @@ def test_invalid_attention_drift_prompt_override_fails_startup(tmp_path: Path) -
         PromptStore(path, registered_templates())
 
 
-def test_judge_preview_uses_only_synthetic_self_state(rig: ConfigRig) -> None:
-    response = rig.client.get("/api/organs/judge/prompt-preview")
-    assert response.status_code == 200
-    scenes = {scene["id"]: scene["messages"] for scene in response.json()["scenes"]}
-    assert "【判断前的自身状态】" not in scenes["judge"][0]["content"]
-    with_state = scenes["judge_self_state"]
-    expected = build_judge_context(
-        IDENTITY, ("疲劳 10%", "情绪（0 至 1）：低落 0.12", "心情（−1 至 1）：-0.06")
+@pytest.mark.parametrize("enabled,roleplay", [(True, False), (True, True), (False, False)])
+def test_planner_preview_follows_judgment_settings(
+    tmp_path: Path, enabled: bool, roleplay: bool
+) -> None:
+    runtime = RuntimeConfig(
+        judge=JudgeConfig(enabled=enabled, context_messages=0),
+        heartbeat=HeartbeatConfig(roleplay_mode=roleplay),
     )
-    actual = with_state[0]["content"].replace("〔身体读数〕", "10%")
-    actual = actual.replace("〔情绪读数〕", "低落 0.12").replace("〔心情读数〕", "-0.06")
-    assert actual == expected
-    assert "记录序号 〔当前消息记录号〕" in with_state[1]["content"]
-    catalog = rig.client.get("/api/prompts").json()
-    template = next(item for item in catalog["templates"] if item["key"] == "judge_self_state")
-    assert template["variables"] == ["state"] and not template["editable"]
+    rig = ConfigRig(tmp_path, prompt_identity=IDENTITY, runtime=runtime)
+    try:
+        rig.log_in()
+        response = rig.client.get("/api/organs/planner/prompt-preview")
+        assert response.status_code == 200
+        scenes = {scene["id"]: scene["messages"] for scene in response.json()["scenes"]}
+        prompt = scenes["plan"][1]["content"]
+        assert ("记录序号 〔当前消息记录号〕" in prompt) is enabled
+        assert (build_judgment_instruction(0, not roleplay) in prompt) is enabled
+        assert ("toward_me" in prompt) is enabled
+        assert "toward_me" not in scenes["initiative_plan"][1]["content"]
+        assert "toward_me" not in scenes["plan_review"][1]["content"]
+        judge = rig.client.get("/api/organs/judge/prompt-preview").json()
+        assert all(not scene["id"].startswith("judge") for scene in judge["scenes"])
+        catalog = rig.client.get("/api/prompts").json()
+        assert "plan_judgment" in catalog["organs"]["planner"]
+        assert "plan_judgment" not in catalog["organs"]["judge"]
+        template = next(item for item in catalog["templates"] if item["key"] == "plan_judgment")
+        assert not template["editable"]
+    finally:
+        rig.close()
+
+
+def test_retired_judge_override_preserves_active_customizations(tmp_path: Path) -> None:
+    path = tmp_path / "prompts.toml"
+    path.write_text('judge_task = "旧指令"\nplan_task = "新规划要求"\n', encoding="utf-8")
+    store = PromptStore(path, registered_templates())
+    assert set(store.snapshot()) == {"plan_task"}
+    store.write("plan_task", "修改规划要求")
+    assert tomllib.loads(path.read_text(encoding="utf-8")) == {
+        "judge_task": "旧指令",
+        "plan_task": "修改规划要求",
+    }
+    plan = build_prompt_scenes("planner", {"plan"}, IDENTITY, NOW)[0]
+    prompt = assemble_messages(plan.request, store)[1]["content"]
+    assert "旧指令" not in prompt and "修改规划要求" in prompt and "toward_me" in prompt
 
 
 def test_restore_each_editable_template_keeps_other_overrides(rig: ConfigRig) -> None:
@@ -215,7 +248,6 @@ def _request(name: str, prompt: str, system: str) -> OrganRequest:
 @pytest.mark.asyncio
 async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRig) -> None:
     user = IDENTITY.user.name
-    history = [_record(1, "前位成员", "历史材料")]
     incoming = [_record(2, "当前说话人", "当前材料")]
     full = build_system_context(IDENTITY, NOW, None, UTC)
     reply = build_system_context(
@@ -235,7 +267,13 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
     )
     # 这里传入普通运行材料，使用正式构造函数及适配器；预览来自真实网页端点。
     cases = {
-        "plan": _request("planner", build_plan_prompt([], incoming, user, UTC), full),
+        "plan": _request(
+            "planner",
+            build_plan_prompt(
+                [], incoming, user, UTC, judgment_instruction=build_judgment_instruction(5, True)
+            ),
+            full,
+        ),
         "initiative_first": _request(
             "planner", build_initiative_plan_prompt([], user, ["主动原因样本"], UTC), full
         ),
@@ -244,9 +282,6 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
             "replyer",
             build_initiative_reply_prompt([], user, UTC, "意图样本", with_splits=True),
             reply,
-        ),
-        "judge_context": _request(
-            "judge", build_judge_prompt(history, incoming, user, UTC), build_judge_context(IDENTITY)
         ),
         "exploration": _request("summarizer", exploration, exploration_system),
         "diary": _request("summarizer", build_diary_prompt("当天经历样本", 300), full),
@@ -257,7 +292,6 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
     replacements = {
         "〔当前时间〕": format_local_time(NOW, UTC),
         "〔当前年龄〕": str(NOW.year - 2000),
-        "〔聊天历史〕": f"[{NOW:%m-%d %H:%M}] 前位成员：历史材料",
         "〔当前消息〕": f"[{NOW:%m-%d %H:%M}] 当前说话人：当前材料",
         "〔当前消息记录号〕": str(incoming[0].id),
         "〔主动联系原因〕": "主动原因样本",
@@ -342,6 +376,7 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
         with_interests=enabled,
         with_recall=enabled,
         with_expressions=enabled,
+        judgment_instruction=build_judgment_instruction(5, True),
         tools=tools,
     )
     completion = FakeCompletion(make_response("模拟输出"))
@@ -353,7 +388,11 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
         prompts=rig.models.prompts,
     )
     await adapter.process(
-        OrganRequest("planner", prompt, tools=tuple(tool.definition() for tool in tools))
+        OrganRequest(
+            "planner",
+            prompt,
+            tools=tuple(tool.definition(with_judgment=True) for tool in tools),
+        )
     )
 
     [captured] = completion.calls
@@ -365,11 +404,14 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
     assert set(schemas["reply"]["required"]) == {"monologue"}
     assert "addressed_to_me" not in schemas["reply"]["properties"]
     assert not schemas["reply"]["additionalProperties"]
-    assert set(schemas["stop"]["properties"]) == {"monologue"}
+    assert set(schemas["stop"]["properties"]) == {"monologue", "judgment"}
+    assert "judgment" in schemas["reply"]["properties"]
+    assert "judgment" not in schemas["tool_search"]["properties"]
     if enabled:
         assert set(schemas["query_memory"]["required"]) == {"keywords", "monologue"}
         assert schemas["query_memory"]["properties"]["keywords"]["maxItems"] == 3
     for text in (messages[1]["content"], captured["messages"][1]["content"]):
+        assert "toward_me" in text
         assert "发言必须通过reply工具" in text
         assert "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。" in text
         assert "同时传入是否在对你说话的判断" not in text

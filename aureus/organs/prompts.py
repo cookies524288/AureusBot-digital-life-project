@@ -50,7 +50,12 @@ class PromptStore:
         return self._overrides
 
     def _compile(self, data: Mapping[str, object]) -> dict[str, Template]:
-        return {key: self._compile_one(key, source) for key, source in data.items()}
+        # Keep retired Judge overrides on disk without applying standalone instructions (D400).
+        return {
+            key: self._compile_one(key, source)
+            for key, source in data.items()
+            if key != "judge_task"
+        }
 
     def _compile_one(self, key: str, source: object) -> Template:
         template = self.templates.get(key)

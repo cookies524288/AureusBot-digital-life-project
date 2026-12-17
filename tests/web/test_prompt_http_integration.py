@@ -32,8 +32,7 @@ from aureus.common.language_prompts import (
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import MediaReference, Perception, TrustLevel
 from aureus.heartbeat.context import (
-    build_judge_context,
-    build_judge_prompt,
+    build_judgment_instruction,
     build_plan_prompt,
     build_reply_request,
     build_system_context,
@@ -1315,12 +1314,21 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         actual_jargon = language_reference_block(
             [LANGUAGE_JARGON_ITEM.fill(text="GG", detail="起跑暗号")], jargon=True
         )
+        incoming = [_dialogue(3, ActorType.PERSON, message)]
+        judgment = build_judgment_instruction(5, True)
+        plan_common = {
+            **common,
+            "〔当前消息记录号〕": str(incoming[0].id),
+            "〔当前消息〕": f"[{NOW:%m-%d %H:%M}] 模拟群友：{message}",
+        }
         actual_plan = OrganRequest(
             "planner",
             build_plan_prompt(
                 [],
-                message,
+                incoming,
                 IDENTITY.user.name,
+                UTC,
+                judgment_instruction=judgment,
                 with_recall=True,
                 jargon=actual_jargon,
                 with_expressions=True,
@@ -1338,7 +1346,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         heuristic_body = recall_counts + "模拟说话人：动态记忆命中样例"
         requested_body = recall_counts + "模拟联系人：动态记忆命中样例"
         plan_replacements = {
-            **common,
+            **plan_common,
             "〔习得黑话〕": "GG",
             "〔黑话释义〕": "起跑暗号",
             "〔启发式记忆召回：查询词、命中数、时间、说话人和记录〕": heuristic_body,
@@ -1347,7 +1355,6 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         actual_expression = language_reference_block(
             [LANGUAGE_EXPRESSION_ITEM.fill(text="慢慢看海", detail="分享旅行")], jargon=False
         )
-        incoming = [_dialogue(3, ActorType.PERSON, message)]
         actual_reply = build_reply_request(
             "replyer",
             [_dialogue(1, ActorType.PERSON, "先前发言"), _dialogue(2, ActorType.ME, "先前回复")],
@@ -1389,11 +1396,13 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 "plan",
                 OrganRequest(
                     "planner",
-                    build_plan_prompt([], message, IDENTITY.user.name),
+                    build_plan_prompt(
+                        [], incoming, IDENTITY.user.name, UTC, judgment_instruction=judgment
+                    ),
                     system_context=full,
                     stream=True,
                 ),
-                common,
+                plan_common,
             ),
             ("planner", "plan_references", actual_plan, plan_replacements),
             (
@@ -1405,20 +1414,6 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 reply_common,
             ),
             ("replyer", "reply_references", actual_reply, reply_replacements),
-            (
-                "judge",
-                "judge",
-                OrganRequest(
-                    "judge",
-                    build_judge_prompt([], incoming, IDENTITY.user.name, UTC),
-                    system_context=build_judge_context(IDENTITY),
-                ),
-                {
-                    **common,
-                    "〔当前消息记录号〕": str(incoming[0].id),
-                    "〔当前消息〕": f"[{NOW:%m-%d %H:%M}] 模拟群友：{message}",
-                },
-            ),
         ]
 
         opening = (
@@ -1442,13 +1437,11 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 assert len(captured) == count + 1
                 if scene_id == "plan":
                     assert body["stream"] is True and response.suggestion == '{"action":"reply"}'
-                elif scene_id == "judge":
-                    assert not body.get("stream")
                 messages = body["messages"]
                 assert messages == _expanded_messages(preview, replacements)
-                if scene_id in {"plan", "plan_references", "reply", "reply_references"}:
-                    prefix = f"{opening}\n你是{IDENTITY.facts.name}。"
-                    assert messages[0]["content"].startswith(prefix)
+                prefix = f"{opening}\n你是{IDENTITY.facts.name}。"
+                assert messages[0]["content"].startswith(prefix)
+                assert ("toward_me" in messages[1]["content"]) is (organ == "planner")
                 roles = [entry["role"] for entry in messages]
                 if scene_id == "reply_references":
                     assert roles == ["system", "user", "assistant", "user", "user", "user"]

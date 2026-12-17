@@ -66,8 +66,6 @@ async def test_mention_pull_counts_real_recent_messages_only(tmp_path) -> None:
         user_name="",
         full_context="",
         replyer_context="",
-        judge_context="",
-        judge_history=(),
         base_strategy=strategy,
         person_id=None,
         viewer_is_user=False,

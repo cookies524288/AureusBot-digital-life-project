@@ -483,6 +483,7 @@ def test_web_keeps_legacy_settings_off_the_page_and_preserves_file(rig: ConfigRi
         ("heartbeat", "qq_emoji_semantic_enabled", False),
         ("language", "use_vector_expression", False),
         ("judge", "organ", "old-judge"),
+        ("judge", "timeout_seconds", 15),
         ("exploration", "organ", "old-explorer"),
         ("language", "organ", "old-learner"),
         ("language", "expression_quality_organ", "old-reviewer"),
@@ -491,8 +492,8 @@ def test_web_keeps_legacy_settings_off_the_page_and_preserves_file(rig: ConfigRi
         ("persona_growth", "organ", "old-growth"),
     ],
 )
-def test_d107_legacy_settings_hidden_and_not_writable(
-    rig: ConfigRig, section: str, field: str, value: str | bool
+def test_legacy_settings_hidden_and_not_writable(
+    rig: ConfigRig, section: str, field: str, value: str | bool | int
 ) -> None:
     path = rig.paths.runtime_config_file
     raw_value = f'"{value}"' if isinstance(value, str) else str(value).lower()

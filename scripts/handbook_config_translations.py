@@ -271,15 +271,20 @@ TRANSLATIONS: dict[str, str] = {
     "feedback.window_size.hint": "Number of recent outcomes to consider for statistical evaluation.",
     "feedback.min_samples.title": "Minimum Sample Count",
     "feedback.min_samples.hint": "Minimum number of outcomes required before statistics are considered sufficient.",
-    "section.judge": "Event-judgment settings.",
-    "judge.enabled.title": "Enable Event Judgment",
-    "judge.enabled.hint": "Whether to judge events before recording them.",
-    "judge.state_context_enabled.title": "Read Body State Before Judgment",
-    "judge.state_context_enabled.hint": "Use current energy, hormones, and mood as context for judgment. Disabling does not affect judgments already awaiting a reply.",
-    "judge.timeout_seconds.title": "Judgment Timeout (Seconds)",
-    "judge.timeout_seconds.hint": "Maximum wait for a single judgment.",
-    "judge.context_messages.title": "Judgment Context Messages",
-    "judge.context_messages.hint": "Number of conversation messages provided as judgment context.",
+    "section.judge": "Planner assessment of incoming messages.",
+    "judge.enabled.title": "Assess incoming emotion",
+    "judge.enabled.hint": (
+        "Eligible turns return a judgment with the Planner action in one model response."
+    ),
+    "judge.state_context_enabled.title": "Consider existing self-state readings",
+    "judge.state_context_enabled.hint": (
+        "Allow Planner to use available self-state readings for judgment outside roleplay."
+    ),
+    "judge.context_messages.title": "Judgment history limit",
+    "judge.context_messages.hint": (
+        "Ask Planner to consider at most this many visible messages from the same session. "
+        "Zero limits assessment to the incoming batch."
+    ),
     "section.cortisol": "Cortisol settings.",
     "cortisol.enabled.title": "Enable Cortisol",
     "cortisol.enabled.hint": "Use local time and promise-failure feedback to delay optional actions.",

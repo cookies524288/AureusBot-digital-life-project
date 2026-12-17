@@ -1,6 +1,7 @@
 """激素接进心跳的测试（路线图 2.3 步骤 4a，D69）：判断结果变成触发，记进时间线，重启后还原。"""
 
 import asyncio
+import json
 from collections.abc import Iterator
 from datetime import UTC, timedelta
 from pathlib import Path
@@ -30,7 +31,7 @@ from tests.heartbeat.test_judging_flow import (
     GOOD_JUDGMENT,
     MONTHLY_LIMIT,
     NOW,
-    GatedJudge,
+    GatedReplyer,
     Rig,
     ScriptedOrgans,
 )
@@ -155,11 +156,7 @@ async def test_a_calm_judgment_triggers_nothing(env: Env) -> None:
 async def test_judgment_affects_only_the_next_round(
     env: Env, monkeypatch: pytest.MonkeyPatch, *, state_enabled: bool, valid: bool
 ) -> None:
-    """D110：判断与规划并行，规划和回复用启动时的快照；判断结果从下一轮才进入上下文。
-
-    原来这里断言同一轮的规划器和回复器立刻带上判断引起的低落，现按 D110 改为：
-    同一轮不带，判断被采纳后下一轮才带。
-    """
+    """D400 keeps the start-of-turn snapshot even when the report arrives with the action."""
     monkeypatch.setattr(test_judging_flow, "PLAN", test_judging_flow.PLAN.replace('"短"', '"长"'))
     confidence = 1 if valid else 2
     judgment = (
@@ -176,18 +173,12 @@ async def test_judgment_affects_only_the_next_round(
     )
     await rig.exchange("我不想理你了")
 
-    judge = next(request for request in rig.organs.requests if request.organ_id == "judge")
-    planner = next(request for request in rig.organs.requests if request.organ_id == "planner")
-    replyer = next(request for request in rig.organs.requests if request.organ_id == "replyer")
-    if state_enabled:
-        assert "【判断前的自身状态】" in judge.system_context
-        assert "精力 100%" in judge.system_context
-        assert "低落 0.00" in judge.system_context
-        assert "心情（−1 至 1）：+0.00" in judge.system_context
-        assert "不因自己的状态推断对方" in judge.system_context
-        assert "愉悦" not in judge.system_context and "压力" not in judge.system_context
-    else:
-        assert judge.system_context == "【不变人格】\n温和。"
+    planner, replyer = rig.organs.requests
+    assert (planner.organ_id, replyer.organ_id) == ("planner", "replyer")
+    assert ("自身状态仅供参考" in planner.prompt) is state_enabled
+    assert ("不参考自身状态" in planner.prompt) is not state_enabled
+    assert "【判断前的自身状态】" not in planner.system_context
+    assert "toward_me" not in replyer.prompt
     for request in (planner, replyer):
         assert "低落 0.40" not in request.prompt
         assert "心情 -0.20" not in request.prompt
@@ -206,65 +197,13 @@ async def test_judgment_affects_only_the_next_round(
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(valid)
 
 
-async def test_blocked_judgment_does_not_hold_the_reply_and_is_adopted_once(env: Env) -> None:
+@pytest.mark.parametrize("adopt_before_reply", [True, False])
+async def test_judgment_uses_adoption_clock_once_without_changing_reply(
+    env: Env, adopt_before_reply: bool
+) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     calm = '{"others": [], "toward_me": []}'
-    organs = GatedJudge([GOOD_JUDGMENT, calm, calm], gate, started)
-    rig, hormones = env.build([], organs=organs)
-    assert hormones is not None
-
-    async def say(text: str) -> None:
-        assert rig.heartbeat.submit(
-            Perception(
-                channel=CHANNEL,
-                sender_id="local",
-                content=text,
-                visibility=VisibilityScope.USER_ONLY,
-                trust=TrustLevel.VERIFIED_USER,
-            )
-        )
-        await rig.heartbeat.beat()
-        await rig.heartbeat.wait_for_thought()
-        await rig.heartbeat.beat()
-
-    await say("你这个破 AI")
-    await asyncio.wait_for(started.wait(), timeout=5)
-    # 判断还卡着，正文已经投递；本轮激素不变。
-    assert rig.replies() == ["好的。"]
-    assert rig.records(EVENT_HORMONE_TRIGGERED) == []
-    assert hormones.level(HormoneKind.ANGER, env.clock.now()) == 0
-
-    await say("还在吗")
-    planner = [request for request in organs.requests if request.organ_id == "planner"][-1]
-    assert "怒气" not in planner.prompt
-    assert rig.records(EVENT_HORMONE_TRIGGERED) == []
-
-    # 判断卡住的这段时间时钟继续走：采纳时按当时的时钟记触发，而不是按判断出发时。
-    env.clock.advance(timedelta(seconds=90))
-    gate.set()
-    await rig.settle_judgments()
-    [trigger] = rig.records(EVENT_HORMONE_TRIGGERED)
-    assert trigger.metadata["kind"] == "anger"
-    assert trigger.metadata["triggered_at"] == (NOW + timedelta(seconds=90)).isoformat()
-    first_message = next(
-        record for record in rig.records("message") if record.actor_type.value == "user"
-    )
-    # 触发来源仍指原来的那条消息，而不是晚到时的哪条新消息。
-    assert trigger.metadata["source_record_id"] == first_message.id
-    assert hormones.level(HormoneKind.ANGER, env.clock.now()) > 0
-
-    await say("你怎么不说话")
-    planner = [request for request in organs.requests if request.organ_id == "planner"][-1]
-    assert "怒气" in planner.prompt
-    await rig.settle_judgments()
-    # 同一个判断只采纳一次。
-    assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == 1
-
-
-async def test_judgment_finishing_first_still_does_not_change_the_current_reply(env: Env) -> None:
-    """反向顺序：判断先完成也不改写已经出发的规划，结果仍只留给后续轮次。"""
-    gate, started = asyncio.Event(), asyncio.Event()
-    organs = GatedJudge([GOOD_JUDGMENT], gate, started)
+    organs = GatedReplyer([GOOD_JUDGMENT, calm], gate, started)
     rig, hormones = env.build([], organs=organs)
     assert hormones is not None
     assert rig.heartbeat.submit(
@@ -278,27 +217,56 @@ async def test_judgment_finishing_first_still_does_not_change_the_current_reply(
     )
     await rig.heartbeat.beat()
     await asyncio.wait_for(started.wait(), timeout=5)
-
+    assert rig.records(EVENT_HORMONE_TRIGGERED) == []
+    assert hormones.level(HormoneKind.ANGER, env.clock.now()) == 0
+    env.clock.advance(timedelta(seconds=90))
+    if adopt_before_reply:
+        await rig.heartbeat._collect_finished_judgments()
+        assert not rig.replies()
+        assert hormones.level(HormoneKind.ANGER, env.clock.now()) > 0
     gate.set()
-    [pending] = rig.heartbeat._pending_judgments
-    await asyncio.wait({pending.task}, timeout=5)
     await rig.heartbeat.wait_for_thought()
     await rig.heartbeat.beat()
-
+    assert rig.replies() == ["好的。"]
     [replyer] = [request for request in organs.requests if request.organ_id == "replyer"]
     assert "怒气" not in replyer.prompt
+    [trigger] = rig.records(EVENT_HORMONE_TRIGGERED)
+    assert trigger.metadata["kind"] == "anger"
+    assert trigger.metadata["triggered_at"] == (NOW + timedelta(seconds=90)).isoformat()
+    first_message = next(
+        record for record in rig.records("message") if record.actor_type.value == "user"
+    )
+    assert trigger.metadata["source_record_id"] == first_message.id
     assert hormones.level(HormoneKind.ANGER, env.clock.now()) > 0
+
+    await rig.exchange("还在吗")
+    planner = [request for request in organs.requests if request.organ_id == "planner"][-1]
+    assert "怒气" in planner.prompt
+    assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == 1
 
 
 async def test_judge_does_not_reuse_private_or_other_group_evidence(env: Env) -> None:
     calm = '{"others": [], "toward_me": []}'
-    rig, _ = env.build([GOOD_JUDGMENT, calm, calm, calm], with_mood=True)
+    rig, _ = env.build([calm, calm, calm], with_mood=True)
     await rig.exchange("私聊证据只出现在终端")
     for group, index, content in (
         ("a", "1", "本群先前消息"),
         ("b", "2", "另一群的消息"),
         ("a", "3", "本群当前消息"),
     ):
+        if index == "3":
+            sources = [
+                record.id
+                for record in rig.records("message")
+                if record.content in ("私聊证据只出现在终端", "另一群的消息")
+            ]
+            assert len(sources) == 2
+            report = json.loads(GOOD_JUDGMENT)
+            report["others"] = [
+                {**report["others"][0], "source_record_id": source} for source in sources
+            ]
+            assert rig.organs.judge is not None
+            rig.organs.judge.append(json.dumps(report))
         assert rig.heartbeat.submit(
             Perception(
                 CHANNEL,
@@ -315,21 +283,24 @@ async def test_judge_does_not_reuse_private_or_other_group_evidence(env: Env) ->
         await rig.heartbeat.beat()
         await rig.settle_judgments()
 
-    _, _, _, group_judge = [item for item in rig.organs.requests if item.organ_id == "judge"]
-    assert "本群先前消息" in group_judge.prompt
-    assert "本群当前消息" in group_judge.prompt
-    assert "另一群的消息" not in group_judge.prompt
-    assert "私聊证据" not in group_judge.prompt + group_judge.system_context
-    assert "阿明" not in group_judge.system_context
-    assert "精力" not in group_judge.system_context and "社交需求" not in group_judge.system_context
-    assert "情绪（0 至 1）" in group_judge.system_context
+    _, _, _, group_plan = [item for item in rig.organs.requests if item.organ_id == "planner"]
+    assert group_plan.prompt.count("本群当前消息") == 1
+    assert "仅可参考同一会话" in group_plan.prompt
+    latest = rig.records("judgment")[-1]
+    assert "failure" in latest.metadata
+    assert rig.records(EVENT_HORMONE_TRIGGERED) == []
+    assert len(rig.replies()) == 4
+    assert latest.metadata["in_reply_to"] == [
+        next(record.id for record in rig.records("message") if record.content == "本群当前消息")
+    ]
 
 
-async def test_roleplay_does_not_send_state_to_judge(env: Env) -> None:
+async def test_roleplay_disallows_state_guidance_for_judgment(env: Env) -> None:
     rig, _ = env.build([GOOD_JUDGMENT], roleplay=True, with_mood=True)
     await rig.exchange("你好吗")
-    [judge] = [request for request in rig.organs.requests if request.organ_id == "judge"]
-    assert judge.system_context == "【不变人格】\n温和。"
+    [planner] = [request for request in rig.organs.requests if request.organ_id == "planner"]
+    assert "不参考自身状态" in planner.prompt
+    assert "【判断前的自身状态】" not in planner.prompt + planner.system_context
 
 
 async def test_levels_are_restored_after_a_restart_and_fade_with_downtime(env: Env) -> None:

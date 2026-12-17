@@ -33,10 +33,7 @@ from aureus.heartbeat.conversation_round import (
 )
 from aureus.heartbeat.dialogue_format import planning_trigger, viewport_messages
 from aureus.heartbeat.emoji_selection import EmojiSelector
-from aureus.heartbeat.heuristic_recall import (
-    HeuristicRecallPayload,
-    format_heuristic_recall,
-)
+from aureus.heartbeat.heuristic_recall import HeuristicRecallPayload, format_heuristic_recall
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
@@ -59,10 +56,7 @@ from aureus.heartbeat.planner_tools import (
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeConversation
-from aureus.heartbeat.recall import (
-    MAX_RECALL_CHARS,
-    format_recall_hits,
-)
+from aureus.heartbeat.recall import MAX_RECALL_CHARS, format_recall_hits
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
@@ -473,10 +467,14 @@ class ConversationPlanning:
             context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
         planner_context = join_prompt(context_parts)
         with_monologue = self._config.inner_monologue_enabled and not job.subagent_callback_text
+        judgment = job.judgment_instruction if not review_reason or job.target_builder else ""
         schema_tokens = sum(
             estimate_tokens(
                 json.dumps(
-                    tool.definition(with_monologue=with_monologue).parameters, ensure_ascii=False
+                    tool.definition(
+                        with_monologue=with_monologue, with_judgment=bool(judgment)
+                    ).parameters,
+                    ensure_ascii=False,
                 )
             )
             for tool in visible_tools
@@ -538,8 +536,10 @@ class ConversationPlanning:
             reviewed_monologue=reviewed_monologue,
             tools=visible_tools,
             with_monologue=with_monologue,
-            context_max_tokens=self._config.planner_context_max_tokens,
-            fixed_context_tokens=estimate_tokens(planner_context + social_context) + schema_tokens,
+            context_max_tokens=self._config.planner_context_max_tokens
+            - estimate_tokens(planner_context + social_context)
+            - schema_tokens,
+            judgment_instruction=judgment,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
             with_session_notes=options.session_notes,
         )
@@ -874,6 +874,7 @@ class ConversationPlanning:
                     max_total_calls=self._config.planner_max_total_calls,
                     duplicate_call_limit=self._config.planner_duplicate_call_limit,
                     stay_in_conversation=options.stay_in_conversation,
+                    with_judgment=bool(judgment),
                 ),
             )
             if pending is not None and still_authorized() and trace is not None:

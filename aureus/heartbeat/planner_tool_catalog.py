@@ -117,6 +117,7 @@ class PlannerToolLoopConfig:
     max_error_retries: int = 2
     stay_in_conversation: bool = False
     budget_seconds: float = 0.0
+    with_judgment: bool = False
 
 
 @dataclass(frozen=True)
@@ -455,9 +456,19 @@ class PlannerTool:
     brief: str = ""
     category: Literal["communicate", "navigation", "memory", "lobby"] = "communicate"
 
-    def definition(self, *, with_monologue: bool = True) -> ToolDefinition:
+    @property
+    def accepts_judgment(self) -> bool:
+        """Only the conversation decision can carry a private assessment."""
+        return self.name in ("reply", "stop", "wait", "robot_mark")
+
+    def definition(
+        self, *, with_monologue: bool = True, with_judgment: bool = False
+    ) -> ToolDefinition:
         """供模型或管理端使用的同源参数声明。"""
         schema = self.arguments.model_json_schema()
+        if with_judgment and self.accepts_judgment:
+            # Describe the shared report once in the prompt, outside the action schemas.
+            schema["properties"]["judgment"] = {"type": "object"}
         if self.name == "reply":
             del schema["properties"]["reply_reference"]
             del schema["properties"]["intent"]

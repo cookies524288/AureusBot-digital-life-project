@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from aureus.actions.web import WebPage
 from aureus.attention import build_working_memory_summary_request
 from aureus.attention.focus_memory import build_focus_select_request
-from aureus.common import AttentionDriftConfig
+from aureus.common import AttentionDriftConfig, JudgeConfig
 from aureus.common.language_prompts import (
     LANGUAGE_EXPRESSION_ITEM,
     LANGUAGE_JARGON_ITEM,
@@ -21,8 +21,7 @@ from aureus.heartbeat.context import (
     build_exploration_prompt,
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
-    build_judge_context,
-    build_judge_prompt,
+    build_judgment_instruction,
     build_plan_prompt,
     build_reply_request,
     build_system_context,
@@ -65,13 +64,16 @@ from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
 _HISTORY = "〔聊天历史〕"
 _INPUT = "〔当前消息〕"
-_JUDGE_INPUT = "记录序号 〔当前消息记录号〕 " + _INPUT
+_NUMBERED_INPUT = "记录序号 〔当前消息记录号〕 " + _INPUT
 _LENGTH = "〔回复长度〕"
 _INTENT = "〔规划意图〕"
 _PLAN_REASON = "〔规划理由〕"
 _REVIEW_SENTINEL = "reply_review_0123456789abcdef0123456789abcdef"
 _CONDITIONAL = {
-    "plan": "按开关和本轮输入附加黑话、表达意图、日程、兴趣及召回。再审时附回复器的理由。",
+    "plan": (
+        "开启来信情绪判断且精力允许时，规划器在行动建议中一并返回判断。"
+        "按需附加黑话、表达意图、日程、兴趣及召回。再审时附回复器的理由。"
+    ),
     "reply": "有命中时附记忆、人际与习得表达。规划后附回复意图和再审协议，标记每次更新。",
     "language_learning": "收到合格的新样本后，在回复任务空闲时学习。",
     "expression_quality": "开启独立质检后，每批最多单独检查 10 个表达；只附一组情境与说法。",
@@ -81,7 +83,6 @@ _CONDITIONAL = {
     "working_memory_summary": "工作记忆达到容量时由 utils 按来源分区压缩；预览只显示一份模拟分区。",
     "initiative_plan": "有历史时附对话，没有历史时显示首次联系提示。",
     "initiative_reply": "仅在主动规划决定开口时使用；无长度设置时使用短回复。",
-    "judge": "仅在判断器官启用且档位允许时调用。只附同源对话；开启自身状态且有读数时才附状态。",
     "image_description": "实际请求会附上来信图片；预览不读取或发送图片。",
     "emoji_static": "仅用于 QQ 标记的静态表情；预览不读取或发送图片。",
     "emoji_gif": "仅用于 QQ 标记的 GIF 表情，实际请求会附上抽帧拼图；预览不读取或发送图片。",
@@ -140,7 +141,7 @@ def build_prompt_scenes(
     now: datetime,
     *,
     roleplay: bool = False,
-    judge_state_enabled: bool = True,
+    judge: JudgeConfig | None = None,
     attention_drift: AttentionDriftConfig | None = None,
 ) -> list[PromptScene]:
     """按启动时的器官职责及代表性输入组合预览，不查询运行记录。"""
@@ -207,7 +208,22 @@ def build_prompt_scenes(
         automatic = recall_reference(
             "〔启发式记忆召回：查询词、命中数、时间、说话人和记录〕", heuristic=True
         )
-        add("plan", "plan", "回应规划", build_plan_prompt([], _INPUT, user), system())
+        judge = judge or JudgeConfig()
+        instruction = (
+            build_judgment_instruction(
+                judge.context_messages, judge.state_context_enabled and not roleplay
+            )
+            if judge.enabled
+            else ""
+        )
+        plan_input = _NUMBERED_INPUT if instruction else _INPUT
+        add(
+            "plan",
+            "plan",
+            "回应规划",
+            build_plan_prompt([], plan_input, user, judgment_instruction=instruction),
+            system(),
+        )
         add(
             "plan",
             "plan_review",
@@ -221,8 +237,9 @@ def build_prompt_scenes(
             "回应规划 · 含可选上下文",
             build_plan_prompt(
                 _HISTORY,
-                _INPUT,
+                plan_input,
                 user,
+                judgment_instruction=instruction,
                 with_agenda=True,
                 with_interests=True,
                 with_recall=True,
@@ -236,7 +253,14 @@ def build_prompt_scenes(
             "plan",
             "plan_contact",
             "回应规划 · 陌生联系人",
-            build_plan_prompt(_HISTORY, _INPUT, user, with_agenda=True, with_recall=True),
+            build_plan_prompt(
+                _HISTORY,
+                plan_input,
+                user,
+                with_agenda=True,
+                with_recall=True,
+                judgment_instruction=instruction,
+            ),
             system(rich=True, contact=True),
         )
         incoming = [sample(3, ActorType.PERSON, _INPUT)]
@@ -319,8 +343,9 @@ def build_prompt_scenes(
             "回应规划 · 含习得语言及启发式记忆",
             build_plan_prompt(
                 [],
-                _INPUT,
+                plan_input,
                 user,
+                judgment_instruction=instruction,
                 with_recall=True,
                 jargon=jargon,
                 with_expressions=True,
@@ -380,31 +405,6 @@ def build_prompt_scenes(
             build_initiative_reply_prompt([], user, intent=_INTENT, with_splits=True),
             replyer_system_context(system(full=False, initiative=True), drift_config),
         )
-    if "judge" in tasks:
-        judge = build_judge_context(identity)
-        add("judge", "judge", "情绪判断", build_judge_prompt([], _JUDGE_INPUT, user), judge)
-        add(
-            "judge",
-            "judge_context",
-            "情绪判断 · 含历史",
-            build_judge_prompt(_HISTORY, _JUDGE_INPUT, user),
-            judge,
-        )
-        if judge_state_enabled and not roleplay:
-            add(
-                "judge",
-                "judge_self_state",
-                "情绪判断 · 含可用状态",
-                build_judge_prompt(_HISTORY, _JUDGE_INPUT, user),
-                build_judge_context(
-                    identity,
-                    (
-                        "疲劳 〔身体读数〕",
-                        "情绪（0 至 1）：〔情绪读数〕",
-                        "心情（−1 至 1）：〔心情读数〕",
-                    ),
-                ),
-            )
     if "exploration_summary" in tasks:
         prompt, background = build_exploration_prompt(
             "〔探索主题〕", WebPage("〔网页地址〕", "〔网页标题〕", "〔网页正文〕", False)

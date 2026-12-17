@@ -1,12 +1,6 @@
-"""判断器官的报告：读懂它，读不懂就当没判断出来（03 号文档「器官」，路线图 2.2，D68）。
+"""Validate both parts of a Planner judgment together, independently of its action (D68, D400)."""
 
-判断器官只返回一段 JSON 文字，报两类事：别人的情绪（给同理心用），冲着它来的事（给激素用）。
-这里把它解析成 Judgment；任何一处不合格都整次作废返回 None，不挑着用：
-部分格式错误说明模型没按要求理解任务，剩下的也不可信（D68 第 2 条）。
-这里只解析文字，不读写任何状态。
-"""
-
-import math
+import json
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -97,20 +91,22 @@ class Judgment:
 
 
 def parse_judgment(text: str) -> Judgment | None:
-    """把判断器官的输出解析成判断。
-
-    认得出前后有别的文字、或者包在 ```json 代码块里的 JSON 对象。
-
-    Args:
-        text: 判断器官返回的文字。
-
-    Returns:
-        读懂了返回 Judgment；读不懂返回 None：输出太长、没有 JSON 对象、缺 others 或 toward_me、
-        不是列表、超过 5 项、有一项缺字段、情绪或种类不在列表里、数值不是 0 到 1 之间的数字。
-    """
+    """Read a text report, including the legacy fenced JSON format."""
     if len(text) > _MAX_JUDGMENT_CHARS:
         return None
-    data = first_json_object(text)
+    return _parse_report(first_json_object(text))
+
+
+def planner_judgment(value: object) -> Judgment | None:
+    """Apply the same report size limit to a decoded tool argument."""
+    if not isinstance(value, dict):
+        return None
+    if len(json.dumps(value, ensure_ascii=False, separators=(",", ":"))) > _MAX_JUDGMENT_CHARS:
+        return None
+    return _parse_report(value)
+
+
+def _parse_report(data: dict[str, Any] | None) -> Judgment | None:
     if data is None:
         return None
     raw_others = _item_list(data.get("others"))
@@ -180,7 +176,4 @@ def _unit_number(value: object) -> float | None:
     """0 到 1 之间的数字。布尔值不算数字，NaN 和无穷大也不行。"""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    number = float(value)
-    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
-        return None
-    return number
+    return float(value) if 0.0 <= value <= 1.0 else None

@@ -20,7 +20,7 @@
 
 Legacy configuration with `kind = "vision"` is read as `kind = "llm"` plus `vision = true`. The vision field records model capability; current benchmarks always send plain text.
 
-If `timeout_seconds` is omitted for a provider, the default is 120 seconds (D135, replacing D132's 90 seconds); an explicit setting takes precedence. The default timeout for an organ's judgment is also 120 seconds.
+If `timeout_seconds` is omitted for a provider, the default is 120 seconds (D135, replacing D132's 90 seconds); an explicit setting takes precedence. Conversation judgment uses the Planner request and shares its time limit. Older configurations may contain `[judge] timeout_seconds`. This setting no longer starts a separate deadline.
 
 An ordinary streaming request waits at most `first_token_timeout_seconds` from request start until the first data chunk (D148). If omitted, it uses the lesser of 30 seconds and the provider's total timeout, so legacy configuration still loads even if its total timeout is only 5 seconds. An explicit value must be 0 (disable the first-token timeout) or 5–120 seconds, and a nonzero value must be strictly less than the total timeout. After the first token, the total request timeout still applies. Non-streaming requests use only the total timeout; manual benchmarks retain the existing 20-second streaming early-switch rule (D131, D135). A first-token timeout on an ordinary request records a real failure and follows existing retry/fallback rules; it does not send a partial reply or trigger the existing “empty stream to non-streaming” path.
 

@@ -128,7 +128,7 @@ def register_prompt_routes(
             await bridge.run(identity, name="identity.read"),
             clock.now(),
             roleplay=runtime.heartbeat.roleplay_mode,
-            judge_state_enabled=runtime.judge.state_context_enabled,
+            judge=runtime.judge,
             attention_drift=runtime.attention_drift,
         )
         return {

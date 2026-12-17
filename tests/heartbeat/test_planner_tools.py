@@ -6,6 +6,7 @@ import logging
 import pytest
 
 from aureus.heartbeat.monologue import MonologueAction
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import LobbyAction
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
@@ -24,6 +25,126 @@ from aureus.heartbeat.tool_result_store import PageToolText, ReadToolResult, Too
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 _REPLY = ToolCall("reply", "reply-1", {"monologue": "我想只补充相关信息"})
+_REPORT = {
+    "others": [],
+    "toward_me": [{"kind": "praise", "intensity": 0.5, "confidence": 1.0}],
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("reply", _REPLY.arguments),
+        ("stop", {}),
+        ("wait", {"seconds": 3}),
+        ("robot_mark", {"is_robot": True, "reason": "自称机器人"}),
+    ],
+)
+async def test_one_action_carries_private_judgment_in_one_tool_slot(
+    name: str, arguments: dict[str, object]
+) -> None:
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        decision = ToolCall(name, "one", {**arguments, "judgment": _REPORT})
+        return OrganResponse("planner", "", tool_calls=(decision,))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail("An assessment cannot request another tool")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "message"),
+        planner_tools(
+            PlannerToolOptions(inbox=True, robot_marks=True, recall=True, conversation_wait=True)
+        ),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(
+            with_judgment=True, max_rounds=1, max_total_calls=1, max_calls_per_round=1
+        ),
+    )
+    [request] = requests
+    assert {tool.name for tool in request.tools if "judgment" in tool.parameters["properties"]} == {
+        "reply",
+        "stop",
+        "wait",
+        "robot_mark",
+    }
+    assert all("judgment" not in tool.parameters.get("required", []) for tool in request.tools)
+    assert plan and plan.judgment and plan.judgment.to_metadata() == _REPORT
+    assert "judgment" not in plan.to_metadata()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enabled", "report"),
+    [
+        (False, _REPORT),
+        (True, "invalid"),
+        (True, {**_REPORT, "others": [None]}),
+        (
+            True,
+            {
+                "others": [],
+                "toward_me": [{"kind": "praise", "confidence": 10**400, "intensity": 1}],
+            },
+        ),
+        (True, {**_REPORT, "extra": "x" * 4000}),
+    ],
+)
+async def test_invalid_or_unsolicited_judgment_cannot_retry_or_leak(
+    enabled: bool, report: object
+) -> None:
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        reply = ToolCall("reply", "one", {**_REPLY.arguments, "judgment": report})
+        return OrganResponse("planner", "", tool_calls=(reply,))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail("An assessment cannot request another tool")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "message"),
+        planner_tools(),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(with_judgment=enabled),
+        subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation()),
+    )
+    [request] = requests
+    assert ("judgment" in request.tools[0].parameters["properties"]) is enabled
+    assert plan and plan.should_reply and plan.judgment is None
+    assert plan.continuation is not None
+    assert "judgment" not in repr(plan.continuation)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish", ["wait", "stop"])
+async def test_combined_decision_uses_only_reply_judgment(finish: str) -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        reply = ToolCall("reply", "one", {**_REPLY.arguments, "judgment": _REPORT})
+        args = {"seconds": 3} if finish == "wait" else {}
+        last = ToolCall(finish, "two", {**args, "judgment": {"others": [], "toward_me": []}})
+        return OrganResponse("planner", "", tool_calls=(reply, last))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail("An assessment cannot request another tool")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "message"),
+        planner_tools(PlannerToolOptions(conversation_wait=True)),
+        call,
+        retrieve,
+        loop_config=PlannerToolLoopConfig(with_judgment=True),
+        subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation()),
+    )
+    assert plan and plan.should_reply and plan.judgment
+    assert plan.judgment.to_metadata() == _REPORT
+    assert plan.wait_seconds == (3 if finish == "wait" else 0)
 
 
 @pytest.mark.parametrize("subagent", [False, True])

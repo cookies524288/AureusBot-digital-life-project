@@ -912,7 +912,6 @@ class Heartbeat:
     _adopt_judgment = heartbeat_judgments._adopt_judgment
     _record_adopted_judgment = heartbeat_judgments._record_adopted_judgment
     _judgment_source_allowed = heartbeat_judgments._judgment_source_allowed
-    _discard_judgment_result = staticmethod(heartbeat_judgments._discard_judgment_result)
     _invalidate_judgments = heartbeat_judgments._invalidate_judgments
     _invalidate_all_judgments = heartbeat_judgments._invalidate_all_judgments
     _record_affinity = heartbeat_judgments._record_affinity
@@ -1040,7 +1039,6 @@ class Heartbeat:
 
     _wait_for_next_beat = heartbeat_lifecycle._wait_for_next_beat
     _settle_thought_before_shutdown = heartbeat_lifecycle._settle_thought_before_shutdown
-    _settle_judgments_before_shutdown = heartbeat_lifecycle._settle_judgments_before_shutdown
     _record_abandoned = heartbeat_lifecycle._record_abandoned
 
     _deliver = heartbeat_delivery._deliver

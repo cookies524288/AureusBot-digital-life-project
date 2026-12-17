@@ -150,42 +150,43 @@ class FeedbackConfig(BaseModel):
 
 
 class JudgeConfig(BaseModel):
-    """判断器官的配置（aureus.toml 的 [judge]，设计见 docs/10-decisions.md 的 D68）。"""
+    """Planner's optional incoming-message assessment (D400)."""
 
-    # 严格类型，理由同 SafetyConfig：开关写成数字、条数写成字符串要报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    # 判断的总开关（D5）。默认开：2.3 激素已经读判断结果（D68 第 7 条）；
-    # 没配 judge 器官时会跳过判断并只记一次日志，不报错。
     enabled: Annotated[
-        bool, meta_field("事件判断", "是否让判断器官解读事件。", "judge", order=187)
+        bool,
+        meta_field(
+            "来信情绪判断",
+            "精力允许时，规划器在决定是否回复的同时判断来信情绪，无需单独调用模型。",
+            "judge",
+            order=187,
+        ),
     ] = True
     state_context_enabled: Annotated[
         bool,
         meta_field(
-            "判断前读取自身状态",
-            "判断时参考当前可用的身体、情绪和心情读数；关闭不影响判断器调用或回复调节。",
+            "判断时参考自身状态",
+            "允许判断时参考规划器已有的自身状态。关闭后仍可调节回复方式。",
             "judge",
             order=190,
         ),
     ] = True
-    # 固定使用 models.toml 里的 judge 器官（D107）；没配时跳过判断，不报错（D68 第 7 条）。
-    organ: ClassVar[str] = "judge"
-    # 判断最多等多久。判断只是回复前的参考，等太久不如直接回复；默认 120 秒，
-    # 和服务商超时一致（D135，取代 D68 的 10 秒）。
-    timeout_seconds: Annotated[
-        float, meta_field("判断超时（秒）", "一次判断最多等多少秒。", "judge", order=188)
-    ] = Field(default=120.0, gt=0)
-    # 除了这次要回复的消息，再带之前几条对话；0 表示只看这一条。
     context_messages: Annotated[
-        int, meta_field("判断参考消息数", "判断时额外参考最近多少条对话。", "judge", order=189)
+        int,
+        meta_field(
+            "判断参考消息数",
+            "提示规划器最多参考本会话已显示的最近几条历史消息。设为 0 时只判断本批来信。",
+            "judge",
+            order=189,
+        ),
     ] = Field(default=5, ge=0)
 
     @model_validator(mode="before")
     @classmethod
-    def ignore_legacy_organ(cls, value: object) -> object:
-        """旧配置里的 organ 照常读取、忽略（D107）。"""
-        return drop_legacy_keys(value, ("organ",))
+    def ignore_legacy_settings(cls, value: object) -> object:
+        """The Planner now owns model selection and timeout."""
+        return drop_legacy_keys(value, ("organ", "timeout_seconds"))
 
 
 class PeopleConfig(BaseModel):
@@ -247,7 +248,7 @@ class PeopleConfig(BaseModel):
     stranger_affinity: Annotated[
         float, meta_field("陌生人初始好感", "初次遇到陌生人时采用的好感值。", "people", order=177)
     ] = Field(default=30.0, gt=0, lt=100)
-    # 判断器官报的事：基础变化量 = 基础量 × 强度 × 把握，再按好感的高低打折（D66 第 3 条）。
+    # Weight each Planner assessment by intensity, confidence and current affinity (D66).
     praise_amount: Annotated[
         float, meta_field("夸奖增量", "受到夸奖后好感增加多少。", "people", order=178)
     ] = Field(default=3.0, ge=0)

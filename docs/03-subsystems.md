@@ -98,7 +98,7 @@
 
 **Rules**:
 
-- **Hormones are a regulatory system implemented in code, not a large-model organ.** The judge organ reports only "what happened" (for example, "this message is mocking me for being AI"). Events directed at it (the three types: offense, praise, and rejection) and other people's emotions are reported together in one call (D68); code rules determine the concentration increase and decay. If a large model sets hormone levels, state is once again merely "performed";
+- **Hormone regulation runs in code.** Planner reports emotions and interactions directed at Aureus (offense, praise or rejection) alongside its proposed action. Code determines the increase and decay of each hormone.
 - Every type has a cap, as does a single increase; each can be disabled independently;
 - Record the reason for each trigger. It may say "I'm a little annoyed" in front of others; the planner decides whether to reveal details according to the context, without hard visibility-based trimming (D218);
 - See [06-safety.md](06-safety.md) for boundaries on retaliation.
@@ -107,13 +107,13 @@
 
 **Empathy `empathy`** (a source of hormone triggers; design in D44 of [10-decisions.md](10-decisions.md)): When another person or animal feels an emotion, it experiences the same emotion too; empathy is stronger toward those it likes more.
 
-- **Who judges**: The judge organ reads messages and reports "who, which emotion, how intense, and how confident." The subject may be the sender or a person or animal mentioned in the message ("My cat is sick and listless"). The organ makes suggestions only and does not write state;
+- **Emotional assessment** accompanies the Planner decision on eligible incoming messages. It identifies the sender or a person or animal mentioned in the message, the emotion, its intensity and the confidence of the assessment.
 - **Who determines concentration**: Code checks the sequence number and subject of new messages, and treats empathy as a temporary hormone and mood amount rather than writing it into the ordinary stimulus baseline. It considers only sources among the most recent `working_memory_retain` experiences and decays them normally; for the same subject from the same sender, only the latest source counts. When a source leaves focus, only its corresponding temporary amount is removed; other stimuli are not reset;
 - **Affinity adjustment**: Increase = base amount × intensity × confidence × affinity factor; affinity factor = lower bound + (1 − lower bound) × affinity. Affinity comes from the relationship impression in `people`; higher affinity means a larger factor. Even at very low affinity the factor is not below 0, so it does not become schadenfreude;
 - **Caps**: A single increase has a cap; repeated triggers for the same subject within a short period have diminishing effects, so repeated messages cannot manufacture emotions;
-- **Judge before replying**: Judge emotions and adjust hormones before replying, so the reply carries the empathic mood. If judgment fails, times out, or returns unreadable content, do not empathize this time and reply as usual (fail toward safety);
+- **Timing** follows [D400](tasks/supplemental.md#one-round-planning-and-judgment). Heartbeat checks the source before applying the assessment. Planner and Replier keep the state snapshot taken at the start of the turn. Later turns can use the change. A missing or malformed assessment leaves the proposed action intact.
 - Anger caused by empathy is anger on someone else's behalf; it does not count as an offense by the speaker and does not trigger retaliation;
-- Empathy is recorded separately as a private `empathy` timeline event, including the source message, subject, affinity, and increase. On restart, recompute it from the current focus; old empathetic `hormone_triggered` records do not count toward the baseline. Disabling empathy or working memory prevents accumulation; the judge organ and ordinary stimuli continue to work.
+- Empathy is recorded separately as a private `empathy` timeline event, including the source message, subject, affinity, and increase. On restart, recompute it from the current focus; old empathetic `hormone_triggered` records do not count toward the baseline. Disabling empathy or working memory prevents accumulation; Planner can still report events that affect ordinary stimuli.
 
 **Relationship with mood**: Hormones are fluctuations over minutes; mood is an overall tone over hours to days. The accumulation of hormonal fluctuations during the day gradually affects mood.
 
@@ -274,9 +274,9 @@ See D41 in [10-decisions.md](10-decisions.md) for details on cadence, background
 
 | Organ | Responsibility | Persona injected | Model tier |
 |---|---|---|---|
-| Planner `planner` | Decide what to do next and what to expect (inspired by MaiBot's Planner) | All four layers | Better model |
+| Planner `planner` | Choose an action and report emotions and directed interactions on eligible incoming turns | All four layers | Better model |
 | Replyer `replyer` | Turn the planner's intent into human-like language, including messages it initiates (inspired by MaiBot's Replyer) | Immutable personality, mutable personality, expression style | Model with strong Chinese and natural expression |
-| Judge `judge` | Classify, score, and extract ("Is this praising me?" "Is it mocking me?") | Immutable personality, mutable personality | Inexpensive or local model |
+| Judge `judge` | Check session notes, expression quality and persona changes independently | Depends on the review task | Inexpensive or local model |
 | Summarizer `summarizer` | Write diaries, distill memories, organize impressions, and propose persona changes | Immutable personality, mutable personality | Inexpensive model, batched at night |
 | Vision `vision` | Inspect screenshots and images (Phase 4) | Immutable personality, mutable personality | Vision model, preferably local, with strict rate limits |
 
