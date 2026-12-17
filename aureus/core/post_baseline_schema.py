@@ -257,6 +257,14 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
         "index",
         "ix_session_note_audit_scope",
     ): """CREATE INDEX ix_session_note_audit_scope ON session_note_audit(scope_key, id)""",
+    ("table", "language_jargon_support"): """CREATE TABLE language_jargon_support (
+    term_id INTEGER NOT NULL,
+    evidence_count INTEGER NOT NULL,
+    source_keys TEXT NOT NULL,
+    PRIMARY KEY(term_id, evidence_count),
+    FOREIGN KEY(term_id, evidence_count)
+        REFERENCES language_jargon_decisions(term_id, evidence_count)
+)""",
     ("table", "qzone_feeds"): """CREATE TABLE qzone_feeds (
     feed_id TEXT PRIMARY KEY,
     author_account_id TEXT NOT NULL,

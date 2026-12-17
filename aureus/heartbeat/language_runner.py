@@ -548,6 +548,8 @@ def _meaning(result: object) -> str | None:
 async def _infer(
     store: LanguageStore, organ: str, call: OrganCall, attempt: JargonInference
 ) -> bool:
+    if not await asyncio.to_thread(store.jargon_inference_current, attempt):
+        return False
     contextual, succeeded = await _ask(
         call, build_with_context(organ, attempt.text, attempt.evidence, attempt.previous_meaning)
     )
@@ -559,13 +561,13 @@ async def _infer(
     if contextual["no_info"] or meaning == "":
         await asyncio.to_thread(store.record_jargon_inference, attempt, "insufficient")
         return True
-    if meaning is None:
+    if meaning is None or not await asyncio.to_thread(store.jargon_inference_current, attempt):
         return False
     standalone_result, succeeded = await _ask(call, build_content_only(organ, attempt.text))
     if not succeeded:
         return False
     standalone = _meaning(standalone_result)
-    if standalone is None:
+    if standalone is None or not await asyncio.to_thread(store.jargon_inference_current, attempt):
         return False
     comparison, succeeded = await _ask(call, build_comparison(organ, meaning, standalone))
     if not succeeded:

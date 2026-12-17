@@ -21,7 +21,7 @@ from aureus.memory.expression_quality import (
     QUALITY_SCHEMA,
 )
 from aureus.memory.expression_workbench import WorkbenchExpression, read_expression_page
-from aureus.memory.jargon_workbench import WorkbenchJargon, read_jargon_page
+from aureus.memory.jargon_workbench import JargonFilters, WorkbenchJargon, read_jargon_page
 from aureus.memory.language_import import (
     EXPRESSION_TABLE,
     IMPORT_SCHEMA,
@@ -376,13 +376,16 @@ class LanguageSqlStore(SqliteStoreBase):
                 search,
                 offset,
                 limit,
-                jargon_status=jargon_status,
-                is_jargon=is_jargon,
-                is_global=is_global,
-                is_complete=is_complete,
-                removed=removed,
+                check=self.learning_evidence_current,
+                filters=JargonFilters(
+                    jargon_status=jargon_status,
+                    is_jargon=is_jargon,
+                    is_global=is_global,
+                    is_complete=is_complete,
+                    removed=removed,
+                    created_by=created_by,
+                ),
                 ascending=ascending,
-                created_by=created_by,
             )
 
     def entries(self, kind: LanguageKind, *, include_disabled: bool = False) -> list[LanguageEntry]:
@@ -467,9 +470,9 @@ class LanguageSqlStore(SqliteStoreBase):
         ]
         if include_disabled:
             return entries
-        entries = self._exclude_withdrawn_evidence(connection, kind, entries)
         if kind == LanguageKind.JARGON:
             return [entry for entry in entries if entry.can_reference_jargon()]
+        entries = self._exclude_withdrawn_evidence(connection, kind, entries)
         return [entry for entry in entries if entry.is_enabled]
 
     def _exclude_withdrawn_evidence(
@@ -556,8 +559,7 @@ class LanguageSqlStore(SqliteStoreBase):
             original=(entry.text, entry.detail, entry.example),
         )
 
-    @staticmethod
-    def _read_entries(connection: Connection, kind: LanguageKind) -> list[LanguageEntry]:
+    def _read_entries(self, connection: Connection, kind: LanguageKind) -> list[LanguageEntry]:
         minimum = MIN_JARGON_EVIDENCE if kind == LanguageKind.JARGON else 1
         rows = connection.execute(
             """SELECT entry.id, entry.text, entry.detail, entry.example,
@@ -589,7 +591,7 @@ class LanguageSqlStore(SqliteStoreBase):
                     )
                 )
         source_table = JARGON_TABLE if kind == LanguageKind.JARGON else EXPRESSION_TABLE
-        entries.extend(online_entries(connection, kind))
+        entries.extend(online_entries(connection, kind, self.learning_evidence_current))
         entries.extend(imported_entries(connection, source_table))
         entries.extend(LanguageSqlStore._package_entries(connection, kind))
         entries.extend(

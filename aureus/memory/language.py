@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing, nullcontext
@@ -508,6 +509,9 @@ class LanguageStore(LanguageWorkbenchStore):
                 return [], False
             accepted: dict[int, tuple[str, str]] = {}
             for record_id, source_key, fragment in pending:
+                check = self.learning_evidence_current
+                if check is not None and not check(scope, source_key, record_id, connection):
+                    continue
                 changed = connection.execute(
                     "INSERT OR IGNORE INTO language_extractions VALUES (?, ?)", (kind, source_key)
                 )
@@ -553,8 +557,8 @@ class LanguageStore(LanguageWorkbenchStore):
             if decision.status == ExpressionQualityStatus.PASSED:
                 save_quality_term(connection, scope, candidate.text, candidate.detail, source_key)
 
-    @staticmethod
     def _save_jargons(
+        self,
         connection: Connection,
         scope: str,
         accepted: Mapping[int, tuple[str, str]],
@@ -571,10 +575,36 @@ class LanguageStore(LanguageWorkbenchStore):
                 if record_id in accepted and normalize(text) in normalize(accepted[record_id][1])
             ]
             if sources:
-                term = save_online_term(connection, proposal.kind, scope, text, detail, sources)
+                term = save_online_term(
+                    connection,
+                    proposal.kind,
+                    scope,
+                    text,
+                    detail,
+                    sources,
+                    self.learning_evidence_current,
+                )
                 if term is not None:
                     terms[term] = text
-        return ready_inferences(connection, terms)
+        return ready_inferences(connection, terms, self.learning_evidence_current)
+
+    def jargon_inference_current(
+        self, attempt: JargonInference, connection: Connection | None = None
+    ) -> bool:
+        """Revalidate the exact proposal before each call and inside the final transaction."""
+        if connection is None:
+            with closing(open_connection(self._path, read_only=True)) as database:
+                database.execute("BEGIN")
+                return self.jargon_inference_current(attempt, database)
+        row = connection.execute(
+            "SELECT scope FROM language_online_terms WHERE id = ? AND kind = 'jargon'",
+            (attempt.term_id,),
+        ).fetchone()
+        if row is None or not self.learning_source_allowed(row["scope"]):
+            return False
+        return ready_inferences(
+            connection, {attempt.term_id: attempt.text}, self.learning_evidence_current
+        ) == [attempt]
 
     def record_jargon_inference(
         self, attempt: JargonInference, outcome: str, meaning: str = ""
@@ -584,18 +614,20 @@ class LanguageStore(LanguageWorkbenchStore):
             not _online_text(meaning, MAX_DETAIL) or normalize(attempt.text) == normalize(meaning)
         ):
             outcome, meaning = "insufficient", ""
-        with write_transaction(
-            self._path, operation="memory.language.jargon_inference"
-        ) as connection:
-            row = connection.execute(
-                "SELECT scope FROM language_online_terms WHERE id = ?", (attempt.term_id,)
-            ).fetchone()
-            if row is None or not self.learning_source_allowed(row["scope"]):
+
+        def publish(connection: Connection) -> None:
+            if not self.jargon_inference_current(attempt, connection):
                 return
             connection.execute(
-                "INSERT OR IGNORE INTO language_jargon_decisions VALUES (?, ?, ?, ?)",
+                "INSERT INTO language_jargon_decisions VALUES (?, ?, ?, ?)",
                 (attempt.term_id, attempt.evidence_count, outcome, meaning),
             )
+            connection.execute(
+                "INSERT INTO language_jargon_support VALUES (?, ?, ?)",
+                (attempt.term_id, attempt.evidence_count, json.dumps(attempt.source_keys)),
+            )
+
+        self._write_observation("memory.language.jargon_inference", publish)
 
     def expression_quality_page(
         self,

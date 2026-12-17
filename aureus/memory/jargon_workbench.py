@@ -16,6 +16,7 @@ from aureus.memory.language_import import (
     packaged_jargon_status,
 )
 from aureus.memory.language_matching import MIN_JARGON_EVIDENCE, JargonStatus, LanguageAuthor
+from aureus.memory.language_online import EvidenceCheck, support_count
 from aureus.memory.learning_workbench_ids import report_missing
 
 
@@ -38,6 +39,18 @@ class WorkbenchJargon:
     created_by: LanguageAuthor = "AI"
 
 
+@dataclass(frozen=True)
+class JargonFilters:
+    """Apply the same filters to the result count and the requested page."""
+
+    jargon_status: str | None = None
+    is_jargon: bool | None = None
+    is_global: bool | None = None
+    is_complete: bool | None = None
+    removed: bool = False
+    created_by: LanguageAuthor | None = None
+
+
 _CATALOG = f"""
 WITH observed AS (
     SELECT entry.id, entry.text, entry.detail, (
@@ -47,9 +60,10 @@ WITH observed AS (
     FROM language_entries AS entry WHERE entry.kind = 'jargon'
 ), online AS (
     SELECT term.id, term.text, term.scope, (
-        SELECT count(*) FROM language_online_evidence AS evidence
+        SELECT json_group_array(CASE WHEN jargon_current(term.scope, source_key, record_id)
+            THEN source_key END) FROM language_online_evidence AS evidence
         JOIN language_observations USING (source_key) WHERE evidence.term_id = term.id
-    ) AS count
+    ) AS evidence
     FROM language_online_terms AS term WHERE term.kind = 'jargon'
 ), imported AS (
     SELECT instance, source_key, count,
@@ -65,15 +79,19 @@ WITH observed AS (
            NULL, 'AI'
     FROM observed WHERE count >= :minimum_evidence
     UNION ALL
-    SELECT 'online:' || term.id, term.text, coalesce(decision.meaning, ''), term.count,
+    SELECT 'online:' || term.id, term.text, coalesce(decision.meaning, ''),
+           jargon_count(term.evidence),
            term.scope, NULL, 0, CASE decision.outcome WHEN 'accepted' THEN 'confirmed'
                WHEN 'similar' THEN 'non_jargon' ELSE 'candidate' END, NULL, 'AI'
     FROM online AS term LEFT JOIN language_jargon_decisions AS decision
         ON decision.term_id = term.id AND decision.evidence_count = (
             SELECT max(evidence_count) FROM language_jargon_decisions WHERE term_id = term.id
             AND outcome IN ('accepted', 'similar')
-        )
-    WHERE term.count > 0
+        ) AND jargon_supported(term.evidence, decision.evidence_count, (
+            SELECT source_keys FROM language_jargon_support WHERE term_id = term.id
+            AND evidence_count = decision.evidence_count
+        ))
+    WHERE json_array_length(term.evidence) > 0
     UNION ALL
     SELECT jargon_import_key(instance, source_key), text, detail, count + (
         SELECT count(*) FROM language_import_observations AS evidence
@@ -147,6 +165,12 @@ def _import_text(raw: str, field: str) -> str:
     return str(json.loads(raw).get(field) or "").strip()
 
 
+def _supported(evidence: str, count: int, keys: str | None) -> bool:
+    sources = json.loads(evidence)
+    current = {key for key in sources if key is not None}
+    return bool(support_count(keys, current, len(sources), count))
+
+
 def read_jargon_page(
     connection: Connection,
     targets: Collection[str],
@@ -154,15 +178,23 @@ def read_jargon_page(
     offset: int,
     limit: int,
     *,
-    jargon_status: str | None = None,
-    is_jargon: bool | None = None,
-    is_global: bool | None = None,
-    is_complete: bool | None = None,
-    removed: bool = False,
+    check: EvidenceCheck | None = None,
+    filters: JargonFilters = JargonFilters(),
     ascending: bool = False,
-    created_by: LanguageAuthor | None = None,
 ) -> tuple[list[WorkbenchJargon], int]:
     """只读筛选与分页；缺编号照常报告但不显示。"""
+
+    def current(scope: str, key: str, record_id: int) -> bool:
+        return check is None or check(scope, key, record_id, connection)
+
+    connection.create_function("jargon_current", 3, current, deterministic=True)
+    connection.create_function("jargon_supported", 3, _supported, deterministic=True)
+    connection.create_function(
+        "jargon_count",
+        1,
+        lambda keys: sum(key is not None for key in json.loads(keys)),
+        deterministic=True,
+    )
     connection.create_function(
         "jargon_import_key", 2, partial(import_entry_key, JARGON_TABLE), deterministic=True
     )
@@ -179,12 +211,12 @@ def read_jargon_page(
             "search": search.casefold(),
             "offset": offset,
             "limit": limit,
-            "classification": jargon_status,
-            "created_by": created_by,
-            "is_jargon": is_jargon,
-            "is_global": is_global,
-            "is_complete": is_complete,
-            "removed": removed,
+            "classification": filters.jargon_status,
+            "created_by": filters.created_by,
+            "is_jargon": filters.is_jargon,
+            "is_global": filters.is_global,
+            "is_complete": filters.is_complete,
+            "removed": filters.removed,
             "import_table": JARGON_TABLE,
             "minimum_evidence": MIN_JARGON_EVIDENCE,
         },
@@ -205,7 +237,7 @@ def read_jargon_page(
                 row["origin"] or next(iter(scopes), ""),
                 scopes,
                 bool(row["enabled"]),
-                removed,
+                filters.removed,
                 bool(row["pending"]),
                 JargonStatus(row["classification"]),
                 row["created_at"],

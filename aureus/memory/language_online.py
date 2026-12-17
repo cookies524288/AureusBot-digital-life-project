@@ -1,6 +1,7 @@
 """记忆子系统的会话内语言候选、来源和分阶段推断记录。"""
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+import json
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from sqlite3 import Connection, Row
@@ -38,7 +39,17 @@ CREATE TABLE IF NOT EXISTS language_jargon_decisions (
     meaning TEXT NOT NULL,
     PRIMARY KEY(term_id, evidence_count)
 );
+CREATE TABLE IF NOT EXISTS language_jargon_support (
+    term_id INTEGER NOT NULL,
+    evidence_count INTEGER NOT NULL,
+    source_keys TEXT NOT NULL,
+    PRIMARY KEY(term_id, evidence_count),
+    FOREIGN KEY(term_id, evidence_count)
+        REFERENCES language_jargon_decisions(term_id, evidence_count)
+);
 """
+
+type EvidenceCheck = Callable[[str, str, int, Connection], bool]
 
 
 @dataclass(frozen=True)
@@ -50,6 +61,7 @@ class JargonInference:
     evidence_count: int
     evidence: tuple[str, ...]
     previous_meaning: str
+    source_keys: tuple[str, ...]
 
 
 def save_online_term(
@@ -59,6 +71,7 @@ def save_online_term(
     text: str,
     detail: str,
     sources: Iterable[tuple[str, str]],
+    check: EvidenceCheck | None = None,
 ) -> int | None:
     """按可信会话分别保存候选和本轮展示的来源前缀。"""
     key = (kind, scope, normalize(text), detail)
@@ -71,59 +84,95 @@ def save_online_term(
         key,
     ).fetchone()["id"]
     identify_workbench_ids(connection, kind, (f"online:{term_id}",))
+    limit = INFERENCE_THRESHOLDS[-1]
+    if kind == "jargon" and check is not None:
+        total = connection.execute(
+            "SELECT count(*) FROM language_online_evidence WHERE term_id = ?", (term_id,)
+        ).fetchone()[0]
+        if total >= limit:
+            # Keep old samples for audit, but let new examples fill vacated places.
+            limit += total - len(_current(connection, _evidence(connection, term_id), check))
     added = connection.executemany(
         """INSERT OR IGNORE INTO language_online_evidence
            SELECT ?, ?, ?
            WHERE (SELECT count(*) FROM language_online_evidence WHERE term_id = ?) < ?""",
-        ((term_id, key, fragment, term_id, INFERENCE_THRESHOLDS[-1]) for key, fragment in sources),
+        ((term_id, key, fragment, term_id, limit) for key, fragment in sources),
     )
     return term_id if added.rowcount else None
 
 
-def ready_inferences(connection: Connection, terms: Mapping[int, str]) -> list[JargonInference]:
-    """只对本轮增加证据并达到下一档的词条返回推断材料。"""
+def _current(connection: Connection, rows: Sequence[Row], check: EvidenceCheck | None) -> list[Row]:
+    return [
+        row
+        for row in rows
+        if check is None or check(row["scope"], row["source_key"], row["record_id"], connection)
+    ]
+
+
+def support_count(source_keys: str | None, current: set[str], total: int, count: int) -> int:
+    """D401. Legacy decisions have no keys and require all originals to remain available."""
+    if source_keys is None:
+        return count if len(current) == total else 0
+    required = set(json.loads(source_keys))
+    return len(required) if required <= current else 0
+
+
+def ready_inferences(
+    connection: Connection, terms: Mapping[int, str], check: EvidenceCheck | None
+) -> list[JargonInference]:
+    """Advance by live examples, using the historical count as an append-only decision ID."""
     attempts: list[JargonInference] = []
     for term_id, text in terms.items():
         rows = _evidence(connection, term_id)
-        previous = (
-            connection.execute(
-                "SELECT max(evidence_count) AS count FROM language_jargon_decisions "
-                "WHERE term_id = ?",
-                (term_id,),
-            ).fetchone()["count"]
-            or 0
-        )
-        if not any(previous < threshold <= len(rows) for threshold in INFERENCE_THRESHOLDS):
+        current = _current(connection, rows, check)
+        keys = tuple(row["source_key"] for row in current)
+        latest = _latest_decision(connection, term_id, confirmed_only=False)
+        previous = _supported(latest, keys, len(rows))
+        if not any(previous < threshold <= len(current) for threshold in INFERENCE_THRESHOLDS):
             continue
         confirmed = _latest_decision(connection, term_id)
-        meaning = confirmed["meaning"] if confirmed is not None else ""
-        fragments = tuple(row["fragment"] for row in rows[-ONLINE_BATCH_SIZE:])
-        attempts.append(JargonInference(term_id, text, len(rows), fragments, meaning))
+        meaning = ""
+        if confirmed is not None and _supported(confirmed, keys, len(rows)):
+            meaning = confirmed["meaning"]
+        fragments = tuple(row["fragment"] for row in current[-ONLINE_BATCH_SIZE:])
+        attempts.append(JargonInference(term_id, text, len(rows), fragments, meaning, keys))
     return attempts
 
 
-def _latest_decision(connection: Connection, term_id: int) -> Row | None:
+def _supported(decision: Row | None, keys: Sequence[str], total: int) -> int:
+    if decision is None:
+        return 0
+    return support_count(decision["source_keys"], set(keys), total, decision["evidence_count"])
+
+
+def _latest_decision(
+    connection: Connection, term_id: int, *, confirmed_only: bool = True
+) -> Row | None:
     return connection.execute(
-        """SELECT evidence_count, outcome, meaning FROM language_jargon_decisions
-           WHERE term_id = ? AND outcome IN ('accepted', 'similar')
+        """SELECT evidence_count, outcome, meaning, source_keys FROM language_jargon_decisions
+           LEFT JOIN language_jargon_support USING (term_id, evidence_count)
+           WHERE term_id = ? AND (NOT ? OR outcome IN ('accepted', 'similar'))
            ORDER BY evidence_count DESC LIMIT 1""",
-        (term_id,),
+        (term_id, confirmed_only),
     ).fetchone()
 
 
 def _evidence(connection: Connection, term_id: int) -> Sequence[Row]:
     return connection.execute(
-        """SELECT fragment, record_id, speaker FROM language_online_evidence
+        """SELECT scope, fragment, record_id, source_key FROM language_online_evidence
+           JOIN language_online_terms ON id = term_id
            JOIN language_observations USING (source_key) WHERE term_id = ? ORDER BY record_id""",
         (term_id,),
     ).fetchall()
 
 
-def online_entries(connection: Connection, kind: str) -> Iterator[LanguageEntry]:
+def online_entries(
+    connection: Connection, kind: str, check: EvidenceCheck | None
+) -> Iterator[LanguageEntry]:
     """提供在线候选及可回查的证据；来源会话仅作标签。"""
     rows = connection.execute(
-        """SELECT term.id, term.text, term.scope, term.detail,
-                  evidence.fragment, observation.record_id, observation.speaker
+        """SELECT term.id, term.text, term.scope, term.detail, evidence.fragment,
+                  observation.source_key, observation.record_id, observation.speaker
            FROM language_online_terms AS term
            JOIN language_online_evidence AS evidence ON evidence.term_id = term.id
            JOIN language_observations AS observation USING (source_key)
@@ -136,7 +185,11 @@ def online_entries(connection: Connection, kind: str) -> Iterator[LanguageEntry]
         detail = first["detail"]
         status = None
         if kind == "jargon":
+            total = len(evidence)
+            evidence = _current(connection, evidence, check)
             decision = _latest_decision(connection, term_id)
+            if not _supported(decision, [row["source_key"] for row in evidence], total):
+                decision = None
             detail = decision["meaning"] if decision is not None else ""
             status = (
                 JargonStatus.CANDIDATE
@@ -148,7 +201,7 @@ def online_entries(connection: Connection, kind: str) -> Iterator[LanguageEntry]
         yield LanguageEntry(
             first["text"],
             detail,
-            first["fragment"],
+            evidence[0]["fragment"] if evidence else "",
             len(evidence),
             tuple(row["record_id"] for row in evidence),
             frozenset(row["speaker"] for row in evidence),
