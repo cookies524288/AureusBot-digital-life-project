@@ -27,10 +27,14 @@ _MIN_DIRECT_RELATIONS = 3
 _MAX_PAIR_PATHS = 4
 
 
-def _seed_names(graph: MemoryGraph, keywords: Sequence[str]) -> list[str]:
-    words = tuple(word.strip().lower() for word in keywords if word.strip())
+def _potential_seed(name: str, words: Sequence[str]) -> bool:
+    normalized = name.strip().lower()
+    return any(normalized in word for word in words)
+
+
+def _seed_names(graph: MemoryGraph, words: Sequence[str]) -> list[str]:
     names = {node.name.strip().lower() for node in graph.nodes}
-    matches = [name for name in names if any(name in word for word in words)]
+    matches = [name for name in names if _potential_seed(name, words)]
     ranked = sorted(matches, key=lambda name: (name not in words, -len(name), name))
     return ranked[:_MAX_GRAPH_SEEDS]
 
@@ -78,12 +82,13 @@ def _runtime_graph(
     connection: sqlite3.Connection,
     check: EvidenceCheck,
     allows: ScopeCheck,
+    words: Sequence[str],
 ) -> tuple[MemoryGraph, dict[str, HistoricalMemory]]:
     nodes: dict[str, MemoryGraphNode] = {}
     edges: list[MemoryGraphEdge] = []
     facts: dict[str, HistoricalMemory] = {}
     for scope, (subject, predicate, target), memory in runtime_graph_facts(
-        connection, check, allows
+        connection, check, allows, lambda name: _potential_seed(name, words)
     ):
         ends = tuple(
             MemorySource("aureus-runtime", "memory", "summary_entities", (*scope, name))
@@ -108,7 +113,8 @@ def search_graph_relations(
     allows: ScopeCheck | None = None,
 ) -> list[HistoricalMemory]:
     """合并迁移图谱和证据仍有效的运行时总结。"""
-    if not keywords or limit <= 0:
+    words = tuple(word.strip().lower() for word in keywords if word.strip())
+    if not words or limit <= 0:
         return []
     point = now.timestamp()
     rows = (
@@ -142,11 +148,11 @@ def search_graph_relations(
     graph = project_graph(rows)
     runtime: dict[str, HistoricalMemory] = {}
     if check is not None and allows is not None:
-        runtime_graph, runtime = _runtime_graph(connection, check, allows)
+        runtime_graph, runtime = _runtime_graph(connection, check, allows, words)
         graph = MemoryGraph(
             graph.covered, graph.nodes + runtime_graph.nodes, graph.edges + runtime_graph.edges
         )
-    seeds = _seed_names(graph, keywords)
+    seeds = _seed_names(graph, words)
     if not seeds:
         return []
     texts = {row["source_key"]: row["content"] for row in rows}

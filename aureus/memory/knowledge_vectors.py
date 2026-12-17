@@ -2,13 +2,14 @@
 
 import sqlite3
 import struct
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
-from math import hypot, isfinite, sumprod
+from itertools import batched
+from math import hypot, inf, isfinite, sumprod
 from typing import Literal
 
-from aureus.memory.history import HistoricalMemory
+from aureus.memory.history import HistoricalMemory, MemorySource
 
 type KnowledgeKind = Literal["summary", "fact", "candidate", "history", "profile"]
 
@@ -48,11 +49,16 @@ def vector_available(connection: sqlite3.Connection) -> bool:
     )
 
 
-def _rows(connection: sqlite3.Connection, space: str) -> Iterable[sqlite3.Row]:
+def _rows(
+    connection: sqlite3.Connection, space: str, kinds: set[KnowledgeKind]
+) -> Iterable[sqlite3.Row]:
+    if not kinds:
+        return ()
+    placeholders = ",".join("?" for _ in kinds)
     return connection.execute(
         "SELECT item_kind, item_key, fingerprint, vector_blob FROM memory_knowledge_vectors "
-        "WHERE embedding_space = ?",
-        (space,),
+        f"WHERE embedding_space = ? AND item_kind IN ({placeholders})",
+        (space, *kinds),
     )
 
 
@@ -112,27 +118,65 @@ def store_vectors(
     )
 
 
+def _summary_source(kind: str, key: str) -> MemorySource | None:
+    """Ignore unbound historical vector keys, as the current source-key join does."""
+    try:
+        source = MemorySource.decode(key)
+    except (TypeError, ValueError):
+        return None
+    table = "summary_facts" if kind == "fact" else "summary_deltas"
+    if source.table != table or source.encode() != key:
+        return None
+    return source
+
+
 def find_vectors(
     connection: sqlite3.Connection,
     space: str,
     query: Sequence[float],
     items: Iterable[KnowledgeItem],
     limit: int,
+    *,
+    summaries: Callable[[Sequence[MemorySource]], Iterable[KnowledgeItem]],
+    summary_kinds: set[KnowledgeKind],
 ) -> list[tuple[HistoricalMemory, float]]:
-    """召回当前仍有来源、指纹匹配且余弦值为正的条目。"""
+    """Rank first, then verify as many batches as needed for the requested live results."""
+    if limit <= 0:
+        return []
     unit = _unit(query)
     layout = struct.Struct(f"<{len(unit)}f")
     current = {(item.kind, item.key): item for item in items}
-    matches: list[tuple[HistoricalMemory, float]] = []
-    for row in _rows(connection, space):
-        item = current.get((row["item_kind"], row["item_key"]))
-        if item is None or row["fingerprint"] != item.fingerprint:
+    ranked: list[tuple[float | None, str, str, str]] = []
+    kinds = summary_kinds.copy()
+    kinds.update(item.kind for item in current.values())
+    for row in _rows(connection, space, kinds):
+        kind, key = row["item_kind"], row["item_key"]
+        if kind not in ("summary", "fact") and (kind, key) not in current:
             continue
         blob = row["vector_blob"]
-        if len(blob) != layout.size:
-            raise ValueError("同一嵌入空间的知识向量维度与查询不一致")
-        score = sumprod(unit, layout.unpack(blob))
-        if score > 0:
+        score = sumprod(unit, layout.unpack(blob)) if len(blob) == layout.size else None
+        if score is None or score > 0:
+            ranked.append((score, key, kind, row["fingerprint"]))
+    # A dimension mismatch is an error only if its original and fingerprint are current.
+    if not ranked:
+        return []
+    ranked.sort(key=lambda row: (-inf if row[0] is None else -row[0], row[1]))
+    matches: list[tuple[HistoricalMemory, float]] = []
+    for batch in batched(ranked, min(limit, len(ranked))):
+        sources = [
+            source
+            for _, key, kind, _ in batch
+            if kind in summary_kinds and (source := _summary_source(kind, key)) is not None
+        ]
+        if sources:
+            current.update(((item.kind, item.key), item) for item in summaries(sources))
+        for score, key, kind, fingerprint in batch:
+            item = current.get((kind, key))
+            if item is None or fingerprint != item.fingerprint:
+                continue
+            if score is None:
+                raise ValueError("同一嵌入空间的知识向量维度与查询不一致")
             matches.append((item.memory, score))
-    matches.sort(key=lambda hit: (-hit[1], hit[0].source.encode()))
-    return matches[:limit]
+            if len(matches) == limit:
+                return matches
+    return matches

@@ -48,9 +48,9 @@ from aureus.memory.message_boundary import (
 from aureus.memory.sparse import keyword_conditions, relevance_expression
 from aureus.memory.summary_protocol import SummaryScope
 from aureus.memory.summary_store import (
-    knowledge_summaries,
     search_authorized_summaries,
     search_summaries,
+    search_summary_paragraphs,
 )
 
 
@@ -471,28 +471,23 @@ class MemoryIndex(MemorySummaryIndex):
                 if allows(summary_scope):
                     matched_facts = {hit.text for hit in hits if hit.is_summary_fact}
                     paragraphs = []
-                    for kind, memory in knowledge_summaries(conn, self.summary_evidence, allows):
-                        stamp = memory.recorded_at
+                    for memory, relevance in search_summary_paragraphs(
+                        conn, keywords, self.summary_evidence, allows, since=since, before=before
+                    ):
                         text = memory.text[:MAX_HIT_CHARS]
-                        if kind != "summary" or text in matched_facts or stamp is None:
+                        if text in matched_facts:
                             continue
-                        if (since and stamp < since) or (before and stamp >= before):
-                            continue
-                        relevance = sum(
-                            word.casefold() in memory.text.casefold() for word in keywords
-                        )
-                        if relevance:
-                            paragraphs.append(
-                                MemoryHit(
-                                    None,
-                                    stamp,
-                                    memory.actor_label,
-                                    text,
-                                    memory.source,
-                                    evidence=memory.evidence,
-                                    relevance=relevance,
-                                )
+                        paragraphs.append(
+                            MemoryHit(
+                                None,
+                                memory.recorded_at,
+                                memory.actor_label,
+                                text,
+                                memory.source,
+                                evidence=memory.evidence,
+                                relevance=relevance,
                             )
+                        )
                     if allows(summary_scope):
                         hits.extend(paragraphs)
             history = search_history(

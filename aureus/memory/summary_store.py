@@ -133,7 +133,7 @@ def knowledge_summaries(
     *,
     since: datetime | None = None,
     through: datetime | None = None,
-    sources: Sequence[MemorySource] = (),
+    sources: Sequence[MemorySource] | None = None,
     person_for_claim: PersonForClaim | None = None,
     include_inactive_paragraphs: bool = False,
 ) -> Iterator[tuple[Literal["summary", "fact"], HistoricalMemory]]:
@@ -143,29 +143,27 @@ def knowledge_summaries(
     if since is not None and through is not None:
         filters.append("delta.recorded_at BETWEEN ? AND ?")
         arguments.extend((since.isoformat(), through.isoformat()))
-    if sources:
-        # 按来源定位整批，摘要仍必须检查该批所有事实。
-        keys = [
-            (source.table, source.key[0])
-            for source in sources
-            if len(source.key) == 1 and type(source.key[0]) is int and 0 < source.key[0] < 2**63
-        ]
-        if not keys:
-            return
-        source_filters = []
-        for table in ("summary_deltas", "summary_facts"):
-            ids = [identifier for kind, identifier in keys if kind == table]
-            if not ids:
+    fact_ids: set[int] = set()
+    delta_ids: set[int] = set()
+    if sources is not None:
+        # A paragraph needs every supporting fact. A standalone fact needs only itself.
+        for source in sources:
+            if (
+                (source.instance, source.role) != ("aureus", "memory")
+                or len(source.key) != 1
+                or type(identifier := source.key[0]) is not int
+                or not 0 < identifier < 2**63
+            ):
                 continue
-            placeholders = ",".join("?" for _ in ids)
-            if table == "summary_deltas":
-                source_filters.append(f"delta.id IN ({placeholders})")
-            else:
-                source_filters.append(
-                    "delta.id IN (SELECT delta_id FROM memory_summary_facts "
-                    f"WHERE id IN ({placeholders}))"
-                )
-            arguments.extend(ids)
+            if source.table == "summary_deltas":
+                delta_ids.add(identifier)
+            elif source.table == "summary_facts":
+                fact_ids.add(identifier)
+        source_filters = []
+        for column, ids in (("fact.delta_id", delta_ids), ("fact.id", fact_ids)):
+            if ids:
+                source_filters.append(f"{column} IN (SELECT value FROM json_each(?))")
+                arguments.append(json.dumps(tuple(ids)))
         if not source_filters:
             return
         filters.append("(" + " OR ".join(source_filters) + ")")
@@ -187,7 +185,11 @@ def knowledge_summaries(
             and not row["is_bundle_removed"]
             and _source_exists(connection, scope, row, check)
         ]
+        if not allows(scope):
+            continue
         for row in active:
+            if sources is not None and row["id"] not in fact_ids:
+                continue
             person_id = (
                 person_for_claim(connection, scope, row["sender_id"])
                 if person_for_claim is not None and row["sender_id"]
@@ -204,6 +206,8 @@ def knowledge_summaries(
                     person_key=f"aureus:{person_id}" if person_id is not None else None,
                 ),
             )
+        if sources is not None and delta_id not in delta_ids:
+            continue
         row = facts[0]
         if len(active) != len(facts) or any(item["edited_content"] is not None for item in facts):
             continue
@@ -239,42 +243,79 @@ def knowledge_summaries(
         )
 
 
+def search_summary_paragraphs(
+    connection: Connection,
+    keywords: Sequence[str],
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+    *,
+    since: datetime | None,
+    before: datetime | None,
+) -> Iterator[tuple[HistoricalMemory, int]]:
+    """Score the effective paragraph before reading its supporting facts and originals."""
+    terms = [word.casefold() for word in keywords]
+    scores: dict[MemorySource, int] = {}
+    for row in connection.execute(
+        """SELECT delta.id, delta.recorded_at, coalesce(edit.edited_content, delta.summary) AS text
+        FROM memory_summary_deltas delta
+        LEFT JOIN memory_edits edit ON edit.kind='summary_delta' AND edit.entry_id=delta.id
+        WHERE coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+          AND NOT coalesce(edit.is_bundle_removed, 0)"""
+    ):
+        text = row["text"].casefold()
+        relevance = sum(term in text for term in terms)
+        if not relevance:
+            continue
+        stamp = datetime.fromisoformat(row["recorded_at"])
+        if (since and stamp < since) or (before and stamp >= before):
+            continue
+        scores[MemorySource("aureus", "memory", "summary_deltas", (row["id"],))] = relevance
+    for _, memory in knowledge_summaries(connection, check, allows, sources=tuple(scores)):
+        yield memory, scores[memory.source]
+
+
 def runtime_graph_facts(
     connection: Connection,
     check: EvidenceCheck,
     allows: ScopeCheck,
+    potential_seed: Callable[[str], bool],
 ) -> list[tuple[SummaryScope, tuple[str, str, str], HistoricalMemory]]:
-    """每条运行时边必须仍能回到同批活跃事实及其证据。"""
+    """Verify originals for edges incident to a possible seed, before final seed ranking."""
     rows = connection.execute(
         _RESOURCE_ROWS
         + """ WHERE delta.relations <> '[]' AND fact.superseded_by IS NULL
           AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+          AND NOT coalesce(edit.is_bundle_removed, 0)
           AND edit.edited_content IS NULL ORDER BY fact.id DESC"""
     )
-    deltas: dict[int, list[dict[str, str]]] = {}
+    deltas: dict[int, list[tuple[str, str, str]]] = {}
     result = []
     for row in rows:
         scope = _scope(row)
-        if not allows(scope) or not _source_exists(connection, scope, row, check):
+        if not allows(scope):
             continue
         delta_id = row["delta_id"]
         if delta_id not in deltas:
-            deltas[delta_id] = json.loads(row["relations"])
-        for relation in deltas[delta_id]:
-            subject, predicate, target = (
-                relation["subject"],
-                relation["predicate"],
-                relation["object"],
-            )
-            if subject in row["text"] and target in row["text"]:
-                memory = HistoricalMemory(
-                    _summary_source(row["id"]),
-                    row["text"],
-                    "会话事实",
-                    recorded_at=datetime.fromisoformat(row["recorded_at"]),
-                    evidence=_evidence(scope, row),
-                )
-                result.append((scope, (subject, predicate, target), memory))
+            # Both legs of a two-hop path touch a seed. Keep all possible seeds
+            # until withdrawal checks have removed any unsupported endpoints.
+            deltas[delta_id] = [
+                (relation["subject"], relation["predicate"], relation["object"])
+                for relation in json.loads(row["relations"])
+                if potential_seed(relation["subject"]) or potential_seed(relation["object"])
+            ]
+        edges = [
+            edge for edge in deltas[delta_id] if edge[0] in row["text"] and edge[2] in row["text"]
+        ]
+        if not edges or not _source_exists(connection, scope, row, check):
+            continue
+        memory = HistoricalMemory(
+            _summary_source(row["id"]),
+            row["text"],
+            "会话事实",
+            recorded_at=datetime.fromisoformat(row["recorded_at"]),
+            evidence=_evidence(scope, row),
+        )
+        result.extend((scope, edge, memory) for edge in edges)
     return result
 
 
@@ -612,6 +653,15 @@ def search_summaries(
     hits = []
     for row in _facts(connection, scope):
         text = row["edited_content"] or row["text"]
+        folded = text.casefold()
+        relevance = sum(word in folded for word in terms)
+        if not relevance or not row["is_enabled"] or row["is_removed"] or row["is_bundle_removed"]:
+            continue
+        timestamp = datetime.fromisoformat(row["recorded_at"])
+        if (since is not None and timestamp < since) or (
+            before is not None and timestamp >= before
+        ):
+            continue
         if person_ids is not None and (row["sender_id"] or not include_shared):
             person_id = (
                 person_for_claim(connection, scope, row["sender_id"])
@@ -620,16 +670,7 @@ def search_summaries(
             )
             if person_id not in person_ids:
                 continue
-        relevance = sum(word in text.casefold() for word in terms)
-        timestamp = datetime.fromisoformat(row["recorded_at"])
-        if (
-            not relevance
-            or not row["is_enabled"]
-            or row["is_removed"]
-            or (since is not None and timestamp < since)
-            or (before is not None and timestamp >= before)
-            or not _source_exists(connection, scope, row, check)
-        ):
+        if not _source_exists(connection, scope, row, check):
             continue
         hits.append(
             SummaryHit(
