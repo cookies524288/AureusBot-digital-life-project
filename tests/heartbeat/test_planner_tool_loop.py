@@ -7,10 +7,12 @@ import pytest
 
 from aureus.heartbeat import round_timing
 from aureus.heartbeat.chat_plugins import ChatRequest
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
     PlannerToolLoopConfig,
     PlannerToolOptions,
+    SubagentDispatch,
     dispatch_planner_tools,
     planner_tools,
 )
@@ -980,7 +982,10 @@ async def test_disabled_tool_with_valid_call_id_retries_then_succeeds() -> None:
 
 
 @pytest.mark.asyncio
-async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange() -> None:
+@pytest.mark.parametrize("with_continuation", [False, True])
+async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange(
+    with_continuation: bool,
+) -> None:
     requests: list[OrganRequest] = []
     responses = iter(
         (
@@ -999,15 +1004,28 @@ async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange() -> No
     async def retrieve(words: tuple[str, ...], _limit: int | None) -> tuple[str, tuple[str, ...]]:
         return "记忆结果", words
 
-    plan, _ = await dispatch_planner_tools(
+    plan, recalled = await dispatch_planner_tools(
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
         retrieve,
         loop_config=PlannerToolLoopConfig(),
+        subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation())
+        if with_continuation
+        else None,
     )
     assert plan is not None and plan.should_reply
+    assert recalled == (("木卫二",),)
     exchange = requests[1].tool_history[0]
     assert [c.call_id for c in exchange.calls] == ["bad-q", "good-q"]
     assert [r.call_id for r in exchange.results] == ["bad-q", "good-q"]
     assert exchange.results[1].content == "记忆结果"
+    if with_continuation:
+        continuation = plan.continuation
+        assert continuation is not None
+        assert (continuation.rounds, continuation.calls, continuation.retries) == (2, 3, 1)
+        assert continuation.used_ids == {"bad-q", "good-q", "reply"}
+        assert continuation.history[0] == exchange
+        assert continuation.history[1].calls == (_REPLY,)
+    else:
+        assert plan.continuation is None

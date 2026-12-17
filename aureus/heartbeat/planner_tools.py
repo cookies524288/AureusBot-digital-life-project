@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date
+from functools import partial
 from typing import Any
 
 from aureus.heartbeat.chat_plugins import ChatRequest
@@ -54,7 +55,7 @@ from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qq_native_tools import QQNativeRequest
-from aureus.heartbeat.round_timing import RoundTiming, ToolStatus, timing_now
+from aureus.heartbeat.round_timing import RoundTiming, RoundToolCall, ToolStatus, timing_now
 from aureus.heartbeat.session_notes import NoteChange
 from aureus.heartbeat.subagent_tools import (
     SubagentFinish,
@@ -234,6 +235,10 @@ async def dispatch_planner_tools[Recall](
         )
         evidence.append(PlannerAction("planner", "rejected", "工具请求无效或不止一个，未执行"))
 
+    def finish_entry(entry: RoundToolCall | None, status: ToolStatus, reason: str = "") -> None:
+        if entry is not None and tool_timing is not None:
+            tool_timing.finish_tool(entry, status=status, reason=reason)
+
     def record_tool_status(
         action_name: str, finish_fn: Callable[..., None], status: ToolStatus, reason: str
     ) -> None:
@@ -267,8 +272,14 @@ async def dispatch_planner_tools[Recall](
         q_results.append(ToolResult(tool_call.call_id, feedback))
         return True
 
-    start_round = continuation.rounds if continuation else 0
-    for round_number in range(start_round, loop_config.max_rounds + 1):
+    async def dispatch_round(
+        round_number: int,
+    ) -> tuple[Plan | None, tuple[Recall, ...] | None] | None:
+        """Return None to continue, (None, None) to stop without a plan, or the final result.
+
+        The request, call and retry counts, tool time and reply policy span all rounds.
+        """
+        nonlocal request, total_calls, tool_time_used, summarize_reply, error_retries
         final_call = budget_expired()
         if final_call:
             evidence.append(PlannerAction("planner", "not_run", "工具时间预算已用完"))
@@ -280,26 +291,26 @@ async def dispatch_planner_tools[Recall](
                 + "\n工具时间预算已用完，请立即在 reply/wait/stop 中选择，不要再查询。",
             )
         elif round_number >= loop_config.max_rounds or total_calls >= loop_config.max_total_calls:
-            break
+            return None, None
         if still_authorized is not None and not still_authorized():
             evidence.append(PlannerAction("planner", "rejected", "会话已被抢占或失去读取权限"))
-            break
+            return None, None
         try:
             response = await call_organ(request)
         except CallRejectedError:
             evidence.append(PlannerAction("planner", "rejected", "安全网关拒绝规划调用"))
             if final_call:
-                break
+                return None, None
             raise
         except Exception:
             evidence.append(PlannerAction("planner", "failed", "规划调用失败"))
             if final_call:
-                break
+                return None, None
             raise
         calls = response.tool_calls
         if still_authorized is not None and not still_authorized():
             evidence.append(PlannerAction("planner", "rejected", "会话已被抢占或失去读取权限"))
-            break
+            return None, None
         if response.metadata.get("tool_calls_invalid"):
             logger.warning(
                 "规划器工具调用无效：轮次=%d 最终调用=%s 已重试=%d",
@@ -317,21 +328,21 @@ async def dispatch_planner_tools[Recall](
                 evidence.append(PlannerAction("planner", "rejected", "工具请求无效，正在重试"))
                 if INVALID_TOOL_CALLS_FEEDBACK not in request.prompt:
                     request = replace(request, prompt=request.prompt + INVALID_TOOL_CALLS_FEEDBACK)
-                continue
+                return None
             mark_invalid_calls(calls)
-            break
+            return None, None
         if final_call:
             enabled_names = {tool.name for tool in request.tools}
             final_calls = _final_decision_calls(calls, enabled_names, round_number, mark_not_run)
             if final_calls is None:
                 mark_invalid_calls(calls)
-                break
+                return None, None
             if not final_calls:
-                break
+                return None, None
             calls = final_calls
         if legacy_mode and len(calls) > 1:
             mark_invalid_calls(calls)
-            break
+            return None, None
         if not calls:
             if (
                 not final_call
@@ -343,14 +354,14 @@ async def dispatch_planner_tools[Recall](
                 evidence.append(PlannerAction("planner", "rejected", "没有选择工具，正在重试"))
                 if MISSING_TOOL_CALLS_FEEDBACK not in request.prompt:
                     request = replace(request, prompt=request.prompt + MISSING_TOOL_CALLS_FEEDBACK)
-                continue
+                return None
             evidence.append(PlannerAction("planner", "not_run", "没有选择工具"))
-            break
+            return None, None
         if not final_call and total_calls >= loop_config.max_total_calls:
             for call in calls:
                 mark_not_run(call, "已达到工具总调用上限")
             evidence.append(PlannerAction("planner", "not_run", "规划工具循环达到总调用上限"))
-            break
+            return None, None
         selected = calls[: loop_config.max_calls_per_round]
         for call in calls[loop_config.max_calls_per_round :]:
             mark_not_run(call, "超过单轮工具调用上限")
@@ -410,16 +421,7 @@ async def dispatch_planner_tools[Recall](
                 break
             evidence.append(PlannerAction(name, "requested"))
             tool_entry = tool_timing.begin_tool(name) if tool_timing is not None else None
-
-            def finish_tool(
-                status: ToolStatus,
-                reason: str = "",
-                *,
-                entry=tool_entry,
-                timing=tool_timing,
-            ) -> None:
-                if entry is not None and timing is not None:
-                    timing.finish_tool(entry, status=status, reason=reason)
+            finish_tool = partial(finish_entry, tool_entry)
 
             tool = by_name.get(call.name)
             if tool is None or not call.call_id or call.call_id in used_call_ids:
@@ -823,13 +825,20 @@ async def dispatch_planner_tools[Recall](
                 history = compactor.compact(history, store)
             request = replace(request, tools=tuple(visible.values()), tool_history=history)
         if stop_after_queries or final_call:
-            break
+            return None, None
         if budget_expired():
-            continue
+            return None
         if total_calls >= loop_config.max_total_calls:
             evidence.append(PlannerAction("planner", "not_run", "规划工具循环达到调用上限"))
-            break
+            return None, None
         if round_number + 1 >= loop_config.max_rounds:
             evidence.append(PlannerAction("planner", "not_run", "规划工具循环达到轮数上限"))
-            break
+            return None, None
+        return None
+
+    start_round = continuation.rounds if continuation else 0
+    for round_number in range(start_round, loop_config.max_rounds + 1):
+        outcome = await dispatch_round(round_number)
+        if outcome is not None:
+            return outcome
     return None, None
