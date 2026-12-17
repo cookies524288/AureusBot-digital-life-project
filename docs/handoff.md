@@ -1,5 +1,11 @@
 # Phase 3 Handoff
 
+## Console scroll edge blur
+
+[D396](tasks/supplemental.md#console-scroll-edge-blur) is ready for implementation.
+Check the route viewport and independent page bodies at wide and narrow
+widths. Preserve measured list capacity and message scrolling.
+
 ## Pending to-do retention
 
 [D395](tasks/supplemental.md#pending-to-do-retention) passed offline review.

@@ -28,7 +28,7 @@
 | Platforms and QQ Qzone (Qzone channel / preauthorization / Gallery / emoji and animated-image sending / avatar-cache identity) | D300, D305, D306, D331, D363, D365, D367, D370, D371 | This page |
 | Host, migrations, and concurrency (Alembic / WAL backups / host-worker / latch) | D246–D248, D272–D273 | This page |
 | Plugin host and security boundaries (UI extension points / backend capabilities / summary binding) | D263–D268, D364 | This page |
-| Frontend system, theme packs, and layout geometry (warm pixel paper / motion / shared asset library / layout scale) | D288–D291, D307, D308, D310, D316, D318, D319, D321–D330, D332–D335 | This page |
+| Frontend system, theme packs, and layout geometry (warm pixel paper / motion / shared asset library / layout scale) | D288–D291, D307, D308, D310, D316, D318, D319, D321–D330, D332–D335, D396 | This page |
 | Developer handbook, documentation hygiene, backend governance, and API contracts | D311, D312, D317, D362, D369 | This page |
 | Acceptance criteria, Phase 4 hands sandbox and Manual/Auto/Bypass, Phase 5 skill review | D313, D314, D315 | This page |
 | Model management and circuit breakers (three-layer configuration / thought levels / per-model circuit breaker) | D30, D148, D346 | Archive + this page |
@@ -673,3 +673,7 @@ Requiring an explicit addressee classification can reject a valid reply. Ask the
 ### D395 · Limit pending Monitor to-dos by creation time (2026-12-17)
 
 The shared eight-item limit can discard a recent thought before it has a chance to surface. Give open D375 say/ask items their own retention settings. Delete a pending item once it is more than three days old or outside the newest 30 pending items across all scopes by default. Use original creation time and then ID, so priority and duplicate refreshes cannot keep old items indefinitely. Preserve closed history, private timeline records and the D343 rules for ordinary open loops. See [supplemental task](tasks/supplemental.md#pending-to-do-retention).
+
+### D396 · Blur the top edge of scrolling console content (2026-12-17)
+
+Use one shared, stationary blur that fades downward over the first line or two of moving content. Place it just inside the actual scrolling area so fixed controls stay sharp even when headers wrap. Clear it at the top so the first row remains fully readable. Preserve D329 scrolling, layout measurements and theme colors. See the [supplemental task](tasks/supplemental.md#console-scroll-edge-blur).

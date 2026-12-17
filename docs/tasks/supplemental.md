@@ -1,5 +1,42 @@
 # Supplemental Tasks and Historical Acceptance
 
+## Console scroll edge blur
+
+Status: Ready for Implementation (Phase 3, supplement to 3.186, D396)
+
+### Goal and Acceptance
+
+Content should soften as it passes beneath the top edge of a scrolling page.
+Keep the existing frame, stationary headers, controls, type, and spacing.
+Use a narrow strip, about 32 CSS pixels, strongest at the top and fading
+smoothly to clear. Use real backdrop blur and a light wash of the local
+theme color. Show it only when content has scrolled above the visible area.
+
+### Scope and Interfaces
+
+Read D310, D316, D329 and the [frontend handbook](../handbook/frontend.md).
+Define the effect once under `frontend/aureus-console/src/ui/`. Apply it to
+the shared route viewport and independent page bodies such as Timeline,
+Chat, Inbox, Settings and vertically scrolling result lists. Follow the
+actual scroll boundary through header wrapping and viewport changes.
+Keep the effect out of layout and pointer hit testing. Preserve native
+scrollbars, keyboard use, route resets, message anchoring and measured
+list capacity. No animation is needed. Respect forced colors.
+
+### Self-Check
+
+- [ ] Check the shared and independent scroll areas in an offline browser
+  at desktop and mobile widths, including top, scrolled, and reset states.
+  Verify sharp headers, a stationary gradient, and unchanged geometry.
+- [ ] Run frontend type, UI and unit checks. Rebuild and verify the tracked
+  console separately. Check chat scrolling and measured list regressions.
+
+### Out of Scope
+
+Do not pin new headers, change scrolling mechanics or add settings.
+Navigation, dialogs, popups, text inputs and draggable canvases are not
+page bodies. No runtime or API changes.
+
 ## Long-term memory page loading
 
 Status: Complete (offline acceptance)
