@@ -128,6 +128,28 @@ class InboxImageNote:
     value: str
 
 
+def read_attachment_note(raw: str, position: int) -> InboxImageNote | None:
+    """Read a saved note at its original position after validating its source and shape."""
+    try:
+        notes = json.loads(raw)
+        if not isinstance(notes, dict):
+            raise ValueError("image_notes 不是对象")
+        note = notes.get(str(position))
+        if note is None:
+            return None
+        if (
+            isinstance(note, list)
+            and len(note) == 2
+            and note[0] in {"vlm", "emoji_catalog", "voice", "document", "video"}
+            and isinstance(note[1], str)
+        ):
+            return InboxImageNote(note[0], note[1])
+        raise ValueError("image_notes 条目格式不对")
+    except (TypeError, ValueError):
+        logger.warning("收件箱图片说明格式损坏，按无说明处理")
+        return None
+
+
 def _attachment_data(item: MediaReference) -> tuple[str | bool, ...]:
     base = (item.kind, item.file_id, item.is_emoji)
     if item.forward_sender:
@@ -238,26 +260,7 @@ class InboxQueries:
         if not 0 <= position < len(perception.attachments):
             return None
         attachment = perception.attachments[position]
-        try:
-            notes = json.loads(row["image_notes"])
-            if not isinstance(notes, dict):
-                raise ValueError("image_notes 不是对象")
-            note = notes.get(str(position))
-            if note is None:
-                parsed = None
-            elif (
-                isinstance(note, list)
-                and len(note) == 2
-                and note[0] in {"vlm", "emoji_catalog", "voice", "document", "video"}
-                and isinstance(note[1], str)
-            ):
-                parsed = InboxImageNote(note[0], note[1])
-            else:
-                raise ValueError("image_notes 条目格式不对")
-        except (TypeError, ValueError, json.JSONDecodeError):
-            logger.warning("收件箱图片说明格式损坏，按无说明处理")
-            return perception, attachment, None
-        return perception, attachment, parsed
+        return perception, attachment, read_attachment_note(row["image_notes"], position)
 
     def find_visible_avatar_message(
         self, conversation: ConversationKey, sender_id: str
