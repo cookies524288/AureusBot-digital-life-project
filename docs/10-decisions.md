@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Project communication and progress language | D393 | This page |
 | Runtime concurrency and fault diagnosis | D374 | This page |
 | Associative monologue and to-dos | D375, D376 | This page |
 | Sectioned loading for overview and monitor pages | D377 | This page |
@@ -660,3 +661,7 @@ The tokenizer table bundled with LiteLLM 1.109.1 contains CRLF; after raw-byte v
 ### D392 · Recover to a Bootable Database After Process Crash During Migration (2026-12-15)
 
 SQLite Alembic revision 0021 forcibly exited the process after two DDL statements. After restart, revision still read 0020 although the new column existed. Current `prepare_database` backed up this partially migrated database again, failed again, and restored the same broken state, preventing self-recovery. Every migration must guarantee a recovery boundary after process termination; recovery may use only a verified pre-migration snapshot and must not mistake a damaged current database for a new backup. Using the actual release package, run a synthetic-database subprocess forced-exit, restart, and retry drill; verify revision, full schema, data retention, and `integrity_check`. Do not substitute `KeyboardInterrupt` or a single-transaction exception for evidence of process termination; do not reduce migration atomicity or silently lose data. See [3.246](tasks/3.246-governance.md).
+
+### D393 · Use English for Project Communication and Progress (2026-12-17)
+
+Use English for project communication, progress records, development documents, commit messages, code comments, and docstrings. Keep the main README and user-facing UI text in Chinese. A single working language keeps new decisions, handoffs, and progress updates consistent across the project. This rule applies going forward and does not require rewriting historical records or changing runtime language behavior. [Collaboration guidelines](../AGENTS.md#project-language-d393).

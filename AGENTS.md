@@ -11,6 +11,13 @@ This file contains the sole collaboration guidelines for AI assistants working o
 - Use a stronger model such as 6.3 Astra only when work is blocked.
 - The user's instructions take precedence for each specific assignment.
 
+## Project Language (D393)
+
+- Use English for all project communication and progress tracking, including maintainer and agent conversations, issues, pull requests, reviews, status updates, task documents, handoffs, roadmaps, decision records, and commit messages.
+- Write project documentation, code comments, and docstrings in English. Use the project's established English identifiers and subsystem names.
+- The only language exceptions are the main README (`README.md`) and user-facing UI text, which are written in Chinese. UI implementation and design documentation remain in English.
+- Apply this rule going forward. Do not rewrite historical records or change product runtime language behavior as part of enforcing this rule.
+
 ## Taking Over Work
 
 - At the start of a new session, read `docs/handoff.md` for the previous baseline, next steps, and pitfalls.
@@ -43,7 +50,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 ## Working with the Project User
 
-- The user knows some C, has limited Python experience, and has not completed a full project. Communicate in plain Chinese and briefly explain technical terms on first use.
+- The user knows some C, has limited Python experience, and has not completed a full project. Communicate in plain English and briefly explain technical terms on first use.
 - Work style: AI proceeds independently; the user makes decisions. Do not ask the user to write code. Prioritize robustness and extensibility: test edge cases, fail safely, and leave room for extension without designing unused features in advance.
 - After each completed step, briefly state what changed and how it was verified. Explain trade-offs so the user can decide.
 - Before writing code, identify the relevant phase and acceptance criteria in `docs/08-roadmap.md`.
@@ -65,7 +72,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 1. **Prefer mature open-source projects and code**: check the standard library and mature libraries first, then other open-source projects, and write new code only when needed. Files containing ported code must state source and license at the top and be registered in `THIRD_PARTY.md`.
 2. **Keep the architecture clear**: directories map to subsystems; dependencies flow in one direction (checked by import-linter); each table belongs to one subsystem; update documentation before code.
-3. **Keep code readable**: use complete English words consistent with the glossary; short functions; complete type annotations; Chinese docstrings; comments explain why and cite design rationale; no magic numbers.
+3. **Keep code readable**: use complete English words consistent with the glossary; short functions; complete type annotations; English comments and docstrings; comments explain why and cite design rationale; no magic numbers.
 4. **Ensure code quality**: correctness, robustness, reliability, performance, usability, clarity, security, extensibility, compatibility, and portability. Keep code and assets reusable; reuse existing functionality and assets instead of reinventing them.
 
 ## Running, Debugging, Building, Testing, and Dependencies
@@ -80,7 +87,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
  - Design documents live in `docs/`; use the “Subsystem Overview” in `README.md` as the subsystem authority. `docs/archive/` contains obsolete drafts and must not be used as reference.
 - When making or reversing a decision, update `docs/10-decisions.md` with date, decision, and rationale.
-- Use the standard subsystem naming format “Chinese name + English code name” (see `docs/09-glossary.md`); do not introduce decorative new names.
+- In English project materials, use the established English subsystem names and code identifiers (see `docs/09-glossary.md`); do not introduce decorative new names.
 - When completing a roadmap step, update its status in `docs/08-roadmap.md`.
 - **Core-document anti-bloat rules (D311)**:
   - Rewrite `docs/handoff.md` each time rather than appending; retain only current baseline, pending acceptance, next steps, and pitfalls; maximum **120 lines**.
