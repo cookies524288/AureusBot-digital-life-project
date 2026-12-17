@@ -52,6 +52,7 @@ from aureus.memory import (
     LanguageSample,
     LanguageStore,
     MemoryHit,
+    SummaryDelta,
     SummaryMessage,
     SummaryWindow,
 )
@@ -238,7 +239,8 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
             transport=transport,
         )
         result = await _extract(window, adapter.process, ModelPreference.CHEAPEST)
-        assert result is not None and result.summary == narrative != result.facts[0].text
+        assert isinstance(result, SummaryDelta)
+        assert result.summary == narrative != result.facts[0].text
         assert captured[0]["messages"] == _expanded_messages(
             summary["messages"],
             {
