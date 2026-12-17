@@ -599,7 +599,7 @@ class ConversationFlow:
                 return replace(result, target_record_id=decision.target_record_id)
             target_recall = recall
             if job.target_builder is not None:
-                target_recall = _RoundRecall()
+                target_recall = replace(recall, automatic=None, seen=list(recall.seen))
                 words = heuristic_keywords(selected.messages)
                 if (
                     words

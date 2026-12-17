@@ -37,6 +37,7 @@ from aureus.heartbeat.conversation_round import (
     _Recalled,
     _ReplyJob,
     _RoundRecall,
+    _SummaryRecallChangedError,
     _ThoughtOutcome,
     _time_phase,
     _trace_action,
@@ -548,8 +549,13 @@ class ConversationDelivery:
         elif recall.automatic is not None:
             keywords, candidates = recall.automatic
             recall_text, hits = format_recall_hits(
-                keywords, candidates, self._timezone, heuristic=True
+                keywords,
+                candidates,
+                self._timezone,
+                heuristic=True,
+                max_chars=self._recall.natural_recall_chars,
             )
+        recall.track(hits)
         used_jargon: list[str] = []
         used_expressions: list[str] = []
         messages = (
@@ -646,13 +652,15 @@ class ConversationDelivery:
                 ]
             ),
         )
-        await self._recall._require_current_recall(job, recall)
         emoji_task = self._start_emoji_selection(job, plan)
         handed_off = False
         try:
             try:
                 request = await self._context._with_vision(job, request)
+                await self._recall._require_current_recall(job, recall)
                 response = await self._call(request)
+            except _SummaryRecallChangedError:
+                raise
             except CallRejectedError as rejection:
                 _trace_action(job, PlannerAction("replyer", "rejected", "安全网关拒绝生成回复"))
                 return _ThoughtOutcome(notice=f"没能调用模型，这次没有回复：{rejection.reason}")

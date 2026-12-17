@@ -56,7 +56,7 @@ from aureus.heartbeat.planner_tools import (
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeConversation
-from aureus.heartbeat.recall import MAX_RECALL_CHARS, format_recall_hits
+from aureus.heartbeat.recall import format_recall_hits
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
@@ -482,7 +482,7 @@ class ConversationPlanning:
         jargon = await self._recall._jargon_reference(job)
         heuristic = recall.heuristic
         heuristic_recall, initial_hits = await self._recall.plan_material(
-            job, recall, jargon, self._timezone
+            job, recall, self._timezone
         )
         pending_hits: Sequence[MemoryHit] = initial_hits
         shown_keys = {identifier for hit in initial_hits if (identifier := hit.recall_key)}
@@ -630,9 +630,9 @@ class ConversationPlanning:
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             nonlocal pending_hits
-            recall.seen.extend(hit for hit in pending_hits if hit.requires_summary_recheck)
+            recall.track(pending_hits)
             pending_hits = ()
-            await self._recall._require_current_recall(job, recall)
+            request = await self._context._with_vision(job, request)
             key = job.recall_key
             if heuristic and heuristic.profiles and key and self._recall._can_recall_profiles():
                 window = job.window_people
@@ -649,16 +649,15 @@ class ConversationPlanning:
                         heuristic.words,
                         HeuristicRecallPayload(profiles=profiles),
                         self._timezone,
-                        min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
-                        - len(jargon)
-                        - len(job.working_context)
-                        - len(heuristic_recall),
+                        self._recall.natural_recall_chars
+                        - len(heuristic_recall)
+                        - (2 if heuristic_recall else 0),
                     )
                     if block:
                         request = replace(request, prompt=join_prompt([request.prompt, block]))
+            await self._recall._require_current_recall(job, recall)
             if job.viewport_record_context is not None:
                 job.viewport_record_context(request)
-            request = await self._context._with_vision(job, request)
             response = await self._recall.call_with_recall(
                 request, self._call, shown_keys, remembered
             )
@@ -880,7 +879,7 @@ class ConversationPlanning:
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
             if result[0] is not None and result[0].should_reply:
-                recall.seen.extend(hit for hit in pending_hits if hit.requires_summary_recheck)
+                recall.track(pending_hits)
             return result
         except (CallRejectedError, _SummaryRecallChangedError):
             raise

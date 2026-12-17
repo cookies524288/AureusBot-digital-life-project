@@ -101,12 +101,20 @@ class _SummaryRecallChangedError(Exception):
 
 @dataclass
 class _RoundRecall:
-    """只跟踪本轮提示词中实际交给规划器的派生事实。"""
+    """Track sources that need revalidation throughout the conversation turn."""
 
     automatic: _Recall | None = None
     heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
     remembered: set[str] = field(default_factory=set)
+
+    def track(self, hits: Sequence[MemoryHit]) -> None:
+        """Keep each displayed summary or profile version once."""
+        for hit in hits:
+            if (
+                hit.requires_summary_recheck or hit.requires_profile_recheck
+            ) and hit not in self.seen:
+                self.seen.append(hit)
 
 
 def recent_dialogue(

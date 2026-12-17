@@ -4,7 +4,7 @@ import asyncio
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -181,6 +181,8 @@ class MemoryHit:
     is_enabled: bool = True
     is_recallable: bool = True
     original_text: str | None = None
+    # D401 keeps the full profile version out of the display text and the source key.
+    _profile_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
 
     @property
     def recall_key(self) -> str | None:

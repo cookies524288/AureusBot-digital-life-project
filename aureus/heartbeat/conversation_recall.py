@@ -104,8 +104,13 @@ class ConversationRecall:
         self._feedback = feedback
         self._capabilities = capabilities
 
+    @property
+    def natural_recall_chars(self) -> int:
+        """D401 gives recalled material its own budget, separate from working context."""
+        return min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
+
     async def plan_material(
-        self, job: _ReplyJob, recall: _RoundRecall, jargon: str, timezone: tzinfo | None
+        self, job: _ReplyJob, recall: _RoundRecall, timezone: tzinfo | None
     ) -> tuple[str, Sequence[MemoryHit]]:
         """格式化规划首屏，返回通过事实复核与字符预算的记忆。"""
         if (heuristic := recall.heuristic) is None:
@@ -115,13 +120,12 @@ class ConversationRecall:
         except Exception as error:
             logger.warning("启发式事实复核失败，原因类型：%s", type(error).__name__)
             facts = ()
+        current = await self._verified_memory(job, heuristic.memories)
         text, memories, shown_facts = format_heuristic_recall(
             heuristic.words,
-            HeuristicRecallPayload(heuristic.memories, (), tuple(facts)),
+            HeuristicRecallPayload(tuple(current), (), tuple(facts)),
             timezone,
-            min(MAX_RECALL_CHARS, self._memory_config.max_recall_chars)
-            - len(jargon)
-            - len(job.working_context),
+            self.natural_recall_chars,
         )
         recall.automatic = (heuristic.words, memories) if memories else None
         return text, (*memories, *shown_facts)

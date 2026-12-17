@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from random import Random
 from typing import Any
 
@@ -65,6 +66,11 @@ from aureus.memory.summary_store import (
     summary_cursor,
     summary_detail,
 )
+
+
+def _profile_fingerprint(text: str) -> bytes | None:
+    """Only clipped profiles need a separate version for the omitted text."""
+    return sha256(text.encode()).digest() if len(text) > MAX_HIT_CHARS else None
 
 
 class MemorySummaryIndex(MemoryIndexStore):
@@ -232,6 +238,11 @@ class MemorySummaryIndex(MemoryIndexStore):
                 item.time_precision,
                 item.evidence,
                 score,
+                _profile_fingerprint=(
+                    _profile_fingerprint(item.text)
+                    if item.source.table == "profile_summary"
+                    else None
+                ),
             )
             for item, score in matches
         ]
@@ -653,8 +664,8 @@ class MemorySummaryIndex(MemoryIndexStore):
             )
         )
         current = {
-            (person_id, text)
-            for person_id, _name, text in (
+            (person_id, name, text[:MAX_HIT_CHARS], _profile_fingerprint(text))
+            for person_id, name, text in (
                 self._profile_summaries(person_ids) if self._profile_summaries else ()
             )
         }
@@ -665,6 +676,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             or (
                 hit.source is not None
                 and type(hit.source.key[0]) is int
-                and (hit.source.key[0], hit.text) in current
+                and (hit.source.key[0], hit.actor_label, hit.text, hit._profile_fingerprint)
+                in current
             )
         ]
