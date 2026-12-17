@@ -102,7 +102,7 @@ Goal: make the software easy to install, update, and move; keep user data self-c
 ### 6.4 Installation and Updates
 
 - Pin dependencies with uv (`uv.lock`). On a new machine, run `uv sync` to install dependencies, then initialize the data root.
-- On Windows, double-click `Aureus.exe` in the project root; the browser opens once the web server is listening. After logging in to the local web UI, the CLI is available from the sidebar. Closing the CLI window leaves the web UI running; enter `/quit` in the CLI to shut down Aureus. See [Windows launcher](tasks/supplemental.md#windows-launcher).
+- On Windows, double-click `Aureus.exe` in the project root; the browser opens once the web server is listening. After logging in to the local web UI, the CLI is available from the sidebar. Closing the CLI window leaves the web UI running; enter `/quit` in the CLI to shut down Aureus. See [Windows launcher](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#windows-launcher).
 - Update software as described in section 3: do not touch the data root; back it up before migrating if its data version is behind.
 - Export/import as described in section 4: the data root is self-contained and can continue running after its export is imported on a new machine.
 
