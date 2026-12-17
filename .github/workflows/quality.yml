@@ -134,6 +134,26 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: uv build --wheel --out-dir "$env:RUNNER_TEMP/aureus-wheel-warmup"
 
+      - name: Verify installed release wheel and database recovery offline
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = Join-Path $env:RUNNER_TEMP "aureus-installed-$(New-Guid)"
+          New-Item -ItemType Directory -Path $root | Out-Null
+          uv run --offline --no-sync python scripts/release_source.py --wheel "$root/dist"
+          $wheel = @(Get-ChildItem -LiteralPath "$root/dist" -Filter '*.whl' -File)
+          if ($wheel.Count -ne 1) { throw 'Expected one verified release wheel.' }
+
+          $env:UV_PROJECT_ENVIRONMENT = "$root/runtime"
+          $python = "$root/runtime/Scripts/python.exe"
+          uv export --offline --locked --no-dev --no-emit-project --no-hashes --output-file "$root/defaults.txt" | Out-Null
+          uv sync --offline --locked --no-dev --no-install-project
+          uv pip install --offline --python $python --constraint "$root/defaults.txt" $wheel[0].FullName
+          uv pip check --offline --python $python
+          & $python -I -X utf8 scripts/check_installed.py $env:UV_PROJECT_ENVIRONMENT
+          & $python -X utf8 scripts/release_source.py --check "$root/runtime/Lib/site-packages/aureus/web/static/aureus-source.zip"
+
       - name: Full release candidate checks
         id: candidate
         if: github.event_name == 'workflow_dispatch'
