@@ -440,6 +440,81 @@ def test_alembic_upgrade_head_builds_canonical_and_background_schema(
     assert actual == set(CANONICAL_OBJECTS) | BACKGROUND_OBJECTS | POST_BASELINE_MIGRATION_OBJECTS
 
 
+def test_visible_incoming_index_upgrade_backup_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    previous = "0023_jargon_support"
+    revision = "0024_visible_incoming"
+    monkeypatch.setattr(migrations, "target_version", lambda: revision)
+    index = ("index", "inbox_messages_visible_incoming")
+    migrations._upgrade_database(paths.database_file, previous)
+    with closing(_database(paths)) as database, database:
+        database.execute("""
+            INSERT INTO inbox_conversations (id, platform, account_id, kind, recipient_id,
+                temporary_group_id, name, first_read_id, last_read_id)
+            VALUES (1, 'qq', 'bot', 'group', 'room', '', 'Room', 1, 1)
+        """)
+        database.executemany(
+            """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id, sender_name,
+                   content, visibility, trust, mentioned, timestamp, direction)
+               VALUES (?, 1, ?, 'sender', 'Sender', 'original', ?, 'unverified', 0, ?, ?)""",
+            [
+                (1, "a", "group", NOW.isoformat(), "incoming"),
+                (2, "b", "private", NOW.isoformat(), "incoming"),
+                (3, "c", "public", NOW.isoformat(), "recalled"),
+                (4, "d", "user_only", NOW.isoformat(), "incoming"),
+            ],
+        )
+        original = database.execute("SELECT * FROM inbox_messages ORDER BY id").fetchall()
+    before = _database_snapshot(paths.database_file)
+    assert index not in before
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.from_version == previous and result.to_version == revision
+    assert result.backup_path is not None and _database_snapshot(result.backup_path) == before
+    assert _database_snapshot(paths.database_file) == {
+        **before,
+        index: POST_BASELINE_OBJECTS[index],
+    }
+    store = InboxStore(paths.database_file, ManualClock(NOW))
+    assert store.list_conversations(visible_to_user=True)[0].unread_count == 1
+    assert store.list_conversations()[0].unread_count == 2
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    command.downgrade(migrations._alembic_config(), previous)
+    assert current_version(paths) == previous and _database_snapshot(paths.database_file) == before
+    for path in (paths.database_file, result.backup_path):
+        with closing(sqlite3.connect(path)) as connection:
+            assert (
+                connection.execute("SELECT * FROM inbox_messages ORDER BY id").fetchall()
+                == original
+            )
+            assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    # A standalone store can add the index before Alembic upgrades a versioned database.
+    InboxStore(paths.database_file, ManualClock(NOW))
+    command.upgrade(migrations._alembic_config(), revision)
+    assert current_version(paths) == revision
+    assert _database_snapshot(paths.database_file)[index] == POST_BASELINE_OBJECTS[index]
+
+
+def test_visible_incoming_index_rejects_conflicting_definition(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    migrations._upgrade_database(paths.database_file, "0023_jargon_support")
+    with closing(_database(paths)) as database, database:
+        database.execute(
+            "CREATE INDEX inbox_messages_visible_incoming ON inbox_messages(sender_id)"
+        )
+    before = _database_snapshot(paths.database_file)
+    with pytest.raises(MigrationError) as raised:
+        prepare_database(paths, ManualClock(NOW))
+    assert isinstance(raised.value.__cause__, ValueError)
+    assert "inbox_messages_visible_incoming" in str(raised.value.__cause__)
+    assert current_version(paths) == "0023_jargon_support"
+    assert _database_snapshot(paths.database_file) == before
+
+
 def test_ledger_budget_index_migration_upgrade_and_downgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1813,9 +1888,9 @@ def test_open_core_repairs_historical_inbox_shapes(tmp_path: Path, create_sql: s
         columns = {row[1] for row in connection.execute("PRAGMA table_info(inbox_messages)")}
         assert "direction" in columns and "is_read" not in columns
         assert connection.execute(
-            "SELECT content, direction, attachments, components, received_at, image_notes"
-            " FROM inbox_messages"
-        ).fetchone() == ("旧收件箱消息", "incoming", "[]", "[]", None, "{}")
+            "SELECT content, direction, attachments, components, received_at, image_notes,"
+            " visibility FROM inbox_messages"
+        ).fetchone() == ("旧收件箱消息", "incoming", "[]", "[]", None, "{}", "group")
         conversation_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(inbox_conversations)")
         }
@@ -1832,6 +1907,7 @@ def test_open_core_repairs_historical_inbox_shapes(tmp_path: Path, create_sql: s
             "inbox_messages_by_conversation",
             "inbox_messages_conversation_visibility",
             "inbox_messages_mentioned",
+            "inbox_messages_visible_incoming",
         } <= indexes
 
 

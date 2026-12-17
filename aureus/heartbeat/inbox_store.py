@@ -11,6 +11,7 @@ from sqlite3 import Connection
 from sqlite3 import Row as Row
 
 from aureus.common import Clock
+from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 
@@ -313,8 +314,10 @@ class InboxStore(InboxQueries):
             WHERE m.conversation_id = c.id AND {_UNREAD}{visibility}
             ORDER BY m.id LIMIT 1
         )"""
+        # D404: SQLite otherwise scans the wider index and tests visibility on every unread row.
+        count_index = f" INDEXED BY {VISIBLE_INCOMING_INDEX}" if visible_to_user else ""
         unread_count = f"""(
-            SELECT COUNT(*) FROM inbox_messages m
+            SELECT COUNT(*) FROM inbox_messages m{count_index}
             WHERE m.conversation_id = c.id AND {_UNREAD}{visibility}
         )"""
         condition = (

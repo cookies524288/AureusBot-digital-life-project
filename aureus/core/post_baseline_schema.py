@@ -3,6 +3,7 @@
 # Preserve SQL as captured by the schema inventory.
 # ruff: noqa: E501
 from aureus.common.inbox_media_schema import MEDIA_OBJECTS
+from aureus.common.inbox_message_schema import CREATE_VISIBLE_INCOMING_INDEX, VISIBLE_INCOMING_INDEX
 from aureus.core.open_loops_schema import INTERNAL_THOUGHT_OBJECTS
 
 LEGACY_FOCUS_TABLES = {
@@ -22,6 +23,7 @@ LEGACY_FOCUS_TABLES = {
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **MEDIA_OBJECTS,
     **INTERNAL_THOUGHT_OBJECTS,
+    ("index", VISIBLE_INCOMING_INDEX): CREATE_VISIBLE_INCOMING_INDEX,
     ("index", "idx_ledger_month_tokens"): (
         "CREATE INDEX idx_ledger_month_tokens "
         "ON ledger(timestamp, prompt_tokens, completion_tokens, organ_id)"

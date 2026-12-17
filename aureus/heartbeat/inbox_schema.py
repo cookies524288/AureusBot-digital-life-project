@@ -3,6 +3,11 @@
 from sqlite3 import Connection
 
 from aureus.common.inbox_media_schema import initialize_media_schema
+from aureus.common.inbox_message_schema import (
+    ADD_ATTACHMENTS,
+    ADD_DIRECTION,
+    CREATE_VISIBLE_INCOMING_INDEX,
+)
 from aureus.common.sqlite_script import execute_script
 
 _SCHEMA = """
@@ -91,13 +96,9 @@ def initialize_inbox_schema(database: Connection) -> None:
     execute_script(database, _SCHEMA)
     columns = {column["name"] for column in database.execute("PRAGMA table_info(inbox_messages)")}
     if "attachments" not in columns:
-        database.execute(
-            "ALTER TABLE inbox_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'"
-        )
+        database.execute(ADD_ATTACHMENTS)
     if "direction" not in columns:
-        database.execute(
-            "ALTER TABLE inbox_messages ADD COLUMN direction TEXT NOT NULL DEFAULT 'incoming'"
-        )
+        database.execute(ADD_DIRECTION)
     if "components" not in columns:
         database.execute(
             "ALTER TABLE inbox_messages ADD COLUMN components TEXT NOT NULL DEFAULT '[]'"
@@ -118,4 +119,7 @@ def initialize_inbox_schema(database: Connection) -> None:
         database.execute("ALTER TABLE inbox_conversations ADD COLUMN last_read_id INTEGER")
         _migrate_read_range(database)
     execute_script(database, _INDEXES)
+    database.execute(
+        CREATE_VISIBLE_INCOMING_INDEX.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
+    )
     initialize_media_schema(database)

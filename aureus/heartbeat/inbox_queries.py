@@ -12,6 +12,7 @@ from pathlib import Path
 from sqlite3 import Connection, Row
 from typing import TYPE_CHECKING, Literal
 
+from aureus.common.inbox_message_schema import INCOMING_MESSAGE, USER_VISIBLE_MESSAGE
 from aureus.common.sqlite import open_connection
 
 from .perception import (
@@ -31,8 +32,8 @@ logger = logging.getLogger(__name__)
 _KEY = (
     "platform = ? AND account_id = ? AND kind = ? AND recipient_id = ? AND temporary_group_id = ?"
 )
-_UNREAD = "m.direction = 'incoming' AND m.id > COALESCE(c.last_read_id, 0)"
-USER_VISIBLE_INBOX_MESSAGE = "m.visibility IN ('user_only', 'group', 'public')"
+_UNREAD = f"m.{INCOMING_MESSAGE} AND m.id > COALESCE(c.last_read_id, 0)"
+USER_VISIBLE_INBOX_MESSAGE = f"m.{USER_VISIBLE_MESSAGE}"
 _SUMMARY_MESSAGE = f"{USER_VISIBLE_INBOX_MESSAGE} AND m.direction IN ('incoming', 'outgoing')"
 _PREVIEW_LENGTH = 80
 _MEDIA_LABELS = {"image": "图片", "record": "语音", "file": "文件", "video": "视频"}

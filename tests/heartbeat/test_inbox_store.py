@@ -1,5 +1,6 @@
 """平台收件箱连续已读范围的持久化与旧库迁移。"""
 
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
@@ -29,6 +30,66 @@ def _message(sequence: int, group: str = "1", *, verified: bool = True) -> Perce
         TrustLevel.VERIFIED_CONTACT if verified else TrustLevel.UNVERIFIED,
         route=MessageRoute("receiver", "group", group, str(sequence)),
     )
+
+
+def test_visible_unread_count_uses_partial_index_only_for_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "inbox.db"
+    store = InboxStore(path, _clock())
+    store.add(_message(1))
+    captured: list[str] = []
+
+    def trace(database: Path) -> sqlite3.Connection:
+        connection = open_connection(database)
+        connection.set_trace_callback(captured.append)
+        return connection
+
+    with monkeypatch.context() as patch:
+        patch.setattr(inbox_store, "open_connection", trace)
+        store.list_conversations(visible_to_user=True)
+        store.list_conversations()
+        store.list_unread_conversations()
+    visible, internal, unread = captured
+    index = "inbox_messages_visible_incoming"
+    assert visible.count(index) == 1
+    assert index not in internal and index not in unread
+    with closing(open_connection(path, read_only=True)) as connection:
+        plan = connection.execute("EXPLAIN QUERY PLAN " + visible).fetchall()
+    (lookup,) = [row["detail"] for row in plan if index in row["detail"]]
+    assert "SEARCH" in lookup and "conversation_id=?" in lookup and "rowid>?" in lookup
+
+
+def test_visible_unread_count_tracks_cursor_visibility_and_recalls(tmp_path: Path) -> None:
+    path = tmp_path / "inbox.db"
+    store = InboxStore(path, _clock())
+    first = store.add(replace(_message(1), visibility=VisibilityScope.USER_ONLY))
+    group = store.add(replace(_message(2), visibility=VisibilityScope.GROUP))
+    public = store.add(_message(3))
+    hidden = store.add(replace(_message(4), visibility=VisibilityScope.PRIVATE))
+    assert first and group and public and hidden
+    store.add_delivered(_message(5), sender_name="Bot")
+    archived = store.archive(_message(6), sender_name="Sender", conversation_name="", notice=False)
+    assert archived
+
+    (catalog,) = store.list_conversations(visible_to_user=True)
+    assert catalog.unread_count == 3 and catalog.last_message_id == archived.id
+    assert catalog.last_message_preview == "Sender：6"
+    assert store.list_conversations()[0].unread_count == 4
+    store.mark_read([first.id])
+    assert store.list_conversations(visible_to_user=True)[0].unread_count == 2
+    store.mark_recalled(group.conversation, "2")
+    assert store.list_conversations(visible_to_user=True)[0].unread_count == 1
+    store.mark_read([public.id])
+    assert store.list_conversations(visible_to_user=True)[0].unread_count == 0
+    assert store.list_unread(public.conversation) == [hidden]
+
+    newest = store.add(_message(7))
+    assert newest
+    reopened = InboxStore(path, _clock())
+    (visible,) = reopened.list_conversations(visible_to_user=True)
+    assert visible.unread_count == 1 and visible.last_message_id == newest.id
+    assert reopened.list_unread_conversations()[0].unread_count == 2
 
 
 def test_priority_confirmation_keeps_older_unread_and_other_conversations(tmp_path: Path) -> None:
