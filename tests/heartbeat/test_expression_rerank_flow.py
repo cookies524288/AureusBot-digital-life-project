@@ -54,7 +54,7 @@ async def test_heartbeat_monologue_reaches_normal_expression_query_without_chat_
                         ToolCall(
                             "reply",
                             "synthetic-monologue",
-                            {"addressed_to_me": "yes", "monologue": monologue},
+                            {"monologue": monologue},
                         ),
                     ),
                 )

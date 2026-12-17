@@ -1,4 +1,14 @@
-# 3.246 Handoff: Windows Release Acceptance
+# Phase 3 Handoff
+
+## Planner addressee guidance
+
+The [supplemental change](tasks/supplemental.md#planner-addressee-guidance)
+passed 534 focused offline tests. After a manual restart of the root
+`Aureus.exe`, check the default Planner prompt preview and a group reply.
+The prompt should suggest considering who is being addressed. The `reply`
+tool should omit `addressed_to_me`. Existing custom `plan_task` text is preserved.
+
+## Paused Windows Release Acceptance
 
 [Governance task](tasks/3.246-governance.md) · [Roadmap](08-roadmap.md) · [Developer Handbook](handbook/README.md)
 

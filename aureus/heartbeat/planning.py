@@ -156,7 +156,6 @@ class Plan:
     emoji: EmojiIntent | None = None
     expression_intent_lines: tuple[str, ...] = ()
     reply_reference: str = ""
-    addressed_to_me: Literal["yes", "no", "uncertain"] | None = None
     quote_mode: QuoteMode = "auto"
     target_record_id: int | None = None
     wait_seconds: int = 0
@@ -187,8 +186,6 @@ class Plan:
             "reason": self.reason,
             "quote_source": self.quote_mode,
         }
-        if self.addressed_to_me is not None:
-            metadata["addressed_to_me"] = self.addressed_to_me
         if self.commit is not None:
             metadata["commit"] = self.commit.to_metadata()
         if self.resolutions:

@@ -1,7 +1,6 @@
 """规划器建议的解析测试（路线图 1.6，D59）：读不懂的一律返回 None，由心跳照常回复。"""
 
 import json
-from typing import Literal
 
 import pytest
 
@@ -122,20 +121,6 @@ def test_metadata_is_plain_json() -> None:
         "quote_source": "auto",
     }
     json.dumps(metadata, ensure_ascii=False)
-
-
-@pytest.mark.parametrize("addressed_to_me", ["yes", "no", "uncertain"])
-def test_metadata_includes_addressed_to_me_when_known(
-    addressed_to_me: Literal["yes", "no", "uncertain"],
-) -> None:
-    metadata = Plan(
-        True, "回应", ReplyLength.SHORT, "原因", addressed_to_me=addressed_to_me
-    ).to_metadata()
-    assert metadata["addressed_to_me"] == addressed_to_me
-
-
-def test_metadata_omits_addressed_to_me_when_unknown() -> None:
-    assert "addressed_to_me" not in FULL_PLAN.to_metadata()
 
 
 @pytest.mark.parametrize(

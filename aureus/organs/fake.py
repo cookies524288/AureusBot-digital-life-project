@@ -51,7 +51,6 @@ class FakePlanner:
                         "reply",
                         "fake_reply",
                         {
-                            "addressed_to_me": "yes",
                             "monologue": "我想回应用户",
                             "reason": "模拟规划建议",
                         },

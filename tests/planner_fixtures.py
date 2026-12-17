@@ -36,7 +36,6 @@ def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> Organ
     if reply is True and keywords is not None and not request.tool_history:
         call = ToolCall("query_memory", "synthetic_query", {"keywords": keywords})
     elif reply is True:
-        data.setdefault("addressed_to_me", "yes")
         direction = data.pop("intent", None)
         reference = data.pop("reply_reference", None)
         if direction or reference:

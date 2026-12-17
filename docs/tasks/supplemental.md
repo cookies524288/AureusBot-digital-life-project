@@ -37,7 +37,7 @@ asset references and checksums.
 
 ## Planner addressee guidance
 
-Status: Ready for Implementation
+Status: Complete (offline acceptance)
 
 ### Goal and Acceptance
 
@@ -57,6 +57,17 @@ other tools, target checks, user overrides and historical data.
 
 ### Self-Check
 
-- [ ] Check planner arguments, delivery, metadata, tool retries and fixtures offline.
-- [ ] Check the prompt preview and schema, including absence of the old property.
-- [ ] Check handbook and document hygiene.
+- [x] 189 tests passed across planner arguments, tools, retries and Plan parsing.
+- [x] 263 tests passed across 13 files including prompt previews, captured
+  model requests, simulated delivery and reply metadata. Another 82 passed
+  for context, tool discovery, reply strategy and chat parity.
+- [x] Handbook export check and document hygiene passed. Ruff checks and
+  formatting passed for 24 Python files. Pyright passed for six runtime files.
+
+### Acceptance Review
+
+The default prompt asks the Planner to consider the addressee once. The
+captured tool schema omits the property. A reply can proceed without it,
+and an old value cannot enter Plan metadata or the replyer's instructions.
+Other tools still reject that key. Invalid length and target arguments still
+exercise validation, correction limits and protection of private input.

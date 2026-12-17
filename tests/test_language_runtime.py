@@ -94,7 +94,6 @@ class LanguageOrgan:
             [reply] = [tool for tool in request.tools if tool.name == "reply"]
             unknown_topic = "陌生主题" in request.prompt
             arguments: dict[str, str | dict[str, str]] = {
-                "addressed_to_me": "yes",
                 "monologue": "我想问好" if unknown_topic else "我想回应消息",
             }
             if not unknown_topic and "expression_intent" in reply.parameters["properties"]:

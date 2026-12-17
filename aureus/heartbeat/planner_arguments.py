@@ -1,9 +1,9 @@
-"""Planner 工具参数的显式归一化（D180）。
+"""Normalize known variations in Planner tool arguments before strict validation (D180).
 
-模型常把篇幅写成英文、把是否判断写成中文或布尔、把数字写成字符串，
-或把单个关键词写成字符串。这里只修正这些明确的写法差异；
-归一化后的参数仍交给 Pydantic 严格校验，真正缺失、越界或不认识的枚举照常拒绝。
-未知顶层字段只丢弃明确无副作用的旧规划字段，其他未知字段保留给严格校验拒绝。
+Models may use English length labels, strings for numbers, or a single keyword
+instead of a list. Discard only known harmless legacy fields. Pydantic still
+rejects missing required fields, out-of-range values, invalid enum members,
+and other unknown arguments.
 """
 
 import logging
@@ -36,16 +36,6 @@ _LENGTH_ALIASES = {
     "中": "中",
     "长": "长",
 }
-_ADDRESSED_ALIASES = {
-    "yes": "yes",
-    "true": "yes",
-    "是": "yes",
-    "no": "no",
-    "false": "no",
-    "否": "no",
-    "uncertain": "uncertain",
-    "不确定": "uncertain",
-}
 # 各工具参数模型里的整数字段；只转换明确是十进制整数的字符串（D180）。
 _INT_FIELDS = frozenset(
     {
@@ -75,7 +65,6 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "reply": frozenset(
         {
             "monologue",
-            "addressed_to_me",
             "reply_reference",
             "intent",
             "reason",
@@ -221,15 +210,6 @@ def _normalize_length(value: Any) -> Any:
     return _LENGTH_ALIASES.get(value.strip().lower(), value)
 
 
-def _normalize_addressed(value: Any) -> Any:
-    """把中文判断和布尔值映射为 addressed_to_me 的英文枚举。"""
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    if not isinstance(value, str):
-        return value
-    return _ADDRESSED_ALIASES.get(value.strip().lower(), value)
-
-
 def _normalize_keywords(value: Any) -> Any:
     """把单个关键词字符串拆成数组；数组输入保持原样。"""
     if not isinstance(value, str):
@@ -252,8 +232,10 @@ def _normalize_emoji_id(value: Any) -> Any:
 
 
 def _normalize_reply(arguments: dict[str, Any]) -> dict[str, Any]:
-    """归一化 reply 的篇幅、判断、可选空串、目标序号、嵌套编号和日程编号。"""
+    """Normalize reply length, blank optional fields, and target, nested, and agenda IDs."""
     normalized = dict(arguments)
+    # Only legacy reply calls used this field, so ignore it here alone (D394).
+    normalized.pop("addressed_to_me", None)
     for field in ("reply_reference", "intent", "reason", "length"):
         if field in normalized and _is_blank(normalized[field]):
             del normalized[field]
@@ -264,8 +246,6 @@ def _normalize_reply(arguments: dict[str, Any]) -> dict[str, Any]:
             normalized["target_record_id"] = int(match.group(1))
     if "length" in normalized:
         normalized["length"] = _normalize_length(normalized["length"])
-    if "addressed_to_me" in normalized:
-        normalized["addressed_to_me"] = _normalize_addressed(normalized["addressed_to_me"])
     if "mention_user_id" in normalized:
         normalized["mention_user_id"] = _normalize_str_id(
             normalized["mention_user_id"], strip_str=True

@@ -1138,7 +1138,7 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
                                 ToolCall(
                                     "reply",
                                     "stale-reply",
-                                    {"addressed_to_me": "yes", "monologue": "我想说已作废回复"},
+                                    {"monologue": "我想说已作废回复"},
                                 ),
                             ),
                         )

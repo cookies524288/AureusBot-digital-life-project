@@ -18,7 +18,7 @@ from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
-_REPLY = ToolCall("reply", "reply-1", {"addressed_to_me": "no", "monologue": "我想只补充相关信息"})
+_REPLY = ToolCall("reply", "reply-1", {"monologue": "我想只补充相关信息"})
 
 
 @pytest.mark.asyncio
@@ -117,27 +117,8 @@ async def test_robot_tool_uses_exact_account_or_rejects_invalid_target(
     [
         ((), False),
         ((_REPLY,), True),
-        ((ToolCall("reply", "malformed", {}),), False),
-        (
-            (
-                ToolCall(
-                    "reply",
-                    "bad-addressed",
-                    {"addressed_to_me": "maybe", "monologue": "我想回应"},
-                ),
-            ),
-            False,
-        ),
-        (
-            (
-                ToolCall(
-                    "reply",
-                    "bad-length",
-                    {"addressed_to_me": "yes", "length": "invalid"},
-                ),
-            ),
-            False,
-        ),
+        ((ToolCall("reply", "bad-reason", {"reason": 42}),), False),
+        ((ToolCall("reply", "bad-length", {"length": "invalid"}),), False),
         ((ToolCall("stop", "wrong-stop", {"unexpected": True}),), False),
         ((_REPLY, ToolCall("stop", "stop-1", {})), False),
         ((ToolCall("query_memory", "undeclared", {"keywords": ["木卫二"]}),), False),
@@ -280,9 +261,9 @@ async def test_invalid_non_interest_argument_still_rejects_whole_call() -> None:
     async def call(request: OrganRequest) -> OrganResponse:
         reply = ToolCall(
             "reply",
-            "bad-addressed",
+            "bad-length",
             {
-                "addressed_to_me": "maybe",
+                "length": "invalid",
                 "monologue": "我想回应",
                 "interest": {"action": "add", "text": "天文", "reason": "想看看"},
             },
@@ -301,7 +282,22 @@ async def test_invalid_non_interest_argument_still_rejects_whole_call() -> None:
         actions=actions,
     ) == (None, None)
     assert actions[-1].status == "rejected"
-    assert actions[-1].reason == "工具参数无效：addressed_to_me"
+    assert actions[-1].reason == "工具参数无效：length"
+
+
+@pytest.mark.asyncio
+async def test_explicit_reply_needs_no_arguments() -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(request.organ_id, "", tool_calls=(ToolCall("reply", "empty", {}),))
+
+    async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
+        pytest.fail("回复无需查询记忆")
+
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
+    )
+    assert plan is not None and plan.should_reply
+    assert plan.monologue == ""
 
 
 @pytest.mark.asyncio
@@ -336,7 +332,6 @@ async def test_only_explicit_terminal_choice_after_real_tool_result(finish: Tool
     assert exchange.results[0].content == "限量内部记忆"
     assert recalled == (("木卫二",),)
     assert plan is not None and plan.should_reply is (finish.name == "reply")
-    assert plan.addressed_to_me == ("no" if finish.name == "reply" else None)
     assert [(action.action, action.status) for action in actions] == [
         ("query_memory", "requested"),
         ("query_memory", "completed"),
@@ -357,7 +352,7 @@ async def test_successful_reply_plan_always_keeps_private_monologue(summarize_re
         reply = ToolCall(
             "reply",
             "reply-reference",
-            {"addressed_to_me": "yes", "monologue": monologue},
+            {"monologue": monologue},
         )
         return OrganResponse(request.organ_id, "", tool_calls=(reply,))
 
@@ -453,7 +448,7 @@ async def test_common_model_argument_shapes_are_normalized_before_validation() -
         actions=actions,
     )
     assert plan is not None
-    assert plan.addressed_to_me == "yes"
+    assert "addressed_to_me" not in plan.to_metadata()
     assert plan.length is ReplyLength.MEDIUM
     assert plan.followup_seconds == 8
     assert plan.target_record_id == 7
@@ -465,13 +460,13 @@ async def test_common_model_argument_shapes_are_normalized_before_validation() -
 @pytest.mark.parametrize(
     ("arguments", "field"),
     [
-        ({"addressed_to_me": "maybe", "monologue": "我想回应"}, "addressed_to_me"),
+        ({"length": "invalid", "monologue": "我想回应"}, "length"),
         (
-            {"addressed_to_me": "yes", "monologue": "我想回应", "target": "第三方"},
+            {"monologue": "我想回应", "target": "第三方"},
             "target",
         ),
         (
-            {"addressed_to_me": "yes", "monologue": "我想回应", "person_id": "第三方"},
+            {"monologue": "我想回应", "person_id": "第三方"},
             "person_id",
         ),
     ],
@@ -560,7 +555,6 @@ async def test_rejected_unknown_argument_logs_name_without_value(
             "reply",
             "extra",
             {
-                "addressed_to_me": "yes",
                 "monologue": "我想回应",
                 "person_id": "不该记录",
             },
@@ -591,8 +585,8 @@ async def test_validation_log_does_not_include_chat_text(
     async def call(request: OrganRequest) -> OrganResponse:
         reply = ToolCall(
             "reply",
-            "bad-address",
-            {"addressed_to_me": "maybe", "monologue": "聊天正文"},
+            "bad-length",
+            {"length": "invalid", "monologue": "聊天正文"},
         )
         return OrganResponse(request.organ_id, "", tool_calls=(reply,))
 
@@ -603,7 +597,7 @@ async def test_validation_log_does_not_include_chat_text(
         assert await dispatch_planner_tools(
             OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
         ) == (None, None)
-    assert "addressed_to_me" in caplog.text
+    assert "length" in caplog.text
     assert "聊天正文" not in caplog.text
 
 

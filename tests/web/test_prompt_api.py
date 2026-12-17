@@ -362,7 +362,8 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
     }
     core = {"reply", "stop", "tool_search", "read_tool_result"}
     assert set(schemas) == (core | {"query_memory"} if enabled else core)
-    assert set(schemas["reply"]["required"]) == {"addressed_to_me", "monologue"}
+    assert set(schemas["reply"]["required"]) == {"monologue"}
+    assert "addressed_to_me" not in schemas["reply"]["properties"]
     assert not schemas["reply"]["additionalProperties"]
     assert set(schemas["stop"]["properties"]) == {"monologue"}
     if enabled:
@@ -370,6 +371,8 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
         assert schemas["query_memory"]["properties"]["keywords"]["maxItems"] == 3
     for text in (messages[1]["content"], captured["messages"][1]["content"]):
         assert "发言必须通过reply工具" in text
+        assert "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。" in text
+        assert "同时传入是否在对你说话的判断" not in text
         for name in schemas:
             assert f"- {name}：" in text
         for field in ("commit", "resolve", "interest", "expression_intent"):

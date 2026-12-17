@@ -220,7 +220,7 @@ async def test_normal_tier_replies_with_monologue_even_when_history_is_off(
     assert all(r.purpose is CallPurpose.USER_REPLY for r in rig.organs.requests)
     assert planner.model_preference is ModelPreference.PREFERRED
     assert "# Using your tools" in planner.prompt
-    assert "是否在对你说话" in planner.prompt
+    assert "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。" in planner.prompt
     [reply_tool] = [tool for tool in planner.tools if tool.name == "reply"]
     assert "monologue" in reply_tool.parameters["required"]
     assert "reply_reference" not in reply_tool.parameters["properties"]
@@ -229,8 +229,8 @@ async def test_normal_tier_replies_with_monologue_even_when_history_is_off(
     assert "【本次回复的内心独白】" in dialogue_text(replyer)
     assert "按这个意思自然说出来" in dialogue_text(replyer)
     assert dialogue_text(replyer).count("我想安慰一下，问问细节") == 1
-    assert "规划器判断新消息是否在对你说话：是" in dialogue_text(replyer)
     rendered = str(assemble_messages(replyer))
+    assert "是否在对你说话" not in rendered
     assert "回复信息参考" not in rendered
     assert "规划器的回复理由" not in rendered
     [planning] = rig.records(EVENT_REPLY_REFERENCE)
@@ -252,6 +252,7 @@ async def test_normal_tier_replies_with_monologue_even_when_history_is_off(
     assert reply.content == "先别太难过，面试时发生了什么？"
     assert [item.content for item in rig.sent] == [reply.content]
     assert reply.metadata["plan"]["intent"] == ""
+    assert "addressed_to_me" not in reply.metadata["plan"]
     assert reply.metadata["strategy"]["plan_first"] is True
     assert [m.kind for m in rig.sent] == [MessageKind.REPLY]
 

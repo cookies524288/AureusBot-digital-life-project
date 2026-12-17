@@ -620,7 +620,7 @@ async def test_empty_web_can_wait_inside_same_conversation(
                     reply = ToolCall(
                         "reply",
                         "reply",
-                        {"addressed_to_me": "no", "monologue": "我先打个招呼。"},
+                        {"monologue": "我先打个招呼。"},
                     )
                     return OrganResponse("planner", "", tool_calls=(reply, wait))
                 return OrganResponse("planner", "", tool_calls=(wait,))

@@ -82,10 +82,10 @@ async def test_planner_tool_reply_stop_all_emit_monologue_and_enter_replyer(tmp_
             ToolCall(
                 "reply",
                 "1",
-                {"monologue": "我想简单问候。", "addressed_to_me": "yes", "length": "短"},
+                {"monologue": "我想简单问候。", "length": "短"},
             ),
             ToolCall("stop", "2", {"monologue": "我先安静听着。"}),
-            ToolCall("reply", "3", {"monologue": "我想再说一句。", "addressed_to_me": "yes"}),
+            ToolCall("reply", "3", {"monologue": "我想再说一句。"}),
         )
     )
 
@@ -164,7 +164,7 @@ async def test_subjectless_long_and_missing_monologue_still_reply(fields):
     recorded = []
 
     async def planner(_request):
-        call = ToolCall("reply", "1", {"addressed_to_me": "yes", **fields})
+        call = ToolCall("reply", "1", fields)
         return OrganResponse("planner", "", tool_calls=(call,))
 
     async def unexpected(*_args):

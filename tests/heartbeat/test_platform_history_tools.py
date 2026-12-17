@@ -473,7 +473,7 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                 assert [call.name for call in request.tool_history[-1].calls] == ["subagent"]
                 summary = request.tool_history[-1].results[0].content
                 assert "已查到对应记录" in summary and "旧文只给工具" not in summary
-                arguments = {"addressed_to_me": "yes", "monologue": "我来告诉你已核对"}
+                arguments = {"monologue": "我来告诉你已核对"}
                 call = ToolCall("reply", "reply", arguments)
                 return OrganResponse("planner", "", tool_calls=(call,))
             if not request.tool_history:
@@ -512,7 +512,6 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                                 "reply",
                                 "reply",
                                 {
-                                    "addressed_to_me": "yes",
                                     "monologue": "我想根据查询结果回应",
                                     "intent": "简短回应",
                                     "reason": "用户请求查看历史",
@@ -651,7 +650,6 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
                         "reply",
                         "reply",
                         {
-                            "addressed_to_me": "yes",
                             "monologue": "我想回复",
                             "mention_user_id": "9000" if self_mention else "2100",
                         },

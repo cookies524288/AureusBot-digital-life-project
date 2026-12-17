@@ -172,10 +172,6 @@ class _ReplyArguments(_ToolArguments):
         default=None,
         description="角色自白，写清这次想表达什么。",
     )
-    addressed_to_me: Literal["yes", "no", "uncertain"] = Field(
-        description="先判断是否在对你说话：yes 是，no 否，uncertain 不确定；"
-        "也接受 是/否/不确定 或 true/false。"
-    )
     reply_reference: str | None = Field(
         default=None, min_length=1, max_length=300, description="旧版回复参考字段。"
     )
@@ -381,7 +377,6 @@ def _reply(arguments: _Arguments) -> Plan | None:
         plan,
         monologue=monologue,
         open_loop_id=data.get("open_loop_id"),
-        addressed_to_me=data["addressed_to_me"],
         target_record_id=data.get("target_record_id"),
         followup_seconds=data.get("followup_seconds", 0),
         reply_mode=data.get("reply_mode", "text"),

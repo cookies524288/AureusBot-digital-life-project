@@ -23,7 +23,6 @@ _REPLY = ToolCall(
     "reply",
     {
         "monologue": "我先说一声。",
-        "addressed_to_me": "yes",
         "followup_seconds": 20,
     },
 )

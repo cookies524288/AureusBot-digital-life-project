@@ -22,7 +22,7 @@ def _query(call_id: str, word: str = "木卫二") -> ToolCall:
     return ToolCall("query_memory", call_id, {"keywords": [word]})
 
 
-_REPLY = ToolCall("reply", "reply", {"addressed_to_me": "yes", "monologue": "我想回应"})
+_REPLY = ToolCall("reply", "reply", {"monologue": "我想回应"})
 
 
 @pytest.mark.asyncio
@@ -611,7 +611,6 @@ async def test_normalized_arguments_keep_order_and_termination() -> None:
                     "reply",
                     "reply",
                     {
-                        "addressed_to_me": "是",
                         "monologue": "我想回应",
                         "length": "short",
                         "thought": "内部草稿",
@@ -730,7 +729,7 @@ async def test_validation_error_retries_without_leaking_input_and_succeeds() -> 
     requests: list[OrganRequest] = []
     responses = iter(
         (
-            (ToolCall("reply", "c1", {"addressed_to_me": "maybe", "monologue": secret_text}),),
+            (ToolCall("reply", "c1", {"length": "中等", "monologue": secret_text}),),
             (_REPLY,),
         )
     )
@@ -752,7 +751,7 @@ async def test_validation_error_retries_without_leaking_input_and_succeeds() -> 
     assert plan is not None and plan.should_reply
     assert len(requests) == 2
     feedback = requests[1].tool_history[0].results[0].content
-    assert "addressed_to_me" in feedback
+    assert "length" in feedback
     assert secret_text not in feedback
 
 
@@ -761,8 +760,8 @@ async def test_two_error_retries_succeed_on_third_attempt_and_three_fail() -> No
     async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
         pytest.fail("不应查询记忆")
 
-    bad_1 = ToolCall("reply", "e1", {"addressed_to_me": "maybe", "monologue": "秘密"})
-    bad_2 = ToolCall("reply", "e2", {"addressed_to_me": "maybe", "monologue": "我想回应"})
+    bad_1 = ToolCall("reply", "e1", {"length": "中等", "monologue": "秘密"})
+    bad_2 = ToolCall("reply", "e2", {"length": "中等", "monologue": "我想回应"})
     ok_responses = iter(((bad_1,), (bad_2,), (_REPLY,)))
 
     async def call_ok(_request: OrganRequest) -> OrganResponse:
@@ -780,7 +779,7 @@ async def test_two_error_retries_succeed_on_third_attempt_and_three_fail() -> No
     bad_3 = ToolCall(
         "reply",
         "f3",
-        {"addressed_to_me": "yes", "length": "invalid", "monologue": "我想回应"},
+        {"length": "invalid", "monologue": "我想回应"},
     )
     fail_responses = iter(((bad_1,), (bad_2,), (bad_3,)))
 
@@ -832,16 +831,16 @@ async def _check_duplicate_budget(invalid, corrected, rejection, success):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("success", [False, True])
 async def test_validation_failures_do_not_consume_duplicate_budget(success: bool) -> None:
-    valid = {"addressed_to_me": "yes", "target_record_id": 1, "monologue": "方向"}
+    valid = {"target_record_id": 1, "monologue": "方向"}
     await _check_duplicate_budget(
-        {**valid, "addressed_to_me": "maybe"}, valid, "工具参数无效：addressed_to_me", success
+        {**valid, "length": "中等"}, valid, "工具参数无效：length", success
     )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("success", [False, True])
 async def test_semantic_failures_do_not_consume_duplicate_budget(success: bool) -> None:
-    valid = {"addressed_to_me": "yes", "target_record_id": 1, "monologue": "方向"}
+    valid = {"target_record_id": 1, "monologue": "方向"}
     await _check_duplicate_budget(
         {**valid, "target_record_id": 999}, valid, "工具参数不能形成有效建议", success
     )
@@ -856,14 +855,14 @@ async def test_semantic_failure_retries_and_succeeds() -> None:
                 ToolCall(
                     "reply",
                     "bad-target",
-                    {"addressed_to_me": "yes", "monologue": "我想回应", "target_record_id": 999},
+                    {"monologue": "我想回应", "target_record_id": 999},
                 ),
             ),
             (
                 ToolCall(
                     "reply",
                     "good-target",
-                    {"addressed_to_me": "yes", "monologue": "我想回应", "target_record_id": 1},
+                    {"monologue": "我想回应", "target_record_id": 1},
                 ),
             ),
         )

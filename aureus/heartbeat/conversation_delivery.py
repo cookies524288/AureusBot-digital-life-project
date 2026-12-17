@@ -541,7 +541,6 @@ class ConversationDelivery:
                 inner_monologue=self._feedback._monologue_reference(plan, job.session_scope),
                 intent="" if plan.monologue else plan.intent,
                 plan_reason="" if plan.monologue else plan.reason,
-                addressed_to_me=plan.addressed_to_me,
                 review_sentinel=sentinel,
                 with_splits=self._config.split_reply_enabled,
                 length=length,

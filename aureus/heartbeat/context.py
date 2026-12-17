@@ -213,7 +213,7 @@ _PLAN_TASK = _template(
     "你需要对下一步行为做出决策，结合行为风格、当前情况和可用工具做出决策。\n"
     "现在的上下文聊天记录只是与参与聊天的用户当前的互动，你们之间可能有更多过去的关系和信息没有展现在上下文中。\n"
     "你需要对当前局面进行判断，制定下一步计划，以及这么想的缘由。"
-    "先判断新消息是否在对你说话，再决定是否发言。\n",
+    "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。\n",
 )
 _PLAN_INSTRUCTION = _template(
     "plan_format",
@@ -222,8 +222,8 @@ _PLAN_INSTRUCTION = _template(
     "- 聚合不同的信息源，进行多种操作来辅助你。"
     "如果下一步依赖工具结果，先使用该工具，再按结果决定。\n"
     "- 如果存在工具可以帮助你执行某些动作，完成某些目标，直接使用该工具来完成任务。\n"
-    "- 当你判断现在应该对用户发出一条可见回复时调用reply。发言必须通过reply工具，不然用户无法看见。"
-    "同时传入是否在对你说话的判断。\n"
+    "- 当你判断现在应该对用户发出一条可见回复时调用reply。"
+    "发言必须通过reply工具，不然用户无法看见。\n"
     "- 没有更多操作时调用 stop 显式结束本轮并等待新消息，"
     "不发送回复，也不设置定时等待。\n"
     "如果下一步依赖工具结果，等待结果再行动。工具参数按 JSON 声明填写。不要输出草稿或推理过程。",
@@ -602,7 +602,6 @@ def build_reply_request(
     working_context: str = "",
     intent: str = "",
     plan_reason: str = "",
-    addressed_to_me: Literal["yes", "no", "uncertain"] | None = None,
     review_sentinel: str = "",
     length: ReplyLength | str | None = None,
     recall: str = "",
@@ -625,7 +624,6 @@ def build_reply_request(
         working_context: 已按会话范围筛选的工作记忆摘要和其他经历。
         intent: 规划器想好的意思；空字符串表示没有规划（合并成一次调用）。
         plan_reason: 规划器决定回复的理由。
-        addressed_to_me: 规划器对新消息是否在对自己说话的判断。
         review_sentinel: 规划后的回复器用于内部驳回的标记名。
         length: 回复的长度要求；None 表示不限。
         recall: 按关键词查到的内部参考块；空字符串表示没查记忆（D80）。
@@ -669,9 +667,6 @@ def build_reply_request(
         references.append(_INTENT.fill(intent=_one_line(intent)))
     if plan_reason:
         references.append(_REPLY_PLAN_REASON.fill(reason=_one_line(plan_reason)))
-    if addressed_to_me is not None:
-        judgment = {"yes": "是", "no": "否", "uncertain": "不确定"}[addressed_to_me]
-        references.append(f"规划器判断新消息是否在对你说话：{judgment}。")
     if references:
         dialogue.append(("user", join_prompt(references)))
     if length is not None:

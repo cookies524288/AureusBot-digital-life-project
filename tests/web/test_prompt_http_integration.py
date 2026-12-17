@@ -880,7 +880,6 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                 name, arguments = (
                     "reply",
                     {
-                        "addressed_to_me": "yes",
                         "monologue": "我想聊聊观测计划",
                         "length": "短",
                     },

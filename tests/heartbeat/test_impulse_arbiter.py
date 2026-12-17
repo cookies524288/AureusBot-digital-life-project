@@ -95,7 +95,6 @@ async def test_selected_open_loop_closes_only_after_delivered(
                     "reply",
                     "reply",
                     {
-                        "addressed_to_me": "yes",
                         "monologue": "我想接着聊看星星",
                         "open_loop_id": 1,
                     },
@@ -194,7 +193,6 @@ async def test_association_only_completes_matching_confirmed_message(
                         "reply",
                         "reply",
                         {
-                            "addressed_to_me": "yes",
                             "monologue": "想聊一句",
                             "open_loop_id": "编号写错了" if result == "unrelated" else 2,
                         },

@@ -35,44 +35,34 @@ def _validated(
     [("short", "短"), ("MEDIUM", "中"), (" Long ", "长"), ("中", "中")],
 )
 def test_length_accepts_chinese_and_english(raw: str, expected: str) -> None:
-    data = _validated("reply", {"addressed_to_me": "yes", "monologue": "我想回应", "length": raw})
+    data = _validated("reply", {"monologue": "我想回应", "length": raw})
     assert data["length"] == expected
 
 
 def test_length_synonym_is_still_rejected() -> None:
     with pytest.raises(ValidationError) as caught:
-        _validated("reply", {"addressed_to_me": "yes", "monologue": "我想回应", "length": "中等"})
+        _validated("reply", {"monologue": "我想回应", "length": "中等"})
     assert caught.value.errors()[0]["loc"] == ("length",)
 
 
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("是", "yes"),
-        ("否", "no"),
-        ("不确定", "uncertain"),
-        (True, "yes"),
-        (False, "no"),
-        ("True", "yes"),
-        ("FALSE", "no"),
-    ],
-)
-def test_addressed_to_me_accepts_chinese_and_boolean(raw: Any, expected: str) -> None:
-    data = _validated("reply", {"addressed_to_me": raw, "monologue": "我想回应"})
-    assert data["addressed_to_me"] == expected
+@pytest.mark.parametrize("value", ["yes", "否", True, "maybe"])
+def test_reply_ignores_legacy_addressee_judgment(value: object) -> None:
+    data = _validated("reply", {"addressed_to_me": value, "monologue": "我想回应"})
+    assert "addressed_to_me" not in data
+    assert data["monologue"] == "我想回应"
 
 
-def test_addressed_to_me_unknown_word_is_still_rejected() -> None:
+def test_other_tools_reject_legacy_reply_judgment() -> None:
     with pytest.raises(ValidationError) as caught:
-        _validated("reply", {"addressed_to_me": "maybe", "monologue": "我想回应"})
+        _validated("stop", {"addressed_to_me": "yes"})
     assert caught.value.errors()[0]["loc"] == ("addressed_to_me",)
+    assert caught.value.errors()[0]["type"] == "extra_forbidden"
 
 
 def test_blank_optional_fields_are_dropped() -> None:
     data = _validated(
         "reply",
         {
-            "addressed_to_me": "yes",
             "monologue": "我想回应",
             "intent": "  ",
             "reason": "",
@@ -87,11 +77,11 @@ def test_blank_optional_fields_are_dropped() -> None:
 @pytest.mark.parametrize(
     "arguments",
     [
-        {"addressed_to_me": "yes", "monologue": "等候回复。"},
-        {"addressed_to_me": "yes", "monologue": "我" * 200},
-        {"addressed_to_me": "yes", "monologue": ""},
-        {"addressed_to_me": "yes", "monologue": None},
-        {"addressed_to_me": "yes"},
+        {"monologue": "等候回复。"},
+        {"monologue": "我" * 200},
+        {"monologue": ""},
+        {"monologue": None},
+        {},
     ],
 )
 def test_monologue_content_and_presence_are_not_restricted(arguments) -> None:
@@ -102,7 +92,8 @@ def test_monologue_content_and_presence_are_not_restricted(arguments) -> None:
 def test_reply_schema_monologue_is_unconstrained() -> None:
     reply = next(tool for tool in planner_tools() if tool.name == "reply")
     schema = reply.definition().parameters
-    assert "monologue" in schema["required"]
+    assert schema["required"] == ["monologue"]
+    assert "addressed_to_me" not in schema["properties"]
     monologue = schema["properties"]["monologue"]
     assert monologue["type"] == "string"
     assert "minLength" not in monologue
@@ -196,7 +187,6 @@ def test_nested_resolve_id_numeric_string_is_converted() -> None:
     data = _validated(
         "reply",
         {
-            "addressed_to_me": "yes",
             "monologue": "我想回应",
             "resolve": [{"id": "3", "result": "done"}],
         },
@@ -221,7 +211,6 @@ def test_legacy_planning_fields_are_dropped_and_logged(
         data = _validated(
             "reply",
             {
-                "addressed_to_me": "yes",
                 "monologue": "我想回应",
                 "reply": True,
                 "should_reply": True,
@@ -229,7 +218,7 @@ def test_legacy_planning_fields_are_dropped_and_logged(
                 "confidence": 0.8,
             },
         )
-    assert data["addressed_to_me"] == "yes"
+    assert data["monologue"] == "我想回应"
     assert "reply" in caplog.text and "should_reply" in caplog.text
     assert "thought" in caplog.text and "confidence" in caplog.text
     assert "不该记录" not in caplog.text
@@ -240,7 +229,7 @@ def test_other_unknown_top_level_field_is_still_rejected(field: str) -> None:
     with pytest.raises(ValidationError) as caught:
         _validated(
             "reply",
-            {"addressed_to_me": "yes", "monologue": "我想回应", field: "不该记录"},
+            {"monologue": "我想回应", field: "不该记录"},
         )
     assert caught.value.errors()[0]["loc"] == (field,)
     assert caught.value.errors()[0]["type"] == "extra_forbidden"
@@ -388,7 +377,6 @@ def test_reply_and_lookup_normalize_prefix_and_blank_optionals() -> None:
     reply_data = _validated(
         "reply",
         {
-            "addressed_to_me": "yes",
             "monologue": "我想回应",
             "target_record_id": "M123",
             "reply_reference": "   ",
@@ -435,7 +423,6 @@ def test_validation_and_semantic_feedback_never_leak_raw_input() -> None:
         _validated(
             "reply",
             {
-                "addressed_to_me": "yes",
                 "monologue": secret_input,
                 "extra_bad": secret_input,
             },

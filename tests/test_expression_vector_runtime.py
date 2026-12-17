@@ -172,7 +172,7 @@ async def test_local_expression_vectors_reach_actual_reply(
         text = "\n".join(item["content"] for item in json.loads(request.content)["messages"])
         if "你需要对当前局面进行判断" in text:
             arguments = (
-                '{"addressed_to_me":"yes","intent":"继续聊天","reason":"不应嵌入的理由",'
+                '{"intent":"继续聊天","reason":"不应嵌入的理由",'
                 '"monologue":"我想表达合成方向",'
                 '"expression_intent":{"scene":"普通跑步","avoid":["禁用暗号"]}}'
             )
