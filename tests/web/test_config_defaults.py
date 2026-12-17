@@ -158,7 +158,7 @@ def test_inbox_read_limit_saves_and_restores_for_restart(rig: ConfigRig) -> None
         "memory.recall_enabled",
         "memory.heuristic_recall_enabled",
         "memory.heuristic_profile_max_results",
-        "memory.heuristic_fact_max_results",
+        "memory.heuristic_max_results",
         "memory.heuristic_profile_chars",
         "memory.recall_feedback_enabled",
         "memory.removal_operations_enabled",
@@ -180,7 +180,7 @@ def test_language_and_memory_restore_preserves_other_overrides(rig: ConfigRig, f
             "recall_enabled": False,
             "heuristic_recall_enabled": False,
             "heuristic_profile_max_results": 0,
-            "heuristic_fact_max_results": 2,
+            "heuristic_max_results": 2,
             "heuristic_profile_chars": 160,
             "recall_feedback_enabled": False,
             "removal_operations_enabled": False,
@@ -215,6 +215,33 @@ def test_language_and_memory_restore_preserves_other_overrides(rig: ConfigRig, f
         expected = {**defaults[group], **values}
         assert page_config[group] == expected
         assert loaded[group] == expected
+
+
+@pytest.mark.parametrize("edit_first", [True, False])
+def test_legacy_recall_settings_share_one_control(rig: ConfigRig, edit_first: bool) -> None:
+    path = rig.paths.runtime_config_file
+    original = "[memory]\nheuristic_fact_max_results = 4\nquery_default_limit = 9\n"
+    path.write_text(original, encoding="utf-8")
+    client = rig.client
+    view = client.get("/api/config").json()
+    properties = view["schema"]["$defs"]["MemoryConfig"]["properties"]
+    assert properties["heuristic_max_results"]["default"] == 5
+    assert view["config"]["memory"]["heuristic_max_results"] == 7
+    retired = "heuristic_fact_max_results"
+    assert retired not in properties and retired not in view["config"]["memory"]
+    for changes in ({"memory": {retired: 1}}, {f"memory.{retired}": 1}):
+        assert client.put("/api/config", json={"changes": changes}).status_code == 403
+    assert client.post(RUNTIME_RESTORE, json={"field": f"memory.{retired}"}).status_code == 403
+    assert path.read_text(encoding="utf-8") == original
+    if edit_first:
+        update = {"memory": {"heuristic_max_results": 6}}
+        assert client.put("/api/config", json={"changes": update}).status_code == 200
+        assert load_runtime_config(rig.paths).memory.heuristic_max_results == 6
+        assert retired not in tomllib.loads(path.read_text(encoding="utf-8"))["memory"]
+    restored = client.post(RUNTIME_RESTORE, json={"field": "memory.heuristic_max_results"})
+    assert restored.json() == {"value": 5, "changed": True, "restart_required": True}
+    assert tomllib.loads(path.read_text(encoding="utf-8"))["memory"] == {"query_default_limit": 9}
+    assert load_runtime_config(rig.paths).memory.heuristic_max_results == 5
 
 
 def test_legacy_language_learning_setting_is_not_visible_or_restorable(rig: ConfigRig) -> None:

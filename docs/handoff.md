@@ -15,7 +15,7 @@
 
 ## Pitfalls
 
-- The natural recall limit is the smaller of 900 characters and `memory.max_recall_chars`. The separate automatic fact count still defaults to zero. Learning still requires per-session consent. The one-hour quiet rule applies to short batches during nighttime idle checks. Model availability, energy, optional budgets and permissions still apply.
+- The natural recall limit is the smaller of 900 characters and `memory.max_recall_chars`. [D402](tasks/supplemental.md#shared-natural-recall-count) gives memories and facts one automatic recall count, default 5. Confirm one control after restart and check a mixed conversation. Learning still requires per-session consent. The one-hour quiet rule applies to short batches during nighttime idle checks. Model availability, energy, optional budgets and permissions still apply.
 - Migration `0023_jargon_support` preserves older decisions. If legacy evidence becomes uncertain, a new supported judgment is required. Downgrade refuses to discard populated decision support. Never overwrite a partially migrated data root with a guessed baseline.
 - Use synthetic data and fake organs only. Do not open real user data, private MaiBot data or secrets. Do not launch or restart the installed application. Keep Windows checks isolated from the running instance.
 - The scoped Pyright run that included `planner_tools.py` completed successfully after about 37 minutes. Allow time for that file. These focused checks do not establish release acceptance.

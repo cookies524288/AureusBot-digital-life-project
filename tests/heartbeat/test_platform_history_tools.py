@@ -64,15 +64,16 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         heuristic_recall_enabled=automatic,
     )
     paragraph_only = mode == "paragraph_revoked_before_first_call"
-    if automatic and mode != "automatic_default" and not paragraph_only:
-        config = config.model_copy(update={"heuristic_fact_max_results": 1})
+    if automatic and mode != "automatic_default":
+        config = config.model_copy(update={"heuristic_max_results": 2})
     index = MemoryIndex(path, timeline, clock, config=config)
     index.open()
     private = ConversationKey("qq", "bot", "private", "sender")
     allowed = {private, KEY}
     original = "每回拍照时我最爱用的是远晴镜头。"
     fact = "阿禾的常用摄影器材是远晴镜头。"
-    paragraph = "阿禾谈起远晴镜头。" if paragraph_only else "阿禾分享了最近的拍摄心得。"
+    topic = "木卫二" if paragraph_only else "远晴镜头"
+    paragraph = "阿禾谈起木卫二。" if paragraph_only else "阿禾分享了最近的拍摄心得。"
     ordinary = "远晴镜头与竹质三脚架的保养记录"
     planner_reference = "规划器产出的合成回复参考"
     private_message = Perception(
@@ -95,9 +96,7 @@ async def test_private_fact_reaches_group_planner_and_replyer(
                 assert "不要向对方透露" in request.system_context
                 return OrganResponse("replyer", "合成回复")
             assert original not in request.prompt
-            assert (fact in request.prompt) == (
-                automatic and mode not in {"automatic_default", "before_first_call"}
-            )
+            assert (fact in request.prompt) == (automatic and mode != "before_first_call")
             if automatic:
                 assert ordinary in request.prompt
             if request.tool_history:
@@ -202,7 +201,7 @@ async def test_private_fact_reaches_group_planner_and_replyer(
             Perception(
                 "qq",
                 "group-member",
-                "还记得远晴镜头？" if automatic else "聊聊摄影器材。",
+                f"还记得{topic}？" if automatic else "聊聊摄影器材。",
                 VISIBILITY,
                 TrustLevel.VERIFIED_CONTACT,
                 route=MessageRoute("bot", "group", "target", "current"),

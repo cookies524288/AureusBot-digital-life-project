@@ -87,14 +87,14 @@ class HeuristicRecallPayload:
     lookup: LookupOutcome = "skipped"
 
     @classmethod
-    def from_search(
-        cls, hits: Sequence[MemoryHit] | None, facts: Sequence[MemoryHit] | None
-    ) -> "HeuristicRecallPayload":
-        """Carry the distinction between a failed search and a successful empty search."""
+    def from_search(cls, hits: Sequence[MemoryHit] | None) -> "HeuristicRecallPayload":
+        """Separate Planner-only facts after ranking and limiting the combined results."""
+        if hits is None:
+            return cls(lookup="failed")
         return cls(
-            memories=tuple(hits or ()),
-            facts=tuple(facts or ()),
-            lookup="failed" if hits is None or facts is None else "completed",
+            memories=tuple(hit for hit in hits if not hit.is_fact),
+            facts=tuple(hit for hit in hits if hit.is_fact),
+            lookup="completed",
         )
 
     def result(
@@ -142,13 +142,13 @@ def format_heuristic_recall(
     timezone: tzinfo | None,
     max_chars: int,
 ) -> tuple[str, Sequence[MemoryHit], Sequence[MemoryHit]]:
-    """先给画像保留整条空间；事实独立计数，不进入回复器的自动块。"""
+    """Fit complete entries while keeping facts out of the Replier's automatic block."""
     profiles, _ = format_brief_profiles(payload.profiles, max_chars)
     remaining = max_chars - len(profiles) - (2 if profiles else 0)
     facts = ""
     fact_hits: Sequence[MemoryHit] = ()
     if payload.facts:
-        fact_title = "事实召回（独立配额）\n"
+        fact_title = "事实召回\n"
         facts, fact_hits = format_recall_hits(
             words, payload.facts, timezone, heuristic=True, max_chars=remaining - len(fact_title)
         )

@@ -349,11 +349,12 @@ TRANSLATIONS: dict[str, str] = {
     "记忆检索上限": "Memory retrieval limit",
     "一次最多找回多少条相关记忆。": "Maximum number of relevant memories to retrieve at once.",
     "自然召回条数": "Heuristic retrieval count",
-    "每轮规划前按回忆提示词自然召回的条数，范围 1–20。": "Number of memories naturally retrieved from recall cues before each planning round; range 1–20.",
+    "每轮规划前自动召回的记忆和事实合计最多多少条，范围 1–20。简略画像单独计数。": (
+        "Maximum combined number of memories and facts recalled automatically before each "
+        "planning round (1–20). Brief profiles count separately."
+    ),
     "简略画像条数": "Brief profile count",
     "每轮规划前最多提供几位已认识发送者的画像，范围 0–5，0 关闭。": "Maximum number of known senders' profiles to provide before each planning round; range 0–5, with 0 disabling it.",
-    "自然召回事实条数": "Heuristically retrieved fact count",
-    "每轮规划前单独提供的事实条数，范围 0–20，0 关闭，不影响主动查询。": "Number of facts separately provided before each planning round; range 0–20, with 0 disabling it. Does not affect explicit queries.",
     "简略画像字数": "Brief-profile character limit",
     "每位发送者的简略画像字数上限，范围 40–300。": "Maximum characters in each sender's brief profile; range 40–300.",
     "查询工具默认条数": "Default query-tool result count",

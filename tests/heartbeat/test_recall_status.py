@@ -46,29 +46,6 @@ async def test_recall_failure_is_not_an_empty_match(
     assert "synthetic" not in status and "木卫二" not in status
 
 
-async def test_partial_automatic_lookup_failure_keeps_the_material_that_was_sent(
-    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    search = env.index.search
-
-    def partial(*args, **kwargs):
-        if kwargs.get("fact_only"):
-            raise OSError("synthetic private detail")
-        return search(*args, **kwargs)
-
-    env.organs.keywords = None
-    heart = env.build(MemoryConfig(heuristic_fact_max_results=2))
-    env.index.publish(
-        [HistoricalMemory(MemorySource("test", "memory", "paragraphs", (3,)), "木卫二观测")]
-    )
-    monkeypatch.setattr(env.index, "search", partial)
-    await env.exchange(heart)
-    status = heart._conversation.recall.describe_recall()
-    assert "自动召回候选 1 条，已送入规划器 1 条" in status
-    assert "部分查询失败" in status and "没有匹配" not in status
-    assert "synthetic" not in status and "木卫二" not in status
-
-
 @pytest.mark.parametrize("page", [False, True])
 async def test_overlapping_queries_distinguish_repeated_hits_from_unseen_sources(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, page: bool

@@ -290,7 +290,7 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
         config=HeartbeatConfig(split_reply_enabled=False),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
-        memory_config=MemoryConfig(heuristic_fact_max_results=1),
+        memory_config=MemoryConfig(),
         inbox_store=store,
         people=people,
     )
@@ -311,11 +311,12 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
             ready.set()
         return result
 
-    async def search_memory(*args: object, fact_only: bool, **kwargs: object) -> list[MemoryHit]:
-        if fact_only:
-            source = MemorySource("fixture", "memory", "extracted_facts", ("stable",))
-            return [MemoryHit(None, None, "合成来源", stable_fact, source=source)]
-        return [MemoryHit(1000, None, "合成来源", stable_memory)]
+    async def search_memory(*args: object, **kwargs: object) -> list[MemoryHit]:
+        source = MemorySource("fixture", "memory", "extracted_facts", ("stable",))
+        return [
+            MemoryHit(1000, None, "合成来源", stable_memory),
+            MemoryHit(None, None, "合成来源", stable_fact, source=source),
+        ]
 
     monkeypatch.setattr(heart._conversation.recall, "_load_heuristic", observe_load)
     monkeypatch.setattr(heart._conversation.recall, "_can_recall", lambda: True)

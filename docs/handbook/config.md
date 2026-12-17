@@ -638,11 +638,10 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | Editable / Restart | Base Memory Half-Life (Days) For a memory not yet recalled, its time weight halves every this many days. Lower-weight memories rank lower during retrieval. |
 | `memory.enabled` | `boolean` | `true` | — | Editable / Restart | Memory Index Whether to maintain a searchable index for memories. |
 | `memory.graph_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Relationship-graph retrieval Allow people and relationship evidence from the graph to be retrieved as reply context. |
-| `memory.heuristic_fact_max_results` | `integer` | `0` | minimum=0, maximum=20 | Editable / Restart | Naturally Retrieved Fact Count Number of facts provided separately before each planning round; range 0–20, with 0 disabling it. Does not affect explicit queries. |
 | `memory.heuristic_impression_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `memory.heuristic_impression_min_new_messages` | `integer` | `3` | minimum=1, maximum=20 | Hidden / Restart | — |
 | `memory.heuristic_impression_ttl_seconds` | `integer` | `120` | minimum=10, maximum=600 | Hidden / Restart | — |
-| `memory.heuristic_max_results` | `integer` | `3` | minimum=1, maximum=20 | Editable / Restart | Natural Retrieval Count Number of memories naturally retrieved from recall cues before each planning round; range 1–20. |
+| `memory.heuristic_max_results` | `integer` | `5` | minimum=1, maximum=20 | Editable / Restart | Natural Retrieval Count Maximum combined number of memories and facts recalled automatically before each planning round (1–20). Brief profiles count separately. |
 | `memory.heuristic_profile_chars` | `integer` | `120` | minimum=40, maximum=300 | Editable / Restart | Brief Profile Character Limit Maximum characters in each sender's brief profile; range 40–300. |
 | `memory.heuristic_profile_max_results` | `integer` | `2` | minimum=0, maximum=5 | Editable / Restart | Brief Profile Count Maximum number of known senders' profiles provided before each planning round; range 0–5, with 0 disabling it. |
 | `memory.heuristic_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Automatic retrieval before planning Prefetch memories using recall cues in the current conversation and provide Planner with brief profiles of senders in the current batch. |

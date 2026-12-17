@@ -738,7 +738,7 @@ async def test_same_keyword_active_query_retains_highest_ranked_fact(env: Memory
     await env.exchange(env.build(config))
 
     planner, continued, replyer = env.organs.requests
-    assert ordinary in planner.prompt and fact not in planner.prompt
+    assert ordinary in planner.prompt and fact in planner.prompt
     result = continued.tool_history[0].results[0].content
     assert fact in result and ordinary not in result
     assert fact in dialogue_text(replyer) and original.content not in dialogue_text(replyer)
@@ -754,7 +754,6 @@ async def test_legacy_preference_recalls_fact_without_original(
         consolidation_extract_enabled=True,
         heuristic_recall_enabled=True,
         heuristic_max_results=1,
-        heuristic_fact_max_results=1,
         query_default_limit=1,
     )
     original = env.timeline.append(
@@ -883,11 +882,27 @@ async def test_legacy_planning_switch_does_not_skip_recall(env: MemoryEnv) -> No
 
 
 @pytest.mark.asyncio
-async def test_heuristic_recall_uses_three_hits(env: MemoryEnv) -> None:
+@pytest.mark.parametrize("tables", [("paragraphs",), ("fact_claims",), ("episodes", "fact_claims")])
+async def test_automatic_recall_shares_five_slots_by_default(
+    env: MemoryEnv, tables: tuple[str, ...]
+) -> None:
     env.organs.keywords = None
-    await env.exchange(env.build(MemoryConfig(heuristic_recall_enabled=True)))
+    records = [
+        HistoricalMemory(
+            MemorySource("fixture", "memory", tables[i % len(tables)], (i,)),
+            f"木卫二观测记录{i}",
+            recorded_at=NOW - timedelta(days=i),
+        )
+        for i in range(7)
+    ]
+    env.index.publish(records)
+    await env.exchange(env.build(MemoryConfig()))
     [(_, _, limit)] = env.index.searches
-    assert limit == 3 * 3  # 三倍候选池，进 Planner 仍限三条。
+    assert limit == 5 * 3
+    plan, reply = map(dialogue_text, env.organs.requests)
+    for i, record in enumerate(records):
+        assert (record.text in plan) is (i < 5)
+        assert (record.text in reply) is (i < 5 and record.source.table != "fact_claims")
 
 
 @pytest.mark.asyncio

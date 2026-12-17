@@ -94,11 +94,16 @@ HIDDEN_CONFIG = frozenset(
         "diary.organ",
         "persona_growth.organ",
         "language.learning_enabled",
+        "memory.heuristic_fact_max_results",
     }
 )
 NO_DEFAULT_CONFIG = frozenset({"exploration.search_endpoint"})
 FOLLOWUP_COOLDOWN = "qq_emoji_followup_cooldown_seconds"
 DUEL_COOLDOWN = "qq_emoji_duel_cooldown_seconds"
+_RETIRED_OVERRIDES = {
+    "heartbeat.priority_handoff_enabled": "idle_priority_handoff_enabled",
+    "memory.heuristic_max_results": "heuristic_fact_max_results",
+}
 MODEL_ENTRY_TYPES = {"providers": ProviderConfig, "models": ModelConfig, "organs": OrganConfig}
 ModelRename = tuple[str, str, str]
 
@@ -530,8 +535,8 @@ class ConfigService:
                         table[DUEL_COOLDOWN] = table.get(FOLLOWUP_COOLDOWN, default)
                     for field, item in value.items():
                         table[field] = item
-                    if name == "heartbeat" and "priority_handoff_enabled" in value:
-                        table.pop("idle_priority_handoff_enabled", None)
+                        if legacy := _RETIRED_OVERRIDES.get(f"{name}.{field}"):
+                            table.pop(legacy, None)
                 else:
                     document[name] = value
 
@@ -566,10 +571,9 @@ class ConfigService:
                 table = document.get(section) if section else document
                 if not isinstance(table, MutableMapping):
                     continue
-                if key == "heartbeat.priority_handoff_enabled" and (
-                    "idle_priority_handoff_enabled" in table
-                ):
-                    del table["idle_priority_handoff_enabled"]
+                legacy = _RETIRED_OVERRIDES.get(key)
+                if legacy and legacy in table:
+                    del table[legacy]
                     if field not in table:
                         changed.append(key)
                 if (

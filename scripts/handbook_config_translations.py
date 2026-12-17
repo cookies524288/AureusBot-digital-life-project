@@ -451,11 +451,12 @@ TRANSLATIONS: dict[str, str] = {
     "memory.max_results.title": "Memory Retrieval Limit",
     "memory.max_results.hint": "Maximum number of relevant memories retrieved at once.",
     "memory.heuristic_max_results.title": "Natural Retrieval Count",
-    "memory.heuristic_max_results.hint": "Number of memories naturally retrieved from recall cues before each planning round; range 1–20.",
+    "memory.heuristic_max_results.hint": (
+        "Maximum combined number of memories and facts recalled automatically before each "
+        "planning round (1–20). Brief profiles count separately."
+    ),
     "memory.heuristic_profile_max_results.title": "Brief Profile Count",
     "memory.heuristic_profile_max_results.hint": "Maximum number of known senders' profiles provided before each planning round; range 0–5, with 0 disabling it.",
-    "memory.heuristic_fact_max_results.title": "Naturally Retrieved Fact Count",
-    "memory.heuristic_fact_max_results.hint": "Number of facts provided separately before each planning round; range 0–20, with 0 disabling it. Does not affect explicit queries.",
     "memory.heuristic_profile_chars.title": "Brief Profile Character Limit",
     "memory.heuristic_profile_chars.hint": "Maximum characters in each sender's brief profile; range 40–300.",
     "memory.query_default_limit.title": "Default Query-Tool Result Count",

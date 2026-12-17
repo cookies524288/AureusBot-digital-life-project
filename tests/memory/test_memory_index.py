@@ -46,6 +46,18 @@ def describe(record: TimelineRecord) -> MemoryEntry | None:
     return MemoryEntry("用户", record.content) if record.event_type == "diary_written" else None
 
 
+def test_mixed_live_search_identifies_facts_by_event_type(
+    opened: tuple[TimelineDatabase, MemoryIndex],
+) -> None:
+    timeline, index = opened
+    interest = timeline.append("interest_changed", "astronomy", ActorType.ME)
+    diary = timeline.append("diary_written", "astronomy", ActorType.ME)
+    index.index_more(10, lambda record: MemoryEntry("我", record.content))
+
+    hits = index.search(["astronomy"], (), 5)
+    assert {hit.record_id: hit.is_fact for hit in hits} == {interest.id: True, diary.id: False}
+
+
 @pytest.mark.parametrize("rig", [True], indirect=True)
 @pytest.mark.asyncio
 async def test_person_recall_filters_facts_profiles_and_history(rig: Rig) -> None:

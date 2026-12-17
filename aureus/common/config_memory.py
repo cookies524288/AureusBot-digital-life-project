@@ -1,5 +1,6 @@
 """图片视觉、索引、长期记忆与语言学习配置。"""
 
+from collections.abc import Mapping
 from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -100,6 +101,18 @@ class IndexingConfig(BaseModel):
     ] = Field(default=5.0, ge=0, le=3600, allow_inf_nan=False)
 
 
+_MAX_NATURAL_RESULTS = 20
+
+
+class _LegacyRecallLimits(BaseModel):
+    """Validate the old counts independently before combining them."""
+
+    model_config = ConfigDict(strict=True)
+
+    heuristic_max_results: int = Field(default=3, ge=1, le=_MAX_NATURAL_RESULTS)
+    heuristic_fact_max_results: int = Field(ge=0, le=_MAX_NATURAL_RESULTS)
+
+
 class MemoryConfig(BaseModel):
     """增量记忆索引和按关键词召回的开关与上限（D80）。"""
 
@@ -148,13 +161,15 @@ class MemoryConfig(BaseModel):
     max_results: Annotated[
         int, meta_field("记忆检索上限", "一次最多找回多少条相关记忆。", "memory", order=223)
     ] = Field(default=6, ge=1, le=20)
-    # 每轮规划前按回忆提示词自然召回的条数（D118）。
     heuristic_max_results: Annotated[
         int,
         meta_field(
-            "自然召回条数", "每轮规划前按回忆提示词自然召回的条数，范围 1–20。", "memory", order=224
+            "自然召回条数",
+            "每轮规划前自动召回的记忆和事实合计最多多少条，范围 1–20。简略画像单独计数。",
+            "memory",
+            order=224,
         ),
-    ] = Field(default=3, ge=1, le=20)
+    ] = Field(default=5, ge=1, le=_MAX_NATURAL_RESULTS)
     heuristic_profile_max_results: Annotated[
         int,
         meta_field(
@@ -164,15 +179,6 @@ class MemoryConfig(BaseModel):
             order=225,
         ),
     ] = Field(default=2, ge=0, le=5)
-    heuristic_fact_max_results: Annotated[
-        int,
-        meta_field(
-            "自然召回事实条数",
-            "每轮规划前单独提供的事实条数，范围 0–20，0 关闭，不影响主动查询。",
-            "memory",
-            order=226,
-        ),
-    ] = Field(default=0, ge=0, le=20)
     heuristic_profile_chars: Annotated[
         int,
         meta_field(
@@ -272,6 +278,20 @@ class MemoryConfig(BaseModel):
         ),
     ] = Field(default=180.0, ge=30.0, le=730.0)
     auto_correction_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def merge_legacy_recall_limits(cls, value: object) -> object:
+        """Preserve the previous combined capacity when loading a split configuration."""
+        if not isinstance(value, Mapping) or "heuristic_fact_max_results" not in value:
+            return value
+        limits = _LegacyRecallLimits.model_validate(value)
+        data = dict(value)
+        del data["heuristic_fact_max_results"]
+        data["heuristic_max_results"] = min(
+            limits.heuristic_max_results + limits.heuristic_fact_max_results, _MAX_NATURAL_RESULTS
+        )
+        return data
 
 
 class LanguageConfig(BaseModel):

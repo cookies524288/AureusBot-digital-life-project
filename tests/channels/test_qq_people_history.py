@@ -241,7 +241,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                 sections = [
                     block
                     for block in text.split("\n\n")
-                    if block.startswith((RECALL_HEADING, BRIEF_HEADING, "事实召回（独立配额）\n"))
+                    if block.startswith((RECALL_HEADING, BRIEF_HEADING, "事实召回\n"))
                 ]
                 [recall] = [block for block in sections if block.startswith(RECALL_HEADING)]
                 assert (CONTACT_FACT if is_contact else OWNER_FACT) in recall

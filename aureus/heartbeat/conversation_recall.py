@@ -413,27 +413,12 @@ class ConversationRecall:
                 records[-1].content,
                 summary_scope,
                 legacy_user_extractions,
-                fact_only=False,
+                fact_only=None,
                 semantic=impression is not None,
                 query=impression,
                 window=window,
             )
-            facts: Sequence[MemoryHit] | None = ()
-            if self._memory_config.heuristic_fact_max_results:
-                facts = await self._search_memory(
-                    words,
-                    self._memory_config.heuristic_fact_max_results,
-                    exclude_ids,
-                    person_id,
-                    records[-1].content,
-                    summary_scope,
-                    legacy_user_extractions,
-                    fact_only=True,
-                    semantic=impression is not None,
-                    query=impression,
-                    window=window,
-                )
-            return HeuristicRecallPayload.from_search(hits, facts)
+            return HeuristicRecallPayload.from_search(hits)
 
         async def profiles() -> tuple[PersonProfileSummary, ...]:
             return (
@@ -553,25 +538,14 @@ class ConversationRecall:
                 )
             ):
                 return None
-            memories = await self._retrieve(
+            hits = await self._retrieve(
                 job,
                 words,
                 self._memory_config.heuristic_max_results,
-                fact_only=False,
+                fact_only=None,
                 semantic=False,
             )
-            facts: Sequence[MemoryHit] | None = ()
-            if self._memory_config.heuristic_fact_max_results:
-                facts = await self._retrieve(
-                    job,
-                    words,
-                    self._memory_config.heuristic_fact_max_results,
-                    fact_only=True,
-                    semantic=False,
-                )
-            return HeuristicRecallPayload.from_search(memories, facts).result(
-                words, ids, self._clock.now()
-            )
+            return HeuristicRecallPayload.from_search(hits).result(words, ids, self._clock.now())
         payload = await self._load_heuristic(
             words,
             tuple(originals),

@@ -2,6 +2,8 @@
 
 from collections.abc import Sequence
 from contextlib import closing
+from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from alembic import command
@@ -17,7 +19,7 @@ from aureus.heartbeat.perception import MessageRoute
 from aureus.memory import HistoricalMemory, MemoryHit, MemorySource
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import HistoricalKind, HistoricalRecord
-from aureus.timeline import TimelineRecord, VisibilityScope
+from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
 from tests.prompt_assertions import dialogue_text
@@ -42,7 +44,7 @@ async def test_busy_turn_preserves_natural_recall(
     env.index.publish([HistoricalMemory(paragraph, passage), HistoricalMemory(fact, fact_text)])
     if not query:
         env.organs.keywords = None
-    rig = env.build(MemoryConfig(heuristic_fact_max_results=1))
+    rig = env.build(MemoryConfig(heuristic_max_results=2))
     store = rig.focus_memory_store
     assert store is not None
     for _ in range(activities - len(store.activities())):
@@ -64,6 +66,38 @@ async def test_busy_turn_preserves_natural_recall(
             paragraph.encode(): 1,
             fact.encode(): 1,
         }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unkeyed", [False, True])
+@pytest.mark.parametrize("fact_first", [False, True])
+async def test_live_facts_compete_with_memories_for_the_last_slot(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, unkeyed: bool, fact_first: bool
+) -> None:
+    env.organs.keywords = None
+    rig = env.build(MemoryConfig(heuristic_max_results=1))
+    fact, memory = "木卫二兴趣记录", "木卫二日记记录"
+    events = [("diary_written", memory), ("interest_changed", fact)]
+    for kind, text in events if fact_first else reversed(events):
+        env.timeline.append(kind, text, ActorType.ME)
+        env.clock.advance(timedelta(days=1))
+    env.index_more()
+    if unkeyed:
+        recall = rig._conversation.recall
+        lookup = recall._heuristic_for_plan
+
+        async def direct(
+            job: _ReplyJob, records: Sequence[TimelineRecord]
+        ) -> HeuristicRecallResult | None:
+            return await lookup(replace(job, recall_key=None), records)
+
+        monkeypatch.setattr(recall, "_heuristic_for_plan", direct)
+
+    await env.exchange(rig)
+    plan, reply = map(dialogue_text, env.organs.requests)
+    assert (fact in plan) is fact_first
+    assert (memory in plan) is not fact_first
+    assert fact not in reply and (memory in reply) is not fact_first
 
 
 @pytest.mark.asyncio
@@ -99,10 +133,15 @@ async def test_natural_recall_budget_charges_only_complete_entries(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("budget", [125, 900])
+@pytest.mark.parametrize(("budget", "failure"), [(125, False), (900, False), (900, True)])
 async def test_brief_profile_shares_only_the_natural_recall_budget(
-    env: MemoryEnv, budget: int
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, budget: int, failure: bool
 ) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OSError("synthetic private detail")
+
+    if failure:
+        monkeypatch.setattr(env.index, "search", broken)
     env.people.meet("qq", "alice", "小青")
     profile = "人物简报中的小提琴手"
     env.people.publish_history(
@@ -157,11 +196,13 @@ async def test_brief_profile_shares_only_the_natural_recall_budget(
     await rig.beat()
     await rig.wait_for_thought()
     plan = dialogue_text(env.organs.requests[0])
-    assert text in plan
+    assert (text in plan) is not failure
     assert (profile in plan) is (budget == 900)
     status = rig._conversation.recall.describe_recall()
     assert ("简略画像 1 条" in status) is (budget == 900)
     assert ("空间不足" in status) is (budget == 125)
+    assert ("部分查询失败" in status) is failure
+    assert "synthetic" not in status
     assert "小青" not in status and "alice" not in status and profile not in status
 
 

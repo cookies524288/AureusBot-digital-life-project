@@ -346,27 +346,22 @@ class MemoryIndex(MemorySummaryIndex):
             has_timeline = conn.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name = 'timeline' AND type = 'table'"
             ).fetchone()
-            live_kind = ""
+            live_text = "coalesce(edit.edited_content, memory_index.content)"
+            interest = "event.event_type = 'interest_changed'"
             if fact_only is not None:
-                live_kind = (
-                    "AND event.event_type = 'interest_changed' "
-                    if fact_only
-                    else "AND event.event_type <> 'interest_changed' "
-                )
+                where.append(interest if fact_only else f"NOT ({interest})")
             rows = (
                 conn.execute(
                     rank_prefix
                     + "SELECT record_id, recorded_at, actor_label, "
-                    + "coalesce(edit.edited_content, content) AS content, "
+                    + f"{interest} AS is_interest_change, {live_text} AS content, "
                     + relevance_expression(clauses)
                     + f" AS relevance, {score} AS sparse_score "
-                    + "FROM memory_index LEFT JOIN memory_edits AS edit "
-                    + "ON edit.kind = 'live' AND edit.entry_id = memory_index.rowid WHERE "
-                    + "has_knowledge_text(coalesce(edit.edited_content, content)) AND "
-                    + "EXISTS (SELECT 1 FROM timeline event "
-                    + "WHERE event.id = memory_index.record_id "
-                    + live_kind
-                    + f"AND NOT ({is_non_memory_event('event.event_type')})) AND "
+                    + "FROM memory_index JOIN timeline event ON event.id = memory_index.record_id "
+                    + "LEFT JOIN memory_edits AS edit "
+                    + "ON edit.kind = 'live' AND edit.entry_id = memory_index.rowid "
+                    + f"WHERE has_knowledge_text({live_text}) "
+                    + f"AND NOT ({is_non_memory_event('event.event_type')}) AND "
                     + " AND ".join(where)
                     + " ORDER BY relevance DESC, recorded_at DESC, sparse_score, "
                     + "CAST(record_id AS INTEGER) DESC LIMIT ?",
@@ -383,6 +378,7 @@ class MemoryIndex(MemorySummaryIndex):
                     row["content"][:MAX_HIT_CHARS],
                     relevance=row["relevance"],
                     sparse_score=row["sparse_score"],
+                    _is_interest_change=bool(row["is_interest_change"]),
                 )
                 for row in rows
             ]

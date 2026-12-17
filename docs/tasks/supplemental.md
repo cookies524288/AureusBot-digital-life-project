@@ -327,3 +327,21 @@ Approved for local integration. The assessment shares a decision tool and is rem
 The project token estimator compared Planner prompt text, its six tool parameter schemas and the former Judge prompt and persona on fabricated messages. With no history, input fell from 2,626 to 2,492 estimated tokens. With five history messages it fell from 2,935 to 2,647. Both comparisons exclude the unchanged Planner system context, transport overhead and output tokens. Real provider usage and elapsed time remain unmeasured. Retrieval and Replier vetoes may still require more planning.
 
 The maintainer confirmed acceptance. Existing `judge_task` overrides remain stored and inactive.
+
+## Shared natural recall count
+
+D402 is a Phase 3 supplement to D401. Offline review passed. In-product acceptance is pending. See [decisions](../10-decisions.md) and [runtime configuration](../handbook/config.md).
+
+Use one editable `memory.heuristic_max_results` integer (1–20, default 5) for the total number of automatically recalled memories and facts. Search and rank both together, then preserve fact-specific display and Planner-only handling. Either type may fill all slots. Keep profiles, permissions, explicit queries and character budgets unchanged. Retire the separate fact control. For old saved settings preserve the combined configured capacity up to 20 using the old defaults for omitted fields when the old fact key exists. Do not mutate user files on load.
+
+### Self-Check
+
+- [x] Configuration and console API tests verify one setting, default 5, bounds, legacy files, edit and restore.
+- [x] Recall flow and integrity tests cover mixed and single-type results, either winner at limit 1, both retrieval paths, scope checks and Planner-only automatic facts.
+- [x] Regenerated the configuration handbook and verified it with the handbook check and core documentation checks.
+
+### Acceptance Review
+
+Both paths use the existing mixed search before separating Planner-only facts. The live index identifies interest changes by event type. No database migration or change to explicit queries was required.
+
+The changed test modules plus configuration metadata and heuristic recall passed 666 cases. The memory suite passed 193 cases with one optional external interoperability skip. Additional integration and API modules passed 148 cases. Excluding 21 repeated memory index cases, 986 distinct checks passed. Pyright passed the changed application and script files. The test scope retains two existing errors at `tests/web/test_prompt_http_integration.py:241` on a possible string result. Both reproduced with the previous test source. Ruff formatting passed and lint passed with E501 excluded for the existing translation tables. Tests used synthetic data and fake providers. Restart the root executable to verify the single control in the installed application.

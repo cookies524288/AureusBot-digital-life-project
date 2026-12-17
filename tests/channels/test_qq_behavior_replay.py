@@ -157,7 +157,6 @@ async def open_replay(
     judge_enabled: bool = False,
     history_limit: int = 20,
     heuristic: bool = False,
-    heuristic_fact_max_results: int = 0,
     cortisol: bool | None = None,
     qq_test_group: str | None = None,
     allowed_group_id: str | None = None,
@@ -242,7 +241,6 @@ cold_shoulder_at = 0.3
 learning_enabled = {str(learn).lower()}
 [memory]
 heuristic_recall_enabled = {str(heuristic).lower()}
-heuristic_fact_max_results = {heuristic_fact_max_results}
 [diary]
 enabled = false
 [qq]
@@ -1051,7 +1049,6 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
         clock,
         history_limit=1,
         heuristic=heuristic,
-        heuristic_fact_max_results=1 if heuristic else 0,
     ) as replay:
         private_text = "约好给木卫二的观测照取名冰下暗灯。"
         await replay.receive(event(701, 2100, mention_bot(private_text)))

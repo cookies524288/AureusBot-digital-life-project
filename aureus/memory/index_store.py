@@ -189,6 +189,7 @@ class MemoryHit:
     original_text: str | None = None
     # Keep the source version separate from the display text and the stable source key.
     _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
+    _is_interest_change: bool = field(default=False, kw_only=True, repr=False)
 
     @property
     def recall_key(self) -> str | None:
@@ -211,6 +212,13 @@ class MemoryHit:
     def is_summary_fact(self) -> bool:
         """是否来自需要在对话消费时重验的增量事实。"""
         return self.source is not None and self.source.table == "summary_facts"
+
+    @property
+    def is_fact(self) -> bool:
+        """Classify mixed search results independently of their retrieval channel."""
+        if self.source is None:
+            return self._is_interest_change
+        return self.source.table in ("fact_claims", "summary_facts", "extracted_facts")
 
 
 class MemoryIndexStore(SqliteStoreBase):

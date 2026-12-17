@@ -205,12 +205,11 @@ def test_memory_and_diary_switches_are_independent(tmp_path: Path) -> None:
     assert not config.memory.enabled and config.memory.recall_enabled and config.diary.enabled
 
 
-def test_memory_config_defaults_match_mai_mai_bot() -> None:
-    """D118：自然召回 3、普通检索 6、查询工具 8、人物历史 5。"""
+def test_memory_config_defaults() -> None:
     memory = MemoryConfig()
     assert memory.max_recall_chars == 4000
     assert memory.max_results == 6
-    assert memory.heuristic_max_results == 3
+    assert memory.heuristic_max_results == 5
     assert memory.query_default_limit == 8
     assert PeopleConfig().history_in_reply_limit == 5
 
@@ -239,7 +238,42 @@ def test_saved_max_results_still_wins(tmp_path: Path) -> None:
     write_runtime_config(paths, "[memory]\nmax_results = 9\n")
     memory = load_runtime_config(paths).memory
     assert memory.max_results == 9
-    assert (memory.heuristic_max_results, memory.query_default_limit) == (3, 8)
+    assert (memory.heuristic_max_results, memory.query_default_limit) == (5, 8)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "total"),
+    [
+        ("heuristic_max_results = 7", 7),
+        ("heuristic_fact_max_results = 0", 3),
+        ("heuristic_fact_max_results = 4", 7),
+        ("heuristic_max_results = 4\nheuristic_fact_max_results = 2", 6),
+        ("heuristic_max_results = 19\nheuristic_fact_max_results = 4", 20),
+    ],
+)
+def test_saved_natural_recall_capacity(tmp_path: Path, overrides: str, total: int) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[memory]\n{overrides}\n")
+    before = paths.runtime_config_file.read_bytes()
+    memory = load_runtime_config(paths).memory
+    assert memory.heuristic_max_results == total
+    assert "heuristic_fact_max_results" not in memory.model_dump()
+    assert paths.runtime_config_file.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        "heuristic_max_results = 0\nheuristic_fact_max_results = 2",
+        "heuristic_max_results = 21\nheuristic_fact_max_results = 0",
+        "heuristic_fact_max_results = true",
+        'heuristic_fact_max_results = "1"',
+    ],
+)
+def test_invalid_split_limits_still_fail(tmp_path: Path, overrides: str) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[memory]\n{overrides}\n")
+    assert "memory.heuristic_" in error_message_of(paths)
 
 
 def test_heuristic_recall_defaults_and_disabled_overrides(tmp_path: Path) -> None:
@@ -247,16 +281,15 @@ def test_heuristic_recall_defaults_and_disabled_overrides(tmp_path: Path) -> Non
     defaults = load_runtime_config(paths).memory
     assert defaults.heuristic_recall_enabled
     assert defaults.heuristic_profile_max_results == 2
-    assert defaults.heuristic_fact_max_results == 0
+    assert defaults.heuristic_max_results == 5
     assert defaults.heuristic_profile_chars == 120
     write_runtime_config(
         paths,
-        "[memory]\nheuristic_recall_enabled = false\nheuristic_profile_max_results = 0\n"
-        "heuristic_fact_max_results = 0\n",
+        "[memory]\nheuristic_recall_enabled = false\nheuristic_profile_max_results = 0\n",
     )
     memory = load_runtime_config(paths).memory
     assert not memory.heuristic_recall_enabled
-    assert memory.heuristic_profile_max_results == memory.heuristic_fact_max_results == 0
+    assert memory.heuristic_profile_max_results == 0
 
 
 @pytest.mark.parametrize(

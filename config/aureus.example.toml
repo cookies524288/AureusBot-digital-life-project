@@ -656,12 +656,10 @@ config_version = 1
 # removal_operations_enabled = true # 记录本地文字记忆的移除和恢复；不影响批量维护
 # 普通检索与融合后的最终条数，1～20。
 # max_results = 6
-# 每轮规划前按回忆提示词自然召回的条数，1～20。
-# heuristic_max_results = 3
+# Memories and facts share this automatic recall limit (1–20). Brief profiles count separately.
+# heuristic_max_results = 5
 # 当前会话已认识人物的画像条数，0～5；0 关闭。
 # heuristic_profile_max_results = 2
-# 启发式事实召回条数，0～20；0 关闭，不影响主动查询工具。
-# heuristic_fact_max_results = 0
 # 每人画像摘要的字数上限，40～300。
 # heuristic_profile_chars = 120
 # 查询工具不传条数时的默认值，1～20。
