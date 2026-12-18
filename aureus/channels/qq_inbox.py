@@ -1,4 +1,4 @@
-"""归档 QQ 已送达消息和戳一戳通知（D326）。"""
+"""Normalize QQ senders, classify originals and archive delivered messages."""
 
 import asyncio
 import inspect
@@ -25,6 +25,36 @@ def group_level(value: object) -> str | None:
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return str(value)
     return None
+
+
+def with_sender_names(
+    perception: Perception, route: MessageRoute, sender: object, *, notice: bool
+) -> Perception:
+    """Keep QQ account names separate from group-specific labels before dispatch."""
+    if not isinstance(sender, dict):
+        return perception
+    group = route.kind == "group"
+    nickname = display_name(sender.get("nickname"))
+    card = display_name(sender.get("card")) if group else ""
+    return replace(
+        perception,
+        sender_nickname=nickname or None,
+        sender_group_card=card if card and card != nickname else None,
+        sender_group_title=(display_name(sender.get("title")) or None)
+        if group and not notice
+        else None,
+        sender_group_level=group_level(sender.get("level")) if group and not notice else None,
+    )
+
+
+def archive_only(perception: Perception) -> bool:
+    """Preserve messages without actionable content outside the reply queue."""
+    return not perception.attachments and not any(
+        (item.kind == "text" and item.text and item.text.strip())
+        or (item.kind == "at" and (item.all_members or item.target_account_id))
+        or (item.kind in {"face", "forward", "card"} and item.text)
+        for item in perception.components
+    )
 
 
 def describe_poke(

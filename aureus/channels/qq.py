@@ -48,7 +48,7 @@ from .onebot_transport import OneBotError, OneBotTransport
 from .qq_attachments import QQAttachments
 from .qq_desktop import DesktopError, QQDesktop
 from .qq_directory import QQDirectory
-from .qq_inbox import describe_poke, display_name, group_level, save_delivered
+from .qq_inbox import archive_only, describe_poke, display_name, save_delivered, with_sender_names
 from .qq_native import allows_route, send_native_action
 from .qq_rich import FORWARD_UNAVAILABLE, emoji_id, face_label, short_text
 from .qzone import QzoneChannel
@@ -245,35 +245,14 @@ class QQChannel:
             return
         if not self._allows_route(route):
             return
-        sender = payload.get("sender")
-        if isinstance(sender, dict):
-            group = route.kind == "group"
-            nickname = display_name(sender.get("nickname"))
-            card = display_name(sender.get("card")) if group else ""
-            perception = replace(
-                perception,
-                sender_nickname=nickname or None,
-                sender_group_card=card if card and card != nickname else None,
-                sender_group_title=(display_name(sender.get("title")) or None)
-                if group and not notice
-                else None,
-                sender_group_level=group_level(sender.get("level"))
-                if group and not notice
-                else None,
-            )
+        perception = with_sender_names(perception, route, payload.get("sender"), notice=notice)
         if notice:
             try:
                 await self._receive_notice(perception, route, payload)
             except (SQLiteError, WriteGateTimeoutError):
                 logger.exception("QQ %s 通知处理失败", perception.components[0].kind)
             return
-        archived = not perception.attachments and not any(
-            (item.kind == "text" and item.text and item.text.strip())
-            or (item.kind == "at" and (item.all_members or item.target_account_id))
-            or (item.kind in {"face", "forward", "card"} and item.text)
-            for item in perception.components
-        )
-        if archived:
+        if archive_only(perception):
             if self._inbox_store is not None:
                 if route.kind == "private" and self._is_owner(route.recipient_id):
                     perception = replace(perception, visibility=VisibilityScope.USER_ONLY)

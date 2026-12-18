@@ -12,12 +12,32 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxSto
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
 from aureus.memory import MemoryIndex, SummaryMessage, SummaryScope, SummaryWindow
 from aureus.memory.summary_protocol import SummaryEvidence
+from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 
 WEB_PRIVATE_SCOPE: SummaryScope = (f"{WEB_CHANNEL_NAME}:{WEB_USER_ID}", VisibilityScope.USER_ONLY)
 VISIBLE_SUMMARY_SCOPES = (VisibilityScope.USER_ONLY, VisibilityScope.GROUP, VisibilityScope.PUBLIC)
 # D401 lets quiet conversations finish a short window during nighttime checks.
 _QUIET_INTERVAL = timedelta(hours=1)
+
+
+def person_for_claim(
+    people: PeopleDirectory,
+    connection: Connection,
+    scope: SummaryScope,
+    account: str,
+) -> int | None:
+    """Resolve personal claims using the source platform and the current account binding."""
+    if scope == WEB_PRIVATE_SCOPE and account == WEB_USER_ID:
+        user = people.find(WEB_CHANNEL_NAME, account, connection=connection)
+        return user.id if user is not None and user.is_user else None
+    if not scope[0].startswith("[") or not account:
+        return None
+    key = ConversationKey.from_scope_key(scope[0])
+    if key.platform != "qq" or account == key.account_id:
+        return None
+    person = people.find("qq", account, connection=connection)
+    return person.id if person is not None else None
 
 
 def summary_scope_for(
