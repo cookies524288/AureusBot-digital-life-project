@@ -158,6 +158,7 @@ export interface components {
     };
     "InboxConversationResponse": {
       "avatar_message_id"?: (number) | (null);
+      "conversation_affinity": number;
       "key": components["schemas"]["InboxConversationKeyResponse"];
       "last_message_id": number;
       "last_message_preview"?: (string) | (null);

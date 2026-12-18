@@ -7,7 +7,8 @@ import logging
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from sqlite3 import Connection, Row
 from typing import TYPE_CHECKING, Literal
@@ -36,6 +37,10 @@ _UNREAD = f"m.{INCOMING_MESSAGE} AND m.id > COALESCE(c.last_read_id, 0)"
 USER_VISIBLE_INBOX_MESSAGE = f"m.{USER_VISIBLE_MESSAGE}"
 _SUMMARY_MESSAGE = f"{USER_VISIBLE_INBOX_MESSAGE} AND m.direction IN ('incoming', 'outgoing')"
 _PREVIEW_LENGTH = 80
+_AFFINITY_WINDOW = 64
+_AFFINITY_GAP = timedelta(minutes=30)
+_AFFINITY_PER_TURN = 5
+_AFFINITY_MAX = 100
 _MEDIA_LABELS = {"image": "图片", "record": "语音", "file": "文件", "video": "视频"}
 _MESSAGE_COLUMNS = f"""
 m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
@@ -45,6 +50,34 @@ _MESSAGES = f"""
 SELECT {_MESSAGE_COLUMNS}
 FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
 """
+
+
+def _affinity_projection(visibility: str) -> str:
+    """Limit the route by visible inbox IDs before checking interaction evidence (D406)."""
+    return f""", (
+        SELECT json_group_array(json_array(direction, arrived))
+        FROM (
+            SELECT m.direction, m.sender_id, m.trust,
+                   COALESCE(m.received_at, m.timestamp) AS arrived
+            FROM inbox_messages m WHERE m.conversation_id = c.id{visibility}
+            ORDER BY m.id DESC LIMIT {_AFFINITY_WINDOW}
+        ) recent
+        WHERE (recent.direction = 'outgoing' AND recent.sender_id = c.account_id)
+           OR (recent.direction = 'incoming' AND recent.sender_id != c.account_id
+               AND recent.trust IN ('{TrustLevel.VERIFIED_CONTACT}', '{TrustLevel.VERIFIED_USER}'))
+    ) AS affinity_evidence"""
+
+
+def _conversation_affinity(evidence: str) -> int:
+    """Count changes of side, preserving the full precision of receipt times."""
+    rows: list[tuple[str, str]] = json.loads(evidence)
+    turns = sum(
+        1
+        for (side, at), (other, previous) in pairwise(rows)
+        if side != other
+        and abs(datetime.fromisoformat(at) - datetime.fromisoformat(previous)) <= _AFFINITY_GAP
+    )
+    return min(_AFFINITY_MAX, _AFFINITY_PER_TURN * turns)
 
 
 @dataclass(frozen=True)
@@ -103,6 +136,7 @@ class InboxConversation:
     last_timestamp: datetime
     last_message_preview: str | None = None
     avatar_message_id: int | None = None
+    conversation_affinity: int = 0
 
 
 @dataclass(frozen=True)

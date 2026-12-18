@@ -1004,6 +1004,12 @@
             ],
             "title": "Avatar Message Id"
           },
+          "conversation_affinity": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Conversation Affinity",
+            "type": "integer"
+          },
           "key": {
             "$ref": "#/components/schemas/InboxConversationKeyResponse"
           },
@@ -1041,7 +1047,8 @@
           "name",
           "unread_count",
           "last_message_id",
-          "last_timestamp"
+          "last_timestamp",
+          "conversation_affinity"
         ],
         "title": "InboxConversationResponse",
         "type": "object"

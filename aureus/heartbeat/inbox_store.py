@@ -22,8 +22,10 @@ from .inbox_queries import (
     _SUMMARY_MESSAGE,
     _UNREAD,
     InboxQueries,
+    _affinity_projection,
     _attachment_data,
     _conversation,
+    _conversation_affinity,
     _find_visible_message,
     _message,
     _note_matches,
@@ -289,12 +291,14 @@ class InboxStore(InboxQueries):
         *,
         visible_to_user: bool = False,
         include_preview: bool = False,
+        include_affinity: bool = False,
     ) -> list[InboxConversation]:
         """按最后收到消息的顺序列出会话，最近的在前。"""
         return self._list_conversations(
             only_unread=False,
             visible_to_user=visible_to_user,
             include_preview=include_preview,
+            include_affinity=include_affinity,
         )
 
     def list_unread_conversations(self) -> list[InboxConversation]:
@@ -307,8 +311,10 @@ class InboxStore(InboxQueries):
         only_unread: bool,
         visible_to_user: bool = False,
         include_preview: bool = False,
+        include_affinity: bool = False,
     ) -> list[InboxConversation]:
         visibility = f" AND {USER_VISIBLE_INBOX_MESSAGE}" if visible_to_user else ""
+        affinity_projection = _affinity_projection(visibility) if include_affinity else ""
         first_unread = f"""(
             SELECT m.id FROM inbox_messages m
             WHERE m.conversation_id = c.id AND {_UNREAD}{visibility}
@@ -350,7 +356,8 @@ class InboxStore(InboxQueries):
         with closing(open_connection(self._path)) as database:
             rows = database.execute(
                 f"SELECT c.*, {unread_count} AS unread_count, m.id AS last_message_id, m.timestamp"
-                f"{preview_projection}{avatar_projection} FROM inbox_conversations c"
+                f"{preview_projection}{avatar_projection}{affinity_projection}"
+                " FROM inbox_conversations c"
                 " JOIN inbox_messages m ON m.id = (SELECT m.id FROM inbox_messages m"
                 f" WHERE m.conversation_id = c.id{visibility} ORDER BY m.id DESC LIMIT 1)"
                 f" {condition}"
@@ -369,6 +376,7 @@ class InboxStore(InboxQueries):
                     datetime.fromisoformat(row["timestamp"]),
                     preview or None,
                     row["avatar_message_id"] if visible_to_user else None,
+                    _conversation_affinity(row["affinity_evidence"]) if include_affinity else 0,
                 )
             )
         return conversations

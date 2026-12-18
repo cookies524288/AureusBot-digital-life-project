@@ -122,7 +122,9 @@ def register_inbox_routes(
         enabled = store is not None and allows_conversation is not None
         candidates: dict[ConversationKey, dict[str, Any]] = {}
         if store is not None and allows_conversation is not None:
-            rows = await asyncio.to_thread(store.list_conversations, visible_to_user=True)
+            rows = await asyncio.to_thread(
+                store.list_conversations, visible_to_user=True, include_affinity=True
+            )
             candidates = {row.key: asdict(row) for row in rows}
             for route, identifier, timestamp in await cached_routes():
                 key = ConversationKey(*route)
@@ -132,6 +134,7 @@ def register_inbox_routes(
                         "key": asdict(key),
                         "name": name,
                         "unread_count": 0,
+                        "conversation_affinity": 0,
                         "last_message_id": identifier,
                         "last_timestamp": timestamp,
                     }

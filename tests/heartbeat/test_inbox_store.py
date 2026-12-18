@@ -50,14 +50,80 @@ def test_visible_unread_count_uses_partial_index_only_for_catalog(
         store.list_conversations(visible_to_user=True)
         store.list_conversations()
         store.list_unread_conversations()
-    visible, internal, unread = captured
+        store.list_conversations(visible_to_user=True, include_affinity=True)
+    visible, internal, unread, scored = captured
     index = "inbox_messages_visible_incoming"
-    assert visible.count(index) == 1
+    assert visible.count(index) == scored.count(index) == 1
     assert index not in internal and index not in unread
+    assert all("affinity_evidence" not in statement for statement in (visible, internal, unread))
     with closing(open_connection(path, read_only=True)) as connection:
-        plan = connection.execute("EXPLAIN QUERY PLAN " + visible).fetchall()
+        plan = connection.execute("EXPLAIN QUERY PLAN " + scored).fetchall()
     (lookup,) = [row["detail"] for row in plan if index in row["detail"]]
     assert "SEARCH" in lookup and "conversation_id=?" in lookup and "rowid>?" in lookup
+    (window,) = [row["id"] for row in plan if row["detail"] == "CO-ROUTINE recent"]
+    assert any(
+        row["parent"] == window
+        and "SEARCH" in row["detail"]
+        and "conversation_id=?" in row["detail"]
+        for row in plan
+    )
+
+
+def test_affinity_reads_only_trusted_exchanges_on_the_same_route(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", _clock())
+    first = store.add(_message(1))
+    assert first
+    store.add_delivered(_message(2), sender_name="Other account")
+    assert store.list_conversations(include_affinity=True)[0].conversation_affinity == 0
+    store.add_delivered(replace(_message(3), sender_id="receiver"), sender_name="Bot")
+    store.add(_message(4, verified=False))
+    store.add(replace(_message(5), sender_id="receiver"))
+    store.archive(_message(6), sender_name="", conversation_name="", notice=True)
+    store.archive(_message(7), sender_name="", conversation_name="", notice=False)
+    store.add_delivered(replace(_message(8), sender_id="receiver"), sender_name="Bot")
+    store.add(replace(_message(9), trust=TrustLevel.VERIFIED_USER))
+    store.add(replace(_message(10), route=MessageRoute("other", "group", "1", "10")))
+    store.add_delivered(replace(_message(11, "2"), sender_id="receiver"), sender_name="Bot")
+
+    original = store.list_conversations()
+    scored = store.list_conversations(include_affinity=True)
+    assert [replace(row, conversation_affinity=0) for row in scored] == original
+    assert [row.conversation_affinity for row in scored] == [0, 0, 10]
+    store.mark_recalled(first.conversation, "9")
+    assert store.list_conversations(include_affinity=True)[-1].conversation_affinity == 5
+
+
+def test_affinity_uses_receipt_gap_and_legacy_timestamp(tmp_path: Path) -> None:
+    clock = _clock()
+    path = tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    store.add(_message(1))
+    clock.advance(timedelta(minutes=30))
+    store.add_delivered(
+        replace(_message(2), sender_id="receiver", source_timestamp=1), sender_name="Bot"
+    )
+    clock.advance(timedelta(minutes=30, microseconds=1))
+    store.add(_message(3))
+    with closing(open_connection(path)) as database, database:
+        database.execute("UPDATE inbox_messages SET received_at = NULL WHERE id = 1")
+    assert store.list_conversations(include_affinity=True)[0].conversation_affinity == 5
+
+
+def test_affinity_caps_and_limits_visible_records_before_direction_filter(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", _clock())
+    for index in range(23):
+        if index % 2:
+            store.add_delivered(replace(_message(index), sender_id="receiver"), sender_name="Bot")
+        else:
+            store.add(_message(index))
+    assert store.list_conversations(include_affinity=True)[0].conversation_affinity == 100
+    for index in range(23, 85):
+        store.archive(_message(index), sender_name="", conversation_name="", notice=True)
+    assert store.list_conversations(include_affinity=True)[0].conversation_affinity == 5
+    store.add(replace(_message(85), visibility=VisibilityScope.PRIVATE))
+    assert store.list_conversations(include_affinity=True)[0].conversation_affinity == 0
+    (visible,) = store.list_conversations(visible_to_user=True, include_affinity=True)
+    assert visible.conversation_affinity == 5
 
 
 def test_visible_unread_count_tracks_cursor_visibility_and_recalls(tmp_path: Path) -> None:

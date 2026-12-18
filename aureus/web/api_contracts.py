@@ -62,6 +62,7 @@ class InboxConversationResponse(BaseModel):
     unread_count: int
     last_message_id: int
     last_timestamp: datetime
+    conversation_affinity: int = Field(ge=0, le=100)
     last_message_preview: str | None = None
     avatar_message_id: int | None = None
 

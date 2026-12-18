@@ -136,6 +136,7 @@ def test_inbox_conversations_uses_cached_routes(
         assert [row["key"]["recipient_id"] for row in first["conversations"]] == ["2"]
         assert "last_message_preview" not in first["conversations"][0]
         assert "avatar_message_id" not in first["conversations"][0]
+        assert first["conversations"][0]["conversation_affinity"] == 0
         assert second == first
         assert len(calls) == 1
         rig.clock.advance(timedelta(seconds=59))
@@ -199,6 +200,8 @@ def test_catalog_previews_and_avatar_use_authorized_originals(tmp_path: Path) ->
         assert rows[private]["last_message_preview"] == "联系人戳了戳 Bot"
         assert rows[private]["avatar_message_id"] == contact.id
         assert rows[private]["unread_count"] == 1
+        assert rows[private]["conversation_affinity"] == 5
+        assert rows[temporary]["conversation_affinity"] == rows[group]["conversation_affinity"] == 0
         assert rows[group]["last_message_preview"] == "群名片：群聊内容"
         assert rows[group]["avatar_message_id"] is None
         assert rows[temporary]["avatar_message_id"] is None
@@ -216,6 +219,7 @@ def test_catalog_previews_and_avatar_use_authorized_originals(tmp_path: Path) ->
         assert catalog()[private]["last_message_preview"] == "回信 " + "长" * 76 + "…"
         store.mark_recalled(private, "1")
         assert catalog()[private]["avatar_message_id"] is None
+        assert catalog()[private]["conversation_affinity"] == 0
         allowed.remove(private)
         assert private not in catalog()
     finally:
@@ -274,6 +278,7 @@ def test_inbox_conversations_scans_are_bounded(
         assert second == first
         assert [row["key"]["recipient_id"] for row in first["conversations"]] == ["2"]
         assert first["archives"][0]["archive"] == "timeline"
+        assert "conversation_affinity" not in first["archives"][0]
         assert calls == {"routes": 1, "page": 0}
     finally:
         rig.close()
