@@ -13,10 +13,6 @@
 .prompts-page :is(.ui-input, .ui-select, .ui-textarea) { width: 100%; }
 .prompts-editor textarea { min-height: 18rem; font-family: var(--font-mono); resize: vertical; }
 .prompts-editor textarea[readonly] { background: var(--surface-2); color: var(--text-2); }
-.prompts-entries .prompts-empty {
-  margin: 0; padding: var(--layout-page-y) var(--space-md); text-align: center; color: var(--text-2);
-  border: 1px dashed var(--rule); border-radius: var(--radius-panel);
-}
 @media (max-width: 640px) {
   .prompts-layout { grid-template-columns: minmax(0, 1fr); }
   .prompts-entries { max-height: 24vh; }

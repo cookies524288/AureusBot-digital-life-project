@@ -75,6 +75,5 @@
 .monitor-feed .console-timeline-details>div { display:block; padding:0; }
 .monitor-feed .console-timeline-details dt { font-weight:600; color:inherit; }
 .monitor-feed .console-timeline-details dd { margin:0 0 var(--space-xs) var(--layout-row-pad-x); }
-.monitor-empty { text-align:center; padding:var(--layout-page-y) var(--space-md); border:1px dashed var(--rule); border-radius:var(--radius-panel); color:var(--text-2); }
 .monitor-status-content .monitor-unavailable { display:flex; gap:var(--layout-inline-gap); padding:var(--layout-row-pad-x) var(--space-md);
   border-radius:var(--radius-control); background:var(--gold-soft); color:var(--monitor-info); font-size:var(--text-label); }

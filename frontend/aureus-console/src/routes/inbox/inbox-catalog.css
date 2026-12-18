@@ -1,6 +1,5 @@
 .inbox-catalog {min-width:0}
-.inbox-catalog-header {position:relative;display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:var(--space-md);margin-bottom:var(--layout-header-gap)}
-.inbox-catalog-header::after {content:'';position:absolute;inset-inline:0;bottom:-8px;height:2px;pointer-events:none;background:linear-gradient(90deg,var(--shell-stitch) 16px,transparent 16px 19px,var(--shell-stitch) 19px) left bottom/22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom/100% 1px no-repeat}
+.inbox-catalog-header {display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:var(--space-md);margin-bottom:var(--layout-header-gap)}
 .inbox-catalog-header h1 {font-size:var(--text-h1);margin:0}
 .inbox-catalog-tiles {display:flex;flex-wrap:wrap;align-items:stretch;gap:var(--space-md)}
 .inbox-catalog-tiles p {width:100%;margin:0;color:var(--text-2)}

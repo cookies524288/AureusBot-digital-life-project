@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Button, IconButton, Inline, Input, ScrollEdge, SearchField } from '../../ui'
+import { Badge, Button, IconButton, Inline, Input, ScrollEdge, SearchField } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
@@ -74,14 +74,14 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
         const card = profile?.group_cardname ?? profile?.original?.group_cardname
         return <article className="ui-card" key={item.entry_type === 'profile' ? `profile-${item.id}` : `person-${item.person_id}`}>
           <Inline className="console-profile-actions">
-            <span className="console-profile-type" data-type={item.entry_type}>{profile ? '画像' : '人物'}</span>
+            <Badge tone={profile ? 'accent' : 'neutral'} data-type={item.entry_type}>{profile ? '画像' : '人物'}</Badge>
             <button className="ui-nav-item" type="button" onClick={() => setEditing(item)}>{profileTitle(item)}</button>
             {item.entry_type === 'person' ? <span>暂无画像</span> : item.pending_reason && <span>待关联</span>}
           </Inline>
           <p>{profile ? profile.summary || profile.impression || '暂无画像正文' : '人物档案已建立，画像会在聊天整理后出现。'}</p>
-          <small>{item.entry_type === 'person' ? <><span className="console-profile-tag">人物档案</span>{item.first_seen && <time dateTime={item.first_seen}>{profileTime(item.first_seen)}</time>}</> : <>
-            <span className="console-profile-tag">{profile?.profile_version == null ? '版本暂无' : `v${profile.profile_version}`}</span><span>更新 {profileTime(profile?.occurred_at)}</span>
-            {card != null && card !== '' && <span className="console-profile-tag">群名片 {readableProfile(card)}</span>}
+          <small>{item.entry_type === 'person' ? <><Badge truncate>人物档案</Badge>{item.first_seen && <time dateTime={item.first_seen}>{profileTime(item.first_seen)}</time>}</> : <>
+            <Badge truncate>{profile?.profile_version == null ? '版本暂无' : `v${profile.profile_version}`}</Badge><span>更新 {profileTime(profile?.occurred_at)}</span>
+            {card != null && card !== '' && <Badge truncate>群名片 {readableProfile(card)}</Badge>}
           </>}</small>
         </article>
       })}

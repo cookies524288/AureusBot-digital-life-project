@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import {
-  Badge, Button, Dialog, Disclosure, Drawer, Field, FormRow, Grid, Inline, Input, PageFrame, Progress, Select, Stack, Switch, Tabs, type TabItem,
+  Badge, Button, Dialog, Disclosure, Drawer, EmptyState, Field, FormRow, Grid, Inline, Input, PageFrame, Progress, Select, Stack, Switch, Tabs, type TabItem,
 } from './index'
 import { ModalSurface } from './Dialog'
 import { tabForKey } from './Tabs'
@@ -204,6 +204,17 @@ test('按下下一项方向键时 Tabs 转移焦点，并请求切换关联面�
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+test('compact loading messages retain status semantics without changing full empty states', () => {
+  const loading = renderToStaticMarkup(<EmptyState compact role="status" title="正在读取时间线…" />)
+  expect(loading).toContain('data-compact="true"')
+  expect(loading).toContain('role="status"')
+  expect(loading).toContain('正在读取时间线…')
+  const full = renderToStaticMarkup(<EmptyState title="暂无内容" description="请稍后查看" />)
+  expect(full).not.toContain('data-compact')
+  expect(full).not.toContain('role="status"')
+  expect(full).toContain('请稍后查看')
 })
 
 test('Badge、Progress 与 Disclosure 保留文本、原生进度和展开语义', () => {

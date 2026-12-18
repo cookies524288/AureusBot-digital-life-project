@@ -221,7 +221,7 @@ return {
                 PROBE
                 + """
 const editor = '<div class="models-catalog"><button class="ui-btn" data-motion-press="none">选择厂商模型</button>' +
-  '<div class="models-catalog-options"><button class="ui-btn ui-btn-ghost" data-motion-press="none" role="option">合成模型</button></div></div>' +
+  '<div class="ui-picker-panel"><div role="listbox"><button class="ui-btn ui-btn-ghost" data-motion-press="none" role="option">合成模型</button></div></div></div>' +
   '<div class="models-model-foot"><button class="ui-btn ui-btn-primary">保存模型</button></div>';
 return {
   action: probe('models-editor', editor, '.models-model-foot button'),
@@ -256,9 +256,9 @@ return {
     '.console-page-header button'),
   node: probe('organ-flow', '<button class="organ-flow-node">CORE</button>', 'button'),
   picker: probe('organ-editor-drawer',
-    '<div class="organ-picker"><span class="ui-select-wrap"><button class="ui-btn" data-motion-press="none">＋ 添加模型</button></span></div>', '.organ-picker button'),
+    '<div class="organ-picker"><span class="ui-select-wrap"><button class="ui-btn" data-motion-press="none">添加模型</button></span></div>', '.organ-picker button'),
   pickerOption: probe('organ-editor-drawer',
-    '<div class="organ-picker-panel"><button class="ui-btn ui-btn-ghost" data-motion-press="none" role="option">合成模型</button></div>', '[role=option]'),
+    '<div class="ui-picker-panel"><div role="listbox"><div role="group"><button class="ui-btn ui-btn-ghost" data-motion-press="none" role="option">合成模型</button></div></div></div>', '[role=option]'),
 };
 """,
             ),

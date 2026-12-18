@@ -1,4 +1,4 @@
-import { Button, IconButton, Select, Input, Stack } from '../../ui'
+import { Button, EmptyState, IconButton, Select, Input, Stack } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
@@ -93,7 +93,7 @@ export default function OrgansPage() {
   const core = { id: null, label: 'CORE', content: <><strong>CORE</strong><span className="organ-flow-code">总控调度</span></> }
 
   return <section className="organ-page" aria-labelledby="organs-title">
-    <header className="console-page-header"><h1 id="organs-title">器官</h1>
+    <header className="console-page-header ui-header-stitch"><h1 id="organs-title">器官</h1>
       <IconButton icon="refresh" label="刷新器官" variant="ghost" data-motion-press="none" disabled={models.isFetching}
         onClick={() => void runActiveRequest(() => models.refetch())} /></header>
     {models.isPending && <p role="status">正在读取模型与器官配置…</p>}
@@ -171,8 +171,8 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
           <IconButton icon="close" variant="danger" label={`移除 ${model}`} disabled={blocked} onClick={() => change(current => ({ ...current,
             models: current.models.filter((_, row) => row !== index) }))} />
         </li>
-      })}</ol> : <p className="organ-binding-empty">{name === 'focus'
-        ? '未独立绑定模型时，依次使用 fast_model、utils。' : `${organLabel(name)}未配置模型`}</p>}
+      })}</ol> : <EmptyState compact title={name === 'focus'
+        ? '未独立绑定模型时，依次使用 fast_model、utils。' : `${organLabel(name)}未配置模型`} />}
       <BindingPicker view={view} name={name} organ={organ} disabled={blocked}
         choose={model => change(current => ({ ...current, models: [...current.models, model] }))} />
       <Button type="button" disabled={blocked || !organ.models.length} onClick={() => change(current => ({ ...current, models: [] }))}>清空模型</Button>

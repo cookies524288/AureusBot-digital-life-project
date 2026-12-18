@@ -1,4 +1,4 @@
-import { Button, Field, Inline, Input, ScrollEdge, Select, Stack, Switch } from '../../ui'
+import { Button, EmptyState, Field, Inline, Input, ScrollEdge, Select, Stack, Switch } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -112,7 +112,7 @@ export default function ModelsPage() {
   }
 
   return <section className="models-page" aria-labelledby="models-title">
-    <header className="models-header"><h1 id="models-title">模型库</h1>
+    <header className="models-header ui-header-stitch"><h1 id="models-title">模型库</h1>
       <span className="models-status" role="status">{saving ? '正在保存…' : saved ? '已保存' : '未修改'}</span>
     </header>
     {resource.isPending && <p role="status">正在读取模型配置…</p>}
@@ -189,9 +189,9 @@ export default function ModelsPage() {
               <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
             </Inline>
           </article>)}</Stack>}
-          {!models.length && <div className="models-empty">{data.config.providers.length
+          {!models.length && <EmptyState compact title={data.config.providers.length
             ? '没有匹配的模型。'
-            : '还没有厂商。先添加厂商，再添加模型。'}</div>}
+            : '还没有厂商。先添加厂商，再添加模型。'} />}
         </div>
       </div>
       {data.warnings.length > 0 && <ul aria-label="配置提醒">{data.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}

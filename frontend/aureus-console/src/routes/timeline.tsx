@@ -181,7 +181,7 @@ export default function Timeline() {
         <Button size="sm" type="button" onClick={olderError && data ? () => void loadOlder() : refresh}
           disabled={query.isFetching || loadingOlder}>重试</Button>
       </div>}
-      {query.isPending && <p className="console-page-empty" role="status">正在读取时间线…</p>}
+      {query.isPending && <EmptyState compact role="status" title="正在读取时间线…" />}
       {visibleData && <>
         <div className="console-timeline-more">{visibleData.next_before_id !== null && <Button size="sm"
           type="button" onClick={() => void loadOlder()} disabled={loadingOlder || query.isFetching}>

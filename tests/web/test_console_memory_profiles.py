@@ -248,6 +248,10 @@ set(jump, '1'); await sleep(16); jump.form.requestSubmit();
 await wait(() => text('第 1 / 2 页'), '跳页没有生效');
 set(search(), '合成群名片'); await sleep(16); search().form.requestSubmit();
 await wait(() => text('合成画像版本 2') && text('第 1 / 1 页'), '未按群名片查询');
+const profile = document.querySelector('.ui-badge[data-type=profile][data-tone=accent]');
+const tag = profile?.closest('article').querySelector('small .ui-badge');
+if (!tag || getComputedStyle(tag).textOverflow !== 'ellipsis')
+  throw Error('Profile type or compact metadata badge missing');
 versions().click();
 await wait(() => !text('合成画像版本 1') && text('合成画像版本 2'), '只看最新版本未生效');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('手机内容横向溢出');

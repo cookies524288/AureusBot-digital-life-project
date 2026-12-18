@@ -117,7 +117,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   }
 
   return <section className="inbox-catalog" aria-labelledby="inbox-catalog-title">
-    <header className="inbox-catalog-header">
+    <header className="inbox-catalog-header ui-header-stitch">
       <h1 id="inbox-catalog-title" ref={heading} tabIndex={-1}>{titles[showing]}</h1>
       {showing !== 'desktop' && <IconButton icon="home" label="返回平台桌面" onClick={() => enter('desktop')} />}
     </header>

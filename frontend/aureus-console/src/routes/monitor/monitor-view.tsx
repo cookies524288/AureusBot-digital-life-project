@@ -1,4 +1,4 @@
-import { Badge, Card, Disclosure, Grid, Inline, ScrollEdge, Stack } from '../../ui'
+import { Badge, Card, Disclosure, EmptyState, Grid, Inline, ScrollEdge, Stack } from '../../ui'
 import { useRef, type ReactNode } from 'react'
 import { useOverviewTilt } from '../overview-motion'
 import { formatRecordTime, type TimelinePage } from '../timeline-data'
@@ -52,7 +52,7 @@ function TodoCard({ todos }: { todos: ThoughtTodo[] }) {
       {todos.length > todoPreviewLimit && <Disclosure summary={`其余 ${todos.length - todoPreviewLimit} 项`}>
         <Stack gap="sm">{todos.slice(todoPreviewLimit).map(todo => <TodoRow key={todo.id} todo={todo} />)}</Stack>
       </Disclosure>}
-    </Stack> : <p className="monitor-empty">还没有想说或想问的事。</p>}
+    </Stack> : <EmptyState compact title="还没有想说或想问的事。" />}
   </StatusCard>
 }
 
@@ -95,7 +95,7 @@ export function FeedCard({ feed, data, notice }: {
       {data.records.length ? [...data.records].reverse().map(record =>
         <TimelineItem key={record.id} record={record.visibility === 'private' ? { ...record, visibility: 'user_only' } : record}
           inContext={false} feedbackId={record.recall_feedback_reply_id
-            ?? (record.recall_feedback_available ? record.id : null)} />) : <p className="monitor-empty">{feed.empty}</p>}
+            ?? (record.recall_feedback_available ? record.id : null)} />) : <EmptyState compact title={feed.empty} />}
     </div></ScrollEdge>}
   </StatusCard>
 }

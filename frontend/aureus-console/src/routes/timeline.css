@@ -30,7 +30,6 @@
 .console-timeline-page .console-summary-card {max-width:1120px;width:100%;margin:var(--space-md) auto 0;border-left:4px solid var(--stream-accent)}
 .console-timeline-page .console-summary-card h2 {margin:0 0 var(--layout-row-pad-x);font-size:var(--text-body)}
 .console-timeline-page .console-summary-card :is(h3,p) {margin:0;font-size:var(--text-body);line-height:1.6;color:var(--text-2)}
-.console-timeline-page .console-page-empty {padding:var(--layout-page-y) var(--space-md);border:1px dashed var(--rule);border-radius:var(--radius-panel);color:var(--text-2);margin:0}
 .console-timeline-toolbar {flex:none;border-top:1px solid var(--rule);background:var(--surface)}
 .console-timeline-toolbar-inner {display:flex;gap:var(--layout-stack-gap);align-items:center;flex-wrap:wrap;max-width:var(--layout-width-standard);margin-inline:auto;padding:var(--layout-row-pad-x) var(--layout-page-x) calc(var(--layout-card-gap) + env(safe-area-inset-bottom))}
 .console-timeline-toolbar-inner select {min-height:44px}

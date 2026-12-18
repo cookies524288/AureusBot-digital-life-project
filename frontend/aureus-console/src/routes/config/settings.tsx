@@ -391,7 +391,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   }
 
   return <section className={`inbox-qq-settings${full ? ' full-config-settings' : ''}`} aria-labelledby="inbox-qq-settings-title">
-    {full ? <div className="page-head full-config-head-row">
+    {full ? <div className="page-head full-config-head-row ui-header-stitch">
       <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></div>
       <Inline className="config-toolbar config-head-actions">
         <ThemeToggle />

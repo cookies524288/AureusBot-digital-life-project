@@ -868,7 +868,7 @@ const counts = () => [...directory.querySelectorAll('button')]
   .map(node => [node.firstElementChild.textContent, node.lastElementChild.textContent].join(':'))
   .join(';');
 const search = document.querySelector('input[type=search]');
-const empty = () => document.querySelector('.models-empty');
+const empty = () => document.querySelector('.models-main .ui-empty[data-compact]');
 check(counts() === '全部:2;North:1;South:1', '初始目录计数');
 await selectProvider('South');
 check(counts() === '全部:2;North:1;South:1', '选择单个厂商不改变全部计数');

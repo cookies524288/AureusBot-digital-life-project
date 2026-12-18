@@ -1,4 +1,4 @@
-import { Button, IconButton, Input, Select, Textarea } from '../../ui'
+import { Button, EmptyState, IconButton, Input, Select, Textarea } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
@@ -146,7 +146,7 @@ export default function PromptsPage() {
               }}>{(labelCounts.get(entry.label) ?? 0) > 1 ? `${organLabel(group)} · ${entry.label}` : entry.label}</Button>)}
             </div>
           </section>)}
-          {!entries.length && <p className="prompts-empty">没有匹配的提示词。</p>}
+          {!entries.length && <EmptyState compact title="没有匹配的提示词。" />}
         </div>
       </div>
       {template && source !== undefined && <div className="ui-card prompts-editor">

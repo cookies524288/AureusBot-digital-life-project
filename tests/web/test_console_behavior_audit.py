@@ -154,8 +154,14 @@ def test_organ_model_picker_keeps_keyboard_order_at_scale(tmp_path: Path) -> Non
             browser,
             """
 (await wait(() => document.querySelector('button[data-organ=replyer]'), '回复器')).click();
-(await wait(() => button('＋ 添加模型'), '选择模型')).click();
+const trigger = await wait(() => button('添加模型'), 'Binding picker');
+if (!trigger.querySelector('.ui-icon[aria-hidden=true]')) throw Error('Missing shared icon');
+trigger.click();
 const input = await wait(() => document.querySelector('.organ-picker input'), '搜索框');
+const panel = input.closest('.ui-picker-panel');
+const list = panel.querySelector('[role=listbox]');
+if (list.scrollHeight <= list.clientHeight || getComputedStyle(list).overflowY !== 'auto')
+  throw Error('Model groups should scroll inside the panel');
 const options = () => [...document.querySelectorAll('.organ-picker [role=option]')];
 const selected = () => document
  .getElementById(input.getAttribute('aria-activedescendant'))?.textContent;

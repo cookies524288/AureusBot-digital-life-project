@@ -119,6 +119,9 @@ def test_text_candidate_real_edit_lifecycle_and_graph_callback(
             INPUT
             + """
 await wait(ready, '文字目录');
+if (!row('段落原文 00').querySelector('.ui-badge[data-type=paragraphs][data-tone=accent]') ||
+    !row('事实原文').querySelector('.ui-badge[data-type=fact_claims][data-tone=ok]'))
+  throw Error('Paragraph and fact badges lost their distinct tones');
 await wait(() => document.activeElement === search(), '聚焦搜索');
 button('下一页').click(); await wait(() => text('第 2 / 5 页'), '下一页');
 const jump = document.querySelector('[inputmode=numeric]');

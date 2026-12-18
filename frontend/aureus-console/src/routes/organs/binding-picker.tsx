@@ -1,4 +1,5 @@
 import { Button, Input } from '../../ui'
+import { Icon } from '../../ui/icons/Icon'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { availableModels } from './organ-data'
 import type { ModelsView, Organ } from '../models/models-data'
@@ -35,8 +36,8 @@ export function BindingPicker({ view, name, organ, disabled, choose }: {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }}>
     <span className="ui-select-wrap"><Button data-motion-press="none" ref={trigger} type="button" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
-      disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(-1) }}>＋ 添加模型</Button></span>
-    {open && !disabled && <div className="organ-picker-panel"><Input ref={input} type="search" role="combobox" aria-expanded="true"
+      disabled={disabled} onClick={() => { setOpen(!open); setSearch(''); setActive(-1) }}><Icon name="plus" />添加模型</Button></span>
+    {open && !disabled && <div className="ui-picker-panel"><Input ref={input} type="search" role="combobox" aria-expanded="true"
       aria-label="搜索模型名称或模型厂商" placeholder="搜索模型名称或模型厂商" value={search} aria-controls={id}
       aria-activedescendant={active >= 0 ? optionId(active) : undefined} onChange={event => { setSearch(event.target.value); setActive(-1) }}
       onKeyDown={event => {

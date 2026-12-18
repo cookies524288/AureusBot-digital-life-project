@@ -62,7 +62,7 @@ export function CatalogPicker({ models, current, onChoose }: {
         if (open) close()
         else { setQuery(''); setActive(models.indexOf(current)); setOpen(true) }
       }}>选择厂商模型</Button>
-    {open && <div className="models-catalog-panel">
+    {open && <div className="ui-picker-panel">
       <Input ref={search} type="search" role="combobox" aria-label="搜索厂商模型" aria-autocomplete="list" aria-expanded="true"
         aria-controls={id} aria-activedescendant={matching[active] === undefined ? undefined : option(active)} value={query}
         onChange={event => {
@@ -70,7 +70,7 @@ export function CatalogPicker({ models, current, onChoose }: {
           setQuery(text)
           setActive(models.filter(name => name.toLowerCase().includes(text.trim().toLowerCase())).indexOf(current))
         }} onKeyDown={handleKey} />
-      <div id={id} ref={list} className="models-catalog-options" role="listbox" aria-label="厂商可选模型">
+      <div id={id} ref={list} role="listbox" aria-label="厂商可选模型">
         {matching.map((identifier, index) => <Button variant="ghost" data-motion-press="none" type="button" key={identifier} role="option" tabIndex={-1}
           id={option(index)} aria-selected={identifier === current} data-active={index === active || undefined}
           onMouseDown={event => event.preventDefault()} onClick={() => choose(identifier)}>{identifier}</Button>)}

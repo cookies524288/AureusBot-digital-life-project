@@ -132,7 +132,10 @@
   padding-bottom: 12px;
 }
 
-.ui-page-header::after {
+/* Keep sticky positioning on custom headers with their own layout. */
+:where(.ui-header-stitch) { position: relative; }
+.ui-page-header::after,
+.ui-header-stitch::after {
   content: '';
   position: absolute;
   inset-inline: 0;
@@ -143,6 +146,7 @@
     linear-gradient(90deg, var(--mat-divider-stitch) 16px, transparent 16px 19px, var(--mat-divider-stitch) 19px) left bottom / 22px 2px no-repeat,
     linear-gradient(90deg, var(--mat-divider-color), transparent 85%) left bottom / 100% 1px no-repeat;
 }
+.ui-header-stitch::after { bottom: calc(-1 * var(--space-xs-plus)); }
 
 .ui-page-header-main {
   min-width: 0;
@@ -216,6 +220,32 @@
 }
 
 .ui-select-sm { font-size: var(--text-meta); }
+
+/* Searchable single and grouped lists share a surface and option feedback. */
+.ui-picker-panel {
+  margin-top: var(--space-2xs);
+  padding: var(--space-xs);
+  border: 1px solid var(--mat-field-border);
+  border-radius: var(--mat-field-radius);
+  background: var(--mat-field-bg);
+  box-shadow: var(--shadow-offset);
+}
+.ui-picker-panel [role='listbox'] {
+  max-height: 14rem;
+  overflow: auto;
+}
+.ui-picker-panel [role='option'] {
+  display: block;
+  width: 100%;
+  padding: var(--space-xs) var(--space-xs-plus);
+  border: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.ui-picker-panel [role='option'][data-active] {
+  background: var(--mat-nav-item-active-bg);
+  color: var(--mat-nav-item-active-text);
+}
 
 @supports (appearance: base-select) and selector(::picker(select)) {
   .ui-select:not([multiple]),
@@ -382,6 +412,18 @@
   border: 1px dashed var(--rule);
   border-radius: var(--radius-panel);
   background: var(--surface);
+}
+
+.ui-empty[data-compact] {
+  padding: var(--layout-page-y) var(--space-md);
+  background: transparent;
+}
+
+.ui-empty[data-compact] .ui-empty-title {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
 }
 
 .ui-empty-icon {
@@ -717,6 +759,13 @@ dialog::backdrop {
   color: var(--ui-tone-text);
   font-size: var(--text-meta);
   overflow-wrap: anywhere;
+}
+
+.ui-badge[data-truncate] {
+  display: inline-block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 :is(.ui-badge, .ui-notice-surface) {

@@ -1,11 +1,9 @@
 .console-overview-page {
   --signal: var(--mat-overview-signal);
   --signal-track: var(--mat-overview-ring-color);
-  --ov-stitch: color-mix(in srgb, var(--gold) 24%, var(--rule));
   width: 100%; max-width: 1280px; margin-inline: auto; font-size: var(--text-body); line-height: 1.7;
 }
-.ov-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--layout-section-gap); }
-.ov-head::after { content: ''; position: absolute; inset-inline: 0; bottom: -8px; height: 2px; pointer-events: none; background: linear-gradient(90deg,var(--ov-stitch) 16px,transparent 16px 19px,var(--ov-stitch) 19px) left bottom / 22px 2px no-repeat,linear-gradient(90deg,var(--rule),transparent 85%) left bottom / 100% 1px no-repeat; }
+.ov-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--layout-section-gap); }
 .ov-head h1 { margin: 0; font-size: var(--text-h1); line-height: 1.25; }
 .ov-meta { margin-top: var(--space-xs); color: var(--text-2); font-size: var(--text-meta); }
 .ov-meta b { color: var(--text); letter-spacing: .06em; }

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { Button, IconButton, Input, ScrollEdge, SearchField, Select, Switch } from '../../ui'
+import { Badge, Button, IconButton, Input, ScrollEdge, SearchField, Select, Switch } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
@@ -20,6 +20,7 @@ import './text.css'
 export { TEXT_MEMORY_PATH } from './paths'
 
 const initialSelection: TextSelection = { search: '', category: '', showDisabled: false, removed: false, page: 0 }
+const categoryTones = { paragraphs: 'accent', episodes: 'danger', fact_claims: 'ok' } as const
 
 export default function TextMemoryView({ focusSearch = true, hideHeading = false, homeView = false, openGraph }: {
   focusSearch?: boolean; hideHeading?: boolean; homeView?: boolean; openGraph?: (search: string) => void
@@ -166,12 +167,12 @@ function TextCard({ item, open, changed }: {
   return <article className="ui-card" data-memory-id={memoryId(item)} data-removed={item.is_removed || undefined}>
       <div className="console-text-card-main">
         <div className="console-text-card-head">
-          <span className="console-text-type" data-type={category}>{type}</span>
+          <Badge tone={categoryTones[category]} data-type={category}>{type}</Badge>
           <button className="ui-nav-item" type="button" onClick={() => open('detail')}>{actor || type}</button>
           {item.is_removed ? <span className="console-text-card-status">已移除</span> : !item.is_recallable && <span className="console-text-card-status">未参与召回</span>}
         </div>
         <p>{summary}</p>
-        <small><span className="console-text-source" title={sourceLabel(item.source)}>{source}</span>{item.recorded_at && <time dateTime={item.recorded_at} title={profileTime(item.recorded_at)}>{time}</time>}</small>
+        <small><Badge truncate title={sourceLabel(item.source)}>{source}</Badge>{item.recorded_at && <time dateTime={item.recorded_at} title={profileTime(item.recorded_at)}>{time}</time>}</small>
       </div>
       <div className="console-text-card-actions">
         {item.is_removed ? <Button size="sm" onClick={() => open('restore')}>恢复</Button> : <>

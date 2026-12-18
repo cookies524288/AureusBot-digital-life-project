@@ -277,7 +277,7 @@ toggle.click();
             JS
             + """
 link('/organs').click(); await openOrgan('text_embedding');
-await clickDrawer('＋ 添加模型');
+await clickDrawer('添加模型');
 await clickDrawer('text-first');
 await wait(() => currentBindings().join() === 'text-first', '排入器官编辑');
 """,
@@ -449,10 +449,10 @@ def test_organs_edits_are_ordered_and_failed_save_hides_previous_statistics(
             + """
 await openOrgan('text_embedding');
 await wait(() => drawer()?.querySelector('.organ-index-row'), '初始索引统计');
-await clickDrawer('＋ 添加模型');
+await clickDrawer('添加模型');
 await clickDrawer('text-first');
 await wait(() => currentBindings().join() === 'text-first', '第一次编辑');
-await clickDrawer('＋ 添加模型');
+await clickDrawer('添加模型');
 await clickDrawer('text-second');
 await wait(() => currentBindings().join() === 'text-first,text-second', '第二次编辑');
 if (drawer().querySelector('.organ-index-row') || text('配置已保存并读回')) {
