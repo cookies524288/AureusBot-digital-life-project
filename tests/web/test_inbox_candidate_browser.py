@@ -1058,6 +1058,112 @@ await wait(() => names.every((name, index) => {{
                 check_values(*expected)
 
 
+def test_session_edits_survive_independent_saves_and_live_reads(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, fixture, _sessions),
+        _console_browser(tmp_path / "browser", origin, 1280, 800) as browser,
+    ):
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+const baseFetch = window.fetch;
+const session = window.sessionTest = {
+  snapshot: {enabled:true, manual_prompt:'', learning_enabled:false, notes_locked:false,
+    notes:[{id:1,content:'原始注意事项',source:'user'}],
+    audit:[{id:2,action:'update',before_content:'旧值',after_content:'新值'}]},
+  writes: [], hold:false, denied:false,
+  type(index, value) {
+    const field = document.querySelectorAll('.session-settings textarea')[index];
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  },
+  draft(index) { return document.querySelectorAll('.session-settings textarea')[index].value; }
+};
+window.fetch = async (input, options) => {
+  const path = new URL(input, location.href).pathname;
+  if (!path.startsWith('/api/sessions/')) return baseFetch(input, options);
+  if (session.denied) return Response.json({detail:'无法访问本会话'}, {status:403});
+  if (options?.method && options.method !== 'GET') {
+    session.writes.push(path);
+    const body = JSON.parse(options.body || '{}');
+    if (path.endsWith('/settings')) Object.assign(session.snapshot, body);
+    if (path.endsWith('/notes')) {
+      session.snapshot.notes.push({id:3,content:body.content,source:'user'});
+      return Response.json({id:3});
+    }
+  }
+  if (session.hold) await new Promise(resolve => { session.release = resolve; });
+  return Response.json(session.snapshot);
+};
+""",
+        )
+        _navigate(browser, "/inbox")
+        _form(browser, GOOD)
+        activate(browser, "进入 QQ 会话")
+        _evaluate(browser, "await wait(() => text('群聊合成正文'), 'initial group thread');")
+        activate(browser, "打开「合成私聊」会话设置")
+        _evaluate(
+            browser,
+            """
+await wait(() => button('保存设置'), 'session settings');
+if (!text('群聊合成正文') || text('私聊合成正文')) throw Error('gear changed thread');
+const form = sessionTest;
+form.type(0, '提示词草稿');
+form.type(1, '新注意事项');
+form.hold = true;
+(await wait(() => button('保存注意事项'), 'note save')).click();
+await wait(() => form.release, 'held readback');
+form.type(0, '更新后的提示词');
+form.type(1, '下一条');
+form.hold = false; form.release();
+await wait(() => text('新注意事项') && button('保存设置'), 'saved note');
+if (form.draft(0) !== '更新后的提示词' || form.draft(1) !== '下一条')
+  throw Error('readback erased edits');
+button('保存设置').click();
+await wait(() => text('会话设置已保存。'), 'save settings');
+if (form.draft(1) !== '下一条') throw Error('settings erased note draft');
+form.type(0, '本地未提交');
+form.snapshot.enabled = false;
+form.snapshot.manual_prompt = '远程变更';
+""",
+        )
+        fixture.live.publish(
+            LiveEvent("inbox", {"session_settings": True, "conversation": PRIVATE})
+        )
+        _evaluate(
+            browser,
+            """
+await wait(() => !document.querySelector('.session-settings [role=switch]').checked,
+  'live setting');
+if (sessionTest.draft(0) !== '本地未提交' || sessionTest.draft(1) !== '下一条')
+  throw Error('live refresh erased drafts');
+button('清空草稿').click();
+""",
+        )
+        activate(browser, "编辑注意事项 1")
+        activate(browser, "取消编辑")
+        activate(browser, "移除注意事项 1")
+        activate(browser, "取消")
+        _evaluate(browser, "document.querySelector('.session-settings summary').click();")
+        activate(browser, "恢复此操作前")
+        activate(browser, "取消")
+        assert browser.evaluate("sessionTest.writes.length") == 2
+        browser.evaluate("sessionTest.denied = true")
+        fixture.live.publish(
+            LiveEvent("inbox", {"session_settings": True, "conversation": PRIVATE})
+        )
+        _evaluate(
+            browser,
+            """
+await wait(() => text('无法访问本会话') && !document.querySelector('.session-settings textarea'),
+  'revoked settings');
+if (text('原始注意事项')) throw Error('stale notes after revocation');
+""",
+        )
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -> None:
     with app_fixture(tmp_path) as (origin, fixture, sessions):
@@ -1066,7 +1172,15 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
             _navigate(browser, "/inbox")
             _form(browser, GOOD)
             _wait_head(browser, "平台桌面")
-            _evaluate(browser, "await wait(() => button('QQ'), 'platform tile');")
+            _evaluate(
+                browser,
+                """
+const qq = (await wait(() => button('QQ'), 'platform tile')).getBoundingClientRect();
+const space = button('QQ 空间').getBoundingClientRect();
+if (qq.x >= space.x || qq.height !== space.height || qq.width !== space.width ||
+    qq.top !== space.top || qq.height < 100) throw Error('unaligned platform tiles');
+""",
+            )
             screenshot = browser.command("Page.captureScreenshot", format="png")
             (tmp_path / f"inbox-platform-{width}.png").write_bytes(
                 base64.b64decode(screenshot["data"])
@@ -1127,9 +1241,20 @@ await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片�
             )
             _evaluate(
                 browser,
-                "const input = await wait(() => document.querySelector("
-                "'.inbox-retention input'), 'cleanup preview');"
-                f"input.value = {json.dumps(GOOD)};",
+                """
+const review = await wait(() => button('查看旧历史清理提议'), 'cleanup proposal');
+const pane = document.querySelector('.inbox-message-scroll');
+if (pane.clientHeight < pane.closest('.inbox-thread').clientHeight / 2 ||
+    document.querySelector('.inbox-retention input')) throw Error('proposal obscures messages');
+review.click();
+const input = await wait(() => document.querySelector('.inbox-retention dialog:modal input'),
+  'cleanup preview');
+if (!input.labels[0].innerText.includes('当前网页密码') || !text('原件水位 10') ||
+    !text('2 条本地收发原件') || !text('1 项关联图片向量')) throw Error('incomplete preview');
+input.value = 'synthetic-cancel';
+button('取消').click();
+await wait(() => !document.querySelector('.inbox-retention input'), 'cancel clears password');
+""",
             )
             if width == 390:
                 activate(browser, "返回会话列表")
@@ -1161,9 +1286,10 @@ await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片�
             )
             _evaluate(
                 browser,
+                "(await wait(() => button('查看旧历史清理提议'), 'fresh proposal')).click();"
                 "const input = await wait(() => document.querySelector('.inbox-retention input'),"
                 "'cleanup preview'); if (input.value) throw Error('stale password');"
-                f"input.value = {json.dumps(GOOD)}; input.form.requestSubmit();",
+                f"input.value = {json.dumps(GOOD)}; button('确认清理本地旧历史').click();",
             )
             _evaluate(
                 browser,

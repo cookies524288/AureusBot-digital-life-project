@@ -1,6 +1,8 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
+import { createConsoleQueryClient } from '../../lib/query'
 import { SessionSettingsDialog, sessionSettingsPath } from './session-settings'
 
 test('session settings use the complete route and the backend empty-group convention', () => {
@@ -13,11 +15,11 @@ test('session settings use the complete route and the backend empty-group conven
 
 test('session settings dialog renders loading state when opened', () => {
   const markup = renderToStaticMarkup(
-    createElement(SessionSettingsDialog, {
+    createElement(QueryClientProvider, { client: createConsoleQueryClient() }, createElement(SessionSettingsDialog, {
       conversation: { platform: 'qq', account_id: 'bot', kind: 'group', recipient_id: '42', temporary_group_id: null },
       open: true,
       onOpenChange: () => {},
-    }),
+    })),
   )
   expect(markup).toContain('会话设置')
 })

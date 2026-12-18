@@ -2,7 +2,7 @@ import { QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createLiveQueryUpdates } from './live-query'
-import { createConsoleQueryClient } from './query'
+import { createConsoleQueryClient, learningResourceKeys, queryKeys } from './query'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -72,6 +72,29 @@ test('收件箱更新会刷新总览的全局未读数', async () => {
   expect(state.client.getQueryData(key)).toBe('未读 2 条')
   updates.stop(); state.stop()
 })
+
+test.each([queryKeys.sessionSettings, learningResourceKeys.expression, learningResourceKeys.jargon].map(key => ({ key })))(
+  'session settings updates refresh $key, ordinary inbox messages do not', async ({ key }) => {
+    const state = watch(key, 'initial')
+    const updates = createLiveQueryUpdates(state.client)
+    state.client.setQueryData(learningResourceKeys.emoji, 'unchanged')
+    updates.onEvent({ type: 'event', topic: 'inbox' })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(state.read).not.toHaveBeenCalled()
+    state.write('updated')
+    for (let index = 0; index < 2; index++) {
+      updates.onEvent({ type: 'event', topic: 'inbox', data: { session_settings: true } })
+    }
+    await vi.advanceTimersByTimeAsync(250)
+    expect(state.read).toHaveBeenCalledOnce()
+    expect(state.client.getQueryData(key)).toBe('updated')
+    expect(state.client.getQueryState(learningResourceKeys.emoji)?.isInvalidated).toBe(false)
+    updates.onEvent({ type: 'event', topic: 'resync' })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(state.read).toHaveBeenCalledTimes(2)
+    updates.stop(); state.stop()
+  },
+)
 
 test('连续视野通知合并为一次快照读取', async () => {
   const key = ['monitor', 'pseudo-cli']

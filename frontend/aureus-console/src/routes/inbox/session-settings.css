@@ -1,0 +1,12 @@
+dialog.session-settings {width:min(92vw,36rem)}
+.session-title {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-close {flex:none}
+.session-settings .session-toggle {grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.session-settings :is(h3,p,ul) {margin:0}
+.session-settings h3 {font-size:var(--text-h3);padding-top:var(--layout-card-gap);border-top:1px solid var(--rule)}
+.session-settings p {white-space:pre-wrap;overflow-wrap:anywhere}
+.session-settings .session-empty {font-size:var(--text-label);color:var(--text-2)}
+.session-settings ul {list-style:none;padding:0}
+.session-settings .ui-list-row {display:grid;justify-items:start;gap:var(--space-xs)}
+.session-settings .ui-list-row .ui-inline {width:100%}
+.session-settings textarea {width:100%;resize:vertical;scroll-margin-top:5rem}

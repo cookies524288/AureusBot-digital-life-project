@@ -7,6 +7,7 @@ export const queryKeys = {
   overview: ['overview'],
   timeline: ['timeline'],
   inbox: ['inbox'],
+  sessionSettings: ['session-settings'],
   monitor: ['monitor'],
   config: ['config'],
   models: ['models'],

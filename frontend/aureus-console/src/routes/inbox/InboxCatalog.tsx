@@ -1,5 +1,5 @@
+import { Badge, Button, IconButton, Panel, ScrollEdge } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
-import { Badge, Button, ScrollEdge } from '../../ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -28,10 +28,11 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const query = useQuery(catalogOptions)
   const client = useQueryClient()
   const media = inboxMediaSession
-  const [settings, setSettings] = useState<ConversationEntry | null>(null)
+  const [settingsId, setSettingsId] = useState<string | null>(null)
   const [showSpace, setShowSpace] = useState(false)
   const space = useQuery({ ...qzoneStatusOptions, enabled: showSpace })
   const catalog = isAccessDenied(query.error) ? undefined : query.data
+  const settings = catalog?.conversations.find(entry => conversationId(entry) === settingsId)
   useInitialReadWait(query.isFetching, catalog !== undefined)
 
   const [view, setView] = useState<InboxView>('desktop')
@@ -50,6 +51,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const showing = missingSelection ? 'desktop' : view
 
   useEffect(() => { if (isAccessDenied(query.error)) media.clear() }, [media, query.error])
+  useEffect(() => { if (!settings) setSettingsId(null) }, [settings])
   const refreshAfterAvatarDenied = useCallback(() => {
     media.clear()
     void client.invalidateQueries({ queryKey: catalogKey, exact: true })
@@ -117,7 +119,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   return <section className="inbox-catalog" aria-labelledby="inbox-catalog-title">
     <header className="inbox-catalog-header">
       <h1 id="inbox-catalog-title" ref={heading} tabIndex={-1}>{titles[showing]}</h1>
-      {showing !== 'desktop' && <Button className="inbox-home" iconOnly type="button" aria-label="返回平台桌面" title="返回平台桌面" onClick={() => enter('desktop')}><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true"><path transform="rotate(-90 8 8)" d="M7 2h2v1h1v1h1v1h1v1h1v2h-2V7h-1V6H9v8H7V6H6v1H5v1H3V6h1V5h1V4h1V3h1z"/></svg></Button>}
+      {showing !== 'desktop' && <IconButton icon="home" label="返回平台桌面" onClick={() => enter('desktop')} />}
     </header>
     {query.isPending && <p role="status">正在读取平台会话…</p>}
     {query.error && <div role="alert"><p>{queryErrorMessage(query.error)}</p>
@@ -126,43 +128,46 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
     {(missingSelection || selectionLost) && <p role="status">原来的平台会话已不存在，已返回平台桌面。</p>}
     {catalog && showing === 'desktop' && <>
       <div className="inbox-catalog-tiles">
-      <p>点击图标进入会话；右键图标打开平台设置。</p>
-      <Button type="button" aria-expanded={showSpace} onClick={() => setShowSpace(value => !value)}>QQ 空间</Button>
-      {showSpace && <section aria-label="QQ 空间状态">
+        <p>点击 QQ 进入会话，右键或长按打开设置。</p>
+        <Button type="button" aria-label="进入 QQ 会话" title="右键或长按打开平台设置" aria-description="右键或长按打开平台设置" onClick={platformClick}
+          onPointerDown={event => {
+            configured.current = false
+            if (event.pointerType !== 'touch') return
+            cancelPress()
+            press.current = { left: event.clientX, top: event.clientY, ready: false, timer: setTimeout(() => {
+              if (press.current) press.current.ready = true
+            }, longPressMs) }
+          }} onPointerMove={event => {
+            if (press.current && Math.hypot(event.clientX - press.current.left, event.clientY - press.current.top) > maxMovePixels) cancelPress()
+          }} onPointerUp={event => { if (event.pointerType !== 'touch') cancelPress() }}
+          onPointerCancel={cancelPress} onPointerLeave={event => { if (event.pointerType !== 'touch') cancelPress() }}
+          onTouchEnd={event => {
+            const ready = press.current?.ready
+            cancelPress()
+            if (ready) { event.preventDefault(); openSettings() }
+          }}
+          onContextMenu={event => {
+            event.preventDefault()
+            if (press.current) return
+            if (!configured.current) openSettings()
+          }} onKeyDown={event => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+              event.preventDefault()
+              openSettings()
+              configured.current = false
+            }
+          }}><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges"><path d="M5 1h6v1h2v2h1v5h1v3h-2v2h1v1H9v-1H7v1H2v-1h1v-2H1V9h1V4h1V2h2z"/><path fill="var(--surface,#fff)" d="M5 5h2v2H5zm4 0h2v2H9zm-4 5h6v3H5z"/><path fill="#d17b33" d="M6 8h4v1H6z"/></svg>QQ</Button>
+        <Button aria-expanded={showSpace} onClick={() => setShowSpace(value => !value)}>
+          <Icon name="timeline" />QQ 空间
+        </Button>
+        {Boolean(catalog.archives?.length) && <Button type="button" onClick={() => enter('archive')}><ShellIcon name="inbox" />未归类历史</Button>}
+      </div>
+      {showSpace && <Panel className="inbox-space" role="region" aria-label="QQ 空间状态">
+        <h2>QQ 空间状态</h2>
         {space.isPending && <p role="status">正在读取 QQ 空间状态…</p>}
         {space.error && <p role="alert">{queryErrorMessage(space.error)}</p>}
         {space.data && <QzoneStatusPanel status={space.data} />}
-      </section>}
-      <Button type="button" aria-label="进入 QQ 会话" title="右键配置" aria-description="右键配置" onClick={platformClick}
-        onPointerDown={event => {
-          configured.current = false
-          if (event.pointerType !== 'touch') return
-          cancelPress()
-          press.current = { left: event.clientX, top: event.clientY, ready: false, timer: setTimeout(() => {
-            if (press.current) press.current.ready = true
-          }, longPressMs) }
-        }} onPointerMove={event => {
-          if (press.current && Math.hypot(event.clientX - press.current.left, event.clientY - press.current.top) > maxMovePixels) cancelPress()
-        }} onPointerUp={event => { if (event.pointerType !== 'touch') cancelPress() }}
-        onPointerCancel={cancelPress} onPointerLeave={event => { if (event.pointerType !== 'touch') cancelPress() }}
-        onTouchEnd={event => {
-          const ready = press.current?.ready
-          cancelPress()
-          if (ready) { event.preventDefault(); openSettings() }
-        }}
-        onContextMenu={event => {
-          event.preventDefault()
-          if (press.current) return
-          if (!configured.current) openSettings()
-        }} onKeyDown={event => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-            event.preventDefault()
-            openSettings()
-            configured.current = false
-          }
-        }}><svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges"><path d="M5 1h6v1h2v2h1v5h1v3h-2v2h1v1H9v-1H7v1H2v-1h1v-2H1V9h1V4h1V2h2z"/><path fill="var(--surface,#fff)" d="M5 5h2v2H5zm4 0h2v2H9zm-4 5h6v3H5z"/><path fill="#d17b33" d="M6 8h4v1H6z"/></svg>QQ</Button>
-      {Boolean(catalog.archives?.length) && <Button type="button" onClick={() => enter('archive')}><ShellIcon name="inbox" />未归类历史</Button>}
-      </div>
+      </Panel>}
     </>}
     {catalog && showing !== 'desktop' && !groups.length && <p role="status">{showing === 'qq' && !catalog.enabled
       ? 'QQ 收件箱未启用。可返回平台桌面，右键 QQ 图标打开平台设置。' : '暂无可查看的消息。'}</p>}
@@ -190,8 +195,8 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
                     {unread > 99 ? '99+' : unread}</Badge>}
                 </span>}
               </Button>
-              {conversation && <Button iconOnly variant="ghost" className="inbox-conversation-settings" type="button"
-                aria-label={`打开「${entry.name}」会话设置`} title="会话设置" onClick={() => setSettings(entry)}><Icon name="settings" /></Button>}
+              {conversation && <IconButton icon="settings" variant="ghost" className="inbox-conversation-settings" aria-haspopup="dialog"
+                label={`打开「${entry.name}」会话设置`} title="会话设置" onClick={() => setSettingsId(id)} />}
             </li>
           })}</ul>
         </section>)}
@@ -200,6 +205,6 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
         {readThread(selected, backToList)}
       </section>}
     </div>}
-    {settings && !('archive' in settings) && <SessionSettingsDialog key={conversationId(settings)} open conversation={settings.key} title={`会话设置 · ${settings.name}`} onOpenChange={() => setSettings(null)} />}
+    {settings && <SessionSettingsDialog key={settingsId} open conversation={settings.key} title={`会话设置 · ${settings.name}`} onOpenChange={() => setSettingsId(null)} />}
   </section>
 }

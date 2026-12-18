@@ -28,24 +28,31 @@ const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
   ['recall_tuning', [queryKeys.config, queryKeys.overview]],
 ])
 
+const inboxKeys = [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox, [...queryKeys.overview, 'snapshot'], [...queryKeys.monitor, 'pseudo-cli']]
+const languageKeys = [learningResourceKeys.jargon, learningResourceKeys.expression]
+const sessionKeys = [...inboxKeys, queryKeys.sessionSettings, ...languageKeys]
+
 const topicKeys = new Map<string, readonly QueryKey[]>([
   ['timeline', [queryKeys.timeline, queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]],
-  ['inbox', [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox, [...queryKeys.overview, 'snapshot'], [...queryKeys.monitor, 'pseudo-cli']]],
+  ['inbox', inboxKeys],
   ['round', [queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]],
   ['viewport', [[...queryKeys.monitor, 'pseudo-cli']]],
   ['resources', memoryKeys],
-  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.monitor,
+  ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.sessionSettings, queryKeys.monitor,
     queryKeys.config, queryKeys.models, queryKeys.organs, queryKeys.keys, queryKeys.persona,
     queryKeys.prompts, queryKeys.people, queryKeys.plugins, queryKeys.learning, ...memoryKeys]],
 ])
 
 const learningEventKeys = new Map<string, readonly QueryKey[]>([
-  ['language', [learningResourceKeys.jargon, learningResourceKeys.expression]],
+  ['language', languageKeys],
   ['expression', [learningResourceKeys.expression]],
   ['emoji', [learningResourceKeys.emoji]],
 ])
 
 function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
+  if (event.topic === 'inbox' && (event.data as { session_settings?: unknown } | undefined)?.session_settings === true) {
+    return sessionKeys
+  }
   if (event.topic === 'console') {
     const section = event.data && typeof event.data === 'object' ? (event.data as { section?: unknown }).section : undefined
     return typeof section === 'string' ? consoleSectionKeys.get(section) : undefined

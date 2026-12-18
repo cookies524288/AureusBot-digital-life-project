@@ -112,7 +112,7 @@ export default function ChatPage() {
     </div>}
     <form className="console-chat-compose" data-motion-module="" data-motion-composer="" onSubmit={send}>
       <label className="console-chat-label" htmlFor="console-chat-text">私聊消息</label>
-      <Textarea id="console-chat-text" ref={text} rows={1} placeholder="说点什么（Enter 发送，Shift+Enter 换行）" value={state.draft}
+      <Textarea id="console-chat-text" ref={text} rows={1} placeholder="说点什么…" title="Enter 发送，Shift+Enter 换行" value={state.draft}
         aria-describedby="console-chat-help" disabled={history.denied}
         onChange={event => channel.setDraft(event.currentTarget.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -121,7 +121,7 @@ export default function ChatPage() {
           }
         }} />
       <Button variant="primary" type="submit" disabled={!canSend} loading={Boolean(state.pending)}>
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor" fillRule="evenodd" shapeRendering="crispEdges"><path d="M12 1h3v3h-1v3h-1v3h-1v3h-1v2H9v-2H8v-2H7v-1H5V9H3V8H1V6h3V5h3V4h2V3h3zm0 3h-1v1h-2v1H6v1H4v1h3v1h1V8h1V7h1V6h1V5h1zm-2 5H9v2h1v-1h1V8h-1z" /></svg>
+        <Icon name="send" />
         {state.pending ? '等待入队确认…' : '发送'}</Button>
       <p id="console-chat-help" className={readingOlder ? 'console-chat-hint' : 'console-chat-label'}>{readingOlder ? '正在查看早期记录，返回最新消息后可发送。' : 'Enter 发送，Shift+Enter 换行'}</p>
     </form>

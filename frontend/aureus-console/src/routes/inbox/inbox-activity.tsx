@@ -68,7 +68,7 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   if (accessError) return null
   return <section className="inbox-activity" aria-label="Bot 活动">
     <header className="inbox-activity-head"><h3><ShellIcon name="callDetail" />调用详情</h3>
-      <span className="inbox-activity-state" role="status"><i className="ui-anim-activity-blink" aria-hidden="true" />{activity.error ? '重试中' : activity.isPending ? '同步中' : '实时'}</span></header>
+      <span className="inbox-activity-state" role="status"><i className="ui-anim-activity-blink" aria-hidden="true" />{activity.error || round.error ? '同步失败' : activity.isPending ? '同步中' : online ? '实时' : '实时连接已断开'}</span></header>
     {activity.isPending && <p role="status" className="ui-anim-shimmer-text">正在读取活动…</p>}
     {failureCount >= 3 && <p role="alert">实时读取失败。</p>}
     {activity.data && <RoundFlow records={activity.data.records} replyMonologues={activity.error ? undefined : activity.data.reply_monologues}

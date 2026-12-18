@@ -216,6 +216,18 @@ def test_console_chat_history_drafts_receipts_and_layout(
             """
 if (text('合成历史 00')) throw Error('首屏超过50条');
 const log = document.querySelector('.console-chat-log');
+const input = document.getElementById('console-chat-text');
+if (input.scrollHeight > input.clientHeight + 1 ||
+    !document.getElementById(input.getAttribute('aria-describedby')).textContent.includes('Shift+Enter'))
+  throw Error('composer prompt wraps or keyboard hint missing');
+chatDraft('输入长消息'.repeat(200)); await sleep(100);
+for (const flags of [{isComposing:true}, {shiftKey:true}]) {
+  input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, ...flags}));
+}
+if (chatControl.sends.length || input.scrollHeight <= input.clientHeight ||
+    log.getBoundingClientRect().bottom > input.getBoundingClientRect().top)
+  throw Error('long composing draft obscured the conversation or sent early');
+chatDraft(''); await sleep(100);
 log.scrollTop = 0; log.dispatchEvent(new Event('scroll'));
 const row = chatRows()[0];
 const key = row.dataset.chatEntry;
