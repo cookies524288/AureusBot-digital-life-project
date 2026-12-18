@@ -52,7 +52,7 @@ _HISTORY_CURRENT = """original.status = 'active'
     AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)"""
 _HISTORY_IN_CATALOG = f"""NOT coalesce(edit.is_bundle_removed, 0)
     AND NOT ({is_message_source("original.source_key")})"""
-_PERSON_CLUE_LIMIT = 10
+PERSON_CLUE_LIMIT = 10
 
 _TEXT_CATALOG = f"""
 WITH catalog AS (
@@ -144,7 +144,7 @@ def migrated_person_clues(
               AND original.recorded_at IS NOT NULL
               AND trim(coalesce(edit.edited_content, original.content)) != ''
             ORDER BY original.recorded_at DESC, original.id DESC LIMIT :limit""",
-        {"subjects": json.dumps(subjects), "now": now.timestamp(), "limit": _PERSON_CLUE_LIMIT},
+        {"subjects": json.dumps(subjects), "now": now.timestamp(), "limit": PERSON_CLUE_LIMIT},
     )
     return [row["text"] for row in rows]
 

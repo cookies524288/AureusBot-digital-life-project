@@ -16,6 +16,7 @@ from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.memory import MemoryIndex, SummaryScope
+from aureus.memory.resources import PERSON_CLUE_LIMIT
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
 from aureus.people.directory import RobotMark
 from aureus.people.social_ledger import THREAD_TOPIC_MAX, SocialLedger
@@ -252,18 +253,24 @@ def register_people_routes(
             }
             for link in people.person_account_links(person_id)
         ]
-        clues: list[str] = []
+        migrated: list[str] = []
         if memory is not None and (subjects := people.mapped_memory_subjects(person_id)):
             selected = memory.migrated_person_clues(subjects)
             if subjects == people.mapped_memory_subjects(person_id):
-                clues = selected
+                migrated = selected
+        clues: list[str] = []
+        if memory is not None and allows_profile_source is not None:
+            with memory.read_connection() as conn:
+                conn.execute("BEGIN")
+                facts = memory.profile_refresh_facts(conn, person_id, allows_profile_source)
+                clues = [text for _, text in facts]
         if not active(_token):
             raise HTTPException(401, "请先登录。")
         if refresh is not None and allows_profile_source is not None:
             item["profile_refresh"] = refresh.details(person_id, allows_profile_source)
             if not active(_token):
                 raise HTTPException(401, "请先登录。")
-        item["clues"] = clues
+        item["clues"] = list(dict.fromkeys([*clues, *migrated]))[:PERSON_CLUE_LIMIT]
         if social_ledger is not None:
             item["social_ledger"] = {
                 "open_threads": [

@@ -869,9 +869,9 @@ class PeopleDirectory:
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             condition = ""
             if person_ids is not None:
-                condition = f" AND id IN ({','.join('?' for _ in person_ids)})"
+                condition = f" WHERE id IN ({','.join('?' for _ in person_ids)})"
             people = conn.execute(
-                f"SELECT id, name FROM people WHERE kind='contact'{condition} ORDER BY id",
+                f"SELECT id, name FROM people{condition} ORDER BY id",
                 () if person_ids is None else person_ids,
             ).fetchall()
             sections = history.visible_profile_sections_many(
@@ -965,12 +965,12 @@ class PeopleDirectory:
         use_local_content: bool = True,
         include_linked: bool = True,
     ) -> tuple[Person, history.PersonRecallGroup] | None:
-        """在同一只读快照中核对联系人账号并读取其当前授权画像组。"""
+        """Resolve a registered speaker and their authorized profile in one snapshot."""
         self._require_open()
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
             person = self.find(platform, account_id, connection=conn)
-            if person is None or person.is_user:
+            if person is None:
                 return None
             person_ids = (
                 self.linked_person_ids(person.id, connection=conn)

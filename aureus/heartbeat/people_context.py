@@ -89,18 +89,23 @@ def format_people_context(
     return PEOPLE_CONTEXT_TEMPLATE.fill(people_records="\n".join(lines)) if lines else ""
 
 
-def _platform_line(profile: PersonPlatformProfile) -> str:
+def _platform_line(profile: PersonPlatformProfile, available: int) -> str:
     fields = (
         ("画像", profile.summary),
         ("印象", profile.impression),
         ("记忆点", profile.memory_points),
     )
     text = "；".join(f"{label}：{_quote(value)}" for label, value in fields if value)
-    return (
-        f"[平台 {_quote(profile.platform or '未知平台')} · 画像 #{profile.entry_id}] {text}"
-        if text
-        else ""
-    )
+    if not text:
+        return ""
+    prefix = f"[平台 {_quote(profile.platform or '未知平台')} · 画像 #{profile.entry_id}] "
+    room = available - len(prefix)
+    if len(text) > room:
+        # Keep the source and at least one character of the first field's value.
+        if room < text.index("：") + 3:
+            return ""
+        text = text[: room - 1] + "…"
+    return prefix + text
 
 
 def format_people_context_group(group: PersonRecallGroup, person_id: int, max_chars: int) -> str:
@@ -134,7 +139,7 @@ def format_people_context_group(group: PersonRecallGroup, person_id: int, max_ch
     if common:
         append(f"[人物公共资料] {common}")
     for profile in group.platforms:
-        append(_platform_line(profile))
+        append(_platform_line(profile, max_chars - size - int(bool(lines))))
     for entry in group.others:
         append(_line(entry, person_id, group=True))
     return PEOPLE_CONTEXT_TEMPLATE.fill(people_records="\n".join(lines)) if lines else ""

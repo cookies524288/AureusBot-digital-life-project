@@ -18,6 +18,7 @@ from aureus.heartbeat.conversation_round import (
     _DelegatedRecall,
     _Heard,
     _person_id_of,
+    _profile_speaker,
     _ReplyJob,
     _RoundRecall,
     _self_recall,
@@ -262,7 +263,9 @@ class ConversationRecall:
             [heard.record for heard in batch],
             load,
             with_profiles=profiles
-            and any(heard.record.actor_type is ActorType.PERSON for heard in batch),
+            and any(
+                heard.record.actor_type in (ActorType.PERSON, ActorType.USER) for heard in batch
+            ),
             with_impression=(
                 self._capabilities.has_fast_model
                 and self._memory_config.heuristic_impression_enabled
@@ -288,17 +291,21 @@ class ConversationRecall:
             return ()
         summaries: list[PersonProfileSummary] = []
         seen: set[int] = set()
+        route = key[0]
+        if route.platform == "qq" and route.kind == "group" and len(records) > 1:
+            accounts = set(self._people.user_accounts())
+            records = sorted(
+                records, key=lambda item: (route.platform, item.actor_id) not in accounts
+            )
         for record in records:
             person_id = _person_id_of(record)
             if (
-                record.actor_type is not ActorType.PERSON
+                record.actor_type not in (ActorType.PERSON, ActorType.USER)
                 or not record.actor_id
                 or record.visibility is not key[1]
                 or person_id is None
                 or person_id in seen
-                or record.metadata.get("qq_social_notice")
                 or record.metadata.get("channel") != key[0].platform
-                or (key[0].kind != "local" and record_route(record) != key[0])
             ):
                 continue
             try:
@@ -306,7 +313,7 @@ class ConversationRecall:
             except Exception as error:
                 logger.warning("启发式画像读取失败，原因类型：%s", type(error).__name__)
                 continue
-            if result is None or result[0].id != person_id:
+            if result is None or not _profile_speaker(record, route, result[0]):
                 continue
             person, group = result
             name = " ".join(person.name.split()).replace("【", "［").replace("】", "］")[:48]

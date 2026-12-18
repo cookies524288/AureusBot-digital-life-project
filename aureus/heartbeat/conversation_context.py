@@ -36,6 +36,7 @@ from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_round import (
     _Heard,
     _person_id_of,
+    _profile_speaker,
     _ReplyJob,
     _RoundTrace,
 )
@@ -189,11 +190,22 @@ class ConversationContext:
             and self._people_config.history_in_reply_enabled
         ):
             try:
+                record = job.messages[-1]
+                channel = record.metadata.get("channel")
+                if not isinstance(channel, str) or not record.actor_id:
+                    return None
+                person = await asyncio.to_thread(self._people.find, channel, record.actor_id)
+                if (
+                    person is None
+                    or person.id != job.person_id
+                    or not _profile_speaker(record, job.history_route, person)
+                ):
+                    return None
                 people_history = await asyncio.to_thread(
                     self._people.recall_group,
                     job.person_id,
                     limit=self._people_config.history_in_reply_limit,
-                    current_platform=job.messages[-1].metadata.get("channel"),
+                    current_platform=channel,
                     use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
                     use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
                 )

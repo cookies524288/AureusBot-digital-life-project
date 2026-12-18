@@ -80,6 +80,7 @@ from aureus.organs import (
     OrganResponse,
     join_prompt,
 )
+from aureus.people import Person
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -207,12 +208,50 @@ def _person_id_of(record: TimelineRecord) -> int | None:
     return None
 
 
+def _profile_speaker(record: TimelineRecord, route: ConversationKey | None, person: Person) -> bool:
+    """Match the registered speaker without promoting group chat to owner authority."""
+    if person.id != _person_id_of(record) or record.metadata.get("qq_social_notice"):
+        return False
+    if route is not None and route.kind != "local" and record_route(record) != route:
+        return False
+    trust = record.metadata.get("trust")
+    # QQ authenticates the sender, but grants owner commands only in private chat.
+    if not person.is_user or (route and route.platform == "qq" and route.kind == "group"):
+        return record.actor_type is ActorType.PERSON and trust == TrustLevel.VERIFIED_CONTACT
+    return (
+        record.actor_type is ActorType.USER
+        and trust == TrustLevel.VERIFIED_USER
+        and (
+            route is None
+            or (
+                route.kind in ("private", "local")
+                and route.temporary_group_id is None
+                and route.recipient_id == record.actor_id
+            )
+        )
+    )
+
+
 def _self_recall(text: str) -> bool:
     return "我说过" in text or (
         any(word in text for word in ("记得", "记不记得", "记住", "还记着"))
         and any(
             word in text
-            for word in ("我的", "我喜欢", "我爱", "我讨厌", "我以前", "我之前", "我叫")
+            for word in (
+                "我的",
+                "我喜欢",
+                "我爱",
+                "我讨厌",
+                "我以前",
+                "我之前",
+                "我叫",
+                "我最近",
+                "我前几天",
+                "我这几天",
+                "我这段时间",
+                "我在练",
+                "我在学",
+            )
         )
     )
 
