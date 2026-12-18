@@ -50,6 +50,54 @@ def _incoming(who: str, ref: str, *, group: bool = False) -> Perception:
     )
 
 
+@pytest.mark.parametrize(
+    ("actor", "sender", "scope", "metadata", "answered"),
+    [
+        (ActorType.USER, "", VisibilityScope.USER_ONLY, {}, True),
+        (ActorType.USER, "", VisibilityScope.GROUP, {}, False),
+        (ActorType.PERSON, "", VisibilityScope.USER_ONLY, {}, False),
+        (ActorType.USER, "unknown", VisibilityScope.USER_ONLY, {}, False),
+        (ActorType.USER, "", VisibilityScope.USER_ONLY, {"trust": "unverified"}, False),
+        (ActorType.USER, "", VisibilityScope.USER_ONLY, {"qq_social_notice": "reaction"}, False),
+        (ActorType.USER, "", VisibilityScope.USER_ONLY, {"direction": "recalled"}, False),
+        (
+            ActorType.USER,
+            "web-user",
+            VisibilityScope.USER_ONLY,
+            {"channel": "web", "trust": "verified_user"},
+            False,
+        ),
+    ],
+)
+async def test_legacy_private_answer_can_settle_but_never_authorize_a_channel(
+    env: Env,
+    actor: ActorType,
+    sender: str,
+    scope: VisibilityScope,
+    metadata: dict[str, str],
+    answered: bool,
+) -> None:
+    rig, _ = _setup(env)
+    sent = rig.timeline.append(
+        EVENT_MESSAGE,
+        "最近怎么样",
+        ActorType.ME,
+        visibility=VisibilityScope.USER_ONLY,
+        metadata={"initiative": True, "to_user": True, "channel": CHANNEL},
+    )
+    env.clock.advance(timedelta(minutes=1))
+    rig.timeline.append(EVENT_MESSAGE, "我在", actor, sender, visibility=scope, metadata=metadata)
+    rig.heartbeat.wake_up()
+    assert rig.heartbeat._last_user_contact is None
+    assert not rig.sent
+    results = rig.records(EVENT_INITIATIVE_RESULT)
+    if answered:
+        assert [r.metadata for r in results] == [{"message_id": sent.id, "answered": True}]
+    else:
+        assert not results
+        assert rig.heartbeat._initiative.state.pending_since == sent.timestamp
+
+
 @pytest.mark.parametrize("mode", ["qq", "local", "blocked", "recalled", "backlog"])
 async def test_restart_uses_latest_available_bound_private_original(env: Env, mode: str) -> None:
     rig, store = _setup(env)

@@ -8,7 +8,13 @@ from aureus.heartbeat import events
 from aureus.heartbeat.inbox_contact import InitiativeContacts
 from aureus.heartbeat.inbox_projection import effective_message_time
 from aureus.heartbeat.initiative import USER_TARGET, InitiativeState
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 
 _RESTORE_LIMIT = 50
 
@@ -85,6 +91,19 @@ def read_initiative_histories(
     }
 
 
+def _owner_reply(record: TimelineRecord, contacts: InitiativeContacts) -> bool:
+    # D285 recorded some owner replies without transport fields. They settle the
+    # pending outcome but provide no destination for a subsequent message.
+    if not record.metadata:
+        return (
+            record.actor_type is ActorType.USER
+            and record.visibility is VisibilityScope.USER_ONLY
+            and not record.actor_id
+            and bool(record.content.strip())
+        )
+    return contacts.local_contact(record) is not None
+
+
 def _history_for(
     timeline: TimelineDatabase,
     now: datetime,
@@ -119,7 +138,7 @@ def _history_for(
             for answer in answers
             if answer.timestamp <= now
             and effective_message_time(answer) <= now
-            and (contacts is None or target_key != USER_TARGET or contacts.local_contact(answer))
+            and (contacts is None or target_key != USER_TARGET or _owner_reply(answer, contacts))
         ]
     # Group outcomes never create personal backoff, as in the live settlement path.
     if target_key.startswith("group:"):
