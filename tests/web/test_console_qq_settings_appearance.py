@@ -238,10 +238,25 @@ confirm.click();
         )
         settings_value(browser, "当前网页密码", GOOD)
         activate_settings(browser, "保存设置")
-        _evaluate(browser, "await wait(() => text('未保存 0 项'), '单独保存平台头像');")
+        # Saving clears the draft before the config readback unlocks the fieldset.
+        _evaluate(
+            browser,
+            """
+await wait(() => text('配置已保存（改了 1 项）') && text('未保存 0 项') &&
+  document.querySelector('input[aria-label="平台会话 QQ 头像"]:enabled:not(:checked)'),
+  '平台头像已保存并回读');
+""",
+        )
         assert fixture.config_writes[-1][1]["changes"] == {"web": {"qq_avatars_enabled": False}}
         assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is False
         settings_value(browser, "平台会话 QQ 头像", True)
+        _evaluate(
+            browser,
+            """
+await wait(() => text('未保存 1 项') &&
+  document.querySelector('input[aria-label="平台会话 QQ 头像"]:checked'), '建立第二次平台草稿');
+""",
+        )
         _evaluate(browser, "link('/config').click();")
         activate_settings(browser, "表情与斗图")
         settings_value(browser, "正文后补发表情", False)
