@@ -37,13 +37,6 @@ function routeFixture(reducedMotion = false) {
   const preference = { matches: reducedMotion, addEventListener: vi.fn(), removeEventListener: vi.fn() }
   vi.stubGlobal('matchMedia', () => preference)
 
-  const styleTokens: Record<string, string> = {
-    '--motion-route': '400ms',
-    '--motion-route-skeleton': '180ms',
-    '--motion-route-blur': '8px',
-    '--motion-route-offset': '6px',
-    '--motion-route-ease': 'cubic-bezier(0.2, 0, 0, 1)',
-  }
   vi.stubGlobal('getComputedStyle', (node: { overflow?: string; filter?: string }) => ({
     display: 'block',
     visibility: 'visible',
@@ -58,7 +51,7 @@ function routeFixture(reducedMotion = false) {
     borderLeftWidth: '0px',
     boxShadow: 'none',
     lineHeight: '20px',
-    getPropertyValue: (name: string) => styleTokens[name] ?? '',
+    getPropertyValue: () => '',
   }))
 
   function layer() {
@@ -148,10 +141,12 @@ test('首屏就绪后焦点标题做光学对焦淡入，主体卡片清晰错�
   expect(route.title.animate).toHaveBeenCalledTimes(1)
   const [titleFrames, titleTiming] = route.title.animate.mock.calls[0]
   expect(titleTiming.delay).toBe(0)
-  expect(titleTiming.duration).toBeCloseTo(400 * 0.92)
-  expect(titleTiming.easing).toBe('cubic-bezier(0.2, 0, 0, 1)')
-  expect(titleFrames[0]).toMatchObject({ opacity: 0, filter: 'brightness(0.95) blur(8px)', scale: '0.985', translate: '0 4px' })
-  expect(titleFrames[1]).toMatchObject({ filter: 'brightness(0.95) blur(2.6px)', offset: 0.38 })
+  expect(titleTiming.duration).toBe(460)
+  expect(titleTiming.easing).toBe('cubic-bezier(0.28, 0.2, 0.23, 1)')
+  expect(titleFrames[0]).toMatchObject({ opacity: 0, filter: 'brightness(0.95) blur(5px)', scale: '0.997', translate: '0 11px' })
+  expect(titleFrames[1]).toMatchObject({
+    opacity: '0.88', filter: 'brightness(0.95) blur(1.4px)', scale: '0.999', translate: '0 1px', offset: 0.84,
+  })
   expect(titleFrames[2]).toMatchObject({ opacity: '1', filter: 'brightness(0.95)', scale: '1', translate: '0 0', offset: 1 })
 
   // 主体层：清晰无模糊，自上而下轻浮错峰，不重复动画卡片内部子节点
@@ -159,10 +154,11 @@ test('首屏就绪后焦点标题做光学对焦淡入，主体卡片清晰错�
   expect(route.cardBottom.animate).toHaveBeenCalledTimes(1)
   const [cardFrames, cardTiming] = route.card.animate.mock.calls[0]
   const [, cardBottomTiming] = route.cardBottom.animate.mock.calls[0]
-  expect(cardFrames[0]).toEqual({ opacity: 0, translate: '0 6px' })
-  expect(cardTiming.duration).toBeCloseTo(400 * 0.72)
-  expect(cardTiming.easing).toBe('cubic-bezier(0.2, 0, 0, 1)')
-  expect(cardBottomTiming.delay!).toBeGreaterThan(cardTiming.delay!)
+  expect(cardFrames[0]).toEqual({ opacity: 0, translate: '0 11px' })
+  expect(cardTiming.duration).toBe(400)
+  expect(cardTiming.easing).toBe(titleTiming.easing)
+  expect(cardTiming.delay).toBe(70)
+  expect(cardBottomTiming.delay).toBe(210)
 
   for (const staticPart of [route.page, route.container, route.button, route.icon, route.belowViewport, route.clipped]) {
     expect(staticPart.animate).not.toHaveBeenCalled()

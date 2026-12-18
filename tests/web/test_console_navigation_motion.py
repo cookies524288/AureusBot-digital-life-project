@@ -376,28 +376,35 @@ await wait(
   '等待时间线就绪');
 await wait(() => !route.hasAttribute('data-route-waiting'), '内容原位入场开始');
 const skeletonHidden = skeleton.hidden;
-const rootsStatic = [viewport, route].every(node =>
+const rootsStatic = [document.querySelector('.console-nav'), viewport, route].every(node =>
   !node.getAnimations().length && getComputedStyle(node).filter === 'none'
   && getComputedStyle(node).maskImage === 'none');
 const blurs = [...document.querySelectorAll('svg[data-aureus-route-blur] feGaussianBlur')];
-const effects = route.getAnimations({subtree: true}).map(animation => animation.effect);
-const focalEffects = effects.filter(effect => {
-  const frame = effect.getKeyframes()[0] ?? {};
-  return String(frame.filter ?? '').includes('blur(') && frame.scale;
-});
+const effects = route.getAnimations({subtree: true})
+  .filter(animation => !(animation instanceof CSSAnimation || animation instanceof CSSTransition))
+  .map(animation => animation.effect);
+const title = effects.find(effect => effect.target.id === 'console-timeline-title');
+const {duration, delay, easing} = title.getTiming();
+const focus = title.getKeyframes().map(frame => [
+  frame.offset, Number(frame.opacity), frame.filter, Number(frame.scale), frame.translate,
+]);
 const bodyEffects = effects.filter(effect => {
   const frame = effect.getKeyframes()[0] ?? {};
-  const transform = String(frame.transform ?? frame.translate ?? '');
-  return !String(frame.filter ?? '').includes('blur(') && transform !== '';
+  return frame.translate && !frame.scale && !frame.clipPath;
 });
 const bodyDelays = bodyEffects.map(effect => effect.getTiming().delay);
+const bodySharp = bodyEffects.every(effect =>
+  effect.getTiming().duration === 400 && effect.getTiming().easing === easing &&
+  effect.getKeyframes().every(frame => !frame.filter));
 await wait(() => !route.inert, '动画结束后恢复交互');
 return {
   skeletonHidden,
   rootsStatic,
   blurPools: blurs.length,
-  focalCount: focalEffects.length,
+  title: {duration, delay, easing, focus},
   bodyCount: bodyEffects.length,
+  bodySharp,
+  delayRange: [Math.min(...bodyDelays), Math.max(...bodyDelays)],
   bodyWaveCount: new Set(bodyDelays).size,
 };
 """,
@@ -406,9 +413,20 @@ return {
     assert result["skeletonHidden"]
     assert result["rootsStatic"]
     assert result["blurPools"] == 0
-    assert result["focalCount"] > 0
+    assert result["title"] == {
+        "duration": 460,
+        "delay": 0,
+        "easing": "cubic-bezier(0.28, 0.2, 0.23, 1)",
+        "focus": [
+            [0, 0, "blur(5px)", 0.997, "0px 11px"],
+            [0.84, 0.88, "blur(1.4px)", 0.999, "0px 1px"],
+            [1, 1, "none", 1, "0px"],
+        ],
+    }
     assert result["bodyCount"] > 0
-    assert result["bodyWaveCount"] > 1
+    assert result["bodySharp"]
+    assert result["delayRange"] == [70, 210]
+    assert 1 < result["bodyWaveCount"] <= 5
     _set_motion_preference(page, reduced=True)
     result = _evaluate(
         page,

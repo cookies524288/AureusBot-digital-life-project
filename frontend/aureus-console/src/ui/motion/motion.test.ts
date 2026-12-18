@@ -146,8 +146,9 @@ test('blur-reveal 仅对焦点标题做各向同性对焦模糊，主体卡片�
   expect(page.dataset.routeWaiting).toBeUndefined()
   expect(heading.animate).toHaveBeenCalledOnce()
   const [headingFrames, headingOptions] = heading.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
-  expect(headingFrames[0]).toMatchObject({ opacity: 0, filter: 'blur(8px)', scale: '0.985' })
-  expect(headingFrames[1]).toMatchObject({ filter: 'blur(2.6px)', offset: 0.38 })
+  expect(headingFrames[0]).toMatchObject({ opacity: 0, filter: 'blur(8px)', scale: '0.997', translate: '0 6px' })
+  expect(headingFrames[1]).toMatchObject({ filter: 'blur(2.2px)', scale: '0.999', offset: 0.84 })
+  expect(headingOptions.duration).toBe(368)
   expect(headingOptions.easing).toBe('cubic-bezier(0.2, 0, 0, 1)')
 
   expect(cardTop.animate).toHaveBeenCalledOnce()
@@ -156,7 +157,8 @@ test('blur-reveal 仅对焦点标题做各向同性对焦模糊，主体卡片�
   const [cardBottomFrames, cardBottomOptions] = cardBottom.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
   expect(cardTopFrames[0]).toEqual({ opacity: 0, translate: '0 6px' })
   expect(cardBottomFrames[0]).toEqual({ opacity: 0, translate: '0 6px' })
-  expect(Number(cardBottomOptions.delay)).toBeGreaterThan(Number(cardTopOptions.delay))
+  expect(cardTopOptions).toMatchObject({ delay: 56, duration: 320 })
+  expect(cardBottomOptions).toMatchObject({ delay: 196, duration: 320 })
 
   stop?.()
   expect(page.inert).toBe(false)
@@ -239,7 +241,8 @@ test('同框工具条子项按从右到左顺序做 clipPath 裁剪展开，且�
   const [firstFrames, firstOptions] = firstBtn.animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions]
   expect(lastFrames[0]).toEqual({ opacity: 0, clipPath: 'inset(0 0 0 100%)', translate: '12px 0' })
   expect(firstFrames[0]).toEqual({ opacity: 0, clipPath: 'inset(0 0 0 100%)', translate: '12px 0' })
-  expect(Number(lastOptions.delay)).toBeLessThan(Number(firstOptions.delay))
+  expect(lastOptions).toMatchObject({ delay: 24, duration: 288 })
+  expect(firstOptions).toMatchObject({ delay: 64, duration: 288 })
 
   stop?.()
 })

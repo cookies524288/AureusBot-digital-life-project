@@ -25,10 +25,10 @@ const maxScannedElements = 4000
 const maxFocalTargets = 8
 const maxBodyTargets = 48
 const bodyBandLimit = 5
-const defaultRouteDurationMs = 400
-const defaultFocusBlurPx = 10
-const defaultRouteOffsetY = 8
-const defaultRouteEase = 'cubic-bezier(0.2, 0, 0, 1)'
+const defaultRouteDurationMs = 500
+const defaultFocusBlurPx = 5
+const defaultRouteOffsetY = 11
+const defaultRouteEase = 'cubic-bezier(0.28, 0.2, 0.23, 1)'
 
 type ViewportBounds = Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>
 
@@ -175,17 +175,17 @@ function animateRouteLayers(page: HTMLElement, duration: number) {
 
   // 焦点层（主标题/核心头图）：GPU 原生各向同性模糊 + 微缩合焦，前半段先拉起透明度，后半段柔和收净模糊。
   const focalDuration = Math.round(duration * 0.92)
-  const focalOffset = Math.max(2, Math.round(offsetY * 0.65))
+  const focalOffset = Math.max(2, Math.round(offsetY))
   for (const [index, { element, filter, opacity }] of focalTargets.entries()) {
     const baseFilter = !filter || filter === 'none' ? '' : `${filter} `
     const restFilter = !filter || filter === 'none' ? 'none' : filter
     const blurFilter = `${baseFilter}blur(${blurPx}px)`
-    const midBlurFilter = `${baseFilter}blur(${(blurPx * 0.32).toFixed(1)}px)`
+    const midBlurFilter = `${baseFilter}blur(${(blurPx * 0.27).toFixed(1)}px)`
     const targetOpacity = Number.parseFloat(opacity || '1')
     const midOpacity = String(Number.isFinite(targetOpacity) ? Number((targetOpacity * 0.88).toFixed(3)) : 0.88)
     const frames: Keyframe[] = [
-      { opacity: 0, filter: blurFilter, scale: '0.985', translate: `0 ${focalOffset}px`, offset: 0 },
-      { opacity: midOpacity, filter: midBlurFilter, scale: '0.996', translate: '0 1px', offset: 0.38 },
+      { opacity: 0, filter: blurFilter, scale: '0.997', translate: `0 ${focalOffset}px`, offset: 0 },
+      { opacity: midOpacity, filter: midBlurFilter, scale: '0.999', translate: '0 1px', offset: 0.84 },
       { opacity, filter: restFilter, scale: '1', translate: '0 0', offset: 1 },
     ]
     const delay = index * 20
@@ -222,9 +222,9 @@ function animateRouteLayers(page: HTMLElement, duration: number) {
     const maxTop = bodyTargets[bodyTargets.length - 1].top
     const span = Math.max(1, maxTop - minTop)
     const bandCount = maxTop === minTop ? 1 : Math.min(bodyBandLimit, bodyTargets.length)
-    const startDelay = focalTargets.length ? Math.round(duration * 0.08) : 0
+    const startDelay = focalTargets.length ? Math.round(duration * 0.14) : 0
     const waveSpan = Math.min(140, Math.round(duration * 0.35))
-    const bodyDuration = Math.round(duration * 0.72)
+    const bodyDuration = Math.round(duration * 0.8)
 
     for (const { element, top, opacity } of bodyTargets) {
       const bandIndex = maxTop === minTop
