@@ -45,7 +45,7 @@ const actionPaths = {
   trash: 'M6 2h4v4h-4zM2 4h4v2h-4zM10 4h4v2h-4zM2 6h2v8h-2zM12 6h2v8h-2zM5 7h2v7h-2zM9 7h2v7h-2zM4 12h1v2h-1zM7 12h2v2h-2zM11 12h1v2h-1z',
   copy: 'M6 2h8v2h-8zM6 4h2v4h-2zM12 4h2v2h-2zM2 6h4v2h-4zM8 6h2v8h-2zM2 8h2v6h-2zM12 8h2v3h-2zM10 9h2v2h-2zM4 12h4v2h-4z',
   eye: 'M4 4h8v3h-8zM2 5h2v6h-2zM12 5h2v6h-2zM1 6h1v4h-1zM14 6h1v4h-1zM4 7h3v5h-3zM9 7h3v5h-3zM7 9h2v3h-2z',
-  edit: 'M11 2h3v1h-3zM10 3h3v1h-3zM9 4h3v1h-3zM8 5h3v1h-3zM7 6h3v1h-3zM6 7h3v1h-3zM5 8h3v1h-3zM4 9h3v1h-3zM3 10h3v1h-3zM2 11h3v1h-3zM2 12h2v1h-2zM2 13h1v1h-1z',
+  edit: 'M11 1h2v1h1v1h1v2h-1v1h-1v-1h-1v-1h-1v-1h-1v-1h1zM8 3h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-3v1h-3v-2h1v-4h1v-1h1v-1h1v-1h1v-1h1v-1h1zM9 6h-1v1h-1v1h-1v1h-1v1h1v1h1v-1h1v-1h1v-1h1v-1h-1zM5 11h-1v2h2v-1h-1z',
   filter: 'M2 2h12v2h-12zM3 4h10v1h-10zM4 5h8v1h-8zM5 6h6v1h-6zM6 7h4v1h-4zM7 8h2v6h-2z',
   sparkle: 'M7 1h1v14h-1zM6 2h1v12h-1zM8 2h1v11h-1zM5 3h1v9h-1zM9 3h1v9h-1zM4 4h1v7h-1zM3 5h1v5h-1zM10 5h2v5h-2zM2 6h1v3h-1zM12 6h1v3h-1zM1 7h1v1h-1zM13 7h2v1h-2z',
 } as const
