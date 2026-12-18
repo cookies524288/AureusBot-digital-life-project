@@ -195,9 +195,9 @@ def test_queue_timing_separates_wait_from_sqlite_hold(
     ]
     assert all(timing.queued for timing in timings)
     assert [timing.phases for timing in timings] == [
-        sqlite_support.WritePhases(2.5, 0, 0, 0, 0),
-        sqlite_support.WritePhases(0.5, 0, 0.25, 0, 0),
-        sqlite_support.WritePhases(0.5, 0, 0.375, 0, 0),
+        sqlite_support.WritePhases(0, 0, 0, 0, 0),
+        sqlite_support.WritePhases(0, 0, 0.25, 0, 0),
+        sqlite_support.WritePhases(0, 0, 0.375, 0, 0),
     ]
     assert [
         (record.levelno, record.getMessage().split("operation=")[1].split()[0])
@@ -206,3 +206,67 @@ def test_queue_timing_separates_wait_from_sqlite_hold(
     ] == [(WARNING, "synthetic.long_queue_wait"), (ERROR, "synthetic.long_hold")]
     with closing(open_connection(database, read_only=True)) as reader:
         assert [row[0] for row in reader.execute("SELECT name FROM accepted")] == ["short"]
+
+
+def test_write_queue_reuses_persistent_connection_and_reopens_on_sqlite_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "persistent.db"
+    with closing(open_connection(database)) as connection, connection:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        connection.execute("CREATE TABLE accepted (name TEXT)")
+
+    opened_connections: list[Connection] = []
+    real_open = open_connection
+
+    def tracked_open(
+        path: Path, *, busy_timeout: float | None = None, create: bool = True
+    ) -> Connection:
+        conn = real_open(path, busy_timeout=busy_timeout, create=create)
+        opened_connections.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite_support, "open_connection", tracked_open)
+    queue = DatabaseWriteQueue(database)
+    try:
+        queue.submit(
+            "synthetic.first",
+            WritePriority.USER,
+            lambda conn: conn.execute("INSERT INTO accepted VALUES ('a')"),
+        ).result(timeout=5)
+        queue.submit(
+            "synthetic.second",
+            WritePriority.USER,
+            lambda conn: conn.execute("INSERT INTO accepted VALUES ('b')"),
+        ).result(timeout=5)
+        assert len(opened_connections) == 1
+
+        def broken_sql(conn: Connection) -> None:
+            conn.execute("INSERT INTO missing_table VALUES ('x')")
+
+        import sqlite3
+
+        with pytest.raises(sqlite3.OperationalError):
+            queue.submit("synthetic.sql_error", WritePriority.USER, broken_sql).result(timeout=5)
+
+        queue.submit(
+            "synthetic.third",
+            WritePriority.USER,
+            lambda conn: conn.execute("INSERT INTO accepted VALUES ('c')"),
+        ).result(timeout=5)
+        assert len(opened_connections) == 2
+        assert opened_connections[1] is not opened_connections[0]
+    finally:
+        queue.close()
+
+    import sqlite3
+
+    for conn in opened_connections:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
+    with closing(open_connection(database, read_only=True)) as reader:
+        assert [row[0] for row in reader.execute("SELECT name FROM accepted ORDER BY rowid")] == [
+            "a",
+            "b",
+            "c",
+        ]

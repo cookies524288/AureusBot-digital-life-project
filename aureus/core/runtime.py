@@ -57,7 +57,11 @@ from aureus.common import (
     shutdown_logging,
 )
 from aureus.common.logging_setup import hide_secrets
-from aureus.common.sqlite import ReadOnlyConnectionPool
+from aureus.common.sqlite import (
+    ReadOnlyConnectionPool,
+    register_read_pool,
+    unregister_read_pool,
+)
 from aureus.common.vault import SecretVault
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.embedding_progress import EmbeddingProgress
@@ -306,6 +310,11 @@ def open_core(
         MemeWiki(paths.database_file).initialize()
         write_queue = DatabaseWriteQueue(paths.database_file)
         pending_writes.callback(write_queue.close)
+        shared_read_pool = ReadOnlyConnectionPool(paths.database_file, max_connections=8)
+        shared_read_pool.open()
+        register_read_pool(paths.database_file, shared_read_pool)
+        stack.callback(shared_read_pool.close)
+        stack.callback(unregister_read_pool, paths.database_file, shared_read_pool)
         timeline = TimelineDatabase(paths.database_file, the_clock, write_queue=write_queue)
         timeline.open()
         stack.callback(timeline.close)

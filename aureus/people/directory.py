@@ -8,14 +8,13 @@
 
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
 from aureus.common import Clock
-from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.people import bundle_profiles, history, history_keys, overview_queries, profile_aliases
 from aureus.people.affinity import AffinityBook
 from aureus.people.history import (
@@ -196,24 +195,24 @@ class PeopleDirectory:
         prefix = f"maibot:{instance}:"
         if not memory_key.startswith(prefix):
             return None
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             return history_keys.person_id(conn, instance, memory_key.removeprefix(prefix))
 
     def memory_person_keys(self, person_id: int) -> tuple[str, ...]:
         """返回本机人物键及已归属该人物的迁入来源键，供按说话人检索。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             group = self.linked_person_ids(person_id, connection=conn) or (person_id,)
             return history_keys.memory_keys(conn, group)
 
     def window_memory_person_keys(self, person_ids: Sequence[int]) -> tuple[str, ...]:
         """群聊窗口只取在场人物本人名下的本机键和迁入键。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             return history_keys.memory_keys(conn, person_ids)
 
     def mapped_memory_subjects(self, person_id: int) -> tuple[tuple[str, str], ...]:
         """按当前账号及 D192 关联组读取明确归属的迁入实例与主体键。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             group = self.linked_person_ids(person_id, connection=conn)
             return history_keys.mapped_subjects(conn, group)
@@ -552,7 +551,7 @@ class PeopleDirectory:
         use_local_content: bool,
     ) -> tuple[Person, HistoricalEntry] | None:
         """用独立只读连接，按当前账号读取已经生效的一条回复画像。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             person = self.find(platform, account_id, connection=conn)
             if person is None or person.is_user:
@@ -572,7 +571,7 @@ class PeopleDirectory:
         if not account_ids:
             return {}
         placeholders = ",".join("?" for _ in account_ids)
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             return dict(
                 conn.execute(
                     "SELECT account_id, person_id FROM accounts "
@@ -597,7 +596,7 @@ class PeopleDirectory:
         self, query: str, offset: int, limit: int
     ) -> tuple[list[HistoricalEntry], int]:
         """使用独立连接分页浏览迁入人物画像，并返回筛选总数。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             return history.browse_profiles(conn, query, offset, limit)
 
     def browse_profile_resources(
@@ -610,7 +609,7 @@ class PeopleDirectory:
         refresh_visible: RefreshVisible | None = None,
     ) -> tuple[list[dict[str, object]], int]:
         """只浏览有已绑定画像的人物，按人物限制可见版本数。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             return history.browse_profile_resources(
                 conn,
                 query,
@@ -622,7 +621,7 @@ class PeopleDirectory:
 
     def profile_alias_details(self, profile_id: int) -> ProfileAliases | None:
         """按画像原件读取别名；未经账号关联的原件没有维护入口。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             return history.profile_alias_details(conn, profile_id, self._clock.now().timestamp())
 
@@ -630,7 +629,7 @@ class PeopleDirectory:
         self, source: ProfileSource, active: Callable[[], bool]
     ) -> dict[str, object] | None:
         """查询已绑定来源组的有效画像。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             return history.profile_details(conn, source, self._clock.now(), active)
 
     def preview_profile(
@@ -805,7 +804,7 @@ class PeopleDirectory:
         self._require_open()
         extras = tuple(dict.fromkeys(int(person_id) for person_id in extra_ids))
         now = self._clock.now().timestamp()
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             return overview_queries.read_overview(
                 conn,
@@ -820,7 +819,7 @@ class PeopleDirectory:
         self, person_id: int, *, refresh_visible: RefreshVisible | None = None
     ) -> list[str]:
         """按长期记忆人物维护的同一读模型取生效摘要，绝不回传原件或证据。"""
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             return history.visible_profile_sections(
                 conn, person_id, self._clock.now(), refresh_visible or self.profile_refresh_visible
             )
@@ -829,7 +828,7 @@ class PeopleDirectory:
         """Match exact, unambiguous topics without assigning a speaker identity."""
         if not names:
             return {}
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             rows = conn.execute(
                 f"""SELECT name, min(id) FROM people
                     WHERE name IN ({",".join("?" for _ in names)})
@@ -845,7 +844,7 @@ class PeopleDirectory:
         """读取生效的人物画像摘要，供长期记忆建立派生索引。"""
         if person_ids is not None and not person_ids:
             return []
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             condition = ""
             if person_ids is not None:
                 condition = f" WHERE id IN ({','.join('?' for _ in person_ids)})"
@@ -876,7 +875,7 @@ class PeopleDirectory:
     ) -> tuple[history.PersonPlatformProfile, ...]:
         """在同一只读快照中解析关联组和已授权的最新画像。"""
         self._require_open()
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             return history.platform_profiles(
                 conn,
@@ -900,7 +899,7 @@ class PeopleDirectory:
     ) -> history.PersonRecallGroup:
         """在同一只读快照中读取关联组资料。"""
         self._require_open()
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             person_ids = (
                 self.linked_person_ids(person_id, connection=conn)
@@ -950,7 +949,7 @@ class PeopleDirectory:
     ) -> tuple[Person, history.PersonRecallGroup] | None:
         """Resolve a registered speaker and their authorized profile in one snapshot."""
         self._require_open()
-        with closing(open_connection(self._db_path, read_only=True)) as conn:
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
             person = self.find(platform, account_id, connection=conn)
             if person is None:

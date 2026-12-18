@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Iterable
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -16,7 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 from aureus.common.inbox_message_schema import INCOMING_MESSAGE, USER_VISIBLE_MESSAGE
 from aureus.common.qq_names import normalize_qq_name
-from aureus.common.sqlite import open_connection
+from aureus.common.sqlite import read_only_connection
 
 from .perception import (
     MediaReference,
@@ -380,7 +379,7 @@ class InboxQueries:
         """只返回本账号在本会话里直接回给指定原件的未撤回消息。"""
         if not source_id:
             return []
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND m.direction = 'outgoing'
                     AND m.sender_id = c.account_id AND m.source_message_id = ?
@@ -393,7 +392,7 @@ class InboxQueries:
         """Return recent heard originals chronologically, using their platform times (D421)."""
         if limit <= 0:
             return []
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             # Start from at most 1,000 references, regardless of the number of QQ chats.
             rows = database.execute(
                 f"""SELECT {_MESSAGE_COLUMNS} FROM inbox_heard h
@@ -437,7 +436,7 @@ class InboxQueries:
 
     def private_routes(self, platform: str, recipient_id: str) -> list[ConversationKey]:
         """List only ordinary private routes for the currently bound recipient."""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 "SELECT * FROM inbox_conversations WHERE platform = ? AND kind = 'private' "
                 "AND recipient_id = ? AND temporary_group_id = '' AND account_id != ''",
@@ -457,7 +456,7 @@ class InboxQueries:
         """Read one authenticated original on this route, ordered by source time."""
         order = "DESC" if latest else "ASC"
         cutoff = since.isoformat() if since else None
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             # Sort only source times and IDs within the indexed route. QQ timestamps have
             # second precision, so use receipt time to disambiguate the send second.
             row = database.execute(
@@ -490,7 +489,7 @@ class InboxQueries:
         self, conversation: ConversationKey, identifier: int, position: int
     ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:
         """Read the original and note together, including images sent as files."""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             row = _find_visible_message(database, conversation, identifier)
         if row is None:
             return None
@@ -506,7 +505,7 @@ class InboxQueries:
         """查找当前可见会话中可代表指定成员头像的原件。"""
         if not sender_id:
             return None
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             row = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND {USER_VISIBLE_INBOX_MESSAGE}
                     AND m.sender_id = ? AND (m.direction IN ('incoming', 'archived')
@@ -530,7 +529,7 @@ class InboxQueries:
         """按完整会话查入站或确已送达的原件，不推进已读水位。"""
         if not platform_message_id:
             return None
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             row = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND m.message_id = ?
                     AND (m.direction IN ('incoming', 'outgoing')
@@ -547,7 +546,7 @@ class InboxQueries:
         if not keys:
             return {}
         parameters = [(*key.parameters(), number) for key, number in keys]
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 f"""SELECT requested.key AS position, {_MESSAGE_COLUMNS}
                     FROM json_each(?) AS requested
@@ -567,7 +566,7 @@ class InboxQueries:
 
     def history_revision(self, conversation: ConversationKey) -> int:
         """返回指定会话的原件撤回或清理版本。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return database.execute(
                 "SELECT COALESCE(MAX(rowid),0) FROM inbox_history_exclusions WHERE scope=?",
                 (conversation.language_scope_key(),),
@@ -575,7 +574,7 @@ class InboxQueries:
 
     def get_message_by_id(self, identifier: int) -> InboxMessage | None:
         """按收件箱原件编号读取单条消息。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             row = database.execute(
                 f"{_MESSAGES} WHERE m.id = ? AND m.direction IN ('incoming', 'outgoing')",
                 (identifier,),
@@ -590,7 +589,7 @@ class InboxQueries:
         if not ids:
             return {}
         if connection is None:
-            with closing(open_connection(self._path, read_only=True)) as database:
+            with read_only_connection(self._path) as database:
                 return self.get_messages_by_ids(ids, connection=database)
         rows = connection.execute(
             f"{_MESSAGES} WHERE m.id IN (SELECT value FROM json_each(?)) "
@@ -613,7 +612,7 @@ class InboxQueries:
         self, conversation: ConversationKey, *, before_id: int | None = None, limit: int = 25
     ) -> tuple[list[InboxMessage], bool]:
         """按入箱序号读取当前页，结果正序并报告是否仍有更早消息。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY}
                     AND m.direction IN ('incoming', 'outgoing')
@@ -627,7 +626,7 @@ class InboxQueries:
 
     def count_newer_messages(self, conversation: ConversationKey, *, after_id: int) -> int:
         """统计同一平台会话中目标原件之后的入站和外发消息。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return int(
                 database.execute(
                     f"""SELECT COUNT(*) FROM inbox_messages m
@@ -641,7 +640,7 @@ class InboxQueries:
         self, conversation: ConversationKey, *, since: datetime, now: datetime
     ) -> int:
         """按平台发送时间或实际收件时间统计窗口内的会话发言。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return int(
                 database.execute(
                     f"""SELECT COUNT(*) FROM inbox_messages m
@@ -662,7 +661,7 @@ class InboxQueries:
 
     def message_high_water(self) -> int:
         """原件清理后仍保持递增的收件箱序号。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return database.execute(
                 "SELECT high_water FROM inbox_message_sequence WHERE id=1"
             ).fetchone()[0]
@@ -679,7 +678,7 @@ class InboxQueries:
     ) -> bool:
         """只认实际到达的可信入站原件；旧锚点无水位，无法证明同刻的先后。"""
         comparison = ">" if after_id is None else ">="
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return (
                 database.execute(
                     f"""SELECT 1 FROM inbox_messages m JOIN inbox_conversations c
@@ -703,5 +702,5 @@ class InboxQueries:
 
     def global_history_revision(self) -> int:
         """返回所有会话原件撤回或清理的最大序号。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return ExclusionWatermark.read(database)

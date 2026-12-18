@@ -9,7 +9,14 @@ from threading import Event
 
 import pytest
 
-from aureus.common.sqlite import ReadOnlyConnectionPool, open_connection
+from aureus.common.sqlite import (
+    SQLITE_CACHE_SIZE_KIB,
+    ReadOnlyConnectionPool,
+    open_connection,
+    read_only_connection,
+    register_read_pool,
+    unregister_read_pool,
+)
 
 
 @pytest.fixture
@@ -127,3 +134,33 @@ def test_closing_pool_does_not_affect_another_data_root(database: Path, tmp_path
     finally:
         first.close()
         second.close()
+
+
+def test_open_connection_sets_warm_cache_temp_store_and_query_only(database: Path) -> None:
+    with closing(open_connection(database)) as writer:
+        assert writer.execute("PRAGMA cache_size").fetchone()[0] == SQLITE_CACHE_SIZE_KIB
+        assert writer.execute("PRAGMA temp_store").fetchone()[0] == 2  # MEMORY
+        assert writer.execute("PRAGMA query_only").fetchone()[0] == 0
+    with closing(open_connection(database, read_only=True)) as reader:
+        assert reader.execute("PRAGMA cache_size").fetchone()[0] == SQLITE_CACHE_SIZE_KIB
+        assert reader.execute("PRAGMA temp_store").fetchone()[0] == 2
+        assert reader.execute("PRAGMA query_only").fetchone()[0] == 1
+
+
+def test_shared_read_pool_registry_reuses_and_falls_back(database: Path) -> None:
+    pool = ReadOnlyConnectionPool(database, max_connections=1)
+    pool.open()
+    register_read_pool(database, pool)
+    try:
+        with read_only_connection(database) as first:
+            assert first.execute("SELECT value FROM samples").fetchone()[0] == 7
+        with read_only_connection(database) as second:
+            assert second is first
+    finally:
+        unregister_read_pool(database, pool)
+        pool.close()
+
+    with read_only_connection(database) as fallback:
+        assert fallback.execute("SELECT value FROM samples").fetchone()[0] == 7
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        fallback.execute("SELECT 1")

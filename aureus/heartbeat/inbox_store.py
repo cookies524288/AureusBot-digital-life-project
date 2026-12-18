@@ -12,7 +12,7 @@ from sqlite3 import Row as Row
 
 from aureus.common import Clock
 from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
-from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 
 from .inbox_queries import (
@@ -121,7 +121,7 @@ class InboxStore(InboxQueries):
     def nearby_before(self, message: InboxMessage, limit: int) -> list[InboxMessage]:
         """只读同会话同可见性的近期相邻入站原件；这些旁白不再排入回复队列。"""
         at = (message.received_at or message.timestamp).timestamp()
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND m.visibility = ? AND m.direction = 'incoming'
                     AND m.trust != ? AND m.id < ? AND unixepoch(COALESCE(m.received_at,m.timestamp))
@@ -140,7 +140,7 @@ class InboxStore(InboxQueries):
 
     def has_newer_incoming(self, key: ConversationKey, after_id: int) -> bool:
         """已有新来信时，旧正文后的附图不再打断当前会话。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return (
                 database.execute(
                     "SELECT 1 FROM inbox_messages m JOIN inbox_conversations c "
@@ -153,7 +153,7 @@ class InboxStore(InboxQueries):
 
     def recent_before_for_duel(self, message: InboxMessage, limit: int) -> list[InboxMessage]:
         """返回相邻同范围消息；自己的发言、撤回原件与普通来信都会中断斗图。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND m.visibility = ? AND m.id < ?
                     AND m.direction != 'notice' ORDER BY m.id DESC LIMIT ?""",
@@ -381,7 +381,7 @@ class InboxStore(InboxQueries):
 
     def visible_conversation_keys(self) -> list[ConversationKey]:
         """只读取得网页可见会话键，调用方仍需核对账号和路由权限。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(f"""
                 SELECT c.* FROM inbox_conversations c WHERE EXISTS (
                     SELECT 1 FROM inbox_messages m WHERE m.conversation_id = c.id
@@ -392,7 +392,7 @@ class InboxStore(InboxQueries):
 
     def visible_conversation_names(self, keys: Iterable[ConversationKey]) -> dict[str, str]:
         """只查指定会话的网页可见名称，不展开消息列表。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             names = {}
             for key in keys:
                 row = database.execute(
@@ -427,7 +427,7 @@ class InboxStore(InboxQueries):
 
     def count_visible_messages(self, conversation: ConversationKey) -> int:
         """统计完整路由中可供网页读取的规范原件。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return int(
                 database.execute(
                     f"SELECT COUNT(*) FROM inbox_messages m JOIN inbox_conversations c "
@@ -441,7 +441,7 @@ class InboxStore(InboxQueries):
     ) -> InboxMessage | None:
         """回看只认指定会话的真实来信；可要求它已被接收者读过。"""
         read = f" AND NOT ({_UNREAD})" if read_only else ""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             row = database.execute(
                 f"{_MESSAGES} WHERE {_KEY} AND m.direction='incoming'{read} "
                 "ORDER BY m.id DESC LIMIT 1",
@@ -460,7 +460,7 @@ class InboxStore(InboxQueries):
         since: datetime | None = None,
     ) -> list[InboxMessage]:
         """读取同一可见范围内连续已读的来信与实际送达的回信，不改变水位。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND {_SUMMARY_MESSAGE} AND NOT ({_UNREAD})
                     AND m.visibility = ? AND (? IS NULL OR m.id < ?)
@@ -491,7 +491,7 @@ class InboxStore(InboxQueries):
         identifier: int,
     ) -> InboxMessage | None:
         """用会话完整路由和原件序号读取可见消息；不推进未读进度。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             row = _find_visible_message(database, conversation, identifier)
         return _message(row) if row is not None else None
 
@@ -500,7 +500,7 @@ class InboxStore(InboxQueries):
     ) -> InboxMessage | None:
         """供学习来源复核读取入站原件，包括不对网页公开的私聊。"""
         if connection is None:
-            with closing(open_connection(self._path, read_only=True)) as database:
+            with read_only_connection(self._path) as database:
                 return self.get_learning_original(conversation, identifier, database)
         row = connection.execute(
             f"{_MESSAGES} WHERE {_KEY} AND m.id = ? AND m.direction = 'incoming'",
@@ -576,7 +576,7 @@ class InboxStore(InboxQueries):
 
     def latest_unread(self, conversation: ConversationKey, limit: int) -> list[InboxMessage]:
         """取得进房时的消息快照，确认进入前不改变水位。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 f"{_MESSAGES} WHERE {_KEY} AND {_UNREAD} ORDER BY m.id DESC LIMIT ?",
                 (*conversation.parameters(), limit),
@@ -615,7 +615,7 @@ class InboxStore(InboxQueries):
             return []
         eligibility = f"{_KEY} AND {_UNREAD} AND (? IS NULL OR m.id <= ?)"
         arguments = (*conversation.parameters(), through, through)
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             if not database.execute(
                 "SELECT 1 FROM inbox_messages m JOIN inbox_conversations c "
                 f"ON c.id = m.conversation_id WHERE {eligibility} LIMIT 1",
@@ -705,7 +705,7 @@ class InboxStore(InboxQueries):
 
     def excluded_timeline_ids(self, conversation: ConversationKey, ids: Iterable[int]) -> set[int]:
         """读取已从该会话平台视图移除的旧时间线定位。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             return {
                 int(row[0])
                 for row in database.execute(
@@ -766,7 +766,7 @@ class InboxStore(InboxQueries):
         special_accounts: Iterable[tuple[str, str]] = (),
     ) -> list[tuple[ConversationKey, str, int, int]]:
         """分开统计提及和仅特别关心；同条来信不因已入队或同时满足两者而多计。"""
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             rows = database.execute(
                 """SELECT c.*, SUM(m.mentioned) AS mention_count,
                           COUNT(*) - SUM(m.mentioned) AS special_count
@@ -871,7 +871,7 @@ class InboxStore(InboxQueries):
             FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
             WHERE m.id IN (SELECT value FROM json_each(?)) AND {_UNREAD}"""
         arguments = (json.dumps(sorted(confirmed)),)
-        with closing(open_connection(self._path, read_only=True)) as database:
+        with read_only_connection(self._path) as database:
             if not database.execute(selection + " LIMIT 1", arguments).fetchall():
                 return
         with write_transaction(self._path, operation="inbox.mark_read") as database:

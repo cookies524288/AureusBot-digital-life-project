@@ -2,11 +2,15 @@
 
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from sqlite3 import Connection
 
-from aureus.common.sqlite import ensure_not_in_write_transaction, open_connection, write_transaction
+from aureus.common.sqlite import (
+    ensure_not_in_write_transaction,
+    read_only_connection,
+    write_transaction,
+)
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 
 
@@ -21,9 +25,8 @@ class SqliteStoreBase:
 
     @contextmanager
     def read_connection(self) -> Iterator[Connection]:
-        """只读打开现有数据库，离开上下文立即关闭。"""
-        with closing(open_connection(self.db_path, read_only=True)) as connection:
-            connection.execute("PRAGMA query_only = ON")
+        """Borrow a shared read-only connection, or open a transient reader."""
+        with read_only_connection(self.db_path) as connection:
             yield connection
 
     @contextmanager

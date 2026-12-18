@@ -7,7 +7,7 @@ import threading
 import time
 from _thread import LockType
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Condition, Lock, current_thread
@@ -25,11 +25,16 @@ QUEUED_WRITE_HOLD_LIMIT_SECONDS = 0.25
 # 每个连接的提交刷盘级别（D209，学 MaiBot）：WAL 下 NORMAL 程序崩溃不丢已提交数据、
 # 库不损坏，只在整机断电或蓝屏时可能丢最后一两秒已提交的写入；换来每次提交少一次刷盘等待。
 SQLITE_SYNCHRONOUS = "NORMAL"
+# D425: Keep a 32 MiB page cache and in-memory temp store on each connection.
+SQLITE_CACHE_SIZE_KIB = -32000
+SQLITE_TEMP_STORE = "MEMORY"
 # PRAGMA synchronous 读回的是整数：0=OFF，1=NORMAL，2=FULL，3=EXTRA。
 _SYNCHRONOUS_LEVELS = {"OFF": 0, "NORMAL": 1, "FULL": 2, "EXTRA": 3}
 
 _write_gates: dict[str, LockType] = {}
 _write_gates_lock = Lock()
+_shared_read_pools: dict[str, list["ReadOnlyConnectionPool"]] = {}
+_shared_read_pools_lock = Lock()
 _active_write_paths = threading.local()
 _write_timing_observers: list[Callable[["WriteTiming"], None]] = []
 
@@ -128,6 +133,7 @@ def write_transaction(
     busy_timeout: float | None = None,
     create: bool = True,
     queue_waited_seconds: float | None = None,
+    connection: sqlite3.Connection | None = None,
 ) -> Iterator[sqlite3.Connection]:
     """按规范化数据库路径串行执行一次原子写事务，create=False 不创建目标。"""
     database = db_path.resolve()
@@ -170,21 +176,26 @@ def write_transaction(
     connected_at = began_at = body_ended_at = transaction_ended_at = None
     cpu_started = writer_cpu_seconds = None
     outcome = "error"
+    owns_connection = connection is None
     try:
         if queue_waited_seconds is None:
             cpu_started = _writer_cpu_time()
-        with closing(
-            open_connection(database, busy_timeout=busy_timeout, create=create)
-        ) as connection:
-            connected_at = monotonic()
+        managed = (
+            closing(open_connection(database, busy_timeout=busy_timeout, create=create))
+            if owns_connection
+            else nullcontext(connection)
+        )
+        with managed as active_connection:
+            assert active_connection is not None
+            connected_at = gate_acquired_at if not owns_connection else monotonic()
             try:
-                with connection:
-                    connection.execute("BEGIN IMMEDIATE")
+                with active_connection:
+                    active_connection.execute("BEGIN IMMEDIATE")
                     began_at = monotonic()
                     if queue_waited_seconds is not None:
                         cpu_started = _writer_cpu_time()
                     try:
-                        yield connection
+                        yield active_connection
                     finally:
                         body_ended_at = monotonic()
             finally:
@@ -194,6 +205,8 @@ def write_transaction(
         outcome = "committed"
     finally:
         finished = monotonic()
+        if not owns_connection and transaction_ended_at is not None:
+            finished = transaction_ended_at
         held = (
             finished - gate_acquired_at
             if queue_waited_seconds is None
@@ -388,10 +401,55 @@ def open_connection(
     connection.row_factory = sqlite3.Row
     try:
         _set_synchronous(connection)
+        connection.execute(f"PRAGMA cache_size = {SQLITE_CACHE_SIZE_KIB}")
+        connection.execute(f"PRAGMA temp_store = {SQLITE_TEMP_STORE}")
+        if read_only:
+            connection.execute("PRAGMA query_only = ON")
     except BaseException:
         connection.close()
         raise
     return connection
+
+
+def register_read_pool(db_path: Path, pool: "ReadOnlyConnectionPool") -> None:
+    """Register a process-scoped shared read pool for a database path."""
+    key = os.path.normcase(str(db_path.resolve()))
+    with _shared_read_pools_lock:
+        _shared_read_pools.setdefault(key, []).append(pool)
+
+
+def unregister_read_pool(db_path: Path, pool: "ReadOnlyConnectionPool") -> None:
+    """Unregister a previously registered shared read pool."""
+    key = os.path.normcase(str(db_path.resolve()))
+    with _shared_read_pools_lock:
+        pools = _shared_read_pools.get(key)
+        if not pools:
+            return
+        with suppress(ValueError):
+            pools.remove(pool)
+        if not pools:
+            _shared_read_pools.pop(key, None)
+
+
+@contextmanager
+def read_only_connection(
+    db_path: Path, *, opener: Callable[..., sqlite3.Connection] | None = None
+) -> Iterator[sqlite3.Connection]:
+    """Borrow from the shared read pool when available, or open a transient reader."""
+    key = os.path.normcase(str(db_path.resolve()))
+    with _shared_read_pools_lock:
+        pools = _shared_read_pools.get(key)
+        pool = pools[-1] if pools else None
+    if pool is not None:
+        try:
+            with pool.connection() as connection:
+                yield connection
+            return
+        except RuntimeError:
+            pass
+    connect = opener or open_connection
+    with closing(connect(db_path, read_only=True)) as connection:
+        yield connection
 
 
 class ReadOnlyConnectionPool:

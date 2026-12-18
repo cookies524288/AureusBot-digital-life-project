@@ -1,5 +1,6 @@
 """单个数据库的事务队列：按优先级挑选尚未开始的写入（D245）。"""
 
+import contextlib
 from collections.abc import Callable
 from concurrent.futures import Future
 from enum import IntEnum
@@ -7,9 +8,11 @@ from itertools import count
 from pathlib import Path
 from queue import PriorityQueue
 from sqlite3 import Connection
+from sqlite3 import Error as SqliteError
 from threading import Lock, Thread, current_thread
 from time import monotonic
 
+from aureus.common import sqlite as _sqlite
 from aureus.common.sqlite import write_transaction
 
 
@@ -30,6 +33,7 @@ class DatabaseWriteQueue:
         self._order = count()
         self._lock = Lock()
         self._closed = False
+        self._connection: Connection | None = None
         self._worker = Thread(target=self._run, name="aureus-db-writes")
         self._worker.start()
 
@@ -60,14 +64,20 @@ class DatabaseWriteQueue:
             if not receipt.set_running_or_notify_cancel():
                 return
             try:
+                queue_waited = monotonic() - queued_at
+                connection = self._ensure_connection()
                 with write_transaction(
                     self._database,
                     operation=operation,
-                    queue_waited_seconds=monotonic() - queued_at,
-                ) as connection:
-                    result = change(connection)
+                    queue_waited_seconds=queue_waited,
+                    connection=connection,
+                ) as active_connection:
+                    result = change(active_connection)
                 if after_commit is not None:
                     after_commit(result)
+            except SqliteError as error:
+                self._discard_connection()
+                receipt.set_exception(error)
             except BaseException as error:
                 receipt.set_exception(error)
             else:
@@ -88,9 +98,24 @@ class DatabaseWriteQueue:
                 self._pending.put((WritePriority.BACKGROUND + 1, next(self._order), None))
         self._worker.join()
 
+    def _ensure_connection(self) -> Connection:
+        """Reuse a single worker-owned writable connection across queued transactions."""
+        if self._connection is None:
+            self._connection = _sqlite.open_connection(self._database)
+        return self._connection
+
+    def _discard_connection(self) -> None:
+        if self._connection is not None:
+            with contextlib.suppress(Exception):
+                self._connection.close()
+            self._connection = None
+
     def _run(self) -> None:
-        while True:
-            _, _, write = self._pending.get()
-            if write is None:
-                return
-            write()
+        try:
+            while True:
+                _, _, write = self._pending.get()
+                if write is None:
+                    return
+                write()
+        finally:
+            self._discard_connection()

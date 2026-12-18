@@ -13,7 +13,7 @@ from sqlite3 import Error as SQLiteError
 from typing import Any
 
 from aureus.common import Clock, SystemClock
-from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_queries import read_attachment_note
 from aureus.heartbeat.inbox_store import (
@@ -286,7 +286,7 @@ class InboxImageIndex:
             （消息序号，附件位置，附件地址）的列表。
         """
         stamp = now.isoformat(timespec="microseconds")
-        with closing(open_connection(self._path, read_only=True)) as connection:
+        with read_only_connection(self._path) as connection:
             self.prepare_picture_queries(connection)
             rows = connection.execute(
                 f"""SELECT m.id, min(attachment.key), attachment.value ->> '$[1]'
@@ -361,7 +361,7 @@ class InboxImageIndex:
         self, perception: Perception, attachment: str, connection: Connection | None = None
     ) -> int | None:
         if connection is None:
-            with closing(open_connection(self._path, read_only=True)) as database:
+            with read_only_connection(self._path) as database:
                 self.prepare_picture_queries(database)
                 return self._unindexed_source(perception, attachment, database)
         route = perception.route
@@ -482,7 +482,7 @@ class InboxImageIndex:
 
     def coverage_by_conversation(self) -> list[tuple[ConversationKey, str | None, int]]:
         """只读统计仍随可见入站消息保存的图片；调用方必须再检查会话路由。"""
-        with closing(open_connection(self._path, read_only=True)) as connection:
+        with read_only_connection(self._path) as connection:
             rows = connection.execute(_COVERAGE)
             return [
                 (

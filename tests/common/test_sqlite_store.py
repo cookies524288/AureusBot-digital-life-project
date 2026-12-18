@@ -8,6 +8,7 @@ from threading import Event, get_ident
 import pytest
 
 from aureus.common import SqliteStoreBase
+from aureus.common.sqlite import ReadOnlyConnectionPool, register_read_pool, unregister_read_pool
 from aureus.common.write_queue import DatabaseWriteQueue
 
 
@@ -85,3 +86,22 @@ def test_queued_writes_run_once_in_a_serial_worker(tmp_path: Path) -> None:
             )
     finally:
         queue.close()
+
+
+def test_read_connection_uses_registered_shared_pool(tmp_path: Path) -> None:
+    path = tmp_path / "pooled.sqlite3"
+    store = SqliteStoreBase(path)
+    with store.write_tx("test.create") as connection:
+        connection.execute("CREATE TABLE items (number INTEGER)")
+        connection.execute("INSERT INTO items VALUES (42)")
+    pool = ReadOnlyConnectionPool(path, max_connections=1)
+    pool.open()
+    register_read_pool(path, pool)
+    try:
+        with store.read_connection() as first:
+            assert first.execute("SELECT number FROM items").fetchone()[0] == 42
+        with store.read_connection() as second:
+            assert second is first
+    finally:
+        unregister_read_pool(path, pool)
+        pool.close()
