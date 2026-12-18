@@ -24,7 +24,7 @@ from aureus.memory.language_matching import (
     normalize,
 )
 from aureus.memory.language_online import EvidenceCheck, jargon_support
-from aureus.memory.learning_workbench_ids import report_missing
+from aureus.memory.learning_workbench_ids import _page_parameters, report_missing
 
 
 @dataclass(frozen=True)
@@ -335,8 +335,7 @@ def read_jargon_page(
         _CATALOG.format(direction="ASC" if ascending else "DESC"),
         {
             "targets": json.dumps(sorted(targets)),
-            "offset": offset,
-            "limit": limit,
+            **_page_parameters(offset, limit),
             "created_by": filters.created_by,
             "is_global": filters.is_global,
             "removed": filters.removed,

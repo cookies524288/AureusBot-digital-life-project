@@ -111,6 +111,23 @@ def test_workbench_only_checks_displayed_terms(catalog: tuple[LanguageStore, Evi
     assert not evidence.checked
 
 
+def test_oversized_page_counts_missing_ids_without_checking_off_page_originals(
+    catalog: tuple[LanguageStore, Evidence],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store, evidence = catalog
+    with write_transaction(store.database_path, operation="test.jargon_lookup") as connection:
+        connection.execute(
+            "INSERT INTO language_manual (kind, text, detail, example) "
+            "VALUES ('jargon', 'legacy', 'no identifier', '')"
+        )
+    monkeypatch.setattr(learning_workbench_ids, "backfill_finished", lambda: True)
+    assert store.workbench_jargon_page(["origin"], "", 2**63, 1) == ([], 100)
+    assert "kind=jargon count=1" in caplog.text
+    assert not evidence.checked
+
+
 def test_unfiltered_page_skips_python_matching_but_rechecks_displayed_evidence(
     catalog: tuple[LanguageStore, Evidence],
 ) -> None:

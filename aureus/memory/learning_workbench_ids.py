@@ -31,6 +31,13 @@ CREATE TABLE IF NOT EXISTS learning_workbench_metadata (
 _backfill_finished = threading.Event()
 
 
+def _page_parameters(offset: int, limit: int) -> dict[str, int]:
+    """Bind an empty page beyond SQLite's signed integer range while retaining both counts."""
+    if offset >= 2**63:
+        return {"offset": 0, "limit": 0}
+    return {"offset": offset, "limit": limit}
+
+
 def _existing(connection: Connection, kind: str, keys: set[str]) -> dict[str, int]:
     """只查询这些键已有的编号；缺编号的键不出现在结果里。"""
     if not keys:

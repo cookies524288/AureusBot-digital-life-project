@@ -509,6 +509,41 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
         assert {row["id"] for row in shared["data"]} == {row["id"] for row in rows}
 
 
+@pytest.mark.parametrize("kind", list(LanguageKind))
+def test_oversized_language_page_preserves_filtered_total_in_one_read(
+    tmp_path: Path, kind: LanguageKind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, service, _ = _client(tmp_path)
+    store = service.language
+    assert store is not None
+    endpoint = f"/api/webui/{kind}/list"
+    statements: list[str] = []
+    _trace_language_sql(monkeypatch, statements.append)
+    filters = {"removed": True, "search": "hit"}
+
+    def check_empty_page(total: int) -> None:
+        statements.clear()
+        response = client.get(endpoint, params={**filters, "page": 10**20, "page_size": 3})
+        assert response.raise_for_status().json() == {
+            "success": True,
+            "total": total,
+            "page": 10**20,
+            "page_size": 3,
+            "data": [],
+        }
+        assert sum("FROM language_manual" in query for query in statements) == 1
+
+    with client:
+        check_empty_page(0)
+        store.add_entry(kind, LanguageContent("hit active", "scene"))
+        removed = store.add_entry(kind, LanguageContent("hit removed", "scene"))
+        other = store.add_entry(kind, LanguageContent("unrelated", "scene"))
+        assert store.set_removed(kind, [removed, other], True)
+        check_empty_page(1)
+        first = client.get(endpoint, params=filters).raise_for_status().json()
+        assert first["total"] == 1 and first["data"][0]["entry_key"] == removed
+
+
 @pytest.mark.parametrize("checked", [1, "1", True, "True"])
 def test_workbench_restores_legacy_expression_review_and_timestamp(
     tmp_path: Path, checked: object

@@ -13,7 +13,7 @@ from aureus.memory.language_import import (
     import_entry_key,
     imported_checked_sql,
 )
-from aureus.memory.learning_workbench_ids import report_missing
+from aureus.memory.learning_workbench_ids import _page_parameters, report_missing
 
 
 @dataclass(frozen=True)
@@ -129,14 +129,10 @@ def read_expression_page(
     removed: bool,
 ) -> tuple[list[WorkbenchExpression], int]:
     """在同一只读事务统计并分页；缺编号的条目不显示（D208 第二、五条）。"""
-    # Page numbers can exceed SQLite's signed integer range. Only the counts can match then.
-    if offset >= 2**63:
-        offset, limit = 0, 0
     params = {
         "targets": json.dumps(list(targets)),
         "search": search.casefold(),
-        "offset": offset,
-        "limit": limit,
+        **_page_parameters(offset, limit),
         "removed": removed,
         "import_table": EXPRESSION_TABLE,
     }
