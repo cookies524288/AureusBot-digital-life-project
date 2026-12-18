@@ -2,7 +2,11 @@
 
 ## Current baseline and pending acceptance
 
-[3.255](tasks/3.255.md) is investigating social observation, source ownership, group recall and learning. Use synthetic data and focused offline checks.
+[3.255](tasks/3.255.md) is implemented through `1b3df0e7`. D416 supersedes the current-page person restriction. Keep the original speakers and the material recalled this turn when scrolling. Topic retrieval can find people outside the window. Direct name questions in QQ and local chat can use a unique, current profile without a vector provider. Keep first-person questions tied to the asker and preserve evidence checks and existing budgets.
+
+D415 fixes social attribution, learning admission and selected-expression checks. D338 recovery compares local and QQ contacts by source time and settles pending responses once. A legacy owner-only response can settle an outcome without granting a contact route. Final offline integration passed 662 cases. The optional interoperability fixture needs a pinned public source checkout. No private data, live model calls, application restart, migration or frontend rebuild.
+
+After the maintainer restarts the root `Aureus.exe`, ask about a known person absent from the current group page. Check continuity after scrolling during the same turn, then try a private conversation. Verify that a delayed message does not replace a newer contact and that reopening learning leaves skipped samples out of the queue. The People API exposes group relationship edges. They have no separate view and do not select reply targets directly.
 
 [3.254](tasks/3.254.md) passed offline review through `921f7e8e`. The combined regression run passed 576 cases and the separate browser and API run passed 80. D414 includes the verified user in both private and group sender profiles. Existing personal facts are checked in bounded pages during eligible idle refreshes. Manual edits still require review. No schema migration or console rebuild.
 
