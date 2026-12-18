@@ -2,25 +2,11 @@ import { queryOptions } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 
 import { apiData, ApiError } from '../../lib/api'
+import type { components } from '../../lib/generated/api-types'
 import type { LiveEvent } from '../../lib/ws'
 
-export interface ConversationKey {
-  platform: string
-  account_id: string
-  kind: string
-  recipient_id: string
-  temporary_group_id: string | null
-}
-
-export interface Conversation {
-  key: ConversationKey
-  name: string
-  unread_count: number
-  last_message_id: number
-  last_timestamp: string
-  last_message_preview?: string | null
-  avatar_message_id?: number | null
-}
+export type Conversation = components['schemas']['InboxConversationResponse']
+export type ConversationKey = Conversation['key']
 
 export interface Archive {
   archive: 'timeline' | 'imported'

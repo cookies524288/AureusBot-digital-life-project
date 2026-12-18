@@ -64,6 +64,7 @@ PIXEL = base64.b64decode(
 class Fixture:
     def __init__(self) -> None:
         self.group_allowed = True
+        self.group_affinity = 45
         self.cleaned = False
         self.posts: list[dict] = []
         self.media: list[dict] = []
@@ -129,6 +130,7 @@ class Fixture:
                     {
                         "key": scope,
                         "name": title,
+                        "conversation_affinity": self.group_affinity if scope is GROUP else 0,
                         "unread_count": 1,
                         "last_message_id": 100,
                         "last_timestamp": NOW.isoformat(),
@@ -357,6 +359,11 @@ if (thread.getBoundingClientRect().width <= list.getBoundingClientRect().width) 
   throw Error('桌面列宽');
 }
 if (thread.querySelector('h2').textContent !== '合成群聊') throw Error('会话名');
+const threadHeader = thread.querySelector('.inbox-thread-heading');
+const score = threadHeader.querySelector('.inbox-thread-affinity');
+if (score.textContent !== '会话亲和度 45'
+  || score.getBoundingClientRect().left < thread.querySelector('h2').getBoundingClientRect().right
+  || threadHeader.scrollWidth > threadHeader.clientWidth) throw Error('Affinity placement');
 if (row.querySelector('.inbox-conversation-preview').textContent.trim() !== '合成目录摘要'
   || !row.querySelector('time') || !row.querySelector('[aria-label="1 条未读消息"]')) {
   throw Error('目录摘要');
@@ -1140,7 +1147,9 @@ await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片�
             _evaluate(
                 browser,
                 "await wait(() => text('私聊合成正文') && !text('群聊合成正文'),"
-                "'switch without old body');",
+                "'switch without old body');"
+                "const score = document.querySelector('.inbox-thread-affinity');"
+                "if (score.textContent !== '会话亲和度 0') throw Error('Stale group affinity');",
             )
             assert fixture.posts == []
             if width == 390:
@@ -1167,6 +1176,7 @@ await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片�
                 assert monotonic() < deadline
                 sleep(0.02)
             observed = len(fixture.paths)
+            fixture.group_affinity = 50
             fixture.live.publish(
                 LiveEvent("timeline", {"event_type": "reply_delivered", "id": 101})
             )
@@ -1174,6 +1184,11 @@ await wait(() => document.querySelector('.inbox-picture-dialog:modal'), '图片�
             while not any(path == "/api/inbox/messages" for path, _ in fixture.paths[observed:]):
                 assert monotonic() < deadline
                 sleep(0.03)
+            _evaluate(
+                browser,
+                "await wait(() => document.querySelector('.inbox-thread-affinity')?.textContent"
+                " === '会话亲和度 50', 'live catalog affinity');",
+            )
             fixture.cleaned = False
             fixture.live.publish(LiveEvent("resync"))
             _evaluate(

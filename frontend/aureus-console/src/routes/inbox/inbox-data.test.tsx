@@ -3,13 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClientProvider } from '@tanstack/react-query'
 
 import { createConsoleQueryClient } from '../../lib/query'
+import { createConsoleLive } from '../../lib/console-live'
 import { apiData } from '../../lib/api'
 import { getAuth, login, logout, refreshAuth } from '../../lib/auth'
 import { catalogOptions, conversationGroups, conversationId, initialThreadOptions,
   isAccessDenied, mergeLatest, mergeOlder, selectedConversation, threadChanges, threadMessageKey, threadPagePath } from './inbox-data'
-import type { Conversation, ConversationCatalog, ThreadMessage } from './inbox-data'
+import type { Conversation, ConversationCatalog, ConversationEntry, ThreadMessage } from './inbox-data'
 import InboxCatalog from './InboxCatalog'
-import { MessageRow } from './index'
+import { InboxThread, MessageRow } from './index'
 import { InboxAvatar, inboxMediaSession, makeMediaSession, mediaPath } from './inbox-media'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
 
@@ -17,7 +18,7 @@ function conversation(recipientId: string, kind: string, options: Partial<Conver
   return {
     key: { platform: 'qq', account_id: 'synthetic-bot', kind, recipient_id: recipientId,
       temporary_group_id: options.key?.temporary_group_id ?? null },
-    name: `合成-${recipientId}`, unread_count: 0, last_message_id: 1,
+    name: `合成-${recipientId}`, unread_count: 0, last_message_id: 1, conversation_affinity: 0,
     last_timestamp: '2026-11-29T12:00:00+08:00', ...options,
   }
 }
@@ -29,6 +30,21 @@ function message(id: number, source: ThreadMessage['source'] = 'inbox'): ThreadM
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+test('QQ thread heading shows the catalog score beside the temporary badge and skips archives', () => {
+  const client = createConsoleQueryClient()
+  const { live } = createConsoleLive()
+  const render = (entry: ConversationEntry) => renderToStaticMarkup(<QueryClientProvider client={client}>
+    <InboxThread entry={entry} backToList={() => undefined} live={live} />
+  </QueryClientProvider>)
+  const chat = conversation('peer', 'private')
+  expect(render(chat)).toContain('会话亲和度 0</span>')
+  expect(render({ ...chat, key: { ...chat.key, temporary_group_id: 'group' }, conversation_affinity: 100 }))
+    .toMatch(/群临时<\/span>.*会话亲和度 100<\/span><\/header>/)
+  expect(render({ archive: 'timeline', name: '旧收件' })).not.toContain('会话亲和度')
+  expect(render({ ...chat, key: { ...chat.key, platform: 'other' } })).not.toContain('会话亲和度')
+  client.clear()
+})
 
 test('混排转发只在所属卡片展示节点图片，旧文字卡片可读', () => {
   const entry = conversation('synthetic-group', 'group')

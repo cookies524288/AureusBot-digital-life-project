@@ -149,6 +149,8 @@ export function InboxThread({ entry, backToList, live }: {
       </Button>
       <h2 title={entry.name}>{entry.name}</h2>
       <TemporaryConversationBadge entry={entry} />
+      {'key' in entry && entry.key.platform === 'qq' &&
+        <span className="inbox-thread-affinity">会话亲和度 {entry.conversation_affinity}</span>}
     </header>
     {thread.error && <div role="alert"><p>{queryErrorMessage(thread.error)}</p>
       <Button type="button" disabled={busy} onClick={thread.olderFailed ? readOlder : () => void thread.refresh()}>重试</Button></div>}

@@ -2,6 +2,7 @@
 .inbox-thread > :not(.inbox-message-viewport,.inbox-activity) {flex:none}
 .inbox-thread-heading {display:flex;align-items:center;min-width:0;gap:var(--space-xs-plus);min-height:calc(var(--ui-touch) + var(--space-xs-plus));padding:var(--space-2xs) var(--layout-card-pad);border-bottom:1px solid var(--rule)}
 .inbox-thread-heading h2 {flex:1;min-width:0;margin:0;font-size:var(--text-h3);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.inbox-thread-affinity {flex:none;white-space:nowrap;color:var(--text-2);font-size:var(--text-caption);font-variant-numeric:tabular-nums}
 .inbox-thread-back {flex:none}
 .inbox-back-icon {transform:scaleX(-1)}
 .inbox-activity h3 {margin:0}

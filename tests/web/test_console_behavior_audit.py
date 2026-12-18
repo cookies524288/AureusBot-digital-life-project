@@ -95,7 +95,10 @@ window.fetch = async (...args) => {
  const response = await realFetch(...args);
  if (String(args[0]).includes('/api/inbox/conversations') && response.ok) {
   const data = await response.json();
-  for (const item of data.conversations) item.name = TITLE;
+  for (const item of data.conversations) {
+    item.name = TITLE;
+    item.conversation_affinity = 100;
+  }
   return new Response(JSON.stringify(data),{status:200,
    headers:{'Content-Type':'application/json'}});
  }
@@ -111,10 +114,15 @@ window.fetch = async (...args) => {
 (await wait(() => document.querySelector('[aria-label="进入 QQ 会话"]'), '平台')).click();
 await wait(() => document.querySelector('.inbox-thread-heading h2'), '会话标题');
 const threadTitle = document.querySelector('.inbox-thread-heading h2');
+const affinity = document.querySelector('.inbox-thread-affinity');
+const header = threadTitle.parentElement;
 const back = document.querySelector('button[aria-label="返回会话列表"]');
 const scroll = document.querySelector('.inbox-message-scroll');
 const bounds = back.getBoundingClientRect();
 return {full:threadTitle.title === threadTitle.textContent && threadTitle.title.length >= 300,
+ affinity:affinity.textContent === '会话亲和度 100' && header.scrollWidth <= header.clientWidth
+   && affinity.getBoundingClientRect().left >= threadTitle.getBoundingClientRect().right
+   && threadTitle.clientWidth > 0 && threadTitle.scrollWidth > threadTitle.clientWidth,
  titleHeight:threadTitle.getBoundingClientRect().height,
  back:bounds.width > 0 && bounds.height > 0 && bounds.top >= 0 && bounds.bottom < innerHeight
    && bounds.left >= 0 && bounds.right <= innerWidth && !back.disabled,
@@ -124,6 +132,7 @@ return {full:threadTitle.title === threadTitle.textContent && threadTitle.title.
         )
         assert isinstance(result, dict)
         assert result["full"] and result["back"] and not result["overflow"], result
+        assert result["affinity"], result
         assert result["titleHeight"] < 100 and result["messageHeight"] >= 80, result
 
 
