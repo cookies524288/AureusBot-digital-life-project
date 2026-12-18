@@ -462,6 +462,9 @@ def open_core(
                 learning_evidence_available, timeline, inbox_store
             )
             language.learning_evidence_current = learning_evidence_current
+            language.learning_input_current = partial(
+                learning_evidence_current, robot_sender=people.is_robot_account
+            )
         emoji_store = EmojiStore(
             paths.database_file,
             paths.memory_dir,

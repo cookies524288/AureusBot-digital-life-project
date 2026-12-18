@@ -207,7 +207,6 @@ async def test_assembled_language_observation_never_succeeds_without_commit(
     receipt: Future[bool] | None = None
     original_submit = DatabaseWriteQueue.submit
     allowed = True
-    sample = LanguageSample("synthetic:1", 101, "person:1", "合成观察")
     scope = '["terminal","local"]'
 
     def hold(_connection: Connection) -> None:
@@ -252,6 +251,15 @@ async def test_assembled_language_observation_never_succeeds_without_commit(
         store = core.language
         assert store is not None
         store.set_learning_source_filter(lambda _scope: allowed)
+        original = core.timeline.append(
+            "message",
+            "合成观察",
+            ActorType.USER,
+            actor_id="local",
+            visibility=VisibilityScope.USER_ONLY,
+            metadata={"channel": "terminal", "trust": TrustLevel.VERIFIED_USER},
+        )
+        sample = language_runner.language_sample(original, None, scope)
         task = asyncio.create_task(
             learn_language(store, "synthetic", unexpected_organ, (sample,), conversation_key=scope)
         )

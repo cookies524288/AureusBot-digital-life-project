@@ -264,7 +264,12 @@ def learning_evidence_available(
 
 
 def learning_evidence_current(
-    scope: str, key: str, record_id: int, connection: sqlite3.Connection
+    scope: str,
+    key: str,
+    record_id: int,
+    connection: sqlite3.Connection,
+    *,
+    robot_sender: Callable[[str, str, sqlite3.Connection], bool] | None = None,
 ) -> bool:
     """全局语料只核对原件的存续状态，不读取原话或重新应用来源路由权限。"""
     if not allows_learning_scope(scope, lambda _route: True):
@@ -274,7 +279,7 @@ def learning_evidence_current(
             key == f"inbox:{record_id}"
             and len(json.loads(scope)) == 5
             and InboxStore.has_learning_original(
-                ConversationKey.from_scope_key(scope), record_id, connection
+                ConversationKey.from_scope_key(scope), record_id, connection, robot_sender
             )
         )
     exists, inbox_id = TimelineDatabase.learning_record_reference(record_id, connection)
@@ -283,7 +288,7 @@ def learning_evidence_current(
     if len(json.loads(scope)) == 2:
         return inbox_id is None
     return inbox_id is not None and InboxStore.has_learning_original(
-        ConversationKey.from_scope_key(scope), inbox_id, connection
+        ConversationKey.from_scope_key(scope), inbox_id, connection, robot_sender
     )
 
 

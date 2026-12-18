@@ -22,7 +22,7 @@ from aureus.heartbeat.language_runner import (
     trimmed_learning_sample,
 )
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
-from aureus.heartbeat.session_notes import SessionSettings
+from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
 from aureus.memory import LanguageKind, LanguageProposal, LanguageSample
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, VisibilityScope
@@ -296,6 +296,111 @@ async def test_withdrawal_after_extraction_skips_quality_and_frequency(
     assert tasks == ["learn_style"]
     assert not core.language.expression_pool()
     assert "withdrawn" not in {term for term, *_ in core.language.frequency_terms(SCOPE)}
+
+
+@pytest.mark.parametrize("when", ["queued", "extracting", "quality"])
+async def test_robot_mark_rechecked_before_model_and_at_commit(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    core, _ = rig
+    heart = core.heartbeat
+    assert core.language is not None
+    sender = core.people.meet("qq", "newbot")
+    add(core, 1, sender="newbot", prefix="robotphrase robotphrase robotphrase")
+    for index in range(2, 11):
+        add(core, index, sender="friend")
+    tasks = []
+
+    def mark() -> None:
+        assert core.people.mark_robot(sender.id, by="planner", verified=False, reason="test")
+
+    async def extract(request: OrganRequest) -> OrganResponse:
+        task = request.context["task"]
+        tasks.append(task)
+        if task == "learn_style":
+            if when == "extracting":
+                mark()
+            result = [{"id": 1, "style": "robotphrase", "situation": "test"}]
+        else:
+            if when == "quality":
+                mark()
+            result = {"suitable": True, "reason": "matched"}
+        return OrganResponse(request.organ_id, json.dumps(result))
+
+    if when == "queued":
+        mark()
+    monkeypatch.setattr(heart, "_call_organ", extract)
+    heart._maybe_learn_language()
+    await heart.wait_for_thought()
+    assert len(tasks) == {"queued": 0, "extracting": 1, "quality": 2}[when]
+    assert not core.language.expression_pool()
+    assert "robotphrase" not in {term for term, *_ in core.language.frequency_terms(SCOPE)}
+    jargon = heart._language_learners[SCOPE, LanguageKind.JARGON]
+    assert len(await jargon.batch(core.language)) == len(jargon.pending) == 9
+
+
+@pytest.mark.parametrize("curated", [True, False])
+async def test_compaction_cannot_readmit_cleared_or_unconsented_samples(
+    tmp_path: Path, curated: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _paths(tmp_path)
+    paths.runtime_config_file.write_text(
+        f"[heartbeat]\nfocus_working_memory_enabled={str(curated).lower()}\n"
+        f"working_memory_capacity={4 if curated else 5}\nworking_memory_retain=1\n",
+        encoding="utf-8",
+    )
+    with open_core(paths, clock=ManualClock(NOW), fake_organs=True, to_console=False) as core:
+        heart = core.heartbeat
+        heart.attach_channel("web", lambda _message: None)
+        heart.wake_up()
+        scope = '["web","local"]'
+        settings = heart.session_settings
+        assert settings is not None
+        try:
+            for text, enabled in (
+                ("never", False),
+                ("cleared", True),
+                ("live", True),
+                ("keep", True),
+            ):
+                if text == "live":
+                    await settings.set_learning_enabled(normalize_session_scope(scope), False)
+                await settings.set_learning_enabled(normalize_session_scope(scope), enabled)
+                assert heart.submit(
+                    Perception(
+                        "web", "local", text, VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+                    )
+                )
+                await heart._take_in_perceptions()
+            messages = [item.record for item in heart._unanswered.drain()]
+            assert len(messages) == 4
+            if curated:
+                await heart._focus_memory.record_rule_items(
+                    messages, reason="test", scope_label="local", now=NOW
+                )
+            else:
+                assert heart._language_pending() == 0
+
+            async def summarize(request: OrganRequest) -> OrganResponse:
+                return OrganResponse(request.organ_id, "summary")
+
+            monkeypatch.setattr(heart, "_call_organ", summarize)
+            heart.update_available_organs(frozenset({"utils"}))
+            if curated:
+                await heart._summarize_focus_memory()
+                assert heart._focus_compaction_task is not None
+                await heart._focus_compaction_task
+            else:
+                await heart._maybe_summarize_working_memory()
+                await heart.wait_for_thought()
+                await heart._collect_finished_thought()
+            for kind in LanguageKind:
+                samples = heart._language_learners[scope, kind].pending.snapshot()
+                assert [sample.content for sample in samples] == (
+                    ["live", "keep"] if curated else ["live"]
+                )
+        finally:
+            await heart.shut_down()
 
 
 @pytest.mark.parametrize("kind", list(LanguageKind))

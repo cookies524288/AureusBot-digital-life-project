@@ -102,6 +102,35 @@ async def test_robot_mark_filters_learning_and_collection_until_removed(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_robot_mark_during_emoji_analysis_prevents_registration(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    catalog.open()
+    source = _source(emoji=True)
+    marked = False
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4), "blue").save(buffer, format="PNG")
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return buffer.getvalue(), "image/png"
+
+    async def mark(request: OrganRequest) -> OrganResponse:
+        nonlocal marked
+        marked = True
+        return OrganResponse(request.organ_id, '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
+
+    media = InboxMedia(mark, catalog, robot_sender=lambda *_: marked)
+    media.read = read
+    media.available = frozenset({"vlm"})
+    deferred: list[DeferredImage] = []
+    await media.enrich([_record(1)], [source], ModelPreference.PREFERRED, deferred=deferred)
+    [item] = deferred
+    note = await item.recognize()
+    assert note and note.source == "vlm"
+    assert not catalog.candidates()
+
+
+@pytest.mark.asyncio
 async def test_cached_ordinary_image_description_replaces_placeholder(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     store = InboxStore(tmp_path / "inbox.db", clock)

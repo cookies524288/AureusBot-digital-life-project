@@ -705,19 +705,21 @@ class PeopleDirectory:
         row = conn.execute("SELECT id FROM people WHERE kind = 'user'").fetchone()
         return [] if row is None else self.accounts_of(int(row["id"]))
 
-    def is_robot(self, person_id: int) -> bool:
+    def is_robot(self, person_id: int, *, connection: sqlite3.Connection | None = None) -> bool:
         """人物是否已有机器人标记。"""
         return (
-            self._require_open()
+            (connection if connection is not None else self._require_open())
             .execute("SELECT 1 FROM robot_marks WHERE person_id = ?", (person_id,))
             .fetchone()
             is not None
         )
 
-    def is_robot_account(self, platform: str, account_id: str) -> bool:
+    def is_robot_account(
+        self, platform: str, account_id: str, connection: sqlite3.Connection | None = None
+    ) -> bool:
         """仅按平台账号识别，不按昵称归类。"""
         return (
-            self._require_open()
+            (connection if connection is not None else self._require_open())
             .execute(
                 "SELECT 1 FROM accounts JOIN robot_marks USING(person_id) "
                 "WHERE platform = ? AND account_id = ?",

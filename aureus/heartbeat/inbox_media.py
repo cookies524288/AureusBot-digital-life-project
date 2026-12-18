@@ -107,6 +107,7 @@ class DeferredImage:
     preference: ModelPreference
     call: OrganCall
     registration: tuple[EmojiStore, str] | None = None
+    robot_sender: Callable[[str, str], bool] | None = None
 
     async def recognize(
         self, current: Callable[[], Awaitable[bool]] | None = None
@@ -132,11 +133,13 @@ class DeferredImage:
             return None
         if not tags:
             return None
-        if self.registration is None:
-            return InboxImageNote("vlm", "，".join((*tags.emotion, *tags.content)))
-        store, digest = self.registration
         if current is not None and not await current():
             return None
+        if self.registration is None or (
+            self.robot_sender and self.robot_sender(self.source.channel, self.source.sender_id)
+        ):
+            return InboxImageNote("vlm", "，".join((*tags.emotion, *tags.content)))
+        store, digest = self.registration
         if await asyncio.to_thread(store.register_recognition, digest, tags):
             return InboxImageNote("emoji_catalog", digest)
         return None
@@ -359,8 +362,6 @@ class InboxMedia:
                         identifier, source, position, InboxImageNote("document", excerpt)
                     )
             elif is_emoji:
-                if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
-                    collect = None
                 match = None
                 digest = sha256(data).hexdigest()
                 if catalog is not None and matching_enabled:
@@ -387,6 +388,8 @@ class InboxMedia:
                 item = DeferredImage(
                     identifier, source, position, data, mime, preference, self._call
                 )
+                if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
+                    collect = None
                 if description := await self._prepare_emoji(collect, item, deferred):
                     notes.append(f"[表情识别] {description}")
             elif kind == "image":
@@ -478,7 +481,9 @@ class InboxMedia:
             elif entry.description or entry.grouped_tags.emotion or entry.grouped_tags.content:
                 return ""
             elif entry.digest:
-                item = replace(item, registration=(store, entry.digest))
+                item = replace(
+                    item, registration=(store, entry.digest), robot_sender=self._robot_sender
+                )
         if deferred is not None and "vlm" in self.available:
             deferred.append(item)
         return ""

@@ -195,7 +195,16 @@ class LanguageStore(LanguageWorkbenchStore):
                 self._unavailable_sources(connection, kind, samples) if kind else (set(), set())
             )
             for sample in samples:
-                if sample.source_key in consumed or not _is_learnable(sample):
+                if (
+                    sample.source_key in consumed
+                    or not _is_learnable(sample)
+                    or (
+                        self.learning_input_current
+                        and not self.learning_input_current(
+                            scope, sample.source_key, sample.record_id, connection
+                        )
+                    )
+                ):
                     retired.append(sample)
                 elif sample.source_key in deferred:
                     continue
@@ -233,7 +242,7 @@ class LanguageStore(LanguageWorkbenchStore):
             for sample in samples:
                 if not _is_learnable(sample):
                     continue
-                check = self.learning_evidence_current
+                check = self.learning_input_current or self.learning_evidence_current
                 if check is not None and not check(
                     scope, sample.source_key, sample.record_id, connection
                 ):
@@ -375,6 +384,14 @@ class LanguageStore(LanguageWorkbenchStore):
                 return False
             observations = []
             for sample in pending:
+                if (
+                    scope
+                    and self.learning_input_current
+                    and not self.learning_input_current(
+                        scope, sample.source_key, sample.record_id, connection
+                    )
+                ):
+                    continue
                 cursor = connection.execute(
                     "INSERT OR IGNORE INTO language_observations VALUES (?, ?, ?)",
                     (sample.source_key, sample.record_id, sample.speaker),
@@ -521,7 +538,7 @@ class LanguageStore(LanguageWorkbenchStore):
             accepted: dict[int, tuple[str, str]] = {}
             for label, source_key, fragment in pending:
                 record_id = samples[label].record_id
-                check = self.learning_evidence_current
+                check = self.learning_input_current or self.learning_evidence_current
                 if check is not None and not check(scope, source_key, record_id, connection):
                     continue
                 changed = connection.execute(
@@ -599,7 +616,8 @@ class LanguageStore(LanguageWorkbenchStore):
         terms: dict[int, str] = {}
         # Capacity and threshold checks share this write snapshot. Later model
         # calls and publication still perform their own fresh validations.
-        check = cache(self.learning_evidence_current) if self.learning_evidence_current else None
+        current = self.learning_input_current or self.learning_evidence_current
+        check = cache(current) if current else None
         for (_, detail), sources in groups.items():
             term = save_jargon_group(connection, scope, detail, sources, check)
             if term is not None:
@@ -621,7 +639,9 @@ class LanguageStore(LanguageWorkbenchStore):
         if row is None or not self.learning_source_allowed(row["scope"]):
             return False
         return ready_inferences(
-            connection, {attempt.term_id: attempt.text}, self.learning_evidence_current
+            connection,
+            {attempt.term_id: attempt.text},
+            self.learning_input_current or self.learning_evidence_current,
         ) == [attempt]
 
     def record_jargon_inference(

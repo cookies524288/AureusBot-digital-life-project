@@ -83,7 +83,7 @@ async def summarize_focus_memory(self: Heartbeat) -> None:
         return
 
     async def compact() -> None:
-        trimmed = await self._focus_memory.compact(
+        await self._focus_memory.compact(
             self._config.working_memory_capacity,
             self._config.working_memory_retain,
             self._clock.now(),
@@ -91,7 +91,6 @@ async def summarize_focus_memory(self: Heartbeat) -> None:
             self._current_strategy().model_preference,
             activity_limit=self._config.focus_activity_retain,
         )
-        self._collect_trimmed_learning(trimmed)
         self._publish_pseudo_cli_change()
 
     task = asyncio.create_task(compact(), name="aureus-focus-memory-compaction")

@@ -442,7 +442,6 @@ async def _take_in_perceptions(
                 inbox_message, person=person, browsing=browsing, boredom=self._navigation.boredom
             )
             record.metadata.update(metadata)
-            self._collect_trimmed_learning([record])
         else:
             record = await self._timeline.async_append(
                 event_type=EVENT_MESSAGE,
@@ -453,6 +452,7 @@ async def _take_in_perceptions(
                 metadata=metadata,
             )
         received_for_residence |= message_residence is not None
+        self._collect_trimmed_learning([record], intake=True)
         if inbox_message is not None and inbox is not None and message_residence is None:
             await inbox.store.async_mark_read([inbox_message.id])
         self._pending.popleft()

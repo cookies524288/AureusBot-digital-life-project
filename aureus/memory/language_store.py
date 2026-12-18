@@ -293,6 +293,8 @@ class LanguageSqlStore(SqliteStoreBase):
         self._allows_learning_source: Callable[[str], bool] | None = None
         self.learning_evidence_available: Callable[[str, str, int, Connection], bool] | None = None
         self.learning_evidence_current: Callable[[str, str, int, Connection], bool] | None = None
+        # Robot marks gate collection, without suppressing previously learned terms (D167).
+        self.learning_input_current: Callable[[str, str, int, Connection], bool] | None = None
 
     def _observation(
         self, connection: Connection, sample: LanguageSample
