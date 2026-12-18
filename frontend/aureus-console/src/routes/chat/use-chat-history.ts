@@ -13,7 +13,7 @@ export function useChatHistory(channel: ChatChannel, revision: number) {
   const pageRequest = useRef<AbortController | null>(null);
   const backgroundTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [visible, setVisible] = useState(() => !document.hidden);
-  const recovered = useRef(-1);
+  const attempted = useRef(-1);
 
   const query = useQuery({
     queryKey: chatHistoryKey,
@@ -21,12 +21,15 @@ export function useChatHistory(channel: ChatChannel, revision: number) {
     queryFn: async ({ signal }) => {
       const current = client.getQueryData<ChatHistory>(chatHistoryKey);
       const targetRevision = channel.getSnapshot().revision;
-      const data = current && !current.readingOlder && !chatHistoryDenied(client.getQueryState(chatHistoryKey)?.error)
-        ? await recoverHistory(current, signal) : await latestHistory(signal);
-      signal.throwIfAborted();
-      // 仅在补拉成功后再记录已恢复版本号，失败或取消时保留重试机会。
-      recovered.current = targetRevision;
-      return data;
+      try {
+        const data = current && !current.readingOlder && !chatHistoryDenied(client.getQueryState(chatHistoryKey)?.error)
+          ? await recoverHistory(current, signal) : await latestHistory(signal);
+        signal.throwIfAborted();
+        return data;
+      } finally {
+        // A cancelled read can resume. A failed read waits for retry or a new event.
+        if (!signal.aborted) attempted.current = targetRevision;
+      }
     },
   });
   const denied = chatHistoryDenied(query.error);
@@ -53,7 +56,7 @@ export function useChatHistory(channel: ChatChannel, revision: number) {
       backgroundTimer.current = undefined;
       return;
     }
-    if (recovered.current === revision || backgroundTimer.current !== undefined) return;
+    if (attempted.current === revision || backgroundTimer.current !== undefined) return;
     backgroundTimer.current = setTimeout(() => {
       backgroundTimer.current = undefined;
       void query.refetch({ cancelRefetch: false });

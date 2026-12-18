@@ -5,6 +5,7 @@ import { expect, test } from 'vitest'
 import { createConsoleQueryClient } from '../../../lib/query'
 import { configFields, configKey, nestedChanges, parseConfigValue } from '../../config/config-data'
 import type { ConfigData } from '../../config/config-data'
+import RuntimeSettings from '../../config/settings'
 import QQSettings from './index'
 
 const meta = (title: string, group: string, tab = 'qq') => ({ 'x-aureus-meta': { title, hint: '', tab, group } })
@@ -23,6 +24,32 @@ const sample: ConfigData = {
       qq_reaction_allowed_ids: { type: 'array', default: [], ...meta('随机贴表情白名单', 'actions') }, chat_meme_glossary: { type: 'object', default: {}, ...meta('自定义梗词典', 'tools', 'heartbeat') } } },
       Web: { properties: { qq_avatars_enabled: { type: 'boolean', default: false, ...meta('平台会话 QQ 头像', 'scope') } } } } },
 }
+
+test('全局设置和 QQ 设置各自保留草稿、校验错误和密码提示', () => {
+  const client = createConsoleQueryClient()
+  client.setQueryData(configKey, sample)
+  const settings = (global: boolean) => renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      {global ? <RuntimeSettings /> : <QQSettings onBack={() => undefined} />}
+    </QueryClientProvider>,
+  )
+  client.setQueryData(['config', 'draft', 'qq'], {
+    raw: { 'web.qq_avatars_enabled': true, 'heartbeat.qq_reaction_allowed_ids': '01' },
+    values: { 'web.qq_avatars_enabled': true }, errors: { 'heartbeat.qq_reaction_allowed_ids': '表情格式错误' },
+  })
+  expect(settings(false)).toContain('未保存 2 项')
+  expect(settings(false)).toContain('表情格式错误')
+  expect(settings(true)).toContain('未保存 0 项')
+  expect(settings(true)).not.toContain('当前网页密码')
+  client.setQueryData(['config', 'draft', 'global'], {
+    raw: { 'heartbeat.quote_distance_threshold': '2' },
+    values: { 'heartbeat.quote_distance_threshold': 2 }, errors: {},
+  })
+  expect(settings(true)).toContain('未保存 1 项')
+  expect(settings(true)).not.toContain('表情格式错误')
+  expect(settings(false)).toContain('未保存 2 项')
+  client.clear()
+})
 
 test('从已提供的真实schema只展示旧QQ白名单，保留跨节分组与只读', () => {
   const fields = configFields(sample, false, true)

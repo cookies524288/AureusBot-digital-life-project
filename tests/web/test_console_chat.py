@@ -355,6 +355,38 @@ if (chatControl.sends.length !== 2) throw Error('失败后自动重发');
         assert [item.content for item in service.heartbeat.received] == ["合成回执遗失", "合成拒绝"]
 
 
+def test_console_chat_waits_for_retry_or_new_event_after_incremental_error(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _chat_service(tmp_path, incremental_updates=True) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 1280, 800) as browser,
+    ):
+        _open_chat(browser, service.origin)
+        _evaluate(
+            browser,
+            """
+await sleep(500);
+chatControl.fail = true;
+const notify = () => chatControl.sockets.at(-1).dispatchEvent(new MessageEvent('message', {
+  data: JSON.stringify({type: 'event', topic: 'chat', data: {id: 1000}}),
+}));
+notify();
+await wait(() => text('合成暂不可读'), '补拉错误不可见');
+const failed = chatControl.requests.length;
+await sleep(850);
+if (chatControl.requests.length !== failed) throw Error('同一版本错误后反复补拉');
+button('重新读取').click();
+await wait(() => chatControl.requests.length === failed + 1, '手动重试未触发');
+chatControl.fail = false;
+notify();
+await wait(() => chatControl.requests.length === failed + 2 && !text('合成暂不可读'),
+  '新版本未恢复补拉');
+if (!text('合成历史 64')) throw Error('补拉失败清空了原历史');
+""",
+        )
+
+
 def test_console_chat_realtime_typing_stream_does_not_starve_history(
     tmp_path: Path,
     built_console: None,

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { useLearningSearchParams } from '../learning-search'
 import {
@@ -26,6 +26,11 @@ export function readFilters(params: URLSearchParams): Filters {
     search: (params.get(filterName.search) ?? '').slice(0, 200),
     scope: /^chat:.+/.test(scope) ? scope : '',
   }
+}
+
+export function expressionPageCorrection(filters: Filters, total: number) {
+  const lastPage = Math.max(1, Math.ceil(total / filters.size))
+  return filters.page > lastPage ? lastPage : undefined
 }
 
 export function validateExpression(situation: string, style: string) {
@@ -103,6 +108,13 @@ export function useExpressionModel() {
     queryFn: ({ signal }) => listExpressions(filters, signal),
     enabled: browsing,
   })
+  const correctedPage = browsing && list.isSuccess && !list.isFetching
+    ? expressionPageCorrection(filters, list.data.total) : undefined
+  useEffect(() => {
+    if (correctedPage !== undefined) {
+      updateSearch(search => search.set(filterName.page, String(correctedPage)), true)
+    }
+  }, [correctedPage, updateSearch])
   const clear = () => setChecked({ scope: filters.scope, ids: new Set() })
   const move = (change: Partial<Filters>) => {
     if (change.scope !== undefined) clear()

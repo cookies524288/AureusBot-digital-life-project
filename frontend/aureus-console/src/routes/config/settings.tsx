@@ -18,7 +18,9 @@ import { configSectionGroups } from './fields'
 import { AppearancePanel } from './AppearancePanel'
 import './settings.css'
 
-const draftKey = ['config', 'draft'] as const
+const draftRoot = ['config', 'draft'] as const
+const globalDraft = [...draftRoot, 'global'] as const
+const qqDraft = [...draftRoot, 'qq'] as const
 const fieldId = (key: string) => `config-setting-${key}`
 interface Draft { raw: Record<string, string | boolean>; values: Record<string, unknown>; errors: Record<string, string> }
 const emptyDraft = (): Draft => ({ raw: {}, values: {}, errors: {} })
@@ -59,6 +61,7 @@ export function FieldControl({ field, raw, onChange, isQQ, error, dependencyReas
 
 export default function RuntimeSettings({ onBack, focusField }: { onBack?: () => void; focusField?: string }) {
   const full = onBack === undefined
+  const draftKey = full ? globalDraft : qqDraft
   const client = useQueryClient()
   const [draft, setDraft] = useState<Draft>(() => client.getQueryData(draftKey) ?? emptyDraft())
   const hasDraft = Object.keys(draft.raw).length > 0
@@ -67,7 +70,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const data = denied ? undefined : query.data
   useEffect(() => {
     if (!denied) return
-    client.removeQueries({ queryKey: draftKey, exact: true })
+    client.removeQueries({ queryKey: draftRoot })
     setDraft(emptyDraft())
   }, [client, denied])
   useInitialReadWait(query.isFetching, data !== undefined)
@@ -244,7 +247,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       await client.cancelQueries({ queryKey: configKey, exact: true })
       if (getAuth() !== currentSession) return
       client.setQueryData(configKey, { ...data, config: result.config })
-      updateDraft(emptyDraft())
+      client.removeQueries({ queryKey: draftRoot })
+      setDraft(emptyDraft())
       updateFont('pixel', true)
       setRestart(result.restart_required)
       invalidateRelated()
@@ -617,7 +621,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     <ConfirmDialog
       open={discardConfirm}
       title="放弃未保存修改"
-      message="确定要放弃所有没保存的改动吗？"
+      message="确定要放弃当前页面未保存的改动吗？"
       confirmLabel="放弃修改"
       cancelLabel="继续编辑"
       danger

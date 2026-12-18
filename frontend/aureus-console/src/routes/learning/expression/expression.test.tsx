@@ -4,8 +4,16 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { createExpression, editExpression, expressionKey, getMembers, getQuality, importLegacy, listExpressions, previewLegacy,
   previewQuality, saveGrant, saveQuality, type LegacyGroup } from './expression-api'
-import { legacyDefaults, legacyMappings, parseSelectedPackage, readFilters, validateExpression } from './expression-data'
+import { expressionPageCorrection, legacyDefaults, legacyMappings, parseSelectedPackage, readFilters, validateExpression } from './expression-data'
 import { ExpressionDetail } from './expression-dialogs'
+
+test('表达末页清空时退回有效页，部分结果和空列表不重复切换', () => {
+  const filters = readFilters(new URLSearchParams('expressionPage=3&expressionSize=10&expressionSearch=abc&expressionScope=chat:123'))
+  expect(expressionPageCorrection(filters, 21)).toBeUndefined()
+  expect(expressionPageCorrection(filters, 20)).toBe(2)
+  expect(expressionPageCorrection(filters, 0)).toBe(1)
+  expect(expressionPageCorrection({ ...filters, page: 1 }, 0)).toBeUndefined()
+})
 
 function mockApi(value: object, status = 200) {
   const request = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>().mockImplementation(async () => Response.json(value, { status }))
