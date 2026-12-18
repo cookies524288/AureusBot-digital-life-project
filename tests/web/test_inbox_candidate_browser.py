@@ -1,5 +1,6 @@
 """用真实控制台登录及合成平台会话 API 验证候选入口。"""
 
+import asyncio
 import base64
 import json
 import socket
@@ -40,6 +41,7 @@ from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
 
+RESTORE_FIELD = "/api/config/restore-default"
 GROUP = {
     "platform": "qq",
     "account_id": "synthetic",
@@ -68,10 +70,27 @@ class Fixture:
         self.paths: list[tuple[str, dict]] = []
         self.live = LiveEventHub()
         self.config_writes: list[tuple[str, dict]] = []
+        self.expire_restore_field: str | None = None
+        self.expired_restore_result: tuple[int, int] | None = None
         self.folder_requests = 0
         self.screenshot_layout = False
         self.links: AccountLink | None = None
         self.service: ConfigService | None = None
+
+    @contextmanager
+    def expire_on_restore(self, field: str) -> Iterator[None]:
+        """Keep background reads authenticated until the browser submits this field."""
+        assert self.service is not None
+        settings = self.service.paths.runtime_config_file
+        before = settings.read_bytes()
+        start = len(self.config_writes)
+        self.expired_restore_result = None
+        self.expire_restore_field = field
+        yield
+        assert self.config_writes[start:] == [(RESTORE_FIELD, {"field": field})]
+        assert self.expire_restore_field is None
+        assert self.expired_restore_result == (1, 401)
+        assert settings.read_bytes() == before
 
     def attach(self, app: FastAPI) -> None:
         def install(path: str, methods: list[str], endpoint) -> None:
@@ -259,7 +278,19 @@ def app_fixture(
     @app.middleware("http")
     async def synthetic_session(request: Request, call_next):
         if request.url.path.startswith("/api/config") and request.method != "GET":
-            fixture.config_writes.append((request.url.path, await request.json()))
+            body = await request.json()
+            fixture.config_writes.append((request.url.path, body))
+            if (
+                fixture.expire_restore_field is not None
+                and request.method == "POST"
+                and request.url.path == RESTORE_FIELD
+                and body == {"field": fixture.expire_restore_field}
+            ):
+                fixture.expire_restore_field = None
+                revoked = await asyncio.to_thread(sessions.revoke_all)
+                response = await call_next(request)
+                fixture.expired_restore_result = (revoked, response.status_code)
+                return response
         if request.url.path.startswith("/api/inbox/") and not await sessions.touch(
             request.cookies.get(SESSION_COOKIE, "")
         ):
@@ -434,7 +465,7 @@ def open_settings(browser, width: int) -> None:
 
 @pytest.mark.parametrize("width", [375, 1280])
 def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, width: int) -> None:
-    with app_fixture(tmp_path) as (origin, fixture, sessions):
+    with app_fixture(tmp_path) as (origin, fixture, _sessions):
         assert fixture.links is not None and fixture.service is not None
         with _console_browser(tmp_path / "browser", origin, width, 820) as browser:
             _navigate(browser, "/inbox")
@@ -637,17 +668,18 @@ window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue:
             (tmp_path / f"qq-settings-dark-{width}.png").write_bytes(
                 base64.b64decode(screenshot["data"])
             )
-            sessions.revoke_all()
-            _evaluate(
-                browser,
-                "document.querySelector('button[aria-label=\"恢复戳一戳冷却（秒）默认值\"]').click();",
-            )
-            activate(browser, "确认恢复")
-            _evaluate(
-                browser,
-                "await wait(() => location.pathname === '/auth' && "
-                "location.search.includes('inbox'), 'settings 401 returns to entry');",
-            )
+            with fixture.expire_on_restore("qq.poke_cooldown_seconds"):
+                _evaluate(
+                    browser,
+                    "document.querySelector('button[aria-label=\"恢复戳一戳冷却（秒）默认值\"]').click();",
+                )
+                activate(browser, "确认恢复")
+                _evaluate(
+                    browser,
+                    "await wait(() => location.pathname === '/auth' && "
+                    "new URLSearchParams(location.search).get('next') === '/inbox', "
+                    "'settings 401 returns to entry');",
+                )
 
 
 FIRST_PAINT_PROBE = """
@@ -906,7 +938,7 @@ def test_runtime_config_login_returns_to_settings(
     tmp_path: Path, built_console: None, width: int
 ) -> None:
     with (
-        app_fixture(tmp_path) as (origin, _fixture, sessions),
+        app_fixture(tmp_path) as (origin, fixture, _sessions),
         _console_browser(tmp_path / "browser", origin, width, 820) as browser,
     ):
         _navigate(browser, "/#config", location="/auth")
@@ -921,18 +953,20 @@ def test_runtime_config_login_returns_to_settings(
             "await wait(() => location.pathname === '/config' && heading('设置'), '登录回到设置');",
         )
         activate(browser, "通用")
-        sessions.revoke_all()
-        _evaluate(
-            browser,
-            "const restore = await wait(() => {"
-            "  const control = document.querySelector('button[aria-label=\"恢复日志级别默认值\"]');"
-            "  return control && !control.closest('[inert]') && control;"
-            "}, '恢复日志级别按钮'); restore.click();"
-            "await wait(() => document.querySelector('dialog[open]'), '恢复单项确认框');"
-            "button('确认恢复').click();"
-            "await wait(() => location.pathname === '/auth' && "
-            "new URLSearchParams(location.search).get('next') === '/config', '401 保留设置地址');",
-        )
+        with fixture.expire_on_restore("log_level"):
+            _evaluate(
+                browser,
+                "const restore = await wait(() => {"
+                "  const control = document.querySelector("
+                "'button[aria-label=\"恢复日志级别默认值\"]');"
+                "  return control && !control.closest('[inert]') && control;"
+                "}, '恢复日志级别按钮'); restore.click();"
+                "await wait(() => document.querySelector('dialog[open]'), '恢复单项确认框');"
+                "button('确认恢复').click();"
+                "await wait(() => location.pathname === '/auth' && "
+                "new URLSearchParams(location.search).get('next') === '/config', "
+                "'401 保留设置地址');",
+            )
         _form(browser, GOOD)
         _evaluate(
             browser,
