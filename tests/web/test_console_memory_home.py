@@ -9,7 +9,13 @@ import pytest
 
 from aureus.heartbeat.live import LiveEvent
 from aureus.web.server import SESSION_COOKIE
-from tests.web.test_console_browser import _console_browser, _evaluate, _form, _navigate
+from tests.web.test_console_browser import (
+    _console_browser,
+    _evaluate,
+    _form,
+    _navigate,
+    _set_motion_preference,
+)
 from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_console_memory_pictures import _picture_service
 from tests.web.test_console_memory_text_candidate import INPUT, _seed
@@ -195,6 +201,88 @@ return samples.sort((left, right) => left - right)[18];
         print(
             f"记忆主页 {width}px：5 次冷首屏 {cold} ms；"
             f"20 次缓存往返 p95 {cached:.1f} ms，额外 GET 0"
+        )
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_memory_switch_keeps_header_and_animates_only_the_panel(
+    tmp_path: Path, built_console: None, width: int
+) -> None:
+    with (
+        _picture_service(tmp_path, None) as service,
+        _console_browser(tmp_path / "chrome", service.origin, width, 844) as browser,
+    ):
+        _seed(service)
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=service.sessions.create(),
+        )
+        _set_motion_preference(browser, reduced=False)
+        _navigate(browser, "/memory")
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+const route = await wait(() => home() && document.querySelector('.console-route:not([inert])'),
+  'memory entrance complete');
+await document.fonts.ready;
+const header = route.querySelector('.console-memory-header');
+const title = header.querySelector('h1');
+const nav = header.querySelector('nav');
+const indicator = nav.querySelector('.ui-tab-indicator');
+const top = nav.getBoundingClientRect().top;
+if (top < title.closest('.ui-page-header').getBoundingClientRect().bottom)
+  throw Error('Memory links must be below the title and divider');
+const aligned = path => {
+  const selected = nav.querySelector('a[aria-current=page]');
+  if (selected?.pathname !== path) return false;
+  const a = selected.getBoundingClientRect(), b = indicator.getBoundingClientRect();
+  return b.width > 0 && ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) < 1);
+};
+await wait(() => aligned('/memory/text'), 'initial indicator');
+// Observe transient hiding too, even if a fast cached route finishes in a single frame.
+let interrupted = false, moved = false, revealed = false;
+new MutationObserver(() => { interrupted = true; }).observe(route, {
+  attributeFilter: ['inert', 'data-route-waiting']
+});
+indicator.addEventListener('transitionrun', event => {
+  if (event.propertyName === 'transform') moved = true;
+});
+route.addEventListener('animationstart', event => {
+  if (event.animationName === 'motion-panel-reveal' &&
+      event.target.closest('.console-memory-content')) revealed = true;
+});
+mainLink('/memory/flow').click();
+await wait(() => moved && revealed && aligned('/memory/flow'), 'indicator slide and panel reveal');
+mainLink('/memory/images').click();
+await wait(() => location.pathname === '/memory/images' && heading('图片记忆'), 'first switch');
+mainLink('/memory/text').click();
+await wait(() => location.pathname === '/memory/text' && home(), 'interrupt switch');
+history.back();
+await wait(() => location.pathname === '/memory/images' && aligned('/memory/images') &&
+  document.querySelector('.console-picture-tile'), 'history restores the active panel');
+if (interrupted || ![title, nav, indicator].every(node => route.contains(node)) ||
+    Math.abs(nav.getBoundingClientRect().top - top) > 1 ||
+    getComputedStyle(title).visibility !== 'visible')
+  throw Error('Switching memory panels interrupted the heading or navigation');
+""",
+        )
+        _set_motion_preference(browser, reduced=True)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+const indicator = document.querySelector('.console-memory-nav .ui-tab-indicator');
+mainLink('/memory/text').click();
+await wait(() => location.pathname === '/memory/text' && home(), 'reduced motion text panel');
+await paint();
+const panel = document.querySelector('.console-memory-content');
+if (!indicator.isConnected || indicator.getAnimations().length ||
+    panel.getAnimations({subtree:true}).some(a => a.animationName === 'motion-panel-reveal'))
+  throw Error('Reduced motion must switch the indicator and panel immediately');
+""",
         )
 
 

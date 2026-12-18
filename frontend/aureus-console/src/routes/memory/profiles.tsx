@@ -8,7 +8,7 @@ import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { useInitialReadWait } from '../../lib/wait'
 import { EmptyState } from '../../ui/EmptyState'
 import { Pager } from '../../ui/Pager'
-import { MemoryPageHeader } from './memory-page'
+import { MemoryPanel } from './memory-page'
 import { ProfileEditor } from './profile-editor'
 import { browseProfiles, profilePageSize, profileQueryKey, profileTime, profileTitle, readableProfile, type ProfileEntry } from './profile-data'
 import './profiles.css'
@@ -47,8 +47,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
     } else setSelection(next)
   }
 
-  return <section className="console-profiles" aria-label="维护人物画像">
-    <MemoryPageHeader current="text" subtitle="维护人物画像" subnav="profiles" />
+  return <MemoryPanel className="console-profiles" title="维护人物画像">
     <form className="console-profile-controls console-profile-filter" onSubmit={event => {
       event.preventDefault()
       select(draft, selection.includeVersions, 0)
@@ -100,5 +99,5 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
         void client.invalidateQueries({ queryKey: profileQueryKey })
         void client.invalidateQueries({ queryKey: queryKeys.people, refetchType: 'none' })
       }} />}
-  </section>
+  </MemoryPanel>
 }

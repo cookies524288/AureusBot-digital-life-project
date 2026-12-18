@@ -126,44 +126,49 @@ const peopleRoute = createRoute({
   }),
   component: lazyRouteComponent(() => import('./routes/people')),
 })
-const profilesRoute = createRoute({
+const memoryWorkbenchRoute = createRoute({
   getParentRoute: () => protectedRoute,
+  id: 'memory-workbench',
+  component: lazyRouteComponent(() => import('./routes/memory/memory-page')),
+})
+const profilesRoute = createRoute({
+  getParentRoute: () => memoryWorkbenchRoute,
   path: PROFILE_MAINTENANCE_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/profiles')),
 })
 const memoryHomeRoute = createRoute({
-  getParentRoute: () => protectedRoute,
+  getParentRoute: () => memoryWorkbenchRoute,
   path: MEMORY_HOME_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/home')),
 })
 const picturesRoute = createRoute({
-  getParentRoute: () => protectedRoute,
+  getParentRoute: () => memoryWorkbenchRoute,
   path: PICTURE_MEMORY_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/pictures')),
 })
 const memoryTextRoute = createRoute({
-  getParentRoute: () => protectedRoute,
+  getParentRoute: () => memoryWorkbenchRoute,
   path: TEXT_MEMORY_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/text-route')),
 })
 const memoryGraphRoute = createRoute({
-  getParentRoute: () => protectedRoute,
+  getParentRoute: () => memoryWorkbenchRoute,
   path: GRAPH_MEMORY_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/graph-route')),
 })
 const memoryTransferRoute = createRoute({
-  getParentRoute: () => protectedRoute,
+  getParentRoute: () => memoryWorkbenchRoute,
   path: MEMORY_TRANSFER_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/transfer')),
 })
 const memoryFlowRoute = createRoute({
-  getParentRoute: () => protectedRoute,
+  getParentRoute: () => memoryWorkbenchRoute,
   path: MEMORY_FLOW_PATH,
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/memory/flow')),
@@ -261,8 +266,11 @@ const indexRoute = createRoute({
 export function createConsoleRouter(history?: RouterHistory) {
   return createRouter({
     routeTree: rootRoute.addChildren([indexRoute, authRoute.addChildren([authFormRoute]), protectedRoute.addChildren([
-      overviewRoute, timelineRoute, chatRoute, peopleRoute, profilesRoute, memoryHomeRoute, picturesRoute, memoryTextRoute, memoryGraphRoute,
-      memoryTransferRoute, memoryFlowRoute, memoryOperationsRoute, memoryInspectionRoute,
+      overviewRoute, timelineRoute, chatRoute, peopleRoute,
+      memoryWorkbenchRoute.addChildren([
+        profilesRoute, memoryHomeRoute, picturesRoute, memoryTextRoute, memoryGraphRoute, memoryTransferRoute, memoryFlowRoute,
+      ]),
+      memoryOperationsRoute, memoryInspectionRoute,
       monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute, pluginExtensionRoute,
     ])]),
     history,

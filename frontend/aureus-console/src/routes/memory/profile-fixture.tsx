@@ -3,12 +3,18 @@ import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tan
 import { createRoot } from 'react-dom/client'
 import { refreshAuth, useAuth } from '../../lib/auth'
 import { queryClient } from '../../lib/query'
+import { MemoryPageHeader } from './memory-page'
+import { PROFILE_MAINTENANCE_PATH } from './paths'
 import ProfileMaintenanceView from './profiles'
 import '../../styles.css'
 
 function Candidate() {
   const session = useAuth()
-  return session.mode === 'ready' ? <ProfileMaintenanceView /> : <p>{session.mode === 'checking' ? '正在检查登录' : '需要登录'}</p>
+  if (session.mode !== 'ready') return <p>{session.mode === 'checking' ? '正在检查登录' : '需要登录'}</p>
+  return <>
+    <MemoryPageHeader current={PROFILE_MAINTENANCE_PATH} />
+    <ProfileMaintenanceView />
+  </>
 }
 
 const root = document.getElementById('fixture')

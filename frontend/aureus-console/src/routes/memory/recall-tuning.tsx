@@ -7,6 +7,7 @@ import { queryKeys } from '../../lib/query'
 import { configError, configKey } from '../config/config-data'
 import { AuditPager } from './audit-pager'
 import { MemoryPageHeader } from './memory-page'
+import { TEXT_MEMORY_PATH } from './paths'
 import { applyTuning, browseTuningFacts, buildTuningSample, compareTuning, type TuningComparison, type TuningDraft, type TuningFact } from './recall-tuning-data'
 
 type Outcome = { phase: 'idle' | 'comparing' | 'applying' }
@@ -158,7 +159,7 @@ export function RecallTuning({ back }: { back: () => void }) {
   }
 
   return <section className="console-memory-home console-memory-subpage" aria-label="检索调优">
-    <MemoryPageHeader current="text" subtitle="检索调优" />
+    <MemoryPageHeader current={TEXT_MEMORY_PATH} />
     <section className="console-memory-panel console-audit" aria-labelledby="tuning-title">
       <h2 ref={title} tabIndex={-1} id="tuning-title">检索调优</h2>
     <div><Button type="button" onClick={back} disabled={applying}>返回记忆检修</Button></div>

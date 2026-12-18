@@ -2,6 +2,9 @@
 
 ## 3.258 Entry Points and Behavior
 
+- D423 keeps the title above the divider and the six links below it. The shared indicator follows the active link, including when links wrap to two rows. The lower panel uses the Learning tab transition. Internal navigation keeps the header mounted and interactive while the new child loads. Full route motion still applies on arrival from another section.
+- Respect the shared instant preset and the system reduced-motion preference. Switching, browser history and direct URLs must agree on the selected destination. No inactive page should read resources to prepare a transition.
+
 - The title links to `/memory`. All six destinations remain reachable directly from each page. Text is current on both directory URLs. The direct text URL focuses the search field on entry.
 - The initial view reads the recallable directory once. Each page holds up to 12 records. Resizing the viewport changes the reading area without changing the query or page. Only the selected page is requested.
 - Submit a term or change type or scope to apply the visible term and return to the first page. Paging and refreshing use the applied term. Reset restores the initial query. Counts come from the same filtered response as the records.

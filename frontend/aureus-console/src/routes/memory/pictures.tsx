@@ -10,7 +10,7 @@ import { Pager } from '../../ui/Pager'
 import { browsePictures, pictureCapacity, pictureIdentity, pictureIndexStatus, pictureMedia, pictureQueryKey, pictureSizes, pictureSource,
   pictureStatus, pictureTitle, type PictureAvailability, type PictureEntry, type PictureSelection, type PictureSize } from './picture-data'
 import './pictures.css'
-import { MemoryPageHeader } from './memory-page'
+import { MemoryPanel } from './memory-page'
 
 function PictureImage({ item, full = false }: { item: PictureEntry; full?: boolean }) {
   const source = full || item.digest ? pictureMedia(item) : undefined
@@ -117,8 +117,7 @@ export default function PictureMemoryView() {
     else setSelection(next)
   }
 
-  return <section className="console-memory-home console-memory-subpage" aria-label="图片记忆">
-    <MemoryPageHeader current="pictures" subtitle="图片记忆" />
+  return <MemoryPanel className="console-memory-home console-memory-subpage" title="图片记忆">
     <section className="console-memory-panel" aria-label="图片列表">
       <div className="console-pictures">
         <form className="console-picture-search" onSubmit={event => {
@@ -171,5 +170,5 @@ export default function PictureMemoryView() {
       {selected && <PictureDetails key={pictureIdentity(selected)} item={selected} close={() => setEditing(undefined)}
         similar={id => select({ ...selection, similarTo: id, page: 0 })} />}
     </section>
-  </section>
+  </MemoryPanel>
 }

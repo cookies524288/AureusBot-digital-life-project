@@ -13,7 +13,7 @@ import { auditPageSize, eventNames, localDateTime, readFlow, type FlowEvent, typ
 import { AuditPager } from './audit-pager'
 import { displayText, sourceKey } from './text-data'
 import { profileTime } from './profile-data'
-import { MemoryPageHeader } from './memory-page'
+import { MemoryPanel } from './memory-page'
 import '../console-pages.css'
 
 const emptyFilters: FlowFilters = { type: '', start: '', end: '' }
@@ -98,8 +98,7 @@ export default function MemoryFlowView() {
     setSelection({ filters: next, page: 0 })
   }
 
-  return <section className="console-memory-flow-page" aria-label="记忆流">
-    <MemoryPageHeader current="flow" subtitle="记忆流" />
+  return <MemoryPanel className="console-memory-flow-page" title="记忆流">
     <section className="console-memory-flow-panel" aria-label="记忆流">
       <form className="console-memory-flow-filter-form" onSubmit={event => { event.preventDefault(); apply() }}>
         <fieldset className="console-memory-flow-filter-groups">
@@ -142,5 +141,5 @@ export default function MemoryFlowView() {
       onToggle={event => setReportsOpen(event.currentTarget.open)}>
       {reportsOpen && <><CorrectionOperations /><CurationReports /></>}
     </Disclosure>
-  </section>
+  </MemoryPanel>
 }

@@ -860,6 +860,6 @@ dialog::backdrop {
   background: var(--mat-nav-item-active-bg);
   color: var(--mat-nav-item-active-text);
 }
-.ui-tab-list[data-tab-indicator-ready='true'] .ui-tab[aria-selected='true'] {
+.ui-tab-list[data-tab-indicator-ready='true'] > :is(.ui-tab[aria-selected='true'], .ui-nav-item[aria-current='page']) {
   background: transparent;
 }

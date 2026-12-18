@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useConsoleLive } from '../../lib/console-live'
 import GraphMemoryView from './graph'
 import { takeGraphQuery } from './graph-handoff'
-import { MemoryPageHeader } from './memory-page'
+import { MemoryPanel } from './memory-page'
 import { TEXT_MEMORY_PATH } from './paths'
 
 export default function GraphMemoryRoute() {
@@ -19,11 +19,10 @@ export default function GraphMemoryRoute() {
   }, [])
 
   if (query === undefined) return null
-  return <section className="console-memory-home console-memory-subpage" aria-label="关系图">
-    <MemoryPageHeader current="text" subtitle="关系图" subnav="graph" />
+  return <MemoryPanel className="console-memory-home console-memory-subpage" title="关系图">
     <section className="console-memory-query-panel console-memory-panel">
       <GraphMemoryView initialQuery={query} live={live}
         onReturnToText={() => { void navigate({ to: TEXT_MEMORY_PATH }) }} />
     </section>
-  </section>
+  </MemoryPanel>
 }

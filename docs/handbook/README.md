@@ -4,7 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
-| Navigate long-term memory, filter by effective recall and restore a record | [Frontend · Pages and Routing](frontend.md#pages-and-routing) · [Directory contract](../../frontend/aureus-console/src/routes/memory/HOME_CONTRACT.md) | `MemoryPageHeader`, `TextSelection`, `browseText`, `is_recallable`, `TextEditor`, `writeMemory` |
+| Navigate long-term memory, filter by effective recall and restore a record | [Frontend · Pages and Routing](frontend.md#pages-and-routing) · [Directory contract](../../frontend/aureus-console/src/routes/memory/HOME_CONTRACT.md) | `MemoryWorkbench`, `MemoryPageHeader`, `useTabIndicator`, `MemoryPanel`, `TextSelection`, `browseText`, `is_recallable`, `TextEditor`, `writeMemory` |
 | Inspect a database from the CLI without initializing it | [Backend · Runtime and Extensions](backend.md#runtime-and-extensions) | `current_version`, `initialize=False`, `run_usage_command` |
 | Restore a backup, settle a background job or check a model charge | [Backend · Runtime and Extensions](backend.md#runtime-and-extensions) | `import_data`, `export_data`, `JobQueue`, `BackgroundScheduler.error`, `model_attempt`, `IndexLifecycle`, `MemeCatalog.refresh` |
 | Revalidate cross-chat working memory during a turn | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `working_revision`, `ExclusionWatermark`, `original_revision`, `PlannerContinuation` |

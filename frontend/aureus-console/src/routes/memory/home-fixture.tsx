@@ -1,11 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
 
 import { refreshAuth, useAuth } from '../../lib/auth'
 import { queryClient } from '../../lib/query'
 import '../../styles.css'
 import MemoryHome from './home'
+import MemoryWorkbench from './memory-page'
 import { PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './paths'
 import ProfileMaintenanceView from './profiles'
 import TextMemoryRoute from './text-route'
@@ -17,7 +18,7 @@ function Frame() {
   if (auth.mode !== 'ready') return <p>{auth.mode === 'checking' ? '正在检查登录' : '需要登录'}</p>
   return <main className="console-main">
     <button type="button" onClick={() => router.history.push(fixture)}>返回候选主页</button>
-    <Outlet />
+    <MemoryWorkbench />
   </main>
 }
 

@@ -82,6 +82,11 @@ function LiveConnectionBridge({ liveSession }: { liveSession: ReturnType<typeof 
   return null
 }
 
+// The memory workbench owns tab motion below its persistent header.
+function entrancePath(pathname: string | undefined) {
+  return pathname?.startsWith(`${MEMORY_HOME_PATH}/`) ? MEMORY_HOME_PATH : pathname
+}
+
 export function ConsoleShell() {
   const appearanceMessage = themePackMessage(useThemePackState())
   const auth = useAuth()
@@ -92,6 +97,8 @@ export function ConsoleShell() {
   const [confirmShutdown, setConfirmShutdown] = useState(false)
   const pathname = useRouterState({ select: state => state.location.pathname })
   const resolvedPathname = useRouterState({ select: state => state.resolvedLocation?.pathname })
+  const entrance = entrancePath(pathname)
+  const resolvedEntrance = entrancePath(resolvedPathname)
   const pageLayout = useRouterState({ select: state => state.matches.at(-1)?.staticData.layout })
   const page = (resolvedPathname ?? pathname).split('/')[1]
   const queries = useQueryClient()
@@ -128,10 +135,10 @@ export function ConsoleShell() {
     // 保留主内容区的背景，在浏览器绘制下一帧前先隐藏旧页和加载占位。
     page.dataset.routeWaiting = ''
     page.inert = true
-    if (pathname !== resolvedPathname) return
+    if (entrance !== resolvedEntrance) return
     collapseNav()
     page.scrollTo({ top: 0, behavior: 'instant' })
-    if (pathname === '/overview' || pathname === MONITOR_STATUS_PATH) {
+    if (entrance === '/overview' || entrance === MONITOR_STATUS_PATH) {
       return revealReadyRoute({ page, skeleton }, () => true, () => () => {}, openStartupShell)
     }
     return revealReadyRoute({ page, skeleton }, () => !hasInitialReads() && queries.isFetching({
@@ -141,7 +148,7 @@ export function ConsoleShell() {
       const unsubscribeReads = subscribeInitialReads(onChange)
       return () => { unsubscribeQueries(); unsubscribeReads() }
     }, openStartupShell)
-  }, [pathname, resolvedPathname, queries])
+  }, [entrance, resolvedEntrance, queries])
 
   function collapseNav() {
     if (navRef.current?.matches(':hover')) navRef.current.dataset.collapsed = 'true'

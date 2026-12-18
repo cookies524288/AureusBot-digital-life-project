@@ -1,7 +1,7 @@
 import { useNavigate, useRouter } from '@tanstack/react-router'
 
 import { offerGraphQuery } from './graph-handoff'
-import { MemoryPageHeader } from './memory-page'
+import { MemoryPanel } from './memory-page'
 import { GRAPH_MEMORY_PATH } from './paths'
 import TextMemoryView from './text'
 
@@ -16,8 +16,7 @@ export default function TextMemoryRoute({ focusSearch = true }: { focusSearch?: 
     void navigate({ to: GRAPH_MEMORY_PATH }).catch(clear)
   }
 
-  return <section className="console-memory-text-page" aria-labelledby="memory-page-title">
-    <MemoryPageHeader current="text" subtitle="文字记忆" subnav="text" />
+  return <MemoryPanel className="console-memory-text-page" title="文字记忆">
     <TextMemoryView focusSearch={focusSearch} hideHeading openGraph={openGraph} />
-  </section>
+  </MemoryPanel>
 }

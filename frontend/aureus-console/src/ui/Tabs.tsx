@@ -35,24 +35,16 @@ export function tabForKey(items: readonly TabItem[], current: string, key: strin
   return enabled[(index + direction + enabled.length) % enabled.length]?.id
 }
 
-/** 水平页签，方向键移动焦点时同步打开对应内容。 */
-export function Tabs({
-  items, value, defaultValue, onValueChange, className, 'aria-label': label, 'aria-labelledby': labelledBy, ...props
-}: TabsProps) {
-  const prefix = useId()
-  const [localValue, setLocalValue] = useState(defaultValue)
-  const current = value ?? localValue
-  const selected = items.find(item => item.id === current && !item.disabled) ?? items.find(item => !item.disabled)
-  const tabId = (id: string) => `${prefix}-tab-${id}`
-  const panelId = (id: string) => `${prefix}-panel-${id}`
-  const listRef = useRef<HTMLDivElement>(null)
+/** Route links and tab buttons use the same measured indicator, including wrapped rows. */
+export function useTabIndicator<ElementType extends HTMLElement>(selectedId: string | undefined, count: number) {
+  const listRef = useRef<ElementType>(null)
   const [indicator, setIndicator] = useState<TabIndicatorRect | null>(null)
 
   useLayoutEffect(() => {
     const list = listRef.current
     if (!list) return
     const measure = () => {
-      const active = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      const active = list.querySelector<HTMLElement>(':scope > [aria-selected="true"], :scope > [aria-current="page"]')
       if (!active || active.offsetWidth <= 0 || active.offsetHeight <= 0) {
         setIndicator(null)
         return
@@ -65,13 +57,7 @@ export function Tabs({
     const observer = new ResizeObserver(measure)
     observer.observe(list)
     return () => observer.disconnect()
-  }, [selected?.id, items.length])
-
-  function select(id: string) {
-    if (id === selected?.id) return
-    if (value === undefined) setLocalValue(id)
-    onValueChange?.(id)
-  }
+  }, [selectedId, count])
 
   const indicatorStyle = indicator ? {
     '--tab-indicator-x': `${indicator.x}px`,
@@ -80,16 +66,35 @@ export function Tabs({
     '--tab-indicator-h': `${indicator.h}px`,
   } as CSSProperties : undefined
 
+  return { ref: listRef, style: indicatorStyle, 'data-tab-indicator-ready': indicator ? 'true' : undefined }
+}
+
+/** 水平页签，方向键移动焦点时同步打开对应内容。 */
+export function Tabs({
+  items, value, defaultValue, onValueChange, className, 'aria-label': label, 'aria-labelledby': labelledBy, ...props
+}: TabsProps) {
+  const prefix = useId()
+  const [localValue, setLocalValue] = useState(defaultValue)
+  const current = value ?? localValue
+  const selected = items.find(item => item.id === current && !item.disabled) ?? items.find(item => !item.disabled)
+  const tabId = (id: string) => `${prefix}-tab-${id}`
+  const panelId = (id: string) => `${prefix}-panel-${id}`
+  const indicator = useTabIndicator<HTMLDivElement>(selected?.id, items.length)
+
+  function select(id: string) {
+    if (id === selected?.id) return
+    if (value === undefined) setLocalValue(id)
+    onValueChange?.(id)
+  }
+
   return (
     <div {...props} className={uiClassName('ui-tabs', className)}>
       <div
-        ref={listRef}
+        {...indicator}
         role="tablist"
         aria-label={label}
         aria-labelledby={labelledBy}
         className="ui-tab-list"
-        data-tab-indicator-ready={indicator ? 'true' : undefined}
-        style={indicatorStyle}
       >
         <span className="ui-tab-indicator" aria-hidden="true" />
         {items.map(item => (

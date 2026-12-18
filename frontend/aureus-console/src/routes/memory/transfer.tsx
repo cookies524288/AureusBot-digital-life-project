@@ -15,7 +15,7 @@ import {
 import { CorpusMaintenance } from './corpus'
 import './audit.css'
 import { transferError, useTransferUpload } from './transfer-upload'
-import { MemoryPageHeader } from './memory-page'
+import { MemoryPanel } from './memory-page'
 import '../console-pages.css'
 import './home.css'
 import './transfer.css'
@@ -338,8 +338,7 @@ function BundleExportCard() {
 
 export default function MemoryTransferView() {
   const [corpusOpen, setCorpusOpen] = useState(false)
-  return <section className="console-memory-home console-transfer-page" aria-label="导入导出">
-    <MemoryPageHeader current="transfer" subtitle="导入导出" />
+  return <MemoryPanel className="console-memory-home console-transfer-page" title="导入导出">
     <section className="console-transfer" aria-label="归档管理">
       <p className="console-transfer-heading">记忆包适用于全部会话。导入前请核对预检结果，确认后才会写入。</p>
       <div className="console-transfer-grid">
@@ -364,5 +363,5 @@ export default function MemoryTransferView() {
         {corpusOpen && <CorpusMaintenance />}
       </Disclosure>
     </section>
-  </section>
+  </MemoryPanel>
 }

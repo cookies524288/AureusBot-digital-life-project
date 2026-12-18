@@ -8,6 +8,8 @@ import { createConsoleLive } from '../../lib/console-live'
 import { createLiveQueryUpdates } from '../../lib/live-query'
 import { queryClient } from '../../lib/query'
 import '../../styles.css'
+import { MemoryPageHeader } from './memory-page'
+import { PICTURE_MEMORY_PATH } from './paths'
 import PictureMemoryView from './pictures'
 
 function Candidate() {
@@ -26,7 +28,10 @@ function Candidate() {
     <button type="button" onClick={() => {
       document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
     }}>切换主题</button>
-    {open && <PictureMemoryView />}
+    {open && <>
+      <MemoryPageHeader current={PICTURE_MEMORY_PATH} />
+      <PictureMemoryView />
+    </>}
   </>
 }
 
