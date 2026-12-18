@@ -13,7 +13,7 @@ import sqlite3
 import tempfile
 import zipfile
 import zlib
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,23 +64,22 @@ def _database_copy(database_file: Path) -> bytes:
     内存里的副本会带着 WAL 标记，导出包必须仍是可移植的 DELETE（D121）。
     临时文件用完即删，不往数据根目录之外写（D38）。
     """
-    with database_operation_lock(database_file):
-        handle, name = tempfile.mkstemp(prefix=".export-", suffix=".db", dir=database_file.parent)
-        os.close(handle)
-        copy_path = Path(name)
-        try:
-            uri = f"{database_file.as_uri()}?mode=ro"
-            with (
-                closing(sqlite3.connect(uri, uri=True)) as source,
-                closing(sqlite3.connect(copy_path)) as copy,
-            ):
-                source.backup(copy)
-                row = copy.execute("PRAGMA journal_mode = DELETE").fetchone()
-                if row is None or str(row[0]).lower() != "delete":
-                    raise sqlite3.OperationalError("导出副本没有切换到 DELETE 日志模式")
-            return copy_path.read_bytes()
-        finally:
-            copy_path.unlink(missing_ok=True)
+    handle, name = tempfile.mkstemp(prefix=".export-", suffix=".db", dir=database_file.parent)
+    os.close(handle)
+    copy_path = Path(name)
+    try:
+        uri = f"{database_file.as_uri()}?mode=ro"
+        with (
+            closing(sqlite3.connect(uri, uri=True)) as source,
+            closing(sqlite3.connect(copy_path)) as copy,
+        ):
+            source.backup(copy)
+            row = copy.execute("PRAGMA journal_mode = DELETE").fetchone()
+            if row is None or str(row[0]).lower() != "delete":
+                raise sqlite3.OperationalError("导出副本没有切换到 DELETE 日志模式")
+        return copy_path.read_bytes()
+    finally:
+        copy_path.unlink(missing_ok=True)
 
 
 def _files_under(folder: Path, *, include_hidden: bool = True) -> list[Path]:
@@ -180,6 +179,15 @@ def collect_export_files(paths: AureusPaths, *, include_logs: bool) -> dict[str,
         sqlite3.Error: 备份数据库失败（比如文件不是数据库）。
         DatabaseOperationBusyError: 另一个数据库导出或迁移正在进行。
     """
+    lock = (
+        database_operation_lock(paths.database_file) if paths.data_dir.is_dir() else nullcontext()
+    )
+    with lock:
+        return _collect_export_files(paths, include_logs=include_logs)
+
+
+def _collect_export_files(paths: AureusPaths, *, include_logs: bool) -> dict[str, bytes]:
+    """Caller holds the operation lock when the data directory exists."""
     files: dict[str, bytes] = {}
     for path in exportable_paths(paths, include_logs=include_logs):
         name = path.relative_to(paths.home).as_posix()
@@ -230,6 +238,13 @@ def export_data(
         raise PortabilityError(str(error)) from error
     except (OSError, sqlite3.Error) as error:
         raise PortabilityError(f"读取数据时出错（{type(error).__name__}）：{error}") from error
+    return _publish_export(archive, files, clock, include_logs=include_logs)
+
+
+def _publish_export(
+    archive: Path, files: dict[str, bytes], clock: Clock, *, include_logs: bool
+) -> ExportResult:
+    """Publish only bundles accepted by the same reader that will restore them."""
     manifest = build_manifest(files, clock, include_logs=include_logs)
     try:
         with tempfile.TemporaryDirectory(prefix=".export-", dir=archive.parent) as work:
@@ -238,6 +253,7 @@ def export_data(
                 bundle.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
                 for name, data in files.items():
                     bundle.writestr(name, data)
+            _verify_package(partial)
             # Windows 的 rename 会拒绝覆盖，且能在不支持硬链接的移动盘上使用。
             # POSIX 的 rename 会覆盖已有目标，用同卷硬链接独占最终路径。
             if os.name == "nt":
@@ -479,8 +495,12 @@ def _place_all(home: Path, staged_root: Path, displaced_root: Path, names: list[
         _RollbackFailedError: 放置失败，回滚也没做完。
     """
     done: list[tuple[str, bool]] = []  # (相对路径, 原来有没有旧文件被挪走)
+    # Sidecars belong to the old database. Never accept them from a bundle.
+    journals = []
+    if "data/aureus.db" in names:
+        journals = [f"data/aureus.db{suffix}" for suffix in ("-wal", "-shm", "-journal")]
     try:
-        for name in names:
+        for name in [*journals, *names]:
             destination = home / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             if destination.is_dir():
@@ -489,8 +509,10 @@ def _place_all(home: Path, staged_root: Path, displaced_root: Path, names: list[
             if displaced:
                 (displaced_root / name).parent.mkdir(parents=True, exist_ok=True)
                 destination.replace(displaced_root / name)
-            done.append((name, displaced))
-            (staged_root / name).replace(destination)
+            if name not in journals or displaced:
+                done.append((name, displaced))
+            if name not in journals:
+                (staged_root / name).replace(destination)
     except OSError:
         failures: list[str] = []
         for name, displaced in reversed(done):
@@ -555,7 +577,6 @@ def _install(
             "目标数据根目录里已经有数据，不覆盖。确定要覆盖时加 --force，"
             "覆盖前会先把现有数据备份到 data/snapshots/。"
         )
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
     # 先全部解进数据根目录下的暂存目录（和目标在同一个盘，改名才是原子的），
     # 都核对成功了再放到位，中途出错不留下半个导入。
     work = Path(tempfile.mkdtemp(prefix=".import-", dir=paths.data_dir))
@@ -572,7 +593,8 @@ def _install(
             paths.snapshots_dir.mkdir(parents=True, exist_ok=True)
             backup = _unused_backup_path(paths.snapshots_dir, clock)
             # 备份失败就停下：备份不成，宁可不覆盖。
-            export_data(paths, backup, clock, include_logs=True)
+            files = _collect_export_files(paths, include_logs=True)
+            _publish_export(backup, files, clock, include_logs=True)
         names, plugin_conflicts = _plugin_install_plan(
             paths.plugins_dir, AureusPaths(staged_root).plugins_dir, entries
         )
@@ -580,7 +602,7 @@ def _install(
     except _RollbackFailedError:
         keep_work = True
         raise
-    except OSError as error:
+    except (OSError, sqlite3.Error) as error:
         raise PortabilityError(f"放置文件时出错（{type(error).__name__}）：{error}") from error
     finally:
         if not keep_work:
@@ -619,14 +641,16 @@ def import_data(
     entries = _verify_package(archive)
     try:
         with IdentityService(paths).acquire_lock():
-            return _install(
-                paths,
-                archive,
-                entries,
-                clock,
-                force=force,
-                backup_first=backup_first,
-                confirm_plugin_source=confirm_plugin_source,
-            )
-    except SingleInstanceLockError as error:
+            paths.data_dir.mkdir(parents=True, exist_ok=True)
+            with database_operation_lock(paths.database_file):
+                return _install(
+                    paths,
+                    archive,
+                    entries,
+                    clock,
+                    force=force,
+                    backup_first=backup_first,
+                    confirm_plugin_source=confirm_plugin_source,
+                )
+    except (SingleInstanceLockError, DatabaseOperationBusyError) as error:
         raise PortabilityError(str(error)) from error
