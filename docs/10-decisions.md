@@ -82,3 +82,5 @@ The 3.246 million-message replay missed the 500 ms target for the conversation l
 ### D405 · Test bounded SQLite checkpoint scheduling before any adoption (2026-12-18)
 
 The maintainer approved a controlled synthetic comparison after the current endurance run. The write-ahead log grew to 4.10 GB in under eight hours, and some long commits overlapped high disk latency. Compare the same workload with and without scheduled checkpoints. Preserve WAL, synchronous NORMAL, automatic checkpoints, the 250 ms limit, timing boundaries, and request and failure checks. Do not change production policy unless the comparison shows a repeatable benefit without compromising durability, responsiveness, recovery or shutdown. This decision authorizes the experiment and conditional adoption. It does not declare the write tail resolved.
+
+On 2026-12-18 the [four controlled trials](tasks/3.246-governance.md#acceptance-review-of-d405-on-48be1434) returned busy on all 35 scheduled truncations. The 50 ms lock-wait policy did not demonstrate the required reduction in log size. Retain the existing production policy.
