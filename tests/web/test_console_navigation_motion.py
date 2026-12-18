@@ -57,6 +57,57 @@ def _overview_page(tmp_path: Path, *, animated: bool) -> Iterator[Browser]:
         yield browser
 
 
+def test_mobile_navigation_keeps_the_selected_destination_visible(page: Browser) -> None:
+    def resize(width: int) -> None:
+        page.command(
+            "Emulation.setDeviceMetricsOverride",
+            width=width,
+            height=844,
+            deviceScaleFactor=1,
+            mobile=width < 500,
+        )
+
+    resize(390)
+    _navigate(page, "/learning?tab=overview", location="/learning")
+    _evaluate(
+        page,
+        """
+const lane = await wait(() => document.querySelector('.shell-scroll'), 'Navigation');
+window.currentVisible = path => {
+  const active = lane.querySelector('[aria-current=page]');
+  if (active?.getAttribute('href') !== path) return false;
+  const item = active.getBoundingClientRect();
+  const box = lane.getBoundingClientRect();
+  return item.left >= box.left && item.right <= box.right;
+};
+await wait(() => currentVisible('/learning') &&
+  document.querySelector('.console-route:not([inert]) #learning-title'), 'Learning deep link');
+lane.scrollLeft = 0;
+await new Promise(requestAnimationFrame);
+await new Promise(requestAnimationFrame);
+if (lane.scrollLeft !== 0) throw Error('Manual navigation was reset');
+link('/keys').click();
+await wait(() => currentVisible('/keys') && heading('密钥库'), 'Keys route');
+""",
+    )
+    resize(1280)
+    _evaluate(
+        page,
+        """
+await wait(() => !document.querySelector('.shell-scroll').scrollLeft, 'Desktop lane');
+document.querySelector('main').focus();
+""",
+    )
+    resize(390)
+    _evaluate(
+        page,
+        """
+await wait(() => currentVisible('/keys'), 'Resize to phone');
+if (document.activeElement !== document.querySelector('main')) throw Error('Focus stolen');
+""",
+    )
+
+
 def test_sidebar_brand_and_backdrop(animated_page: Browser) -> None:
     page = animated_page
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=100)

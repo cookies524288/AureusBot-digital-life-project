@@ -103,6 +103,25 @@ export function ConsoleShell() {
   useEffect(trackScrollbarEdge, [resolvedPathname])
 
   useLayoutEffect(() => {
+    const strip = navRef.current?.querySelector<HTMLElement>('.shell-scroll')
+    if (!strip) return
+    function revealDestination() {
+      const target = strip?.querySelector('[aria-current="page"]')
+      if (!strip || !target || strip.scrollWidth <= strip.clientWidth) return
+      const bounds = strip.getBoundingClientRect()
+      const item = target.getBoundingClientRect()
+      if (item.left < bounds.left || item.right > bounds.right) {
+        strip.scrollLeft += item.left - bounds.left - (bounds.width - item.width) / 2
+      }
+    }
+    // Observe the lane itself because available system actions can change its width.
+    const observer = new ResizeObserver(revealDestination)
+    observer.observe(strip)
+    revealDestination()
+    return () => observer.disconnect()
+  }, [resolvedPathname])
+
+  useLayoutEffect(() => {
     const page = routeRef.current
     const skeleton = skeletonRef.current
     if (!page || !skeleton) return
