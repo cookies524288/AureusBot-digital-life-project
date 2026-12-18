@@ -356,10 +356,44 @@ dialog.organ-editor-drawer[open][data-closing='true']::backdrop, dialog.console-
     opacity var(--motion-fast) var(--motion-ease);
 }
 @keyframes motion-panel-reveal { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0; } }
-:root, [data-motion-control-feedback='responsive'] { --motion-control-time: var(--motion-base); --motion-control-animation: motion-panel-reveal var(--motion-base) var(--motion-ease); }
-[data-motion-control-feedback='instant'] { --motion-control-time: 0s; --motion-control-animation: none; }
+@keyframes motion-expand {
+  from { block-size: var(--motion-expand-from, 0px); overflow: clip; }
+  to { block-size: auto; overflow: clip; }
+}
+:root, [data-motion-control-feedback='responsive'] {
+  --motion-control-time: var(--motion-base);
+  --motion-control-animation: motion-panel-reveal var(--motion-base) var(--motion-ease);
+  --motion-control-expand: motion-expand var(--motion-base) var(--motion-ease);
+}
+[data-motion-control-feedback='instant'] {
+  --motion-control-time: 0s;
+  --motion-control-animation: none;
+  --motion-control-expand: none;
+}
 .ui-switch-track, .ui-switch-track::after { transition-duration: var(--motion-control-time); }
-.ui-disclosure[open] > .ui-disclosure-content { animation: var(--motion-control-animation); }
+@media (prefers-reduced-motion: no-preference) {
+  /* Clip only during the height change so open contents can show focus rings and overlays. */
+  details:not(.ui-disclosure-popup)::details-content {
+    interpolate-size: allow-keywords;
+    block-size: 0;
+    overflow: clip;
+    transition: block-size var(--motion-control-time) var(--motion-ease),
+      content-visibility var(--motion-control-time) allow-discrete;
+  }
+  details:not(.ui-disclosure-popup)[open]::details-content {
+    block-size: auto;
+    overflow: visible;
+    transition: block-size var(--motion-control-time) var(--motion-ease),
+      overflow 0s var(--motion-control-time) allow-discrete;
+  }
+  details[open] > :not(summary) { animation: var(--motion-control-animation); }
+  .ui-anim-reveal, .ui-picker-panel {
+    interpolate-size: allow-keywords;
+    animation: var(--motion-control-animation), var(--motion-control-expand);
+  }
+  /* A top-layer picker needs its final size for native placement above or below the field. */
+  .ui-select:not([multiple]):open::picker(select) { animation: var(--motion-control-animation); }
+}
 .ui-disclosure-summary { transition: opacity var(--motion-control-time) var(--motion-ease); }
 .ui-progress[value]::-webkit-progress-value { transition: transform var(--motion-control-time) var(--motion-ease); }
 :root, [data-motion-item-enter='rise'] { --motion-item-animation: motion-item-rise var(--motion-base) var(--motion-ease); }
@@ -392,6 +426,6 @@ dialog.organ-editor-drawer[open][data-closing='true']::backdrop, dialog.console-
 @media (prefers-reduced-motion: reduce) {
   .ui-card, .ui-panel, .ui-switch-track, .ui-switch-track::after, .ui-disclosure-summary,
   .console-chat-compose, [data-motion-composer], .ui-tab-indicator { transition: none; }
-  .ui-tab-panel:not([hidden]), .ui-anim-tab-switch, .ui-disclosure[open] > .ui-disclosure-content, .ui-anim-item-enter { animation: none; }
+  .ui-tab-panel:not([hidden]), .ui-anim-tab-switch, .ui-anim-item-enter { animation: none; }
   .ui-anim-shimmer-text { animation: none !important; background: none; color: var(--text-2); }
 }

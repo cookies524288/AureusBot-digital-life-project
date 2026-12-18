@@ -220,7 +220,7 @@ export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial =
     {error && <Button onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</Button>}</div>
     <Button size="sm" aria-expanded={showDescription} onClick={() => { setDescription(null); setShowDescription(value => !value) }}>
       {showDescription ? '收起图片说明' : '查看图片说明'}</Button>
-    {showDescription && <p className="inbox-image-description" role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :
+    {showDescription && <p className="inbox-image-description ui-anim-reveal" role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :
       description.description && description.source && ['vlm', 'emoji_catalog'].includes(description.source)
         ? `来源：${description.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'}\n${description.description}`
         : '没有已保存的图片说明。'}</p>}

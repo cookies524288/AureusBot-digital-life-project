@@ -275,7 +275,7 @@ export default function Overview() {
     <header className="ov-head ui-header-stitch"><div><h1 id="console-overview-title">总览</h1>
       <Inline className="ov-meta">
         {visible && <time>{new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</time>}
-        {visible?.version && <details className="ov-about"><summary>关于</summary><span>AUREUS V{visible.version}</span></details>}
+        {visible?.version && <details className="ov-about ui-disclosure-popup"><summary>关于</summary><span>AUREUS V{visible.version}</span></details>}
       </Inline></div>
       <Inline className="ov-controls" wrap={false}><ThemeToggle /></Inline>
     </header>

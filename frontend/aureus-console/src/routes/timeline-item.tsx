@@ -1,5 +1,5 @@
 import { Badge, Button } from '../ui'
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiData } from '../lib/api';
 import { queryKeys } from '../lib/query';
@@ -132,6 +132,7 @@ export function TimelineItem({ record, inContext, feedbackId }: {
   record: TimelineRecord; inContext: boolean; feedbackId: number | null;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const body = useRef<HTMLParagraphElement>(null);
   const botPronoun = useBotPronoun();
   const actor = record.actor === 'me' ? botPronoun : actors[record.actor] ?? record.actor;
   const { actions: rawActions, ...metadata } = record.metadata;
@@ -154,11 +155,15 @@ export function TimelineItem({ record, inContext, feedbackId }: {
       {record.channel && <span>{channelNames[record.channel] ?? record.channel}</span>}
       <span>#{record.id}</span>
     </div></div>
-    <p className="console-record-content" id={`console-record-${record.id}`}>
+    <p ref={body} className={expanded ? 'console-record-content ui-anim-reveal' : 'console-record-content'}
+      id={`console-record-${record.id}`}>
       {expanded || !truncated ? content : `${preview}…`}
     </p>
     {truncated && <Button size="sm" type="button" aria-controls={`console-record-${record.id}`}
-      aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起正文' : '展开正文'}</Button>}
+      aria-expanded={expanded} onClick={() => {
+        if (!expanded && body.current) body.current.style.setProperty('--motion-expand-from', `${body.current.offsetHeight}px`);
+        setExpanded(!expanded);
+      }}>{expanded ? '收起正文' : '展开正文'}</Button>}
     {actions.length > 0 && <ol className="console-record-actions">
       {actions.map((action, index) => <li key={index}>
         <strong>{plannerAction(String(action.action))} · {callStatus(String(action.status))}</strong>

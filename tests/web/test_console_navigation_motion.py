@@ -61,6 +61,7 @@ def _overview_page(tmp_path: Path, *, animated: bool) -> Iterator[Browser]:
 @pytest.mark.parametrize(("width", "theme"), [(1280, "light"), (390, "dark")])
 def test_timeline_range_picker(page: Browser, width: int, theme: str) -> None:
     """Check the open native picker independently of the closed field."""
+    _set_motion_preference(page, reduced=width < 500)
     page.command(
         "Emulation.setDeviceMetricsOverride",
         width=width,
@@ -84,6 +85,9 @@ await document.fonts.ready;
         """
 const field = await wait(() => document.querySelector('select:open'), 'Open picker');
 const menu = getComputedStyle(field, '::picker(select)');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (menu.animationName !== (reduced ? 'none' : 'motion-panel-reveal'))
+  throw Error('Unexpected picker motion');
 if (parseFloat(menu.borderRadius) <= 0 ||
     menu.borderRadius !== getComputedStyle(field).borderRadius)
   throw Error('Picker corners do not match the field');
@@ -104,6 +108,70 @@ if (getComputedStyle(field.selectedOptions[0]).backgroundColor ===
         f"""
 await wait(() => document.querySelector('{selector}').value === '72' &&
   !document.querySelector('select:open'), 'Apply the three-day range');
+""",
+    )
+
+
+def test_timeline_expands_details_and_body(animated_page: Browser) -> None:
+    """Measure the native height transition, including rapid re-opening and both opt-outs."""
+    _evaluate(
+        animated_page,
+        """
+const send = window.fetch;
+window.fetch = async (...args) => {
+  const response = await send(...args);
+  if (!response.url.includes('/api/timeline?')) return response;
+  const data = await response.json();
+  data.records[0].content = '合成长消息'.repeat(120);
+  data.records[0].metadata = {reason: '合成详情'};
+  return Response.json(data);
+};
+link('/timeline').click();
+const details = await wait(() => document.querySelector(
+  '.console-route:not([inert]) .console-record-disclosure'), 'Timeline details');
+const toggle = () => details.querySelector('summary').click();
+const content = () => getComputedStyle(details, '::details-content');
+const collapsed = details.offsetHeight;
+toggle();
+const growing = await wait(() => content().overflow === 'clip' &&
+  parseFloat(content().height) > 0 && details.offsetHeight, 'Growing details');
+await wait(() => content().overflow === 'visible', 'Unclipped details');
+const expanded = details.offsetHeight;
+if (!(collapsed < growing && growing < expanded)) throw Error('Missing intermediate height');
+toggle();
+await wait(() => details.offsetHeight < expanded && details.offsetHeight > collapsed,
+  'Shrinking details');
+toggle();
+await wait(() => details.open && details.offsetHeight === expanded &&
+  content().overflow === 'visible', 'Re-open during collapse');
+toggle();
+await wait(() => details.offsetHeight === collapsed, 'Closed details');
+const body = details.closest('article').querySelector('.console-record-content');
+const preview = body.offsetHeight;
+button('展开正文').click();
+await wait(() => button('收起正文'), 'Full message');
+const grow = body.getAnimations().find(a => a.animationName === 'motion-expand');
+if (!grow || body.offsetHeight < preview) throw Error('Message lost the preview height');
+await grow.finished;
+if (body.offsetHeight <= preview) throw Error('Message still clipped');
+document.documentElement.dataset.motionControlFeedback = 'instant';
+toggle();
+if (details.offsetHeight !== expanded || getComputedStyle(details.querySelector('dl'))
+    .animationName !== 'none') throw Error('Instant preset animated');
+toggle();
+if (details.offsetHeight !== collapsed) throw Error('Delayed instant collapse');
+document.documentElement.dataset.motionControlFeedback = 'responsive';
+""",
+    )
+    _set_motion_preference(animated_page, reduced=True)
+    _evaluate(
+        animated_page,
+        """
+const details = document.querySelector('.console-record-disclosure');
+details.querySelector('summary').click();
+if (getComputedStyle(details.querySelector('dl')).animationName !== 'none' ||
+    getComputedStyle(details, '::details-content').transitionDuration !== '0s')
+  throw Error('Reduced motion animated');
 """,
     )
 

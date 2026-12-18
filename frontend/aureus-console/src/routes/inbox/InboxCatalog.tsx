@@ -162,7 +162,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
         </Button>
         {Boolean(catalog.archives?.length) && <Button type="button" onClick={() => enter('archive')}><ShellIcon name="inbox" />未归类历史</Button>}
       </div>
-      {showSpace && <Panel className="inbox-space" role="region" aria-label="QQ 空间状态">
+      {showSpace && <Panel className="inbox-space ui-anim-reveal" role="region" aria-label="QQ 空间状态">
         <h2>QQ 空间状态</h2>
         {space.isPending && <p role="status">正在读取 QQ 空间状态…</p>}
         {space.error && <p role="alert">{queryErrorMessage(space.error)}</p>}

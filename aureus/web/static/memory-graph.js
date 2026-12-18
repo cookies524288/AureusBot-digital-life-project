@@ -80,6 +80,7 @@ function createMemoryGraphCanvas({el, open, label}) {
 
   function setPlotVisible(visible) {
     plot.classList.toggle('hidden', !visible);
+    plot.classList.toggle('ui-anim-reveal', visible);
     toggle.setAttribute('aria-expanded', visible);
     toggle.textContent = visible ? '隐藏关系图' : '显示关系图';
   }

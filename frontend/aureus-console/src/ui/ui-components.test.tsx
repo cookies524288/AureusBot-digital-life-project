@@ -225,29 +225,10 @@ test('Badge、Progress 与 Disclosure 保留文本、原生进度和展开语义
     .toContain('<details open="" class="ui-disclosure"><summary class="ui-disclosure-summary">详情</summary><div class="ui-disclosure-content">内容</div></details>')
 })
 
-test('Disclosure 在非受控切换时通过 WAAPI 平滑展开与收起', () => {
-  const animation = { cancel: vi.fn(), onfinish: null as (() => void) | null, oncancel: null as (() => void) | null }
-  const content = { scrollHeight: 120, animate: vi.fn(() => animation) }
-  const details = { open: false }
-  vi.mocked(useRef).mockReturnValueOnce({ current: details }).mockReturnValueOnce({ current: content }).mockReturnValueOnce({ current: null })
-  vi.stubGlobal('matchMedia', () => ({ matches: false }))
-  vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '200ms' }))
-
-  try {
-    const element = Disclosure({ summary: '详情', children: '内容' }) as ReactElement<{ children: [ReactElement<ComponentProps<'summary'>>, ReactElement] }>
-    const summaryEl = element.props.children[0]
-    const preventDefault = vi.fn()
-    summaryEl.props.onClick?.({ preventDefault } as unknown as Parameters<NonNullable<ComponentProps<'summary'>['onClick']>>[0])
-    expect(preventDefault).toHaveBeenCalledOnce()
-    expect(details.open).toBe(true)
-    expect(content.animate).toHaveBeenCalledOnce()
-    animation.onfinish?.()
-
-    summaryEl.props.onClick?.({ preventDefault } as unknown as Parameters<NonNullable<ComponentProps<'summary'>['onClick']>>[0])
-    expect(content.animate).toHaveBeenCalledTimes(2)
-    animation.onfinish?.()
-    expect(details.open).toBe(false)
-  } finally {
-    vi.unstubAllGlobals()
-  }
+test.each([undefined, true, false])('Disclosure keeps native toggling with open=%s', open => {
+  const onToggle = vi.fn()
+  const element = Disclosure({ summary: '详情', open, onToggle, children: '内容' })
+  expect(element.props.open).toBe(open)
+  expect(element.props.onToggle).toBe(onToggle)
+  expect(element.props.children[0].props.onClick).toBeUndefined()
 })
