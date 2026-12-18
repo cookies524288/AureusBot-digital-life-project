@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Web responsiveness, SQLite pooling and read snapshots | D424–D426 | [3.259](tasks/3.259.md), [3.260](tasks/3.260.md), [3.261](tasks/3.261.md) |
 | Long-term memory navigation, reading, filtering and panel motion | D422, D423 | [3.258](tasks/3.258.md) |
 | Recovery, evidence, cancellation and console consistency | D418–D421 | [3.257](tasks/3.257.md) |
 | QQ speaker names in messages and memory | D417 | [3.256](tasks/3.256.md) |
@@ -171,3 +172,15 @@ Use one set of six destinations across the long-term memory pages. Keep both tex
 ### D423 · Keep long-term memory navigation in place during tab changes (2026-12-18)
 
 Refine D422 in [3.258](tasks/3.258.md). Put the six links below the stitched page title, as in Learning. Keep that header mounted between memory destinations. Share the tab indicator and panel motion with Learning so the selection moves while only the content below the links enters. Reserve the full route entrance for entering the workbench from outside. Preserve destination URLs and lazy reads.
+
+### D424 · Non-blocking session touch persistence and wider timeline read pool (2026-12-19)
+
+Supersedes synchronous write waiting in `SessionStore.touch()` (D121/D211) without changing the `web_sessions` schema or 30-second throttle interval. When a validated session passes `TOUCH_WRITE_INTERVAL`, `touch()` updates in-memory activity immediately and enqueues `(session_id, last_active_at)` into a coalesced background flush worker instead of blocking the HTTP request on `aureus.db` write locks. `SessionStore.close()` drains pending touches cleanly, and `revoke()`/`revoke_all()` cancel pending writes for revoked tokens. Expand `TimelineDatabase._READ_WORKERS` from 2 to 6 so concurrent page transitions do not serialize behind heartbeat reads. See [3.259](tasks/3.259.md).
+
+### D425 · Shared SQLite read pool, warm page cache, and persistent write-queue connection (2026-12-19)
+
+Eliminate per-query `sqlite3.connect()` / `close()` churn and cold 2 MiB page-cache resets on `aureus.db` without changing WAL or `PRAGMA synchronous = NORMAL` durability (D209). Configure `PRAGMA cache_size = -32000` and `PRAGMA temp_store = MEMORY` on opened connections (plus `PRAGMA query_only = ON` for read-only connections). Register a process-scoped shared `ReadOnlyConnectionPool` (`max_connections = 8`) in core runtime startup and route `SqliteStoreBase.read_connection()` and hot read stores through `read_only_connection()` (falling back to transient connections when no shared pool is registered). Reuse a single thread-owned writable connection on `DatabaseWriteQueue` across queued transactions, reopening only on `sqlite3.Error` and closing on `close()`. See [3.260](tasks/3.260.md).
+
+### D426 · Lock-free web read snapshots and bounded route-reveal wait (2026-12-19)
+
+Reduce read-only `CoreBridge` round-trips and eliminate multi-second `inert` page freezes during navigation. Maintain an atomically swapped `frozenset[int]` snapshot on `PeopleAttention` for lock-free `special_ids()` reads in `people_api`, and keep mutations on `CoreBridge`. In `ConsoleShell` and `revealReadyRoute`, bound route-reveal waiting with `maxWaitMs = 450` so slow secondary queries reveal the page shell progressively instead of locking the viewport behind `inert`. See [3.261](tasks/3.261.md).
