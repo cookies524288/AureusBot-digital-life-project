@@ -182,7 +182,8 @@ _CATALOG = (
         ))
         AND (:is_global IS NULL OR (NOT pending) = :is_global)
         AND (:created_by IS NULL OR created_by = :created_by)
-        THEN jargon_matches(entry_key, text, detail, classification, edited, review)
+        THEN CASE WHEN :match_all THEN 1
+            ELSE jargon_matches(entry_key, text, detail, classification, edited, review) END
         ELSE 0 END AS matched
     FROM visible
 ), counts AS (
@@ -339,6 +340,11 @@ def read_jargon_page(
             "created_by": filters.created_by,
             "is_global": filters.is_global,
             "removed": filters.removed,
+            # Avoid a Python call per catalog row. Displayed terms still recheck support below.
+            "match_all": not search
+            and filters.is_jargon is None
+            and filters.is_complete is None
+            and filters.jargon_status is None,
             "import_table": JARGON_TABLE,
             "minimum_evidence": MIN_JARGON_EVIDENCE,
         },

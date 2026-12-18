@@ -1,13 +1,17 @@
 """The cost of checking live originals should follow matches, not corpus size."""
 
 import json
+from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
-from sqlite3 import Connection
+from sqlite3 import Connection, Row, connect
+from typing import Any
 
 import pytest
 
 from aureus.common.sqlite import write_transaction
 from aureus.memory import LanguageContent, LanguageKind, LanguageStore, learning_workbench_ids
+from aureus.memory.jargon_workbench import JargonFilters, read_jargon_page
 
 KIND = LanguageKind.JARGON
 
@@ -105,6 +109,52 @@ def test_workbench_only_checks_displayed_terms(catalog: tuple[LanguageStore, Evi
     assert not evidence.checked
     assert store.workbench_jargon_page(["other"], "", 0, 10, is_complete=True) == ([], 0)
     assert not evidence.checked
+
+
+def test_unfiltered_page_skips_python_matching_but_rechecks_displayed_evidence(
+    catalog: tuple[LanguageStore, Evidence],
+) -> None:
+    store, evidence = catalog
+    evidence.withdrawn.add("inbox:1")
+    calls = 0
+
+    class CountingConnection(Connection):
+        def create_function(
+            self,
+            name: str,
+            narg: int,
+            func: Callable[..., Any] | None,
+            *,
+            deterministic: bool = False,
+        ) -> None:
+            if name == "jargon_matches" and func is not None:
+                original = func
+
+                def counted(*args: Any) -> Any:
+                    nonlocal calls
+                    calls += 1
+                    return original(*args)
+
+                func = counted
+            super().create_function(name, narg, func, deterministic=deterministic)
+
+    with closing(
+        connect(store.database_path.as_uri() + "?mode=ro", uri=True, factory=CountingConnection)
+    ) as connection:
+        connection.row_factory = Row
+        with connection:
+            rows, total = read_jargon_page(connection, [], "", 0, 1, check=evidence, ascending=True)
+        assert total == 100 and len(rows) == 1
+        assert rows[0].entry_key == "online:0" and rows[0].count == 3
+        assert rows[0].jargon_status == "candidate" and not rows[0].detail
+        assert sorted(evidence.checked) == ["inbox:1", "inbox:2", "inbox:3", "inbox:4"]
+        assert calls == 0
+
+        # The explicit false filter needs current support even for off-page terms.
+        incomplete = JargonFilters(is_complete=False)
+        filtered = read_jargon_page(connection, [], "", 0, 1, check=evidence, filters=incomplete)
+        assert filtered == (rows, 1)
+        assert calls > 0
 
 
 def test_workbench_filters_depend_on_current_support(
