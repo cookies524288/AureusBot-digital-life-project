@@ -226,7 +226,11 @@ def test_jargon_page_indexes(tmp_path: Path) -> None:
         )
     for index in ("language_manual_kind", "language_package_kind", "language_jargon_reviews_entry"):
         assert any(index in step for step in plan), plan
-    scans = {step.split()[1] for step in plan if step.startswith("SCAN ")}
+    # The activity maximum includes the imported timestamp as a single constant row.
+    assert any("SEARCH language_usage USING INDEX" in step for step in plan), plan
+    scans = {
+        step.split()[1] for step in plan if step.startswith("SCAN ") and step != "SCAN CONSTANT ROW"
+    }
     assert scans <= {"sources", "matches", "counts", "page", "json_each"}, plan
 
 

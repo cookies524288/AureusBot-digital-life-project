@@ -9,7 +9,7 @@ export const jargonStatuses = {
   total: '全部状态', confirmed_jargon: '已确认黑话', confirmed_not_jargon: '无黑话',
   manual_jargon: '手动黑话', pending: '待确认', global_count: '全局黑话', complete_count: '推断完成',
 } as const
-export const jargonSorts = { time: '最后活动时间从新到旧', time_asc: '最后活动时间从旧到新',
+export const jargonSorts = { time: '最近活动（缺失时按创建时间）', time_asc: '最早活动（缺失时按创建时间）',
   created: '创建时间从新到旧', created_asc: '创建时间从旧到新' } as const
 export type JargonStatus = keyof typeof jargonStatuses
 export type JargonSort = keyof typeof jargonSorts

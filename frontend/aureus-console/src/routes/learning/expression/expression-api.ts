@@ -8,7 +8,10 @@ const qualityPath = '/api/resources/learning/quality'
 const grantPath = '/api/resources/learning/clusters/grants'
 export const expressionKey = learningResourceKeys.expression
 export const pageSizes = [10, 20, 50, 100] as const
-export const sortLabels = { time: '最近活跃', time_asc: '最早活跃', created: '最新创建', created_asc: '最早创建' }
+export const sortLabels = {
+  time: '最近活动（缺失时按创建时间）', time_asc: '最早活动（缺失时按创建时间）',
+  created: '最新创建', created_asc: '最早创建',
+}
 
 export interface Expression {
   id: number

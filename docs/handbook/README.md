@@ -15,6 +15,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Link an accepted commitment to its feedback | [Backend · State and Source Records](backend.md#state-and-source-records) | `AgendaStore.add`, `FeedbackStore.record_expectation`, `feedback_id` |
 | Check emoji matching order and legacy file compatibility | [Configuration · Heartbeat](config.md#heartbeat) | `qq_emoji_visual_enabled`, `qq_emoji_semantic_refresh_seconds` |
 | Renew an automatic profile after a withdrawal | [Backend · State and Source Records](backend.md#state-and-source-records) | `ProfileRefresh`, `profile_source_withdrawn`, `history_keys` |
+| Order expression and jargon pages by time | [Backend · State and Source Records](backend.md#state-and-source-records) · [Frontend · Requests and Caching](frontend.md#requests-and-caching) | `WorkbenchOrder`, `page_order`, `workbench_expression_page`, `workbench_jargon_page` |
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
 | Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |
 | Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |

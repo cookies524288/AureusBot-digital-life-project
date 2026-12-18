@@ -208,31 +208,27 @@ def register_learning_workbench_routes(
                         offset,
                         page_size,
                         ascending=sort_by.endswith("_asc"),
+                        order_by="created" if sort_by.startswith("created") else "activity",
                         removed=removed,
                     )
-                return {
-                    "success": True,
-                    "total": total,
-                    "page": page,
-                    "page_size": page_size,
-                    "data": items,
-                }
-            items, total = await run(
-                service.jargon_page,
-                targets,
-                search,
-                offset,
-                page_size,
-                jargon_status=JARGON_STATUSES.get(jargon_status, "")
-                if jargon_status is not None
-                else None,
-                created_by="MANUAL" if jargon_status == "manual_jargon" else None,
-                is_jargon=is_jargon,
-                is_global=is_global,
-                is_complete=is_complete,
-                ascending=sort_by.endswith("_asc"),
-                removed=removed,
-            )
+            else:
+                items, total = await run(
+                    service.jargon_page,
+                    targets,
+                    search,
+                    offset,
+                    page_size,
+                    jargon_status=JARGON_STATUSES.get(jargon_status, "")
+                    if jargon_status is not None
+                    else None,
+                    created_by="MANUAL" if jargon_status == "manual_jargon" else None,
+                    is_jargon=is_jargon,
+                    is_global=is_global,
+                    is_complete=is_complete,
+                    ascending=sort_by.endswith("_asc"),
+                    order_by="created" if sort_by.startswith("created") else "activity",
+                    removed=removed,
+                )
             return {
                 "success": True,
                 "total": total,

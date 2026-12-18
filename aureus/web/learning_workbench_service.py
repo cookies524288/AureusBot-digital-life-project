@@ -23,7 +23,7 @@ from aureus.memory.emoji import (
 )
 from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_matching import JargonStatus, LanguageAuthor, LanguageEntry
-from aureus.memory.learning_workbench_ids import report_missing
+from aureus.memory.learning_workbench_ids import WorkbenchOrder
 
 _PAGE_STATUSES: dict[str, EmojiStatus] = {
     "known": "known",
@@ -89,64 +89,11 @@ class LearningWorkbench:
     def language_payloads(
         self, kind: LanguageKind, *, removed: bool = False
     ) -> list[dict[str, Any]]:
-        """投影原页面响应；审核字段只展示存量记录。"""
-        entries = self.language_rows(kind, removed=removed)
-        assert self.language is not None
-        identifiers = self.language.workbench_ids(kind, (entry.entry_key for entry in entries))
-        report_missing(kind.value, sum(entry.entry_key not in identifiers for entry in entries))
-        entries = [entry for entry in entries if entry.entry_key in identifiers]
-        metadata = self.language.workbench_metadata(kind)
-        scopes = self.scopes()
-        result = []
-        for entry in entries:
-            stamp = metadata.get(entry.entry_key, {}).get("created_at")
-            if stamp is None:
-                stamp = entry.created_at
-            scope = (
-                entry.learning_source or entry.restricted_scope or next(iter(entry.scope_keys), "")
-            )
-            common = {
-                "id": identifiers[entry.entry_key],
-                "entry_key": entry.entry_key,
-                "is_enabled": entry.is_enabled,
-                "is_removed": entry.is_removed,
-                "chat_name": scopes.get(scope, "共享资料" if not scope else ""),
-            }
-            if kind == LanguageKind.EXPRESSION:
-                result.append(
-                    {
-                        **common,
-                        "situation": entry.detail,
-                        "style": entry.text,
-                        "chat_id": scope,
-                        "last_active_time": stamp or 0,
-                        "create_date": stamp,
-                        "checked": entry.review_status == "approved",
-                        "modified_by": None,
-                    }
-                )
-            else:
-                sessions = list(dict.fromkeys(key for key in (scope, *entry.scope_keys) if key))
-                result.append(
-                    {
-                        **common,
-                        "content": entry.text,
-                        "meaning": entry.detail,
-                        "session_id": scope,
-                        "session_ids": sessions,
-                        "chat_names": [scopes[key] for key in sessions if key in scopes],
-                        "count": entry.count,
-                        "is_jargon": entry.jargon_status == JargonStatus.CONFIRMED,
-                        "jargon_status": entry.jargon_status,
-                        "is_complete": bool(entry.detail),
-                        "is_legacy_empty_meaning": not bool(entry.detail),
-                        "is_global": not entry.pending_scope,
-                        "created_by": entry.created_by or "AI",
-                        "created_timestamp": stamp,
-                        "updated_timestamp": None,
-                    }
-                )
-        return result
+        """Use the same projection for details, exports, and totals as for paged reads."""
+        # SQLite LIMIT -1 leaves the entire filtered catalog available to these callers.
+        if kind == LanguageKind.EXPRESSION:
+            return self.expression_page((), "", 0, -1, ascending=False, removed=removed)[0]
+        return self.jargon_page((), "", 0, -1, removed=removed)[0]
 
     def expression_page(
         self,
@@ -157,12 +104,13 @@ class LearningWorkbench:
         *,
         ascending: bool,
         removed: bool,
+        order_by: WorkbenchOrder = "id",
     ) -> tuple[list[dict[str, Any]], int]:
         """交由语言库全局分页；当前授权仅用于显示已知来源的名称。"""
         if self.language is None:
             raise ValueError("学习功能当前关闭。")
         rows, total = self.language.workbench_expression_page(
-            targets, search, offset, limit, ascending=ascending, removed=removed
+            targets, search, offset, limit, ascending=ascending, removed=removed, order_by=order_by
         )
         scopes = self.scopes()
         return [
@@ -175,7 +123,9 @@ class LearningWorkbench:
                 "chat_name": scopes.get(row.scope, "共享资料" if not row.scope else ""),
                 "situation": row.detail,
                 "style": row.text,
-                "last_active_time": row.created_at or 0,
+                "last_active_time": row.active_at
+                if row.active_at is not None
+                else row.created_at or 0,
                 "create_date": row.created_at,
                 "checked": row.approved,
                 "modified_by": None,
@@ -197,6 +147,7 @@ class LearningWorkbench:
         removed: bool = False,
         ascending: bool = False,
         created_by: LanguageAuthor | None = None,
+        order_by: WorkbenchOrder = "id",
     ) -> tuple[list[dict[str, Any]], int]:
         """只将权威库当前页转换为工作台黑话响应。"""
         if self.language is None:
@@ -213,6 +164,7 @@ class LearningWorkbench:
             removed=removed,
             ascending=ascending,
             created_by=created_by,
+            order_by=order_by,
         )
         scope_keys = {key for row in rows for key in (row.scope, *row.scope_keys) if key}
         scopes = {}
@@ -241,7 +193,7 @@ class LearningWorkbench:
                     "is_global": not row.pending_scope,
                     "created_by": row.created_by,
                     "created_timestamp": row.created_at,
-                    "updated_timestamp": None,
+                    "updated_timestamp": row.active_at,
                 }
             )
         return items, total

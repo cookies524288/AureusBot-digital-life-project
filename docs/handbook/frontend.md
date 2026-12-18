@@ -34,6 +34,8 @@ When adding a static page, register its lazy component in the route tree, add it
 
 ## Requests and Caching
 
+Expression and jargon use `sort_by=time` or `time_asc` for activity, `created` or `created_asc` for creation. [The API](../../aureus/web/learning_workbench_api.py) sorts across the full selection. Keep creation and activity labels distinct and explain that the activity order uses creation for entries without activity.
+
 [GET /api/timeline](../../aureus/web/timeline_api.py) returns `window_start`, the inclusive UTC timestamp used by the server for `hours`. [mergeTimelinePages](../../frontend/aureus-console/src/routes/timeline-data.ts) uses the later boundary when combining pages, including incremental refreshes. Preserve microseconds, the newest summary and the reader's position. Expiry only affects the displayed list.
 
 [RuntimeSettings](../../frontend/aureus-console/src/routes/config/settings.tsx) caches drafts under `['config', 'draft', 'global']` and `['config', 'draft', 'qq']`. Save and discard act on one entry. An explicit site reset or loss of access clears both. [useChatHistory](../../frontend/aureus-console/src/routes/chat/use-chat-history.ts) tracks completed attempts per revision. A failed read can resume on retry or a new revision. Cancellation leaves the revision eligible. [expressionPageCorrection](../../frontend/aureus-console/src/routes/learning/expression/expression-data.ts) bounds the page after a successful response without changing the other search parameters.

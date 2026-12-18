@@ -47,6 +47,7 @@ from aureus.memory.language_online import (
     online_entries,
 )
 from aureus.memory.learning_workbench_ids import SCHEMA as WORKBENCH_SCHEMA
+from aureus.memory.learning_workbench_ids import WorkbenchOrder
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 from aureus.memory.learning_workbench_ids import lookup as lookup_workbench_ids
 from aureus.memory.learning_workbench_ids import resolve as resolve_workbench_ids
@@ -472,6 +473,7 @@ class LanguageSqlStore(SqliteStoreBase):
         *,
         ascending: bool,
         removed: bool,
+        order_by: WorkbenchOrder = "id",
     ) -> tuple[list[WorkbenchExpression], int]:
         """查询全局表达列表页及总数；群键只用于筛选来源，读取不进入写门闩。"""
         with closing(open_connection(self._path, read_only=True)) as connection:
@@ -483,6 +485,7 @@ class LanguageSqlStore(SqliteStoreBase):
                 limit,
                 ascending=ascending,
                 removed=removed,
+                order_by=order_by,
             )
 
     def workbench_jargon_page(
@@ -499,6 +502,7 @@ class LanguageSqlStore(SqliteStoreBase):
         removed: bool = False,
         ascending: bool = False,
         created_by: LanguageAuthor | None = None,
+        order_by: WorkbenchOrder = "id",
     ) -> tuple[list[WorkbenchJargon], int]:
         """在只读连接内查询全局黑话当前页和总数。"""
         with closing(open_connection(self._path, read_only=True)) as connection:
@@ -518,6 +522,7 @@ class LanguageSqlStore(SqliteStoreBase):
                     created_by=created_by,
                 ),
                 ascending=ascending,
+                order_by=order_by,
             )
 
     def entries(self, kind: LanguageKind, *, include_disabled: bool = False) -> list[LanguageEntry]:

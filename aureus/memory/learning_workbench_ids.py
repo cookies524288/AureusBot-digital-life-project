@@ -5,6 +5,7 @@ import logging
 import threading
 from collections.abc import Iterable
 from sqlite3 import Connection
+from typing import Literal
 
 from aureus.memory.sqlite import execute_script
 
@@ -29,6 +30,35 @@ CREATE TABLE IF NOT EXISTS learning_workbench_metadata (
 # 启动整理完成前，缺编号是升级前资料的正常状态；整理完成后仍缺才说明某个入库路径
 # 漏分配（D208 第五条），这时读路径才记 ERROR，避免每次启动预热都误报。
 _backfill_finished = threading.Event()
+
+WorkbenchOrder = Literal["id", "created", "activity"]
+
+
+def page_order(order_by: WorkbenchOrder, ascending: bool) -> str:
+    """Use identical stable ordering before slicing and when returning the page."""
+    direction = "ASC" if ascending else "DESC"
+    tie = f"id {direction}"
+    if order_by == "id":
+        return tie
+    stamp = "created_at" if order_by == "created" else "coalesce(active_at, created_at)"
+    return f"{stamp} {direction} NULLS LAST, {tie}"
+
+
+def activity_sql(kind: Literal["expression", "jargon"]) -> str:
+    """Combine imported activity with actual usage and the latest review, excluding restores."""
+    return f"""(
+        SELECT max(stamp) FROM (
+            SELECT visible.import_activity AS stamp
+            UNION ALL
+            SELECT unixepoch(last_used_at, 'subsec') FROM language_usage
+             WHERE entry_key = visible.entry_key AND use_count > 0
+               AND last_used_at GLOB '????-??-??*'
+            UNION ALL
+            SELECT unixepoch((SELECT recorded_at FROM language_{kind}_reviews
+                 WHERE entry_key = visible.entry_key AND recorded_at GLOB '????-??-??*'
+                 ORDER BY id DESC LIMIT 1), 'subsec')
+        ) WHERE visible.created_at IS NULL OR stamp >= visible.created_at
+    )"""
 
 
 def _page_parameters(offset: int, limit: int) -> dict[str, int]:

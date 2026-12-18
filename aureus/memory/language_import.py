@@ -65,9 +65,10 @@ def _timestamp_sql(column: str, field: str) -> str:
 
 
 IMPORT_JARGON_TIMESTAMP = _timestamp_sql("raw_values", "created_timestamp")
+IMPORT_JARGON_ACTIVITY = _timestamp_sql("raw_values", "updated_timestamp")
+IMPORT_EXPRESSION_ACTIVITY = _timestamp_sql("raw_values", "last_active_time")
 IMPORT_EXPRESSION_TIMESTAMP = (
-    f"coalesce({_timestamp_sql('raw_values', 'create_time')}, "
-    f"{_timestamp_sql('raw_values', 'last_active_time')})"
+    f"coalesce({_timestamp_sql('raw_values', 'create_time')}, {IMPORT_EXPRESSION_ACTIVITY})"
 )
 
 IMPORT_SCHEMA = """

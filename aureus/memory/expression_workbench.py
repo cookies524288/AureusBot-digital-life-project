@@ -8,6 +8,7 @@ from sqlite3 import Connection
 
 from aureus.memory.language_import import (
     EXPRESSION_TABLE,
+    IMPORT_EXPRESSION_ACTIVITY,
     IMPORT_EXPRESSION_TIMESTAMP,
     VISIBLE_IMPORT_EXPRESSION,
     import_entry_key,
@@ -16,7 +17,10 @@ from aureus.memory.language_import import (
 from aureus.memory.language_matching import LanguageEntry
 from aureus.memory.language_online import EvidenceCheck
 from aureus.memory.learning_workbench_ids import (
+    WorkbenchOrder,
     _page_parameters,
+    activity_sql,
+    page_order,
     report_missing,
     selected_parameters,
 )
@@ -35,6 +39,7 @@ class WorkbenchExpression:
     enabled: bool
     removed: bool
     approved: bool
+    active_at: float | None
 
 
 def _catalog(*, selected: bool) -> str:
@@ -115,11 +120,13 @@ _CATALOG = (
     _catalog(selected=False)
     + f""",
 visible AS (
-    SELECT *, coalesce(nullif(origin_scope, ''), package_scope, '') AS scope
+    SELECT *, coalesce(nullif(origin_scope, ''), package_scope, '') AS scope,
+           {IMPORT_EXPRESSION_ACTIVITY} AS import_activity
     FROM catalog WHERE removed = :removed
 ),
 matches AS MATERIALIZED (
     SELECT id, entry_key, text, detail, scope, created_at, enabled, raw_values,
+        {activity_sql("expression")} AS active_at,
         CASE WHEN id IS NOT NULL
         AND (:targets = '[]' OR scope IN (SELECT value FROM json_each(:targets))
             OR EXISTS (SELECT 1 FROM language_package_scopes AS source
@@ -134,14 +141,15 @@ counts AS (
            count(*) FILTER (WHERE matched) AS total FROM matches
 ),
 page AS (
-    SELECT * FROM matches WHERE matched ORDER BY id {{direction}} LIMIT :limit OFFSET :offset
+    SELECT * FROM matches WHERE matched ORDER BY {{order}} LIMIT :limit OFFSET :offset
 )
 SELECT page.id, page.entry_key, page.text, page.detail, page.scope, page.created_at, page.enabled,
+       page.active_at,
        coalesce((SELECT status = 'approved' FROM language_expression_reviews AS review
            WHERE review.entry_key = page.entry_key ORDER BY review.id DESC LIMIT 1),
            {imported_checked_sql("page.raw_values")}) AS approved,
        counts.total, counts.unidentified
-FROM counts LEFT JOIN page ON TRUE ORDER BY page.id {{direction}}
+FROM counts LEFT JOIN page ON TRUE ORDER BY {{order}}
 """
 )
 
@@ -190,6 +198,7 @@ def read_expression_page(
     *,
     ascending: bool,
     removed: bool,
+    order_by: WorkbenchOrder = "id",
 ) -> tuple[list[WorkbenchExpression], int]:
     """在同一只读事务统计并分页；缺编号的条目不显示（D208 第二、五条）。"""
     params = {
@@ -202,8 +211,9 @@ def read_expression_page(
     _prepare_catalog(connection)
     connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
     connection.execute("BEGIN")
-    direction = "ASC" if ascending else "DESC"
-    rows = connection.execute(_CATALOG.format(direction=direction), params).fetchall()
+    rows = connection.execute(
+        _CATALOG.format(order=page_order(order_by, ascending)), params
+    ).fetchall()
     # The left join preserves both counts even when the requested page is empty.
     report_missing("expression", rows[0]["unidentified"])
     return [
@@ -217,6 +227,7 @@ def read_expression_page(
             bool(row["enabled"]) and not removed,
             removed,
             bool(row["approved"]),
+            row["active_at"],
         )
         for row in rows
         if row["id"] is not None

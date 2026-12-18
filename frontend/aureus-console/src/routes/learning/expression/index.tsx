@@ -39,7 +39,8 @@ function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
       </div>
     </div>
     <p className="learning-entry-body">{item.style}</p>
-    <p className="learning-entry-meta">{item.chat_name || item.chat_id || '全局共享'} · 创建 {expressionDate(item.create_date)} · 活跃 {expressionDate(item.last_active_time)}</p>
+    <p className="learning-entry-meta">{item.chat_name || item.chat_id || '全局共享'} · 创建 {expressionDate(item.create_date)}
+      {item.last_active_time > (item.create_date ?? 0) && <> · 最近活动 {expressionDate(item.last_active_time)}</>}</p>
   </li>
 }
 

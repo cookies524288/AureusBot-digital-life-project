@@ -34,7 +34,7 @@ function JargonEditor({ browser, item }: { browser: JargonBrowser; item?: Jargon
         <span>出现 {item.count} 次</span><span>{item.is_global ? '全局共享' : '限定来源'}</span>
         <span>{item.is_enabled ? '已启用' : '已停用'}</span></Inline>
       {item.created_timestamp != null && <p>创建时间：{new Date(item.created_timestamp * 1000).toLocaleString('zh-CN')}</p>}
-      {item.updated_timestamp != null && <p>更新时间：{new Date(item.updated_timestamp * 1000).toLocaleString('zh-CN')}</p>}
+      {item.updated_timestamp != null && <p>最近活动：{new Date(item.updated_timestamp * 1000).toLocaleString('zh-CN')}</p>}
       <Disclosure summary="证据与上下文">
         {browser.evidence.isFetching && <p role="status">正在读取证据…</p>}
         {browser.evidence.error && <NoticeSurface tone="danger">{learningError(browser.evidence.error)}</NoticeSurface>}
