@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Pixel paper details, route focus and pencil | D408 | [3.249](tasks/3.249.md) |
 | Console layout, shared actions and viewport-sized emoji pages | D407 | [3.248](tasks/3.248.md) |
 | Conversation affinity and autonomous chat selection | D406 | [3.247](tasks/3.247.md) |
 | SQLite checkpoint scheduling experiment | D209, D387, D388, D405 | [3.246](tasks/3.246-governance.md#f-bounded-checkpoint-experiment-d405) |
@@ -94,3 +95,7 @@ The maintainer wants Aureus to prefer chats it has interacted with and show the 
 ### D407 · Prioritize console content and use shared actions (2026-12-18)
 
 The maintainer chose viewport-sized emoji pages with pagination and actions outside the image. This supersedes the overlay placement in D322. Keep uniform emoji and people cards within a layout, open full text on activation and reuse the console icon registry and scrollbars. Prioritize QQ and also cover private chat. Keep proposals discoverable without blocking conversation reading and isolate independent drafts. See [3.248](tasks/3.248.md).
+
+### D408 · Preserve pixel paper and tune route focus (2026-12-18)
+
+The maintainer chose the original pixel paper and both palettes. Refine paper depth and separators, and draw the shared edit action as a pixel pencil. This supersedes D334 only for route timing, easing, blur, lift and scale parameters. The previous early opacity peak made focus hard to perceive. Use a 500 ms base with a 460 ms first focal entrance, 5 px initial blur and a 70 ms body delay when a title is present. Keep the existing motion layers, static frame, theme overrides and reduced motion. See [3.249](tasks/3.249.md).

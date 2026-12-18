@@ -2,9 +2,11 @@
 
 ## Current baseline and pending acceptance
 
+[3.249](tasks/3.249.md) is approved for implementation on 14706dc5. Keep both pixel paper palettes and tune the existing motion controller. Verify the new pencil and tracked bundle offline.
+
 [3.248](tasks/3.248.md) passed offline acceptance on local main through `b2b60618`. The console build reproduces 148 files. The 371 frontend tests, 25 browser cases and 33 additional layout, asset and browser checks passed. A picture-memory and a vault first-paint sample exceeded the 1 s target in earlier runs and passed on repeat. Keep the existing budgets. This does not close the earlier Phase G observation.
 
-After the maintainer restarts the root `Aureus.exe`, check that the emoji grid and pager fit together, resize on a later page, open a long summary and review an item under a filter. Check person details, standard scrolling and the R, edit and delete icons in the vault without submitting changes. In QQ, switch threads, inspect the cleanup proposal if present, and check draft separation in session settings. In private chat, check the composer and connection indicator. No agent restart or private data access. Overall visual refinements remain a separate future request.
+After the maintainer restarts the root `Aureus.exe`, check that the emoji grid and pager fit together, resize on a later page, open a long summary and review an item under a filter. Check person details, standard scrolling and the R, edit and delete icons in the vault without submitting changes. In QQ, switch threads, inspect the cleanup proposal if present, and check draft separation in session settings. In private chat, check the composer and connection indicator. No agent restart or private data access.
 
 [3.247](tasks/3.247.md) passed offline review on local main through `dd639ef3`. The QQ title shows a 0–100 score derived from recent two-way exchanges. The authorized inbox and the Planner each use their existing visibility rules. Higher scores influence optional destination selection after priority and eligibility checks. No new database migration is required.
 
