@@ -61,6 +61,7 @@ from aureus.memory.summary_store import (
     WindowCheck,
     knowledge_summaries,
     previous_summary,
+    profile_backfill_page,
     profile_refresh_facts,
     save_summary,
     search_authorized_summaries,
@@ -71,6 +72,8 @@ from aureus.memory.summary_store import (
 
 class MemorySummaryIndex(MemoryIndexStore):
     """管理总结与知识向量的证据和可见范围。"""
+
+    summary_person_accounts: Callable[[sqlite3.Connection, int], Sequence[str]] | None = None
 
     def _summary_items(
         self,
@@ -433,6 +436,15 @@ class MemorySummaryIndex(MemoryIndexStore):
                 summary_only=summary_only,
             )
 
+    def profile_backfill_page(
+        self, connection: sqlite3.Connection, before: int | None, limit: int
+    ) -> tuple[int, dict[int, list[int]]]:
+        """Find potential owners only. Publication must revalidate each person's facts."""
+        allows, resolve = self.summary_scope_allowed, self.summary_person_for_claim
+        if not self._config.auto_correction_enabled or allows is None or resolve is None:
+            return 0, {}
+        return profile_backfill_page(connection, before, limit, allows, resolve)
+
     def profile_refresh_facts(
         self,
         connection: sqlite3.Connection,
@@ -447,8 +459,15 @@ class MemorySummaryIndex(MemoryIndexStore):
         resolve = self.summary_person_for_claim
         if access is None or resolve is None:
             return ()
+        accounts = self.summary_person_accounts
         return profile_refresh_facts(
-            connection, person_id, *access, resolve, fact_ids, historical=historical
+            connection,
+            person_id,
+            *access,
+            resolve,
+            fact_ids,
+            historical=historical,
+            accounts=accounts(connection, person_id) if accounts and fact_ids is None else None,
         )
 
     async def write_profile_refresh(

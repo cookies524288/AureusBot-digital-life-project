@@ -350,19 +350,29 @@ def profile_refresh_facts(
     fact_ids: tuple[int, ...] | None = None,
     *,
     historical: bool = False,
+    accounts: Sequence[str] | None = None,
 ) -> tuple[tuple[int, str], ...]:
     """读取同一人物当前仍获准、有效且有证据的派生事实。"""
-    where = """ WHERE coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+    where = """ WHERE fact.sender_id <> ''
+        AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
         AND NOT coalesce(edit.is_bundle_removed, 0)"""
     if historical and fact_ids is not None:
         where += " AND (fact.superseded_by IS NULL OR fact.superseded_by <> fact.id)"
     else:
         where += " AND fact.superseded_by IS NULL"
+    arguments: tuple[int | str, ...] = ()
     if fact_ids is not None:
         if not fact_ids:
             return ()
         where += " AND fact.id IN (" + ",".join("?" for _ in fact_ids) + ")"
-    rows = connection.execute(_RESOURCE_ROWS + where + " ORDER BY fact.id DESC", fact_ids or ())
+        arguments = fact_ids
+    elif accounts is not None:
+        if not accounts:
+            return ()
+        # Filter in SQLite before translating the matching account on its actual platform.
+        where += " AND fact.sender_id IN (SELECT value FROM json_each(?))"
+        arguments = (json.dumps(accounts),)
+    rows = connection.execute(_RESOURCE_ROWS + where + " ORDER BY fact.id DESC", arguments)
     facts = []
     for row in rows:
         scope = _scope(row)
@@ -375,6 +385,40 @@ def profile_refresh_facts(
             if len(facts) == _REFERENCE_LIMIT:
                 break
     return tuple(facts)
+
+
+def profile_backfill_page(
+    connection: Connection,
+    before: int | None,
+    limit: int,
+    allows: ScopeCheck,
+    person_for_claim: PersonForClaim,
+) -> tuple[int, dict[int, list[int]]]:
+    """Page legacy facts by primary key, including skipped rows in the scan limit."""
+    rows = connection.execute(
+        """SELECT fact.id, fact.sender_id, fact.superseded_by, delta.route, delta.visibility
+           FROM memory_summary_facts fact JOIN memory_summary_deltas delta ON delta.id=fact.delta_id
+           WHERE fact.id < ? ORDER BY fact.id DESC LIMIT ?""",
+        (before if before is not None else 2**63 - 1, limit),
+    ).fetchall()
+    candidates: dict[int, list[int]] = {}
+    for row in rows:
+        if row["sender_id"] and row["superseded_by"] is None and allows(scope := _scope(row)):
+            owner = person_for_claim(connection, scope, row["sender_id"])
+            if owner is not None:
+                candidates.setdefault(owner, []).append(row["id"])
+    return (rows[-1]["id"] if len(rows) == limit else 0), candidates
+
+
+def mark_profile_fact(connection: Connection, owner: int, timestamp: datetime) -> None:
+    """D414 keeps one pending ordinary refresh per owner, outside correction audit IDs."""
+    connection.execute(
+        """INSERT INTO memory_stale_marks (target_kind,target_key,reason,operation_id,marked_at)
+           VALUES ('profile',?,'new_personal_fact','personal_facts',?)
+           ON CONFLICT(target_kind,target_key,operation_id) DO UPDATE SET
+           marked_at=excluded.marked_at,resolved_at=NULL""",
+        (str(owner), timestamp.isoformat()),
+    )
 
 
 def _resource_status(
@@ -514,6 +558,7 @@ def _write_delta(
             timestamp.isoformat(),
         ),
     ).fetchone()["id"]
+    changed_people: set[int] = set()
     for fact in delta.facts:
         locations = [
             (
@@ -542,18 +587,28 @@ def _write_delta(
                 json.dumps(locations, ensure_ascii=False),
             ),
         ).fetchone()["id"]
+        person = (
+            person_for_claim(connection, window.scope, fact.claim_owner)
+            if audit and person_for_claim is not None and fact.claim_owner
+            else None
+        )
         if fact.replaces is not None:
             connection.execute(
                 "UPDATE memory_summary_facts SET superseded_by=? WHERE id=?",
                 (identifier, fact.replaces),
             )
             if audit:
-                person = (
-                    person_for_claim(connection, window.scope, fact.claim_owner)
-                    if (person_for_claim is not None and fact.claim_owner)
-                    else None
-                )
                 record_correction(connection, fact.replaces, identifier, timestamp, person)
+        elif person is not None:
+            changed_people.add(person)
+    if (
+        changed_people
+        and connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='people_profile_refresh_versions'"
+        ).fetchone()
+    ):
+        for owner in changed_people:
+            mark_profile_fact(connection, owner, timestamp)
 
 
 def _repeated_facts(

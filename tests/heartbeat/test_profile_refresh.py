@@ -19,18 +19,172 @@ from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat
 from aureus.heartbeat.live import TOPIC_CONSOLE, LiveEvent
+from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
 from aureus.heartbeat.profile_refresh import TASK, ProfileRefresh
 from aureus.memory import SummaryScope, parse_delta
 from aureus.organs import CallPurpose, ModelPreference, OrganRequest, OrganResponse
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
+from aureus.timeline import ActorType, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
 from aureus.web.people_api import register_people_routes
 from aureus.web.resource_api import register_resource_routes
-from tests.heartbeat.test_main_loop import make_identity
+from tests.heartbeat.test_main_loop import ScriptedOrgans, make_identity
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
 from tests.web.test_server import FAST_HASHER, GOOD
+
+
+def _activity(message: str, sender: str, value: str, *, shared: bool = False) -> dict[str, object]:
+    return {
+        "fact_id": message,
+        "text": f"最近正在练习{value}。",
+        "predicate": "近期练习",
+        "value": value,
+        "source": {"message_id": message, "sender_id": sender, "excerpt": f"我在练{value}"},
+        "image_evidence": [],
+        "shared": shared,
+    }
+
+
+def _activities(*facts: dict[str, object]) -> str:
+    return json.dumps({"summary": "学习进展。", "entities": [], "relations": [], "facts": facts})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+async def test_new_user_activities_refresh_across_group_and_verified_web(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    command.upgrade(_alembic_config(), "0009_profile_refresh")
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    user = people.ensure_user("阿青", [("qq", "200"), ("web", "local")])
+    other = people.meet("qq", "201", "阿青")
+    stop = EmergencyStop(rig.path.with_suffix(".halt"), rig.clock)
+    organs = ScriptedOrgans(
+        _activities(_activity("m1", "200", "双拼"), _activity("m2", "201", "毛笔字")),
+        "无效输出",
+        '{"summary":"最近在练毛笔字。"}',
+        '{"summary":"最近在练双拼。"}',
+        '{"summary":"近期练习速算和双拼。"}',
+    )
+    heart = Heartbeat(
+        clock=rig.clock,
+        timeline=rig.timeline,
+        organs=organs,
+        identity=make_identity(),
+        config=HeartbeatConfig(nightly_reflection_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        memory=rig.index,
+        memory_config=rig.runner.config,
+        people=people,
+        inbox_store=rig.inbox,
+    )
+    heart.set_inbox_route_filter(lambda key: key == rig.key)
+    heart.attach_channel("web", WebChannel(heart).show)
+    source = heart._platform_summary_source
+    assert source is not None
+    try:
+        rig.add("m1", "这几天我在练双拼。")
+        rig.add("m2", "我在练毛笔字。", sender="201")
+        outcome = await rig.runner.run(organs.call, ModelPreference.CHEAPEST)
+        assert outcome.completed and outcome.facts_written == 2
+        assert "持续学习、练习" in organs.requests[0].prompt
+        rig.clock.advance(timedelta(days=3))
+        refresh = ProfileRefresh(rig.index, rig.clock)
+        assert not await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+        assert "双拼" in organs.requests[-1].prompt
+        for person, value in ((other, "毛笔字"), (user, "双拼")):
+            assert await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+            assert json.loads(organs.requests[-1].prompt.split("\n", 1)[1]) == [
+                f"最近正在练习{value}。"
+            ]
+            assert people.visible_profile_sections(person.id) == [f"最近在练{value}。"]
+        assert not await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+
+        record = rig.timeline.append(
+            "message",
+            "现在我在练速算。",
+            ActorType.USER,
+            actor_id="local",
+            visibility=VisibilityScope.USER_ONLY,
+            metadata={"channel": "web", "trust": "verified_user"},
+        )
+        web = source.next_window(1)
+        assert web and web.scope == WEB_PRIVATE_SCOPE
+        delta = parse_delta(_activities(_activity(f"web:{record.id}", "local", "速算")), web)
+        assert await rig.index.async_commit_summary(web, delta, source.check_window)
+        assert await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+        assert json.loads(organs.requests[-1].prompt.split("\n", 1)[1]) == [
+            "最近正在练习速算。",
+            "最近正在练习双拼。",
+        ]
+        assert people.visible_profile_sections(user.id) == ["近期练习速算和双拼。"]
+        rig.add("m3", "我在练双拼。")
+        rig.add("m4", "大家一起练球。")
+        repeat = rig.window()
+        repeated = parse_delta(_activities(_activity("m3", "200", "双拼")), repeat)
+        assert (
+            await rig.index.async_commit_summary_count(repeat, repeated, source.check_window) == 0
+        )
+        with closing(open_connection(rig.path, read_only=True)) as conn:
+            resolve = rig.index.summary_person_for_claim
+            assert resolve and resolve(conn, WEB_PRIVATE_SCOPE, "200") is None
+            assert resolve(conn, ("web:local", "group"), "local") is None
+            assert conn.execute("SELECT count(*) FROM memory_correction_audits").fetchone()[0] == 0
+            assert conn.execute("SELECT count(*) FROM memory_stale_marks").fetchone()[0] == 2
+        assert not await ProfileRefresh(rig.index, rig.clock).run(
+            organs.call, ModelPreference.CHEAPEST, lambda: True
+        )
+        assert len(organs.requests) == 5
+    finally:
+        await heart.shut_down()
+        people.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+async def test_legacy_profile_scan_is_paged_and_respects_rollback(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    monkeypatch.setattr("aureus.heartbeat.profile_refresh._BACKFILL_PAGE_SIZE", 1)
+    rig.add("m1", "这几天我在练双拼。")
+    rig.add("m2", "大家说我在练游泳。")
+    window = rig.window()
+    delta = parse_delta(
+        _activities(_activity("m1", "200", "双拼"), _activity("m2", "200", "游泳", shared=True)),
+        window,
+    )
+    assert await rig.index.async_commit_summary(window, delta, rig.source.check_window)
+    command.upgrade(_alembic_config(), "0009_profile_refresh")
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    person = people.meet("qq", "200", "阿青")
+    rig.index.summary_person_for_claim = lambda *_: person.id
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    organs = ScriptedOrgans("无效输出", '{"summary":"在练双拼。"}')
+    refresh = ProfileRefresh(rig.index, rig.clock)
+    try:
+
+        async def run() -> bool:
+            return await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+
+        assert not await run() and not organs.requests
+        assert not await run() and len(organs.requests) == 1
+        assert await run()
+        assert json.loads(organs.requests[-1].prompt.split("\n", 1)[1]) == ["最近正在练习双拼。"]
+        assert await refresh.review(person.id, 1, "rollback", lambda _: True, lambda: True)
+        refresh = ProfileRefresh(rig.index, rig.clock)
+        for _ in range(3):
+            assert not await run()
+        assert len(organs.requests) == 2
+        assert refresh.details(person.id, lambda _: True) is None
+    finally:
+        people.close()
 
 
 @pytest.mark.asyncio
@@ -174,7 +328,8 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
         with closing(open_connection(rig.path, read_only=True)) as conn:
             published = conn.execute("SELECT id FROM people_profile_refresh_versions").fetchone()[0]
             operation = conn.execute(
-                "SELECT operation_id FROM memory_stale_marks WHERE target_kind='profile'"
+                "SELECT operation_id FROM memory_stale_marks WHERE target_kind='profile' "
+                "AND reason='superseded_fact'"
             ).fetchone()[0]
             assert conn.execute(
                 "SELECT resolved_at FROM memory_stale_marks WHERE target_kind='profile'"
@@ -300,6 +455,9 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
                 ).fetchone()[0]
             assert await refresh.review(person.id, latest, "ignore", allowed, lambda: True)
             assert refresh.details(person.id, allowed) is None
+            assert not await ProfileRefresh(rig.index, rig.clock).run(
+                summarize, ModelPreference.CHEAPEST, lambda: True
+            )
         assert_profile_readers(original if manual else generated)
     finally:
         queue.close()
@@ -400,7 +558,7 @@ async def test_heartbeat_resumes_persisted_profile_refresh_after_budget_recovers
             with closing(open_connection(rig.path, read_only=True)) as conn:
                 [row] = conn.execute(
                     "SELECT operation_id,resolved_at FROM memory_stale_marks "
-                    "WHERE target_kind='profile' AND target_key=?",
+                    "WHERE target_kind='profile' AND target_key=? AND reason='superseded_fact'",
                     (str(person.id),),
                 ).fetchall()
                 return row["operation_id"], row["resolved_at"]

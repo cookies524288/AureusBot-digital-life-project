@@ -38,7 +38,7 @@ from aureus.common import (
     MemoryConfig,
     PersonaGrowthConfig,
 )
-from aureus.common.web_identity import WEB_CHANNEL_NAME
+from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.heartbeat import (
     exploration_runner,
@@ -127,7 +127,7 @@ from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.heartbeat.language_maintenance import LanguageMaintenance
 from aureus.heartbeat.live import LiveEventHub
 from aureus.heartbeat.memory_consolidation import MemoryConsolidator
-from aureus.heartbeat.memory_summary_source import PlatformSummarySource
+from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE, PlatformSummarySource
 from aureus.heartbeat.nightly_coordinator import NightlyCoordinator
 from aureus.heartbeat.perception import (
     MessageRoute,
@@ -487,12 +487,21 @@ class Heartbeat:
                     scope: tuple[str, str],
                     account: str,
                 ) -> int | None:
-                    if not scope[0].startswith("["):
+                    if scope == WEB_PRIVATE_SCOPE and account == WEB_USER_ID:
+                        user = people.find(WEB_CHANNEL_NAME, account, connection=connection)
+                        return user.id if user is not None and user.is_user else None
+                    if not scope[0].startswith("[") or not account:
+                        return None
+                    key = ConversationKey.from_scope_key(scope[0])
+                    if key.platform != "qq" or account == key.account_id:
                         return None
                     person = people.find("qq", account, connection=connection)
                     return person.id if person is not None else None
 
                 memory.summary_person_for_claim = claim_person
+                memory.summary_person_accounts = lambda conn, person_id: tuple(
+                    account for _, account in people.accounts_of(person_id, connection=conn)
+                )
                 people.profile_refresh_visible = ProfileRefresh(memory, clock).visible
         self._profile_memory = ProfileMemoryCoordinator(
             clock, memory, enabled=profile_refresh_enabled and not config.roleplay_mode
