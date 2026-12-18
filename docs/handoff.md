@@ -2,11 +2,9 @@
 
 ## Current baseline and pending acceptance
 
-[3.252](tasks/3.252.md) is implementing the five audit findings and shared expansion motion. Verify disclosure behavior, menu interaction and motion preferences before publishing main.
+[3.252](tasks/3.252.md) passed offline acceptance through `e7ef9b84`. The five material findings from [3.251](tasks/3.251.md) are resolved. TypeScript, guardrails, 374 frontend tests and 17 focused regression cases passed. An independent rebuild reproduced 148 files. Model search tests load the tracked release, so rebuild before running them on future UI changes.
 
-[3.251](tasks/3.251.md) passed offline review on local main through `37537d08`. All 371 frontend tests and 39 focused checks passed. The independent rebuild matched 148 release files. The remote includes the 3.250 acceptance record at `2125b337`. The five reuse findings in 3.251 are audit results only.
-
-On maintainer restart of the root `Aureus.exe`, inspect the open Timeline range menu, selected row and keyboard navigation. Check the round switches on text memory and in both model list layouts. No configuration change is needed to inspect them. Browsers without native customizable select support retain their own popup. Agents must not restart the app or inspect private data.
+After the maintainer restarts the root `Aureus.exe`, check Timeline details, long messages, the rounded range picker, the two model search panels and memory badges. Confirm instant or reduced motion suppresses expansion. Inspect the round memory and model switches without changing live settings. Both 3.251 and 3.252 await in-product acceptance. Browsers without customizable select retain native menus. Agents must not launch the app or inspect private data.
 
 The maintainer accepted [3.250](tasks/3.250.md) on 2026-12-18. The console build at `9b9aab48` reproduced 148 release files. All 371 frontend tests and 24 targeted browser cases passed. D410 separates global browsing from permission for future session learning.
 
