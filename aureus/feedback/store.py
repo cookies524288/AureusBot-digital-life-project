@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -214,6 +214,8 @@ class FeedbackStore:
         category: str,
         expected: float | None,
         source_id: int | None = None,
+        *,
+        connection: sqlite3.Connection | None = None,
     ) -> int:
         """行动前记下预期，返回这条记录的编号。
 
@@ -221,6 +223,7 @@ class FeedbackStore:
             category: 类别，必须是代码认识的。
             expected: 预期把握 [0, 1]；None 表示没写预期就行动，记为冲动。
             source_id: 来源时间线记录的序号，没有就不填。
+            connection: Existing transaction on this store's database, if the action is atomic.
 
         Raises:
             FeedbackError: 类别不认识，或预期不在 [0, 1] 之间。
@@ -229,7 +232,17 @@ class FeedbackStore:
         if expected is not None and not 0.0 <= expected <= 1.0:
             raise FeedbackError(f"预期把握要在 0 到 1 之间，收到 {expected}")
         self._require_open()
-        with write_transaction(self._db_path, operation="feedback.expectation") as conn:
+        if connection is not None and (
+            not connection.in_transaction
+            or not self._db_path.samefile(connection.execute("PRAGMA database_list").fetchone()[2])
+        ):
+            raise FeedbackError("反馈预期需要同一数据库的事务。")
+        transaction = (
+            nullcontext(connection)
+            if connection is not None
+            else write_transaction(self._db_path, operation="feedback.expectation")
+        )
+        with transaction as conn:
             cursor = conn.execute(
                 "INSERT INTO feedback_records (category, expected, outcome, expected_at, source_id)"
                 " VALUES (?, ?, ?, ?, ?)",

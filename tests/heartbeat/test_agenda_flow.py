@@ -6,7 +6,8 @@
 
 import asyncio
 import json
-from collections.abc import Iterator
+import sqlite3
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
@@ -172,6 +173,42 @@ async def test_a_promise_is_recorded_with_feedback_expectation(env: Env) -> None
     assert item.source_record_id == rig.records("message")[-1].id  # 来源是它说出口的那句
 
 
+@pytest.mark.parametrize("mode", ["full", "insert_error"])
+async def test_rejected_agenda_does_not_leave_a_commitment_prediction(
+    env: Env, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, agenda, feedback = env.build([COMMIT])
+    assert agenda is not None
+    if mode == "full":
+        for index in range(agenda.config.max_open_per_person):
+            assert agenda.add(
+                1, f"item {index}", due_at=None, source_record_id=None, feedback_id=None
+            )
+    else:
+        with write_transaction(env.tmp_path / "aureus.db", operation="test.failure") as db:
+            db.execute("""
+                CREATE TRIGGER reject_commitment BEFORE INSERT ON agenda_items
+                WHEN EXISTS (SELECT 1 FROM feedback_records WHERE id=NEW.feedback_id)
+                BEGIN SELECT RAISE(ABORT, 'synthetic agenda failure'); END
+            """)
+    inserted: list[int] = []
+    record = feedback.record_expectation
+
+    def observe(*args: Any, **kwargs: Any) -> int:
+        identifier = record(*args, **kwargs)
+        inserted.append(identifier)
+        return identifier
+
+    monkeypatch.setattr(feedback, "record_expectation", observe)
+    await rig.exchange("please remind me")
+    source = rig.records("message")[-1]
+    assert not rig.records("agenda_added")
+    assert feedback.find_by_source(COMMITMENT_KEPT, source.id) is None
+    assert len(inserted) == int(mode == "insert_error")
+    assert all(feedback.get(identifier) is None for identifier in inserted)
+    assert len(agenda.open_items()) == (agenda.config.max_open_per_person if mode == "full" else 0)
+
+
 async def test_agenda_resolution_preserves_close_audit_feedback_order(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -258,10 +295,15 @@ async def test_platform_receipt_serializes_reply_side_effects(
         timeline_async_append = rig.timeline.async_append
 
         def record_expected(
-            category: str, expected: float | None, source_id: int | None = None
+            category: str,
+            expected: float | None,
+            source_id: int | None = None,
+            *,
+            connection: sqlite3.Connection | None = None,
         ) -> int:
+            assert connection is not None and connection.in_transaction
             writes.append("expectation")
-            return record_expectation(category, expected, source_id)
+            return record_expectation(category, expected, source_id, connection=connection)
 
         def add_agenda(
             person_id: int,
@@ -269,16 +311,17 @@ async def test_platform_receipt_serializes_reply_side_effects(
             *,
             due_at: datetime | None,
             source_record_id: int | None,
-            feedback_id: int | None,
+            feedback_id: int | Callable[[sqlite3.Connection], int | None] | None,
         ) -> AgendaItem | None:
-            writes.append("agenda")
-            return agenda_add(
+            added = agenda_add(
                 person_id,
                 content,
                 due_at=due_at,
                 source_record_id=source_record_id,
                 feedback_id=feedback_id,
             )
+            writes.append("agenda")
+            return added
 
         def add_interest(text: str, origin: str, source_record_id: int | None = None) -> Any:
             writes.append("interest")

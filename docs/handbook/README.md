@@ -12,6 +12,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Keep settings drafts separate and recover failed chat reads or empty pages | [Frontend · Requests and Caching](frontend.md#requests-and-caching) | `RuntimeSettings`, `useChatHistory`, `expressionPageCorrection` |
 | Track overlapping group outreach and first responses | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `InitiativeHistory.pending`, `PendingInitiative`, `settle_timeout` |
 | Expire cached Timeline entries after a live refresh | [Frontend · Requests and Caching](frontend.md#requests-and-caching) · [HTTP](http.md) | `GET /api/timeline`, `window_start`, `mergeTimelinePages` |
+| Link an accepted commitment to its feedback | [Backend · State and Source Records](backend.md#state-and-source-records) | `AgendaStore.add`, `FeedbackStore.record_expectation`, `feedback_id` |
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
 | Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |
 | Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |

@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -43,6 +44,22 @@ def add_results(store: FeedbackStore, outcomes: list[Outcome], category: str = C
         record_id = store.record_expectation(category, 0.5)
         if outcome is not Outcome.UNKNOWN:
             store.record_outcome(record_id, outcome)
+
+
+def test_linked_expectation_requires_own_database_and_transaction(
+    store: FeedbackStore, tmp_path: Path
+) -> None:
+    with closing(sqlite3.connect(tmp_path / "other.db")) as other:
+        other.execute("BEGIN")
+        with pytest.raises(FeedbackError):
+            store.record_expectation(CATEGORY, 0.5, connection=other)
+    with closing(sqlite3.connect(tmp_path / "aureus.db")) as own:
+        with pytest.raises(FeedbackError):
+            store.record_expectation(CATEGORY, 0.5, connection=own)
+        own.execute("BEGIN")
+        identifier = store.record_expectation(CATEGORY, 0.5, connection=own)
+        own.rollback()
+    assert store.get(identifier) is None
 
 
 # ---------- 类别 ----------

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -175,7 +176,7 @@ class AgendaStore:
         *,
         due_at: datetime | None,
         source_record_id: int | None,
-        feedback_id: int | None,
+        feedback_id: int | Callable[[sqlite3.Connection], int | None] | None,
     ) -> AgendaItem | None:
         """记一条新的约定；这个人未完成的条目已经满了时不记，返回 None。
 
@@ -193,6 +194,9 @@ class AgendaStore:
             ).fetchone()[0]
             if count >= self._config.max_open_per_person:
                 return None
+            # D419: create a linked expectation only after admission, in this transaction.
+            if callable(feedback_id):
+                feedback_id = feedback_id(conn)
             cursor = conn.execute(
                 "INSERT INTO agenda_items (person_id, content, created_at, due_at, status,"
                 " source_record_id, feedback_id) VALUES (?, ?, ?, ?, 'open', ?, ?)",

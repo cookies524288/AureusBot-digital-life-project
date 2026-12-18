@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import tzinfo
 from typing import Any
@@ -101,14 +102,14 @@ class AgendaHooks:
         agenda = self._agenda
         assert agenda is not None
         due = parse_due(due_text, self._clock.now(), self._timezone, agenda.config.max_due_days)
-        feedback_id = await self._expect_commitment(source.id)
+        expectation = await self._commitment_writer(source.id)
         item = await asyncio.to_thread(
             agenda.add,
             person_id,
             what,
             due_at=due,
             source_record_id=source.id,
-            feedback_id=feedback_id,
+            feedback_id=expectation,
         )
         if item is None:
             logger.warning("这个人名下未完成的约定已满，新的没有记下")
@@ -121,19 +122,32 @@ class AgendaHooks:
             metadata=_item_metadata(item),
         )
 
-    async def _expect_commitment(self, source_id: int) -> int | None:
+    async def _commitment_writer(
+        self, source_id: int
+    ) -> Callable[[sqlite3.Connection], int | None] | None:
+        """Read confidence before taking the write lock. Insert only for an admitted item."""
         feedback = self._feedback
         if feedback is None:
             return None
         try:
             confidence = await asyncio.to_thread(feedback.confidence, COMMITMENT_KEPT)
             expected = PRIOR_CONFIDENCE if confidence.value is None else confidence.value
-            return await asyncio.to_thread(
-                feedback.record_expectation, COMMITMENT_KEPT, expected, source_id
-            )
         except (FeedbackError, sqlite3.Error):
             logger.exception("承诺的反馈预期没记上")
             return None
+
+        def write(connection: sqlite3.Connection) -> int | None:
+            try:
+                return feedback.record_expectation(
+                    COMMITMENT_KEPT, expected, source_id, connection=connection
+                )
+            except (FeedbackError, sqlite3.Error):
+                if not connection.in_transaction:
+                    raise
+                logger.exception("承诺的反馈预期没记上")
+                return None
+
+        return write
 
     async def _finish_item_after_receipt(
         self, item: AgendaItem, status: ItemStatus, reason: str
