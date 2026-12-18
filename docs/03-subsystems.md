@@ -57,8 +57,8 @@
   - Only during sleep organization (D81: a persona review immediately after writing the daily diary): review real experiences from the day, have the summarizer organ propose changes, and let code rules decide whether to accept them;
   - None of the three layers requires approval (D81 supersedes D22); accepted changes take effect immediately and are auditable and reversible; all previous versions are retained (D62);
   - At most one layer may change per night; the same layer may change only once in seven days; similarity between old and new text must be at least 0.7 (D81, item 5);
-  - A specific timeline experience must be cited as the reason, and citations must refer only to records included in the supplied material;
-  - The material includes only messages from the user's private chats and its own records. Other people's messages, group chats, and web content are excluded, so people other than the user cannot influence its persona by telling it what to "become";
+  - A change must cite a verifiable experience supplied to the review. Preserve the distinction between Timeline records and inbox originals (D360, D419).
+  - Default material includes the user's private conversations and eligible self records. D296 permits the maintainer to opt into the diary and explicitly allowlisted high-affinity friend DMs. Group messages and untrusted web content remain ineligible. Use confirmed reply segments and recheck the eligible inbox originals before adopting a suggestion.
   - It must not conflict with immutable personality: this is written in the prompt and cannot be checked by code, so the user can revert it if needed;
 - Record every change as a timeline entry ("I changed: … because …"). The user can view history in the observatory, revert through web settings or the command line (`aureus persona --revert`), and lock a layer in `identity.toml`;
 - The user's personal settings are stored in `config/identity.toml`, which is not in git; the repository contains only the template `config/identity.example.toml`.

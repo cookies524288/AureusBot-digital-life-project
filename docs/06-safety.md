@@ -150,6 +150,7 @@ When rejected, raise `CallRejectedError` (subclasses: `BudgetExceededError`, `Ru
 - The `ledger` table belongs solely to the safety subsystem and lives in `aureus.db`. It is append-only; database triggers prohibit `UPDATE`, `DELETE`, and `INSERT OR REPLACE` (audit records cannot be deleted; see Section 7). Triggers only prevent ordinary SQL rewriting: someone able to modify the database file directly or remove the triggers can still change it, so tamper resistance requires periodic exported backups and cannot rely on triggers alone. The timeline table uses the same triggers.
 - One row represents one model request actually sent. Missing keys and requests never sent are not recorded.
 - Fields: time (from the clock, UTC), organ, model, provider, input/output/cache-hit tokens, whether estimated, success status, failure reason, and cost (for display only; D37).
+- Under D152 and D420, cancellation preserves every sent attempt, including earlier genuine failures. A cancelled request retains its explanation without counting as a provider failure. Complete the accounting transaction before propagating cancellation. A write failure still closes admission until restart.
 - Tokens charged to the budget = input + output. Cached tokens are already included in input and are not counted twice.
 
 ### 12.3 Recording Unknown Usage (Err on the High Side)
@@ -161,7 +162,7 @@ When rejected, raise `CallRejectedError` (subclasses: `BudgetExceededError`, `Ru
 | Provider explicitly rejects the request: authentication failure, insufficient permission, rate limit, invalid parameter, model not found | 0; the provider did not process the request |
 | Timeout, connection interruption, provider internal error, or unknown error | Estimate as above and create one ledger row per request (retries are handled by the adapter; see below) |
 
-- **Retries**: The adapter retries internally, with litellm's `num_retries` fixed at 0, so each request actually sent gets its own ledger record (D50). Retry only transient errors (timeout, disconnect, rate limit, provider internal error, and temporary unavailability), at most `max_retry` times, waiting 1, 2, 4 seconds, and so on (capped at 30 seconds); do not retry authentication failures, rejected requests, unknown errors, or empty replies.
+- **Retries**: The adapter retries internally, with litellm's `num_retries` fixed at 0, so each request actually sent gets its own ledger record (D50). For business generation D379 allows up to `max_retry` retries for eligible transient errors with a one-second wait. HTTP 4xx responses including 429 do not trigger a same-route retry. See [model routing](15-model-management.md) for the separate empty-stream protocol transition.
 - The counting tool uses only the bundled tiktoken vocabulary: no network access, no downloading other tokenizers, and no cache outside the data root (D38).
 - If the counting tool fails, record input as the number of UTF-8 bytes, which cannot be less than the token count.
 
@@ -169,7 +170,7 @@ When rejected, raise `CallRejectedError` (subclasses: `BudgetExceededError`, `Ru
 
 - Set `monthly_token_limit` in the `[safety]` section of `aureus.toml`. If omitted, there is no limit and a warning is issued once when the gateway is created (on each startup); a value of 0 is an error because its meaning is unclear.
 - "This month" uses local time: the month rolls over at 4 a.m. local time on the first day. Configure the timezone in `[time]`; if omitted, use the computer's timezone (D55, replacing D39's UTC calendar month). Ledger times remain stored in UTC; changing the timezone only changes which month a record counts toward.
-- Reject calls once the limit has been reached. Since usage for an upcoming call is unknown, the final allowed call may exceed the limit slightly. The gateway uses a lock to serialize organ calls (budget check, organ call, and ledger write form one operation; D48), so any excess is at most the usage from that one approved call; concurrent calls cannot slip through too.
+- Reject calls once the limit has been reached. Since usage for an upcoming call is unknown, the final allowed call may exceed the limit slightly. D117 bounds concurrent business calls with permits held through accounting. Manual tests have separate permits. Already admitted requests may finish above the limit.
 - Read the ledger before every call, even with no configured limit; if it cannot be read, reject rather than spending first. If writing the ledger fails after a call, discard that call's result and reject all calls until restart so usage cannot go unrecorded.
 - Write all requests from the same call to the ledger in one transaction: either all are recorded or none are.
 - Calls blocked by the runaway guard or budget are never actually sent and are not recorded in the ledger.
