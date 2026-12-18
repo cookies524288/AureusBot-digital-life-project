@@ -1,40 +1,22 @@
 # Phase 3 handoff
 
-## Current baseline and pending acceptance
+## Current baseline
 
-[3.257](tasks/3.257.md) is in progress from `8bd9c849`. The audit found 24 groups, seven structural violations and a stale D417 prompt expectation. Review each runnable increment, then verify the integrated console and Python changes before the authorized push of main. Do not start an installed instance or alter user data.
+[3.257](tasks/3.257.md) completed offline review through `cf18f416`. All 24 audit groups have regression evidence. D418–D421 cover import recovery, worker and plugin ownership, source checks, actual delivery, accounting, stop behavior and console consistency. The 3.254–3.257 changes are ready for the maintainer to observe together.
 
-[3.256](tasks/3.256.md) passed offline review through `5e9180fc`. D417 prefers the QQ nickname in model inputs. Group cards appear as local aliases. The inbox keeps the usual console display. Migration 0025 adds one optional nickname column and retains old rows. Historical displays without a source nickname and existing summaries stay as recorded. No new provider call, console rebuild or manual migration.
+Migration 0025 adds the QQ nickname. Migration 0026 adds only bounded message references for nightly review. Both use the normal automatic migration and backup path. The isolated installation verified a fresh database, 0023 to 0026, reopening and restoring the old snapshot. Never infer actual intake from a read cursor. It can advance for skipped and muted messages. The new table starts empty. When diary or persona growth is enabled it retains at most 1,000 QQ intake IDs. Existing verifiable history is still usable.
 
-After the maintainer restarts the root `Aureus.exe`, compare a new group message with its quote, selected original and next rolling summary. Check one account with two cards and two accounts with the same nickname. The title and selected source should identify the group. Offline tests used synthetic data only.
+The console at `d2090360` reproduces 148 files. Run browser fixtures serially if they share development server ports. Timing budgets and backend limits are unchanged. See the [acceptance review](tasks/3.257.md#acceptance-review) for checks, retries and skips.
 
-[3.255](tasks/3.255.md) is implemented through `1b3df0e7`. D416 supersedes the current-page person restriction. Keep the original speakers and the material recalled this turn when scrolling. Topic retrieval can find people outside the window. Direct name questions in QQ and local chat can use a unique, current profile without a vector provider. Keep first-person questions tied to the asker and preserve evidence checks and existing budgets.
+## Pending in-product checks
 
-D415 fixes social attribution, learning admission and selected-expression checks. D338 recovery compares local and QQ contacts by source time and settles pending responses once. A legacy owner-only response can settle an outcome without granting a contact route. Final offline integration passed 662 cases. The optional interoperability fixture needs a pinned public source checkout. No private data, live model calls, application restart, migration or frontend rebuild.
+After the maintainer restarts the root `Aureus.exe`, observe the following. Agents do not launch the installed instance or inspect private records.
 
-After the maintainer restarts the root `Aureus.exe`, ask about a known person absent from the current group page. Check continuity after scrolling during the same turn, then try a private conversation. Verify that a delayed message does not replace a newer contact and that reopening learning leaves skipped samples out of the queue. The People API exposes group relationship edges. They have no separate view and do not select reply targets directly.
-
-[3.254](tasks/3.254.md) passed offline review through `921f7e8e`. The combined regression run passed 576 cases and the separate browser and API run passed 80. D414 includes the verified user in both private and group sender profiles. Existing personal facts are checked in bounded pages during eligible idle refreshes. Manual edits still require review. No schema migration or console rebuild.
-
-After the maintainer restarts the root `Aureus.exe`, check person details after consolidation, then ask about a recent activity in private chat or a group where the user is speaking. Compare the Timeline and Monitor rolling summary after an idle interval. Recovery needs surviving original material. An unextracted conversation cannot be recovered by profile catch-up. No live calls, private inspection or agent restart.
-
-The maintainer accepted [3.253](tasks/3.253.md) on 2026-12-18. All QQ Zone operations default on, with saved restrictions, budgets and own-post deletion checks retained. The offline baseline is recorded in the task document.
-
-[3.252](tasks/3.252.md) passed offline acceptance through `e7ef9b84`. The five material findings from [3.251](tasks/3.251.md) are resolved. TypeScript, guardrails, 374 frontend tests and 17 focused regression cases passed. An independent rebuild reproduced 148 files. Model search tests load the tracked release, so rebuild before running them on future UI changes.
-
-After the maintainer restarts the root `Aureus.exe`, check Timeline details, long messages, the rounded range picker, the two model search panels and memory badges. Confirm instant or reduced motion suppresses expansion. Inspect the round memory and model switches without changing live settings. Both 3.251 and 3.252 await in-product acceptance. Browsers without customizable select retain native menus. Agents must not launch the app or inspect private data.
-
-The maintainer accepted [3.250](tasks/3.250.md) on 2026-12-18. The console build at `9b9aab48` reproduced 148 release files. All 371 frontend tests and 24 targeted browser cases passed. D410 separates global browsing from permission for future session learning.
-
-The maintainer accepted [3.249](tasks/3.249.md) on 2026-12-18. The console build at `330e1e80` reproduced 148 release files. All 371 frontend tests and 52 targeted checks passed across runs. Two cold development-server fixtures needed a repeat with unchanged limits.
-
-[3.248](tasks/3.248.md) passed offline acceptance on local main through `b2b60618`. The console build reproduces 148 files. The 371 frontend tests, 25 browser cases and 33 additional layout, asset and browser checks passed. A picture-memory and a vault first-paint sample exceeded the 1 s target in earlier runs and passed on repeat. Keep the existing budgets. This does not close the earlier Phase G observation.
-
-After the maintainer restarts the root `Aureus.exe`, check that the emoji grid and pager fit together, resize on a later page, open a long summary and review an item under a filter. Check person details, standard scrolling and the R, edit and delete icons in the vault without submitting changes. In QQ, switch threads, inspect the cleanup proposal if present, and check draft separation in session settings. In private chat, check the composer and connection indicator. No agent restart or private data access.
-
-[3.247](tasks/3.247.md) passed offline review on local main through `dd639ef3`. The QQ title shows a 0–100 score derived from recent two-way exchanges. The authorized inbox and the Planner each use their existing visibility rules. Higher scores influence optional destination selection after priority and eligibility checks. No new database migration is required.
-
-After the maintainer restarts the root `Aureus.exe`, switch between QQ chats and check the right-hand value after a delivered reply. During an idle lobby visit, inspect the directory order and verify that priority messages still come first. The Planner can stay silent. Disabling `heartbeat.conversation_affinity_enabled` and restarting removes the preference while leaving the console score visible. Live acceptance remains open.
+- [3.254](tasks/3.254.md) and [3.255](tasks/3.255.md) cover D414–D416. After consolidation and idle refresh, ask about a recent personal activity in a private conversation and a group in which the owner speaks. Check topic recall for a familiar person outside the current page and after paging. Speaker identity, permissions and available evidence still apply.
+- [3.256](tasks/3.256.md) keeps the QQ nickname primary in model input. Group cards are aliases. Older originals without nicknames and old summary prose retain their recorded names.
+- Compare the current rolling summary in Timeline after idle time with Monitor after the next model call. Monitor shows the last request. Valid material is required to rebuild a summary or a missing profile. A never-extracted personal fact cannot be recreated from nothing.
+- Check genuine comments alongside forwards, profile renewal after a withdrawn source, delivered segments in nightly review and draft separation between QQ and global settings. Existing mixed language samples without saved excerpts cannot be reliably split after the fact.
+- [3.247](tasks/3.247.md), [3.248](tasks/3.248.md), [3.251](tasks/3.251.md) and [3.252](tasks/3.252.md) still have live checks for conversation affinity, scrolling, layout, motion, model selection and memory badges. Earlier cold-start timing observations remain separate. The maintainer accepted 3.249, 3.250 and 3.253.
 
 ## Previous 3.246 round closure
 
@@ -59,7 +41,7 @@ A–E and the deterministic Phase F repairs are closed for this round. [Windows 
 
 ## Next work and evidence
 
-Keep the earlier evidence separate from 3.247. The [governance record](tasks/3.246-governance.md#round-closure-summary) lists the closed revisions and the partial sample digest. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`. The existing observer records the benchmark and strict review exits separately. Do not start further 3.246 trials this round.
+Keep the earlier evidence separate from the later Phase 3 work. The [governance record](tasks/3.246-governance.md#round-closure-summary) lists the closed revisions and the partial sample digest. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`. The existing observer records the benchmark and strict review exits separately. Do not start further 3.246 trials this round.
 
 - D403 gives standing approval to dispatch manual Windows quality runs without asking. D387 still governs automatic checks. Use the local GitHub proxy on port 7897.
 - On maintainer restart of the root `Aureus.exe`, check migration, inbox counts, previews, recalls, avatars and both learning lists. Preserve backups. Agents must not launch the installed instance or inspect private data.
