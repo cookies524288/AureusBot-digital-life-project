@@ -165,18 +165,6 @@ return {open:summary.parentElement.open,marker:getComputedStyle(summary).listSty
         }
         assert current["qq"]["enabled"] is True
         assert current["heartbeat"]["qq_emoji_followup_enabled"] is True
-        settings_value(browser, "正文后补发表情", False)
-        activate_settings(browser, "放弃修改")
-        _evaluate(
-            browser,
-            """
-const confirm = await wait(() => [...document.querySelectorAll('dialog[open] button')]
-  .find(node => node.textContent === '放弃修改'), '确认放弃草稿');
-confirm.click();
-""",
-        )
-        _evaluate(browser, "await wait(() => text('未保存 0 项'), '撤销表情草稿');")
-        assert browser.evaluate("document.querySelector('[aria-label=\"正文后补发表情\"]').checked")
         _evaluate(browser, "link('/inbox').click();")
         open_settings(browser, width)
         coverage = cast(
@@ -206,8 +194,23 @@ return {last:rect(rows[rows.length-1]),footer:rect(footer),viewport:rect(route),
         assert fixture.folder_requests == 1
         settings_value(browser, "平台会话 QQ 头像", False)
         _evaluate(browser, "link('/config').click();")
-        activate_settings(browser, "心跳与回复")
+        activate_settings(browser, "表情与斗图")
         assert browser.evaluate("!document.querySelector('.qq-settings-save')")
+        assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 0
+        settings_value(browser, "正文后补发表情", False)
+        activate_settings(browser, "放弃修改")
+        _evaluate(
+            browser,
+            """
+const confirm = await wait(() => [...document.querySelectorAll('dialog[open] button')]
+  .find(node => node.textContent === '放弃修改'), '确认放弃草稿');
+confirm.click();
+""",
+        )
+        _evaluate(browser, "await wait(() => text('未保存 0 项'), '撤销表情草稿');")
+        assert browser.evaluate("document.querySelector('[aria-label=\"正文后补发表情\"]').checked")
+        activate_settings(browser, "网页")
+        settings_value(browser, "网页增量更新", False)
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 1
         assert browser.evaluate(
             "document.querySelector('#cf-search').form.getAttribute('role') === 'search' && "
@@ -218,29 +221,41 @@ return {last:rect(rows[rows.length-1]),footer:rect(footer),viewport:rect(route),
         _evaluate(
             browser, "await wait(() => text('配置已保存') && text('未保存 0 项'), '受保护草稿');"
         )
-        assert fixture.config_writes[-1][1]["changes"] == {"web": {"qq_avatars_enabled": False}}
-        assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is False
+        assert fixture.config_writes[-1][1]["changes"] == {
+            "web": {"incremental_updates_enabled": False}
+        }
+        current = fixture.service.view_runtime()["config"]
+        assert current["web"]["incremental_updates_enabled"] is False
+        assert current["web"]["qq_avatars_enabled"] is True
+        assert current["heartbeat"]["qq_emoji_followup_enabled"] is True
         toolbar_password = "document.querySelector('.config-toolbar input[type=password]')"
         assert browser.evaluate(f"{toolbar_password} === null")
         _evaluate(browser, "link('/inbox').click();")
         open_settings(browser, width)
+        _evaluate(browser, "await wait(() => text('未保存 1 项'), '平台草稿仍在');")
+        assert not browser.evaluate(
+            "document.querySelector('[aria-label=\"平台会话 QQ 头像\"]').checked"
+        )
+        settings_value(browser, "当前网页密码", GOOD)
+        activate_settings(browser, "保存设置")
+        _evaluate(browser, "await wait(() => text('未保存 0 项'), '单独保存平台头像');")
+        assert fixture.config_writes[-1][1]["changes"] == {"web": {"qq_avatars_enabled": False}}
+        assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is False
         settings_value(browser, "平台会话 QQ 头像", True)
         _evaluate(browser, "link('/config').click();")
         activate_settings(browser, "表情与斗图")
         settings_value(browser, "正文后补发表情", False)
-        assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 1
-        assert browser.evaluate(f"{toolbar_password} !== null")
+        assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 0
+        assert browser.evaluate(f"{toolbar_password} === null")
         writes_before = len(fixture.config_writes)
-        settings_value(browser, "当前网页密码", GOOD)
         activate_settings(browser, "保存")
         _evaluate(
             browser,
-            "await wait(() => text('配置已保存') && text('未保存 0 项'), 'QQ分区保存混合草稿');",
+            "await wait(() => text('配置已保存') && text('未保存 0 项'), '仅保存表情草稿');",
         )
         assert len(fixture.config_writes) == writes_before + 1
         assert fixture.config_writes[-1][1]["changes"] == {
             "heartbeat": {"qq_emoji_followup_enabled": False},
-            "web": {"qq_avatars_enabled": True},
         }
         readback = _evaluate(
             browser,
@@ -253,7 +268,7 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
 """,
         )
         assert readback == {
-            "avatar": True,
+            "avatar": False,
             "followup": False,
             "qqEnabled": True,
             "qqReadonly": True,
@@ -262,6 +277,10 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
         assert browser.evaluate(f"{toolbar_password} === null")
         _evaluate(browser, "link('/inbox').click();")
         open_settings(browser, width)
+        _evaluate(browser, "await wait(() => text('未保存 1 项'), '保留第二次平台草稿');")
+        assert browser.evaluate(
+            "document.querySelector('[aria-label=\"平台会话 QQ 头像\"]').checked"
+        )
         settings_value(browser, "本人的 QQ 号", "123456")
         activate_settings(browser, "生成验证码")
         command = _evaluate(
