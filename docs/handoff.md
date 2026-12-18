@@ -1,10 +1,12 @@
 # Phase 3 handoff
 
-## Current work
+## Current baseline and pending acceptance
 
-[3.247](tasks/3.247.md) adds a per-conversation preference to the lobby and proactive contact paths and a read-only QQ header value. D406 design recorded. Implementation and acceptance pending. The previous governance round stays closed.
+[3.247](tasks/3.247.md) passed offline review on local main through `dd639ef3`. The QQ title shows a 0–100 score derived from recent two-way exchanges. The authorized inbox and the Planner each use their existing visibility rules. Higher scores influence optional destination selection after priority and eligibility checks. No new database migration is required.
 
-## Round Closure Summary
+After the maintainer restarts the root `Aureus.exe`, switch between QQ chats and check the right-hand value after a delivered reply. During an idle lobby visit, inspect the directory order and verify that priority messages still come first. The Planner can stay silent. Disabling `heartbeat.conversation_affinity_enabled` and restarting removes the preference while leaving the console score visible. Live acceptance remains open.
+
+## Previous 3.246 round closure
 
 2026-12-18 · The maintainer closed this round of 3.246 for a return to Phase 3 feature work. This decision supersedes earlier instructions to continue acceptance now. Release approval remains open.
 
