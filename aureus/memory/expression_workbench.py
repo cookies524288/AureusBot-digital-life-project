@@ -63,7 +63,7 @@ packages AS (
     WHERE conversation_key <> '' GROUP BY digest
 ),
 catalog AS (
-    SELECT sources.entry_key,
+    SELECT identifiers.id, sources.entry_key, sources.digest,
            coalesce(edit.text, sources.text) AS text,
            CASE WHEN edit.text IS NULL THEN sources.detail ELSE edit.detail END AS detail,
            CASE WHEN meta.entry_key IS NULL THEN sources.source_scope ELSE meta.origin_scope END
@@ -77,6 +77,8 @@ catalog AS (
                WHERE term_id = quality.term_id AND action = 'withdrawn'
            )) AS removed
     FROM sources
+    LEFT JOIN learning_workbench_ids AS identifiers
+        ON identifiers.kind = 'expression' AND identifiers.entry_key = sources.entry_key
     LEFT JOIN language_edits AS edit USING (entry_key)
     LEFT JOIN language_removed AS removed USING (entry_key)
     LEFT JOIN language_expression_quality_terms AS quality USING (term_id)
@@ -89,22 +91,30 @@ visible AS (
     SELECT *, coalesce(nullif(origin_scope, ''), package_scope, '') AS scope
     FROM catalog WHERE removed = :removed
 ),
-unidentified AS (
-    SELECT visible.entry_key FROM visible
-    WHERE NOT EXISTS (SELECT 1 FROM learning_workbench_ids AS identifiers
-        WHERE identifiers.kind = 'expression' AND identifiers.entry_key = visible.entry_key)
-),
-matched AS (
-    SELECT * FROM visible
-    WHERE (:targets = '[]' OR scope IN (SELECT value FROM json_each(:targets))
-       OR EXISTS (SELECT 1 FROM language_package_scopes AS source
-           WHERE 'package:' || source.digest = visible.entry_key
-           AND source.conversation_key IN (SELECT value FROM json_each(:targets))))
+matches AS MATERIALIZED (
+    SELECT id, entry_key, text, detail, scope, created_at, enabled, raw_values,
+        CASE WHEN id IS NOT NULL
+        AND (:targets = '[]' OR scope IN (SELECT value FROM json_each(:targets))
+            OR EXISTS (SELECT 1 FROM language_package_scopes AS source
+                WHERE source.digest = visible.digest
+                AND source.conversation_key IN (SELECT value FROM json_each(:targets))))
         AND (:search = '' OR instr(language_casefold(text || ' ' || detail || '  '), :search) > 0)
-        AND NOT EXISTS (
-            SELECT 1 FROM unidentified WHERE unidentified.entry_key = visible.entry_key
-        )
+        THEN 1 ELSE 0 END AS matched
+    FROM visible
+),
+counts AS (
+    SELECT count(*) FILTER (WHERE id IS NULL) AS unidentified,
+           count(*) FILTER (WHERE matched) AS total FROM matches
+),
+page AS (
+    SELECT * FROM matches WHERE matched ORDER BY id {{direction}} LIMIT :limit OFFSET :offset
 )
+SELECT page.id, page.entry_key, page.text, page.detail, page.scope, page.created_at, page.enabled,
+       coalesce((SELECT status = 'approved' FROM language_expression_reviews AS review
+           WHERE review.entry_key = page.entry_key ORDER BY review.id DESC LIMIT 1),
+           {imported_checked_sql("page.raw_values")}) AS approved,
+       counts.total, counts.unidentified
+FROM counts LEFT JOIN page ON TRUE ORDER BY page.id {{direction}}
 """
 
 
@@ -119,6 +129,9 @@ def read_expression_page(
     removed: bool,
 ) -> tuple[list[WorkbenchExpression], int]:
     """在同一只读事务统计并分页；缺编号的条目不显示（D208 第二、五条）。"""
+    # Page numbers can exceed SQLite's signed integer range. Only the counts can match then.
+    if offset >= 2**63:
+        offset, limit = 0, 0
     params = {
         "targets": json.dumps(list(targets)),
         "search": search.casefold(),
@@ -135,26 +148,10 @@ def read_expression_page(
     )
     connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
     connection.execute("BEGIN")
-    unidentified = connection.execute(
-        _CATALOG + "SELECT count(*) FROM unidentified", params
-    ).fetchone()
-    report_missing("expression", unidentified[0])
-    total = connection.execute(_CATALOG + "SELECT count(*) FROM matched", params).fetchone()[0]
-    if offset >= total:
-        return [], total
     direction = "ASC" if ascending else "DESC"
-    rows = connection.execute(
-        _CATALOG
-        + f"""SELECT identifiers.id, matched.entry_key, matched.text, matched.detail,
-              matched.scope, matched.created_at, matched.enabled,
-              coalesce((SELECT status = 'approved' FROM language_expression_reviews AS review
-                  WHERE review.entry_key = matched.entry_key ORDER BY review.id DESC LIMIT 1),
-                  {imported_checked_sql("matched.raw_values")}) AS approved
-              FROM matched JOIN learning_workbench_ids AS identifiers USING (entry_key)
-              WHERE identifiers.kind = 'expression'
-              ORDER BY identifiers.id {direction} LIMIT :limit OFFSET :offset""",
-        params,
-    )
+    rows = connection.execute(_CATALOG.format(direction=direction), params).fetchall()
+    # The left join preserves both counts even when the requested page is empty.
+    report_missing("expression", rows[0]["unidentified"])
     return [
         WorkbenchExpression(
             row["id"],
@@ -168,4 +165,5 @@ def read_expression_page(
             bool(row["approved"]),
         )
         for row in rows
-    ], total
+        if row["id"] is not None
+    ], rows[0]["total"]

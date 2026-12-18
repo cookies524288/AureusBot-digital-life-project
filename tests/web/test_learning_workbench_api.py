@@ -459,8 +459,10 @@ def test_expression_list_filters_and_pages_all_authoritative_sources_in_sql(
                 .raise_for_status()
                 .json()
             )
-            assert any("SELECT count(*) FROM matched" in query for query in statements)
-            assert any(f"LIMIT 2 OFFSET {2 * (page_number - 1)}" in query for query in statements)
+            [catalog] = [query for query in statements if "FROM language_manual" in query]
+            assert "count(*) FILTER (WHERE matched)" in catalog
+            assert "count(*) FILTER (WHERE id IS NULL)" in catalog
+            assert f"LIMIT 2 OFFSET {2 * (page_number - 1)}" in catalog
             # 列表读取只开只读事务，编号在入库时已经分配（D208 第二条）。
             assert "BEGIN" in statements and "BEGIN IMMEDIATE" not in statements
             assert not any("INSERT INTO learning_workbench_ids" in query for query in statements)
