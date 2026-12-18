@@ -976,6 +976,50 @@ async def test_cancel_during_failure_audit_waits_for_audit_and_usage(
         assert (entry.prompt_tokens, entry.completion_tokens, entry.succeeded) == (5, 3, False)
 
 
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("write_failure", [False, True])
+async def test_cancel_during_ledger_retry_keeps_usage_or_blocks_gateway(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, interrupted: bool, write_failure: bool
+) -> None:
+    attempt = make_attempt(12, 8, failure_reason=CALL_CANCELLED_REASON if interrupted else None)
+
+    async def after_send() -> None:
+        if interrupted:
+            raise OrganCallCancelled([attempt])
+
+    harness.add_organ([ok(attempt)], during_call=after_send)
+    gateway = harness.build(SafetyConfig(monthly_token_limit=20))
+    loop = asyncio.get_running_loop()
+    locked = asyncio.Event()
+    attempts = 0
+    write = harness.ledger._write_rows
+
+    def write_after_lock(rows: Any) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            loop.call_soon_threadsafe(locked.set)
+            raise sqlite3.OperationalError("database is locked")
+        if write_failure:
+            raise sqlite3.OperationalError("disk is full")
+        write(rows)
+
+    monkeypatch.setattr(harness.ledger, "_write_rows", write_after_lock)
+    task = asyncio.create_task(gateway.call(harness.request()))
+    await asyncio.wait_for(locked.wait(), timeout=3)
+    task.cancel()
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(LedgerUnavailableError if write_failure else asyncio.CancelledError):
+        await task
+    assert attempts == 2
+    assert not harness.events(EVENT_CALL_FAILED)
+    assert len(harness.events(EVENT_CALL_REJECTED)) == int(write_failure)
+    assert harness.ledger.tokens_used_in_month(harness.clock.now()) == (0 if write_failure else 20)
+    with pytest.raises(LedgerUnavailableError if write_failure else BudgetExceededError):
+        await gateway.call(harness.request())
+
+
 async def test_timeline_failure_does_not_hide_the_rejection(
     harness: Harness, caplog: pytest.LogCaptureFixture
 ) -> None:

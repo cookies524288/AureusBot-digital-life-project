@@ -311,7 +311,10 @@ class SafetyGateway:
     async def _record_usage(self, organ_id: str, attempts: Sequence[CallAttempt]) -> None:
         """异步记账；短暂锁等待由账本在工作线程里重试，重试后仍失败才锁死网关（D126）。"""
         try:
-            await self._ledger.record_with_retry(organ_id, attempts)
+            # Keep the permit until every sent attempt is settled, even on repeated cancellation.
+            await _wait_for_audit(
+                asyncio.create_task(self._ledger.record_with_retry(organ_id, attempts))
+            )
         except Exception as error:
             self._ledger_write_failed = True
             logger.exception("账本写入失败，器官 %s 这次的用量没有记上，网关已锁定", organ_id)
