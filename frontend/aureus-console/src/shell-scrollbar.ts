@@ -29,7 +29,7 @@ export function trackScrollbarEdge() {
   function evaluate() {
     frame = 0
     const target = lastTarget
-    const scope = target instanceof Element && target.closest('.console-nav, .console-route:not([data-page="people"])')
+    const scope = target instanceof Element && target.closest('.console-nav, .console-route')
     if (!scope) return setActive(null)
     for (let node = target as Element; ; ) {
       const vertical = node.scrollHeight > node.clientHeight

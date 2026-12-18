@@ -2,7 +2,7 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { Button, Dialog, EmptyState, Field, NoticeSurface, PageHeader, Pager, ScrollEdge, SearchField, Select, Tabs } from '../../ui'
+import { Button, IconButton, Dialog, EmptyState, Field, NoticeSurface, PageHeader, Pager, ScrollEdge, SearchField, Select, Tabs } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
@@ -28,7 +28,7 @@ function denied(error: unknown) {
 
 function PeopleDialog({ heading, children, close }: { heading: string; children: ReactNode; close: () => void }) {
   return <Dialog open className="people-dialog" title={heading} onOpenChange={close}
-    headerAction={<Button onClick={close}>关闭</Button>}>
+    headerAction={<IconButton icon="close" label="关闭人物详情" onClick={close} />}>
     {children}
   </Dialog>
 }
@@ -144,30 +144,31 @@ export default function PeoplePage() {
   useEffect(() => setPage(value => Math.min(value, totalPages)), [totalPages])
   const refresh = () => { void runActiveRequest(() => overview.refetch()) }
   return <section aria-labelledby="people-heading" className="people-page">
-    <PageHeader headingId="people-heading" title="人际" subtitle="查阅人物、平台账号与已确认的关联。"
+    <PageHeader headingId="people-heading" title="人际"
       actions={<div className="people-actions">
-        <Button type="button" onClick={refresh} disabled={overview.isFetching}>刷新</Button>
+        <SearchField className="people-search" aria-label="搜索人物或账号" placeholder="搜索人物或账号"
+          value={searchDraft} onChange={event => client.setQueryData(searchKey, event.target.value)} />
+        <IconButton icon="refresh" label="刷新人物列表" onClick={refresh} disabled={overview.isFetching} />
         {editing && <Button type="button" aria-haspopup="dialog" onClick={() => setSelection({ kind: 'register' })}>登记已验证机器人</Button>}
       </div>} />
-    <Field className="people-search" label="搜索人物或账号">
-      <SearchField value={searchDraft} onChange={event => client.setQueryData(searchKey, event.target.value)} />
-    </Field>
     {receipt && <NoticeSurface tone="ok">{receipt}</NoticeSurface>}
     {overview.error && <NoticeSurface tone="danger">{errorText(overview.error)}</NoticeSurface>}
     {overview.isPending && <p role="status">正在读取人物概览…</p>}
     {data && !data.enabled && <p>人物资料当前关闭。</p>}
-    {data?.enabled && <Tabs aria-label="人物分类" value={group} onValueChange={value => {
+    {data?.enabled && <Tabs className="people-tabs" aria-label="人物分类" value={group} onValueChange={value => {
       void navigate({ to: '/people', search: (previous: Record<string, unknown>) => ({ ...previous, peopleTab: value }) })
     }} items={peopleGroups.map(([id, heading]) => ({ id,
       label: `${heading} · ${filterPeople(data[id], search).length}`,
       content: id === group ? <section className="people-group" aria-label={heading}>
-        <div className="people-actions"><p>{cards.length} 位人物</p><Field label="每页条数"><Select value={pageSize} onChange={event => {
-          setPageSize(Number(event.target.value)); setPage(1)
-        }}>{[12, 24, 48].map(size => <option key={size} value={size}>{size} 位</option>)}</Select></Field></div>
-        {cards.length ? <ScrollEdge><ul className="people-directory" key={`${group}-${currentPage}-${search}`}>{cards.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(card =>
+        {cards.length ? <ScrollEdge fill><ul className="people-directory" key={`${group}-${currentPage}-${search}`}>{cards.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(card =>
           <PeopleCard key={card.person_id} card={card} open={() => setSelection({ kind: 'person', personId: card.person_id })} />)}</ul></ScrollEdge>
           : <EmptyState title="没有符合条件的人物。" description="可切换分类或调整搜索词。" />}
-        <Pager page={currentPage} totalPages={totalPages} onPageChange={setPage} jumpLabel="跳转人物页码" />
+        <div className="people-footer">
+          <div className="people-actions"><p>{cards.length} 位人物</p><Field label="每页条数"><Select value={pageSize} onChange={event => {
+            setPageSize(Number(event.target.value)); setPage(1)
+          }}>{[12, 24, 48].map(size => <option key={size} value={size}>{size} 位</option>)}</Select></Field></div>
+          <Pager page={currentPage} totalPages={totalPages} onPageChange={setPage} jumpLabel="跳转人物页码" />
+        </div>
       </section> : null,
     }))} />}
     {data?.enabled && selection && (selection.kind !== 'register' || editing) && <PeopleEditor

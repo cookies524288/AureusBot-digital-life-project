@@ -133,6 +133,72 @@ if (document.querySelectorAll('.console-profile-list article').length !== 12) {
 PROFILES_READY = PROFILES_VISIBLE + PROFILES_FOCUSED
 
 
+@pytest.mark.parametrize("width", [390, 1280])
+def test_people_directory_fixed_cards_full_details_and_shared_scrollbar(
+    tmp_path: Path, built_console: None, width: int
+) -> None:
+    with (
+        _profiles_service(tmp_path, None) as service,
+        _console_browser(tmp_path / "chrome", service.origin, width, 844) as browser,
+    ):
+        _login_cookie(browser, service.origin)
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+const original = window.fetch;
+const summary = '合成画像'.repeat(100);
+window.fetch = async (input, options) => {
+  const response = await original(input, options);
+  const path = new URL(input instanceof Request ? input.url : input, location.origin).pathname;
+  if (!path.startsWith('/api/people/')) return response;
+  const data = await response.json();
+  if (path.endsWith('/overview')) {
+    Object.assign(data.others[0], {name:'W'.repeat(80), affinity:12, profile_summary:summary});
+  } else {
+    Object.assign(data, {name:'W'.repeat(80), profile_summary:summary,
+      profile_platforms:[{platform:'qq',summary}]});
+  }
+  return Response.json(data);
+};
+""",
+        )
+        _navigate(browser, "/people")
+        _evaluate(
+            browser,
+            PEOPLE_READY
+            + """
+const list = document.querySelector('.people-directory');
+const route = await wait(() => document.querySelector('.console-route:not([inert])'),
+  'People route interactive');
+const cards = [...list.querySelectorAll('.people-card')];
+if (new Set(cards.map(card => card.offsetHeight)).size !== 1 ||
+    new Set(cards.map(card => card.offsetWidth)).size !== 1 ||
+    list.scrollWidth > list.clientWidth || route.scrollHeight > route.clientHeight + 1)
+  throw Error('Unstable cards or competing scrolling');
+const preview = cards[0].querySelector('.people-summary');
+if (preview.scrollHeight <= preview.clientHeight) throw Error('Long summary must be clamped');
+const bounds = list.getBoundingClientRect();
+list.dispatchEvent(new PointerEvent('pointermove', {
+  bubbles:true, clientX:bounds.right - 8, clientY:bounds.top + 30
+}));
+await wait(() => list.classList.contains('scrollbar-edge'), 'Shared edge tracking');
+list.scrollTop = 40;
+await wait(() => list.hasAttribute('data-scrolled'), 'Shared scroll edge');
+const opener = cards[0].querySelector('button');
+opener.focus();
+if (document.activeElement !== opener) throw Error('Cannot focus card');
+preview.click();
+await wait(() =>
+  document.querySelector('dialog[open]')?.textContent.includes('合成画像'.repeat(100)),
+  'Full summary on activation');
+const dialog = document.querySelector('dialog[open]');
+if (dialog.scrollWidth > dialog.clientWidth) throw Error('Dialog overflow');
+dialog.querySelector('[aria-label=关闭人物详情]').click();
+await wait(() => document.activeElement === opener, 'Card focus restored');
+""",
+        )
+
+
 def test_people_default_to_populated_tab_and_keep_explicit_empty_tab(
     tmp_path: Path, built_console: None
 ) -> None:
@@ -356,13 +422,11 @@ def test_people_and_profiles_401_preserve_their_own_destination(
         ready = PEOPLE_READY if path == "/people" else PROFILES_READY
         _evaluate(browser, ready)
         service.sessions.revoke_all()
+        action = "刷新人物列表" if path == "/people" else "查询人物画像"
         _evaluate(
             browser,
-            (
-                "(await wait(() => button('刷新'), '刷新按钮')).click();"
-                if path == "/people"
-                else "(await wait(() => button('搜索'), '搜索按钮')).click();"
-            ),
+            f"(await wait(() => document.querySelector('button[aria-label={action}]:enabled'), "
+            f"'{action}')).click();",
         )
         _evaluate(
             browser,

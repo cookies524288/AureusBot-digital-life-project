@@ -1,7 +1,7 @@
 import { Icon } from '../../ui/icons/Icon'
 import { type FormEvent, useState } from 'react'
 
-import { Badge, Button, Card, Disclosure, Field, Inline, Input, NoticeSurface, Progress } from '../../ui'
+import { Badge, Button, Card, Disclosure, Field, Input, NoticeSurface, Progress } from '../../ui'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 
 import { accountKey, accountWidth, linkCounts, personActions, type AccountAddress, type PeopleChange,
@@ -10,21 +10,38 @@ import { accountKey, accountWidth, linkCounts, personActions, type AccountAddres
 const firstSeenFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 const platformLabel = (name: string) => ({ qq: 'QQ', web: '网页', terminal: '终端' } as Record<string, string>)[name] ?? name
 
+function firstSeen(person: PersonCard) {
+  const date = new Date(person.first_seen)
+  return Number.isFinite(date.getTime()) ? firstSeenFormat.format(date) : person.first_seen
+}
+
+function robotStatus(person: PersonCard) {
+  return `${person.robot_source === 'planner' ? '规划器' : '维护者'}标记 · ${person.robot_verified ? '已验证' : '未验证'}`
+}
+
+function linkedAccounts(person: PersonCard) {
+  if (Number.isInteger(person.account_count) && Number.isInteger(person.platform_count)) {
+    return `已关联 ${person.account_count} 个账号 · ${person.platform_count} 个平台`
+  }
+}
+
 export function PeopleCard({ card, open }: { card: PersonCard; open: () => void }) {
   return <li className="ui-card people-card">
-    <button type="button" className="ui-nav-item people-card-title" aria-haspopup="dialog" onClick={open}><Icon name="people" />{card.name}</button>
-    <Inline gap="xs">{card.is_user && <Badge tone="ok">主人</Badge>}{card.special && <Badge>特别关心</Badge>}{[...new Set(card.accounts.map(([platform]) => platform))].map(platform => <Badge key={platform}>{platformLabel(platform)}</Badge>)}</Inline>
-    {card.accounts.length > 0 && <Disclosure className="people-accounts" summary="账号详情">
-      <p>{card.accounts.map(pair => pair.join(':')).join(' · ')}</p>
-    </Disclosure>}
-    {card.accounts.length > 0 && <p className="people-platforms">平台：{[...new Set(card.accounts.map(([platform]) => platformLabel(platform)))].join(' · ')}</p>}
-    {Number.isInteger(card.account_count) && Number.isInteger(card.platform_count) &&
-      <p>已关联 {card.account_count} 个账号 · {card.platform_count} 个平台</p>}
-    <p className="people-affinity">{card.affinity === null ? '好感未启用' : `好感 ${card.affinity.toFixed(1)}`}</p>
-    {card.affinity !== null && <Progress aria-label={`${card.name}的好感`} max={100} value={card.affinity} />}
-    <p className="people-first-seen">首次记录 · {Number.isFinite(new Date(card.first_seen).getTime()) ? firstSeenFormat.format(new Date(card.first_seen)) : card.first_seen}</p>
-    {card.is_robot && <p>{card.robot_source === 'planner' ? '规划器' : '维护者'}标记 · {card.robot_verified ? '已验证' : '未验证'}</p>}
-    <p>{card.profile_summary || '暂无画像'}</p>
+    <button type="button" className="ui-nav-item people-card-open" aria-label={card.name} aria-haspopup="dialog" onClick={open}>
+      <span className="people-card-heading">
+        <Icon name="people" /><strong className="people-card-title">{card.name}</strong>
+        {card.is_user && <Badge tone="ok">主人</Badge>}{card.special && <Badge>特别关心</Badge>}
+        <Icon name="chevronRight" />
+      </span>
+      <span className="people-accounts">{[...new Set(card.accounts.map(([platform]) => platformLabel(platform)))].join(' · ') || '暂无账号'}</span>
+      <span className="people-card-status">{[linkedAccounts(card), card.is_robot && robotStatus(card)].filter(Boolean).join(' · ')}</span>
+      <span className="people-affinity">
+        {card.affinity === null ? '好感未启用' : <>好感 {card.affinity.toFixed(1)}
+          <Progress aria-label={`${card.name}的好感`} max={100} value={card.affinity} /></>}
+      </span>
+      <span className="people-first-seen">首次记录 · {firstSeen(card)}</span>
+      <span className="people-summary">{card.profile_summary || '暂无画像'}</span>
+    </button>
   </li>
 }
 
@@ -71,14 +88,15 @@ export function PersonEditor({ person, editing, pending, save }: {
   const counts = linkCounts(person.links)
   const profiles = person.profile_platforms?.map(profile => `${profile.platform || '未知平台'}：${profile.summary}`)
     ?? person.profile_sections
-  const firstSeen = new Date(person.first_seen)
   const robot = (enabled: boolean, verified: boolean) => {
     void save({ kind: 'robot', personId: person.person_id, robot: enabled, verified })
   }
 
   return <div className="people-details">
-    <section className="ui-panel"><h3>账号</h3>{person.accounts.map((pair, index) => <p key={index}>{pair.join(':')}</p>)}</section>
-    <section className="ui-panel"><h3>首次记录</h3><p>{Number.isFinite(firstSeen.getTime()) ? firstSeenFormat.format(firstSeen) : person.first_seen}</p></section>
+    <section className="ui-panel"><h3>账号</h3>
+      {person.is_robot && <p>{robotStatus(person)}</p>}
+      {person.accounts.map((pair, index) => <p key={index}>{pair.join(':')}</p>)}</section>
+    <section className="ui-panel"><h3>首次记录</h3><p>{firstSeen(person)}</p></section>
     <section className="ui-panel"><h3>好感</h3><p>{person.affinity_text}</p></section>
     <section className="ui-panel"><h3>画像</h3>
       {currentProfile ? <>
@@ -86,7 +104,7 @@ export function PersonEditor({ person, editing, pending, save }: {
         {currentProfile.can_rollback && <Button type="button" disabled={pending}
           onClick={() => setReview({ version: currentProfile.id, action: 'rollback' })}>回退自动画像</Button>}
         {!!profiles.length && <Disclosure summary="原始画像">{profiles.map((profile, index) => <p key={index}>{profile}</p>)}</Disclosure>}
-      </> : profiles.length ? profiles.map((profile, index) => <p key={index}>{profile}</p>) : <p>暂无画像</p>}
+      </> : profiles.length ? profiles.map((profile, index) => <p key={index}>{profile}</p>) : <p>{person.profile_summary || '暂无画像'}</p>}
       {draft && <div>
         <h4>待审核的自动画像草稿</h4>
         <p>{draft.summary}</p>

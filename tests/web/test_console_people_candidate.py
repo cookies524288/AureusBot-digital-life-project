@@ -143,9 +143,11 @@ const selectGroup = async name => {
   await wait(() => groupTab(name)?.getAttribute('aria-selected') === 'true' &&
     document.querySelector(`section[aria-label="${name}"]`), `显示分类：${name}`);
 };
-const cardText = label => button(label)?.closest('li').innerText;
+const person = label => [...document.querySelectorAll('.people-card-open:enabled')]
+  .find(node => node.ariaLabel === label && node.getClientRects().length);
+const cardText = label => person(label)?.closest('li').innerText;
 const open = async title => {
-  await click(title);
+  (await wait(() => person(title), title)).click();
   await wait(() => {
     const current = dialog();
     const failure = current?.querySelector('[role="alert"]');
@@ -158,14 +160,14 @@ const fill = (field, value) => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
   field.dispatchEvent(new Event('input', {bubbles:true}));
 };
-await wait(() => button('合成主人') && groupTab('机器人'), '概览');
+await wait(() => person('合成主人') && groupTab('机器人'), '概览');
 const readDetails = entry => /\\/api\\/people\\/\\d+$/.test(entry.name);
 if (performance.getEntriesByType('resource').some(readDetails)) throw Error('预读了人物详情');
 await open('合成主人');
 if (!dialog().innerText.includes('只能通过验证码绑定') || dialog().querySelector('form')) {
   throw Error('主人权限不对');
 }
-await click('关闭');
+document.querySelector('button[aria-label=关闭人物详情]:enabled').click();
 await wait(() => !dialog(), '关闭主人详情');
 await selectGroup('机器人');
 await open('visitor');
@@ -187,13 +189,13 @@ await wait(() => !dialog() && cardText('visitor')?.includes(verifiedMark), '验�
 await selectGroup('其他用户');
 await open('friend');
 await click('加入特别关心');
-await wait(() => !dialog() && !button('friend'), '移出其他用户');
+await wait(() => !dialog() && !person('friend'), '移出其他用户');
 await selectGroup('特别关心');
 await open('friend');
 await click('移出特别关心');
-await wait(() => !dialog() && !button('friend'), '移出特别关心回执');
+await wait(() => !dialog() && !person('friend'), '移出特别关心回执');
 await selectGroup('其他用户');
-await wait(() => button('friend'), '重新显示在其他用户');
+await wait(() => person('friend'), '重新显示在其他用户');
 await click('深色主题');
 await selectGroup('机器人');
 await click('登记已验证机器人');
@@ -203,14 +205,18 @@ if (platform.value !== 'qq') throw Error('登记平台默认值不符');
 fill(account, 'registered-fixture');
 if (dialog().scrollWidth > dialog().clientWidth) throw Error('登记弹窗横向溢出');
 await click('确认登记');
-const registered = () => [...document.querySelectorAll('section[aria-label="机器人"] ul li')]
-  .some(card => card.textContent.includes('qq:registered-fixture') &&
+const registered = () => [...document.querySelectorAll('.people-card-open')]
+  .find(card => !['visitor', 'robot'].includes(card.ariaLabel) &&
     card.innerText.includes(verifiedMark));
-await wait(() => !dialog() && registered(), '登记回执');
+const added = await wait(() => !dialog() && registered(), '登记回执');
+added.click();
+await wait(() => dialog()?.innerText.includes('qq:registered-fixture'), 'Registered account');
+dialog().querySelector('[aria-label=关闭人物详情]').click();
+await wait(() => !dialog(), 'Close registration details');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('横向溢出');
 const search = document.querySelector('input[type=search]');
 fill(search, 'visitor');
-await wait(() => button('visitor') && !registered() && !button('robot') &&
+await wait(() => person('visitor') && !registered() && !person('robot') &&
   groupTab('特别关心').innerText === '特别关心 · 0', '客户端搜索');
 await click('离开人际');
 await click('进入人际');
@@ -221,7 +227,8 @@ await wait(() => document.querySelector('input[type=search]')?.value === 'visito
         _evaluate(
             browser,
             """
-(await wait(() => button('刷新'), '刷新按钮')).click();
+(await wait(() =>
+  document.querySelector('button[aria-label=刷新人物列表]:enabled'), '刷新按钮')).click();
 await wait(() => text('没有活动会话'), '失效');
 if (text('visitor') || document.querySelector('input[type=search]')) {
   throw Error('会话失效后残留人际信息');

@@ -23,8 +23,7 @@
 .shell-scroll { display:flex; flex:1; min-height:0; flex-direction:column; gap:2px; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
 .shell-scroll::-webkit-scrollbar { display:none; }
 @media not all and (forced-colors:active) {
-  :where(.console-nav,.console-nav *, .console-route:not([data-page='people']) *,
-    :is(.console-route,.console-route-skeleton):not([data-page='people'])) {
+  :where(.console-nav,.console-nav *, .console-route *, .console-route, .console-route-skeleton) {
     @supports selector(::-webkit-scrollbar) {
       &::-webkit-scrollbar { width:var(--ui-scrollbar-width); height:var(--ui-scrollbar-width); }
       &::-webkit-scrollbar-track,&::-webkit-scrollbar-corner { background:transparent; }

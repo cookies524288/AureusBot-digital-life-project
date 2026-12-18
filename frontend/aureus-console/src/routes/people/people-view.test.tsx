@@ -23,7 +23,10 @@ const renderEditor = (item: PersonDetail, editing = true, pending = false) =>
 test('概览显示关联组、零值好感、机器人来源与验证状态', () => {
   const markup = renderToStaticMarkup(<PeopleCard card={{ ...person, is_robot: true, robot_source: 'planner' }} open={vi.fn()} />)
   expect(markup).toContain('合成联系人')
-  expect(markup).toContain('qq:123')
+  expect(markup).toContain('QQ')
+  expect(markup).not.toContain('qq:123')
+  expect(renderEditor(person)).toContain('qq:123')
+  expect(markup).toContain('aria-label="合成联系人" aria-haspopup="dialog"')
   expect(markup).toContain('已关联 3 个账号 · 2 个平台')
   expect(markup).toContain('好感 0.0')
   expect(markup).toContain('规划器标记 · 未验证')
