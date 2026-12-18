@@ -2,6 +2,8 @@
 
 ## Current baseline and pending acceptance
 
+[3.257](tasks/3.257.md) is in progress from `8bd9c849`. The audit found 24 groups, seven structural violations and a stale D417 prompt expectation. Review each runnable increment, then verify the integrated console and Python changes before the authorized push of main. Do not start an installed instance or alter user data.
+
 [3.256](tasks/3.256.md) passed offline review through `5e9180fc`. D417 prefers the QQ nickname in model inputs. Group cards appear as local aliases. The inbox keeps the usual console display. Migration 0025 adds one optional nickname column and retains old rows. Historical displays without a source nickname and existing summaries stay as recorded. No new provider call, console rebuild or manual migration.
 
 After the maintainer restarts the root `Aureus.exe`, compare a new group message with its quote, selected original and next rolling summary. Check one account with two cards and two accounts with the same nickname. The title and selected source should identify the group. Offline tests used synthetic data only.

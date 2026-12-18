@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Recovery, evidence, cancellation and console consistency | D418–D420 | [3.257](tasks/3.257.md) |
 | QQ speaker names in messages and memory | D417 | [3.256](tasks/3.256.md) |
 | Topic-based recall across group pages | D416 | [3.255](tasks/3.255.md) |
 | Social evidence, group recall and learning eligibility | D415 | [3.255](tasks/3.255.md) |
@@ -145,3 +146,15 @@ The maintainer chose topic-based automatic recall for every known person and con
 ### D417 · Prefer QQ nicknames in model inputs (2026-12-18)
 
 This supersedes D335 for Bot history and speaker names in model inputs. Keep the console display and store the QQ nickname separately. Different groups can assign one account different cards. Use the QQ nickname first and show a distinct group card as an alias of that sender. Preserve account identifiers through selection and summarization so namesakes remain distinct. Keep existing contact names, original records and written summaries. Use the historical display when no source nickname survives. See [3.256](tasks/3.256.md).
+
+### D418 · Match restored data and asynchronous results to their owners (2026-12-18)
+
+Treat SQLite journals and the displaced database as one recovery unit. Check export limits before publishing any bundle, including pre-import backups. A worker must own its current lease attempt to finish it. Retired plugin instances cannot report failure for their successors. Expose worker failure immediately. See [3.257](tasks/3.257.md).
+
+### D419 · Preserve valid experiences across changes of source (2026-12-18)
+
+Distinguish authored content from displayed forwards and actual delivery from draft text. Revalidate working material across chats and form new automatic profiles from still-valid facts when earlier evidence is withdrawn. Keep D416 across pages and retain historical records. Settle each outstanding proactive contact independently of the wake-up policy, including overlapping group contacts. Use the first successful web receipt per part. See [3.257](tasks/3.257.md).
+
+### D420 · Consistent cancellation, cost and console state (2026-12-18)
+
+Apply D54, D134 and D152 at every request boundary. Stop active indexing for both emergency-stop entry points and suspend automatic public catalog updates while halted. Finish accounting for sent attempts across cancellation. Scope drafts to the entry where they can be reviewed. Use source timestamps for learning order and the server's time boundary for Timeline. Retire the inactive emoji refresh control without rejecting saved configurations. See [3.257](tasks/3.257.md).
