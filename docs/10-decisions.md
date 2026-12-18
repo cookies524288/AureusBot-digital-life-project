@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Conversation affinity and autonomous chat selection | D406 | [3.247](tasks/3.247.md) |
 | SQLite checkpoint scheduling experiment | D209, D387, D388, D405 | [3.246](tasks/3.246-governance.md#f-bounded-checkpoint-experiment-d405) |
 | Inbox unread counts at large scale | D386, D404 | [3.246](tasks/3.246-governance.md) |
 | Manual Windows quality workflow | D387, D403 | [Developer guide](11-dev-guide.md) |
@@ -84,3 +85,7 @@ The 3.246 million-message replay missed the 500 ms target for the conversation l
 The maintainer approved a controlled synthetic comparison after the current endurance run. The write-ahead log grew to 4.10 GB in under eight hours, and some long commits overlapped high disk latency. Compare the same workload with and without scheduled checkpoints. Preserve WAL, synchronous NORMAL, automatic checkpoints, the 250 ms limit, timing boundaries, and request and failure checks. Do not change production policy unless the comparison shows a repeatable benefit without compromising durability, responsiveness, recovery or shutdown. This decision authorizes the experiment and conditional adoption. It does not declare the write tail resolved.
 
 On 2026-12-18 the [four controlled trials](tasks/3.246-governance.md#acceptance-review-of-d405-on-48be1434) returned busy on all 35 scheduled truncations. The 50 ms lock-wait policy did not demonstrate the required reduction in log size. Retain the existing production policy.
+
+### D406 · Prefer familiar conversations when starting a chat (2026-12-18)
+
+The maintainer wants Aureus to prefer chats it has interacted with and show the value in the QQ title bar. Derive conversation affinity from recent exchanges on the exact inbox route, so group volume alone earns nothing and no new store or model call is needed. Apply the existing visibility rules for each reader. Prefer higher scores among otherwise comparable destinations. Preserve priority, permission checks, interruption limits and the Planner’s choice to stay silent. Personal affinity still controls relationships and eligibility. The independent heartbeat switch disables the preference. See [3.247](tasks/3.247.md).

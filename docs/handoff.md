@@ -1,5 +1,9 @@
 # Phase 3 handoff
 
+## Current work
+
+[3.247](tasks/3.247.md) adds a per-conversation preference to the lobby and proactive contact paths and a read-only QQ header value. D406 design recorded. Implementation and acceptance pending. The previous governance round stays closed.
+
 ## Round Closure Summary
 
 2026-12-18 · The maintainer closed this round of 3.246 for a return to Phase 3 feature work. This decision supersedes earlier instructions to continue acceptance now. Release approval remains open.
@@ -23,7 +27,7 @@ A–E and the deterministic Phase F repairs are closed for this round. [Windows 
 
 ## Next work and evidence
 
-Resume Phase 3 feature work. The [governance record](tasks/3.246-governance.md#round-closure-summary) lists the closed revisions and the partial sample digest. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`. The existing observer records the benchmark and strict review exits separately. Do not start further 3.246 trials this round.
+Keep the earlier evidence separate from 3.247. The [governance record](tasks/3.246-governance.md#round-closure-summary) lists the closed revisions and the partial sample digest. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`. The existing observer records the benchmark and strict review exits separately. Do not start further 3.246 trials this round.
 
 - D403 gives standing approval to dispatch manual Windows quality runs without asking. D387 still governs automatic checks. Use the local GitHub proxy on port 7897.
 - On maintainer restart of the root `Aureus.exe`, check migration, inbox counts, previews, recalls, avatars and both learning lists. Preserve backups. Agents must not launch the installed instance or inspect private data.
