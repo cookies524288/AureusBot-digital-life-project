@@ -6,9 +6,9 @@ First check the relevant mechanisms and source entry points in the [Developer Ha
 
 ---
 
-## Project Language (D393)
+## Project Language (D409)
 
-Follow the [project language rule](../AGENTS.md#project-language-d393): use English for project communication, progress tracking, and development materials. The main README and user-facing UI text are written in Chinese.
+Follow the [project language rule](../AGENTS.md#project-language-d409). Use Chinese for conversations, progress updates, issues, pull requests, reviews, and commit messages. Write project documentation in English, including progress logs, handoffs, code comments, and docstrings. Keep the root `README.md` and user-facing UI text in Chinese.
 
 ## Three Primary Principles
 
@@ -311,7 +311,7 @@ Compare per-window request volume, P95/P99, active tasks, Python heap, and datab
 ### 4.3 Git
 
 - Commit, review, and merge each runnable small step separately to local `main`. Only remind the maintainer that the original launcher can be restarted for acceptance; development does not wait for restart or feedback (D104).
-- Write commit messages in English and clearly state what changed.
+- Write commit messages in Chinese and clearly state what changed.
 - Use a branch for experimental changes.
 - Never commit `.env`, `secrets.vault`, `secrets.key`, or `data/`.
 

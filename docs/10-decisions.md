@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Communication and documentation languages | D409 supersedes D393 | [Project language](../AGENTS.md#project-language-d409) |
 | Pixel paper details, route focus and pencil | D408 | [3.249](tasks/3.249.md) |
 | Console layout, shared actions and viewport-sized emoji pages | D407 | [3.248](tasks/3.248.md) |
 | Conversation affinity and autonomous chat selection | D406 | [3.247](tasks/3.247.md) |
@@ -17,7 +18,6 @@
 | Shared natural recall count | D402 | [Phase 3 supplement](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#shared-natural-recall-count) |
 | Memory and learning reliability | D401 | [Phase 3 supplement](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/memory-learning-reliability.md) |
 | Incoming-message planning and emotional judgment | D68, D110, D117, D400 | [D400](decisions-archive-d301-d400.md#d400--return-incoming-message-judgment-with-the-planner-action-2026-12-17) |
-| Project communication and progress language | D393 | [D301–D400](decisions-archive-d301-d400.md) |
 | Runtime concurrency and fault diagnosis | D374 | [D301–D400](decisions-archive-d301-d400.md) |
 | Associative monologue and to-dos | D375, D376, D395 | [D301–D400](decisions-archive-d301-d400.md) |
 | Sectioned loading for overview and monitor pages | D377 | [D301–D400](decisions-archive-d301-d400.md) |
@@ -99,3 +99,7 @@ The maintainer chose viewport-sized emoji pages with pagination and actions outs
 ### D408 · Preserve pixel paper and tune route focus (2026-12-18)
 
 The maintainer chose the original pixel paper and both palettes. Refine paper depth and separators, and draw the shared edit action as a pixel pencil. This supersedes D334 only for route timing, easing, blur, lift and scale parameters. The previous early opacity peak made focus hard to perceive. Use a 500 ms base with a 460 ms first focal entrance, 5 px initial blur and a 70 ms body delay when a title is present. Keep the existing motion layers, static frame, theme overrides and reduced motion. See [3.249](tasks/3.249.md).
+
+### D409 · Use Chinese for collaboration and English for documentation (2026-12-18)
+
+This supersedes D393. The maintainer prefers to discuss work in Chinese while keeping project documentation consistent in English. Use Chinese for conversations, progress updates, issues, pull requests, reviews, and commit messages. Write task documents, progress logs, handoffs, decisions, and inline documentation in English. Keep the root `README.md` and user-facing UI text in Chinese. Preserve historical records and runtime language behavior.

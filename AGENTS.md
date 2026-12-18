@@ -11,12 +11,12 @@ This file contains the sole collaboration guidelines for AI assistants working o
 - Use a stronger model such as 6.3 Astra only when work is blocked.
 - The user's instructions take precedence for each specific assignment.
 
-## Project Language (D393)
+## Project Language (D409)
 
-- Use English for all project communication and progress tracking, including maintainer and agent conversations, issues, pull requests, reviews, status updates, task documents, handoffs, roadmaps, decision records, and commit messages.
-- Write project documentation, code comments, and docstrings in English. Use the project's established English identifiers and subsystem names.
-- The only language exceptions are the main README (`README.md`) and user-facing UI text, which are written in Chinese. UI implementation and design documentation remain in English.
-- Apply this rule going forward. Do not rewrite historical records or change product runtime language behavior as part of enforcing this rule.
+- Use Chinese for conversations with the maintainer and between agents, progress updates, issues, pull requests, reviews, and commit messages.
+- Write project documentation in English, including task documents, handoffs, progress logs, roadmaps, decision records, and inline documentation such as code comments and docstrings. Keep established identifiers and subsystem names.
+- Keep the root `README.md` and user-facing UI text in Chinese. Write UI design and implementation documentation in English.
+- Apply this rule going forward. Preserve historical records and runtime language behavior.
 
 ## Taking Over Work
 
@@ -40,7 +40,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 - After review, commit each runnable increment separately and merge serially into local `main`. Do not routinely run the full suite; use `uv run python scripts/check.py` (ruff, pyright, import-linter, pytest) for troubleshooting and isolated pre-release checks (D103).
 - When new code is ready for acceptance, remind the user to restart the root `Aureus.exe` and list observation points; do not remind for documentation-only changes. Agents do not restart or launch another instance. Waiting for acceptance must not block further work.
-- Write commit messages in English that clearly describe the change. Ask the user before pushing to a remote.
+- Write commit messages in Chinese that clearly describe the change. Ask the user before pushing to a remote.
 
 ## Requirements for Implementers
 
@@ -52,7 +52,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 ## Working with the Project User
 
-- The user knows some C, has limited Python experience, and has not completed a full project. Communicate in plain English and briefly explain technical terms on first use.
+- The user knows some C, has limited Python experience, and has not completed a full project. Communicate in plain Chinese and briefly explain technical terms on first use.
 - Work style: AI proceeds independently; the user makes decisions. Do not ask the user to write code. Prioritize robustness and extensibility: test edge cases, fail safely, and leave room for extension without designing unused features in advance.
 - After each completed step, briefly state what changed and how it was verified. Explain trade-offs so the user can decide.
 - Before writing code, identify the relevant phase and acceptance criteria in `docs/08-roadmap.md`.
