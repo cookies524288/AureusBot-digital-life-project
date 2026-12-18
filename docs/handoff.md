@@ -2,7 +2,9 @@
 
 ## Current baseline and pending acceptance
 
-[3.250](tasks/3.250.md) is in progress on the accepted 3.249 baseline. D410 covers shared card lift, the Learning page directory and the session learning switch. Keep existing entries and recall unchanged.
+[3.250](tasks/3.250.md) passed offline acceptance on local main through `9b9aab48`. All 371 frontend tests and 24 targeted browser cases passed. An independent rebuild matched 148 release files. D410 keeps global browsing separate from session learning permission. The switch changes future learning and preserves existing entries and recall.
+
+After the maintainer restarts the root `Aureus.exe`, check the Learning and model directories before and after scrolling. Compare all chats and one session on the expression and jargon tabs. Verify that the switch agrees with session settings. A source restriction can prevent learning even when the session allows it. Agents must not restart the installed app or inspect private data.
 
 The maintainer accepted [3.249](tasks/3.249.md) on 2026-12-18. The console build at `330e1e80` reproduced 148 release files. All 371 frontend tests and 52 targeted checks passed across runs. Two cold development-server fixtures needed a repeat with unchanged limits.
 
