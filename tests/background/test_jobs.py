@@ -3,6 +3,7 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -154,7 +155,7 @@ def test_job_cancel_and_retry(paths: AureusPaths, clock: ManualClock) -> None:
     retry = queue.enqueue("retry-me", priority=PRIORITY_USER, payload={})
     claimed = queue.claim("worker", clock.now().timestamp(), 10)
     assert claimed is not None and claimed.id == retry
-    queue.fail(retry, error="locked", retry=True)
+    assert queue.fail(claimed, error="locked", retry=True)
     retried = queue.get(retry)
     assert retried is not None and retried.state is JobState.QUEUED
     assert queue.claim("worker", clock.now().timestamp(), 10) is None
@@ -162,7 +163,7 @@ def test_job_cancel_and_retry(paths: AureusPaths, clock: ManualClock) -> None:
     clock.advance(timedelta(seconds=3))
     claimed = queue.claim("worker", clock.now().timestamp(), 10)
     assert claimed is not None and claimed.id == retry and claimed.attempts == 2
-    queue.fail(retry, error="still locked", retry=True)
+    assert queue.fail(claimed, error="still locked", retry=True)
     failed = queue.get(retry)
     assert failed is not None and failed.state is JobState.FAILED
     with closing(sqlite3.connect(paths.database_file)) as connection:
@@ -176,7 +177,7 @@ def test_job_cancel_and_retry(paths: AureusPaths, clock: ManualClock) -> None:
     queue.cancel(running)
     cancelled_running = queue.get(running)
     assert cancelled_running is not None and cancelled_running.state is JobState.CANCELLED
-    queue.complete(running)
+    assert not queue.complete(claimed)
     still_cancelled = queue.get(running)
     assert still_cancelled is not None and still_cancelled.state is JobState.CANCELLED
 
@@ -188,11 +189,38 @@ def test_job_lease_can_be_renewed(paths: AureusPaths, clock: ManualClock) -> Non
     claimed = queue.claim("worker", now, 1)
     assert claimed is not None and claimed.id == job_id
     clock.advance(timedelta(seconds=0.5))
-    assert queue.renew(job_id, "worker", clock.now().timestamp(), 1)
+    assert queue.renew(claimed, clock.now().timestamp(), 1)
     clock.advance(timedelta(seconds=0.6))
     assert queue.recover(clock.now().timestamp()) == 0
     clock.advance(timedelta(seconds=0.5))
     assert queue.recover(clock.now().timestamp()) == 1
+
+
+@pytest.mark.parametrize("next_owner", ["one", "two"])
+def test_only_current_attempt_can_settle_or_extend(
+    paths: AureusPaths, clock: ManualClock, next_owner: str
+) -> None:
+    queue = JobQueue(paths.database_file, clock)
+    job_id = queue.enqueue("lease", priority=PRIORITY_USER, payload={})
+    first = queue.claim("one", clock.now().timestamp(), 1)
+    assert first is not None
+    clock.advance(timedelta(seconds=1))
+    assert not queue.renew(first, clock.now().timestamp(), 10)
+    assert not queue.complete(first)
+    assert queue.recover(clock.now().timestamp()) == 1
+    clock.advance(timedelta(seconds=1))
+    second = queue.claim(next_owner, clock.now().timestamp(), 10)
+    assert second is not None and second.attempts == 2
+    for stale in (first, replace(second, lease_owner="foreign")):
+        assert not queue.complete(stale)
+        assert not queue.fail(stale, error="late", retry=True)
+        assert not queue.fail(stale, error="late", retry=False)
+        assert not queue.cancel(stale)
+        assert not queue.renew(stale, clock.now().timestamp(), 100)
+        assert queue.get(job_id) == second
+    assert queue.renew(second, clock.now().timestamp(), 20)
+    assert queue.complete(second)
+    assert queue.counts()["succeeded"] == 1
 
 
 def test_claim_empty_expired_and_concurrent(paths: AureusPaths, clock: ManualClock) -> None:

@@ -18,6 +18,11 @@ DEFAULT_RETRY_BACKOFF_SECONDS = 1.0
 MAX_RETRY_BACKOFF_SECONDS = 30.0
 MAX_STORED_ERROR_LENGTH = 4_000
 
+# Several workers can share one owner. Each successful claim increments attempts.
+_ACTIVE_LEASE = (
+    "id = ? AND state = 'running' AND lease_owner = ? AND attempts = ? AND lease_until > ?"
+)
+
 
 class JobState(StrEnum):
     """任务状态；只有 queued 和 running 是非终态。"""
@@ -195,105 +200,100 @@ class JobQueue:
         assert claimed is not None
         return _job_from_row(claimed)
 
-    def complete(self, job_id: int, *, result: dict[str, object] | None = None) -> None:
-        """把运行中的任务标记为成功；result 留给调用方记录，不进入队列表。"""
+    def complete(self, job: Job, *, result: dict[str, object] | None = None) -> bool:
+        """Settle this claim only. Results are stored by the owning handler."""
         del result
-        now = self._clock.now().timestamp()
         with write_transaction(self._database, operation="background.complete") as connection:
+            now = self._clock.now().timestamp()
             cursor = connection.execute(
-                """
+                f"""
                 UPDATE background_jobs
                 SET state = 'succeeded', finished_at = ?,
                     lease_owner = NULL, lease_until = NULL, last_error = NULL
-                WHERE id = ? AND state = 'running'
+                WHERE {_ACTIVE_LEASE}
                 """,
-                (now, job_id),
-            )
-            if cursor.rowcount != 1:
-                row = connection.execute(
-                    "SELECT state FROM background_jobs WHERE id = ?", (job_id,)
-                ).fetchone()
-                if row is not None and row["state"] == JobState.CANCELLED:
-                    return
-                raise JobStateError(f"任务 {job_id} 不在运行中，不能标记成功")
-
-    def renew(self, job_id: int, owner: str, now: float, lease_seconds: float) -> bool:
-        """续租运行中的任务；任务已被别的 worker 接管时返回 False。"""
-        if not owner.strip():
-            raise ValueError("租约所有者不能为空")
-        if lease_seconds <= 0:
-            raise ValueError("租约时长必须大于 0")
-        with write_transaction(self._database, operation="background.renew") as connection:
-            cursor = connection.execute(
-                """
-                UPDATE background_jobs
-                SET lease_until = ?
-                WHERE id = ? AND state = 'running' AND lease_owner = ?
-                """,
-                (now + lease_seconds, job_id, owner),
+                (now, job.id, job.lease_owner, job.attempts, now),
             )
             return cursor.rowcount == 1
 
-    def fail(self, job_id: int, *, error: str, retry: bool) -> None:
-        """记录失败；可重试且次数未用尽时按指数退避回到队列。"""
-        now = self._clock.now().timestamp()
-        stored_error = error[:MAX_STORED_ERROR_LENGTH]
+    def renew(self, job: Job, now: float, lease_seconds: float) -> bool:
+        """Renew only an unexpired lease held by the same claim."""
+        if lease_seconds <= 0:
+            raise ValueError("租约时长必须大于 0")
+        with write_transaction(self._database, operation="background.renew") as connection:
+            now = max(now, self._clock.now().timestamp())
+            cursor = connection.execute(
+                f"""
+                UPDATE background_jobs
+                SET lease_until = ?
+                WHERE {_ACTIVE_LEASE}
+                """,
+                (now + lease_seconds, job.id, job.lease_owner, job.attempts, now),
+            )
+            return cursor.rowcount == 1
+
+    def fail(self, job: Job, *, error: str, retry: bool) -> bool:
+        """Apply failure and retry backoff only while this attempt owns the lease."""
         with write_transaction(self._database, operation="background.fail") as connection:
-            row = connection.execute(
-                "SELECT state, attempts FROM background_jobs WHERE id = ?", (job_id,)
-            ).fetchone()
-            if row is None:
-                raise JobNotFoundError(f"任务 {job_id} 不存在")
-            if row["state"] == JobState.CANCELLED:
-                return
-            if row["state"] != JobState.RUNNING:
-                raise JobStateError(f"任务 {job_id} 不在运行中，不能记录失败")
-            attempts = int(row["attempts"])
-            if retry and attempts < self._max_attempts:
+            now = self._clock.now().timestamp()
+            params = (job.id, job.lease_owner, job.attempts, now)
+            stored_error = error[:MAX_STORED_ERROR_LENGTH]
+            if retry and job.attempts < self._max_attempts:
                 delay = min(
-                    self._retry_backoff_seconds * (2 ** max(0, attempts - 1)),
+                    self._retry_backoff_seconds * (2 ** max(0, job.attempts - 1)),
                     MAX_RETRY_BACKOFF_SECONDS,
                 )
-                connection.execute(
-                    """
+                cursor = connection.execute(
+                    f"""
                     UPDATE background_jobs
                     SET state = 'queued', not_before = ?, lease_owner = NULL,
                         lease_until = NULL, finished_at = NULL, last_error = ?
-                    WHERE id = ?
+                    WHERE {_ACTIVE_LEASE}
                     """,
-                    (now + delay, stored_error, job_id),
+                    (now + delay, stored_error, *params),
                 )
-                return
-            connection.execute(
-                """
-                UPDATE background_jobs
-                SET state = 'failed', finished_at = ?, lease_owner = NULL,
-                    lease_until = NULL, last_error = ?
-                WHERE id = ?
-                """,
-                (now, stored_error, job_id),
-            )
+            else:
+                cursor = connection.execute(
+                    f"""
+                    UPDATE background_jobs
+                    SET state = 'failed', finished_at = ?, lease_owner = NULL,
+                        lease_until = NULL, last_error = ?
+                    WHERE {_ACTIVE_LEASE}
+                    """,
+                    (now, stored_error, *params),
+                )
+            return cursor.rowcount == 1
 
-    def cancel(self, job_id: int) -> None:
-        """取消 queued/running 任务；运行中的任务由调度器先通知协作取消。"""
-        now = self._clock.now().timestamp()
+    def cancel(self, job: int | Job) -> bool:
+        """An explicit administrative ID can cancel any active job. Workers pass a claim."""
         with write_transaction(self._database, operation="background.cancel") as connection:
-            row = connection.execute(
-                "SELECT state FROM background_jobs WHERE id = ?", (job_id,)
-            ).fetchone()
-            if row is None:
-                raise JobNotFoundError(f"任务 {job_id} 不存在")
-            if row["state"] not in (JobState.QUEUED, JobState.RUNNING):
-                return
-            connection.execute(
-                """
+            now = self._clock.now().timestamp()
+            if isinstance(job, int):
+                predicate = "id = ? AND state IN ('queued', 'running')"
+                params: tuple[object, ...] = (job,)
+            else:
+                predicate = _ACTIVE_LEASE
+                params = (job.id, job.lease_owner, job.attempts, now)
+            cursor = connection.execute(
+                f"""
                 UPDATE background_jobs
                 SET state = 'cancelled', finished_at = ?, lease_owner = NULL,
                     lease_until = NULL, last_error = NULL
-                WHERE id = ?
+                WHERE {predicate}
                 """,
-                (now, job_id),
+                (now, *params),
             )
+            if cursor.rowcount == 1:
+                return True
+            if (
+                isinstance(job, int)
+                and connection.execute(
+                    "SELECT 1 FROM background_jobs WHERE id = ?", (job,)
+                ).fetchone()
+                is None
+            ):
+                raise JobNotFoundError(f"任务 {job} 不存在")
+            return False
 
     def recover(self, now: float) -> int:
         """把租约已过期的 running 任务恢复为 queued 或 failed。"""

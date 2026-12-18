@@ -20,6 +20,76 @@ def _job_queue(paths: AureusPaths, clock: ManualClock) -> JobQueue:
     return JobQueue(paths.database_file, clock, retry_backoff_seconds=0.01)
 
 
+@pytest.mark.parametrize("workers", [1, 2])
+def test_claim_failure_is_visible_before_stop(
+    paths: AureusPaths, clock: ManualClock, workers: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = _job_queue(paths, clock)
+    failure = sqlite3.OperationalError("synthetic claim failure")
+    release = Event()
+
+    def broken_claim(*_args):
+        assert release.wait(2)
+        raise failure
+
+    monkeypatch.setattr(jobs, "claim", broken_claim)
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=workers, poll_seconds=0.01)
+    scheduler.start()
+    try:
+        release.set()
+        deadline = monotonic() + 2
+        while scheduler.started and monotonic() < deadline:
+            sleep(0.01)
+        assert scheduler.error is failure
+        assert not scheduler.started
+    finally:
+        assert scheduler.stop(2)
+
+
+def test_late_worker_does_not_remove_new_cancellation_token(
+    paths: AureusPaths, clock: ManualClock
+) -> None:
+    jobs = _job_queue(paths, clock)
+    job_id = jobs.enqueue("slow", priority=0, payload={})
+    started, release, reclaimed, finished, cancelled = (Event() for _ in range(5))
+
+    def handler(job, token: CancellationToken) -> None:
+        if job.attempts == 1:
+            started.set()
+            assert release.wait(4)
+            return
+        reclaimed.set()
+        deadline = monotonic() + 3
+        while not token.is_cancelled() and monotonic() < deadline:
+            sleep(0.01)
+        if token.is_cancelled():
+            cancelled.set()
+
+    scheduler = BackgroundScheduler(jobs, clock, worker_count=2, poll_seconds=0.01, lease_seconds=1)
+    scheduler.register_handler("slow", handler)
+    # The next job cannot run until the first worker releases its token.
+    scheduler.register_handler("barrier", lambda _job, _token: finished.set())
+    scheduler.start()
+    try:
+        assert started.wait(2)
+        clock.advance(timedelta(seconds=2))
+        jobs.recover(clock.now().timestamp())
+        clock.advance(timedelta(seconds=1))
+        assert reclaimed.wait(2)
+        jobs.enqueue("barrier", priority=0, payload={})
+        release.set()
+        assert finished.wait(2)
+        current = jobs.get(job_id)
+        assert current is not None and current.state is JobState.RUNNING and current.attempts == 2
+        scheduler.cancel(job_id)
+        assert cancelled.wait(2)
+        assert scheduler.wait_idle()
+        assert jobs.counts()["cancelled"] == 1
+    finally:
+        release.set()
+        assert scheduler.stop(4)
+
+
 class DirtyModel:
     name = "dirty"
     version = 1

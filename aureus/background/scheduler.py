@@ -201,15 +201,18 @@ class BackgroundScheduler:
             else None
         )
         self._ready.set()
-        while not self._stop_requested.is_set():
-            await asyncio.sleep(self._poll_seconds)
-        if periodic is not None:
-            periodic.cancel()
-            await asyncio.gather(periodic, return_exceptions=True)
-        if flusher is not None:
-            flusher.cancel()
-            await asyncio.gather(flusher, return_exceptions=True)
-        await asyncio.gather(*workers)
+        try:
+            await asyncio.gather(*workers)
+        except BaseException as error:
+            # Health must turn red even while another worker drains a blocking callback.
+            self._error = error
+            self._stop_requested.set()
+            raise
+        finally:
+            helpers = [task for task in (periodic, flusher) if task is not None]
+            for task in helpers:
+                task.cancel()
+            await asyncio.gather(*helpers, *workers, return_exceptions=True)
 
     async def _worker(self, index: int) -> None:
         while not self._stop_requested.is_set():
@@ -222,7 +225,8 @@ class BackgroundScheduler:
                 await self._run_job(job, token)
             finally:
                 with self._tokens_lock:
-                    self._tokens.pop(job.id, None)
+                    if self._tokens.get(job.id) is token:
+                        del self._tokens[job.id]
 
     def _claim_job(self) -> tuple[Job, CancellationToken] | None:
         # 取消方必须看到已登记的信号，或在领取前把任务从队列移除。
@@ -258,26 +262,26 @@ class BackgroundScheduler:
 
     async def _run_job(self, job: Job, token: CancellationToken) -> None:
         if token.is_cancelled():
-            await asyncio.to_thread(self._jobs.cancel, job.id)
+            await self._cancel_claim(job)
             await self._after_job_done()
             return
         handler = self._handlers.get(job.kind)
         if handler is None:
-            await asyncio.to_thread(
+            if await asyncio.to_thread(
                 self._jobs.fail,
-                job.id,
+                job,
                 error=f"未知任务类型：{job.kind}",
                 retry=False,
-            )
-            logger.warning(
-                "后台任务失败 role=worker id={} kind={} error_type=未知任务类型",
-                job.id,
-                job.kind,
-            )
+            ):
+                logger.warning(
+                    "后台任务失败 role=worker id={} kind={} error_type=未知任务类型",
+                    job.id,
+                    job.kind,
+                )
             await self._after_job_done()
             return
         renewal = asyncio.create_task(
-            self._renew_lease(job.id), name=f"aureus-background-lease-{job.id}"
+            self._renew_lease(job, token), name=f"aureus-background-lease-{job.id}"
         )
         started = monotonic()
         logger.info(
@@ -287,50 +291,47 @@ class BackgroundScheduler:
             self._owner,
         )
         try:
-            result = await asyncio.to_thread(handler, job, token)
+            try:
+                result = await asyncio.to_thread(handler, job, token)
+            except Exception as error:
+                if token.is_cancelled():
+                    await self._cancel_claim(job)
+                    return
+                retry = _is_retryable(error)
+                if await asyncio.to_thread(
+                    self._jobs.fail, job, error=f"{type(error).__name__}: {error}", retry=retry
+                ):
+                    logger.warning(
+                        "后台任务失败 role=worker id={} kind={} elapsed_ms={} "
+                        "error_type={} retry={}",
+                        job.id,
+                        job.kind,
+                        int((monotonic() - started) * 1000),
+                        type(error).__name__,
+                        retry,
+                    )
+                return
             if token.is_cancelled():
-                await asyncio.to_thread(self._jobs.cancel, job.id)
-                logger.info("后台任务取消 role=worker id={} kind={}", job.id, job.kind)
-            else:
-                await asyncio.to_thread(
-                    self._jobs.complete,
-                    job.id,
-                    result=result if isinstance(result, dict) else None,
-                )
+                await self._cancel_claim(job)
+            elif await asyncio.to_thread(
+                self._jobs.complete, job, result=result if isinstance(result, dict) else None
+            ):
                 logger.info(
                     "后台任务完成 role=worker id={} kind={} elapsed_ms={}",
                     job.id,
                     job.kind,
                     int((monotonic() - started) * 1000),
                 )
-        except BaseException as error:
-            if isinstance(error, asyncio.CancelledError):
-                raise
-            if token.is_cancelled():
-                await asyncio.to_thread(self._jobs.cancel, job.id)
-                logger.info("后台任务取消 role=worker id={} kind={}", job.id, job.kind)
-            else:
-                retry = _is_retryable(error)
-                await asyncio.to_thread(
-                    self._jobs.fail,
-                    job.id,
-                    error=f"{type(error).__name__}: {error}",
-                    retry=retry,
-                )
-                logger.warning(
-                    "后台任务失败 role=worker id={} kind={} elapsed_ms={} error_type={} retry={}",
-                    job.id,
-                    job.kind,
-                    int((monotonic() - started) * 1000),
-                    type(error).__name__,
-                    retry,
-                )
         finally:
             renewal.cancel()
             await asyncio.gather(renewal, return_exceptions=True)
             await self._after_job_done()
 
-    async def _renew_lease(self, job_id: int) -> None:
+    async def _cancel_claim(self, job: Job) -> None:
+        if await asyncio.to_thread(self._jobs.cancel, job):
+            logger.info("后台任务取消 role=worker id={} kind={}", job.id, job.kind)
+
+    async def _renew_lease(self, job: Job, token: CancellationToken) -> None:
         interval = max(0.5, self._lease_seconds / 3)
         while not self._stop_requested.is_set():
             await asyncio.sleep(interval)
@@ -339,19 +340,19 @@ class BackgroundScheduler:
             try:
                 renewed = await asyncio.to_thread(
                     self._jobs.renew,
-                    job_id,
-                    self._owner,
+                    job,
                     self._clock.now().timestamp(),
                     self._lease_seconds,
                 )
             except Exception as error:
                 logger.warning(
                     "后台任务续租失败 role=worker id={} error_type={}",
-                    job_id,
+                    job.id,
                     type(error).__name__,
                 )
                 return
             if not renewed:
+                token.cancel()
                 return
 
     async def _after_job_done(self) -> None:
