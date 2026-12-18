@@ -58,6 +58,56 @@ def _overview_page(tmp_path: Path, *, animated: bool) -> Iterator[Browser]:
         yield browser
 
 
+@pytest.mark.parametrize(("width", "theme"), [(1280, "light"), (390, "dark")])
+def test_timeline_range_picker(page: Browser, width: int, theme: str) -> None:
+    """Check the open native picker independently of the closed field."""
+    page.command(
+        "Emulation.setDeviceMetricsOverride",
+        width=width,
+        height=844,
+        deviceScaleFactor=1,
+        mobile=width < 500,
+    )
+    _navigate(page, "/timeline")
+    selector = '.console-route:not([inert]) select[aria-label="时间范围"]'
+    _evaluate(
+        page,
+        f"""
+await wait(() => document.querySelector('{selector}')?.value === '24', 'Time range');
+document.documentElement.dataset.theme = '{theme}';
+await document.fonts.ready;
+""",
+    )
+    click_element(page, selector)
+    _evaluate(
+        page,
+        """
+const field = await wait(() => document.querySelector('select:open'), 'Open picker');
+const menu = getComputedStyle(field, '::picker(select)');
+if (parseFloat(menu.borderRadius) <= 0 ||
+    menu.borderRadius !== getComputedStyle(field).borderRadius)
+  throw Error('Picker corners do not match the field');
+const rows = [...field.options].map(option => option.getBoundingClientRect());
+if (!rows.every(row => row.height > 0 && row.top >= 0 && row.bottom <= innerHeight &&
+    row.left >= 0 && row.right <= innerWidth)) throw Error('Clipped picker');
+if (getComputedStyle(field.selectedOptions[0]).backgroundColor ===
+    getComputedStyle(field.options[0]).backgroundColor) throw Error('Missing selection highlight');
+""",
+    )
+    for key, code in (("ArrowDown", 40), ("Enter", 13)):
+        for action in ("rawKeyDown", "keyUp"):
+            page.command(
+                "Input.dispatchKeyEvent", type=action, key=key, code=key, windowsVirtualKeyCode=code
+            )
+    _evaluate(
+        page,
+        f"""
+await wait(() => document.querySelector('{selector}').value === '72' &&
+  !document.querySelector('select:open'), 'Apply the three-day range');
+""",
+    )
+
+
 def test_mobile_navigation_keeps_the_selected_destination_visible(page: Browser) -> None:
     def resize(width: int) -> None:
         page.command(

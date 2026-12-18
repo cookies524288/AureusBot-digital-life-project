@@ -217,6 +217,56 @@
 
 .ui-select-sm { font-size: var(--text-meta); }
 
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .ui-select:not([multiple]),
+  .ui-select:not([multiple])::picker(select) {
+    appearance: base-select;
+  }
+
+  /* Keep long values clear of the wrapper's themed arrow. */
+  .ui-select:not([multiple]) {
+    overflow: clip;
+    overflow-clip-margin: content-box;
+    white-space: nowrap;
+  }
+
+  .ui-select:not([multiple])::picker-icon { display: none; }
+
+  .ui-select:not([multiple])::picker(select) {
+    margin-block: var(--space-2xs);
+    padding: var(--space-2xs);
+    border: 1px solid var(--mat-field-border);
+    border-radius: var(--mat-field-radius);
+    background: var(--mat-field-bg);
+    color: var(--text);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .ui-select:not([multiple]) option {
+    min-height: var(--ui-touch);
+    padding: var(--space-2xs) var(--space-xs-plus);
+    border-radius: var(--radius-inset);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-select:not([multiple]) option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+  }
+
+  .ui-select:not([multiple]) option:enabled:hover { background: var(--mat-field-bg-hover); }
+  .ui-select:not([multiple]) option:checked {
+    background: var(--mat-nav-item-active-bg);
+    color: var(--mat-nav-item-active-text);
+  }
+
+  .ui-select:not([multiple]) option:focus-visible {
+    outline: 2px solid var(--mat-field-border-focus);
+    outline-offset: -2px;
+  }
+}
+
 :is(.ui-select, .ui-input, .ui-textarea, .ui-file-picker):hover:not(:disabled) {
   background: var(--mat-field-bg-hover);
 }
