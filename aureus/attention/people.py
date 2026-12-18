@@ -22,6 +22,7 @@ class PeopleAttention:
         self._timeline = timeline
         self._special_enabled = special_enabled
         self._special: set[int] = set()
+        self._special_snapshot: frozenset[int] = frozenset()
         self._special_lock = asyncio.Lock()
 
     def restore(self) -> None:
@@ -36,10 +37,11 @@ class PeopleAttention:
                     self._special.add(person_id)
                 else:
                     self._special.discard(person_id)
+        self._special_snapshot = frozenset(self._special)
 
     def special_ids(self) -> frozenset[int]:
-        """返回可调整的特别关心；主人单走绑定身份路径。"""
-        return frozenset(self._special)
+        """Return an atomically swapped snapshot of adjustable special contacts."""
+        return self._special_snapshot
 
     async def set_robot(
         self,
@@ -128,6 +130,7 @@ class PeopleAttention:
                 person_id, changed = await self._timeline.audited_change(change)
                 if changed and robot:
                     self._special.discard(person_id)
+                    self._special_snapshot = frozenset(self._special)
                 return changed
 
             task = asyncio.create_task(apply())
@@ -183,6 +186,7 @@ class PeopleAttention:
                     self._special.add(person_id)
                 else:
                     self._special.discard(person_id)
+                self._special_snapshot = frozenset(self._special)
                 return True
 
             return await wait_for_cleanup(asyncio.create_task(apply()))

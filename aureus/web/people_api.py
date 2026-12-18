@@ -188,9 +188,7 @@ def register_people_routes(
             return {"enabled": False, **groups}
         attention_service = attention
         special = (
-            bridge.run_sync(attention_service.special_ids, name="attention.special_ids")
-            if attention_service is not None
-            else frozenset()
+            attention_service.special_ids() if attention_service is not None else frozenset()
         )
         for item in people.overview(
             limit=None, extra_ids=special, affinity=affinity, refresh_visible=refresh_visible
@@ -229,11 +227,9 @@ def register_people_routes(
         if (person := people.get(person_id)) is None:
             raise HTTPException(404, "未找到人物。")
         attention_service = attention
-        # 整个请求只取一次快照；核心循环里的 set 由 asyncio 锁保护（D203）。
+        # Read the atomically swapped snapshot directly without crossing CoreBridge (D426).
         special_ids = (
-            bridge.run_sync(attention_service.special_ids, name="attention.special_ids")
-            if attention_service is not None
-            else frozenset()
+            attention_service.special_ids() if attention_service is not None else frozenset()
         )
         item = cards(
             people,

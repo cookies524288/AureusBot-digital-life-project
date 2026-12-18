@@ -82,6 +82,9 @@ function LiveConnectionBridge({ liveSession }: { liveSession: ReturnType<typeof 
   return null
 }
 
+// Bound route-reveal waiting so slow secondary queries never freeze the shell behind inert.
+const ROUTE_REVEAL_MAX_WAIT_MS = 450
+
 // The memory workbench owns tab motion below its persistent header.
 function entrancePath(pathname: string | undefined) {
   return pathname?.startsWith(`${MEMORY_HOME_PATH}/`) ? MEMORY_HOME_PATH : pathname
@@ -147,7 +150,7 @@ export function ConsoleShell() {
       const unsubscribeQueries = queries.getQueryCache().subscribe(onChange)
       const unsubscribeReads = subscribeInitialReads(onChange)
       return () => { unsubscribeQueries(); unsubscribeReads() }
-    }, openStartupShell)
+    }, openStartupShell, ROUTE_REVEAL_MAX_WAIT_MS)
   }, [entrance, resolvedEntrance, queries])
 
   function collapseNav() {

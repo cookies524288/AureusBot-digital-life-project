@@ -296,12 +296,29 @@ export function startRouteEntrance(page: HTMLElement, options: RouteEntranceOpti
   }
 }
 
-export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, ready: () => boolean, subscribe: (listener: () => void) => () => void, reveal: (enter: () => void) => (() => void) | void = enter => enter()) {
+export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, ready: () => boolean, subscribe: (listener: () => void) => () => void, reveal: (enter: () => void) => (() => void) | void = enter => enter(), maxWaitMs?: number) {
   let frame = 0
   let waiting = true
   let stopAnimation: (() => void) | undefined
   let cancelReveal: (() => void) | void
+  let fallbackTimer: ReturnType<typeof setTimeout> | undefined
   const unsubscribe = subscribe(schedule)
+
+  function finishReveal() {
+    if (!waiting) return
+    waiting = false
+    clearTimeout(fallbackTimer)
+    fallbackTimer = undefined
+    cancelAnimationFrame(frame)
+    unsubscribe()
+    cancelReveal = reveal(() => {
+      stopAnimation = 'page' in layers ? startRouteEntrance(layers.page, { skeleton: layers.skeleton }) : startRouteEntrance(layers)
+    })
+  }
+
+  if (maxWaitMs !== undefined && maxWaitMs > 0) {
+    fallbackTimer = setTimeout(finishReveal, maxWaitMs)
+  }
   schedule()
 
   function schedule() {
@@ -311,18 +328,17 @@ export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, read
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         if (!ready()) return
-        waiting = false
-        unsubscribe()
-        cancelReveal = reveal(() => {
-          stopAnimation = 'page' in layers ? startRouteEntrance(layers.page, { skeleton: layers.skeleton }) : startRouteEntrance(layers)
-        })
+        finishReveal()
       })
     })
   }
 
   return () => {
+    clearTimeout(fallbackTimer)
+    fallbackTimer = undefined
     cancelAnimationFrame(frame)
     if (waiting) unsubscribe()
+    waiting = false
     cancelReveal?.()
     stopAnimation?.()
   }

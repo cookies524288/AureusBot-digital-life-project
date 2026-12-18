@@ -48,6 +48,8 @@ ALLOWED_MEMBERS = {
     ("model_runtime", "prepare"),
     # 这个判断由 inbox_api 包在 bridge.run 里调用；在此登记便于静态检查。
     ("heartbeat", "is_replying_to"),
+    # D426: PeopleAttention.special_ids returns an atomically swapped frozenset snapshot.
+    ("attention", "special_ids"),
 }
 
 # 组装层和桥本身当然可以持有核心对象；这不是路由。
