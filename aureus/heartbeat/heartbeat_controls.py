@@ -188,6 +188,7 @@ async def _watch_emergency_stop(self: Heartbeat) -> None:
     self._halt_status = status
     self._update_live_pause()
     if status.halted:
+        self._index_lifecycle.cancel()
         await _stop_focus_tasks(self)
         self._navigation.rest()
         await cancel_subagents(self, "急停")
@@ -210,6 +211,8 @@ async def _watch_emergency_stop(self: Heartbeat) -> None:
     ):
         thought_slot.cancel(self, thought)
     if status.halted != previous.halted:
+        if not status.halted:
+            self._index_lifecycle.reset_cooldown()
         await self._flush_deferred_records()
         await self._timeline.async_append(
             event_type=EVENT_EMERGENCY_STOP if status.halted else EVENT_EMERGENCY_RESUME,

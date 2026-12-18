@@ -642,6 +642,29 @@ async def test_image_backfill_stops_after_circuit_skip(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_external_stop_cancels_active_indexing_until_resumed(tmp_path: Path) -> None:
+    harness = Harness(tmp_path, expressions=4)
+    harness.call.gate_at = 2
+    harness.heartbeat.update_available_organs(frozenset(), expression_space=SPACE)
+    await harness.heartbeat.beat()
+    task = harness.heartbeat._index_lifecycle.current
+    assert task is not None
+    await asyncio.wait_for(harness.call.reached.wait(), timeout=5)
+    assert harness.stop.engage("外部急停")
+    await harness.heartbeat.beat()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=3)
+    assert not harness.stop.engage("重复急停")
+    await harness.heartbeat.beat()
+    assert harness.coverage() == (0, 4)
+    assert len(harness.call.requests) == 2
+    harness.call.gate.set()
+    assert harness.stop.release()
+    await harness.beat_and_wait()
+    assert harness.coverage() == (4, 4)
+
+
+@pytest.mark.asyncio
 async def test_auto_builder_stops_on_halt_and_model_removal(tmp_path: Path) -> None:
     """急停和模型移除立即停下，未提交批次清理，不暴露半成品（D284）。"""
     halted = Harness(tmp_path / "halted", expressions=4)

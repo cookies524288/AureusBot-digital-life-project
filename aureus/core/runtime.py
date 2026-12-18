@@ -124,6 +124,7 @@ from aureus.people import AccountLink, AffinityBook, PeopleDirectory, PeopleErro
 from aureus.people.social_ledger import SocialLedger
 from aureus.plugins import PluginBackendHost
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
+from aureus.safety.permissions import ACTION_READ_WEB
 from aureus.timeline import TimelineDatabase
 
 _SECONDS_PER_MINUTE = 60
@@ -766,7 +767,12 @@ def open_core(
             read_models = registry
         plugin_backends = PluginBackendHost(paths, gateway, clock=the_clock)
         plugin_backends.bind_catalog_refresh(
-            partial(MemeCatalog(paths.database_file).refresh, the_clock, automatic=True)
+            partial(
+                MemeCatalog(paths.database_file).refresh,
+                the_clock,
+                automatic=True,
+                allowed=lambda: permissions.check(ACTION_READ_WEB).allowed,
+            )
         )
         stack.callback(plugin_backends.close)
         logger.info(

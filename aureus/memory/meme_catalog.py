@@ -3,7 +3,7 @@
 import hashlib
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,7 +115,12 @@ class MemeCatalog(SqliteStoreBase):
         return (row[0], row[1], row[2] or "MaiBot-MemeWiki 公开词库") if row else None
 
     def refresh(
-        self, clock: Clock, *, automatic: bool = False, transport: httpx.BaseTransport | None = None
+        self,
+        clock: Clock,
+        *,
+        automatic: bool = False,
+        transport: httpx.BaseTransport | None = None,
+        allowed: Callable[[], bool] = lambda: True,
     ) -> CatalogStatus:
         """核验 Git blob 和词表后发布；并发刷新由最新请求取得发布权。"""
         if not self.status().enabled:
@@ -128,6 +133,7 @@ class MemeCatalog(SqliteStoreBase):
             if automatic and (
                 not row["auto_update"]
                 or (row["attempted_at"] is not None and now - row["attempted_at"] < 86400)
+                or not allowed()
             ):
                 return self.status()
             if not row["enabled"]:
@@ -151,6 +157,8 @@ class MemeCatalog(SqliteStoreBase):
                         raise CatalogUpdateError("上游词库版本或大小无效。")
                     path = None
                     if row["version"] != sha:
+                        if automatic and not allowed():
+                            return self.status()
                         path = Path(directory) / "memes.db"
                         digest = hashlib.sha1(f"blob {size}\0".encode(), usedforsecurity=False)
                         received = 0
