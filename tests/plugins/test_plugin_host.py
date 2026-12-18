@@ -6,9 +6,14 @@ import json
 import os
 import time
 from pathlib import Path
+from threading import Event, Thread
+
+import pytest
 
 from aureus.common import AureusPaths
 from aureus.common.plugin_state import PluginStateFile, package_digest
+from aureus.plugins.errors import PluginBackendError
+from aureus.plugins.runtime import LocalPluginRuntime
 from tests.plugins.helpers import (
     confirm,
     install_user_plugin,
@@ -26,6 +31,63 @@ def _paths(tmp_path: Path) -> AureusPaths:
 
 def _read_storage(paths: AureusPaths, plugin_id: str) -> dict[str, object]:
     return json.loads(storage_path(paths, plugin_id).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("already_running", [False, True])
+def test_scheduled_callback_belongs_to_original_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, already_running: bool
+) -> None:
+    paths = _paths(tmp_path)
+    builtin = tmp_path / "builtin"
+    plugin_id = "official-timer"
+    write_package(
+        builtin,
+        plugin_id,
+        "def activate(context):\n    context.schedule.after(60, lambda: None)\n",
+        ["schedule"],
+    )
+    host = make_host(paths, builtin_dir=builtin, builtin_ids=frozenset({plugin_id}))
+    started, release = Event(), Event()
+
+    def fail_late(_token: str) -> None:
+        started.set()
+        assert release.wait(3)
+        raise RuntimeError("late callback")
+
+    host.start()
+    try:
+        assert host.wait_until_settled(3)
+        old = host._records[plugin_id].runtime
+        assert isinstance(old, LocalPluginRuntime)
+        monkeypatch.setattr(old, "invoke_callback", fail_late)
+        job = next(iter(host._scheduler._jobs.values()))
+        callback = host._scheduler._callback
+        assert callback is not None
+        worker = Thread(target=host._scheduler._fire, args=(callback, job))
+        if already_running:
+            worker.start()
+            assert started.wait(2)
+        host.disable(plugin_id)
+        assert host.enable(plugin_id)
+        current = host._records[plugin_id].runtime
+        assert current is not old
+        invoked = Event()
+        monkeypatch.setattr(current, "invoke_callback", lambda _token: invoked.set())
+        release.set()
+        if not already_running:
+            worker.start()
+        worker.join(2)
+        assert not worker.is_alive()
+        status = host.status_for(plugin_id)
+        assert status is not None and status.state == "running" and not invoked.is_set()
+        with pytest.raises(PluginBackendError):
+            old._caller.call("schedule.register", {"token": "retired", "delay_seconds": 60})
+        active_job = next(iter(host._scheduler._jobs.values()))
+        host._scheduler._fire(callback, active_job)
+        assert invoked.is_set()
+    finally:
+        release.set()
+        host.close()
 
 
 def test_official_backend_runs_in_worker_process_and_stops_cleanly(tmp_path: Path) -> None:

@@ -70,6 +70,7 @@ class _PluginRecord:
     spec: PluginBackendSpec
     runtime: LocalPluginRuntime | SubprocessPluginRuntime
     storage: PluginStorage
+    caller: _HostCaller
     state: str = "starting"
     error: str | None = None
     restarts: int = 0
@@ -83,14 +84,14 @@ def _report_catalog_result(job: Future[object]) -> None:
 
 
 class _HostCaller(CapabilityCaller):
-    """进程内官方插件使用的能力调用器。"""
+    """One caller per runtime binds capabilities and delayed work to the same activation."""
 
     def __init__(self, host: PluginBackendHost, plugin_id: str) -> None:
         self._host = host
-        self._plugin_id = plugin_id
+        self.plugin_id = plugin_id
 
     def call(self, method: str, params: dict[str, Any]) -> Any:
-        return self._host._handle_capability(self._plugin_id, method, params)
+        return self._host._handle_capability(self, method, params)
 
 
 class PluginBackendHost:
@@ -126,7 +127,7 @@ class PluginBackendHost:
         self._plugin_data_dir = plugin_data_dir or paths.plugin_data_dir
         self._model = PluginModelBridge(gateway, model_caller=model_caller)
         self._http = PluginHttpClient(transport=http_transport)
-        self._scheduler = PluginScheduler()
+        self._scheduler = PluginScheduler[tuple[_HostCaller, str]]()
         self._catalog_refresh: Callable[[], object] | None = None
         self._catalog_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="meme-catalog")
         self._catalog_job: Future[object] | None = None
@@ -381,10 +382,11 @@ class PluginBackendHost:
                     return
                 self._stop_record_locked(existing)
             storage = PluginStorage(self._plugin_data_dir, spec.plugin_id)
+            caller = _HostCaller(self, spec.plugin_id)
             if spec.source == "builtin":
                 runtime: LocalPluginRuntime | SubprocessPluginRuntime = LocalPluginRuntime(
                     spec,
-                    _HostCaller(self, spec.plugin_id),
+                    caller,
                     startup_timeout=self._startup_timeout,
                     callback_timeout=self._callback_timeout,
                     deactivate_timeout=self._deactivate_timeout,
@@ -392,8 +394,8 @@ class PluginBackendHost:
             else:
                 runtime = SubprocessPluginRuntime(
                     spec,
-                    lambda method, params: self._handle_capability(spec.plugin_id, method, params),
-                    on_failure=lambda error: self._record_failure(spec.plugin_id, error),
+                    caller.call,
+                    on_failure=lambda error: self._record_failure(caller, error),
                     startup_timeout=self._startup_timeout,
                     callback_timeout=self._callback_timeout,
                     deactivate_timeout=self._deactivate_timeout,
@@ -402,6 +404,7 @@ class PluginBackendHost:
                 spec=spec,
                 runtime=runtime,
                 storage=storage,
+                caller=caller,
                 failures=0 if reset_failures else (existing.failures if existing else 0),
                 restarts=0 if reset_failures else (existing.restarts if existing else 0),
             )
@@ -437,8 +440,9 @@ class PluginBackendHost:
     def _stop_record_locked(self, record: _PluginRecord) -> None:
         if record.state == "stopped":
             return
-        record.state = "stopping"
-        self._scheduler.cancel_plugin(record.spec.plugin_id)
+        with self._lock:
+            record.state = "stopping"
+            self._scheduler.cancel_plugin(record.spec.plugin_id)
         try:
             record.runtime.stop()
         except BaseException as error:
@@ -452,14 +456,13 @@ class PluginBackendHost:
         record.error = None
         logger.info("插件后端已停止 plugin_id=%s", record.spec.plugin_id)
 
-    def _record_failure(self, plugin_id: str, error: BaseException) -> None:
+    def _record_failure(self, caller: _HostCaller, error: BaseException) -> None:
+        plugin_id = caller.plugin_id
         with self._lifecycle:
             record = self._records.get(plugin_id)
-            if record is None or record.manual_disabled:
+            if record is None or record.caller is not caller or record.manual_disabled:
                 return
-            if record.state in {"stopping", "stopped"}:
-                return
-            if record.state == "failed" and record.error == str(error):
+            if record.state not in {"starting", "running"}:
                 return
             record.state = "failed"
             record.error = str(error)
@@ -493,7 +496,7 @@ class PluginBackendHost:
         )
         thread = threading.Thread(
             target=self._restart_after,
-            args=(record.spec.plugin_id, delay),
+            args=(record.caller, delay),
             name=f"aureus-plugin-restart-{record.spec.plugin_id}",
             daemon=True,
         )
@@ -505,12 +508,14 @@ class PluginBackendHost:
             record.failures,
         )
 
-    def _restart_after(self, plugin_id: str, delay: float) -> None:
+    def _restart_after(self, caller: _HostCaller, delay: float) -> None:
         sleep(delay)
+        plugin_id = caller.plugin_id
         with self._lifecycle:
             record = self._records.get(plugin_id)
             if (
                 record is None
+                or record.caller is not caller
                 or not self._running
                 or self._closed
                 or record.manual_disabled
@@ -528,26 +533,36 @@ class PluginBackendHost:
                 return
             self._start_spec(spec)
 
-    def _on_schedule_callback(self, plugin_id: str, token: str) -> None:
+    def _on_schedule_callback(self, plugin_id: str, scheduled: tuple[_HostCaller, str]) -> None:
+        caller, token = scheduled
         with self._lock:
             record = self._records.get(plugin_id)
-            if record is None or record.state not in {"starting", "running"}:
+            if (
+                record is None
+                or record.caller is not caller
+                or record.state not in {"starting", "running"}
+            ):
                 return
             runtime = record.runtime
         try:
             runtime.invoke_callback(token)
         except BaseException as error:
-            self._record_failure(plugin_id, error)
+            self._record_failure(caller, error)
 
     def _handle_capability(
         self,
-        plugin_id: str,
+        caller: _HostCaller,
         method: str,
         params: dict[str, Any],
     ) -> Any:
+        plugin_id = caller.plugin_id
         with self._lock:
             record = self._records.get(plugin_id)
-            if record is None or record.state not in {"starting", "running", "stopping"}:
+            if (
+                record is None
+                or record.caller is not caller
+                or record.state not in {"starting", "running", "stopping"}
+            ):
                 raise PluginBackendError(f"插件 {plugin_id} 的后端没有运行。")
             permissions = record.spec.permissions
             storage = record.storage
@@ -560,7 +575,13 @@ class PluginBackendHost:
                 result = _storage_call(storage, method, params)
             elif prefix == "schedule":
                 _require(permissions, "schedule", plugin_id)
-                result = self._schedule_call(plugin_id, method, params)
+                with self._lock:
+                    if self._records.get(plugin_id) is not record or (
+                        method == "schedule.register"
+                        and record.state not in {"starting", "running"}
+                    ):
+                        raise PluginBackendError(f"插件 {plugin_id} 的后端没有运行。")
+                    result = self._schedule_call(caller, method, params)
             elif method == "meme-catalog.refresh_if_due":
                 _require(permissions, "meme-catalog", plugin_id)
                 if record.spec.source != "builtin" or plugin_id != "meme-wiki":
@@ -598,16 +619,17 @@ class PluginBackendHost:
 
     def _schedule_call(
         self,
-        plugin_id: str,
+        caller: _HostCaller,
         method: str,
         params: dict[str, Any],
     ) -> Any:
+        plugin_id = caller.plugin_id
         if method == "schedule.register":
             token = params.get("token")
             delay = params.get("delay_seconds")
             interval = params.get("interval_seconds")
             name = params.get("name", "")
-            if not isinstance(token, str) or not isinstance(delay, (int, float)):
+            if not isinstance(token, str) or not token or not isinstance(delay, (int, float)):
                 raise PluginCapabilityError("定时任务参数无效。")
             if interval is not None and not isinstance(interval, (int, float)):
                 raise PluginCapabilityError("定时任务周期无效。")
@@ -615,7 +637,7 @@ class PluginBackendHost:
                 raise PluginCapabilityError("定时任务名称无效。")
             return self._scheduler.register(
                 plugin_id,
-                token,
+                (caller, token),
                 delay_seconds=float(delay),
                 interval_seconds=None if interval is None else float(interval),
                 name=name,

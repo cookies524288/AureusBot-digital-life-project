@@ -19,28 +19,28 @@ MAX_NAME_LENGTH = 128
 
 
 @dataclass
-class _ScheduledJob:
+class _ScheduledJob[Token]:
     job_id: str
     plugin_id: str
-    token: str
+    token: Token
     due: float
     interval: float | None
     name: str
     canceled: bool = False
 
 
-class PluginScheduler:
+class PluginScheduler[Token]:
     """按插件 ID 登记和触发定时回调。"""
 
     def __init__(self) -> None:
         self._condition = threading.Condition()
-        self._jobs: dict[str, _ScheduledJob] = {}
-        self._heap: list[tuple[float, str, _ScheduledJob]] = []
+        self._jobs: dict[str, _ScheduledJob[Token]] = {}
+        self._heap: list[tuple[float, str, _ScheduledJob[Token]]] = []
         self._stop = False
         self._thread: threading.Thread | None = None
-        self._callback: Callable[[str, str], None] | None = None
+        self._callback: Callable[[str, Token], None] | None = None
 
-    def start(self, callback: Callable[[str, str], None]) -> None:
+    def start(self, callback: Callable[[str, Token], None]) -> None:
         """启动调度线程；callback 接收插件 ID 和插件侧回调 token。"""
         with self._condition:
             if self._thread is not None:
@@ -66,7 +66,7 @@ class PluginScheduler:
     def register(
         self,
         plugin_id: str,
-        token: str,
+        token: Token,
         *,
         delay_seconds: float,
         interval_seconds: float | None = None,
@@ -125,7 +125,7 @@ class PluginScheduler:
 
     def _run(self) -> None:
         while True:
-            job: _ScheduledJob | None = None
+            job: _ScheduledJob[Token] | None = None
             with self._condition:
                 while not self._stop:
                     self._discard_canceled()
@@ -165,7 +165,7 @@ class PluginScheduler:
         while self._heap and self._heap[0][2].canceled:
             heapq.heappop(self._heap)
 
-    def _fire(self, callback: Callable[[str, str], None], job: _ScheduledJob) -> None:
+    def _fire(self, callback: Callable[[str, Token], None], job: _ScheduledJob[Token]) -> None:
         try:
             callback(job.plugin_id, job.token)
         except Exception as error:
