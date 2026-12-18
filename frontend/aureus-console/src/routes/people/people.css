@@ -24,7 +24,7 @@
   padding: var(--space-xs);
   list-style: none;
 }
-.people-card { border-top: var(--space-2xs) solid var(--shell-accent); padding: 0; }
+.people-card { --shadow-card: var(--shadow-paper-card); border-top: 3px solid var(--shell-accent); padding: 0; }
 .people-card-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -45,7 +45,17 @@
 }
 .people-affinity, .people-first-seen, .people-card-status { font-size: var(--text-meta); color: var(--text-2); }
 .people-affinity .ui-progress { flex: 1; width: 0; }
-.people-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; align-self: start; }
+.people-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  align-self: start;
+  border-top: 1px dashed var(--rule);
+  padding-top: var(--space-2xs);
+  line-height: 1.35;
+}
 
 dialog.people-dialog { width: min(45rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); }
 .people-details { display: grid; gap: var(--layout-card-gap); }

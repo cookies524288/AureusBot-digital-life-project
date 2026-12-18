@@ -22,7 +22,8 @@
   --ui-btn-text-hover: var(--ui-btn-text);
   --ui-btn-edge: var(--mat-btn-default-edge);
   --ui-btn-highlight: var(--mat-btn-highlight);
-  --ui-btn-rest-shadow: var(--ui-btn-shadow, 0 2px 0 var(--btn-edge, var(--ui-btn-edge)), inset 0 1px 0 var(--ui-btn-highlight));
+  --ui-btn-raised-edge: 0 2px 0 var(--btn-edge, var(--ui-btn-edge)), inset 0 1px 0 var(--ui-btn-highlight);
+  --ui-btn-rest-shadow: var(--ui-btn-shadow, var(--ui-btn-raised-edge));
   /* 悬停时底边加厚一像素，按钮整体离纸面更高；按压态由动效层更高优先级的规则接管。 */
   --ui-btn-hover-shadow: var(--ui-btn-shadow, 0 3px 0 var(--btn-edge, var(--ui-btn-edge)), inset 0 1px 0 var(--ui-btn-highlight));
   display: inline-flex;
@@ -43,6 +44,10 @@
   cursor: pointer;
   box-shadow: var(--ui-motion-press-rest-shadow, var(--ui-btn-rest-shadow));
   transition: background var(--motion-base), border-color var(--motion-base), color var(--motion-base), opacity var(--motion-base), transform var(--motion-base) var(--motion-ease), box-shadow var(--motion-slow);
+}
+
+:where(.console-main) .ui-btn:where(:not(.ui-btn-ghost, :disabled, [aria-disabled='true'])) {
+  --ui-btn-rest-shadow: var(--ui-btn-shadow, var(--ui-btn-raised-edge), 0 3px 1px var(--shade));
 }
 
 /* 保留旧浏览器样式中通用 button:hover 的层叠优先级。 */
@@ -534,7 +539,7 @@ dialog::backdrop {
   --ui-container-border: var(--mat-card-border);
   --ui-container-radius: var(--mat-card-radius);
   --ui-container-border-image: var(--mat-card-border-image);
-  --ui-container-shadow: var(--mat-card-shadow);
+  --ui-container-shadow: var(--mat-card-shadow, var(--shadow-card));
 }
 
 .ui-section {

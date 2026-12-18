@@ -5,7 +5,8 @@
   --mat-card-bg: var(--surface);
   --mat-card-border: var(--rule);
   --mat-card-radius: var(--radius-panel);
-  --mat-card-shadow: var(--shadow-card);
+  /* Resolve the default on each card so a pack's --mat-card-shadow wins for either depth. */
+  --shadow-paper-card: inset 0 1px var(--highlight), 0 2px var(--rule), 0 3px 2px var(--shade);
   --mat-card-border-image: none;
   --mat-card-texture: none;
   --mat-panel-bg: var(--surface);

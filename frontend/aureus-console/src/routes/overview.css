@@ -11,6 +11,7 @@
 .ov-meta b { color: var(--text); letter-spacing: .06em; }
 .ov-meta b span { font-family: var(--font-mono); }
 .ov-meta time { padding-left: 0; }
+.ov-meta time, .ov-activity time { letter-spacing: .04em; }
 .ov-about { position: relative; }
 .ov-about summary { list-style: none; cursor: pointer; color: var(--text-2); }
 .ov-about summary::-webkit-details-marker { display: none; }
@@ -69,6 +70,7 @@
 .ov-cells i { display: block; height: 100%; background: var(--signal); transition: width .71s var(--ov-ease); }
 .ov-gauge.unlimited .ov-cells { background: repeating-linear-gradient(135deg,var(--signal-track) 0 3px,transparent 3px 6px); }
 .ov-state,.ov-activity { font-size: var(--text-label); line-height: 1.7; overflow-wrap: anywhere; }
+.ov-state { text-wrap: pretty; }
 .ov-state p + p { margin-top: var(--space-2xs); }
 .ov-state details { margin-top: var(--space-xs); }
 .ov-state summary { cursor: pointer; color: var(--tile-muted); width: fit-content; font-size: var(--text-caption); }

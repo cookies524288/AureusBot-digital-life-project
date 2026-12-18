@@ -12,7 +12,7 @@
   --tile-finish: grayscale(1) sepia(.22) hue-rotate(120deg) brightness(.24) contrast(1.15);
 }
 
-.ov-face { isolation: isolate; position: relative; padding: var(--layout-header-gap) var(--layout-section-gap) var(--space-lg); color: var(--tile-ink); filter: drop-shadow(0 4px 1px var(--tile-shadow)); transform: var(--ov-tilt,none); transition: transform .18s var(--ov-ease),translate .18s var(--ov-ease); }
+.ov-face { isolation: isolate; position: relative; padding: var(--layout-header-gap) var(--layout-section-gap) var(--space-lg); color: var(--tile-ink); filter: drop-shadow(0 2px 1px var(--tile-shadow)); transform: var(--ov-tilt,none); transition: transform .18s var(--ov-ease),translate .18s var(--ov-ease); }
 .ov-face::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; border: solid transparent; border-width: 7px 7px 11px; border-image: var(--mat-organ-tile-image) var(--mat-organ-tile-slice); image-rendering: pixelated; filter: var(--tile-finish); }
 .ov-face :where(p,h2) { margin: 0; }
 .ov-label { display: flex; align-items: center; gap: var(--space-sm); }

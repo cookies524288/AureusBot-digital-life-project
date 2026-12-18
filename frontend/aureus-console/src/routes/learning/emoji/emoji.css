@@ -52,7 +52,7 @@
 
 .learning-emoji-card[data-selected=true] {
   border-color: var(--mat-badge-accent-border);
-  box-shadow: var(--mat-card-shadow), 0 0 0 2px var(--mat-field-focus-ring);
+  box-shadow: var(--mat-card-shadow, var(--shadow-card)), 0 0 0 2px var(--mat-field-focus-ring);
 }
 
 .learning-emoji-frame {
