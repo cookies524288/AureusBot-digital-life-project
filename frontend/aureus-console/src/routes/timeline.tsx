@@ -124,6 +124,16 @@ export default function Timeline() {
     position.current = readPosition(scroll);
   }, [data]);
 
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    const list = listRef.current;
+    if (query.isFetching && scroll && list && position.current &&
+        (!position.current.nearLatest || isReading(list))) {
+      // A moving hours window can remove rows above the reader on a live refresh.
+      anchor.current = readAnchor(scroll);
+    }
+  }, [query.isFetching]);
+
   function select(next: TimelineSelection) {
     if (next.hours === selection.hours && next.types === selection.types) return;
     const scroll = scrollRef.current;
@@ -175,6 +185,7 @@ export default function Timeline() {
     <ScrollEdge fill className="console-timeline-viewport"><div className="console-timeline-scroll" ref={scrollRef} tabIndex={0} aria-label="时间线记录" role="region"
       onScroll={event => {
         position.current = readPosition(event.currentTarget);
+        if (query.isFetching && anchor.current) anchor.current = readAnchor(event.currentTarget);
       }}>
       {Boolean(query.error || olderError) && <div className="console-page-error" role="alert">
         <p>{displayError(olderError ?? query.error)}</p>

@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 
 from aureus import __version__
 from aureus.common import Clock
+from aureus.common.clock import ensure_aware
 from aureus.core import CognitiveState
 from aureus.heartbeat import EVENT_REPLY_REFERENCE, recent_dialogue
 from aureus.heartbeat.events import (
@@ -530,7 +531,7 @@ def register_timeline_routes(
             raise HTTPException(422, detail="时间范围、条数和翻页序号要用整数。") from None
         if (after is not None and after < 0) or (before is not None and after is not None):
             raise HTTPException(422, detail="不能同时指定两个方向的游标，追新序号不能为负数。")
-        since = clock.now() - timedelta(hours=bounded_hours)
+        since = ensure_aware(clock.now()) - timedelta(hours=bounded_hours)
         event_types = tuple({item.strip() for item in types.split(",") if item.strip()})
         # 调用详情通过规划索引取最终独白，独白原件不占该页的时间线配额。
         excluded = (
@@ -595,6 +596,7 @@ def register_timeline_routes(
         ]
         return {
             "summary": summary,
+            "window_start": since.isoformat(),
             "records": items,
             "next_before_id": (
                 records[0].id if after is None and len(records) == bounded_limit else None

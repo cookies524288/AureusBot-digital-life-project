@@ -17,6 +17,7 @@ export interface TimelineRecord {
 
 export interface TimelinePage {
   summary: Record<string, string>;
+  window_start?: string;
   records: TimelineRecord[];
   next_before_id: number | null;
   since_id: number;
@@ -67,11 +68,26 @@ export function formatRecordTime(time: string): string {
   return `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
 }
 
+function microseconds(iso: string) {
+  // Python timestamps can distinguish records within the same JavaScript millisecond.
+  const fraction = iso.match(/\.(\d+)/)?.[1] ?? '';
+  return Date.parse(iso) * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
+}
+
 export function mergeTimelinePages(older: TimelinePage, current: TimelinePage): TimelinePage {
+  let start = current.window_start;
+  if (older.window_start && (!start || microseconds(older.window_start) > microseconds(start))) {
+    start = older.window_start;
+  }
+  const cutoff = start ? microseconds(start) : undefined;
   const uniqueRecords = new Map<number, TimelineRecord>();
-  for (const record of [...older.records, ...current.records]) uniqueRecords.set(record.id, record);
+  for (const record of [...older.records, ...current.records]) {
+    if (cutoff !== undefined && microseconds(record.time) < cutoff) continue;
+    uniqueRecords.set(record.id, record);
+  }
   return {
     ...current,
+    window_start: start,
     records: [...uniqueRecords.values()].sort((left, right) => left.id - right.id),
     next_before_id: older.next_before_id,
   };

@@ -1044,12 +1044,28 @@ def test_empty_timeline_has_no_boundary_or_next_page(rig: Rig) -> None:
     data = rig.client.get("/api/timeline").json()
     assert data == {
         "summary": {},
+        "window_start": (NOW - timedelta(hours=24)).isoformat(),
         "records": [],
         "next_before_id": None,
         "since_id": 0,
         "has_more": False,
         "context": {"message_limit": 2, "boundary_id": None},
     }
+
+
+def test_incremental_page_exposes_same_inclusive_time_boundary_as_full_read(rig: Rig) -> None:
+    rig.log_in()
+    expired = rig.timeline.append("message", "expired", ActorType.USER)
+    rig.clock.advance(timedelta(microseconds=1))
+    boundary = rig.timeline.append("message", "at boundary", ActorType.USER)
+    rig.clock.advance(timedelta(hours=1))
+    current = rig.timeline.append("message", "current", ActorType.USER)
+    delta = rig.client.get("/api/timeline", params={"hours": 1, "since_id": boundary.id}).json()
+    full = rig.client.get("/api/timeline", params={"hours": 1}).json()
+    assert delta["window_start"] == full["window_start"] == boundary.timestamp.isoformat()
+    assert [item["id"] for item in full["records"]] == [boundary.id, current.id]
+    assert [item["id"] for item in delta["records"]] == [current.id]
+    assert expired.id in {row.id for row in rig.timeline.query(TimelineQuery(limit=10))}
 
 
 def test_timeline_since_id_returns_only_new_in_order(rig: Rig) -> None:

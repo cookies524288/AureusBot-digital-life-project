@@ -113,6 +113,24 @@ describe('时间线真实接口与显示合同', () => {
     expect(refreshed.summary.all).toBe('新摘要');
   });
 
+  test('追新和迟到的老页都使用服务器最新时间下界并保留边界记录', async () => {
+    const window_start = '2026-11-29T04:00:00.000001+00:00';
+    const cached = page([1, 2], { next_before_id: 1, records: [
+      record(1), record(2, 'message', { time: window_start }),
+    ] });
+    const delta = page([3], { window_start, summary: { all: '新摘要' },
+      records: [record(3, 'message', { time: '2026-11-29T12:01:00+08:00' })] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(delta)));
+    const result = await refreshTimeline(cached, 1, 100, new AbortController().signal);
+    expect(result.records.map(item => item.id)).toEqual([2, 3]);
+    expect(result.summary).toEqual(delta.summary);
+    expect(result.since_id).toBe(3);
+    expect(result.next_before_id).toBe(1);
+    const late = mergeTimelinePages(cached, result);
+    expect(late.records).toEqual(result.records);
+    expect(late.summary).toEqual(delta.summary);
+  });
+
   test('追新期间加载出的老页不会被迟到的追新结果覆盖', async () => {
     const pending = deferredResponse();
     vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise));
