@@ -7,6 +7,14 @@ export default defineConfig({
   base: '/console/',
   plugins: [react(), {
     name: 'aureus-startup-html',
+    config({ build }) {
+      // Alternate HTML entries are standalone fixtures and must not import the console.
+      const input = build?.rollupOptions?.input ?? 'index.html'
+      if (input !== 'index.html') return
+      // Claim shell dependencies first so the remaining shared controls load with lazy routes.
+      const manualChunks = { index: ['./index.html'], controls: ['./src/ui/index.ts'] }
+      return { build: { rollupOptions: { output: { manualChunks } } } }
+    },
     transformIndexHtml: { order: 'post', handler(html) {
       const shell = readFileSync(new URL('../../aureus/web/static/startup-shell.html', import.meta.url), 'utf8')
       return html.replace('<!-- startup-shell -->', () => shell)
