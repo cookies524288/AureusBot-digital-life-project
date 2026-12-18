@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Learning scope, session opt-in and card hover | D410 | [3.250](tasks/3.250.md) |
 | Communication and documentation languages | D409 supersedes D393 | [Project language](../AGENTS.md#project-language-d409) |
 | Pixel paper details, route focus and pencil | D408 | [3.249](tasks/3.249.md) |
 | Console layout, shared actions and viewport-sized emoji pages | D407 | [3.248](tasks/3.248.md) |
@@ -103,3 +104,7 @@ The maintainer chose the original pixel paper and both palettes. Refine paper de
 ### D409 · Use Chinese for collaboration and English for documentation (2026-12-18)
 
 This supersedes D393. The maintainer prefers to discuss work in Chinese while keeping project documentation consistent in English. Use Chinese for conversations, progress updates, issues, pull requests, reviews, and commit messages. Write task documents, progress logs, handoffs, decisions, and inline documentation in English. Keep the root `README.md` and user-facing UI text in Chinese. Preserve historical records and runtime language behavior.
+
+### D410 · Share learning scopes and expose session opt-in (2026-12-18)
+
+Use one directory for expressions and jargon. The catalog is global and a session filters by source. Remove the redundant sharing-group category. Replace the D337 bulk-disable entry point in these lists with the existing session learning permission. This lets the maintainer stop future learning without changing existing records or recall. Update only that field to preserve unrelated session edits. Keep D330 card lift independent of layout positioning so sticky cards rise like ordinary cards. See [3.250](tasks/3.250.md).
