@@ -2,9 +2,7 @@
 
 ## Current baseline and pending acceptance
 
-[3.249](tasks/3.249.md) passed offline acceptance on local main through `330e1e80`. The 371 frontend tests passed and the build reproduced 148 release files. All 52 targeted checks passed across runs. Two cold development-server fixtures needed a repeat, with unchanged limits.
-
-After restarting the root `Aureus.exe`, the maintainer should compare title focus and sharp staggered content across overview, QQ, people and learning, then check the pencil beside delete in the vault and model rows. Check both palettes. Custom packs can replace the built-in icon and motion. No agent restart or production data access.
+The maintainer accepted [3.249](tasks/3.249.md) on 2026-12-18. The console build at `330e1e80` reproduced 148 release files. All 371 frontend tests and 52 targeted checks passed across runs. Two cold development-server fixtures needed a repeat with unchanged limits.
 
 [3.248](tasks/3.248.md) passed offline acceptance on local main through `b2b60618`. The console build reproduces 148 files. The 371 frontend tests, 25 browser cases and 33 additional layout, asset and browser checks passed. A picture-memory and a vault first-paint sample exceeded the 1 s target in earlier runs and passed on repeat. Keep the existing budgets. This does not close the earlier Phase G observation.
 
