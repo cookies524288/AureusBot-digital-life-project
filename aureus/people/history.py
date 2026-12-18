@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from aureus.people import profile_aliases, profile_maintenance, profile_refresh
+from aureus.people import history_keys, profile_aliases, profile_maintenance, profile_refresh
 from aureus.people.history_schema import init_schema as init_schema
 from aureus.people.history_schema import open_flow as open_flow
 from aureus.people.profile_aliases import ProfileAliases
@@ -1229,14 +1229,6 @@ def for_recall(
     return profiles + [_entry(row) for row in rows]
 
 
-def _person_id(conn: sqlite3.Connection, instance: str, key: str | None) -> int | None:
-    row = conn.execute(
-        "SELECT person_id FROM historical_person_keys WHERE instance = ? AND person_key = ?",
-        (instance, key),
-    ).fetchone()
-    return row["person_id"] if row is not None else None
-
-
 def _bind_account(
     conn: sqlite3.Connection,
     record: HistoricalRecord,
@@ -1245,24 +1237,18 @@ def _bind_account(
     if not record.kind.is_profile or record.account is None or not all(record.account):
         return None
     person_id = meet(*record.account, (record.name or "").strip() or None)
-    if record.subject_key:
-        existing = _person_id(conn, record.instance, record.subject_key)
-        if existing is not None and existing != person_id:
-            raise PeopleError("迁移人物键对应多个不同的人物档案")
-        conn.execute(
-            "INSERT INTO historical_person_keys VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-            (record.instance, record.subject_key, person_id),
-        )
+    if not history_keys.bind(conn, record.instance, record.subject_key, person_id):
+        raise PeopleError("迁移人物键对应多个不同的人物档案")
     return person_id
 
 
 def _resolve(
     conn: sqlite3.Connection, record: HistoricalRecord, account_owner: int | None
 ) -> tuple[int | None, int | None, str | None]:
-    subject = account_owner or _person_id(conn, record.instance, record.subject_key)
+    subject = account_owner or history_keys.person_id(conn, record.instance, record.subject_key)
     if record.kind.is_profile:
         return subject, None, "missing_account" if subject is None else None
-    other = _person_id(conn, record.instance, record.other_key)
+    other = history_keys.person_id(conn, record.instance, record.other_key)
     if record.kind is HistoricalKind.RELATION and (subject is None or other is None):
         return None, None, "unresolved_relation_endpoint"
     if (record.subject_key and subject is None) or (record.other_key and other is None):

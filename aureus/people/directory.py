@@ -16,7 +16,7 @@ from typing import Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, write_transaction
-from aureus.people import bundle_profiles, history, overview_queries, profile_aliases
+from aureus.people import bundle_profiles, history, history_keys, overview_queries, profile_aliases
 from aureus.people.affinity import AffinityBook
 from aureus.people.history import (
     HistoricalEntry,
@@ -197,55 +197,26 @@ class PeopleDirectory:
         if not memory_key.startswith(prefix):
             return None
         with closing(open_connection(self._db_path, read_only=True)) as conn:
-            row = conn.execute(
-                "SELECT person_id FROM historical_person_keys "
-                "WHERE instance = ? AND person_key = ?",
-                (instance, memory_key.removeprefix(prefix)),
-            ).fetchone()
-        return int(row[0]) if row else None
+            return history_keys.person_id(conn, instance, memory_key.removeprefix(prefix))
 
     def memory_person_keys(self, person_id: int) -> tuple[str, ...]:
         """返回本机人物键及已归属该人物的迁入来源键，供按说话人检索。"""
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
             group = self.linked_person_ids(person_id, connection=conn) or (person_id,)
-            return self._memory_keys(conn, group)
+            return history_keys.memory_keys(conn, group)
 
     def window_memory_person_keys(self, person_ids: Sequence[int]) -> tuple[str, ...]:
         """群聊窗口只取在场人物本人名下的本机键和迁入键。"""
         with closing(open_connection(self._db_path, read_only=True)) as conn:
-            return self._memory_keys(conn, person_ids)
-
-    @staticmethod
-    def _memory_keys(conn: sqlite3.Connection, person_ids: Sequence[int]) -> tuple[str, ...]:
-        placeholders = ",".join("?" for _ in person_ids)
-        rows = conn.execute(
-            "SELECT instance, person_key FROM historical_person_keys "
-            f"WHERE person_id IN ({placeholders}) ORDER BY person_id, instance, person_key",
-            person_ids,
-        )
-        keys = [f"aureus:{member}" for member in person_ids]
-        keys.extend(f"maibot:{instance}:{key}" for instance, key in rows)
-        return tuple(dict.fromkeys(keys))
+            return history_keys.memory_keys(conn, person_ids)
 
     def mapped_memory_subjects(self, person_id: int) -> tuple[tuple[str, str], ...]:
         """按当前账号及 D192 关联组读取明确归属的迁入实例与主体键。"""
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
             group = self.linked_person_ids(person_id, connection=conn)
-            if not group:
-                return ()
-            placeholders = ",".join("?" for _ in group)
-            return tuple(
-                (row["instance"], row["person_key"])
-                for row in conn.execute(
-                    f"""SELECT instance, person_key FROM historical_person_keys mapping
-                    WHERE person_id IN ({placeholders}) AND EXISTS (
-                        SELECT 1 FROM accounts WHERE accounts.person_id = mapping.person_id
-                    ) ORDER BY instance, person_key""",
-                    group,
-                )
-            )
+            return history_keys.mapped_subjects(conn, group)
 
     def linked_person_ids(
         self, person_id: int, *, connection: sqlite3.Connection | None = None
