@@ -40,6 +40,7 @@ from aureus.web import (
     WebAuth,
     create_app,
 )
+from aureus.web.chat_api import MAX_CHAT_RECOVERY_LIMIT, MAX_HISTORY_LIMIT
 from aureus.web.config_files import ConfigService
 from aureus.web.inbox_retention_api import register_inbox_retention_routes
 from aureus.web.memory_graph_api import register_memory_graph_grant_routes
@@ -52,7 +53,6 @@ from aureus.web.people_api import register_people_routes
 from aureus.web.plugin_ui import register_plugin_manifest_routes
 from aureus.web.recall_tuning_api import register_recall_tuning_routes
 from aureus.web.resource_api import register_resource_routes
-from aureus.web.server import MAX_CHAT_RECOVERY_LIMIT, MAX_HISTORY_LIMIT
 from aureus.web.settings import SettingsService
 from tests.database_fixtures import prepare_test_database
 from tests.web.test_settings_api import ORIGINAL as IDENTITY_TOML

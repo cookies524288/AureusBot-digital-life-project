@@ -4826,7 +4826,7 @@
     },
     "/api/history": {
       "get": {
-        "description": "读取最新私聊，或从已见序号之后按顺序补读（D84）。",
+        "description": "Read the latest private messages or recover after a known record (D84).",
         "operationId": "history_api_history_get",
         "parameters": [
           {
