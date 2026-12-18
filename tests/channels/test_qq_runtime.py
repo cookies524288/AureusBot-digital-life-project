@@ -560,9 +560,12 @@ async def test_qq_chat_entry_learns_once_and_recalls_across_group_and_private(
     fake.reply_with.clear()
     store = LanguageStore(paths.database_file)
     request_log = tmp_path / "organ-requests.jsonl"
+    comments = [f"跑步第 {number} 场：GG，月兔冲线。" for number in range(101, 112)]
+    # D419 removes a platform mention, but the same characters typed by the author stay.
+    comments[1] = "@9000 " + comments[1]
     samples = [
-        event(number, 2100, mention_bot(f"跑步第 {number} 场：GG，月兔冲线。"), group=GROUP)
-        for number in range(101, 112)
+        event(number, 2100, mention_bot(comment), group=GROUP)
+        for number, comment in enumerate(comments, 101)
     ]
     async with asyncio.timeout(60), serve(fake.handle, "127.0.0.1", 0) as server:
         qq_port = server.sockets[0].getsockname()[1]
@@ -642,6 +645,11 @@ token_key = "{TOKEN_ENV}"
     assert [message.metadata["source_message_id"] for message in inbound] == [
         *(f"9000:{number}" for number in range(101, 113)),
     ]
+    assert [message.content for message in inbound] == [
+        *(f"@9000 {comment}" for comment in comments),
+        "@9000 gg，来聊跑步。",
+    ]
+    assert all(message.metadata["mentioned"] is True for message in inbound)
     evidence_ids = tuple(message.id for message in inbound[:10])
     expression = store.entries(LanguageKind.EXPRESSION)
     assert [(entry.text, entry.count, entry.evidence_ids) for entry in expression] == [
@@ -653,10 +661,21 @@ token_key = "{TOKEN_ENV}"
     ]
 
     requests = [json.loads(line) for line in request_log.read_text(encoding="utf-8").splitlines()]
+    for task in ("plan", "reply"):
+        group_requests = [
+            request
+            for request in requests
+            if request["task"] == task and request["in_reply_to_inbox_ids"] == [inbound[1].id]
+        ]
+        assert group_requests
+        assert all(
+            "@9000 @9000 跑步第 102 场：GG，月兔冲线。" in request["prompt"]
+            for request in group_requests
+        )
     for task in ("learn_style", "learn_jargon"):
         [batch] = [request["samples"] for request in requests if request["task"] == task]
         assert batch == [
-            {"id": number, "text": row.content} for number, row in enumerate(inbound[:10], 1)
+            {"id": number, "text": comment} for number, comment in enumerate(comments[:10], 1)
         ]
     private_requests = {
         request["organ"]: request

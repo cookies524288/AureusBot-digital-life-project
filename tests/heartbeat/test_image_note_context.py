@@ -143,25 +143,33 @@ async def test_history_projection_and_cache_are_idempotent(rig: Rig) -> None:
 @pytest.mark.asyncio
 async def test_untrusted_captions_are_scoped_context_only(rig: Rig) -> None:
     row = _save(rig.inbox, "m1", "我住在晴桂巷。")
+    forwarded = "转发作者的合成照片"
+    assert rig.inbox.save_image_note(row.id, row.perception, 2, InboxImageNote("vlm", forwarded))
+    history = ChatHistory(rig.timeline, rig.inbox, lambda key: key == rig.key)
+    [visible], _ = history.inbox_page(rig.key, None, 1)
+    assert _CAPTION in visible.content and forwarded in visible.content
     rig.add("m2", "我明白了。")
     rig.add("other", "其他会话", recipient="999", image=True)
     window = rig.window()
     raw = summary_material(window, "模拟助手")
     material = json.loads(raw)
     assert material["messages"][0]["content"] == row.perception.content
+    assert material["image_evidence_catalog"] == [{"message_id": "m1", "component_path": "1"}]
     assert material["image_context"] == [
         {
             "message_id": "m1",
-            "component_path": str(position),
+            "component_path": "1",
             "untrusted_description": _CAPTION,
             "can_be_evidence": False,
         }
-        for position in (1, 2)
     ]
+    assert forwarded not in raw
     assert all(note.value not in raw for note in _NOTES if note.value != _CAPTION)
     assert "其他会话" not in raw and "ordinary" not in raw
     with pytest.raises(ValueError):
         parse_delta(_answer("海棠小镇", _CAPTION, image=("m1", "1")), window)
+    with pytest.raises(ValueError, match="图片"):
+        parse_delta(_answer("晴桂巷", "我住在晴桂巷", image=("m1", "2")), window)
     requests: list[OrganRequest] = []
 
     async def propose(request: OrganRequest) -> OrganResponse:
@@ -170,7 +178,8 @@ async def test_untrusted_captions_are_scoped_context_only(rig: Rig) -> None:
 
     assert (await rig.runner.run(propose, _PREFERENCE)).completed
     [request] = requests
-    assert request.organ_id == "summarizer" and request.prompt.count(_CAPTION) == 2
+    assert request.organ_id == "summarizer" and request.prompt.count(_CAPTION) == 1
+    assert forwarded not in request.prompt
     assert "untrusted_description" in request.prompt and "不可信" in request.prompt
     assert rig.inbox.save_image_note(row.id, row.perception, 1, InboxImageNote("vlm", "新说明"))
     [hit] = rig.index.search(["晴桂巷"], (), 5, summary_scope=rig.scope)
