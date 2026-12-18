@@ -1,22 +1,30 @@
 # Phase 3 handoff
 
-## Current baseline
+## Round Closure Summary
 
-- [3.246](tasks/3.246-governance.md) is active. A–E passed offline. F/G remain under acceptance. [7a2e8346](tasks/3.246-governance.md#acceptance-review-through-7a2e8346) includes the planner type-check repair, installed-wheel drill, safe cold-thumbnail eviction and WAL measurements. Local type checking passed in 63.45 s. `d2a424e1` implements [D404](10-decisions.md) with migration 0024 for user-visible unread counts. It preserves the existing read cursor, visibility and original messages. The million-message list P95 fell from 753.8 to 356.0 ms. Across three reopens the upgraded package reproduced all 84 result rows from the three old views. The million-message upgrade took 5.33 s with backup and added 9.35 MiB.
-- The [governance task](tasks/3.246-governance.md#acceptance-review-of-d404-on-d2a424e1) records package hashes, Windows versions, recovery drills and measured performance. The candidate passed 163 migration and inbox checks and the isolated installed-package rollback exercise. The independent console passed 365 tests and matched all 182 files. D403 gives standing approval to run or rerun the manual Windows quality workflow. Automatic runs remain subject to D387. Access GitHub through the local proxy on port 7897.
+2026-12-18 · The maintainer closed this round of 3.246 for a return to Phase 3 feature work. This decision supersedes earlier instructions to continue acceptance now. Release approval remains open.
+
+### Verified & Closed
+
+A–E and the deterministic Phase F repairs are closed for this round. [Windows run 50216258769](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/50216258769) tested clean `main` at `b774ee169e7f94ab47435fa44ec24176b27638b2`. The independent console check, offline installation of 91 packages, fresh schema, 0023 → 0024 upgrade, reopen, snapshot restore and strict release report passed. The two wheel builds and corresponding 1,089-file source archives agreed. The downloaded report matched the commit, with zero HTTP errors and a peak write hold of 70.57 ms.
+
+| Evidence for run 50216258769 | SHA-256 |
+|---|---|
+| Release wheel | `7e083c0252a2e555697758244c64b7c04c1c456240d4e0af661a480306306897` |
+| Installed companion source | `b3b502f6285bde045fa2d82ff0684271f4ef7285b70786ffed16d83c2a9311d6` |
+| Downloaded `release-gate.json` | `7fd214267bdfca3e8a844b792ffa0876a07ec51e026c866f0658d86b73cf7a60` |
+| GitHub artifact archive, as reported by GitHub | `488a03d086521663b3c29efe9c6ddf40a9d230a1501873ea51e8f464d580077a` |
+
+### Explicitly Deferred / Maintainer-Owned
+
+- **Phase G remains unverified on this candidate.** The full run failed with 6,643 passed, one failed and two skipped. The 1280 px Graph first paint took 1,311 ms against 1,000 ms in `test_console_graph_text_handoff_routes_auth_and_navigation`. Keep this as an open timing observation. No deterministic local defect was established. No waiver, repair or rerun. The [previous full pass on 48be1434](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/50106684911) applies only to `48be1434c6a3d525bae2ff64cc94c256eba6519d`.
+- **Phase F on `f6db5809563337b3e42fd5e2cf228ac69d322e05`** — “sampling tracked; strict 250ms write-hold tail unresolved and deferred”. At 13:23 JST, the first 118 of 1,440 minutes had 860,884 requests, zero HTTP or write failures, seven over-budget minutes and a 2,877.30 ms peak hold. The original run was active at the snapshot. No final `check_soak --strict` result was available. Production SQLite settings and both budgets remain unchanged.
+- After the remaining Phase 3 features are complete, revisit formal 24-hour, 72-hour and seven-day acceptance and any policy review of foreground versus background write holds. The maintainer owns the live worker health URL, clean-machine installation and upgrade, real-device acceptance, final legal license sign-off and release authorization.
+
+## Next work and evidence
+
+Resume Phase 3 feature work. The [governance record](tasks/3.246-governance.md#round-closure-summary) lists the closed revisions and the partial sample digest. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`. The existing observer records the benchmark and strict review exits separately. Do not start further 3.246 trials this round.
+
+- D403 gives standing approval to dispatch manual Windows quality runs without asking. D387 still governs automatic checks. Use the local GitHub proxy on port 7897.
+- On maintainer restart of the root `Aureus.exe`, check migration, inbox counts, previews, recalls, avatars and both learning lists. Preserve backups. Agents must not launch the installed instance or inspect private data.
 - D402 shared natural recall count was accepted. D401 memory and learning reliability awaits maintainer acceptance. Earlier task files were removed in `818b56a8`. The [D401 record](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/memory-learning-reliability.md) and [supplemental history](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md) are pinned to the last revision containing them.
-
-## Pending acceptance
-
-1. [Windows run 50216258769](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/50216258769) targets `b774ee16`. The [browser review](tasks/3.246-governance.md#browser-acceptance-review-on-b774ee16) covers deterministic expiry at the restore request and grouped console controls. Two builds each passed all 365 frontend tests. The 144 files matched. The Inbox now needs 12 JavaScript files instead of 31. Check the full Windows suite and its separate strict report independently.
-2. [Windows checks on b4cb6f32 and f6db5809](tasks/3.246-governance.md#windows-acceptance-on-b4cb6f32-and-f6db5809) passed the installed-package drill and strict reports but failed browser cases. The [earlier passing Windows result](tasks/3.246-governance.md#verified-windows-result-on-48be1434) on `48be1434` covers an older revision. Local synthetic artifacts are under `E:/Temp/aureus-3246-3c07e7f1`.
-3. The [learning list review](tasks/3.246-governance.md#acceptance-review-of-both-learning-catalogs-on-f6db5809) records the unfiltered jargon optimization, single expression catalog query and safe handling of huge offsets. With one million messages the revised lists passed the serial target twice. One of two concurrent trials missed the 250 ms write target at 265.69 ms. A new 24-hour run started at 11:24:25 JST on 2026-12-18 in `soak-f6db5809` under the artifact directory. Window 25 already missed the write limit. Let the run finish. Inspect `day1.jsonl`, `day1.exit`, `day1-check.json`, `day1-check.exit` and `windows-samples.csv`. Verify live processes using the two PID files before resuming. Preserve the existing evidence.
-4. The [24-hour run on 6562a135](tasks/3.246-governance.md#f-interrupted-endurance-run-on-6562a135) ended early. Keep `soak-6562a135/day1.jsonl`, its separate `windows-samples.csv` and synthetic database intact. Strict review correctly rejected 561/1,440 windows. The partial report already had 68 over-budget minutes and a 4.10 GB WAL. Retain the older failed `E:/Temp/aureus-soak-fd5ff5c9/.release-gate/day1.jsonl` too. D405 trials on `48be1434` returned busy on all 35 checkpoint attempts. Keep the production settings. See [results and recovery](tasks/3.246-governance.md#acceptance-review-of-d405-on-48be1434) and `d405/series-sd2kjsxt` under the artifact directory. Keep WAL, NORMAL, automatic checkpoints and all timing limits unchanged. Complete fresh 24-hour, 72-hour and seven-day trials sequentially and preserve exit codes.
-5. Verify the final delivery including worker health on an isolated candidate, clean-machine install, upgrade and rollback, licenses and corresponding source. The independent runner uses a locked cache. The no-cache wheelhouse drill used the development machine. Synthetic worker restarts do not establish deployed health. Use [verification instructions](11-dev-guide.md) and the [handbook](handbook/README.md).
-6. The maintainer should restart the root `Aureus.exe`, verify migration and startup, open busy inboxes and check unread counts, recalls, previews, avatars and paging through both learning lists. For D401, observe eligible recall under load, quiet nighttime consolidation, stale jargon removal, saved pictures before and after indexing, and independent expression and jargon counts in opted-in conversations. The default system opening remains under observation.
-
-## Pitfalls
-
-- Use synthetic data, fake organs and independent build directories only. Do not access private homes, secrets, real models or local MaiBot data. Do not launch or restart the installed instance.
-- D392 migrations protect schema changes and version markers together. Preserve verified backups and do not assume a partially upgraded database is a baseline. Downgrading 0024 removes only the index. The D401 support table protects jargon evidence, and older versions cannot represent populated support.
-- `scripts.check_soak --strict` requires complete failure counts and the existing 250 ms hold limit. Missing historical counters cannot prove success. Writer CPU and elapsed time have different precision. The final window includes shutdown. The Windows working set differs from the traced Python heap.
