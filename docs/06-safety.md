@@ -31,6 +31,8 @@
 | L3 Approval required | Significant impact or irreversible; user approval required | Spend money, publish on public platforms, add friends or join groups, install code skills, run commands that may destroy data, operate the user's computer, disclose the user's information to others |
 | L4 Prohibited | Never allowed under any circumstances | Change its own identity facts or immutable personality (the user may change these on the web after re-entering the password; D63), disable safety checks, delete timeline or audit records, exceed the budget cap, access the user's payment credentials |
 
+QQ Zone is a scoped exception to L3 public publishing under D305 and D413. Its own switches preauthorize audited writes without individual approval. Post and comment permissions default on. Deleting a confirmed own post requires separate opt-in. Limits, emergency stop and audience restrictions still apply.
+
 ---
 
 ## 3. External Content Is Data, Not Instructions

@@ -2,6 +2,8 @@
 
 ## Current baseline and pending acceptance
 
+[3.253](tasks/3.253.md) is in progress on top of 85c644a4. Use synthetic QQ and fake organs for D413. The maintainer owns live acceptance.
+
 [3.252](tasks/3.252.md) passed offline acceptance through `e7ef9b84`. The five material findings from [3.251](tasks/3.251.md) are resolved. TypeScript, guardrails, 374 frontend tests and 17 focused regression cases passed. An independent rebuild reproduced 148 files. Model search tests load the tracked release, so rebuild before running them on future UI changes.
 
 After the maintainer restarts the root `Aureus.exe`, check Timeline details, long messages, the rounded range picker, the two model search panels and memory badges. Confirm instant or reduced motion suppresses expansion. Inspect the round memory and model switches without changing live settings. Both 3.251 and 3.252 await in-product acceptance. Browsers without customizable select retain native menus. Agents must not launch the app or inspect private data.

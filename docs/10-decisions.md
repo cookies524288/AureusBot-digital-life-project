@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| QQ Zone publishing, freshness and directed replies | D413 | [3.253](tasks/3.253.md) |
 | Shared console materials and disclosure motion | D412 | [3.252](tasks/3.252.md) |
 | Shared single-select picker and round switches | D411 | [3.251](tasks/3.251.md) |
 | Learning scope, session opt-in and card hover | D410 | [3.250](tasks/3.250.md) |
@@ -118,3 +119,7 @@ The closed field already has rounded corners. Style the open single-select picke
 ### D412 · Consolidate console materials and expansion motion (2026-12-18)
 
 Complete the five D411 audit findings. Keep theme-aware assets and the compact variants that fit dense layouts. Share the visual parts of the pickers while preserving their different selection models. Use the existing control-feedback preset for disclosure height, reveal and menu opening. A single owner for each effect keeps native and controlled interactions consistent and respects instant and reduced motion. See [3.252](tasks/3.252.md).
+
+### D413 · Make QQ Zone participation optional and address replies explicitly (2026-12-18)
+
+Supersedes D300/D305 for post and comment defaults. Both start enabled without individual approval. Preserve explicit restrictions, quotas, emergency stop and private audit. Keep deletion separately opt-in so enabling publication by default cannot grant deletion. A visit may end silently. Prefer a like when appropriate and reserve posts for a genuine observation or thought grounded in a real source. Separate replies from top-level comments in the Planner and check the returned parent identity. Show publication times and discourage browsing beyond seven days while preserving recent replies to older posts. See [3.253](tasks/3.253.md).
