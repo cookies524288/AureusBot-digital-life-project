@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -163,8 +164,15 @@ async def _collect_candidates(self: Heartbeat, now: datetime) -> list[ProactiveC
         )
     inbox = self._platform_inbox
     config = self._initiative.config
+    affinities: dict[ConversationKey, int] = {}
     if inbox is not None and (config.allow_friends or config.allow_groups):
-        conversations = await asyncio.to_thread(inbox.store.list_conversations)
+        conversations = await asyncio.to_thread(
+            inbox.store.list_conversations,
+            include_affinity=self._config.conversation_affinity_enabled,
+        )
+        affinities = {
+            row.key: row.conversation_affinity for row in conversations if row.key.platform == "qq"
+        }
         candidates.extend(
             await asyncio.to_thread(
                 platform_candidates,
@@ -177,7 +185,9 @@ async def _collect_candidates(self: Heartbeat, now: datetime) -> list[ProactiveC
             )
         )
     return [
-        candidate
+        replace(
+            candidate, conversation_affinity=affinities.get(social_scope(candidate.destination), 0)
+        )
         for candidate in candidates
         if not self._reply_outbox.has_pending(candidate.destination)
     ]

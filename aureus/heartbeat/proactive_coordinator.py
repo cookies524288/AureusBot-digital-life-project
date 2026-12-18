@@ -254,7 +254,7 @@ class ProactiveCoordinator:
             replace(
                 candidate,
                 reasons=reasons,
-                score=len(reasons) + (affinity or 0.0) / 100.0,
+                personal_affinity=affinity or 0.0,
                 finding_id=finding.id if finding is not None else None,
                 reflection_id=reflection.id
                 if reflection is not None and config.share_reflection_independently

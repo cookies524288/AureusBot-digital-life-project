@@ -123,6 +123,8 @@ config_version = 1
 # lobby_idle_wakeup_minutes = 15
 # 白日唤醒统一收口到自然醒来进大厅。
 # unified_lobby_wakeup_enabled = true
+# Prefer QQ conversations with higher affinity when initiating a chat.
+# conversation_affinity_enabled = true
 # planner_subagent_organ = ""
 # planner_subagent_async_enabled = true
 # planner_subagent_max_concurrent_per_session = 3

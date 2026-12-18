@@ -30,10 +30,11 @@ class PlatformConversationEntry:
     has_mention_or_special: bool = False
     last_message_preview: str | None = None
     last_timestamp: datetime | None = None
+    conversation_affinity: int | None = None
 
     def to_tool_entry(self) -> dict[str, object]:
         """提供可导航地址和简短收件箱信息。"""
-        return {
+        entry: dict[str, object] = {
             "platform": self.key.platform,
             "kind": "private" if self.key.kind == "local" else self.key.kind,
             "recipient_id": self.key.recipient_id,
@@ -44,6 +45,9 @@ class PlatformConversationEntry:
             "last_timestamp": self.last_timestamp.isoformat() if self.last_timestamp else None,
             "temporary_group_id": self.key.temporary_group_id,
         }
+        if self.conversation_affinity is not None:
+            entry["conversation_affinity"] = self.conversation_affinity
+        return entry
 
 
 @dataclass(frozen=True)
@@ -80,11 +84,14 @@ class PlatformDirectory:
         allows: Callable[[ConversationKey], bool],
         special_accounts: Callable[[], Iterable[tuple[str, str]]],
         local: Callable[[], Awaitable[PlatformConversationEntry | None]],
+        *,
+        conversation_affinity_enabled: bool = True,
     ) -> None:
         self._inbox = inbox
         self._allows = allows
         self._special_accounts = special_accounts
         self._local = local
+        self._conversation_affinity_enabled = conversation_affinity_enabled
         self._platforms: dict[str, _Platform] = {}
         self._rosters: dict[str, tuple[dict[ConversationKey, str], tuple[str, ...]]] = {}
 
@@ -101,10 +108,13 @@ class PlatformDirectory:
     def _read_inbox(
         self,
         special_accounts: tuple[tuple[str, str], ...],
+        include_affinity: bool,
     ) -> dict[ConversationKey, PlatformConversationEntry]:
         if self._inbox is None:
             return {}
-        rows = self._inbox.list_conversations(include_preview=True)
+        rows = self._inbox.list_conversations(
+            include_preview=True, include_affinity=include_affinity
+        )
         priority = {
             key
             for key, *_ in self._inbox.list_mention_conversations(
@@ -119,13 +129,18 @@ class PlatformDirectory:
                 row.key in priority and row.unread_count > 0,
                 row.last_message_preview,
                 row.last_timestamp,
+                row.conversation_affinity if include_affinity else None,
             )
             for row in rows
         }
 
-    async def local_entries(self) -> dict[ConversationKey, PlatformConversationEntry]:
+    async def local_entries(
+        self, *, include_affinity: bool = False
+    ) -> dict[ConversationKey, PlatformConversationEntry]:
         """读收件箱和本地网页来源，网络名单不会阻塞未读角标。"""
-        entries = await asyncio.to_thread(self._read_inbox, tuple(self._special_accounts()))
+        entries = await asyncio.to_thread(
+            self._read_inbox, tuple(self._special_accounts()), include_affinity
+        )
         if (local := await self._local()) is not None:
             entries[local.key] = local
         return {
@@ -145,9 +160,10 @@ class PlatformDirectory:
         self, platform: str, *, read_roster: bool = True
     ) -> ConversationDirectory:
         """合并实时名单与收件箱。名单失败时保留已有会话并说明来源。"""
+        include_affinity = platform == "qq" and self._conversation_affinity_enabled
         entries = {
             key: entry
-            for key, entry in (await self.local_entries()).items()
+            for key, entry in (await self.local_entries(include_affinity=include_affinity)).items()
             if key.platform == platform
         }
         roster: dict[ConversationKey, str] = {}
@@ -167,8 +183,15 @@ class PlatformDirectory:
             self._rosters[platform] = roster, tuple(notices)
         roster, saved_notices = self._rosters.get(platform, ({}, ()))
         for key, name in roster.items():
-            previous = entries.get(key, PlatformConversationEntry(key, key.recipient_id))
-            entries[key] = replace(previous, display_name=name or previous.display_name)
+            if key in entries:
+                if name:
+                    entries[key] = replace(entries[key], display_name=name)
+            else:
+                entries[key] = PlatformConversationEntry(
+                    key,
+                    name or key.recipient_id,
+                    conversation_affinity=0 if include_affinity else None,
+                )
         epoch = datetime.min.replace(tzinfo=UTC)
         ordered = [entry for entry in entries.values() if self._allows(entry.key)]
         ordered.sort(key=lambda entry: (entry.display_name.casefold(), entry.key.parameters()))
@@ -176,6 +199,7 @@ class PlatformDirectory:
             key=lambda entry: (
                 entry.has_mention_or_special,
                 entry.unread_count > 0,
+                entry.conversation_affinity or 0,
                 entry.last_timestamp or epoch,
             ),
             reverse=True,

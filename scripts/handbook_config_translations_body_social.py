@@ -330,6 +330,11 @@ TRANSLATIONS: dict[str, str] = {
     "白日空闲行为由自然大厅巡检统一规划。": (
         "During daytime, plan idle behavior through natural lobby checks."
     ),
+    "会话亲和度偏好": "Conversation affinity preference",
+    "主动聊天时优先选择亲和度较高的 QQ 会话。关闭后仍显示亲和度。": (
+        "Prefer QQ conversations with higher affinity when initiating a chat. "
+        "The score stays visible when this preference is off."
+    ),
     "工作记忆": "Working memory",
     "把已感知的近期经历和滚动摘要作为对话资料。保存后重启生效。": (
         "Use perceived recent experiences and rolling summaries as conversation context. Takes "

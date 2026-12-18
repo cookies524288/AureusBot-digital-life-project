@@ -25,9 +25,15 @@ class ProactiveCandidate:
     person_id: int | None
     display_name: str
     reasons: tuple[str, ...] = ()
-    score: float = 0.0
+    conversation_affinity: int = 0
+    personal_affinity: float = 0.0
     finding_id: int | None = None
     reflection_id: int | None = None
+
+    @property
+    def score(self) -> tuple[int, int, float]:
+        """Use affinity only to break ties between equally motivated contacts."""
+        return len(self.reasons), self.conversation_affinity, self.personal_affinity
 
     @property
     def channel(self) -> str:

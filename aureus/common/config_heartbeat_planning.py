@@ -445,3 +445,12 @@ class HeartbeatPlanningConfig(BaseModel):
             order=151,
         ),
     ] = True
+    conversation_affinity_enabled: Annotated[
+        bool,
+        meta_field(
+            "会话亲和度偏好",
+            "主动聊天时优先选择亲和度较高的 QQ 会话。关闭后仍显示亲和度。",
+            "heartbeat",
+            order=152,
+        ),
+    ] = True

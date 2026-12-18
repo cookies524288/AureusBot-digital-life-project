@@ -267,6 +267,7 @@ async def test_platform_conversation_list_updates_shared_viewport_and_event(
     try:
         result = await navigation.tool(ListPlatformConversations("web", ListConversations()))
         assert isinstance(result, str) and '"recipient_id": "local"' in result
+        assert "conversation_affinity" not in result and "亲和度" not in result
         snapshot = heart.pseudo_cli_snapshot()
         assert snapshot is not None
         assert snapshot.mode == "lobby"
@@ -380,6 +381,7 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
         if mode == "directory":
             assert "qq 收件箱 · 会话列表" in snapshot.title_bar
             assert "[private] (friend) 未读 2" in snapshot.body_text
+            assert "会话亲和度 0" in snapshot.body_text
         elif mode == "lobby":
             assert "qq 未读 2 条" in snapshot.body_text
         elif page_index:

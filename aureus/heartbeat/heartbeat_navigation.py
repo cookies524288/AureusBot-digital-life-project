@@ -76,6 +76,7 @@ class PlannerNavigation:
             self.allows,
             self._special_accounts,
             self._web_entry,
+            conversation_affinity_enabled=heartbeat._config.conversation_affinity_enabled,
         )
         self.qq_native: QQNativePlatform | None = None
         self.current: PlatformConversationEntry | None = None
@@ -350,6 +351,11 @@ class PlannerNavigation:
         rows = [
             f"{entry['display_name']} [{entry['kind']}] ({entry['recipient_id']}) "
             f"未读 {entry['unread_count']}"
+            + (
+                f" · 会话亲和度 {entry['conversation_affinity']}"
+                if "conversation_affinity" in entry
+                else ""
+            )
             for entry in entries
         ]
         rows.extend(directory.notices)
@@ -687,6 +693,11 @@ class PlannerNavigation:
             priority = "、".join(row.priority) if row is not None else ""
             rows.append(
                 f"{platform} 未读 {count} 条" + (f" · 优先提醒：{priority}" if priority else "")
+            )
+        if "qq" in platforms and host._config.conversation_affinity_enabled:
+            rows.append(
+                "想主动聊天时可用 qq_list_conversations 查看会话亲和度。"
+                "条件相近时优先考虑亲和度高的会话，也可以不打扰。"
             )
         tools = host._conversation.planning._lobby_tools(platforms)
         snapshot = render_lobby_cli(
