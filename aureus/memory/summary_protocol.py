@@ -188,6 +188,33 @@ def _has_final_value(excerpt: str, parts: tuple[str, ...], value: str) -> bool:
     return value in excerpt and all(not _denies(part, value) for part in parts)
 
 
+@dataclass(frozen=True)
+class SummaryEvidence:
+    """Source first, then its optional supporting context, without stored excerpts."""
+
+    locations: tuple[tuple[int, str, tuple[str, ...]], ...]
+    value: str
+    sender_id: str
+
+    def supported_by(self, messages: list[SummaryMessage]) -> bool:
+        """Recheck a changed projection using the original confirmation rules (D419)."""
+        source = messages[0]
+        if not source.is_human or (self.sender_id and source.sender_id != self.sender_id):
+            return False
+        parts = _plain_statements(source)
+        if any(_has_final_value(part, (part,), self.value) for part in parts):
+            return True
+        if len(messages) != 2 or not any(_CONFIRMATION.fullmatch(part) for part in parts):
+            return False
+        context = messages[1]
+        return (
+            not self.sender_id or (context.is_human and context.sender_id == self.sender_id)
+        ) and any(
+            _has_final_value(part, (part,), self.value)
+            for part in _plain_statements(context, context=True)
+        )
+
+
 def _is_copy(text: str, message: SummaryMessage) -> bool:
     original = " ".join(message.content.split()).strip(_BOUNDARY_PUNCTUATION)
     derived = " ".join(text.split()).strip(_BOUNDARY_PUNCTUATION)

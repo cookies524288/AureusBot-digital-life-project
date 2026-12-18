@@ -13,6 +13,7 @@ from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.memory.summary_protocol import (
     PreviousFact,
     SummaryDelta,
+    SummaryEvidence,
     SummaryScope,
     SummaryWindow,
     new_fact_delta,
@@ -21,7 +22,7 @@ from aureus.memory.summary_protocol import (
 
 _REFERENCE_LIMIT = 16
 type WindowCheck = Callable[[Connection, SummaryWindow], bool]
-type EvidenceCheck = Callable[[Connection, SummaryScope, int, str, tuple[str, ...]], bool]
+type EvidenceCheck = Callable[[Connection, SummaryScope, SummaryEvidence], bool]
 type ScopeCheck = Callable[[SummaryScope], bool]
 type PersonForClaim = Callable[[Connection, SummaryScope, str], int | None]
 
@@ -80,10 +81,9 @@ def _locations(row: Row) -> list[tuple[int, str, list[str]]]:
 def _source_exists(
     connection: Connection, scope: SummaryScope, row: Row, check: EvidenceCheck
 ) -> bool:
-    locations = _locations(row)
-    return bool(locations) and all(
-        check(connection, scope, sequence, message_id, tuple(paths))
-        for sequence, message_id, paths in locations
+    locations = tuple((seq, key, tuple(paths)) for seq, key, paths in _locations(row))
+    return bool(locations) and check(
+        connection, scope, SummaryEvidence(locations, row["value"], row["sender_id"])
     )
 
 

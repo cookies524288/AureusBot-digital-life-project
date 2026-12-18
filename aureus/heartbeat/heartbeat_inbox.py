@@ -44,6 +44,7 @@ from aureus.heartbeat.inbox_projection import (
     record_source_kind,
     sender_fields,
 )
+from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import (
     Perception,
@@ -457,7 +458,10 @@ async def _take_in_perceptions(
                 visibility=perception.visibility,
                 metadata=metadata,
             )
-        self._collect_trimmed_learning([record], intake=True)
+        if text := authored_text(perception):
+            self._collect_trimmed_learning(
+                [record.model_copy(update={"content": text})], intake=True
+            )
         received_for_residence |= message_residence is not None
         if inbox_message is not None and inbox is not None and message_residence is None:
             await inbox.store.async_mark_read([inbox_message.id])

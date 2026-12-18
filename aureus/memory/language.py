@@ -40,7 +40,6 @@ from aureus.memory.language_matching import (
     LanguageEntry,
     TermFrequency,
     format_language,
-    is_reference,
     match_jargons,
     normalize,
     select_expressions,
@@ -52,17 +51,18 @@ from aureus.memory.language_online import (
     save_online_term,
 )
 from aureus.memory.language_store import (
-    _EXCLUDED_MARKERS,
     _FREQUENCY_LIMIT,
     _FREQUENCY_TOKEN,
     _LANGUAGE_PUBLISH_BUSY_TIMEOUT_SECONDS,
     _LANGUAGE_SCHEMA,
-    _MEDIA_MARKERS,
     _MIN_TERM_COUNT,
     LanguageKind,
     LanguageProposal,
     LanguageSample,
+    _is_learnable,
     _local_key,
+    _online_text,
+    _supporting_samples,
 )
 from aureus.memory.language_store import (
     BATCH_SIZE as BATCH_SIZE,
@@ -94,51 +94,6 @@ from aureus.memory.language_store import (
 from aureus.memory.language_workbench_store import LanguageWorkbenchStore
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
 from aureus.memory.sqlite import execute_script
-
-
-def _is_learnable(sample: LanguageSample) -> bool:
-    return (
-        bool(normalize(sample.content))
-        and not is_reference(sample.content)
-        and sample.speaker != "SELF"
-        and not any(marker in sample.content for marker in _MEDIA_MARKERS)
-    )
-
-
-def _supporting_samples(
-    proposal: LanguageProposal,
-    samples: dict[int, LanguageSample],
-    presented_content: Mapping[int, str] | None,
-) -> list[LanguageSample]:
-    term, detail = normalize(proposal.text), normalize(proposal.detail)
-    if not term or not detail or len(term) > MAX_TEXT or len(detail) > MAX_DETAIL:
-        return []
-    if term == detail or any(
-        marker in f"{proposal.text} {proposal.detail}" for marker in _EXCLUDED_MARKERS
-    ):
-        return []
-    if is_reference(proposal.text) or is_reference(proposal.detail):
-        return []
-    return [
-        samples[record_id]
-        for record_id in dict.fromkeys(proposal.record_ids)
-        if record_id in samples
-        and term
-        in normalize(
-            samples[record_id].content
-            if presented_content is None
-            else presented_content.get(record_id, "")
-        )
-    ]
-
-
-def _online_text(text: str, limit: int) -> bool:
-    return (
-        0 < len(text) <= limit
-        and any(character.isalnum() for character in text)
-        and not is_reference(text)
-        and not any(marker in text for marker in _EXCLUDED_MARKERS)
-    )
 
 
 def expression_proposals(

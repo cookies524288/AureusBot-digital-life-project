@@ -522,24 +522,6 @@ class InboxStore(InboxQueries):
         ).fetchone()
         return _message(row) if row is not None else None
 
-    @staticmethod
-    def has_learning_original(
-        conversation: ConversationKey,
-        identifier: int,
-        connection: Connection,
-        robot_sender: Callable[[str, str, Connection], bool] | None = None,
-    ) -> bool:
-        """Check original and optional author eligibility without loading the message body."""
-        row = connection.execute(
-            f"""SELECT m.sender_id FROM inbox_messages m JOIN inbox_conversations c
-                    ON c.id = m.conversation_id
-                    WHERE {_KEY} AND m.id = ? AND m.direction = 'incoming'""",
-            (*conversation.parameters(), identifier),
-        ).fetchone()
-        return row is not None and (
-            robot_sender is None or not robot_sender(conversation.platform, row[0], connection)
-        )
-
     def get_visible_image(
         self, conversation: ConversationKey, identifier: int, position: int
     ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -38,6 +38,8 @@ from aureus.memory.language_matching import (
     JargonStatus,
     LanguageAuthor,
     LanguageEntry,
+    is_reference,
+    normalize,
 )
 from aureus.memory.language_online import (
     ONLINE_BATCH_SIZE,
@@ -273,6 +275,51 @@ class ExpressionReview:
     status: ExpressionReviewStatus
     reason: str
     recorded_at: str
+
+
+def _is_learnable(sample: LanguageSample) -> bool:
+    return (
+        bool(normalize(sample.content))
+        and not is_reference(sample.content)
+        and sample.speaker != "SELF"
+        and not any(marker in sample.content for marker in _MEDIA_MARKERS)
+    )
+
+
+def _supporting_samples(
+    proposal: LanguageProposal,
+    samples: dict[int, LanguageSample],
+    presented_content: Mapping[int, str] | None,
+) -> list[LanguageSample]:
+    term, detail = normalize(proposal.text), normalize(proposal.detail)
+    if not term or not detail or len(term) > MAX_TEXT or len(detail) > MAX_DETAIL:
+        return []
+    if term == detail or any(
+        marker in f"{proposal.text} {proposal.detail}" for marker in _EXCLUDED_MARKERS
+    ):
+        return []
+    if is_reference(proposal.text) or is_reference(proposal.detail):
+        return []
+    return [
+        samples[record_id]
+        for record_id in dict.fromkeys(proposal.record_ids)
+        if record_id in samples
+        and term
+        in normalize(
+            samples[record_id].content
+            if presented_content is None
+            else presented_content.get(record_id, "")
+        )
+    ]
+
+
+def _online_text(text: str, limit: int) -> bool:
+    return (
+        0 < len(text) <= limit
+        and any(character.isalnum() for character in text)
+        and not is_reference(text)
+        and not any(marker in text for marker in _EXCLUDED_MARKERS)
+    )
 
 
 class LanguageSqlStore(SqliteStoreBase):

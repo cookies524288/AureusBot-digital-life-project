@@ -7,6 +7,7 @@ import pytest
 
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.memory import SummaryScope, parse_delta
+from aureus.memory.summary_protocol import SummaryEvidence
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_memory_summary import _EMPTY, Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
@@ -32,12 +33,10 @@ def _observe(rig: Rig) -> list[SummaryScope]:
     def check(
         connection: Connection,
         scope: SummaryScope,
-        sequence: int,
-        message: str,
-        paths: tuple[str, ...],
+        evidence: SummaryEvidence,
     ) -> bool:
         checked.append(scope)
-        return rig.source.check_evidence(connection, scope, sequence, message, paths)
+        return rig.source.check_evidence(connection, scope, evidence)
 
     rig.index.summary_evidence = check
     return checked

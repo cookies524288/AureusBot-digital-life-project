@@ -7,10 +7,11 @@ from sqlite3 import Connection
 
 from aureus.common import Clock
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
-from aureus.heartbeat.inbox_queries import attachment_placeholders
+from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
 from aureus.memory import MemoryIndex, SummaryMessage, SummaryScope, SummaryWindow
+from aureus.memory.summary_protocol import SummaryEvidence
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 
 WEB_PRIVATE_SCOPE: SummaryScope = (f"{WEB_CHANNEL_NAME}:{WEB_USER_ID}", VisibilityScope.USER_ONLY)
@@ -53,25 +54,27 @@ def _material(message: InboxMessage) -> SummaryMessage:
         and perception.sender_id != route.account_id
         and perception.trust in (TrustLevel.VERIFIED_USER, TrustLevel.VERIFIED_CONTACT)
     )
+    forwarded = {
+        index
+        for part in perception.components
+        if part.kind == "forward"
+        for index in part.attachment_indices or ()
+    }
     positions = [
         index
         for index, item in enumerate(perception.attachments)
-        if item.kind == "image" and not item.is_emoji and item.file_id.strip()
+        if item.kind == "image"
+        and not item.is_emoji
+        and item.file_id.strip()
+        and not item.forward_sender
+        and index not in forwarded
     ]
-    placeholder_only = (
-        bool(positions)
-        and perception.content == " ".join(attachment_placeholders(perception))
-        and not any(
-            part.kind == "text" and part.text and part.text.strip()
-            for part in perception.components
-        )
-    )
     return SummaryMessage(
         message.id,
         route.message_id,
         perception.sender_id,
         message.bot_sender_name,
-        "" if placeholder_only else perception.content,
+        authored_text(perception),
         human,
         quoted_message_id=perception.quoted_message_id,
         images=tuple(map(str, positions)),
@@ -238,27 +241,36 @@ class PlatformSummarySource:
         self,
         connection: Connection,
         scope: SummaryScope,
-        sequence: int,
-        message_id: str,
-        paths: tuple[str, ...],
+        evidence: SummaryEvidence,
     ) -> bool:
-        """复验实时路由权限、原件与指定图片组件。"""
-        if not self.allows_scope(scope):
+        """Check originals together so confirmation can still rely on a previous message."""
+        if not self.allows_scope(scope) or not evidence.locations:
             return False
         if scope == WEB_PRIVATE_SCOPE and self.timeline is not None:
-            record = self.timeline.platform_history.web_private_evidence(connection, sequence)
-            return record is not None and message_id == f"web:{record.id}" and not paths
+            return all(
+                message_id == f"web:{sequence}"
+                and not paths
+                and self.timeline.platform_history.web_private_evidence(connection, sequence)
+                is not None
+                for sequence, message_id, paths in evidence.locations
+            )
         if self.store is None:
             return False
         route, visibility = scope
-        message = self.store.summary_evidence(
-            connection,
-            ConversationKey.from_scope_key(route),
-            VisibilityScope(visibility),
-            sequence,
-            message_id,
-        )
-        if message is None:
-            return False
-        material = _material(message)
-        return not paths or (material.is_human and set(paths) <= set(material.images))
+        key = ConversationKey.from_scope_key(route)
+        materials = []
+        changed = False
+        for sequence, message_id, paths in evidence.locations:
+            message = self.store.summary_evidence(
+                connection, key, VisibilityScope(visibility), sequence, message_id
+            )
+            if message is None:
+                return False
+            material = _material(message)
+            if not material.content or (
+                paths and (not material.is_human or not set(paths) <= set(material.images))
+            ):
+                return False
+            changed |= material.content != message.perception.content
+            materials.append(material)
+        return not changed or evidence.supported_by(materials)

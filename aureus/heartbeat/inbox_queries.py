@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -181,6 +181,25 @@ def attachment_placeholders(perception: Perception) -> list[str]:
     return [f"[{_MEDIA_LABELS[item.kind]}]{item.name}" for item in perception.attachments]
 
 
+def authored_text(perception: Perception) -> str:
+    """Keep original text runs separate across embedded QQ material (D419)."""
+    if perception.channel != "qq":
+        return perception.content
+    if not perception.components:
+        if perception.content == " ".join(attachment_placeholders(perception)) or any(
+            marker in perception.content for marker in _SHARED_MARKERS
+        ):
+            return ""
+        return perception.content
+    parts: list[str] = []
+    for part in perception.components:
+        parts.append((part.text or "") if part.kind == "text" else "\n")
+    return "".join(parts).strip()
+
+
+_SHARED_MARKERS = ("[合并转发引文开始", "[合并转发：未取得转发内容]", "[分享卡片引文开始")
+
+
 @dataclass(frozen=True)
 class InboxImageNote:
     """原件某一位置已经取得的说明，或只能用于查询表情库的摘要。"""
@@ -353,6 +372,32 @@ class InboxQueries:
     """读取会话原件、历史版本和活动计数。"""
 
     _path: Path
+
+    @staticmethod
+    def has_learning_original(
+        conversation: ConversationKey,
+        identifier: int,
+        connection: Connection,
+        robot_sender: Callable[[str, str, Connection], bool] | None = None,
+    ) -> bool:
+        """Check author and text eligibility without returning any global source text."""
+        markers = " AND ".join("instr(m.content, ?) = 0" for _ in _SHARED_MARKERS)
+        row = connection.execute(
+            f"""SELECT m.sender_id FROM inbox_messages m JOIN inbox_conversations c
+                    ON c.id = m.conversation_id
+                    WHERE {_KEY} AND m.id = ? AND m.direction = 'incoming'
+                    AND (c.platform != 'qq' OR (
+                        json_array_length(m.components) = 0 AND {markers}
+                    ) OR EXISTS (
+                        SELECT 1 FROM json_each(m.components)
+                        WHERE json_extract(value, '$.kind') = 'text'
+                          AND trim(json_extract(value, '$.text'), char(9,10,13,32,12288)) != ''
+                    ))""",
+            (*conversation.parameters(), identifier, *_SHARED_MARKERS),
+        ).fetchone()
+        return row is not None and (
+            robot_sender is None or not robot_sender(conversation.platform, row[0], connection)
+        )
 
     def private_routes(self, platform: str, recipient_id: str) -> list[ConversationKey]:
         """List only ordinary private routes for the currently bound recipient."""

@@ -8,6 +8,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Restore a backup, settle a background job or check a model charge | [Backend · Runtime and Extensions](backend.md#runtime-and-extensions) | `import_data`, `export_data`, `JobQueue`, `BackgroundScheduler.error`, `model_attempt`, `IndexLifecycle`, `MemeCatalog.refresh` |
 | Revalidate cross-chat working memory during a turn | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `working_revision`, `ExclusionWatermark`, `original_revision`, `PlannerContinuation` |
 | Trace deferred images or web delivery receipts | [Backend · Incoming Messages and Delivery](behavior.md#incoming-messages-and-delivery) | `ImageDescriptionWorker`, `WebChannel.show`, `can_deliver` |
+| Trace the author of a QQ fact or a learning sample | [Backend · State and Source Records](backend.md#state-and-source-records) | `authored_text`, `SummaryEvidence`, `PlatformSummarySource.check_evidence` |
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
 | Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |
 | Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |

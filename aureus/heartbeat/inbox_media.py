@@ -325,7 +325,7 @@ class InboxMedia:
                 continue
             matching_enabled = self.image_match_enabled and self.image_matcher is not None
             catalog = self._emoji_store if is_emoji else None
-            collect = catalog if self._collect_emojis else None
+            collect = catalog if self._collect_emojis and not attachment.forward_sender else None
             organ = "vlm" if attachment.kind in ("image", "video") else "voice"
             index = (
                 self.index_image

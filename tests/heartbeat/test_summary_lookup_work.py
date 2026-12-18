@@ -10,6 +10,7 @@ import pytest
 
 from aureus.memory import LifecycleAction, MemorySource, SummaryScope, parse_delta
 from aureus.memory.knowledge_vectors import KnowledgeItem
+from aureus.memory.summary_protocol import SummaryEvidence
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
 
@@ -55,12 +56,10 @@ def _seed(rig: Rig) -> tuple[list[str], list[str]]:
     def check(
         connection: sqlite3.Connection,
         scope: SummaryScope,
-        sequence: int,
-        message: str,
-        paths: tuple[str, ...],
+        evidence: SummaryEvidence,
     ) -> bool:
-        checked.append(message)
-        return rig.source.check_evidence(connection, scope, sequence, message, paths)
+        checked.extend(message for _, message, _ in evidence.locations)
+        return rig.source.check_evidence(connection, scope, evidence)
 
     def person(connection: sqlite3.Connection, scope: SummaryScope, sender: str) -> int:
         resolved.append(sender)

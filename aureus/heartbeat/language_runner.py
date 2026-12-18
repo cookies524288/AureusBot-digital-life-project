@@ -17,6 +17,7 @@ from typing import Any
 from aureus.common import Clock
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_projection import record_source_kind
+from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.language_requests import (
     build_comparison,
@@ -214,12 +215,10 @@ def learning_evidence_available(
         if key.startswith("inbox:"):
             if key != f"inbox:{record_id}" or inbox is None or len(json.loads(scope)) != 5:
                 return False
-            return (
-                inbox.get_learning_original(
-                    ConversationKey.from_scope_key(scope), record_id, connection
-                )
-                is not None
+            original = inbox.get_learning_original(
+                ConversationKey.from_scope_key(scope), record_id, connection
             )
+            return original is not None and bool(authored_text(original.perception))
         record = timeline.get(record_id, connection=connection)
         if record is None or record.event_type != EVENT_MESSAGE:
             return False
@@ -244,6 +243,7 @@ def learning_evidence_available(
         if (
             record.actor_type not in (ActorType.USER, ActorType.PERSON)
             or perception.sender_id != record.actor_id
+            or not authored_text(perception)
             or perception.content != record.content
             or perception.visibility != record.visibility
             or record.metadata.get("channel") != route.platform
