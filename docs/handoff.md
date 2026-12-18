@@ -2,6 +2,8 @@
 
 ## Current baseline and pending acceptance
 
+[3.255](tasks/3.255.md) is investigating social observation, source ownership, group recall and learning. Use synthetic data and focused offline checks.
+
 [3.254](tasks/3.254.md) passed offline review through `921f7e8e`. The combined regression run passed 576 cases and the separate browser and API run passed 80. D414 includes the verified user in both private and group sender profiles. Existing personal facts are checked in bounded pages during eligible idle refreshes. Manual edits still require review. No schema migration or console rebuild.
 
 After the maintainer restarts the root `Aureus.exe`, check person details after consolidation, then ask about a recent activity in private chat or a group where the user is speaking. Compare the Timeline and Monitor rolling summary after an idle interval. Recovery needs surviving original material. An unextracted conversation cannot be recovered by profile catch-up. No live calls, private inspection or agent restart.

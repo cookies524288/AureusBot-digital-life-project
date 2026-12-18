@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Social evidence, group recall and learning eligibility | D415 | [3.255](tasks/3.255.md) |
 | Person clues and rolling summary recovery | D414 | [3.254](tasks/3.254.md) |
 | QQ Zone publishing, freshness and directed replies | D413 | [3.253](tasks/3.253.md) |
 | Shared console materials and disclosure motion | D412 | [3.252](tasks/3.252.md) |
@@ -130,3 +131,7 @@ Supersedes D300/D305 for post and comment defaults. Both start enabled without i
 Extend D301 to confirmed new personal facts. Check current ownership, permission and source evidence for both chat and person details. A verified web user and their registered QQ account refer to the same person. Keep shared events separate. Reuse D301 publication and draft rules. Include the verified user in D354 person retrieval and in current-speaker briefs under the existing switches and limits, superseding the contact-only restriction of D176. Keep group windows and account verification.
 
 Keep D385 immediate invalidation. A global exclusion can hide a summary indefinitely in quiet sessions. When no normal batch is ready, rebuild from a bounded set of still-visible originals behind the previous summary, without inheriting old text or consuming pending messages. Preserve history and never emit the same learning batch twice. See [3.254](tasks/3.254.md).
+
+### D415 · Verify relationship, recall and learning inputs at their point of use (2026-12-18)
+
+Apply D295 to the verified participant and original message. A group destination cannot stand for a personal account. Apply D354 to every personal claim supporting an automatically selected paragraph, including vector matches. Keep D402 when a group reply selects one speaker. Under D167, D337 and D410, later compaction must not enroll skipped or cleared samples. Check changing eligibility during processing and validate learned expressions at the same boundaries as jargon. Preserve valid independent evidence and keep historical records. See [3.255](tasks/3.255.md).
