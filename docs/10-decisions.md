@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Person clues and rolling summary recovery | D414 | [3.254](tasks/3.254.md) |
 | QQ Zone publishing, freshness and directed replies | D413 | [3.253](tasks/3.253.md) |
 | Shared console materials and disclosure motion | D412 | [3.252](tasks/3.252.md) |
 | Shared single-select picker and round switches | D411 | [3.251](tasks/3.251.md) |
@@ -123,3 +124,9 @@ Complete the five D411 audit findings. Keep theme-aware assets and the compact v
 ### D413 · Make QQ Zone participation optional and address replies explicitly (2026-12-18)
 
 Supersedes D300/D305 for post and comment defaults. Both start enabled without individual approval. Preserve explicit restrictions, quotas, emergency stop and private audit. Keep deletion under the post switch. All QQ Zone operations start enabled, including deletion of confirmed own posts. A visit may end silently. Prefer a like when appropriate and reserve posts for a genuine observation or thought grounded in a real source. Separate replies from top-level comments in the Planner and check the returned parent identity. Show publication times and discourage browsing beyond seven days while preserving recent replies to older posts. See [3.253](tasks/3.253.md).
+
+### D414 · Maintain person clues and recover invalidated rolling summaries (2026-12-18)
+
+Extend D301 to confirmed new personal facts. Check current ownership, permission and source evidence for both chat and person details. A verified web user and their registered QQ account refer to the same person. Keep shared events separate. Reuse D301 publication and draft rules. Include the verified user in D354 person retrieval and in current-speaker briefs under the existing switches and limits, superseding the contact-only restriction of D176. Keep group windows and account verification.
+
+Keep D385 immediate invalidation. A global exclusion can hide a summary indefinitely in quiet sessions. When no normal batch is ready, rebuild from a bounded set of still-visible originals behind the previous summary, without inheriting old text or consuming pending messages. Preserve history and never emit the same learning batch twice. See [3.254](tasks/3.254.md).

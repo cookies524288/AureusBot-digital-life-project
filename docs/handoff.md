@@ -2,6 +2,8 @@
 
 ## Current baseline and pending acceptance
 
+Active work: [3.254](tasks/3.254.md) covers personal fact updates, sender recall and rolling summary recovery. D414 defines the scope. Use synthetic data only.
+
 The maintainer accepted [3.253](tasks/3.253.md) on 2026-12-18. All QQ Zone operations default on, with saved restrictions, budgets and own-post deletion checks retained. The offline baseline is recorded in the task document.
 
 [3.252](tasks/3.252.md) passed offline acceptance through `e7ef9b84`. The five material findings from [3.251](tasks/3.251.md) are resolved. TypeScript, guardrails, 374 frontend tests and 17 focused regression cases passed. An independent rebuild reproduced 148 files. Model search tests load the tracked release, so rebuild before running them on future UI changes.
