@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 import aureus
 from aureus.common import AureusPaths, ManualClock
-from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
+from aureus.common.inbox_message_schema import HEARD_OBJECTS, VISIBLE_INCOMING_INDEX
 from aureus.core import migrations
 
 PREVIOUS = "0023_jargon_support"
@@ -55,6 +55,12 @@ def _check_database(paths: AureusPaths, version: str, *, populated: bool) -> Non
         expected_nickname = None if version == PREVIOUS else ("TEXT", 0, None)
         if nickname != expected_nickname:
             raise RuntimeError(f"Unexpected sender_nickname column in {paths.home.name}")
+        for (kind, name), expected in HEARD_OBJECTS.items():
+            definition = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type=? AND name=?", (kind, name)
+            ).fetchone()
+            if definition != (None if version == PREVIOUS else (expected,)):
+                raise RuntimeError(f"Unexpected {name} definition in {paths.home.name}")
         messages = db.execute("SELECT message_id, content FROM inbox_messages").fetchall()
         if messages != ([MESSAGE] if populated else []):
             raise RuntimeError(f"Unexpected message contents in {paths.home.name}")

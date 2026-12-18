@@ -21,6 +21,7 @@ from .inbox_queries import (
     _PREVIEW_LENGTH,
     _SUMMARY_MESSAGE,
     _UNREAD,
+    HEARD_LIMIT,
     ExclusionWatermark,
     InboxQueries,
     _affinity_projection,
@@ -116,21 +117,6 @@ class InboxStore(InboxQueries):
     def add_delivered(self, perception: Perception, *, sender_name: str) -> InboxMessage | None:
         """保存平台已确认的外发消息，不增加未读数。"""
         return self._add(perception, sender_name, "", "outgoing")
-
-    def delivered_replies(
-        self, conversation: ConversationKey, source_id: str
-    ) -> list[InboxMessage]:
-        """只返回本账号在本会话里直接回给指定原件的未撤回消息。"""
-        if not source_id:
-            return []
-        with closing(open_connection(self._path, read_only=True)) as database:
-            rows = database.execute(
-                f"""{_MESSAGES} WHERE {_KEY} AND m.direction = 'outgoing'
-                    AND m.sender_id = c.account_id AND m.source_message_id = ?
-                    ORDER BY m.id""",
-                (*conversation.parameters(), source_id),
-            ).fetchall()
-        return [_message(row) for row in rows]
 
     def nearby_before(self, message: InboxMessage, limit: int) -> list[InboxMessage]:
         """只读同会话同可见性的近期相邻入站原件；这些旁白不再排入回复队列。"""
@@ -896,3 +882,28 @@ class InboxStore(InboxQueries):
     async def async_mark_read(self, ids: Iterable[int]) -> None:
         """在线程中推进已读水位，不把连接带出该线程。"""
         await asyncio.to_thread(self.mark_read, tuple(ids))
+
+    async def async_note_heard(self, identifiers: Iterable[int]) -> None:
+        """Record actual intake in order, independently of the read cursor (D421)."""
+        ids = tuple(identifiers)
+        if not ids:
+            return
+
+        def persist() -> None:
+            with write_transaction(self._path, operation="inbox.heard") as database:
+                database.execute(
+                    """INSERT INTO inbox_heard (message_id)
+                    SELECT m.id FROM json_each(?) item
+                    CROSS JOIN inbox_messages m ON m.id = item.value
+                    CROSS JOIN inbox_conversations c ON c.id = m.conversation_id
+                    WHERE c.platform = 'qq' AND m.direction = 'incoming' ORDER BY item.key
+                    ON CONFLICT(message_id) DO NOTHING""",
+                    (json.dumps(ids),),
+                )
+                database.execute(
+                    """DELETE FROM inbox_heard WHERE rowid < (
+                       SELECT rowid FROM inbox_heard ORDER BY rowid DESC LIMIT 1 OFFSET ?)""",
+                    (HEARD_LIMIT - 1,),
+                )
+
+        await asyncio.to_thread(persist)

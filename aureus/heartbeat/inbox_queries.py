@@ -37,6 +37,7 @@ _KEY = (
 )
 _UNREAD = f"m.{INCOMING_MESSAGE} AND m.id > COALESCE(c.last_read_id, 0)"
 USER_VISIBLE_INBOX_MESSAGE = f"m.{USER_VISIBLE_MESSAGE}"
+HEARD_LIMIT = 1_000
 _SUMMARY_MESSAGE = f"{USER_VISIBLE_INBOX_MESSAGE} AND m.direction IN ('incoming', 'outgoing')"
 _PREVIEW_LENGTH = 80
 _AFFINITY_WINDOW = 64
@@ -372,6 +373,41 @@ class InboxQueries:
     """读取会话原件、历史版本和活动计数。"""
 
     _path: Path
+
+    def delivered_replies(
+        self, conversation: ConversationKey, source_id: str
+    ) -> list[InboxMessage]:
+        """只返回本账号在本会话里直接回给指定原件的未撤回消息。"""
+        if not source_id:
+            return []
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY} AND m.direction = 'outgoing'
+                    AND m.sender_id = c.account_id AND m.source_message_id = ?
+                    ORDER BY m.id""",
+                (*conversation.parameters(), source_id),
+            ).fetchall()
+        return [_message(row) for row in rows]
+
+    def heard_messages(self, since: datetime, through: datetime, limit: int) -> list[InboxMessage]:
+        """Return recent heard originals chronologically, using their platform times (D421)."""
+        if limit <= 0:
+            return []
+        with closing(open_connection(self._path, read_only=True)) as database:
+            # Start from at most 1,000 references, regardless of the number of QQ chats.
+            rows = database.execute(
+                f"""SELECT {_MESSAGE_COLUMNS} FROM inbox_heard h
+                CROSS JOIN inbox_messages m ON m.id = h.message_id
+                CROSS JOIN inbox_conversations c ON c.id = m.conversation_id
+                WHERE c.platform = 'qq' AND m.direction = 'incoming'
+                AND m.timestamp BETWEEN ? AND ? ORDER BY m.timestamp DESC, m.id DESC LIMIT ?""",
+                (
+                    since.astimezone(UTC).isoformat(),
+                    through.astimezone(UTC).isoformat(),
+                    min(limit, HEARD_LIMIT),
+                ),
+            ).fetchall()
+        return [_message(row) for row in reversed(rows)]
 
     @staticmethod
     def has_learning_original(

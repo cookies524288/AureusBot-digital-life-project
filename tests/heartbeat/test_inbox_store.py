@@ -32,6 +32,82 @@ def _message(sequence: int, group: str = "1", *, verified: bool = True) -> Perce
     )
 
 
+@pytest.mark.asyncio
+async def test_only_actual_qq_intake_is_heard_across_restart(tmp_path: Path) -> None:
+    clock, path = _clock(), tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    skipped = store.add(_message(1))
+    heard = store.add(_message(2))
+    outgoing = store.add_delivered(_message(3), sender_name="Bot")
+    archived = store.archive(_message(4), sender_name="A", conversation_name="R", notice=False)
+    notice = store.archive(_message(5), sender_name="A", conversation_name="R", notice=True)
+    local = store.add(replace(_message(6), channel="local"))
+    assert skipped and heard and outgoing and archived and notice and local
+    store.mark_read([skipped.id, heard.id])
+    now = clock.now()
+    assert store.heard_messages(now, now, 10) == []
+    await store.async_note_heard(
+        row.id for row in (heard, heard, outgoing, archived, notice, local)
+    )
+    reopened = InboxStore(path, clock)
+    assert [row.id for row in reopened.heard_messages(now, now, 10)] == [heard.id]
+    assert reopened.heard_messages(now, now, 0) == []
+    reopened.mark_recalled(heard.conversation, "2")
+    await reopened.async_note_heard([heard.id, 999])
+    assert reopened.heard_messages(now, now, 10) == []
+    with closing(sqlite3.connect(path)) as db:
+        assert [r[1] for r in db.execute("PRAGMA table_info(inbox_heard)")] == ["message_id"]
+        assert db.execute("SELECT * FROM inbox_heard").fetchall() == []
+
+
+@pytest.mark.asyncio
+async def test_heard_time_filter_uses_originals_and_removes_deleted_references(
+    tmp_path: Path,
+) -> None:
+    clock, path = _clock(), tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    now = clock.now()
+    private = store.add(
+        replace(
+            _message(1),
+            route=MessageRoute("receiver", "private", "sender", "1"),
+            visibility=VisibilityScope.PRIVATE,
+            source_timestamp=int(now.timestamp()) - 1,
+        )
+    )
+    group = store.add(_message(2))
+    assert private and group
+    await store.async_note_heard([group.id, private.id])
+    earlier = now - timedelta(seconds=1)
+    assert store.heard_messages(earlier, now, 2) == [private, group]
+    assert store.heard_messages(earlier, now, 1) == [group]
+    assert store.heard_messages(earlier, now - timedelta(microseconds=1), 2) == [private]
+    assert store.heard_messages(now, now, 2) == [group]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DELETE FROM inbox_messages WHERE id=?", (group.id,))
+        assert db.execute("SELECT * FROM inbox_heard").fetchall() == [(private.id,)]
+
+
+@pytest.mark.asyncio
+async def test_heard_cap_uses_intake_order_independently_of_message_ids(tmp_path: Path) -> None:
+    clock, path = _clock(), tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    assert store.add(_message(1))
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executemany(
+            """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id,
+                sender_name, content, visibility, trust, mentioned, timestamp)
+            VALUES (?, 1, ?, 'sender', 'Friend', 'Hi', 'group', 'verified_contact', 0, ?)""",
+            ((i, str(i), clock.now().isoformat()) for i in range(2, 1003)),
+        )
+    await store.async_note_heard(range(1002, 1, -1))
+    await store.async_note_heard([1001, 1])
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM inbox_heard").fetchone() == (1000,)
+        assert db.execute("SELECT COUNT(*) FROM inbox_messages").fetchone() == (1002,)
+    assert [row.id for row in store.heard_messages(clock.now(), clock.now(), 2)] == [999, 1000]
+
+
 def test_visible_unread_count_uses_partial_index_only_for_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

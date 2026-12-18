@@ -23,7 +23,8 @@ def test_smoke_upgrades_and_restores_separate_databases(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "damage", ["missing backup", "lost row", "wrong snapshot", "missing nickname"]
+    "damage",
+    ["missing backup", "lost row", "wrong snapshot", "missing nickname", "missing trigger"],
 )
 def test_smoke_rejects_incomplete_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
@@ -42,6 +43,9 @@ def test_smoke_rejects_incomplete_upgrade(
         elif damage == "missing nickname":
             with closing(sqlite3.connect(paths.database_file)) as connection, connection:
                 connection.execute("ALTER TABLE inbox_messages DROP COLUMN sender_nickname")
+        elif damage == "missing trigger":
+            with closing(sqlite3.connect(paths.database_file)) as connection, connection:
+                connection.execute("DROP TRIGGER inbox_heard_removed")
         else:
             with closing(sqlite3.connect(paths.database_file)) as connection, connection:
                 connection.execute("DELETE FROM inbox_messages")
@@ -53,6 +57,7 @@ def test_smoke_rejects_incomplete_upgrade(
         "lost row": "message",
         "wrong snapshot": "version",
         "missing nickname": "sender_nickname",
+        "missing trigger": "inbox_heard_removed",
     }
     with pytest.raises(RuntimeError, match=expected[damage]):
         check_installed.exercise_migrations(tmp_path)

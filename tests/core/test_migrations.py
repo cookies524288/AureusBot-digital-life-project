@@ -18,6 +18,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import OperationalError
 
 from aureus.common import AureusPaths, BudgetCalendar, ManualClock
+from aureus.common.inbox_message_schema import HEARD_OBJECTS
 from aureus.core import migrations
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import (
@@ -532,7 +533,11 @@ def test_qq_sender_nickname_preserves_old_rows_and_standalone_schema(
         assert database.execute(
             "SELECT sender_name, sender_nickname FROM inbox_messages"
         ).fetchall() == [("旧群名片", None)]
-    old = InboxStore(paths.database_file, ManualClock(NOW)).get_message_by_id(1)
+    # Today's standalone schema also installs 0026. Keep the downgrade pinned to 0025.
+    standalone = tmp_path / "standalone.db"
+    with closing(_database(paths)) as source, closing(sqlite3.connect(standalone)) as copy:
+        source.backup(copy)
+    old = InboxStore(standalone, ManualClock(NOW)).get_message_by_id(1)
     assert old and old.bot_sender_name == old.sender_name == "旧群名片"
     assert old.perception.sender_nickname is None and old.perception.sender_group_card is None
     assert old.status == "read"
@@ -541,6 +546,63 @@ def test_qq_sender_nickname_preserves_old_rows_and_standalone_schema(
     InboxStore(paths.database_file, ManualClock(NOW))
     command.upgrade(config, revision)
     assert current_version(paths) == revision
+
+
+def test_heard_upgrade_never_infers_intake_from_read_cursor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    previous, revision = "0025_qq_sender_nickname", "0026_inbox_heard"
+    migrations._upgrade_database(paths.database_file, previous)
+    with closing(_database(paths)) as database, database:
+        database.execute("""
+            INSERT INTO inbox_conversations (id, platform, account_id, kind, recipient_id,
+                temporary_group_id, name, first_read_id, last_read_id)
+            VALUES (1, 'qq', 'bot', 'group', 'room', '', 'Room', 1, 1)
+        """)
+        database.execute(
+            """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id,
+                sender_name, sender_nickname, content, visibility, trust, mentioned, timestamp)
+            VALUES (1, 1, 'old', 'friend', 'Card', 'Nick', 'Old', 'group',
+                'verified_contact', 0, ?)""",
+            (NOW.isoformat(),),
+        )
+    before = _database_snapshot(paths.database_file)
+    result = prepare_database(paths, ManualClock(NOW))
+    assert (result.from_version, result.to_version) == (previous, revision)
+    assert result.backup_path and _database_snapshot(result.backup_path) == before
+    assert _database_snapshot(paths.database_file) == {**before, **HEARD_OBJECTS}
+    with closing(_database(paths)) as database, database:
+        assert database.execute("SELECT * FROM inbox_heard").fetchall() == []
+        database.execute("INSERT INTO inbox_heard VALUES (1)")
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.downgrade(config, previous)
+    assert _database_snapshot(paths.database_file) == before
+    with closing(_database(paths)) as database:
+        assert database.execute(
+            "SELECT sender_name, sender_nickname, content FROM inbox_messages"
+        ).fetchall() == [("Card", "Nick", "Old")]
+    InboxStore(paths.database_file, ManualClock(NOW))
+    command.upgrade(config, revision)
+    assert current_version(paths) == revision
+    assert _database_snapshot(paths.database_file) == {**before, **HEARD_OBJECTS}
+
+
+def test_heard_upgrade_rejects_an_unrecognized_table(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    migrations._upgrade_database(paths.database_file, "0025_qq_sender_nickname")
+    with closing(_database(paths)) as database, database:
+        database.execute("CREATE TABLE inbox_heard (message_id TEXT)")
+    before = _database_snapshot(paths.database_file)
+    with pytest.raises(MigrationError) as raised:
+        prepare_database(paths, ManualClock(NOW))
+    assert isinstance(raised.value.__cause__, ValueError)
+    assert "inbox_heard" in str(raised.value.__cause__)
+    assert current_version(paths) == "0025_qq_sender_nickname"
+    assert _database_snapshot(paths.database_file) == before
 
 
 def test_visible_incoming_index_rejects_conflicting_definition(tmp_path: Path) -> None:

@@ -77,6 +77,13 @@ def test_import_displaces_journals_and_preserves_old_backup(
         assert db.execute("SELECT content, sender_nickname FROM inbox_messages").fetchall() == [
             ("new", "Nick")
         ]
+    upgraded = migrations.prepare_database(dest, CLOCK)
+    assert upgraded.from_version == NEW and upgraded.to_version == migrations.target_version()
+    with closing(sqlite3.connect(dest.database_file)) as db:
+        assert db.execute("SELECT * FROM inbox_heard").fetchall() == []
+        assert db.execute("SELECT content, sender_nickname FROM inbox_messages").fetchall() == [
+            ("new", "Nick")
+        ]
     restored = AureusPaths(tmp_path / "restored")
     import_data(restored, result.backup, CLOCK)
     _check_old(restored)
