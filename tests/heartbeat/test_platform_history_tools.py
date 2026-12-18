@@ -285,7 +285,13 @@ def test_history_uses_scoped_read_watermark_and_separate_legacy_cursor(tmp_path:
             KEY,
         ):
             stored = store.add(
-                perception(key, "same", f"keyword:{key.account_id}:{key.kind}:{key.recipient_id}")
+                replace(
+                    perception(
+                        key, "same", f"keyword:{key.account_id}:{key.kind}:{key.recipient_id}"
+                    ),
+                    sender_nickname="主名",
+                ),
+                sender_name="群名片",
             )
             assert stored is not None
             store.mark_read([stored.id])
@@ -302,6 +308,8 @@ def test_history_uses_scoped_read_watermark_and_separate_legacy_cursor(tmp_path:
         history = PlatformHistory(store, timeline.platform_history, clock)
         first = json.loads(history.read(KEY, VISIBILITY, HistoryQuery(1, "keyword", None)))
         assert [item["content"] for item in first["messages"]] == ["keyword:bot:group:target"]
+        assert first["messages"][0]["sender_name"] == "主名（群名片：群名片）"
+        assert first["messages"][0]["sender_id"] == "owner"
         second = json.loads(
             history.read(
                 KEY,
@@ -607,7 +615,10 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
     key = ConversationKey("qq", "9000", "group", KEY.recipient_id)
     store, timeline = InboxStore(path, clock), TimelineDatabase(path, clock)
     timeline.open()
-    original = store.add(perception(key, "history-platform-id", "历史消息"))
+    original = store.add(
+        replace(perception(key, "history-platform-id", "历史消息"), sender_nickname="昵称甲"),
+        sender_name="局部称呼",
+    )
     assert original is not None
     store.mark_read([original.id])
     stop = EmergencyStop(tmp_path / "halt.json", clock)
@@ -627,6 +638,10 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
             assert "mention_user_id" in reply_properties
             assert not {"read_inbox", "stay_in_conversation", "qq_action"} & reply_properties.keys()
             assert f"[来信编号 m{original.id}]" in request.prompt
+            assert (
+                f"{original.id}　昵称甲（群名片：局部称呼）（账号 owner）：历史消息"
+                in request.prompt
+            )
             action = ToolCall(
                 "qq_react",
                 "react",

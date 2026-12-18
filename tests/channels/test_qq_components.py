@@ -8,11 +8,16 @@ from typing import Any
 import pytest
 from websockets.asyncio.server import serve
 
+from aureus.channels.onebot import decode_poke_notice
 from aureus.channels.qq import QQChannel
+from aureus.channels.qq_inbox import describe_poke
+from aureus.channels.qq_rich import forward_summary
 from aureus.common import ManualClock, QQConfig
 from aureus.heartbeat import MessageKind, MessageRoute, OutgoingMessage, VisibilityScope
 from aureus.heartbeat.chat_history import ChatHistory
+from aureus.heartbeat.dialogue_format import _dialogue_line
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.perception import MediaReference
 from aureus.timeline import ActorType, TimelineRecord
 from tests.channels.test_qq_inbox import Receiver
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
@@ -37,6 +42,50 @@ def poke(**fields: Any) -> dict[str, Any]:
         "self_id": ACCOUNT,
         **fields,
     }
+
+
+@pytest.mark.parametrize(
+    ("kind", "nickname", "card", "expected"),
+    [
+        ("group", " 晓\n夏 ", "青松", "晓 夏（群名片：青松）"),
+        ("group", "晓 夏", " 晓\n夏 ", "晓 夏"),
+        ("group", "", "青松", "青松"),
+        ("private", "晓夏", "群里专用", "晓夏"),
+    ],
+)
+def test_poke_and_forward_use_the_original_speaker(
+    kind: str, nickname: str, card: str, expected: str
+) -> None:
+    sender = {"nickname": nickname, "card": card}
+    payload = poke(user_id=FRIEND, sender_id=FRIEND, target_id=ACCOUNT, sender=sender)
+    if kind == "group":
+        payload["group_id"] = GROUP
+    notice = decode_poke_notice(payload, str(ACCOUNT))
+    assert notice is not None and notice.route is not None
+    described = describe_poke(notice, notice.route, payload, ("小绿",))
+    assert described.content == f"{expected}戳了戳小绿"
+    assert described.sender_id == str(FRIEND)
+    attachments: list[MediaReference] = []
+    node = segment(
+        "node",
+        sender=sender,
+        message_type=kind,
+        content=[segment("text", text="原件"), segment("image", file="fresh.png")],
+    )
+    assert f"{expected}：原件[图片·附件 1]" in forward_summary([node], attachments)
+    assert attachments[0].forward_sender == expected
+
+
+def test_forward_name_budget_keeps_the_primary_and_closes_shortened_aliases() -> None:
+    nodes = [
+        segment("node", sender={"nickname": "青" * 39, "card": "蓝"}, content="原件一"),
+        segment("node", sender={"nickname": "青", "card": "蓝" * 40}, content="原件二"),
+        segment("node", sender={"nickname": "金" * 25, "card": "金" * 25}, content="原件三"),
+    ]
+    summary = forward_summary(nodes, [])
+    assert f"{'青' * 39}：原件一" in summary
+    assert f"青（群名片：{'蓝' * 33}）：原件二" in summary
+    assert f"{'金' * 25}：原件三" in summary
 
 
 def test_qq_scope_defaults_to_all_conversations_and_optional_group_limits() -> None:
@@ -120,6 +169,7 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
                     THIRD_PARTY,
                     "原件",
                     group=GROUP,
+                    group_name="演示群",
                     sender={
                         "nickname": "平台昵称",
                         "card": "群名片",
@@ -135,6 +185,7 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
             source = await notified.get()
             private = await notified.get()
             assert source.sender_name == "群名片"
+            assert source.bot_sender_name == "平台昵称"
             assert source.perception.sender_group_title == "头衔"
             assert source.perception.sender_group_level == "07"
             assert private.perception.sender_group_title is None
@@ -147,6 +198,7 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
                     "",
                     group=GROUP,
                     sender={"nickname": "不同昵称", "card": "群名片", "title": 5, "level": True},
+                    group_name="演示群",
                     message=[
                         segment("reply", id=10),
                         segment("text", text="第一段"),
@@ -307,8 +359,29 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
                 "inbox_message_id": quoted.id,
             },
         )
-        references = history.references(record, set()).metadata["chat_references"]
-        assert any(f"群名片（账号 {THIRD_PARTY}）" in reference for reference in references)
+        projected = await history.project(record)
+        assert projected is not None
+        assert projected.metadata["sender_name"] == "不同昵称"
+        assert projected.metadata["sender_group_card"] == "群名片"
+        assert projected.metadata["conversation_name"] == "演示群"
+        assert "sender_name" not in record.metadata
+        for actor in ("", str(THIRD_PARTY), None):
+            unmatched = record.model_copy(update={"actor_id": actor})
+            assert await history.project(unmatched) == unmatched
+        for person in ("不同昵称", "群名片", "另存的姓名"):
+            linked = projected.model_copy(
+                update={"metadata": {**projected.metadata, "person_name": person}}
+            )
+            line = _dialogue_line(linked, "维护者", None)
+            assert f"不同昵称（群名片：群名片）（账号 {FRIEND}）" in line
+            assert ("关联人物" in line) is (person == "另存的姓名")
+        references = history.references(projected, set()).metadata["chat_references"]
+        assert any(
+            f"平台昵称（群名片：群名片）（账号 {THIRD_PARTY}）" in reference
+            for reference in references
+        )
+        assert all("不同昵称" not in reference for reference in references)
+        assert f'"作者": "账号 {OWNER}"' in history._excerpt(private)
         notice = next(row for row in rows if row["event_type"] == "poke_notice")
         assert notice["sender_id"] == str(FRIEND) and notice["platform_message_id"] is None
         assert notice["components"][0]["target_account_id"] == str(THIRD_PARTY)

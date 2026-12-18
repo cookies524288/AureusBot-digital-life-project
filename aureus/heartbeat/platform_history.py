@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from aureus.common.clock import Clock
+from aureus.common.qq_names import qq_sender_label
 from aureus.timeline import VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -130,7 +131,8 @@ class PlatformHistory:
                         message.id,
                         message.timestamp,
                         perception.sender_id or None,
-                        message.sender_name or None,
+                        qq_sender_label(message.bot_sender_name, perception.sender_group_card)
+                        or None,
                         message.direction,
                         perception.route.message_id if perception.route else None,
                         "\n".join((perception.content, *message.media_notes)),
@@ -157,14 +159,17 @@ class PlatformHistory:
             platform_id = identifier if isinstance(identifier, str) and identifier else None
             if platform_id in canonical or record.id in excluded:
                 continue
-            name = record.metadata.get("sender_name")
+            name = qq_sender_label(
+                record.metadata.get("sender_name"),
+                record.metadata.get("sender_group_card") if key.kind == "group" else None,
+            )
             rows.append(
                 _HistoryRow(
                     "timeline",
                     record.id,
                     record.timestamp,
                     record.actor_id,
-                    name if isinstance(name, str) else None,
+                    name or None,
                     "incoming",
                     platform_id,
                     record.content,

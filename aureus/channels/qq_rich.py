@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from aureus.common.chat_documents import document_mime
 from aureus.common.image_signatures import image_mime
+from aureus.common.qq_names import qq_sender_label
 from aureus.heartbeat import MediaReference
 
 _FACE_NAMES = {
@@ -220,9 +221,15 @@ def forward_summary(
         if not isinstance(item, dict):
             continue
         sender = item.get("sender", {})
-        label = short_text(item.get("nickname") or item.get("name"), 40)
-        if isinstance(sender, dict):
-            label = short_text(sender.get("card") or sender.get("nickname"), 40) or label
+        if not isinstance(sender, dict):
+            sender = {}
+        nickname = (
+            short_text(sender.get("nickname"), 40)
+            or short_text(item.get("nickname"), 40)
+            or short_text(item.get("name"), 40)
+        )
+        card = None if item.get("message_type") == "private" else short_text(sender.get("card"), 40)
+        label = qq_sender_label(nickname, card, name_limit=40)
         content = item.get("message", item.get("content"))
         text = short_text(content)
         if isinstance(content, list):

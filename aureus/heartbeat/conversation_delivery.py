@@ -43,7 +43,7 @@ from aureus.heartbeat.conversation_round import (
     _time_phase,
     _trace_action,
 )
-from aureus.heartbeat.dialogue_format import _dialogue_line, viewport_messages
+from aureus.heartbeat.dialogue_format import _dialogue_line, qq_record_author, viewport_messages
 from aureus.heartbeat.emoji_followups import StartSelection
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.events import (
@@ -595,7 +595,12 @@ class ConversationDelivery:
                     line = _dialogue_line(row, job.user_name, self._timezone)
                     if f"{reference} {line}" in job.viewport.snapshot.body_text:
                         content = reference
-                targets.append(f"- {record.actor_id or '未知发言人'}：{content}")
+                author = (
+                    qq_record_author(record)
+                    if record.metadata.get("channel") == "qq"
+                    else record.actor_id or "未知发言人"
+                )
+                targets.append(f"- {author}：{content}")
             focus = "\n".join(targets)
             messages = f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}"
         people_history = await self._context.reply_people_history(job)

@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable, Sequence
 
+from aureus.common.qq_names import qq_sender_label
 from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,
     EVENT_MESSAGE,
@@ -10,7 +11,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERY_FAILED,
     EVENT_SESSION_NOTE_CHANGED,
 )
-from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_projection import inbox_message_to_record, sender_fields
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.reply_records import (
@@ -94,7 +95,11 @@ class ChatHistory:
         who = (
             "你"
             if row.direction == "outgoing"
-            else f"{row.sender_name}（账号 {row.perception.sender_id}）"
+            else qq_sender_label(
+                row.bot_sender_name,
+                row.perception.sender_group_card,
+                account=row.perception.sender_id,
+            )
         )
         return json.dumps({"作者": who, "原话": row.perception.content[:400]}, ensure_ascii=False)
 
@@ -275,10 +280,22 @@ class ChatHistory:
                 original.direction != "outgoing" or original.perception.sender_id != key.account_id
             ):
                 return None
-            if not outgoing and (
-                original.direction != "incoming" or original.id != meta.get("inbox_message_id")
-            ):
-                return None
+            if not outgoing:
+                if original.direction != "incoming" or original.id != meta.get("inbox_message_id"):
+                    return None
+                # Rehydrate older records only from their own verified original.
+                if (
+                    not record.actor_id
+                    or original.perception.sender_id != record.actor_id
+                    or original.perception.trust is TrustLevel.UNVERIFIED
+                ):
+                    return record
+                metadata = dict(meta)
+                metadata.pop("sender_group_card", None)
+                metadata.update(sender_fields(original.perception, original.bot_sender_name))
+                if original.conversation_name:
+                    metadata["conversation_name"] = original.conversation_name
+                return record.model_copy(update={"metadata": metadata})
         return record.model_copy(update={"event_type": EVENT_MESSAGE}) if outgoing else record
 
     async def pending(

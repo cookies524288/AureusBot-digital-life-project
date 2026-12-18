@@ -139,6 +139,8 @@ async def test_viewport_syncs_enriched_media_and_references(
             "message_type": "private",
             "recipient_id": "friend",
             "inbox_message_id": 77,
+            "sender_name": "青木",
+            "sender_group_card": "私聊伪名片",
         },
     )
     page = ViewportPage("friend", 0, 1, False, False, 0, None, (record,))
@@ -246,6 +248,8 @@ async def test_viewport_syncs_enriched_media_and_references(
         messages = captured["messages"]
         assert isinstance(messages, str)
         assert "[本轮锁定回复的目标消息]" in messages
+        assert "- 青木（账号 friend）：" in messages
+        assert "私聊伪名片" not in messages
         assert "[图片] 一只猫" in messages
     finally:
         await host.shut_down()

@@ -162,8 +162,9 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
                 VisibilityScope.GROUP,
                 TrustLevel.VERIFIED_CONTACT,
                 route=MessageRoute("bot", "group", "home-group", number),
+                sender_nickname=name,
             ),
-            sender_name=name,
+            sender_name=f"{name}本群",
         )
         assert saved is not None
         heart.on_inbox_message(saved)
@@ -248,8 +249,8 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         for request in (retried, review, *organs.replies):
             text = dialogue_text(request)
             assert "滚动小结：约过周末碰面、别群的私事" in text
-            assert "发言者 阿明（账号 owner）" in text
-            assert "发言者 小雨（账号 visitor）" in text
+            assert "发言者 阿明（群名片：阿明本群）（账号 owner）" in text
+            assert "发言者 小雨（群名片：小雨本群）（账号 visitor）" in text
             assert "我说的是周六下午" in text
             assert "已经用完一次打断" not in text
             assert "再审中的后来消息" not in text

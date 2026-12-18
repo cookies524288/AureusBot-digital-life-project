@@ -74,6 +74,7 @@ class Rig:
         *,
         sender: str = "200",
         name: str = "阿青",
+        nickname: str | None = None,
         account: str = "100",
         kind: str = "group",
         recipient: str = "300",
@@ -89,6 +90,7 @@ class Rig:
             visibility,
             TrustLevel.VERIFIED_CONTACT,
             route=MessageRoute(account, kind, recipient, message_id),
+            sender_nickname=nickname,
             quoted_message_id=quote,
             attachments=(MediaReference("image", "asset"),) if image else (),
         )
@@ -171,6 +173,15 @@ def _answer(
         },
         ensure_ascii=False,
     )
+
+
+def test_summary_matches_plain_nickname_despite_changing_group_cards(rig: Rig) -> None:
+    rig.add("m1", "我住在晴桂巷。", name="本群称呼", nickname="阿青")
+    rig.add("m2", "合成上下文", name="另一个称呼", nickname="阿青")
+    window = rig.window()
+    assert [row.sender_name for row in window.messages] == ["阿青", "阿青"]
+    delta = parse_delta(_answer("晴桂巷", "我住在晴桂巷。"), window)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
 
 
 @pytest.mark.asyncio

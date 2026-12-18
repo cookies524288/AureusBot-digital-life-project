@@ -70,7 +70,7 @@ def _material(message: InboxMessage) -> SummaryMessage:
         message.id,
         route.message_id,
         perception.sender_id,
-        message.sender_name,
+        message.bot_sender_name,
         "" if placeholder_only else perception.content,
         human,
         quoted_message_id=perception.quoted_message_id,

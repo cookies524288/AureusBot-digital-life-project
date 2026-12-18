@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime, tzinfo
 
+from aureus.common.qq_names import normalize_qq_name, qq_sender_label
 from aureus.timeline import ActorType, TimelineRecord
 
 
@@ -30,18 +31,30 @@ def planning_trigger(
     return "【本轮触发原因】收到新消息。"
 
 
+def qq_record_author(record: TimelineRecord) -> str:
+    """Keep a speaker's QQ account beside the name shown in the current message."""
+    meta = record.metadata
+    card = meta.get("sender_group_card") if meta.get("message_type") == "group" else None
+    account = _one_line(record.actor_id or "")
+    return qq_sender_label(meta.get("sender_name"), card, account=account) or "未知发言人"
+
+
 def _speaker(record: TimelineRecord, user_name: str) -> str:
     if record.actor_type == ActorType.ME:
         return "你"
     prefix = (
         "该用户为机器人，无需回复该消息：" if record.metadata.get("robot_sender") is True else ""
     )
-    if "inbox_message_id" in record.metadata:
-        sender = record.metadata.get("sender_name") or record.actor_id
-        person = record.metadata.get("person_name")
-        identity = f"发言者 {_one_line(str(sender))}（账号 {_one_line(record.actor_id or '')}）"
-        if isinstance(person, str) and person:
-            identity += f"，关联人物 {_one_line(person)}"
+    if "inbox_message_id" in record.metadata or (
+        record.metadata.get("channel") == "qq" and record.metadata.get("sender_name")
+    ):
+        person = normalize_qq_name(record.metadata.get("person_name"))
+        identity = f"发言者 {qq_record_author(record)}"
+        if person and person not in (
+            normalize_qq_name(record.metadata.get("sender_name")),
+            normalize_qq_name(record.metadata.get("sender_group_card")),
+        ):
+            identity += f"，关联人物 {person}"
         return prefix + identity
     if record.actor_type == ActorType.USER:
         return user_name

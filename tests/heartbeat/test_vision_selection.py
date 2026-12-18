@@ -63,7 +63,7 @@ async def test_selects_latest_unique_non_emoji_and_caps_side(tmp_path: Path) -> 
     store = InboxStore(tmp_path / "inbox.db", ManualClock(now))
     old = store.add(source("old", "same"), sender_name="甲")
     emoji = store.add(source("emoji", "emoji", emoji=True), sender_name="乙")
-    latest = store.add(source("latest", "same"), sender_name="丙")
+    latest = store.add(replace(source("latest", "same"), sender_nickname="主名"), sender_name="丙")
     assert old and emoji and latest
     store.mark_read([old.id, emoji.id, latest.id])
     key = latest.conversation
@@ -85,10 +85,11 @@ async def test_selects_latest_unique_non_emoji_and_caps_side(tmp_path: Path) -> 
         key,
         VisibilityScope.GROUP,
         records[-1:],
-        (source("latest", "same"),),
+        (latest.perception,),
         records[:-1],
     )
     assert len(selected) == 1 and selected[0].image.record_id == latest.id
+    assert selected[0].image.source_label.startswith("主名（群名片：丙） / ")
     assert visible_images(store, key, selected) == (selected[0].image,)
     store.mark_recalled(key, "latest")
     assert not visible_images(store, key, selected)

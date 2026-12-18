@@ -11,6 +11,7 @@ from io import BytesIO
 from PIL import Image
 
 from aureus.common import VisionConfig
+from aureus.common.qq_names import qq_sender_label
 from aureus.organs import VisionImage
 from aureus.timeline import TimelineRecord, VisibilityScope
 
@@ -151,7 +152,9 @@ async def select_vision_images(
                     logger.info("跳过读取或解码失败的视觉原件")
                     continue
                 digests.add(digest)
-                sender = " ".join((row.sender_name or source.sender_id).split())[:32]
+                sender = qq_sender_label(
+                    row.bot_sender_name, source.sender_group_card, name_limit=32
+                )
                 label = f"{sender} / {record.timestamp.isoformat(timespec='minutes')}"
                 if attachment.forward_sender:
                     origin = f"转发引文 · {attachment.forward_sender} · 附件 {position + 1}"

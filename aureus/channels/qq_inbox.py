@@ -7,17 +7,14 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
+from aureus.common.qq_names import normalize_qq_name as display_name
+from aureus.common.qq_names import qq_sender_label
 from aureus.heartbeat import MessageRoute, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
 
 from .onebot import message_id, read_message_segments
 
 logger = logging.getLogger(__name__)
-
-
-def display_name(value: object) -> str:
-    """规整平台提供的显示名，空值和非文字不当作名称。"""
-    return " ".join(value.split()) if isinstance(value, str) else ""
 
 
 def group_level(value: object) -> str | None:
@@ -37,7 +34,9 @@ def describe_poke(
     component = perception.components[0]
     sender = payload.get("sender")
     actor_name = (
-        display_name(sender.get("card")) or display_name(sender.get("nickname"))
+        qq_sender_label(
+            sender.get("nickname"), sender.get("card") if route.kind == "group" else None
+        )
         if isinstance(sender, dict)
         else ""
     )

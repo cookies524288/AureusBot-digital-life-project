@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from aureus.heartbeat.dialogue_format import qq_record_author
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage, QQChatAction
@@ -65,7 +66,8 @@ class QQNativeConversation:
     def target_guide(self) -> str:
         """显示当前窗口的 QQ 动作候选编号。"""
         lines = [
-            f"{record.id}　{'我' if record.actor_type is ActorType.ME else record.actor_id}："
+            f"{record.id}　"
+            f"{'我' if record.actor_type is ActorType.ME else qq_record_author(record)}："
             f"{' '.join(record.content.split())[:100]}"
             for record in self.window_records()
             if self._identifier(record)
