@@ -2,21 +2,13 @@
 
 ## Current baseline
 
-[3.257](tasks/3.257.md) completed offline review through `cf18f416`. All 24 audit groups have regression evidence. D418–D421 cover import recovery, worker and plugin ownership, source checks, actual delivery, accounting, stop behavior and console consistency. The 3.254–3.257 changes are ready for the maintainer to observe together.
+The maintainer accepted [3.257](tasks/3.257.md) on 2026-12-18 after the offline review at b6bcd928. Migrations 0025 and 0026 retain the normal automatic migration and backup path. The bounded intake references start empty. A read cursor alone cannot establish actual intake.
 
-Migration 0025 adds the QQ nickname. Migration 0026 adds only bounded message references for nightly review. Both use the normal automatic migration and backup path. The isolated installation verified a fresh database, 0023 to 0026, reopening and restoring the old snapshot. Never infer actual intake from a read cursor. It can advance for skipped and muted messages. The new table starts empty. When diary or persona growth is enabled it retains at most 1,000 QQ intake IDs. Existing verifiable history is still usable.
+[3.258](tasks/3.258.md) is in progress under D422. Review the shared memory header, the text directory, filters and details with synthetic data. Keep both entry URLs, the single initial resource read, graph handoff and existing access boundaries. Run browser fixtures serially. Do not inspect private records or start the installed instance.
 
-The console at `d2090360` reproduces 148 files. Run browser fixtures serially if they share development server ports. Timing budgets and backend limits are unchanged. See the [acceptance review](tasks/3.257.md#acceptance-review) for checks, retries and skips.
+## Pending observations
 
-## Pending in-product checks
-
-After the maintainer restarts the root `Aureus.exe`, observe the following. Agents do not launch the installed instance or inspect private records.
-
-- [3.254](tasks/3.254.md) and [3.255](tasks/3.255.md) cover D414–D416. After consolidation and idle refresh, ask about a recent personal activity in a private conversation and a group in which the owner speaks. Check topic recall for a familiar person outside the current page and after paging. Speaker identity, permissions and available evidence still apply.
-- [3.256](tasks/3.256.md) keeps the QQ nickname primary in model input. Group cards are aliases. Older originals without nicknames and old summary prose retain their recorded names.
-- Compare the current rolling summary in Timeline after idle time with Monitor after the next model call. Monitor shows the last request. Valid material is required to rebuild a summary or a missing profile. A never-extracted personal fact cannot be recreated from nothing.
-- Check genuine comments alongside forwards, profile renewal after a withdrawn source, delivered segments in nightly review and draft separation between QQ and global settings. Existing mixed language samples without saved excerpts cannot be reliably split after the fact.
-- [3.247](tasks/3.247.md), [3.248](tasks/3.248.md), [3.251](tasks/3.251.md) and [3.252](tasks/3.252.md) still have live checks for conversation affinity, scrolling, layout, motion, model selection and memory badges. Earlier cold-start timing observations remain separate. The maintainer accepted 3.249, 3.250 and 3.253.
+Keep separate pending observations for 3.254–3.256 (topic recall, profile evidence, QQ names and rolling summaries), 3.247, 3.248, 3.251 and 3.252 (affinity, scrolling, layout, controls and motion). The maintainer accepted 3.249, 3.250 and 3.253.
 
 ## Previous 3.246 round closure
 

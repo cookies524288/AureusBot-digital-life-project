@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Long-term memory navigation, reading and filtering | D422 | [3.258](tasks/3.258.md) |
 | Recovery, evidence, cancellation and console consistency | D418–D421 | [3.257](tasks/3.257.md) |
 | QQ speaker names in messages and memory | D417 | [3.256](tasks/3.256.md) |
 | Topic-based recall across group pages | D416 | [3.255](tasks/3.255.md) |
@@ -162,3 +163,7 @@ Apply D54, D134 and D152 at every request boundary. Stop active indexing for bot
 ### D421 · Keep bounded evidence of actual inbox intake (2026-12-18)
 
 Advancing a conversation's read cursor can skip muted or older material. It cannot prove that the heartbeat experienced those messages. For [3.257](tasks/3.257.md), retain at most 1,000 recent message references from actual intake for overnight review, within the existing material cap. Keep originals in the inbox under D360. Recheck current visibility, withdrawal, day and D296 eligibility on use. Do not infer prior intake from old cursors. Older history requires independently verifiable references.
+
+### D422 · Make the memory directory reflect effective recall (2026-12-18)
+
+Use one set of six destinations across the long-term memory pages. Keep both text entry URLs and their shared cache. Replace the overlapping inclusion and removal checkboxes with explicit recall scopes. The directory filters on effective recall. The switch still controls enablement, which alone cannot guarantee recall. Show counts for the current result only. Let readers open the body directly and act from details while keeping D372 source checks and confirmation. See [3.258](tasks/3.258.md).
