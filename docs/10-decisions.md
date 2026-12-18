@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Shared console materials and disclosure motion | D412 | [3.252](tasks/3.252.md) |
 | Shared single-select picker and round switches | D411 | [3.251](tasks/3.251.md) |
 | Learning scope, session opt-in and card hover | D410 | [3.250](tasks/3.250.md) |
 | Communication and documentation languages | D409 supersedes D393 | [Project language](../AGENTS.md#project-language-d409) |
@@ -113,3 +114,7 @@ Use one directory for expressions and jargon. The catalog is global and a sessio
 ### D411 · Share the rounded picker and one switch material (2026-12-18)
 
 The closed field already has rounded corners. Style the open single-select picker in the shared UI using native customizable select where supported. This keeps keyboard, form and selection behavior in the browser. Use the existing pill track and circular thumb for all switches, including immediate model enablement. Retire the square memory variant so theme and motion changes reach all switches. Keep selection and confirmation checkboxes distinct. See [3.251](tasks/3.251.md).
+
+### D412 · Consolidate console materials and expansion motion (2026-12-18)
+
+Complete the five D411 audit findings. Keep theme-aware assets and the compact variants that fit dense layouts. Share the visual parts of the pickers while preserving their different selection models. Use the existing control-feedback preset for disclosure height, reveal and menu opening. A single owner for each effect keeps native and controlled interactions consistent and respects instant and reduced motion. See [3.252](tasks/3.252.md).
