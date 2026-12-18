@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -11,6 +12,7 @@ from uuid import uuid4
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from aureus.channels import WebChannel
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat import InboundQueueFullError, OutgoingMessage
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import (
@@ -104,6 +106,8 @@ class _CrossThreadDelivery:
             unsubscribe, self._unsubscribe = self._unsubscribe, None
             if unsubscribe is not None:
                 unsubscribe()
+            if isinstance(item, OutgoingMessage) and item.report_delivery_failure:
+                item.report_delivery_failure("网页连接已关闭，这段回复没有投递。")
 
 
 class _ChatOutbox:
@@ -119,25 +123,55 @@ class _ChatOutbox:
         self._bridge = bridge
         self._loop = loop
         self._background: set[asyncio.Task[None]] = set()
+        self._pending: dict[int, OutgoingMessage] = {}
+        self._closed = False
 
     def enqueue(self, message: OutgoingMessage) -> None:
+        if self._closed:
+            self._fail(message, "网页连接已关闭，这段回复没有投递。")
+            return
         try:
             self._outbox.put_nowait(message)
+            self._pending[id(message)] = message
         except asyncio.QueueFull:
             logger.debug("网页收得太慢，丢掉一条聊天消息")
-            failure = message.report_delivery_failure
-            if failure is None:
-                return
-            task = self._loop.create_task(self._report_failure(failure))
-            self._background.add(task)
-            task.add_done_callback(self._background.discard)
+            self._fail(message, "网页收得太慢，这段回复没有投递。")
 
-    async def _report_failure(self, failure: Callable[[str], None]) -> None:
-        try:
-            await self._bridge.run(
-                lambda: failure("网页收得太慢，这段回复没有投递。"),
-                name="chat.report_delivery_failure",
+    async def confirm(self, message: OutgoingMessage) -> None:
+        self._pending.pop(id(message), None)
+        if message.confirm_delivery is not None:
+            await wait_for_cleanup(
+                self._loop.create_task(
+                    self._bridge.run(message.confirm_delivery, name="chat.confirm_delivery")
+                )
             )
+
+    def reject(self, message: OutgoingMessage) -> None:
+        self._pending.pop(id(message), None)
+        self._fail(message, "消息来源或会话已变化，这段回复没有投递。")
+
+    def close(self) -> None:
+        # Includes the item removed from the queue during a failed or interrupted send.
+        self._closed = True
+        for message in self._pending.values():
+            self._fail(message, "网页连接已关闭，这段回复没有投递。")
+        self._pending.clear()
+
+    async def finish(self) -> None:
+        self.close()
+        if self._background:
+            await asyncio.gather(*self._background)
+
+    def _fail(self, message: OutgoingMessage, reason: str) -> None:
+        if message.report_delivery_failure is None:
+            return
+        task = self._loop.create_task(self._report_failure(message.report_delivery_failure, reason))
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _report_failure(self, failure: Callable[[str], None], reason: str) -> None:
+        try:
+            await self._bridge.run(lambda: failure(reason), name="chat.report_delivery_failure")
         except BridgeError:
             logger.warning("聊天消息投递失败的回执没有送到核心循环", exc_info=True)
 
@@ -163,6 +197,7 @@ async def _send_error(
 async def _push(
     socket: WebSocket,
     outbox: asyncio.Queue[OutgoingMessage | LiveEvent],
+    chat: _ChatOutbox,
     sessions: SessionStore,
     token: str,
     live_events: LiveEventHub,
@@ -210,6 +245,11 @@ async def _push(
                         data = {"active": False}
                     await socket.send_json({"type": "event", "topic": item.topic, "data": data})
             elif item is not None:
+                if item.can_deliver and not await bridge.run(
+                    item.can_deliver, name="chat.can_deliver"
+                ):
+                    chat.reject(item)
+                    continue
                 await socket.send_json(
                     {
                         "type": item.kind.value,
@@ -225,10 +265,11 @@ async def _push(
                         **({"time": item.timestamp.isoformat()} if item.timestamp else {}),
                     }
                 )
-                if item.confirm_delivery is not None:
-                    await bridge.run(item.confirm_delivery, name="chat.confirm_delivery")
+                await chat.confirm(item)
     except Exception:
         logger.debug("网页连接的推送结束", exc_info=True)
+    finally:
+        chat.close()
 
 
 async def _listen(
@@ -314,9 +355,8 @@ def register_chat_socket(
         outbox: asyncio.Queue[OutgoingMessage | LiveEvent] = asyncio.Queue(maxsize=OUTBOX_LIMIT)
         live_outbox = _LiveOutbox(outbox, OUTBOX_LIMIT, LIVE_OUTBOX_RESERVE)
         web_loop = asyncio.get_running_loop()
-        chat_delivery = _CrossThreadDelivery(
-            web_loop, _ChatOutbox(outbox, bridge, web_loop).enqueue, name="聊天"
-        )
+        chat = _ChatOutbox(outbox, bridge, web_loop)
+        chat_delivery = _CrossThreadDelivery(web_loop, chat.enqueue, name="聊天")
         unsubscribe = channel.subscribe(chat_delivery)
         chat_delivery.set_unsubscribe(unsubscribe)
         unsubscribe_live: Callable[[], None] | None = None
@@ -329,6 +369,7 @@ def register_chat_socket(
             _push(
                 socket,
                 outbox,
+                chat,
                 sessions,
                 token,
                 live,
@@ -347,3 +388,6 @@ def register_chat_socket(
             if unsubscribe_live is not None:
                 unsubscribe_live()
             pusher.cancel()
+            with suppress(asyncio.CancelledError):
+                await pusher
+            await wait_for_cleanup(asyncio.create_task(chat.finish()))

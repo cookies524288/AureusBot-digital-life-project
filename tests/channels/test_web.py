@@ -137,6 +137,38 @@ def test_showing_with_nobody_connected_is_harmless() -> None:
     WebChannel(FakeHeartbeat()).show(make_message())
 
 
+@pytest.mark.parametrize("first", ["success", "failure", "both_fail"])
+def test_receipt_belongs_to_the_part_across_subscribers(first: str) -> None:
+    channel = WebChannel(FakeHeartbeat())
+    received: list[OutgoingMessage] = []
+    channel.subscribe(received.append)
+    channel.subscribe(received.append)
+    results: list[str] = []
+    channel.show(
+        replace(
+            make_message(),
+            confirm_delivery=lambda: results.append("success"),
+            report_delivery_failure=results.append,
+        )
+    )
+    left, right = received
+    assert left.confirm_delivery and left.report_delivery_failure
+    assert right.confirm_delivery and right.report_delivery_failure
+    if first == "success":
+        left.confirm_delivery()
+        right.report_delivery_failure("late")
+    else:
+        left.report_delivery_failure("overflow")
+        left.report_delivery_failure("duplicate")
+        assert not results
+        if first == "both_fail":
+            right.report_delivery_failure("disconnected")
+        else:
+            right.confirm_delivery()
+    right.confirm_delivery()
+    assert results == ["disconnected" if first == "both_fail" else "success"]
+
+
 def test_show_reports_delivery_failure_only_when_no_subscriber_accepts() -> None:
     channel = WebChannel(FakeHeartbeat())
     failures: list[str] = []
@@ -153,4 +185,7 @@ def test_show_reports_delivery_failure_only_when_no_subscriber_accepts() -> None
     channel.show(message)
 
     assert failures == ["没有网页连接接收这段回复，未投递。"] * 2
-    assert received == [message]
+    [outgoing] = received
+    assert (
+        replace(outgoing, confirm_delivery=None, report_delivery_failure=failures.append) == message
+    )

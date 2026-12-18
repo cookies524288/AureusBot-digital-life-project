@@ -10,6 +10,8 @@
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
 from typing import Protocol
 
 from aureus.common.subscriptions import Subscriptions
@@ -67,15 +69,36 @@ class WebChannel:
 
         某个网页出错只记日志，不影响别的网页，更不影响心跳（任何通道出问题都不影响核心）。
         """
-        accepted = False
-        for subscriber in self._subscribers.snapshot():
+        subscribers = self._subscribers.snapshot()
+        unavailable = "没有网页连接接收这段回复，未投递。"
+        pending = set(range(len(subscribers)))
+
+        def settle(index: int, failure: str | None = None) -> None:
+            # Receipts are serialized on the core loop, including failures on disconnect.
+            if index not in pending:
+                return
+            pending.remove(index)
+            if failure is None:
+                pending.clear()
+                if message.confirm_delivery is not None:
+                    message.confirm_delivery()
+            elif not pending and message.report_delivery_failure is not None:
+                message.report_delivery_failure(failure)
+
+        if not subscribers and message.report_delivery_failure is not None:
+            message.report_delivery_failure(unavailable)
+        for index, subscriber in enumerate(subscribers):
+            outgoing = message
+            if message.confirm_delivery or message.report_delivery_failure:
+                receipt = partial(settle, index)
+                outgoing = replace(
+                    message, confirm_delivery=receipt, report_delivery_failure=receipt
+                )
             try:
-                subscriber(message)
-                accepted = True
+                subscriber(outgoing)
             except Exception:
                 logger.exception("网页通道有一个订阅者没能收下消息")
-        if not accepted and message.report_delivery_failure is not None:
-            message.report_delivery_failure("没有网页连接接收这段回复，未投递。")
+                settle(index, unavailable)
 
     def send_from_user(self, text: str, *, source_message_id: str | None = None) -> bool:
         """网页上登录的用户说了一句话，交给心跳。要在事件循环里调用。
