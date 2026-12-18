@@ -168,17 +168,15 @@ async def test_touch_does_not_block_event_loop(tmp_path: Path, clock: ManualCloc
     blocker = sqlite3.connect(tmp_path / "aureus.db", timeout=1)
     try:
         token = store.create()
-        clock.advance(timedelta(seconds=31))  # 越过合并窗口，这次 touch 会写库
+        clock.advance(timedelta(seconds=31))  # 越过合并窗口，这次 touch 会异步写库
         blocker.execute("BEGIN IMMEDIATE")
-        waiting = asyncio.create_task(store.touch(token))
-        ticks = 0
-        for _ in range(10):
-            assert not waiting.done()  # 写锁还被占着，touch 在等
-            ticks += 1
-            await asyncio.sleep(0.01)
+        assert await asyncio.wait_for(store.touch(token), 1.0) is True
         blocker.rollback()
-        assert await asyncio.wait_for(waiting, 2.0) is True
-        assert ticks == 10
+        assert await asyncio.to_thread(store.flush_pending, 5.0)
+        with sqlite3.connect(tmp_path / "aureus.db") as conn:
+            row = conn.execute("SELECT last_active_at FROM web_sessions").fetchone()
+        assert row is not None
+        assert datetime.fromisoformat(row[0]) == START + timedelta(seconds=31)
     finally:
         store.close()
         blocker.close()
@@ -186,7 +184,7 @@ async def test_touch_does_not_block_event_loop(tmp_path: Path, clock: ManualCloc
 
 @pytest.mark.asyncio
 async def test_revoke_wins_against_touch_already_waiting_to_write(
-    store: SessionStore, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, store: SessionStore, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token = store.create()
     clock.advance(timedelta(seconds=31))
@@ -200,17 +198,17 @@ async def test_revoke_wins_against_touch_already_waiting_to_write(
         original_write(session_id, moment)
 
     monkeypatch.setattr(store, "_write_last_active", delayed_write)
-    touching = asyncio.create_task(store.touch(token))
     try:
+        assert await store.touch(token) is True
         assert await asyncio.to_thread(write_started.wait, 3)
         await asyncio.to_thread(store.revoke, token)
         release_write.set()
-        assert await touching is False
+        assert await asyncio.to_thread(store.flush_pending, 3.0)
         assert await store.touch(token) is False
+        with sqlite3.connect(tmp_path / "aureus.db") as conn:
+            assert conn.execute("SELECT COUNT(*) FROM web_sessions").fetchone()[0] == 0
     finally:
         release_write.set()
-        if not touching.done():
-            await touching
 
 
 @pytest.mark.asyncio
@@ -232,10 +230,28 @@ async def test_touch_writes_at_most_once_per_throttle_window(
     for _ in range(5):
         assert await store.touch(token) is True
         clock.advance(timedelta(seconds=5))
+    assert await asyncio.to_thread(store.flush_pending, 3.0)
     assert len(writes) == 1
     clock.advance(timedelta(seconds=10))  # 距上次写入正好 30 秒
     assert await store.touch(token) is True
+    assert await asyncio.to_thread(store.flush_pending, 3.0)
     assert len(writes) == 2
+
+
+@pytest.mark.asyncio
+async def test_close_drains_pending_touch_writes(tmp_path: Path, clock: ManualClock) -> None:
+    db_path = tmp_path / "aureus.db"
+    first = SessionStore(db_path, clock, SESSION_DAYS)
+    first.open()
+    token = first.create()
+    clock.advance(timedelta(seconds=31))
+    assert await first.touch(token) is True
+    first.close()
+
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT last_active_at FROM web_sessions").fetchone()
+    assert row is not None
+    assert datetime.fromisoformat(row[0]) == START + timedelta(seconds=31)
 
 
 def test_is_active_uses_memory_after_first_read(

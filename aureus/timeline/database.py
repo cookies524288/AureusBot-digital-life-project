@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # 旧记录的 metadata 实在读不出来时，原文放在这个键下面，不丢、也不报错（D41 第 9 条）。
 UNREADABLE_METADATA_KEY = "unreadable_metadata"
-_READ_WORKERS = 2
+_READ_WORKERS = 6
 
 
 @dataclass(frozen=True)

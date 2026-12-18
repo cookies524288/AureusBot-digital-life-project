@@ -7,16 +7,21 @@
 
 import asyncio
 import hashlib
+import logging
 import secrets
+import sqlite3
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Lock
+from threading import Condition, Lock, Thread
 
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
 from aureus.common.sqlite import open_connection, write_transaction
+
+logger = logging.getLogger(__name__)
 
 # token 的随机字节数：256 位，猜不出来。
 TOKEN_BYTES = 32
@@ -52,6 +57,11 @@ class SessionStore:
         self._revoked_tokens: set[str] = set()
         self._revoking_all = False
         self._revocation_generation = 0
+        self._flush_condition = Condition()
+        self._pending_touches: dict[int, datetime] = {}
+        self._in_flight_session_id: int | None = None
+        self._flush_stop = False
+        self._flush_thread: Thread | None = None
 
     def open(self) -> None:
         """打开数据库连接并建表。已经打开时什么也不做。"""
@@ -69,15 +79,75 @@ class SessionStore:
                 )
                 """
             )
+        with self._flush_condition:
+            self._pending_touches.clear()
+            self._in_flight_session_id = None
+            self._flush_stop = False
+        self._flush_thread = Thread(
+            target=self._flush_loop, name="aureus-session-flush", daemon=True
+        )
+        self._flush_thread.start()
         self._opened = True
 
     def close(self) -> None:
-        """关闭数据库连接。"""
+        """排空后台续期写入并关闭数据库连接。"""
+        thread = self._flush_thread
+        if thread is not None:
+            with self._flush_condition:
+                self._flush_stop = True
+                self._flush_condition.notify_all()
+            thread.join(timeout=5.0)
+            self._flush_thread = None
+        with self._flush_condition:
+            self._pending_touches.clear()
+            self._in_flight_session_id = None
+            self._flush_stop = False
         self._touches.clear()
         self._revoked_tokens.clear()
         self._revoking_all = False
         self._revocation_generation = 0
         self._opened = False
+
+    def flush_pending(self, timeout: float = 5.0) -> bool:
+        """Wait for queued background touch writes to finish, up to timeout seconds."""
+        deadline = time.monotonic() + timeout
+        with self._flush_condition:
+            while self._pending_touches or self._in_flight_session_id is not None:
+                thread = self._flush_thread
+                if thread is None or not thread.is_alive():
+                    return False
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._flush_condition.wait(timeout=remaining)
+            return True
+
+    def _enqueue_touch(self, session_id: int, moment: datetime) -> None:
+        """Coalesce dirty session activity timestamps for background persistence."""
+        with self._flush_condition:
+            if not self._flush_stop:
+                self._pending_touches[session_id] = moment
+                self._flush_condition.notify_all()
+
+    def _flush_loop(self) -> None:
+        """Persist coalesced session activity updates off the HTTP request path."""
+        while True:
+            with self._flush_condition:
+                while not self._pending_touches and not self._flush_stop:
+                    self._flush_condition.wait()
+                if not self._pending_touches and self._flush_stop:
+                    return
+                session_id = next(iter(self._pending_touches))
+                moment = self._pending_touches.pop(session_id)
+                self._in_flight_session_id = session_id
+            try:
+                self._write_last_active(session_id, moment)
+            except sqlite3.Error as error:
+                logger.warning("后台续期会话活动时间失败（%s）", type(error).__name__)
+            finally:
+                with self._flush_condition:
+                    self._in_flight_session_id = None
+                    self._flush_condition.notify_all()
 
     def _require_open(self) -> None:
         if not self._opened:
@@ -229,14 +299,7 @@ class SessionStore:
             await asyncio.to_thread(self._delete_session, state.session_id)
             return False
         if write_moment is not None:
-            await asyncio.to_thread(self._write_last_active, state.session_id, write_moment)
-        with self._cache_lock:
-            if (
-                self._revoking_all
-                or digest in self._revoked_tokens
-                or generation != self._revocation_generation
-            ):
-                return False
+            self._enqueue_touch(state.session_id, write_moment)
         return True
 
     def revoke(self, token: str) -> None:
@@ -245,7 +308,10 @@ class SessionStore:
         self._require_open()
         with self._cache_lock:
             self._revoked_tokens.add(digest)
-            self._touches.pop(digest, None)
+            removed_state = self._touches.pop(digest, None)
+        if removed_state is not None:
+            with self._flush_condition:
+                self._pending_touches.pop(removed_state.session_id, None)
         with write_transaction(self._db_path, operation="session.revoke") as conn:
             conn.execute("DELETE FROM web_sessions WHERE token_hash = ?", (digest,))
 
@@ -256,6 +322,8 @@ class SessionStore:
             self._revoking_all = True
             self._revocation_generation += 1
             self._touches.clear()
+        with self._flush_condition:
+            self._pending_touches.clear()
         with write_transaction(self._db_path, operation="session.revoke_all") as conn:
             removed = conn.execute("DELETE FROM web_sessions").rowcount
         with self._cache_lock:
