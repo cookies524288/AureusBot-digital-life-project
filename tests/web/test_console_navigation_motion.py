@@ -18,6 +18,7 @@ from tests.web.test_console_browser import (
     _navigate,
     _set_motion_preference,
 )
+from tests.web.test_console_learning_candidate import WORKBENCH_FIXTURE
 from tests.web.test_console_model_editor_appearance import click_element
 from tests.web.test_timeline_api import GOOD
 
@@ -106,6 +107,88 @@ await wait(() => currentVisible('/keys'), 'Resize to phone');
 if (document.activeElement !== document.querySelector('main')) throw Error('Focus stolen');
 """,
     )
+
+
+@pytest.mark.parametrize(
+    ("path", "scope", "content"),
+    [
+        ("/learning?tab=expression", ".learning-scope-panel", ".learning-browser-main"),
+        ("/models", ".models-vendors", ".models-main"),
+    ],
+)
+def test_card_hover_keeps_directories_sticky(
+    animated_page: Browser, path: str, scope: str, content: str
+) -> None:
+    page = animated_page
+    fixture = (
+        WORKBENCH_FIXTURE
+        if path.startswith("/learning")
+        else """
+const send = window.fetch;
+const models = {config:{providers:[], models:[]}, choices:{kinds:[]}, warnings:[]};
+window.fetch = (url, options) => url === '/api/models'
+  ? Promise.resolve(Response.json(models))
+  : send(url, options);
+"""
+    )
+    page.command("Page.addScriptToEvaluateOnNewDocument", source=fixture)
+    _navigate(page, path, location=path.partition("?")[0])
+    _evaluate(
+        page,
+        f"""
+const route = await wait(() => document.querySelector('.console-route:not([inert]) {scope} button')
+  ?.closest('.console-route'), 'Directory');
+await wait(() => !route.getAnimations({{subtree:true}}).some(a =>
+  a.effect.getTiming().iterations !== Infinity && a.playState === 'running'), 'Route settled');
+// Make the synthetic result tall enough to scroll past the sticky threshold.
+route.querySelector('{content}').style.minHeight = '200vh';
+""",
+    )
+
+    def hover(selector: str, position: str, lift: int) -> None:
+        page.command("Input.dispatchMouseEvent", type="mouseMoved", x=900, y=4)
+        start = _evaluate(
+            page,
+            f"""
+const card = document.querySelector('{selector}');
+await wait(() => !card.matches(':hover') && !card.getAnimations().length, 'Card at rest');
+const {{left,top}} = card.getBoundingClientRect();
+return {{x:left+40, y:top+40, top}};
+""",
+        )
+        assert isinstance(start, dict)
+        page.command("Input.dispatchMouseEvent", type="mouseMoved", x=start["x"], y=start["y"])
+        result = _evaluate(
+            page,
+            f"""
+const card = document.querySelector('{selector}');
+await wait(() => card.matches(':hover') && !card.getAnimations().length, 'Card hovered');
+const style = getComputedStyle(card);
+if (matchMedia('(prefers-reduced-motion: no-preference)').matches &&
+    style.zIndex !== style.getPropertyValue('--layer-local-overlay').trim())
+  throw Error('Card no longer stacks above adjacent content');
+return [style.position, card.getBoundingClientRect().top - {start["top"]}];
+""",
+        )
+        assert result == [position, lift]
+
+    if path.startswith("/learning"):
+        hover(".learning-browser-main > .ui-card", "relative", -2)
+    hover(scope, "sticky", -2)
+    _evaluate(
+        page,
+        """
+const route = document.querySelector('.console-route');
+route.scrollTo({top:500, behavior:'instant'});
+await wait(() => route.scrollTop === 500, 'Scroll past scope');
+""",
+    )
+    hover(scope, "sticky", -2)
+    page.evaluate("document.documentElement.dataset.motionCardHover = 'none'")
+    hover(scope, "sticky", 0)
+    page.evaluate("document.documentElement.dataset.motionCardHover = 'lift'")
+    _set_motion_preference(page, reduced=True)
+    hover(scope, "sticky", 0)
 
 
 def test_sidebar_brand_and_backdrop(animated_page: Browser) -> None:
