@@ -59,7 +59,7 @@ class InitiativeTracker:
         self._clock = clock
         self._calendar = calendar
         self._day: date | None = None
-        self._messages: dict[str, TimelineRecord] = {}
+        self._messages: dict[str, dict[int, TimelineRecord]] = {}
         self._targets: dict[str, InitiativeState] = {}
         self._last_send: datetime | None = None
         self._restored = False
@@ -87,8 +87,8 @@ class InitiativeTracker:
         for key, history in histories.items():
             if key != USER_TARGET:
                 self._targets[key] = history.state
-            if history.message is not None:
-                self._messages[key] = history.message
+            if history.pending:
+                self._messages[key] = {item.message.id: item.message for item in history.pending}
         self._day = self._calendar.day_of(now)
         self._restored = True
 
@@ -99,13 +99,15 @@ class InitiativeTracker:
             histories = self._read(now)
             self._adopt(now, histories)
             for key, history in histories.items():
-                if history.answer_at is not None and history.message is not None:
-                    self._finish(
-                        answered=history.answer_at - history.message.timestamp
-                        < self._answer_window(key),
-                        key=key,
-                    )
-                    self._update_target(key, unanswered_streak=0)
+                for item in history.pending:
+                    if item.answer_at is not None:
+                        self._finish(
+                            item.message,
+                            answered=item.answer_at - item.message.timestamp
+                            < self._answer_window(key),
+                            key=key,
+                        )
+                        self._update_target(key, unanswered_streak=0)
         except Exception:
             self.failed = True
             logger.exception("主动联系的历史读不了，这一拍不主动")
@@ -117,8 +119,9 @@ class InitiativeTracker:
             histories = await self._timeline.async_read(self._read, now)
             self._adopt(now, histories)
             for key, history in histories.items():
-                if history.answer_at is not None:
-                    await self.note_user_message_async(history.answer_at, key)
+                for item in history.pending:
+                    if item.answer_at is not None:
+                        await self._settle(key, item.message, item.answer_at)
         except Exception:
             self.failed = True
             logger.exception("主动联系的历史读不了，这一拍不主动")
@@ -187,7 +190,7 @@ class InitiativeTracker:
     def _note_recorded(self, message: TimelineRecord) -> None:
         """消息已落盘就占次数并等待，发送失败也占用（D78）。"""
         key = target_key(message.metadata)
-        self._messages[key] = message
+        self._messages.setdefault(key, {})[message.id] = message
         count = self.state.contacts_today
         day = self._calendar.day_of(message.timestamp)
         if self._day != day:
@@ -361,55 +364,69 @@ class InitiativeTracker:
 
     def note_user_message(self, now: datetime) -> None:
         """用户开口立即清退避；有等待时按消息时刻判定，边界算窗口外。"""
-        pending = self.state.pending_since
-        if pending is not None and now < pending:
+        if self.state.pending_since is not None and now < self.state.pending_since:
             return
-        if pending is not None:
-            self._finish(answered=now - pending < timedelta(hours=self.config.answer_window_hours))
+        for message in tuple(self._messages.get(USER_TARGET, {}).values()):
+            self._finish(
+                message,
+                answered=now - message.timestamp < self._answer_window(USER_TARGET),
+                key=USER_TARGET,
+            )
         self.state = replace(self.state, unanswered_streak=0)
 
     async def settle_timeout(self, now: datetime) -> None:
-        """无人回应且窗口已过时结算一次；写失败也不保留待补材料。"""
-        for key, message in tuple(self._messages.items()):
-            if now - message.timestamp >= self._answer_window(key):
-                task = asyncio.create_task(
-                    self._finish_async(answered=False, key=key), name="aureus-initiative-result"
-                )
-                await wait_for_cleanup(task)
+        """Expire each contact once, including groups that nobody browsed this beat."""
+        for key, messages in tuple(self._messages.items()):
+            for message in tuple(messages.values()):
+                if now - message.timestamp < self._answer_window(key):
+                    continue
+                reply = None
+                if self._contacts is not None and self._contacts.inbox is not None:
+                    try:
+                        # Refresh owner bindings; the startup snapshot may now be stale.
+                        reply = await asyncio.to_thread(
+                            replace(self._contacts).inbox_contact, now, key, message, latest=False
+                        )
+                    except Exception:
+                        self.failed = True
+                        logger.exception("主动联系的来信读不了，这一拍不结算")
+                        continue
+                await self._settle(key, message, reply.timestamp if reply else None)
 
     async def note_user_message_async(
         self, now: datetime, key: str = USER_TARGET, *, original: InboxMessage | None = None
     ) -> None:
-        """来信收取时按原件时间结算回应，并等待已开始的收尾结束。"""
+        """Check each outstanding window against this original's route and source time."""
         if key != USER_TARGET and key not in self._targets:
             return
-        state = self.target_state(key, now)
-        pending = state.pending_since
-        since = pending or state.last_sent_at
         if original is not None:
             arrived = original.received_at or original.timestamp
             if self._clock is not None and max(arrived, now) > self._clock.now():
                 return
+        messages = self._messages.get(key)
+        if not messages:
+            if _answer_time(now, self.target_state(key, now).last_sent_at, original) is not None:
+                self._update_target(key, unanswered_streak=0)
+            return
+        for message in tuple(messages.values()):
             if (
-                pending
+                original is not None
                 and key != USER_TARGET
-                and record_route(self._messages[key]) != original.conversation
+                and record_route(message) != original.conversation
             ):
-                return
-            if since is not None:
-                if arrived <= since:
-                    return
-                if original.perception.source_timestamp == int(since.timestamp()):
-                    now = max(now, since)
-        if since is not None and now < since:
-            return
-        if pending is None:
-            self._update_target(key, unanswered_streak=0)
-            return
+                continue
+            answer_at = _answer_time(now, message.timestamp, original)
+            if answer_at is not None:
+                await self._settle(key, message, answer_at)
 
+    async def _settle(self, key: str, message: TimelineRecord, answer_at: datetime | None) -> None:
         async def finish() -> None:
-            await self._finish_async(answered=now - pending < self._answer_window(key), key=key)
-            self._update_target(key, unanswered_streak=0)
+            answered = (
+                answer_at is not None and answer_at - message.timestamp < self._answer_window(key)
+            )
+            await self._finish_async(message, answered=answered, key=key)
+            if answer_at is not None:
+                self._update_target(key, unanswered_streak=0)
 
         await wait_for_cleanup(asyncio.create_task(finish(), name="aureus-initiative-result"))
 
@@ -428,10 +445,7 @@ class InitiativeTracker:
             self.failed = True
             logger.exception("主动联系的反馈结果没写进去，不补记")
 
-    def _finish(self, *, answered: bool, key: str = USER_TARGET) -> None:
-        message = self._messages.get(key)
-        if message is None:
-            return
+    def _finish(self, message: TimelineRecord, *, answered: bool, key: str) -> None:
         try:
             existing = self._timeline.query(
                 TimelineQuery(
@@ -452,7 +466,7 @@ class InitiativeTracker:
         except Exception:
             self.failed = True
             logger.exception("主动联系的回应结果没写进去，不补记")
-        self._clear_pending(key, answered)
+        self._clear_pending(key, message, answered)
 
     async def _record_outcome_async(self, message: TimelineRecord, *, answered: bool) -> None:
         if self._feedback is None:
@@ -473,21 +487,21 @@ class InitiativeTracker:
             self.failed = True
             logger.exception("主动联系的反馈结果没写进去，不补记")
 
-    def _clear_pending(self, key: str, answered: bool) -> None:
-        message = self._messages.pop(key)
+    def _clear_pending(self, key: str, message: TimelineRecord, answered: bool) -> None:
+        messages = self._messages[key]
+        del messages[message.id]
+        if not messages:
+            del self._messages[key]
         state = self.target_state(key, message.timestamp)
         self._update_target(
             key,
-            pending_since=None,
+            pending_since=next(reversed(messages.values())).timestamp if messages else None,
             unanswered_streak=0
             if answered or key.startswith("group:")
             else state.unanswered_streak + 1,
         )
 
-    async def _finish_async(self, *, answered: bool, key: str) -> None:
-        message = self._messages.get(key)
-        if message is None:
-            return
+    async def _finish_async(self, message: TimelineRecord, *, answered: bool, key: str) -> None:
         try:
             existing = await self._timeline.async_query(
                 TimelineQuery(
@@ -508,10 +522,23 @@ class InitiativeTracker:
         except Exception:
             self.failed = True
             logger.exception("主动联系的回应结果没写进去，不补记")
-        self._clear_pending(key, answered)
+        self._clear_pending(key, message, answered)
 
     def _answer_window(self, key: str) -> timedelta:
         return timedelta(hours=6 if key.startswith("group:") else self.config.answer_window_hours)
+
+
+def _answer_time(
+    now: datetime, since: datetime | None, original: InboxMessage | None
+) -> datetime | None:
+    if since is None:
+        return now
+    if original is not None:
+        if (original.received_at or original.timestamp) <= since:
+            return None
+        if original.perception.source_timestamp == int(since.timestamp()):
+            return max(now, since)
+    return now if now >= since else None
 
 
 def target_key(metadata: dict[str, Any]) -> str:

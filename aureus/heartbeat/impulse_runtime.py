@@ -130,7 +130,6 @@ async def start_idle_impulse(heartbeat: Heartbeat) -> None:
         await heartbeat._maybe_start_exploration()
         await heartbeat._maybe_visit_qzone(timed=True)
         return
-    await heartbeat._initiative.settle_timeout(heartbeat._clock.now())
     if not _available(heartbeat):
         return
     if await heartbeat._impulses.settle(heartbeat):

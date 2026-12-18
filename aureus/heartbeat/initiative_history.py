@@ -20,13 +20,30 @@ _RESTORE_LIMIT = 50
 
 
 @dataclass(frozen=True)
+class PendingInitiative:
+    """Original outreach and its first eligible response, if any."""
+
+    message: TimelineRecord
+    answer_at: datetime | None
+
+
+@dataclass(frozen=True)
 class InitiativeHistory:
-    """恢复出的把关状态和最近一次尚未结算的主动消息。"""
+    """Restored policy state and individual outstanding contacts for the target."""
 
     state: InitiativeState
-    message: TimelineRecord | None = None
-    answer_at: datetime | None = None
+    pending: tuple[PendingInitiative, ...] = ()
     last_send: datetime | None = None
+
+    @property
+    def message(self) -> TimelineRecord | None:
+        """Most recent outstanding contact for single-window readers."""
+        return self.pending[-1].message if self.pending else None
+
+    @property
+    def answer_at(self) -> datetime | None:
+        """First eligible answer to the most recent outstanding contact."""
+        return self.pending[-1].answer_at if self.pending else None
 
 
 def read_initiative_history(
@@ -116,7 +133,9 @@ def _history_for(
     last_send: datetime | None,
 ) -> InitiativeHistory:
     settled = {result.metadata["message_id"] for result in target_results}
-    pending = targets[-1] if targets and targets[-1].id not in settled else None
+    # Only groups can send again before the previous response window closes.
+    candidates = targets if target_key.startswith("group:") else targets[-1:]
+    pending = [message for message in candidates if message.id not in settled]
     by_id = {message.id: message for message in targets}
     answers: list[TimelineRecord] = []
     if targets and (target_key == USER_TARGET or contacts is None or contacts.inbox is None):
@@ -129,10 +148,15 @@ def _history_for(
             latest=True,
         )
         answers = timeline.query(query)
-        if pending and len(answers) == query.limit and answers[0].id > pending.id:
-            answers.extend(
-                timeline.query(query.model_copy(update={"since_id": pending.id, "latest": False}))
-            )
+        if len(answers) == query.limit:
+            first_known_id = answers[0].id
+            for message in pending:
+                if message.id < first_known_id:
+                    answers.extend(
+                        timeline.query(
+                            query.model_copy(update={"since_id": message.id, "latest": False})
+                        )
+                    )
         answers = [
             answer
             for answer in answers
@@ -162,21 +186,22 @@ def _history_for(
         ):
             break
         streak += 1
-    response_times: list[datetime] = []
-    if pending:
+    outstanding: list[PendingInitiative] = []
+    for message in pending:
         response_times = [
             effective_message_time(a)
             for a in answers
-            if a.id > pending.id and effective_message_time(a) >= pending.timestamp
+            if a.id > message.id and effective_message_time(a) >= message.timestamp
         ]
-        if contacts and (first := contacts.inbox_contact(now, target_key, pending, latest=False)):
-            response_times.append(max(first.timestamp, pending.timestamp))
+        if contacts and (first := contacts.inbox_contact(now, target_key, message, latest=False)):
+            response_times.append(max(first.timestamp, message.timestamp))
+        outstanding.append(PendingInitiative(message, min(response_times, default=None)))
     return InitiativeHistory(
         InitiativeState(
             contacts_today=count,
             last_considered_at=considered[-1].timestamp if considered else None,
             unanswered_streak=streak,
-            pending_since=pending.timestamp if pending is not None else None,
+            pending_since=pending[-1].timestamp if pending else None,
             last_sent_at=next(
                 (
                     entry.timestamp
@@ -191,8 +216,7 @@ def _history_for(
                 else None
             ),
         ),
-        pending,
-        min(response_times, default=None),
+        tuple(outstanding),
         last_send,
     )
 

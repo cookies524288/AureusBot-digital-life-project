@@ -118,8 +118,10 @@ class ProactiveCoordinator:
                 scored.append((row[0], mood, *row[1:]))
         if not scored or busy() or halted():
             return None
-        if self._cortisol is not None and self._cortisol.should_defer(now):
+        if self._cortisol is not None and await asyncio.to_thread(self._cortisol.should_defer, now):
             tracker.consider(InitiativeDecision(False, "皮质醇调节读数达到延后门槛", ()))
+            return None
+        if busy() or halted():
             return None
         candidate, mood, agenda_state, due, thread_followup = max(
             scored, key=lambda row: row[0].score

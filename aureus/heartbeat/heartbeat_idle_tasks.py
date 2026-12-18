@@ -41,7 +41,6 @@ async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str,
     """只在这里读取主动需要的材料；失败就跳过这一拍（D78）。"""
     now = self._clock.now()
     tracker = self._initiative
-    await tracker.settle_timeout(now)
     if not tracker.can_consider or not tracker.global_ready(now) or _initiative_busy(self):
         return False
     try:

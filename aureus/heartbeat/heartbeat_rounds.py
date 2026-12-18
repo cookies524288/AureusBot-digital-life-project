@@ -106,6 +106,8 @@ async def idle_choices_snapshot(
 
 async def start_round_tasks(self: Heartbeat) -> None:
     """按优先级启动新思考，前台来信优先于后台回调和空闲行为。"""
+    # Settle received replies first, independent of the policy for starting new outreach.
+    await self._initiative.settle_timeout(self._clock.now())
     await self._maybe_start_thought()
     await self._navigation.start()
     await subagent_callbacks.maybe_start_subagent_callback(self)

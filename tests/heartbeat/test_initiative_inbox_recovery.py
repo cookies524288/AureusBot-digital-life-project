@@ -2,16 +2,20 @@
 
 from dataclasses import replace
 from datetime import timedelta
+from threading import get_ident
 
 import pytest
 
+from aureus.common.config import CortisolConfig
+from aureus.feedback import PROACTIVE_CONTACT, Outcome
 from aureus.heartbeat import EVENT_INITIATIVE_RESULT, EVENT_MESSAGE, Perception, TrustLevel
+from aureus.heartbeat.cortisol import CortisolTiming
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MessageComponent, MessageRoute
 from aureus.heartbeat.proactive_candidates import group_target
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_initiative_flow import Env, env
+from tests.heartbeat.test_initiative_flow import Env, consider, env
 from tests.heartbeat.test_judging_flow import CHANNEL, Rig
 
 __all__ = ["env"]
@@ -48,6 +52,115 @@ def _incoming(who: str, ref: str, *, group: bool = False) -> Perception:
         TrustLevel.VERIFIED_USER if who == "owner" and not group else TrustLevel.VERIFIED_CONTACT,
         MessageRoute("bot", "group" if group else "private", "room" if group else who, ref),
     )
+
+
+@pytest.mark.parametrize("seconds_before", [None, 0, 1])
+async def test_lobby_settles_expired_contact_after_receiving_queued_original(
+    env: Env, seconds_before: int | None
+) -> None:
+    rig, store = _setup(env)
+    heart = rig.heartbeat
+    heart._config = heart._config.model_copy(update={"unified_lobby_wakeup_enabled": True})
+    sent = rig.timeline.append(
+        EVENT_MESSAGE, "question", ActorType.ME, metadata={"initiative": True, "to_user": True}
+    )
+    heart.wake_up()
+    env.clock.advance(timedelta(hours=6))
+    if seconds_before is not None:
+        source = int(env.clock.now().timestamp()) - seconds_before
+        original = store.add(replace(_incoming("owner", "reply"), source_timestamp=source))
+        assert original
+        heart._submit_inbox([original])
+    for _ in range(3):
+        await heart.beat()
+    [result] = rig.records(EVENT_INITIATIVE_RESULT)
+    assert result.metadata == {"message_id": sent.id, "answered": seconds_before == 1}
+    assert heart._initiative.state.unanswered_streak == int(seconds_before is None)
+    assert not any(
+        r.metadata.get("initiative") and r.id != sent.id for r in rig.records(EVENT_MESSAGE)
+    )
+
+
+@pytest.mark.parametrize("mode", ["live", "unread", "sync", "async"])
+@pytest.mark.parametrize("reply_minutes", [None, 60, 120, 360])
+async def test_group_windows_are_independent_across_restarts(
+    env: Env, mode: str, reply_minutes: int | None
+) -> None:
+    rig, store = _setup(env)
+    tracker = rig.heartbeat._initiative
+    tracker.config = tracker.config.model_copy(update={"group_cooldown_hours": 0.5})
+    reply = _incoming("member", "answer", group=True)
+    route = ConversationKey.from_perception(reply)
+    key = group_target(route)
+    if mode in {"live", "unread"}:
+        rig.heartbeat.wake_up()
+    ids: list[int] = []
+    start = env.clock.now()
+    for index in range(2):
+        if index:
+            env.clock.advance(timedelta(minutes=90))
+        sent = rig.timeline.append(
+            EVENT_MESSAGE,
+            "question",
+            ActorType.ME,
+            visibility=VisibilityScope.GROUP,
+            metadata={
+                "initiative": True,
+                "initiative_target": key,
+                "channel": "qq",
+                "account_id": route.account_id,
+                "recipient_id": route.recipient_id,
+                "message_type": "group",
+            },
+        )
+        ids.append(sent.id)
+        env.feedback.record_expectation(PROACTIVE_CONTACT, 0.6, source_id=sent.id)
+        if mode in {"live", "unread"}:
+            tracker._note_recorded(sent)
+    env.clock.advance(timedelta(hours=7))
+    if reply_minutes is not None:
+        stamp = int((start + timedelta(minutes=reply_minutes)).timestamp())
+        row = store.add(replace(reply, source_timestamp=stamp))
+        assert row is not None
+        if mode == "live":
+            rig.heartbeat._submit_inbox([row])
+            await rig.heartbeat._take_in_perceptions()
+    if mode == "sync":
+        rig.heartbeat.wake_up()
+    if mode == "async":
+        rig.heartbeat.request_stop()
+        await rig.heartbeat.run()
+    await tracker.settle_timeout(env.clock.now())
+    await tracker.settle_timeout(env.clock.now())
+    expected = {ids[0]: reply_minutes in (60, 120), ids[1]: reply_minutes in (120, 360)}
+    results = rig.records(EVENT_INITIATIVE_RESULT)
+    assert len(results) == 2
+    assert {r.metadata["message_id"]: r.metadata["answered"] for r in results} == expected
+    for message_id, answered in expected.items():
+        feedback = env.feedback.find_by_source(PROACTIVE_CONTACT, message_id)
+        assert feedback and feedback.outcome is (Outcome.SUCCESS if answered else Outcome.FAILURE)
+    assert tracker.target_state(key, env.clock.now()).pending_since is None
+    assert tracker.target_state(key, env.clock.now()).unanswered_streak == 0
+
+
+async def test_cortisol_reads_feedback_off_the_heartbeat(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = env.build(due_reminder=True)
+    await rig.exchange("hello")
+    rig.heartbeat._proactive._cortisol = CortisolTiming(
+        CortisolConfig(enabled=True), env.clock.now().tzinfo, env.feedback
+    )
+    threads: list[int] = []
+    lookup = env.feedback.commitment_failures
+
+    def observe(*args):
+        threads.append(get_ident())
+        return lookup(*args)
+
+    monkeypatch.setattr(env.feedback, "commitment_failures", observe)
+    await consider(env, rig)
+    assert threads and get_ident() not in threads
 
 
 @pytest.mark.parametrize(
