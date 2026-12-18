@@ -530,3 +530,4 @@ class PseudoCliSnapshotResponse(BaseModel):
     model_context_text: str
     tools_by_category: dict[str, list[PseudoCliToolResponse]]
     working_memory: PseudoCliWorkingMemoryResponse
+    layers: list[str] = Field(default_factory=list)

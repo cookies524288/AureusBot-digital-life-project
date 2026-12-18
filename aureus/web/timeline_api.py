@@ -721,6 +721,7 @@ def register_timeline_routes(
                 "model_context_text": "",
                 "tools_by_category": {},
                 "working_memory": memory,
+                "layers": ["待机"],
             }
         tools = {
             "发声与互动": "communicate",
@@ -735,6 +736,17 @@ def register_timeline_routes(
             ]
             for label, key in tools.items()
         }
+        layers = (
+            list(snapshot.layers)
+            if snapshot.layers
+            else (
+                ["大厅", snapshot.active_scope]
+                if snapshot.mode == "in_conversation" and snapshot.active_scope
+                else ["大厅"]
+                if snapshot.mode == "lobby"
+                else ["待机"]
+            )
+        )
         return {
             "mode": snapshot.mode,
             "updated_at": snapshot.updated_at.isoformat(),
@@ -749,6 +761,7 @@ def register_timeline_routes(
             "full_screen_text": snapshot.full_screen_text,
             "model_context_text": snapshot.model_context_text,
             "tools_by_category": rendered_tools,
+            "layers": layers,
             "working_memory": {
                 "summary": memory.get("summary", ""),
                 "items": memory.get("items", []),

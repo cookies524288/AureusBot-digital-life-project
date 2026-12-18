@@ -2862,6 +2862,13 @@
             "title": "Has Older",
             "type": "boolean"
           },
+          "layers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
           "mode": {
             "enum": [
               "lobby",

@@ -14,6 +14,7 @@ def test_pseudo_cli_requires_login_and_returns_idle_snapshot(tmp_path) -> None:
         response = rig.client.get("/api/monitor/pseudo-cli")
         assert response.status_code == 200
         assert response.json()["mode"] == "idle"
+        assert response.json()["layers"] == ["待机"]
         assert "等待新来信" in response.json()["full_screen_text"]
         assert response.json()["model_context_text"] == ""
     finally:
@@ -43,6 +44,7 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
             has_newer=False,
             pending_newer_count=0,
             model_context_text="完整 Planner 上下文\n状态与视野",
+            layers=("大厅", "QQ", "测试群"),
         )
         rig.heartbeat.pseudo_memory = {
             "summary": "记住了约定",
@@ -72,6 +74,7 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
         payload = response.json()
         assert payload["full_screen_text"] == rig.heartbeat.pseudo_snapshot.full_screen_text
         assert payload["model_context_text"] == rig.heartbeat.pseudo_snapshot.model_context_text
+        assert payload["layers"] == ["大厅", "QQ", "测试群"]
         assert payload["tools_by_category"]["窗口与翻页"] == [
             {"name": "scroll_page", "brief": "翻页"}
         ]

@@ -16,6 +16,16 @@ _CATEGORY_LABELS = {
     "memory": "记忆与助手",
     "lobby": "大厅行动",
 }
+_PLATFORM_LABELS = {
+    "qq": "QQ",
+    "web": "网页",
+    "terminal": "终端",
+}
+
+
+def platform_layer_label(platform: str) -> str:
+    """把平台标识映射为观察页终端标签显示的中文层级名。"""
+    return _PLATFORM_LABELS.get(platform.lower(), platform)
 
 
 @dataclass(frozen=True)
@@ -74,6 +84,7 @@ class PseudoCliSnapshot:
     has_older: bool
     has_newer: bool
     pending_newer_count: int
+    layers: tuple[str, ...] = ()
 
 
 def _tool_text(tools_by_category: dict[str, list[dict[str, str]]]) -> str:
@@ -93,10 +104,13 @@ def render_lobby_cli(
     body_text: str,
     tools_by_category: dict[str, list[dict[str, str]]],
     now: datetime,
+    *,
+    platform: str | None = None,
 ) -> PseudoCliSnapshot:
     """渲染大厅与工具目录，并生成供观察页读取的同源快照。"""
     toolbar = _tool_text(tools_by_category)
     screen = "\n".join(part for part in (title_bar, body_text, toolbar) if part)
+    layers = ("大厅", platform_layer_label(platform)) if platform else ("大厅",)
     return PseudoCliSnapshot(
         "lobby",
         now,
@@ -111,6 +125,7 @@ def render_lobby_cli(
         False,
         False,
         0,
+        layers,
     )
 
 
@@ -120,6 +135,7 @@ def render_conversation_cli(
     tools_by_category: dict[str, list[dict[str, str]]],
     now: datetime,
     *,
+    platform: str | None = None,
     user_name: str = "用户",
     timezone=None,
 ) -> PseudoCliSnapshot:
@@ -139,6 +155,11 @@ def render_conversation_cli(
     status = " · ".join((page_label, *flags))
     toolbar = _tool_text(tools_by_category)
     screen = "\n".join(part for part in (title_bar, body, status, toolbar) if part)
+    layers = tuple(
+        part
+        for part in ("大厅", platform_layer_label(platform) if platform else "", page.scope_label)
+        if part
+    )
     return PseudoCliSnapshot(
         "in_conversation",
         now,
@@ -153,4 +174,5 @@ def render_conversation_cli(
         page.has_older,
         page.has_newer,
         page.pending_newer_count,
+        layers,
     )

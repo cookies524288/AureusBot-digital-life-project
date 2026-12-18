@@ -438,6 +438,7 @@ export interface components {
       "full_screen_text": string;
       "has_newer": boolean;
       "has_older": boolean;
+      "layers"?: Array<string>;
       "mode": "lobby" | "in_conversation" | "idle";
       "model_context_text": string;
       "page_index": number;

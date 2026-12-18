@@ -372,6 +372,7 @@ class PlannerNavigation:
             body,
             self.group_tools(tools),
             host._clock.now(),
+            platform=platform,
         )
         previous = host.pseudo_cli_snapshot()
         if previous is not None:
@@ -497,6 +498,7 @@ class PlannerNavigation:
             page,
             self.group_tools(tools),
             self.host._clock.now(),
+            platform=self.current.key.platform if self.current is not None else None,
             user_name=self.host._identity.user.name,
             timezone=self.host._timezone,
         )

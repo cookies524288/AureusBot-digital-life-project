@@ -6,6 +6,7 @@ import { PseudoCliPanel } from './pseudo-cli-panel'
 
 const snapshot: PseudoCliSnapshot = {
   mode: 'in_conversation', updated_at: '2026-12-08T12:00:00+08:00', active_scope: '测试群',
+  layers: ['大厅', 'QQ', '测试群'],
   page_index: 0, has_older: true, has_newer: false, pending_newer_count: 0,
   title_bar: '当前界面', body_text: '来信正文', status_bar: '第 1 页',
   full_screen_text: '当前界面\n来信正文\n第 1 页', model_context_text: '真实上下文\n只出现一次',
@@ -22,4 +23,22 @@ test('伪 CLI 原样显示最近一次实际入模上下文，不重复渲染快
   expect(markup).not.toContain('scroll_page')
   expect(markup).not.toContain('周五见面')
   expect(markup.match(/真实上下文/g)).toHaveLength(1)
+})
+
+test('嵌入式终端顶部标签按当前所在层级渲染并高亮最后一层', () => {
+  const groupMarkup = renderToStaticMarkup(<PseudoCliPanel snapshot={snapshot} />)
+  expect(groupMarkup).toContain('大厅')
+  expect(groupMarkup).toContain('QQ')
+  expect(groupMarkup).toContain('测试群')
+  expect(groupMarkup).toMatch(/<li[^>]*data-active="true"[^>]*aria-current="location"[^>]*title="测试群"/)
+  expect(groupMarkup.match(/data-active="true"/g)).toHaveLength(1)
+
+  const platformMarkup = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot, mode: 'lobby', active_scope: null, layers: ['大厅', 'QQ'] }} />)
+  expect(platformMarkup).toMatch(/<li[^>]*data-active="true"[^>]*aria-current="location"[^>]*title="QQ"/)
+
+  const lobbyMarkup = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot, mode: 'lobby', active_scope: null, layers: ['大厅'] }} />)
+  expect(lobbyMarkup).toMatch(/<li[^>]*data-active="true"[^>]*aria-current="location"[^>]*title="大厅"/)
+
+  const idleMarkup = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot, mode: 'idle', active_scope: null, layers: [], model_context_text: '' }} />)
+  expect(idleMarkup).toMatch(/<li[^>]*data-active="true"[^>]*aria-current="location"[^>]*title="待机"/)
 })

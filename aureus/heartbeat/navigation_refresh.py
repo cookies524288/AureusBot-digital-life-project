@@ -99,6 +99,7 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
         page,
         current.tools_by_category,
         host._clock.now(),
+        platform=key.platform,
         user_name=host._identity.user.name,
         timezone=host._timezone,
     )

@@ -255,3 +255,22 @@ async def test_viewport_syncs_enriched_media_and_references(
         await host.shut_down()
         rig.timeline.close()
         rig.ledger.close()
+
+
+def test_pseudo_cli_layers_for_lobby_platform_and_conversation() -> None:
+    now = datetime(2026, 12, 8, tzinfo=UTC)
+    lobby = render_lobby_cli("【当前界面】大厅", "大厅正文", {}, now)
+    assert lobby.layers == ("大厅",)
+
+    qq_lobby = render_lobby_cli("【当前界面】qq 收件箱", "会话列表", {}, now, platform="qq")
+    assert qq_lobby.layers == ("大厅", "QQ")
+
+    convo = render_conversation_cli(
+        "群聊：测试群",
+        ViewportPage("测试群", 0, 1, False, False, 0, None, ()),
+        {},
+        now,
+        platform="qq",
+        timezone=UTC,
+    )
+    assert convo.layers == ("大厅", "QQ", "测试群")
