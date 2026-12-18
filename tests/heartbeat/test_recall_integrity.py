@@ -310,7 +310,11 @@ async def test_mixed_sender_target_checks_automatic_profile(
     profiles = [(alice.id, alice.name, "合成目标画像")]
     hit = await _profile_hit(env, monkeypatch, profiles)
     store = InboxStore(env.database, env.clock)
-    rig = env.build(MemoryConfig(), HeartbeatConfig(message_debounce_mode="off"), inbox_store=store)
+    rig = env.build(
+        MemoryConfig(heuristic_max_results=2, query_default_limit=8),
+        HeartbeatConfig(message_debounce_mode="off"),
+        inbox_store=store,
+    )
     rig.attach_channel("qq", env.sent.append)
     rig.set_inbox_route_filter(lambda key: key.recipient_id == "room")
     for sender, content in (("alice", "还记得木卫二吗？"), ("bob", "在吗？")):
@@ -327,13 +331,17 @@ async def test_mixed_sender_target_checks_automatic_profile(
         )
         assert message is not None
         rig.on_inbox_message(message)
-    targets: list[int | None] = []
+    targets: list[tuple[int | None, int]] = []
+    fact = MemoryHit(
+        None, None, "", "仅规划器可见事实", MemorySource("demo", "memory", "fact_claims", (1,))
+    )
+    extra = MemoryHit(None, None, "", "超出自动配额")
 
     async def retrieve(job: _ReplyJob, words: tuple[str, ...], limit: int) -> list[MemoryHit]:
-        targets.append(job.person_id)
+        targets.append((job.person_id, limit))
         if withdraw:
             profiles.clear()
-        return [hit]
+        return [fact, hit, extra][:limit]
 
     async def call(request: OrganRequest) -> OrganResponse:
         env.organs.requests.append(request)
@@ -347,6 +355,10 @@ async def test_mixed_sender_target_checks_automatic_profile(
     monkeypatch.setattr(rig._conversation.recall, "_retrieve", retrieve)
     await rig.beat()
     await rig.wait_for_thought()
-    assert targets == [alice.id]
+    assert targets == [(alice.id, 2)]
     replies = [r for r in env.organs.requests if r.context.get("task") == "reply"]
     assert any(hit.text in dialogue_text(reply) for reply in replies) is not withdraw
+    assert all(
+        fact.text not in dialogue_text(reply) and extra.text not in dialogue_text(reply)
+        for reply in replies
+    )

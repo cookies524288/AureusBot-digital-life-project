@@ -48,6 +48,7 @@ from aureus.heartbeat.emoji_match import EmojiImageMatcher
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.expression_recall import ExpressionRecall
 from aureus.heartbeat.heuristic_recall import (
+    HeuristicRecallPayload,
     HeuristicRecallPrefetch,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
@@ -620,10 +621,10 @@ class ConversationFlow:
                     )
                 ):
                     hits = await self.recall._retrieve(
-                        selected, words, self._memory_config.query_default_limit
+                        selected, words, self._memory_config.heuristic_max_results
                     )
-                    if hits:
-                        target_recall.automatic = words, hits
+                    if memories := HeuristicRecallPayload.from_search(hits).memories:
+                        target_recall.automatic = words, memories
             with _time_phase(selected, "replyer_ms"):
                 result = await self.delivery._reply(
                     selected, decision, target_recall, memory, allow_review=allow_review
