@@ -11,8 +11,13 @@ test('从 QQ 空间状态 API 读取回执并渲染为只读资料', async () =>
   const fetch = vi.fn().mockResolvedValue(Response.json({
     enabled: true, connected: false, browse_cooldown_seconds: 1800,
     post_enabled: true, comment_enabled: false,
-    feeds: [{ feed_id: 'test-feed', author_name: '合成好友', content: '<b>合成动态</b>' }],
-    actions: [{ action_kind: 'like', detail: '平台未确认空间点赞操作成功。', recorded_at: '2026-12-01' }],
+    feeds: [
+      { feed_id: 'test-feed', author_name: '合成好友', content: '<b>合成动态</b>',
+        published_at: '2026-12-01T10:05:00Z', first_seen_at: '2026-12-02T12:15:00Z' },
+      { feed_id: 'legacy-feed', author_name: '合成好友', content: '缺少发布时间',
+        published_at: null, first_seen_at: '2026-11-20T05:59:00Z' },
+    ],
+    actions: [{ action_kind: 'like', detail: '平台未确认空间点赞操作成功。', recorded_at: '2026-12-02T13:35:00Z' }],
   }))
   vi.stubGlobal('fetch', fetch)
   const client = createConsoleQueryClient()
@@ -22,8 +27,13 @@ test('从 QQ 空间状态 API 读取回执并渲染为只读资料', async () =>
     const markup = renderToStaticMarkup(<QzoneStatusPanel status={status} />)
     expect(markup).toContain('等待 QQ 连接')
     expect(markup).toContain('浏览冷却 1800 秒')
-    expect(markup).toContain('发说说：已开启，仍需批准')
-    expect(markup).toContain('评论：已关闭')
+    expect(markup).toContain('发布和删除自己的说说：已开启')
+    expect(markup).toContain('评论和回复：已关闭')
+    expect(markup).not.toContain('批准')
+    expect(markup).toContain('发布时间：<time dateTime="2026-12-01T10:05:00Z">2026年')
+    expect(markup).toContain('首次看到：<time dateTime="2026-12-02T12:15:00Z">')
+    expect(markup).toContain('发布时间：未知')
+    expect(markup).toContain('<time dateTime="2026-12-02T13:35:00Z">')
     expect(markup).toContain('合成好友')
     expect(markup).toContain('&lt;b&gt;合成动态&lt;/b&gt;')
     expect(markup).toContain('平台未确认空间点赞操作成功。')
