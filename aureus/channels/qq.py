@@ -578,8 +578,14 @@ class QQChannel:
             name = display_name(data.get("group_name"))
             if name and group_id not in self._group_names:
                 assert self._inbox_store is not None
-                await asyncio.to_thread(self._inbox_store.rename, key, name)
-                self._group_names[group_id] = name
+                await asyncio.to_thread(
+                    self._inbox_store.rename,
+                    key,
+                    name,
+                    current=lambda: group_id not in self._group_names,
+                )
+                # A named message may have arrived after commit but before this task resumed.
+                self._group_names.setdefault(group_id, name)
         except (
             OSError,
             TimeoutError,

@@ -6,7 +6,8 @@ from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
 from sqlite3 import Connection
-from threading import current_thread
+from threading import Event, current_thread
+from unittest.mock import AsyncMock
 
 import pytest
 from websockets.asyncio.server import serve
@@ -43,6 +44,74 @@ class Receiver:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("pause", ["before_write", "after_write", "refresh"])
+async def test_delayed_group_lookup_cannot_replace_a_newer_group_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pause: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    path = tmp_path / "names.db"
+    store = InboxStore(path, clock)
+    channel = QQChannel(
+        QQConfig(account_id=str(ACCOUNT)),
+        None,
+        Receiver(),
+        lambda _: False,
+        inbox_store=store,
+        clock=clock,
+    )
+    key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+    store.add(
+        Perception(
+            "qq",
+            "2200",
+            "旧消息",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            MessageRoute(str(ACCOUNT), "group", str(GROUP), "old"),
+        ),
+        conversation_name="旧群名",
+    )
+    monkeypatch.setattr(channel._transport, "socket", object())
+    lookup = AsyncMock(return_value={"group_name": "查询结果"})
+    monkeypatch.setattr(channel._transport, "call", lookup)
+    loop = asyncio.get_running_loop()
+    reached = asyncio.Event()
+    release = Event()
+    rename = store.rename
+
+    def wait_for_input() -> None:
+        loop.call_soon_threadsafe(reached.set)
+        assert release.wait(timeout=5)
+
+    def delayed(
+        conversation: ConversationKey, name: str, *, current: Callable[[], bool] | None = None
+    ) -> None:
+        if pause == "before_write":
+            wait_for_input()
+        rename(conversation, name, current=current)
+        if pause == "after_write":
+            wait_for_input()
+
+    monkeypatch.setattr(store, "rename", delayed)
+    await channel._receive(event(1, 2200, "触发群名查询", group=GROUP))
+    pending = channel._group_lookups[str(GROUP)]
+    try:
+        if pause != "refresh":
+            await asyncio.wait_for(reached.wait(), timeout=5)
+            await channel._receive(event(2, 2200, "新消息", group=GROUP, group_name="新群名"))
+    finally:
+        release.set()
+        await pending
+    expected = "查询结果" if pause == "refresh" else "新群名"
+    assert store.list_messages(key)[-1].conversation_name == expected
+    assert channel._group_names[str(GROUP)] == expected
+    await channel._receive(event(3, 2200, "无群名的后续消息", group=GROUP))
+    reopened = InboxStore(path, clock)
+    assert reopened.list_messages(key)[-1].conversation_name == expected
+    lookup.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("kind", "recipient", "scope"),
     [
@@ -52,8 +121,6 @@ class Receiver:
     ],
 )
 async def test_desktop_archives_visibility(tmp_path, monkeypatch, kind, recipient, scope) -> None:
-    from unittest.mock import AsyncMock
-
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     store = InboxStore(tmp_path / "visibility.db", clock)
     channel = QQChannel(

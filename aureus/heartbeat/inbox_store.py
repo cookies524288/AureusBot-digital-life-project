@@ -282,9 +282,13 @@ class InboxStore(InboxQueries):
         with write_transaction(self._path, operation="inbox.add") as database:
             return insert(database)
 
-    def rename(self, conversation: ConversationKey, name: str) -> None:
-        """更新已经列入收件箱的会话名。"""
+    def rename(
+        self, conversation: ConversationKey, name: str, *, current: Callable[[], bool] | None = None
+    ) -> None:
+        """Check a delayed name inside the same write gate used by incoming messages."""
         with write_transaction(self._path, operation="inbox.rename") as database:
+            if current is not None and not current():
+                return
             database.execute(
                 f"UPDATE inbox_conversations SET name = ? WHERE {_KEY}",
                 (name, *conversation.parameters()),

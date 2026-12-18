@@ -96,6 +96,8 @@ async def test_primary_name_on_both_qq_intake_paths(tmp_path: Path, persisted: b
                     page = await navigation.conversation_page(row.conversation)
                     expected = {2: f"群 {GROUP + 1}", 3: "测试群", 6: "私聊昵称"}
                     assert page.scope_label == expected[number]
+                    title = await navigation.title(row.perception)
+                    assert f"「{expected[number]}」" in title and "已有姓名" not in title
                     if group is not None:
                         navigation.current = PlatformConversationEntry(
                             row.conversation, "主动选择的群名"
