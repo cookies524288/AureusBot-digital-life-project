@@ -197,6 +197,8 @@ config_version = 1
 # 优先用向量匹配表情。向量未选中时，开启后让视觉模型查看候选图片，关闭时按文字选择。
 # qq_emoji_visual_enabled = true
 # qq_emoji_semantic_threshold = 0.3
+# 仅为兼容旧配置保留。向量匹配没有定时刷新机制，修改此值不会影响表情选择。
+# qq_emoji_semantic_refresh_seconds = 300.0
 # 节省档时带上最近多少条对话；低电量和透支保护时带多少条。都不会超过 recent_message_limit。
 # saving_message_limit = 10
 # low_message_limit = 5
