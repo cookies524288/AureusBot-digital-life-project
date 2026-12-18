@@ -48,9 +48,22 @@ def _check_database(paths: AureusPaths, version: str, *, populated: bool) -> Non
         ).fetchone()
         if (index is not None) != (version != PREVIOUS):
             raise RuntimeError(f"Unexpected {VISIBLE_INCOMING_INDEX} state in {paths.home.name}")
+        nickname = db.execute(
+            "SELECT type, [notnull], dflt_value FROM pragma_table_info('inbox_messages') "
+            "WHERE name='sender_nickname'"
+        ).fetchone()
+        expected_nickname = None if version == PREVIOUS else ("TEXT", 0, None)
+        if nickname != expected_nickname:
+            raise RuntimeError(f"Unexpected sender_nickname column in {paths.home.name}")
         messages = db.execute("SELECT message_id, content FROM inbox_messages").fetchall()
         if messages != ([MESSAGE] if populated else []):
             raise RuntimeError(f"Unexpected message contents in {paths.home.name}")
+        if (
+            populated
+            and nickname is not None
+            and db.execute("SELECT sender_nickname FROM inbox_messages").fetchone() != (None,)
+        ):
+            raise RuntimeError("Unexpected nickname assigned to a historical message")
 
 
 def exercise_migrations(root: Path) -> None:

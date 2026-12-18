@@ -17,6 +17,7 @@ from aureus.cli.inspect_commands import (
 )
 from aureus.common import AureusPaths, ConfigError, SystemClock, load_runtime_config
 from aureus.common.time_format import format_local_time
+from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 
 DEFAULT_AGENDA_LIMIT = 30
@@ -59,11 +60,12 @@ def run_agenda_command(
     clock = SystemClock()
     store = AgendaStore(paths.database_file, clock, config)
     try:
-        store.open()
+        current_version(paths)
+        store.open(initialize=args.cancel is not None)
         if args.cancel is not None:
             return _cancel(store, paths, args.cancel, write_line)
         items = store.recent(args.limit) if args.all else store.open_items()
-    except sqlite3.Error as error:
+    except (sqlite3.Error, DatabaseVersionError, MigrationError) as error:
         print(f"错误：读写不了日程（{type(error).__name__}）：{error}", file=sys.stderr)
         return EXIT_FAILURE
     finally:

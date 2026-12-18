@@ -8,11 +8,14 @@ import argparse
 import sqlite3
 import sys
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from aureus.common import AureusPaths, ConfigError, SystemClock, load_runtime_config
+from aureus.common.sqlite import open_connection
 from aureus.common.time_format import format_local_time
+from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.heartbeat.events import EVENT_ORGAN_CALL_ABANDONED
 from aureus.organs.interface import sum_costs
 from aureus.safety import Ledger, LedgerEntry
@@ -77,12 +80,13 @@ def run_timeline_command(
         return EXIT_OK
     timeline = TimelineDatabase(paths.database_file)
     try:
-        timeline.open()
+        current_version(paths)
+        timeline.open(initialize=False)
         records = timeline.query(
             TimelineQuery(limit=args.limit, latest=True, event_type=args.event_type or "")
         )
         total = timeline.count_records()
-    except sqlite3.Error as error:
+    except (sqlite3.Error, DatabaseVersionError, MigrationError) as error:
         print(f"错误：读不了时间线（{type(error).__name__}）：{error}", file=sys.stderr)
         return EXIT_FAILURE
     finally:
@@ -160,11 +164,23 @@ def run_usage_command(paths: AureusPaths, write_line: WriteLine = print) -> int:
     ledger = Ledger(paths.database_file, calendar=calendar)
     timeline = TimelineDatabase(paths.database_file)
     try:
-        ledger.open()
-        entries = _entries_between(ledger, start, end)
-        timeline.open()
-        abandoned = _count_abandoned_calls(timeline, start, end)
-    except sqlite3.Error as error:
+        sources = {"ledger", "timeline"}
+        if current_version(paths) is None:
+            # Standalone legacy stores can contain only one of the two sources.
+            with closing(open_connection(paths.database_file, read_only=True)) as db:
+                sources = {
+                    row[0]
+                    for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                }
+        entries: list[LedgerEntry] = []
+        abandoned = 0
+        if "ledger" in sources:
+            ledger.open(initialize=False)
+            entries = _entries_between(ledger, start, end)
+        if "timeline" in sources:
+            timeline.open(initialize=False)
+            abandoned = _count_abandoned_calls(timeline, start, end)
+    except (sqlite3.Error, DatabaseVersionError, MigrationError) as error:
         print(f"错误：读不了账本（{type(error).__name__}）：{error}", file=sys.stderr)
         return EXIT_FAILURE
     finally:

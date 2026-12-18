@@ -17,6 +17,7 @@ from aureus.cli.inspect_commands import (
 )
 from aureus.common import AureusPaths, SystemClock
 from aureus.common.time_format import format_local_time
+from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.identity import (
     PERSONA_LAYERS,
     IdentityEdit,
@@ -73,9 +74,10 @@ def run_persona_command(
     layer = IdentityLayer(args.layer) if args.layer else None
     history = IdentityHistory(paths.database_file, SystemClock())
     try:
-        history.open()
+        current_version(paths)
+        history.open(initialize=False)
         versions = history.versions(layer, limit=args.limit or DEFAULT_PERSONA_LIMIT)
-    except sqlite3.Error as error:
+    except (sqlite3.Error, DatabaseVersionError, MigrationError) as error:
         print(f"错误：读不了身份的版本历史（{type(error).__name__}）：{error}", file=sys.stderr)
         return EXIT_FAILURE
     finally:
@@ -104,6 +106,7 @@ def _revert(version_id: int, paths: AureusPaths, write_line: WriteLine) -> int:
                 write_line("版本不存在。")
                 return EXIT_FAILURE
             try:
+                current_version(paths)
                 history.open()
                 version = history.get(version_id)
                 if version is None:
@@ -121,6 +124,6 @@ def _revert(version_id: int, paths: AureusPaths, write_line: WriteLine) -> int:
                 history.close()
     except SingleInstanceLockError:
         write_line("助手正在运行，请用网页设置页的回退。")
-    except (IdentityError, sqlite3.Error, OSError) as error:
+    except (IdentityError, sqlite3.Error, OSError, DatabaseVersionError, MigrationError) as error:
         print(f"错误：人设回退失败（{type(error).__name__}）：{error}", file=sys.stderr)
     return EXIT_FAILURE

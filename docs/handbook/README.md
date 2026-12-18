@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Inspect a database from the CLI without initializing it | [Backend · Runtime and Extensions](backend.md#runtime-and-extensions) | `current_version`, `initialize=False`, `run_usage_command` |
 | Restore a backup, settle a background job or check a model charge | [Backend · Runtime and Extensions](backend.md#runtime-and-extensions) | `import_data`, `export_data`, `JobQueue`, `BackgroundScheduler.error`, `model_attempt`, `IndexLifecycle`, `MemeCatalog.refresh` |
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
 | Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |

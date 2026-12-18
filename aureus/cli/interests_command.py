@@ -9,6 +9,7 @@ from aureus.agenda import FindingStore, InterestStore
 from aureus.cli.inspect_commands import EXIT_FAILURE, EXIT_OK, NO_DATABASE_MESSAGE, WriteLine
 from aureus.common import AureusPaths, ConfigError, SystemClock, load_runtime_config
 from aureus.common.time_format import format_local_time
+from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 
 _RECENT_FINDINGS = 5
 
@@ -21,13 +22,14 @@ def run_interests_command(
         write_line(NO_DATABASE_MESSAGE)
         return EXIT_FAILURE if args.remove is not None else EXIT_OK
     try:
+        current_version(paths)
         config = load_runtime_config(paths).interests
         clock = SystemClock()
         interests = InterestStore(paths.database_file, clock, config)
         findings = FindingStore(paths.database_file, clock)
         with ExitStack() as stack:
             for store in (interests, findings):
-                store.open()
+                store.open(initialize=args.remove is not None)
                 stack.callback(store.close)
             if args.remove is not None:
                 item = interests.remove(args.remove, "user_removed")
@@ -49,7 +51,7 @@ def run_interests_command(
                     f"{format_local_time(finding.created_at)} [{shared}] {finding.text}"
                     f"（来自网页《{finding.page_title}》）"
                 )
-    except (ConfigError, sqlite3.Error) as error:
+    except (ConfigError, sqlite3.Error, DatabaseVersionError, MigrationError) as error:
         print(f"错误：读写不了兴趣（{type(error).__name__}）：{error}", file=sys.stderr)
         return EXIT_FAILURE
     return EXIT_OK

@@ -125,13 +125,14 @@ class IdentityHistory:
         # 最近一次 sync_from_file 读到的锁定状态；它自己改设定前要看。
         self._locks: PersonaLocks | None = None
 
-    def open(self) -> None:
-        """打开数据库连接并建表。已经打开时什么也不做。"""
+    def open(self, *, initialize: bool = True) -> None:
+        """Open for normal use, or inspect an existing database without setup writes."""
         if self._conn is not None:
             return
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with write_transaction(self._db_path, operation="identity_history.open") as conn:
-            self._init_schema(conn)
+        if initialize:
+            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            with write_transaction(self._db_path, operation="identity_history.open") as conn:
+                self._init_schema(conn)
         self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:

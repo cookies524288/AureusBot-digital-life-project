@@ -22,7 +22,9 @@ def test_smoke_upgrades_and_restores_separate_databases(tmp_path: Path) -> None:
     assert migrations.current_version(AureusPaths(tmp_path / "restored")) == "0023_jargon_support"
 
 
-@pytest.mark.parametrize("damage", ["missing backup", "lost row", "wrong snapshot"])
+@pytest.mark.parametrize(
+    "damage", ["missing backup", "lost row", "wrong snapshot", "missing nickname"]
+)
 def test_smoke_rejects_incomplete_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
@@ -37,13 +39,21 @@ def test_smoke_rejects_incomplete_upgrade(
         if damage == "wrong snapshot":
             assert result.backup_path is not None
             migrations._upgrade_database(result.backup_path, result.to_version)
+        elif damage == "missing nickname":
+            with closing(sqlite3.connect(paths.database_file)) as connection, connection:
+                connection.execute("ALTER TABLE inbox_messages DROP COLUMN sender_nickname")
         else:
             with closing(sqlite3.connect(paths.database_file)) as connection, connection:
                 connection.execute("DELETE FROM inbox_messages")
         return result
 
     monkeypatch.setattr(migrations, "prepare_database", broken_upgrade)
-    expected = {"missing backup": "backup", "lost row": "message", "wrong snapshot": "version"}
+    expected = {
+        "missing backup": "backup",
+        "lost row": "message",
+        "wrong snapshot": "version",
+        "missing nickname": "sender_nickname",
+    }
     with pytest.raises(RuntimeError, match=expected[damage]):
         check_installed.exercise_migrations(tmp_path)
 

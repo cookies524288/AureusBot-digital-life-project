@@ -95,13 +95,14 @@ class Ledger:
         self._calendar = calendar
         self._conn: sqlite3.Connection | None = None
 
-    def open(self) -> None:
-        """打开数据库连接并初始化表结构。已经打开时什么也不做。"""
+    def open(self, *, initialize: bool = True) -> None:
+        """Open for normal use, or inspect an existing database without setup writes."""
         if self._conn is not None:
             return
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with write_transaction(self._db_path, operation="ledger.open") as connection:
-            self._init_schema(connection)
+        if initialize:
+            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            with write_transaction(self._db_path, operation="ledger.open") as connection:
+                self._init_schema(connection)
         self._conn = open_connection(self._db_path, read_only=True)
 
     def close(self) -> None:

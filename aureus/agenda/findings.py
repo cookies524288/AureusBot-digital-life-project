@@ -34,9 +34,12 @@ class FindingStore:
         self._db_path, self._clock = db_path, clock
         self._conn: sqlite3.Connection | None = None
 
-    def open(self) -> None:
-        """打开连接并创建表和触发器。"""
+    def open(self, *, initialize: bool = True) -> None:
+        """Open for normal use, or inspect an existing database without setup writes."""
         if self._conn is not None:
+            return
+        if not initialize:
+            self._conn = open_connection(self._db_path, read_only=True)
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         with write_transaction(self._db_path, operation="findings.open") as conn:

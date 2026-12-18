@@ -14,6 +14,7 @@ from pathlib import Path
 import aureus.monitor
 from aureus.cli.inspect_commands import EXIT_FAILURE, EXIT_OK, NO_DATABASE_MESSAGE, WriteLine
 from aureus.common import AureusPaths
+from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 
 # 只绑本机：观察台能看到时间线里的私聊，不对局域网开放（D64 第 8 条）。
 LOCAL_ADDRESS = "127.0.0.1"
@@ -89,5 +90,10 @@ def run_monitor_command(
     if not paths.database_file.exists():
         write_line(NO_DATABASE_MESSAGE)
         return EXIT_OK
+    try:
+        current_version(paths)
+    except (DatabaseVersionError, MigrationError) as error:
+        print(f"错误：读不了观察台数据库：{error}", file=sys.stderr)
+        return EXIT_FAILURE
     write_line(f"观察台地址：http://{LOCAL_ADDRESS}:{args.port}（只有本机能打开，Ctrl+C 退出）")
     return launch(build_command(paths, args.port))

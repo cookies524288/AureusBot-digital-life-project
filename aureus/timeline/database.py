@@ -112,22 +112,23 @@ class TimelineDatabase:
         self._notifications: SimpleQueue[TimelineRecord] = SimpleQueue()
         self.platform_history = LegacyPlatformHistory(db_path)
 
-    def open(self) -> None:
-        """打开数据库连接并初始化表结构。"""
+    def open(self, *, initialize: bool = True) -> None:
+        """Open for normal use, or inspect an existing database without setup writes."""
         if self._open:
             return
 
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with write_connection(self._db_path, operation="timeline.schema") as setup:
-            # 主库启动时最先由这里打开；WAL 让网页读和心跳写不再互相等锁（D121）。
-            enable_wal(setup)
-            setup.execute("BEGIN IMMEDIATE")
-            self._init_schema(setup)
-        # 门闩里的连接在退出 with 时关闭；这里另开一条保持打开的常驻连接供读取。
-        connection = open_connection(self._db_path)
+        if initialize:
+            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            with write_connection(self._db_path, operation="timeline.schema") as setup:
+                # 主库启动时最先由这里打开；WAL 让网页读和心跳写不再互相等锁（D121）。
+                enable_wal(setup)
+                setup.execute("BEGIN IMMEDIATE")
+                self._init_schema(setup)
+            # 门闩里的连接在退出 with 时关闭；这里另开一条保持打开的常驻连接供读取。
+        connection = open_connection(self._db_path, read_only=not initialize)
         self._local.connection = connection
         self._connections.append(connection)
-        if self._write_queue is None:
+        if initialize and self._write_queue is None:
             self._writer = ThreadPoolExecutor(1, thread_name_prefix="aureus-timeline-write")
         self._readers = ThreadPoolExecutor(_READ_WORKERS, thread_name_prefix="aureus-timeline-read")
         with contextlib.suppress(RuntimeError):
