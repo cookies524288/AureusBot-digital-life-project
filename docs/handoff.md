@@ -2,6 +2,8 @@
 
 ## Current baseline and pending acceptance
 
+[3.251](tasks/3.251.md) is in progress. Review the open Timeline picker and both model list layouts with synthetic fixtures, then rebuild and verify the console. Keep batch selection checkboxes.
+
 The maintainer accepted [3.250](tasks/3.250.md) on 2026-12-18. The console build at `9b9aab48` reproduced 148 release files. All 371 frontend tests and 24 targeted browser cases passed. D410 separates global browsing from permission for future session learning.
 
 The maintainer accepted [3.249](tasks/3.249.md) on 2026-12-18. The console build at `330e1e80` reproduced 148 release files. All 371 frontend tests and 52 targeted checks passed across runs. Two cold development-server fixtures needed a repeat with unchanged limits.

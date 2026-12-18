@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Shared single-select picker and round switches | D411 | [3.251](tasks/3.251.md) |
 | Learning scope, session opt-in and card hover | D410 | [3.250](tasks/3.250.md) |
 | Communication and documentation languages | D409 supersedes D393 | [Project language](../AGENTS.md#project-language-d409) |
 | Pixel paper details, route focus and pencil | D408 | [3.249](tasks/3.249.md) |
@@ -108,3 +109,7 @@ This supersedes D393. The maintainer prefers to discuss work in Chinese while ke
 ### D410 · Share learning scopes and expose session opt-in (2026-12-18)
 
 Use one directory for expressions and jargon. The catalog is global and a session filters by source. Remove the redundant sharing-group category. Replace the D337 bulk-disable entry point in these lists with the existing session learning permission. This lets the maintainer stop future learning without changing existing records or recall. Update only that field to preserve unrelated session edits. Keep D330 card lift independent of layout positioning so sticky cards rise like ordinary cards. See [3.250](tasks/3.250.md).
+
+### D411 · Share the rounded picker and one switch material (2026-12-18)
+
+The closed field already has rounded corners. Style the open single-select picker in the shared UI using native customizable select where supported. This keeps keyboard, form and selection behavior in the browser. Use the existing pill track and circular thumb for all switches, including immediate model enablement. Retire the square memory variant so theme and motion changes reach all switches. Keep selection and confirmation checkboxes distinct. See [3.251](tasks/3.251.md).
