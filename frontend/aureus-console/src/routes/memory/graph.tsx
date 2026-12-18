@@ -1,4 +1,4 @@
-import { Button, IconButton, Input, ScrollEdge } from '../../ui'
+import { Button, IconButton, ScrollEdge, SearchField } from '../../ui'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ConsoleLive } from '../../lib/console-live'
@@ -65,8 +65,7 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
   const current = Math.floor(selection.offset / graphPageSize) + 1
   useInitialReadWait(Boolean(reading.loading), data !== undefined)
   const detailStatus = reading.error ?? (reading.detailLoading ? '正在读取关系图详情…' : reading.detailError)
-  const countStatus = data?.covered ? `共 ${data.total} 项可见资料（当前查询）${data.items.length === 0
-    ? selection.query ? ' 没有符合条件的图谱资料，试试清空搜索。' : ' 当前没有可见的图谱资料。' : ''}`
+  const countStatus = data?.covered ? `共 ${data.total} 项可见资料`
     : data ? '当前没有获准的图谱资料。' : ''
 
   function browse(anchor: string) {
@@ -79,20 +78,22 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
   }
 
   return <section className="console-graph" aria-label="关系图">
-    <GraphGrantManager onSaving={grantState} />
     <form className="console-graph-search" onSubmit={event => {
       event.preventDefault()
       setSelection({ ...selection, query: draft.trim(), offset: 0 })
     }}>
-      <Input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词" aria-label="搜索关系图"
+      <SearchField className="memory-search" value={draft} maxLength={200} placeholder="搜索实体名称或关系" aria-label="搜索关系图"
         onChange={event => setDraft(event.currentTarget.value)} />
+      <IconButton type="submit" variant="primary" icon="search" label="查询关系图" />
       <IconButton icon="refresh" label="刷新关系图" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving} />
       {selection.anchor && <Button type="button" onClick={resetAnchor}>返回全部图谱</Button>}
       {onReturnToText && <Button type="button" onClick={onReturnToText}>返回文字记忆</Button>}
-      <IconButton type="submit" variant="primary" icon="search" label="查询关系图" />
     </form>
-    <span className="console-graph-status console-graph-count" role="status">{countStatus}</span>
-    <span className="console-graph-status" role="status">{reading.error || reading.detailError ? <span role="alert">{detailStatus}</span> : detailStatus || null}</span>
+    <div className="console-graph-summary">
+      <span className="console-graph-status" role="status">{countStatus}</span>
+      <GraphGrantManager onSaving={grantState} />
+    </div>
+    {detailStatus && <span className="console-graph-status" role={reading.error || reading.detailError ? 'alert' : 'status'}>{detailStatus}</span>}
     {data?.covered && data.items.length === 0 && <EmptyState
       title={selection.query ? '没有符合条件的图谱资料' : '当前没有可见的图谱资料'}
       description={selection.query ? '试试清空搜索词后重新查询。' : '在私聊积累记忆或调整图谱展示授权后会显示在这里。'}

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, IconButton, Field, ScrollEdge, SearchField, Select } from '../../ui'
+import { Button, IconButton, ScrollEdge, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
@@ -117,32 +117,31 @@ export default function PictureMemoryView() {
     else setSelection(next)
   }
 
-  return <section className="console-memory-home console-memory-subpage" aria-labelledby="console-pictures-heading">
+  return <section className="console-memory-home console-memory-subpage" aria-label="图片记忆">
     <MemoryPageHeader current="pictures" subtitle="图片记忆" />
-    <section className="console-memory-panel" aria-labelledby="console-pictures-heading">
-      <header className="memory-section-head"><div>
-        <h3 id="console-pictures-heading">图片列表</h3>
-        <p>按描述、会话或附件查找已归档的图片；点开卡片查看原图与来源。</p>
-      </div></header>
+    <section className="console-memory-panel" aria-label="图片列表">
       <div className="console-pictures">
-        {selection.similarTo === null ? <form className="console-picture-search" onSubmit={event => {
+        <form className="console-picture-search" onSubmit={event => {
           event.preventDefault()
-          select({ ...selection, search: draft.trim(), page: 0 })
+          if (selection.similarTo === null) select({ ...selection, search: draft.trim(), page: 0 })
         }}>
-          <SearchField className="memory-search" aria-label="搜索图片" maxLength={200} value={draft} placeholder="搜索描述、会话或附件"
-            onChange={event => setDraft(event.currentTarget.value)} />
-          <Field label="原图" className="memory-picture-source"><Select aria-label="原图可用性" value={selection.availability} onChange={event => {
-            select({ ...selection, search: draft.trim(), availability: event.currentTarget.value as PictureAvailability, page: 0 })
-          }}>
-            <option value="">全部</option><option value="archived">已归档</option><option value="reference">仅有引用</option>
-          </Select></Field>
-          <IconButton type="submit" variant="primary" icon="search" label="查询图片记忆" />
-        </form> : <Button type="button" className="console-picture-reset" onClick={() => select({ ...selection, similarTo: null, page: 0 })}>返回图片列表</Button>}
-        <div className="console-picture-sizes" role="group" aria-label="缩略图大小">
-          {(Object.keys(pictureSizes) as PictureSize[]).map((value, index) => <Button key={value} type="button" aria-pressed={size === value}
-            variant={size === value ? 'primary' : 'default'}
-            onClick={() => setSize(value)}>{['小', '中', '大'][index]}</Button>)}
-        </div>
+          {selection.similarTo === null ? <>
+            <SearchField className="memory-search" aria-label="搜索图片" maxLength={200} value={draft} placeholder="搜索描述、会话或附件"
+              onChange={event => setDraft(event.currentTarget.value)} />
+            <IconButton type="submit" variant="primary" icon="search" label="查询图片记忆" />
+            <Select className="memory-picture-source" aria-label="原图可用性" value={selection.availability} onChange={event => {
+              select({ ...selection, search: draft.trim(), availability: event.currentTarget.value as PictureAvailability, page: 0 })
+            }}>
+              <option value="">全部图片</option><option value="archived">原图已归档</option><option value="reference">仅有引用</option>
+            </Select>
+          </> : <Button onClick={() => select({ ...selection, similarTo: null, page: 0 })}>返回图片列表</Button>}
+          <div className="console-picture-sizes" role="group" aria-label="缩略图大小">
+            <span>缩略图</span>
+            {(Object.keys(pictureSizes) as PictureSize[]).map((value, index) => <Button key={value} type="button" aria-pressed={size === value}
+              variant={size === value ? 'primary' : 'default'}
+              onClick={() => setSize(value)}>{['小', '中', '大'][index]}</Button>)}
+          </div>
+        </form>
         {result.error && <div role="alert"><p>{result.error.message}</p><Button type="button" onClick={() => void result.refetch()}>重新读取</Button></div>}
         <ScrollEdge fill className="console-picture-viewport"><div className="console-picture-grid" ref={grid} data-size={size} aria-label="图片结果" aria-busy={result.isFetching}>
           {result.isPending && <p role="status">正在读取图片…</p>}

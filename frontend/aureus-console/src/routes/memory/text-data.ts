@@ -29,7 +29,8 @@ export interface TextMemory extends MemoryState {
   is_recallable: boolean
 }
 
-export interface TextSelection { search: string; category: Category | ''; showDisabled: boolean; removed: boolean; page: number }
+export const recallScopes = { enabled: '参与召回', disabled: '未参与召回', all: '全部', removed: '已移除' } as const
+export interface TextSelection { search: string; category: Category | ''; scope: keyof typeof recallScopes; page: number }
 interface TextPage { enabled: boolean; items: TextMemory[]; total: number; counts: Partial<Record<Category, number>>; next_offset: number | null }
 export const lifecycleLabels = {
   correct: '修正正文', enable: '恢复召回', disable: '停用召回', freeze: '冻结关系',
@@ -48,12 +49,11 @@ export interface LifecyclePlan {
 interface LifecycleOperation { plan_id: string; action: LifecycleAction; applied_at: string; undone_at: string | null; can_undo: boolean }
 
 export function browseText(
-  { search, category, showDisabled, removed, page }: TextSelection,
+  { search, category, scope, page }: TextSelection,
   signal: AbortSignal,
-  pageSize = textPageSize,
 ) {
-  const query = new URLSearchParams({ q: search.trim(), kind: 'all', category, removed: String(removed),
-    recall: removed || showDisabled ? '' : 'enabled', offset: String(page * pageSize), limit: String(pageSize) })
+  const query = new URLSearchParams({ q: search.trim(), kind: 'all', category, removed: String(scope === 'removed'),
+    recall: scope === 'all' || scope === 'removed' ? '' : scope, offset: String(page * textPageSize), limit: String(textPageSize) })
   return apiData<TextPage>(`${root}?${query}`, { signal })
 }
 
@@ -75,6 +75,12 @@ export function sourceLabel(source?: MemorySource | null) {
 }
 
 export function factHash(value?: string | null) { return value && /^[0-9a-f]{32,}$/i.test(value) ? value : null }
+
+export function readableText(text: string | null | undefined, category: Category) {
+  const body = displayText(text)
+  return category === 'fact_claims' && factHash(body.trim()) ? '' : body
+}
+
 export function readSummary(source: MemorySource, signal: AbortSignal) {
   return apiData<Partial<TextMemory>>(`${root}/facts/detail?${new URLSearchParams({ source: sourceKey(source) })}`, { signal })
 }

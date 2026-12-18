@@ -1,20 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
-import { Button, Field, Textarea } from '../../ui'
+import { Badge, Button, Dialog, Disclosure, Field, IconButton, Inline, ScrollEdge, Textarea } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
 import { profileTime } from './profile-data'
 import {
-  categories, changeLifecycle, displayText, factHash, historyPageSize, isGuided, lifecycleHistory, lifecycleLabels,
-  readSummary, sourceKey, sourceLabel, textMemoryKey, writeMemory,
+  categories, changeLifecycle, factHash, historyPageSize, isGuided, lifecycleHistory, lifecycleLabels,
+  readableText, readSummary, sourceKey, sourceLabel, textMemoryKey, writeMemory,
   type MemorySource, type TextMemory,
 } from './text-data'
+import './text-editor.css'
 
 export type TextEditorTarget = { id: string; action: 'detail' | 'correct' | 'remove' | 'restore' }
 type EditorMode = TextEditorTarget['action'] | 'history'
 type Run = <Value>(operation: (signal: AbortSignal) => Promise<Value>, apply: (result: Value) => void) => void
-type Change = (message?: string, keepPlan?: boolean) => void
+type Change = (message?: string) => void
 
 function Fields({ fields }: { fields: Array<[string, string | null | undefined]> }) {
   return <dl className="console-text-fields">{fields.filter(([, value]) => value != null).map(([label, value]) => <div key={label}>
@@ -22,33 +23,55 @@ function Fields({ fields }: { fields: Array<[string, string | null | undefined]>
   </div>)}</dl>
 }
 
-function Details({ item, seeGraph, choose, close }: {
+function Details({ item }: { item: TextMemory }) {
+  const category = item.labels[0]
+  const hash = category === 'fact_claims' ? factHash(item.actor_label?.trim()) : null
+  const original = readableText(item.original_text, category)
+  const evidence = item.evidence?.map(entry => [
+    entry.kind, entry.source ? sourceLabel(entry.source) : entry.reference, entry.status,
+  ].filter(Boolean).join(' · ')).join('\n')
+  return <>
+    <p className="console-text-full">{readableText(item.text, category) || '暂无正文'}</p>
+    <Inline>
+      {item.is_removed && <Badge tone="warn">已移除</Badge>}
+      <Badge>{item.is_enabled ? '已启用' : '已停用'}</Badge>
+      <Badge tone={item.is_recallable ? 'ok' : 'neutral'}>{item.is_recallable ? '参与召回' : '未参与召回'}</Badge>
+      {item.status === 'superseded' && <Badge>已更正</Badge>}
+    </Inline>
+    <Fields fields={[
+      ['关联对象', hash ? null : item.actor_label || null], ['记录时间', profileTime(item.recorded_at)],
+      ['来源', sourceLabel(item.source)],
+      ['事实标识', category === 'fact_claims' ? [hash, `#${item.entry_id}`].filter(Boolean).join(' · ') : null],
+      ['关联证据', evidence || null],
+      ['关系状态', item.source?.table === 'relations' ? item.is_frozen ? '已冻结' : item.is_protected ? '受保护' : '正常' : null],
+    ]} />
+    {original && <Disclosure summary="查看原件">
+      <p className="console-text-full">{original}</p>
+    </Disclosure>}
+  </>
+}
+
+function DetailActions({ item, seeGraph, choose, close }: {
   item: TextMemory; seeGraph?: (search: string) => void; choose: (mode: EditorMode) => void; close: () => void
 }) {
-  const type = item.kind === 'summary' ? '会话总结事实' : categories[item.labels[0]]
-  const isFact = item.labels[0] === 'fact_claims'
-  const relation = item.source?.table === 'relations'
-  const related = [item.actor_label && `人物：${item.actor_label}`, ...(item.evidence ?? []).map(entry =>
-    [entry.kind, entry.source ? sourceLabel(entry.source) : entry.reference, entry.status].filter(Boolean).join(' · '))].filter(Boolean).join('\n')
-  const source = item.source
-  return <>
-    <Fields fields={[
-      ['类型与来源', `${type} · ${sourceLabel(item.source)}`],
-      ['事实标识', isFact ? [factHash(item.actor_label), `#${item.entry_id}`].filter(Boolean).join(' · ') : null],
-      ['时间', profileTime(item.recorded_at)], ['全文', displayText(item.text)], ['来源', sourceLabel(item.source)],
-      ['关联条目', related], ['原件', item.original_text && displayText(item.original_text)],
-      ['状态', item.kind === 'summary' && item.status === 'superseded' ? '已更正' : null],
-      ['召回状态', item.is_recallable ? '参与召回' : '不参与召回'],
-      ['关系状态', relation ? item.is_frozen ? '已冻结' : item.is_protected ? '受保护' : '正常' : null],
-    ]} />
-    <div className="console-text-controls" role="group" aria-label="记忆操作">
-      {seeGraph && <Button type="button" onClick={() => {
+  const term = [item.actor_label, item.person_key, readableText(item.text, item.labels[0])]
+    .map(value => value?.trim().split(/\s+/)[0])
+    .find(word => word && (item.labels[0] !== 'fact_claims' || !factHash(word)))
+  return <Inline justify="between" className="console-text-detail-actions" role="group" aria-label="记忆操作">
+    <Inline gap="xs">
+      {seeGraph && <Button variant="ghost" onClick={() => {
         close()
-        seeGraph((item.actor_label || item.person_key || item.text || '').trim().split(/\s+/)[0].slice(0, 60))
+        seeGraph(term?.slice(0, 60) ?? '')
       }}>图谱</Button>}
-      {isGuided(item) && source && <Button onClick={() => choose('history')}>纠错历史</Button>}
-    </div>
-  </>
+      {isGuided(item) && item.source && <Button variant="ghost" onClick={() => choose('history')}>纠错历史</Button>}
+    </Inline>
+    <Inline gap="xs">
+      {item.is_removed ? <Button variant="primary" onClick={() => choose('restore')}>恢复</Button> : <>
+        <Button onClick={() => choose('remove')}>删除</Button>
+        <Button variant="primary" onClick={() => choose('correct')}>编辑</Button>
+      </>}
+    </Inline>
+  </Inline>
 }
 
 function History({ source, run, busy, changed }: { source: MemorySource; run: Run; busy: boolean; changed: Change }) {
@@ -70,40 +93,44 @@ function History({ source, run, busy, changed }: { source: MemorySource; run: Ru
         setRevision(previous => previous + 1); changed('已撤销')
       })}>撤销此操作</Button>}
     </section>)}
-    <div className="console-text-controls" role="group" aria-label="纠错历史分页">
+    <Inline role="group" aria-label="纠错历史分页">
       <Button type="button" disabled={busy || offset === 0} onClick={() => setOffset(offset - historyPageSize)}>上一页</Button>
       <Button type="button" disabled={busy || offset + historyPageSize >= total} onClick={() => setOffset(offset + historyPageSize)}>下一页</Button>
-    </div>
+    </Inline>
   </>
 }
 
 export function TextEditor({ action, item, close, changed, openGraph }: {
   action: TextEditorTarget['action']; item: TextMemory; close: () => void; changed: Change; openGraph?: (search: string) => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const editFormId = useId()
+  const body = useRef<HTMLDivElement>(null)
+  const editor = useRef<HTMLTextAreaElement>(null)
   const controller = useRef<AbortController>(undefined)
   const [mode, setMode] = useState<EditorMode>(action)
-  const [draft, setDraft] = useState(displayText(item.text))
+  const [draft, setDraft] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [blocked, setBlocked] = useState(false)
-  const summarySource = item?.kind === 'summary' ? item.source : null
+  const summarySource = item.kind === 'summary' ? item.source : null
   const summary = useQuery({ queryKey: [...textMemoryKey, 'fact', summarySource && sourceKey(summarySource)],
     queryFn: ({ signal }) => readSummary(summarySource!, signal), enabled: !!summarySource, staleTime: 0, gcTime: 0 })
-  const detailed = summarySource ? item && summary.data && { ...item, ...summary.data } : item
+  const detailed = blocked || summary.error ? undefined
+    : summarySource ? summary.data && { ...item, ...summary.data } : item
+  const original = readableText(detailed?.text, item.labels[0])
+  const value = draft ?? original
   useEffect(() => {
     if (summary.error instanceof ApiError && [403, 404].includes(summary.error.status)) changed()
   }, [summary.error])
-  useEffect(() => {
-    const element = dialog.current
-    const opener = document.activeElement
-    element?.showModal()
-    return () => {
-      controller.current?.abort()
-      element?.close()
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
-    }
-  }, [])
+  useEffect(() => () => controller.current?.abort(), [])
+  const ready = !!detailed
+  useLayoutEffect(() => {
+    const panel = body.current
+    if (!panel) return
+    panel.scrollTop = 0
+    if (editor.current && !error) editor.current.focus()
+    else panel.focus()
+  }, [mode, ready, error])
 
   const run: Run = (operation, apply) => {
     if (controller.current) return
@@ -125,39 +152,46 @@ export function TextEditor({ action, item, close, changed, openGraph }: {
       if (!request.signal.aborted) setBusy(false)
     })
   }
-  const label = { correct: '编辑记忆', remove: '删除记忆', restore: '恢复记忆', history: '纠错历史', detail: categories[item.labels[0]] }[mode]
+  const type = item.kind === 'summary' ? '会话总结事实' : categories[item.labels[0]]
+  const label = { correct: '编辑记忆', remove: '删除记忆', restore: '恢复记忆', history: '纠错历史', detail: `${type}详情` }[mode]
+  const nested = action === 'detail' && mode !== 'detail'
   function choose(next: EditorMode) { setError(''); setMode(next) }
-  return <dialog closedby={busy ? 'closerequest' : 'any'} ref={dialog} className="ui-dialog console-text-dialog" aria-labelledby="console-text-dialog-title"
-    onCancel={event => { event.preventDefault(); if (!busy) close() }}>
-    <div className="console-text-stack">
-      <h2 id="console-text-dialog-title">{label}</h2>
-      {error && <p role="alert">{error}</p>}
-      {blocked ? <p>此资料或登录状态已不可用。</p> : summarySource && summary.error
-        ? <p role="alert">{summary.error instanceof ApiError && summary.error.status === 404 ? '没有此事实，或当前不可见。' : summary.error.message}</p>
-        : summarySource && !detailed ? <p role="status">正在复核事实来源…</p> : <>
-          {mode === 'detail' && detailed && <Details item={detailed} seeGraph={openGraph} close={close} choose={choose} />}
-          {mode === 'correct' && <form className="console-text-stack" onSubmit={event => {
-            event.preventDefault()
-            run(signal => writeMemory(item, 'correct', signal, draft), () => { changed('记忆已保存'); close() })
-          }}>
-            <Field label="记忆正文"><Textarea required maxLength={20000} rows={5} value={draft} disabled={busy}
-              onChange={event => setDraft(event.currentTarget.value)} /></Field>
-            <Button type="submit" variant="primary" disabled={busy || !draft.trim() || draft === displayText(item.text)}>保存</Button>
-          </form>}
-          {(mode === 'remove' || mode === 'restore') && <>
-            <p>{displayText(item.text)}</p>
-            <p>{mode === 'remove' ? '删除后将停止召回，可在“查看已移除”中恢复。' : '恢复后沿用这条记忆原有的启停设置。'}</p>
-            <Button variant="primary" disabled={busy} onClick={() => run(signal => writeMemory(item, mode, signal), () => {
-              changed(mode === 'remove' ? '记忆已删除' : '记忆已恢复'); close()
-            })}>{mode === 'remove' ? '确认删除' : '确认恢复'}</Button>
+  const actions = detailed && (mode === 'detail'
+    ? <DetailActions item={detailed} seeGraph={openGraph} close={close} choose={choose} />
+    : <>
+      <Button disabled={busy} onClick={nested ? () => choose('detail') : close}>{nested ? '返回详情' : '取消'}</Button>
+      {mode === 'correct' && <Button type="submit" form={editFormId} variant="primary"
+        disabled={busy || !value.trim() || value === original}>保存</Button>}
+      {(mode === 'remove' || mode === 'restore') &&
+        <Button variant={mode === 'remove' ? 'danger' : 'primary'} disabled={busy}
+          onClick={() => run(signal => writeMemory(detailed, mode, signal), () => {
+            changed(mode === 'remove' ? '记忆已删除' : '记忆已恢复'); close()
+          })}>{mode === 'remove' ? '确认删除' : '确认恢复'}</Button>}
+    </>)
+  return <Dialog open title={label} className="console-text-dialog" dismissible={!busy} onOpenChange={close}
+    headerAction={<IconButton icon="close" label="关闭" variant="ghost" disabled={busy} onClick={close} />}
+    actions={actions}>
+    <ScrollEdge className="console-text-reading">
+      <div className="console-text-body" ref={body} role="region" aria-label={label} tabIndex={0}>
+        {error && <p role="alert">{error}</p>}
+        {blocked ? <p>此资料或登录状态已不可用。</p> : summary.error
+          ? <p role="alert">{summary.error instanceof ApiError && summary.error.status === 404 ? '没有此事实，或当前不可见。' : summary.error.message}</p>
+          : !detailed ? <p role="status">正在复核事实来源…</p> : <>
+            {mode === 'detail' && <Details item={detailed} />}
+            {mode === 'correct' && <form id={editFormId} onSubmit={event => {
+              event.preventDefault()
+              run(signal => writeMemory(detailed, 'correct', signal, value), () => { changed('记忆已保存'); close() })
+            }}>
+              <Field label="记忆正文"><Textarea ref={editor} required maxLength={20000} rows={8} value={value} disabled={busy}
+                onChange={event => setDraft(event.currentTarget.value)} /></Field>
+            </form>}
+            {(mode === 'remove' || mode === 'restore') && <>
+              <p>{mode === 'remove' ? '删除后将停止召回，可在“已移除”中恢复。' : '恢复后沿用这条记忆原有的启停设置。'}</p>
+              <p className="console-text-full">{original}</p>
+            </>}
+            {mode === 'history' && detailed.source && <History source={detailed.source} run={run} busy={busy} changed={changed} />}
           </>}
-          {mode === 'history' && detailed?.source && <History source={detailed.source} run={run} busy={busy} changed={changed} />}
-
-        </>}
-      <div className="console-text-controls">
-        {!blocked && detailed && mode === 'history' && <Button type="button" disabled={busy} onClick={() => choose('detail')}>返回详情</Button>}
-        <Button type="button" disabled={busy} onClick={close}>{mode === 'remove' ? '取消' : '关闭'}</Button>
       </div>
-    </div>
-  </dialog>
+    </ScrollEdge>
+  </Dialog>
 }

@@ -5,7 +5,7 @@ import { MemoryPageHeader } from './memory-page'
 import { GRAPH_MEMORY_PATH } from './paths'
 import TextMemoryView from './text'
 
-export default function TextMemoryRoute({ embedded = false }: { embedded?: boolean } = {}) {
+export default function TextMemoryRoute({ focusSearch = true }: { focusSearch?: boolean } = {}) {
   const router = useRouter()
   const navigate = useNavigate()
 
@@ -16,13 +16,8 @@ export default function TextMemoryRoute({ embedded = false }: { embedded?: boole
     void navigate({ to: GRAPH_MEMORY_PATH }).catch(clear)
   }
 
-  if (embedded) return <TextMemoryView focusSearch={false} homeView openGraph={openGraph} />
-  return <section className="console-memory-text-page" aria-label="长期记忆文字记忆">
+  return <section className="console-memory-text-page" aria-labelledby="memory-page-title">
     <MemoryPageHeader current="text" subtitle="文字记忆" subnav="text" />
-    <div className="console-memory-text-body">
-      <section className="console-memory-query-panel" aria-label="记忆查询">
-        <TextMemoryView focusSearch hideHeading openGraph={openGraph} />
-      </section>
-    </div>
+    <TextMemoryView focusSearch={focusSearch} hideHeading openGraph={openGraph} />
   </section>
 }

@@ -29,8 +29,7 @@ const rows = () => [...document.querySelectorAll('[data-memory-id]')];
 const row = value => rows().find(item => item.innerText.includes(value));
 const dialog = () => document.querySelector('dialog[open]');
 const search = () => document.querySelector('input[type=search]');
-const checkbox = name => [...document.querySelectorAll('label')]
-  .find(label => label.innerText.includes(name)).querySelector('input[type=checkbox]');
+const scope = name => button(name)?.getAttribute('aria-pressed') === 'true';
 const ready = () => heading('文字记忆') && row('段落原文 00');
 """
 COUNT_READS = """
@@ -123,33 +122,52 @@ if (!row('段落原文 00').querySelector('.ui-badge[data-type=paragraphs][data-
     !row('事实原文').querySelector('.ui-badge[data-type=fact_claims][data-tone=ok]'))
   throw Error('Paragraph and fact badges lost their distinct tones');
 await wait(() => document.activeElement === search(), '聚焦搜索');
-button('下一页').click(); await wait(() => text('第 2 / 5 页'), '下一页');
+if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('文字目录横向溢出');
+if (!scope('参与召回') || !text('当前 17 条') || !text('段落 16') || !text('事实 1'))
+  throw Error('初始召回范围或命中计数');
+fill(search(), '段落原文 00'); await wait(() => text('关键词尚未查询'), '草稿提示');
+button('下一页').click(); await wait(() => text('第 2 / 2 页'), '下一页');
+if (rows().length !== 5 || !text('关键词尚未查询')) throw Error('分页误用草稿');
+button('全部').click();
+await wait(() => scope('全部') && rows().length === 1 && ready() && text('第 1 / 1 页'),
+  '更改范围时应用草稿并返回第一页');
+const category = document.querySelector('select[aria-label=记忆类型]');
+category.value = 'fact_claims'; category.dispatchEvent(new Event('change', {bubbles:true}));
+await wait(() => text('没有符合条件的文字记忆') && text('当前 0 条'), '类型与范围组合');
+button('重置').click();
+await wait(() => ready() && !category.value && !search().value && scope('参与召回')
+  && text('第 1 / 2 页'), '重置搜索、类型、范围和页码');
+button('下一页').click(); await wait(() => text('第 2 / 2 页'), '下一页');
 const jump = document.querySelector('[inputmode=numeric]');
 fill(jump, '1'); await sleep(16); jump.form.requestSubmit(); await wait(ready, '页码回车');
 row('段落原文 00').querySelector('[aria-label=编辑记忆]').click();
 fill(await wait(() => dialog()?.querySelector('textarea'), '修正表单'), '真实接口修正');
 await sleep(16); button('保存').click();
 await wait(() => !dialog() && row('真实接口修正') && text('记忆已保存'), '真实保存回执');
-row('真实接口修正').querySelector('button').click();
+row('真实接口修正').querySelector('.console-text-excerpt').click();
 (await wait(() => button('图谱'), '图谱入口')).click();
 await wait(() => document.querySelector('[data-graph-query="合成段落"]'), '旧式首词预填回调');
 row('事实原文').querySelector('[aria-label=编辑记忆]').click();
 fill(await wait(() => dialog()?.querySelector('textarea'), '事实编辑'), '已编辑事实');
 await sleep(16); button('保存').click();
 await wait(() => !dialog() && row('已编辑事实'), '事实写入');
-checkbox('显示停用').click();
+button('全部').click();
 const toggle = () => row('已编辑事实')?.querySelector('[role=switch]');
-const track = (await wait(toggle, '事实开关')).nextElementSibling;
+const track = (await wait(() => scope('全部') && toggle(), '事实开关')).nextElementSibling;
 const thumb = getComputedStyle(track, '::after');
 if (parseFloat(getComputedStyle(track).borderRadius) < track.offsetHeight / 2 ||
     thumb.width !== thumb.height || thumb.borderRadius !== '50%') throw Error('Round switch');
 track.click(); await wait(() => toggle() && !toggle().checked, '停用');
 await wait(() => !toggle().disabled, '停用已保存');
-toggle().click(); await wait(() => toggle()?.checked && !toggle().disabled, '启用');
+button('未参与召回').click();
+await wait(() => rows().length === 1 && toggle() && !toggle().checked && text('已停用'),
+  '未参与召回');
+toggle().click(); await wait(() => !rows().length && text('记忆已启用'), '启用后退出未召回列表');
+button('参与召回').click(); await wait(() => toggle()?.checked && !toggle().disabled, '启用');
 row('已编辑事实').querySelector('[aria-label=删除记忆]').click();
 (await wait(() => button('确认删除'), '确认单条删除')).click();
 await wait(() => !dialog() && !row('已编辑事实'), '删除');
-checkbox('查看已移除').click(); await wait(() => row('已编辑事实'), '已删除列表');
+button('已移除').click(); await wait(() => row('已编辑事实'), '已删除列表');
 button('恢复').click(); (await wait(() => button('确认恢复'), '恢复确认')).click();
 await wait(() => !dialog() && !row('已编辑事实'), '恢复成功');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('窄屏溢出');

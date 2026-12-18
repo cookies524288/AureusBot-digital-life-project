@@ -1,7 +1,5 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useLinkProps } from '@tanstack/react-router'
 
-import { Inline } from '../../ui'
-import '../console-pages.css'
 import './home.css'
 import {
   GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH,
@@ -11,32 +9,29 @@ import {
 type MemoryTab = 'text' | 'pictures' | 'flow' | 'transfer'
 export type MemorySubTab = 'text' | 'profiles' | 'graph'
 
-/** 长期记忆的唯一页头：固定 h1、可选子页标题和两行页签（D288）。 */
+const destinations = [
+  ['text', TEXT_MEMORY_PATH, '文字记忆'],
+  ['profiles', PROFILE_MAINTENANCE_PATH, '人物画像'],
+  ['graph', GRAPH_MEMORY_PATH, '关系图'],
+  ['pictures', PICTURE_MEMORY_PATH, '图片记忆'],
+  ['flow', MEMORY_FLOW_PATH, '记忆流'],
+  ['transfer', MEMORY_TRANSFER_PATH, '导入导出'],
+] as const
+
 export function MemoryPageHeader({ current, subtitle, subnav }: {
   current: MemoryTab
   subtitle?: string
   subnav?: MemorySubTab
 }) {
-  const mainCurrent = (tab: MemoryTab) => subnav
-    ? (current === tab ? { 'data-current': 'section' } as const : {})
-    : (current === tab ? { 'aria-current': 'page' } as const : {})
-  return <header className="console-page-header console-memory-header">
-    <Inline className="console-memory-title-row" align="baseline">
-      <h1 id="memory-page-title">长期记忆</h1>
-      {subtitle && <h2 className="console-memory-subtitle">{subtitle}</h2>}
-    </Inline>
+  // The home URL is an alias of the text directory. Only mark its destination as current.
+  const home = useLinkProps({ to: MEMORY_HOME_PATH, preload: false, activeOptions: { exact: true } })
+  return <header className="console-memory-header ui-header-stitch">
+    <h1 id="memory-page-title"><a {...home} aria-current={undefined}>长期记忆</a></h1>
+    {subtitle && <h2 className="console-memory-subtitle ui-sr-only">{subtitle}</h2>}
     <nav className="console-memory-nav" aria-label="长期记忆工作台">
-      <Inline className="console-memory-main-tabs">
-        <Link className="ui-nav-item" preload={false} to={MEMORY_HOME_PATH} {...mainCurrent('text')}>记忆查询</Link>
-        <Link className="ui-nav-item" preload={false} to={PICTURE_MEMORY_PATH} {...mainCurrent('pictures')}>图片记忆</Link>
-        <Link className="ui-nav-item" preload={false} to={MEMORY_FLOW_PATH} {...mainCurrent('flow')}>记忆流</Link>
-        <Link className="ui-nav-item" preload={false} to={MEMORY_TRANSFER_PATH} {...mainCurrent('transfer')}>导入导出</Link>
-      </Inline>
-      {subnav && <Inline className="console-memory-subtabs" role="group" aria-label="查询内容">
-        <Link className="ui-nav-item" preload={false} to={TEXT_MEMORY_PATH} aria-current={subnav === 'text' ? 'page' : undefined}>文字记忆</Link>
-        <Link className="ui-nav-item" preload={false} to={PROFILE_MAINTENANCE_PATH} aria-current={subnav === 'profiles' ? 'page' : undefined}>人物画像</Link>
-        <Link className="ui-nav-item" preload={false} to={GRAPH_MEMORY_PATH} aria-current={subnav === 'graph' ? 'page' : undefined}>关系图</Link>
-      </Inline>}
+      {destinations.map(([key, path, label]) =>
+        <Link key={key} className="ui-nav-item" preload={false} to={path}
+          aria-current={(subnav ?? current) === key ? 'page' : undefined}>{label}</Link>)}
     </nav>
   </header>
 }

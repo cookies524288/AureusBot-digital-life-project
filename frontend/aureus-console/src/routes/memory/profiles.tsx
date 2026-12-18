@@ -55,10 +55,10 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
     }}>
       <SearchField className="memory-search" ref={input} value={draft} maxLength={200} aria-label="搜索人物画像"
         placeholder="搜索名称、群名片或人物 ID" onChange={event => setDraft(event.currentTarget.value)} />
+      <IconButton type="submit" variant="primary" icon="search" label="查询人物画像" />
       <label><Input type="checkbox" checked={selection.includeVersions} onChange={event => {
         select(draft, event.currentTarget.checked, 0)
       }} />显示最近三份画像</label>
-      <IconButton type="submit" variant="primary" icon="search" label="查询人物画像" />
     </form>
     {result.isPending && <p role="status">正在读取人物画像…</p>}
     {result.error && <div role="alert"><p>{result.error.message}</p>
@@ -68,14 +68,14 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
       title={selection.search ? '没有符合条件的人物画像' : '还没有人物画像'}
       description={selection.search ? '试试清空搜索。' : '人物在聊天中出现并被整理后会显示在这里。'}
     />}
-    <ScrollEdge className="console-profile-viewport"><div ref={list} className="console-profile-list" aria-label="人物画像结果" aria-busy={result.isFetching}>
+    <ScrollEdge fill className="console-profile-viewport"><div ref={list} className="console-profile-list" aria-label="人物画像结果" aria-busy={result.isFetching}>
       {data?.items.map(item => {
         const profile = item.entry_type === 'profile' ? item.record : undefined
         const card = profile?.group_cardname ?? profile?.original?.group_cardname
         return <article className="ui-card" key={item.entry_type === 'profile' ? `profile-${item.id}` : `person-${item.person_id}`}>
           <Inline className="console-profile-actions">
             <Badge tone={profile ? 'accent' : 'neutral'} data-type={item.entry_type}>{profile ? '画像' : '人物'}</Badge>
-            <button className="ui-nav-item" type="button" onClick={() => setEditing(item)}>{profileTitle(item)}</button>
+            <button className="ui-nav-item" type="button" aria-haspopup="dialog" onClick={() => setEditing(item)}>{profileTitle(item)}</button>
             {item.entry_type === 'person' ? <span>暂无画像</span> : item.pending_reason && <span>待关联</span>}
           </Inline>
           <p>{profile ? profile.summary || profile.impression || '暂无画像正文' : '人物档案已建立，画像会在聊天整理后出现。'}</p>

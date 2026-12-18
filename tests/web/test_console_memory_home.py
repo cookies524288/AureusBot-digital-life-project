@@ -115,6 +115,25 @@ const targets = {
   文字记忆:'/memory/text',
   人物画像:'/memory/profiles', 关系图:'/memory/graph',
 };
+const checkNavigation = expected => {
+  const header = document.querySelector('main .console-memory-header');
+  const links = [...header.querySelectorAll('nav a')];
+  const current = header.querySelectorAll('[aria-current="page"]');
+  if (!header.querySelector('h1 a[href="/memory"]') || current.length !== 1 ||
+      current[0].pathname !== expected) throw Error(`当前入口不唯一或错误 ${expected}`);
+  if (links.length !== 6 || Object.entries(targets).some(([label, path]) =>
+    !links.some(link => link.pathname === path && link.innerText === label))) {
+    throw Error(`子页入口缺失 ${expected}`);
+  }
+  const rows = new Set(links.map(link => link.offsetTop));
+  const narrow = innerWidth < 640;
+  if (rows.size !== (narrow ? 2 : 1) || links.some(link =>
+    link.offsetHeight < (narrow ? 44 : 36) ||
+    link.getBoundingClientRect().right > innerWidth + 1)) {
+    throw Error(`导航换行、触控尺寸或横向溢出 ${expected}`);
+  }
+};
+checkNavigation('/memory/text');
 if (document.querySelector('main a[href="/memory/inspection"], main a[href="/memory/operations"]'))
   throw Error('仍显示旧入口');
 for (const [title, path] of Object.entries(targets)) {
@@ -135,10 +154,11 @@ for (const [path, title] of Object.entries(headings)) {
   mainLink(path).click();
   await wait(() => location.pathname === path && heading(title), `打开 ${title}`);
   await idle();
+  checkNavigation(path);
   if (path === '/memory/text' || path === '/memory/profiles') {
     await wait(() => document.activeElement.type === 'search', `聚焦 ${title}`);
   }
-  link('/memory').click(); await wait(home, '返回主页'); await idle();
+  mainLink('/memory').click(); await wait(home, '标题返回主页'); await idle();
 }
 mainLink('/memory/profiles').click();
 await wait(() => heading('维护人物画像'), '历史返回前的子页');

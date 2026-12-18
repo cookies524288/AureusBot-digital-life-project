@@ -1,6 +1,22 @@
 # Long-Term Memory Page Contract
 
-## 3.238 Entry Points and Behavior
+## 3.258 Entry Points and Behavior
+
+- The title links to `/memory`. All six destinations remain reachable directly from each page. Text is current on both directory URLs. The direct text URL focuses the search field on entry.
+- The initial view reads the recallable directory once. Each page holds up to 12 records. Resizing the viewport changes the reading area without changing the query or page. Only the selected page is requested.
+- Submit a term or change type or scope to apply the visible term and return to the first page. Paging and refreshing use the applied term. Reset restores the initial query. Counts come from the same filtered response as the records.
+- Filtering uses `is_recallable`. The switch changes `is_enabled`. A record may be enabled and still lack valid evidence for recall. The four scopes map to the existing API as follows.
+
+| Scope | recall | removed |
+|---|---|---|
+| Participating in recall (default) | enabled | false |
+| Outside recall | disabled | false |
+| All remaining records | empty | false |
+| Removed | empty | true |
+
+- Open a record from its reading area to see full text, evidence and applicable actions. Keep the row controls separate. Confirm removal and restoration before issuing a write.
+
+## Retained 3.238 Behavior
 
 - `/memory` and `/memory/text` reuse the text-directory query and cache. The directory shows only paragraphs, episodic memories, and facts. Each card offers edit, delete, and enable/disable; deleted items can be restored from the removed-items filter.
 - Legacy `/memory/inspection` and `/memory/operations` redirect to the text page. Remove both navigation items from the home page.

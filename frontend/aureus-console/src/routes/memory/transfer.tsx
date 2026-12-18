@@ -82,7 +82,7 @@ function MemeWikiImportCard() {
     () => '文件已选定，请确认导入。', '已取消，未导入。',
   )
   return <section className="ui-card console-transfer-card" aria-labelledby="meme-wiki-title">
-    <h4 id="meme-wiki-title">本地梗百科</h4>
+    <h3 id="meme-wiki-title">本地梗百科</h3>
     <p>支持 JSON 或 CSV。导入时，同名词条会更新释义、别名和出处。</p>
     <div className="console-transfer-controls">
       <label className="console-transfer-file">
@@ -294,7 +294,7 @@ function BundleExportCard() {
   }
 
   return <div className="console-transfer-controls">
-    <h4>从本库新生成</h4>
+    <h4>从本库导出</h4>
     <Field label="内容层级" className="console-transfer-level"><Select value={selection.content_level} disabled={exporting} onChange={event => {
       clear(); setSelection({ ...selection, content_level: event.currentTarget.value as BundleExportSelection['content_level'] })
     }}><option value="knowledge">知识包</option><option value="full">完整包</option></Select></Field>
@@ -340,25 +340,24 @@ export default function MemoryTransferView() {
   const [corpusOpen, setCorpusOpen] = useState(false)
   return <section className="console-memory-home console-transfer-page" aria-label="导入导出">
     <MemoryPageHeader current="transfer" subtitle="导入导出" />
-    <section className="console-transfer" aria-labelledby="transfer-title">
-      <header className="console-transfer-heading">
-        <h3 id="transfer-title">归档管理</h3>
-        <p>文字记忆包与 MaiBot 知识包只做全局导入导出，确认预检后写入。</p>
-      </header>
+    <section className="console-transfer" aria-label="归档管理">
+      <p className="console-transfer-heading">记忆包适用于全部会话。导入前请核对预检结果，确认后才会写入。</p>
       <div className="console-transfer-grid">
-        <section className="ui-card console-transfer-card" aria-labelledby="archive-title">
-          <h4 id="archive-title">文字记忆包</h4>
-          <p>包含文字原件、来源、证据和网页修订；不包含图片、媒体和时间线。</p>
-          <a className="ui-btn console-transfer-download" href={archivePath} download>导出文字记忆包</a>
-          <ArchiveControls />
-        </section>
+        <div className="console-transfer-files">
+          <section className="ui-card console-transfer-card" aria-labelledby="archive-title">
+            <h3 id="archive-title">文字记忆包</h3>
+            <p>包含文字原件、来源、证据和网页修订，不包含图片、媒体和时间线。</p>
+            <a className="ui-btn console-transfer-download" href={archivePath} download>导出文字记忆包</a>
+            <ArchiveControls />
+          </section>
+          <MemeWikiImportCard />
+        </div>
         <section className="ui-card console-transfer-card" aria-labelledby="bundle-title">
-          <h4 id="bundle-title">MaiBot 知识包与完整包</h4>
-          <p>支持 .amembundle；确认预检后安装。</p>
+          <h3 id="bundle-title">MaiBot 知识包与完整包</h3>
           <BundleExportCard />
+          <h4>导入 .amembundle 文件</h4>
           <BundleImportCard />
         </section>
-        <MemeWikiImportCard />
       </div>
       <Disclosure summary="学习语料导入导出与完整性预览" open={corpusOpen}
         onToggle={event => setCorpusOpen(event.currentTarget.open)}>

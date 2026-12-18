@@ -1,13 +1,14 @@
 .console-transfer { display: flex; flex-direction: column; gap: var(--layout-inline-gap); min-width: 0; }
-.console-memory-home > .console-transfer { margin-top: var(--space-sm); }
-.console-transfer-heading { display: flex; flex-direction: column; }
-.console-transfer-heading h3 { margin: 0; font-size: var(--text-h3); }
-.console-transfer-heading p { margin: 0; color: var(--text-2); font-size: var(--text-caption); line-height: 1.6; }
-.console-transfer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: stretch; gap: var(--layout-stack-gap); }
+.console-transfer-heading { margin: 0; color: var(--text-2); font-size: var(--text-label); line-height: 1.6; }
+.console-transfer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: var(--layout-stack-gap); }
+.console-transfer-files { min-width: 0; display: grid; gap: var(--layout-stack-gap); }
 .console-transfer-controls { display: flex; flex-direction: column; gap: var(--layout-inline-gap); min-width: 0; }
 .console-transfer-actions, .console-transfer-installation { display: flex; align-items: center; gap: var(--space-xs-plus); flex-wrap: wrap; }
-.console-transfer-card { display: flex; flex-direction: column; gap: var(--layout-inline-gap); min-width: 0; }
-.console-transfer-card :is(h3, h4) { margin: 0; font-size: var(--text-body); }
+.console-transfer-card { display: flex; flex-direction: column; gap: var(--layout-inline-gap); min-width: 0; overflow-wrap: anywhere; }
+.console-transfer-card h3 { margin: 0; font-size: var(--text-h2); }
+.console-transfer-card h4 { margin: 0; font-size: var(--text-body); }
+.console-transfer-card > h4 { padding-block-start: var(--layout-inline-gap); border-top: 1px solid var(--rule); }
+.console-transfer-card :is(.console-transfer-result, .console-transfer-summary, .console-transfer-list, [role='status']):empty { display: none; }
 .console-transfer-card p { margin: 0; font-size: var(--text-caption); line-height: 1.65; }
 .console-transfer-card label:not(.row) { display: flex; align-items: center; gap: var(--space-xs); max-width: 100%; }
 .console-transfer-card label.stack { display: grid; align-items: normal; gap: var(--layout-inline-gap); max-width: 100%; }

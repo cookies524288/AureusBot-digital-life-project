@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import {
   browseText, changeLifecycle, displayText, isGuided, previewLifecycle, readSummary, setTextRemoved,
-  sourceKey, updateText, writeMemory, categories, type MemorySource, type TextMemory,
+  readableText, sourceKey, updateText, writeMemory, categories, type MemorySource, type TextMemory,
 } from './text-data'
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -16,18 +16,22 @@ function transport() {
   return fetch
 }
 
-test('文字默认仅召回可用记录；停用、移除筛选精确复用统一分页目录', async () => {
+test('文字记忆按实际召回状态筛选，已移除记录单独查询', async () => {
   const fetch = transport()
   const signal = new AbortController().signal
-  const selected = { search: ' 原文 ', category: '' as const, page: 1, showDisabled: false, removed: false }
+  const selected = { search: ' 原文 ', category: '', page: 1, scope: 'enabled' } as const
   await browseText(selected, signal)
   const params = () => new URL(fetch.mock.lastCall![0], 'http://localhost').searchParams
   expect(Object.fromEntries(params())).toEqual({ q: '原文', kind: 'all', category: '', recall: 'enabled', removed: 'false', offset: '12', limit: '12' })
   expect(fetch.mock.lastCall![1].signal).toBe(signal)
-  await browseText({ ...selected, showDisabled: true, category: 'fact_claims' }, signal)
+  await browseText({ ...selected, scope: 'disabled' }, signal)
+  expect(params().get('recall')).toBe('disabled')
+  expect(params().get('removed')).toBe('false')
+  await browseText({ ...selected, scope: 'all', category: 'fact_claims' }, signal)
   expect(params().get('recall')).toBe('')
+  expect(params().get('removed')).toBe('false')
   expect(params().get('category')).toBe('fact_claims')
-  await browseText({ ...selected, removed: true }, signal)
+  await browseText({ ...selected, scope: 'removed' }, signal)
   expect(params().get('recall')).toBe('')
   expect(params().get('removed')).toBe('true')
 })
@@ -48,6 +52,15 @@ test('普通与原件检修走不同写接口，保留完整原主键；总结�
   expect(fetch.mock.lastCall![0]).toBe('/api/resources/memory/maintenance/plan%2F7/undo')
   await readSummary(source, signal)
   expect(new URL(fetch.mock.lastCall![0], 'http://localhost').searchParams.get('source')).toBe(sourceKey(source))
+})
+
+test('只有事实隐藏单独出现的哈希，保留其他原文', () => {
+  const hash = 'a'.repeat(32)
+  expect(readableText(`  ${hash}  `, 'fact_claims')).toBe('')
+  expect(readableText(`statement:${hash}: ${hash}`, 'fact_claims')).toBe('')
+  expect(readableText(`这段文字包含 ${hash}`, 'fact_claims')).toBe(`这段文字包含 ${hash}`)
+  expect(readableText(hash, 'paragraphs')).toBe(hash)
+  expect(readableText('1'.repeat(32), 'episodes')).toBe('1'.repeat(32))
 })
 
 test('展示去来源前缀但不篡改原文；事实、关系、情景和会话事实必须走原件检修', () => {

@@ -1,0 +1,50 @@
+dialog.console-text-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(92vw, 42rem);
+  overflow: hidden;
+}
+
+.console-text-reading { height: 100%; }
+.console-text-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--layout-card-gap);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-xs);
+}
+.console-text-body p { margin: 0; }
+.console-text-body textarea { resize: vertical; font: inherit; width: 100%; }
+.console-text-full {
+  font-size: var(--text-body);
+  white-space: pre-wrap;
+  line-height: 1.8;
+}
+.console-text-fields {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-block-start: var(--layout-stack-gap);
+  border-block-start: 1px solid var(--rule);
+}
+.console-text-fields > div {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  gap: var(--layout-inline-gap);
+}
+.console-text-fields dt { color: var(--text-2); }
+.console-text-fields dd { margin: 0; white-space: pre-wrap; }
+.console-text-body section {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-xs);
+}
+.console-text-body section .console-text-fields { width: 100%; }
+.console-text-detail-actions { width: 100%; }
+.console-text-detail-actions > :last-child { margin-inline-start: auto; }
+
+@media (max-width: 480px) {
+  dialog.console-text-dialog { --layout-header-gap: var(--space-sm); }
+}

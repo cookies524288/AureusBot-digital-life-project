@@ -101,7 +101,6 @@ export default function MemoryFlowView() {
   return <section className="console-memory-flow-page" aria-label="记忆流">
     <MemoryPageHeader current="flow" subtitle="记忆流" />
     <section className="console-memory-flow-panel" aria-label="记忆流">
-      <div className="console-memory-flow-head"><p>查看全局记忆事件，按事件类型和时间范围筛选；不区分聊天范围。</p></div>
       <form className="console-memory-flow-filter-form" onSubmit={event => { event.preventDefault(); apply() }}>
         <fieldset className="console-memory-flow-filter-groups">
           <div className="console-memory-flow-filter-fields">
@@ -111,10 +110,11 @@ export default function MemoryFlowView() {
             </Select></Field>
             <Field label="开始时间" className="memory-flow-field"><Input name="start" type="datetime-local" step={1} value={draft.start} onChange={event => changeDraft({ start: event.currentTarget.value })} /></Field>
             <Field label="结束时间" className="memory-flow-field"><Input name="end" type="datetime-local" step={1} value={draft.end} onChange={event => changeDraft({ end: event.currentTarget.value })} /></Field>
+            <Button type="submit" variant="primary">筛选</Button>
           </div>
           <div className="console-memory-flow-shortcuts">
             {shortcuts.map(([hours, name]) => <Button key={hours} type="button" onClick={() => apply(hours)}>{name}</Button>)}
-            <Button type="submit">筛选</Button>
+            <span role="status">{data?.enabled && `全部会话中符合条件的事件共 ${data.total} 条`}</span>
           </div>
         </fieldset>
       </form>
@@ -126,7 +126,7 @@ export default function MemoryFlowView() {
       {!data.items.length ? <EmptyState
         title="没有符合条件的记忆事件"
         description="调整时间范围或事件类型后再试。"
-      /> : <ScrollEdge><div className="console-audit-list" role="region" aria-label="记忆流事件" aria-busy={result.isFetching} tabIndex={0}>
+      /> : <ScrollEdge fill className="console-memory-flow-viewport"><div className="console-audit-list" role="region" aria-label="记忆流事件" aria-busy={result.isFetching} tabIndex={0}>
         {data.items.map(item => <Button className="console-audit-event" key={eventKey(item)} type="button" onClick={event => { setOpener(event.currentTarget); setOpened(eventKey(item)) }}>
           <span>{displayText(item.summary)}</span>
           <small>{eventNames[item.event_type]} · {item.recorded_at ? profileTime(item.recorded_at) : '时间未记录'}</small>

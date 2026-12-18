@@ -29,18 +29,19 @@ summary.console-audit-record > :not(:last-child) { margin-inline-end: var(--spac
 dialog.console-audit-dialog { width: min(38rem, calc(100% - 2rem)); max-height: 90dvh; padding: var(--space-md); }
 .console-memory-flow-panel .console-audit-event { width: 100%; min-height: 70px; }
 .console-audit-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.console-memory-flow-page { display:flex; flex-direction:column; gap:var(--layout-inline-gap); min-width:0; }
-.console-memory-flow-panel { display:grid; gap:var(--layout-inline-gap); min-width:0; }
-.console-memory-flow-head { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--layout-stack-gap); flex-wrap:wrap; }
-.console-memory-flow-head p { margin:0; color:var(--text-2); font-size:var(--text-caption); line-height:1.6; }
-.console-memory-flow-filter-form { min-width:0; }
+.console-memory-flow-page { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+.console-memory-flow-page > details { flex: none; margin-block-start: var(--layout-inline-gap); }
+.console-memory-flow-panel { display: flex; flex-direction: column; flex: 1 0 auto; gap: var(--layout-inline-gap); min-width: 0; }
+.console-memory-flow-filter-form { min-width: 0; container-type: inline-size; }
 .console-memory-flow-filter-groups { display:grid; gap:var(--layout-inline-gap); min-width:0; margin:0; padding:0; border:0; }
-.console-memory-flow-filter-fields { display:flex; align-items:flex-end; gap:var(--layout-inline-gap) var(--layout-stack-gap); flex-wrap:wrap; }
-.console-memory-flow-filter-fields .memory-flow-field { flex: 0 1 180px; min-width: 0; }
+.console-memory-flow-filter-fields { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1.25fr)) auto; align-items: end; gap: var(--layout-inline-gap); }
+.memory-flow-field { min-width: 0; }
 .console-memory-flow-shortcuts { display:flex; align-items:center; gap:var(--space-xs); flex-wrap:wrap; }
-.console-memory-flow-shortcuts button { min-height:32px; padding:var(--space-xs) var(--layout-row-pad-x); border-radius:var(--radius-control); font-size:var(--text-caption); line-height:1.4; }
-.console-memory-flow-panel .console-audit-list { gap:var(--space-xs); height:calc(70px * 6); max-height:60dvh; scrollbar-width:none; }
-.console-memory-flow-panel .console-audit-list::-webkit-scrollbar { display:none; }
+.console-memory-flow-shortcuts button { padding-inline: var(--layout-row-pad-y); font-size: var(--text-caption); }
+.console-memory-flow-shortcuts span { margin-inline-start: auto; color: var(--text-2); font-size: var(--text-caption); }
+.console-memory-flow-viewport { min-height: 10rem; }
+.console-memory-flow-panel .console-audit-list { contain: size; gap: var(--space-xs-plus); max-height: none; padding: var(--space-xs); }
+.console-memory-flow-panel .console-audit-event { justify-content: stretch; }
 .console-memory-flow-panel .console-audit-event span { font-weight:700; }
 .console-memory-flow-panel .console-audit-event small { line-height:1.5; }
 .console-memory-flow-panel [aria-label='记忆流分页'] { align-items:center; justify-content:center; gap:var(--space-xs-plus); min-height:32px; }
@@ -48,7 +49,10 @@ dialog.console-audit-dialog { width: min(38rem, calc(100% - 2rem)); max-height: 
 .console-memory-flow-panel [aria-label='记忆流分页'] input { min-height:0; padding:var(--space-2xs) var(--layout-row-pad-y); }
 .console-memory-flow-panel [aria-label='记忆流分页'] button { height:32px; }
 .console-memory-flow-panel [aria-label='记忆流分页'] input { width:4em; text-align:center; font-size:var(--text-caption); }
-@media(max-width:820px) {
-  .console-memory-flow-filter-fields { align-items:flex-end; }
-  .console-memory-flow-filter-fields .memory-flow-field { flex-basis: 140px; }
+@container (max-width: 48rem) {
+  .console-memory-flow-filter-fields { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-xs-plus); }
+  .memory-flow-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--layout-inline-gap); }
+  .memory-flow-field:not(:first-child) { grid-column: 1 / -1; }
+  .console-memory-flow-filter-fields > button { grid-area: 1 / 2; }
+  .console-memory-flow-shortcuts span { width: 100%; }
 }
