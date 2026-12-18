@@ -384,22 +384,16 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "表情视觉选择",
-            "让视觉模型直接看候选表情图片来选择，开启后不走语义或文字选择。",
+            "优先用向量匹配表情。向量未选中时，开启后让视觉模型查看候选图片，关闭时按文字选择。",
             "emoji",
             group="emoji",
             order=307,
         ),
     ] = True
-    qq_emoji_semantic_refresh_seconds: Annotated[
-        float,
-        meta_field(
-            "表情语义缓存刷新间隔（秒）",
-            "表情描述的向量候选使用多久后需要重新检查。",
-            "emoji",
-            group="emoji",
-            order=308,
-        ),
-    ] = Field(default=300.0, gt=0, allow_inf_nan=False)
+    # Retained for existing TOML files. Vector selection has no timed refresh.
+    qq_emoji_semantic_refresh_seconds: Annotated[float, FILE_ONLY_FIELD] = Field(
+        default=300.0, gt=0, allow_inf_nan=False
+    )
     qq_emoji_semantic_threshold: Annotated[
         float,
         meta_field(

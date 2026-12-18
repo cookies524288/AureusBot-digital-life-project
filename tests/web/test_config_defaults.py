@@ -508,6 +508,7 @@ def test_web_keeps_legacy_settings_off_the_page_and_preserves_file(rig: ConfigRi
     ("section", "field", "value"),
     [
         ("heartbeat", "qq_emoji_semantic_enabled", False),
+        ("heartbeat", "qq_emoji_semantic_refresh_seconds", 90),
         ("language", "use_vector_expression", False),
         ("judge", "organ", "old-judge"),
         ("judge", "timeout_seconds", 15),

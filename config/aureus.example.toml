@@ -194,9 +194,8 @@ config_version = 1
 # qq_emoji_cooldown_seconds = 180.0
 # 手动请求替换建议才调用表情器官，该调用可能收费；默认关闭。
 # qq_emoji_replacement_suggestion_enabled = false
-# 可选视觉选择改用 vlm 查看候选拼图；关闭时，有 text_embedding 就优先语义匹配，否则按文字选择。
+# 优先用向量匹配表情。向量未选中时，开启后让视觉模型查看候选图片，关闭时按文字选择。
 # qq_emoji_visual_enabled = true
-# qq_emoji_semantic_refresh_seconds = 300.0
 # qq_emoji_semantic_threshold = 0.3
 # 节省档时带上最近多少条对话；低电量和透支保护时带多少条。都不会超过 recent_message_limit。
 # saving_message_limit = 10

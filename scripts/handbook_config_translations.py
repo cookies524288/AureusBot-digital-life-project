@@ -197,15 +197,14 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_visual_enabled.title": "Visual Emoji Selection",
     "heartbeat.qq_emoji_visual_enabled.hint": (
-        "Let the vision model select directly from candidate emoji images. When enabled, semantic "
-        "and text selection are not used."
+        "Vector matching runs first. If it selects no emoji, enable this option to let the "
+        "vision model inspect candidate images or disable it to select by text."
     ),
     "heartbeat.qq_emoji_semantic_refresh_seconds.title": (
         "Emoji Semantic-Cache Refresh Interval (Seconds)"
     ),
     "heartbeat.qq_emoji_semantic_refresh_seconds.hint": (
-        "How long vector candidates based on emoji descriptions are used before "
-        "being checked again."
+        "Accepted in existing TOML files for compatibility. This interval has no runtime effect."
     ),
     "heartbeat.qq_emoji_semantic_threshold.title": "Minimum Emoji Semantic Similarity",
     "heartbeat.qq_emoji_semantic_threshold.hint": (

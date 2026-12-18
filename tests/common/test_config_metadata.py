@@ -61,6 +61,13 @@ def test_meta_field_exports_explicit_dependency() -> None:
     assert "depends_on" not in properties["enabled"]["x-aureus-meta"]
 
 
+def test_emoji_vectors_precede_visual_choice_and_obsolete_refresh_is_file_only() -> None:
+    fields = runtime_fields()
+    assert fields["heartbeat.qq_emoji_semantic_refresh_seconds"]["x-aureus-meta"]["hidden"]
+    hint = fields["heartbeat.qq_emoji_visual_enabled"]["x-aureus-meta"]["hint"]
+    assert "优先" in hint and "向量" in hint and "未选中" in hint
+
+
 def test_advanced_subagent_console_metadata() -> None:
     field = runtime_fields()["heartbeat.planner_subagent_async_enabled"]
     meta = field["x-aureus-meta"]
