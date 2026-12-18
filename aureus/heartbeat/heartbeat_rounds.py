@@ -119,7 +119,7 @@ async def start_round_tasks(self: Heartbeat) -> None:
         await self._navigation.natural_lobby_wakeup()
     else:
         await start_idle_impulse(self)
-    self._maybe_start_diary()
+    await self._maybe_start_diary()
 
 
 async def browse_idle_inbox(self: Heartbeat, had_thought: bool) -> None:

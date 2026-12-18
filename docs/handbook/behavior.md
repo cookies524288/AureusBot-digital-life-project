@@ -31,6 +31,8 @@
 
 ## Behavioral Regulation
 
+[NightlySources](../../aureus/heartbeat/nightly_material.py) merges confirmed segments, eligible timeline events and heard QQ originals for the current budget day. At least one of diary or persona growth must be enabled to register actual intake. Await [NightlyCoordinator.prepare_diary](../../aureus/heartbeat/nightly_coordinator.py) and `DiaryTracker.prepare` for off-loop reads. Keep D296 private and friend checks. Revalidate originals before using the material and before accepting the result. [Persona review](../../aureus/heartbeat/persona_growth_runner.py) uses temporary prompt numbers for inbox items. Persist their original IDs separately in `evidence_inbox_ids` and keep Timeline IDs in `evidence`.
+
 | Mechanism | How readings change behavior | Configuration and entry points |
 |---|---|---|
 | Energy and sleep | The body calculates energy tiers from actual usage and budget, affecting model selection and optional calls. Sleep uses the configured local-time period and affects nighttime pacing and spontaneous activities. | `[body] energy_enabled`, `user_reserve_fraction`, `sleep_enabled`; `Body.read_energy()`, `refusal_reason(purpose)`, `read_sleep()`. [Body](../../aureus/body/body.py) · [Options](../../aureus/common/config_body.py) |

@@ -11,10 +11,12 @@ from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar, DiaryConfig, PersonaGrowthConfig
 from aureus.heartbeat import events
 from aureus.heartbeat.diary_runner import past_write_hour
+from aureus.heartbeat.inbox_projection import record_source_kind
+from aureus.heartbeat.nightly_material import NightlySources, day_records
 from aureus.heartbeat.perception import TrustLevel
 from aureus.identity import PERSONA_LAYERS, Identity, IdentityLayer, PersonaLocks
 from aureus.organs import PromptTemplate, join_prompt
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 
 # D81 第 3、5 条：有界读取，记录和理由的长度、引用条数不另增配置。
 MATERIAL_RECORD_LIMIT = 1000
@@ -48,6 +50,7 @@ class MaterialLine:
 
     record_id: int
     text: str
+    inbox_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -109,18 +112,24 @@ def read_material(
     *,
     include_diary: bool = False,
     friend_ids: frozenset[int] = frozenset(),
+    sources: NightlySources | None = None,
 ) -> list[MaterialLine]:
     """只收用户、明确对用户说的消息及两类自身记录；超过上限删最旧整条。"""
-    day = calendar.day_of(now)
+    records = day_records(timeline, calendar, now, MATERIAL_RECORD_LIMIT, sources)
+    # Prompt numbers are local to this review. Preserve Timeline IDs for historical
+    # records and explicitly translate Inbox aliases back when recording the decision.
+    next_alias = max((row.id for row in records), default=0)
     lines: list[MaterialLine] = []
-    for record in timeline.query(TimelineQuery(latest=True, limit=MATERIAL_RECORD_LIMIT)):
-        if record.timestamp > now or calendar.day_of(record.timestamp) != day:
-            continue
+    used = []
+    for record in records:
         own_event = record.event_type in (
             events.EVENT_INTEREST_CHANGED,
             events.EVENT_IDENTITY_CHANGED,
         )
-        private_scope = record.visibility in (VisibilityScope.USER_ONLY, VisibilityScope.PRIVATE)
+        private_scope = (
+            record.visibility in (VisibilityScope.USER_ONLY, VisibilityScope.PRIVATE)
+            and record.metadata.get("message_type") != "group"
+        )
         trusted_message = (
             record.event_type == events.EVENT_MESSAGE
             and private_scope
@@ -154,11 +163,23 @@ def read_material(
                 else "我"
             )
             text = " ".join(record.content.split())[:MATERIAL_ENTRY_CHARS]
-            lines.append(MaterialLine(record.id, f"{stamp} {label}：{text}"))
+            used.append(record)
+            inbox_id = record.id if record_source_kind(record) == "inbox" else None
+            if inbox_id is not None:
+                next_alias += 1
+            lines.append(
+                MaterialLine(
+                    next_alias if inbox_id is not None else record.id,
+                    f"{stamp} {label}：{text}",
+                    inbox_id,
+                )
+            )
     size = sum(len(f"[{line.record_id}] {line.text}") + 1 for line in lines)
     while lines and size - 1 > max_chars:
         line = lines.pop(0)
         size -= len(f"[{line.record_id}] {line.text}") + 1
+    if sources is not None:
+        sources.retain(used[len(used) - len(lines) :])
     return lines
 
 

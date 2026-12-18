@@ -12,6 +12,7 @@ from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar, Clock, DiaryConfig, PersonaGrowthConfig
 from aureus.heartbeat import events
 from aureus.heartbeat.context import build_system_context
+from aureus.heartbeat.nightly_material import NightlySources
 from aureus.heartbeat.persona_growth import (
     MaterialLine,
     PersonaRejection,
@@ -49,6 +50,7 @@ class PersonaReviewJob:
     material_ids: frozenset[int]
     user_versions: tuple[tuple[IdentityLayer, int | None], ...]
     immutable: str | None = None
+    sources: NightlySources | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,8 @@ class PersonaGrowthTracker:
         self.attempted_day: date | None = None
         # 来自 prepare 保留下来的当次材料；finish 只接受这些序号。
         self._material_ids: frozenset[int] = frozenset()
+        self._inbox_ids: dict[int, int] = {}
+        self._sources: NightlySources | None = None
         if config.enabled and not has_organ:
             logger.warning("没有总结器官，不做人设回顾")
 
@@ -115,6 +119,7 @@ class PersonaGrowthTracker:
         tier: EnergyTier | None,
         halted: bool,
         busy: bool,
+        sources: NightlySources | None = None,
     ) -> PersonaReviewJob | None:
         """拍里先占当天次数，再取可信材料；空材料不花一次器官调用。"""
         day = self.calendar.day_of(now)
@@ -133,10 +138,14 @@ class PersonaGrowthTracker:
             return None
         self.attempted_day = day
         try:
-            material = await asyncio.to_thread(self._material, now)
+            material = await asyncio.to_thread(self._material, now, sources)
             if not material:
                 await self._record(events.EVENT_PERSONA_UNCHANGED, day, "今天没有和用户的经历")
                 return None
+            self._sources = sources
+            self._inbox_ids = {
+                line.record_id: line.inbox_id for line in material if line.inbox_id is not None
+            }
             self._material_ids = frozenset(line.record_id for line in material)
             user_versions = await asyncio.to_thread(self._user_versions)
             request = OrganRequest(
@@ -154,23 +163,31 @@ class PersonaGrowthTracker:
                 identity.persona.immutable.strip()
                 if self.config.check_immutable_conflict
                 else None,
+                sources,
             )
         except sqlite3.Error:
             logger.exception("人设回顾材料读不了，今天不再回顾")
             return None
 
-    def _material(self, now: datetime) -> list[MaterialLine]:
+    def _friend_allowed(self, person: int) -> bool:
         config = self.config
-        friends = (
-            frozenset(
-                person
-                for person in config.whitelisted_friend_person_ids
-                if self._affinity is not None
-                and self._affinity(person) >= config.whitelisted_friend_min_affinity
-            )
-            if config.include_whitelisted_friends
-            else frozenset()
+        return (
+            config.include_whitelisted_friends
+            and person in config.whitelisted_friend_person_ids
+            and self._affinity is not None
+            and self._affinity(person) >= config.whitelisted_friend_min_affinity
         )
+
+    def _material(self, now: datetime, sources: NightlySources | None = None) -> list[MaterialLine]:
+        config = self.config
+        friends = frozenset(
+            person
+            for person in config.whitelisted_friend_person_ids
+            if self._friend_allowed(person)
+        )
+        if sources is not None:
+            sources.friend_allowed = self._friend_allowed
+            sources.diary_allowed = lambda: self.config.include_diary
         return read_material(
             self.timeline,
             self.calendar,
@@ -178,6 +195,7 @@ class PersonaGrowthTracker:
             config.max_input_chars,
             include_diary=config.include_diary,
             friend_ids=friends,
+            sources=sources,
         )
 
     def _user_versions(self) -> tuple[tuple[IdentityLayer, int | None], ...]:
@@ -201,6 +219,7 @@ class PersonaGrowthTracker:
     async def finish(self, outcome: PersonaReviewOutcome, identity: Identity) -> Identity | None:
         """用此刻身份重新把关，先留痕再记版本；中途失败不改变生效身份。"""
         day, suggestion = outcome.day, outcome.suggestion
+        sources, self._sources = self._sources, None
         if outcome.failure is not None:
             await self._record(
                 events.EVENT_PERSONA_REVIEW_FAILED, day, "人设回顾失败", failure=outcome.failure
@@ -247,6 +266,8 @@ class PersonaGrowthTracker:
                 config=self.config,
                 user_version_matches=expected_versions.get(suggestion.layer) == current_version,
             )
+            if rejected is None and sources and not await asyncio.to_thread(sources.current):
+                rejected = PersonaRejection.BAD_EVIDENCE
             if rejected is not None:
                 await self._record(
                     events.EVENT_PERSONA_UNCHANGED,
@@ -256,6 +277,7 @@ class PersonaGrowthTracker:
                     layer=suggestion.layer.value,
                 )
                 return None
+            inbox_ids = [self._inbox_ids[i] for i in suggestion.evidence if i in self._inbox_ids]
             if not await self._record(
                 events.EVENT_PERSONA_CHANGED,
                 day,
@@ -263,7 +285,8 @@ class PersonaGrowthTracker:
                 layer=suggestion.layer.value,
                 content=suggestion.content,
                 reason=suggestion.reason,
-                evidence=list(suggestion.evidence),
+                evidence=[i for i in suggestion.evidence if i not in self._inbox_ids],
+                **({"evidence_inbox_ids": inbox_ids} if inbox_ids else {}),
             ):
                 return None
             await asyncio.to_thread(
@@ -282,6 +305,8 @@ async def review_persona(
 ) -> PersonaReviewOutcome:
     """后台只调用器官和解析建议；取消照常向上传递，不写结果。"""
     try:
+        if job.sources and not await asyncio.to_thread(job.sources.current):
+            return PersonaReviewOutcome(job.day, failure="source_changed")
         response = await call(job.request)
     except Exception:
         logger.exception("人设回顾器官调用失败")
@@ -302,6 +327,8 @@ async def review_persona(
         ensure_ascii=False,
     )
     try:
+        if job.sources and not await asyncio.to_thread(job.sources.current):
+            return PersonaReviewOutcome(job.day, failure="source_changed")
         async with asyncio.timeout(15):
             verdict = await call(
                 OrganRequest(

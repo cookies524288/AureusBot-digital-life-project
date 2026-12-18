@@ -15,6 +15,7 @@ import pytest_asyncio
 from aureus.common import DiaryConfig, HeartbeatConfig, PersonaGrowthConfig, WebConfig
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.diary_runner import DiaryTracker
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.persona_growth_runner import PersonaGrowthTracker
 from aureus.identity import (
     IdentityEdit,
@@ -84,7 +85,12 @@ class GrowthEnv(DiaryEnv):
         self.history.sync_from_file(self.from_file)
 
     def growth(
-        self, *, enabled: bool = True, diary: bool = False, has_organ: bool = True
+        self,
+        *,
+        enabled: bool = True,
+        diary: bool = False,
+        has_organ: bool = True,
+        inbox_store: InboxStore | None = None,
     ) -> Heartbeat:
         stop = EmergencyStop(self.path / "halt.json", self.clock)
         rig = Heartbeat(
@@ -101,6 +107,7 @@ class GrowthEnv(DiaryEnv):
             calendar=self.calendar,
             timezone=self.calendar.timezone,
             people=self.people,
+            inbox_store=inbox_store,
             diary=DiaryTracker(
                 self.timeline,
                 self.calendar,

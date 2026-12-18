@@ -402,6 +402,10 @@ async def _take_in_perceptions(
     await self._flush_deferred_records()
     inbox = self._platform_inbox
     received_for_residence = False
+    heard_ids: list[int] = []
+    remember_heard = (self._diary is not None and self._diary.config.enabled) or (
+        self._persona_growth is not None and self._persona_growth.config.enabled
+    )
     for _ in range(len(self._pending)):
         perception, inbox_message = self._pending[0]
         message_residence = (
@@ -466,6 +470,16 @@ async def _take_in_perceptions(
         if inbox_message is not None and inbox is not None and message_residence is None:
             await inbox.store.async_mark_read([inbox_message.id])
         self._pending.popleft()
+        if (
+            remember_heard
+            and inbox_message is not None
+            and inbox is not None
+            and perception.channel == "qq"
+            and inbox_message.direction == "incoming"
+            and perception.trust is not TrustLevel.UNVERIFIED
+            and inbox.allows(inbox_message.conversation)
+        ):
+            heard_ids.append(inbox_message.id)
         key = social_scope(perception)
         verified = person is not None and verified_social_speaker(record, key, person)
         if (
@@ -540,6 +554,8 @@ async def _take_in_perceptions(
                 self._last_user_contact = perception
                 self._last_user_contact_at = record.timestamp
             await self._initiative.note_user_message_async(record.timestamp, original=inbox_message)
+    if heard_ids and inbox is not None:
+        await inbox.store.async_note_heard(heard_ids)
     if received_for_residence and inbox is not None and inbox.residence is residence:
         inbox.renew(self._clock.now())
 

@@ -12,6 +12,7 @@ from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar, DiaryConfig
 from aureus.heartbeat import events
 from aureus.heartbeat.context import build_diary_prompt, build_system_context
+from aureus.heartbeat.nightly_material import NightlySources, day_records
 from aureus.heartbeat.recall import memory_entry
 from aureus.identity import Identity
 from aureus.memory import DiaryBook, MemoryEntry
@@ -37,6 +38,7 @@ _MATERIAL_EVENTS = {
 class DiaryFailure(StrEnum):
     """当天不补写的具体失败原因（D80 第 7 条）。"""
 
+    SOURCE_CHANGED = "source_changed"
     ORGAN_FAILED = "organ_failed"
     EMPTY = "empty"
     TOO_LONG = "too_long"
@@ -60,6 +62,7 @@ class DiaryJob:
     day: date
     request: OrganRequest
     max_chars: int
+    sources: NightlySources | None = None
 
 
 def should_write(
@@ -103,17 +106,14 @@ def read_material(
     *,
     people: PeopleDirectory | None,
     findings: FindingStore | None,
+    sources: NightlySources | None = None,
 ) -> str:
     """读当日经历；称呼和网页资料复用索引取法，超长只删最旧整行。"""
-    records = timeline.query(TimelineQuery(latest=True, limit=_MATERIAL_RECORD_LIMIT))
-    day = calendar.day_of(now)
+    records = day_records(timeline, calendar, now, _MATERIAL_RECORD_LIMIT, sources)
     lines: list[str] = []
+    used = []
     for record in records:
-        if (
-            record.event_type not in _MATERIAL_EVENTS
-            or record.timestamp > now
-            or calendar.day_of(record.timestamp) != day
-        ):
+        if record.event_type not in _MATERIAL_EVENTS:
             continue
         if record.event_type in (
             events.EVENT_COGNITIVE_STATE,
@@ -126,12 +126,15 @@ def read_material(
         if entry is not None:
             stamp = record.timestamp.astimezone(calendar.timezone).strftime("%H:%M")
             text = " ".join(entry.text.split())[:_MATERIAL_ENTRY_CHARS]
+            used.append(record)
             lines.append(f"{stamp} {entry.actor_label}：{text}")
     omitted = 0
     while True:
         notice = [f"（前面省略了 {omitted} 条）"] if omitted else []
         material = "\n".join([*notice, *lines[omitted:]])
         if len(material) <= max_chars:
+            if sources is not None:
+                sources.retain(used[omitted:])
             return material
         omitted += 1
 
@@ -152,6 +155,7 @@ class DiaryTracker:
         self.timeline, self.calendar, self.book = timeline, calendar, book
         self.config, self.people, self.findings = config, people, findings
         self.has_organ = has_organ
+        self._sources: NightlySources | None = None
         self._attempted_day: date | None = None
         if config.enabled and not has_organ:
             logger.warning("没有总结器官，不写日记")
@@ -181,7 +185,7 @@ class DiaryTracker:
             self._attempted_day = day
             logger.exception("日记历史读不了，今天不写日记")
 
-    def prepare(
+    async def prepare(
         self,
         now: datetime,
         identity: Identity,
@@ -189,6 +193,7 @@ class DiaryTracker:
         tier: EnergyTier | None,
         halted: bool,
         busy: bool,
+        sources: NightlySources | None = None,
     ) -> DiaryJob | None:
         """拍里把关并先占当天次数，再读取材料和身份快照。"""
         day = self.calendar.day_of(now)
@@ -205,13 +210,15 @@ class DiaryTracker:
             return None
         self._attempted_day = day
         try:
-            material = read_material(
+            material = await asyncio.to_thread(
+                read_material,
                 self.timeline,
                 self.calendar,
                 now,
                 self.config.max_input_chars,
                 people=self.people,
                 findings=self.findings,
+                sources=sources,
             )
             prompt = build_diary_prompt(material, self.config.max_chars)
             system = build_system_context(identity, now, None, self.calendar.timezone)
@@ -222,7 +229,8 @@ class DiaryTracker:
                 purpose=CallPurpose.OPTIONAL,
                 context={"task": "diary"},
             )
-            return DiaryJob(day, request, self.config.max_chars)
+            self._sources = sources
+            return DiaryJob(day, request, self.config.max_chars, sources)
         except Exception:
             logger.exception("日记材料读不了，今天不写日记")
             return None
@@ -231,6 +239,9 @@ class DiaryTracker:
         """主线程先写文件再留痕，任何失败都不补写。"""
         failure = outcome.failure
         name = ""
+        sources, self._sources = self._sources, None
+        if failure is None and sources and not await asyncio.to_thread(sources.current):
+            failure = DiaryFailure.SOURCE_CHANGED
         if outcome.text is not None and failure is None:
             try:
                 name = await asyncio.to_thread(self.book.write, outcome.day, outcome.text)
@@ -265,6 +276,8 @@ async def write_diary(
 ) -> DiaryOutcome:
     """后台只调用总结器官并校验正文，不写文件或状态。"""
     try:
+        if job.sources and not await asyncio.to_thread(job.sources.current):
+            return DiaryOutcome(job.day, failure=DiaryFailure.SOURCE_CHANGED)
         response = await call(job.request)
     except Exception:
         logger.exception("日记总结器官调用失败")

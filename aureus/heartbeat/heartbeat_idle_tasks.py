@@ -16,6 +16,7 @@ from aureus.heartbeat.context import build_identity_context
 from aureus.heartbeat.conversation import _ReplyJob, _ThoughtOutcome
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.navigation_context import lobby_context
+from aureus.heartbeat.nightly_material import NightlySources
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     Perception,
@@ -400,10 +401,18 @@ async def _maybe_visit_qzone(self: Heartbeat, *, timed: bool = False) -> None:
     thought_slot.start(self, run(), name="aureus-qzone-visit", strategy=strategy)
 
 
-def _maybe_start_diary(self: Heartbeat) -> None:
+def _nightly_sources(self: Heartbeat) -> NightlySources:
+    inbox = self._platform_inbox
+    return NightlySources(
+        self._conversation.chat_history, lambda key: inbox is not None and inbox.allows(key)
+    )
+
+
+async def _maybe_start_diary(self: Heartbeat) -> None:
     """其他任务之后才写日记，始终共用唯一任务槽（D80）。"""
-    work = self._nightly.prepare_diary(
+    work = await self._nightly.prepare_diary(
         self._identity,
+        sources=_nightly_sources(self),
         tier=self._current_strategy().effective_tier,
         halted=self._halt_status.halted,
         busy=bool(self._stop_requested or self._thought or self._unanswered or self._pending),
@@ -425,6 +434,7 @@ async def _finish_persona_review(self: Heartbeat, outcome: growth.PersonaReviewO
 async def _maybe_start_persona_review(self: Heartbeat) -> None:
     job = await self._nightly.prepare_persona_review(
         self._identity,
+        sources=_nightly_sources(self),
         tier=self._current_strategy().effective_tier,
         halted=self._halt_status.halted,
         busy=bool(self._stop_requested or self._thought or self._unanswered or self._pending),

@@ -12,6 +12,7 @@ from aureus.common import BudgetCalendar, Clock
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat.diary_runner import DiaryOutcome, DiaryTracker, write_diary
 from aureus.heartbeat.events import EVENT_DIARY_WRITTEN, EVENT_NIGHTLY_REFLECTION
+from aureus.heartbeat.nightly_material import NightlySources
 from aureus.heartbeat.nightly_reflection import NightlyReflection, reflect_at_night
 from aureus.heartbeat.persona_growth_runner import (
     PersonaGrowthTracker,
@@ -218,13 +219,21 @@ class NightlyCoordinator:
         if self._persona_growth is not None:
             self._persona_growth.restore(now)
 
-    def prepare_diary(
-        self, identity: Identity, *, tier: EnergyTier | None, halted: bool, busy: bool
+    async def prepare_diary(
+        self,
+        identity: Identity,
+        *,
+        tier: EnergyTier | None,
+        halted: bool,
+        busy: bool,
+        sources: NightlySources | None = None,
     ) -> Coroutine[Any, Any, DiaryOutcome] | None:
         """准备当前可执行的日记请求。"""
         if self._diary is None:
             return None
-        job = self._diary.prepare(self._clock.now(), identity, tier=tier, halted=halted, busy=busy)
+        job = await self._diary.prepare(
+            self._clock.now(), identity, tier=tier, halted=halted, busy=busy, sources=sources
+        )
         return write_diary(job, self._call_organ) if job is not None else None
 
     async def finish_diary(self, outcome: DiaryOutcome) -> None:
@@ -236,7 +245,13 @@ class NightlyCoordinator:
             self.queue_reflection(diary_day=outcome.day)
 
     async def prepare_persona_review(
-        self, identity: Identity, *, tier: EnergyTier | None, halted: bool, busy: bool
+        self,
+        identity: Identity,
+        *,
+        tier: EnergyTier | None,
+        halted: bool,
+        busy: bool,
+        sources: NightlySources | None = None,
     ) -> PersonaReviewJob | None:
         """日记尝试过后，准备允许执行的人设回顾。"""
         tracker = self._persona_growth
@@ -248,6 +263,7 @@ class NightlyCoordinator:
             tier=tier,
             halted=halted,
             busy=busy,
+            sources=sources,
             diary_attempted_today=self._diary is not None
             and self._diary.attempted_day == tracker.calendar.day_of(self._clock.now()),
         )
