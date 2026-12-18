@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { createExpression, editExpression, expressionKey, getMembers, getQuality, importLegacy, listExpressions, previewLegacy,
   previewQuality, saveGrant, saveQuality, type LegacyGroup } from './expression-api'
-import { expressionBrowseMode, legacyDefaults, legacyMappings, parseSelectedPackage, readFilters, validateExpression } from './expression-data'
+import { legacyDefaults, legacyMappings, parseSelectedPackage, readFilters, validateExpression } from './expression-data'
 import { ExpressionDetail } from './expression-dialogs'
 
 function mockApi(value: object, status = 200) {
@@ -15,27 +15,27 @@ function mockApi(value: object, status = 200) {
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('列表 URL 保存分页、排序和来源，共享组按重复参数发送', async () => {
+test('列表 URL 保存分页、排序和会话来源', async () => {
   const request = mockApi({ success: true, data: [], total: 0 })
-  const filters = readFilters(new URLSearchParams({ expressionPage: '3', expressionSize: '50', expressionSearch: '甲 乙', expressionScope: 'group:1', expressionSort: 'created_asc' }))
-  await listExpressions(filters, ['a/1', 'b:2'])
+  const filters = readFilters(new URLSearchParams({ expressionPage: '3', expressionSize: '50', expressionSearch: '甲 乙', expressionScope: 'chat:a/1', expressionSort: 'created_asc' }))
+  await listExpressions(filters)
   const [path] = request.mock.calls[0]
   const url = new URL(path, 'https://local.test')
   expect(url.pathname).toBe('/api/webui/expression/list')
   expect(Object.fromEntries(url.searchParams)).toMatchObject({ page: '3', page_size: '50', search: '甲 乙', sort_by: 'created_asc', include_legacy: 'true' })
-  expect(url.searchParams.getAll('chat_ids')).toEqual(['a/1', 'b:2'])
+  expect(url.searchParams.get('chat_id')).toBe('a/1')
+  expect(url.searchParams.has('chat_ids')).toBe(false)
 })
 
-test('表达范围 URL 兼容旧地址并读取三个浏览模式', () => {
-  expect(expressionBrowseMode(new URLSearchParams())).toBe('all')
-  expect(expressionBrowseMode(new URLSearchParams({ expressionScope: 'group:2' }))).toBe('group')
-  expect(expressionBrowseMode(new URLSearchParams({ expressionScope: 'chat:123' }))).toBe('chat')
-  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'group' }))).toBe('group')
-  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'all' }))).toBe('all')
-  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'invalid', expressionScope: 'group:2' }))).toBe('group')
-  expect(expressionBrowseMode(new URLSearchParams({ expressionBrowse: 'invalid' }))).toBe('all')
+test('obsolete group links show all chats without a source filter', async () => {
+  const request = mockApi({ success: true, data: [], total: 0 })
+  const filters = readFilters(new URLSearchParams({ expressionScope: 'group:2', expressionBrowse: 'group' }))
+  expect(filters.scope).toBe('')
+  await listExpressions(filters)
+  const url = new URL(request.mock.calls[0][0], 'https://local.test')
+  expect(url.searchParams.has('chat_id')).toBe(false)
+  expect(url.searchParams.has('chat_ids')).toBe(false)
 })
-
 
 test('新增会话表达和编辑原件使用不同载荷，保留服务错误', async () => {
   const request = mockApi({ success: true })
@@ -114,17 +114,13 @@ test('向量状态与可删除字段沿用工作台接口，进度为直接 JSON
   expect(del.mock.calls[0][1]?.method).toBe('DELETE')
 })
 
-test('整会话停用接口与表达工作台确认弹窗文案', async () => {
-  const fetchMock = mockApi({
-    success: true,
-    scope: 'chat-1',
-    expression_disabled_count: 2,
-    jargon_disabled_count: 1,
-    disabled_count: 3,
-    message: '已停用该会话的 2 条表达方式和 1 条黑话。',
-  })
-  const { disableSessionLanguage } = await import('../api')
-  await expect(disableSessionLanguage('chat-1')).resolves.toMatchObject({ disabled_count: 3 })
-  expect(fetchMock.mock.calls[0][0]).toBe('/api/webui/session/disable-language')
-  expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
+test('session learning patches only the permission on the exact settings scope', async () => {
+  const request = mockApi({ learning_enabled: false })
+  const { saveSessionLearning } = await import('../api')
+  const scope = '["web","","local","local",""]'
+  await expect(saveSessionLearning(scope, false)).resolves.toEqual({ learning_enabled: false })
+  const [url, init] = request.mock.calls[0]
+  expect(url).toBe(`/api/sessions/${encodeURIComponent(scope)}/settings`)
+  expect(init?.method).toBe('PATCH')
+  expect(JSON.parse(String(init?.body))).toEqual({ learning_enabled: false })
 })

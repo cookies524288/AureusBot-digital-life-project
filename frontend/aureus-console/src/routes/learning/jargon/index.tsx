@@ -1,6 +1,6 @@
-import { Badge, Button, ButtonGroup, Card, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, ScrollEdge, Select, Stack } from '../../../ui'
+import { Badge, Button, ButtonGroup, Card, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, Select, Stack } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
-import { LearningScope } from '../learning-scope'
+import { LearningScope, SessionLearning } from '../learning-scope'
 import { learningError } from '../api'
 import { jargonBatchLimit, jargonPageSizes, jargonSorts, jargonStatuses, type Jargon } from './jargon-data'
 import { JargonDialogs } from './jargon-dialogs'
@@ -31,7 +31,7 @@ function JargonRow({ item, browser }: { item: Jargon; browser: JargonBrowser }) 
 }
 
 function JargonFilters({ browser }: { browser: JargonBrowser }) {
-  const { filters, chats, stats } = browser
+  const { filters, stats } = browser
   return <Stack gap="sm">
     <div className="learning-filters learning-jargon-filters">
       <form onSubmit={event => { event.preventDefault(); browser.setFilter('jargonSearch', browser.draftSearch.trim()) }}>
@@ -52,28 +52,8 @@ function JargonFilters({ browser }: { browser: JargonBrowser }) {
         {jargonPageSizes.map(size => <option key={size} value={size}>{size}</option>)}
       </Select></Field>
     </div>
-    {(chats.error || stats.error) && <NoticeSurface tone="danger">{learningError(chats.error ?? stats.error)}</NoticeSurface>}
+    {stats.error && <NoticeSurface tone="danger">{learningError(stats.error)}</NoticeSurface>}
   </Stack>
-}
-
-function JargonScope({ browser, current }: { browser: JargonBrowser; current: string }) {
-  const chats = browser.chats.data?.data ?? []
-  const active = browser.filters.source
-  return <LearningScope title="聊天范围" summary={`${chats.length} 个`} current={current}>
-    <ScrollEdge><nav className="learning-scope-list" aria-label="黑话聊天范围">
-      <button type="button" className="learning-scope-item" aria-current={!active ? 'true' : undefined} onClick={() => browser.setFilter('jargonSource', '')}>
-        <span className="learning-scope-copy"><strong>全部聊天</strong><small>汇总所有来源</small></span>
-        <span className="learning-scope-count">{browser.stats.data?.data.total ?? '—'}</span>
-      </button>
-      {chats.map(chat => <button key={chat.session_id} type="button" className="learning-scope-item"
-        aria-current={active === chat.session_id ? 'true' : undefined} onClick={() => browser.setFilter('jargonSource', chat.session_id)}>
-        <span className="learning-scope-copy"><strong>{chat.chat_name || chat.session_id}</strong><small>{chat.account_id || '聊天来源'}</small></span>
-        <span className="learning-scope-count">{chat.jargon_count ?? '—'}</span>
-      </button>)}
-      {browser.chats.isPending && <p className="learning-scope-empty">正在读取聊天…</p>}
-      {browser.chats.error && <p className="learning-scope-empty">{learningError(browser.chats.error)}</p>}
-    </nav></ScrollEdge>
-  </LearningScope>
 }
 
 export function JargonView({ browser }: { browser: JargonBrowser }) {
@@ -84,7 +64,9 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
   const stats = browser.stats.data?.data
   const activeChat = (browser.chats.data?.data ?? []).find(chat => chat.session_id === browser.filters.source)
   return <div className="learning-browser-layout">
-    <JargonScope browser={browser} current={activeChat?.chat_name || browser.filters.source || '全部聊天'} />
+    <LearningScope label="黑话" active={browser.filters.source} total={stats?.total} pending={browser.chats.isPending}
+      chats={(browser.chats.data?.data ?? []).map(chat => ({ id: chat.session_id, chat, count: chat.jargon_count }))}
+      select={id => browser.setFilter('jargonSource', id)} />
     <Stack className="learning-browser-main">
     <Card><Stack>
       {stats && <dl className="learning-stats">
@@ -104,11 +86,7 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
         </ButtonGroup>
       </Inline>
       <JargonFilters browser={browser} />
-      {browser.filters.source && <Inline gap="sm" justify="between">
-        <Badge tone="neutral">当前会话：{activeChat?.chat_name || browser.filters.source}</Badge>
-        <Button size="sm" variant="danger" disabled={browser.busy}
-          onClick={() => browser.showDialog({ kind: 'disable-session', scope: browser.filters.source, name: activeChat?.chat_name || browser.filters.source })}>停用本会话表达与黑话</Button>
-      </Inline>}
+      <SessionLearning chat={activeChat} directory={browser.chats} />
     </Stack></Card>
     {browser.message && <NoticeSurface tone="ok">{browser.message}</NoticeSurface>}
     {browser.error && !browser.dialog && <NoticeSurface tone="danger">{browser.error}</NoticeSurface>}

@@ -58,7 +58,7 @@ export default function LearningOverview() {
       <Inline gap="sm" justify="between" className="learning-toolbar">
         <div className="learning-section-head">
           <h2>文本学习</h2>
-          <p>粘贴聊天记录或文章，提取出可用的表达方式或黑话，确认后导入学习工作台。</p>
+          <p>粘贴聊天记录或文章，提取出可用的表达方式或黑话，确认后导入对应列表。</p>
         </div>
         <ButtonGroup aria-label="学习类型">
           {Object.entries(learningKinds).map(([value, label]) => <Button key={value} size="sm"

@@ -1,5 +1,6 @@
 import { learningResourceKeys } from '../../../lib/query'
 import { apiData, apiFile, jsonPost } from '../../../lib/api'
+import type { LearningChat } from '../api'
 import type { ImportReceipt } from '../overview/text-learning-data'
 
 const base = '/api/webui/jargon'
@@ -39,10 +40,8 @@ export interface Jargon {
   updated_timestamp: number | null
   is_enabled: boolean
 }
-export interface JargonChat {
+export interface JargonChat extends LearningChat {
   session_id: string
-  chat_name: string
-  account_id?: string | null
   jargon_count?: number
 }
 interface JargonStats extends Partial<Record<JargonStatus, number>> {

@@ -13,7 +13,7 @@
   .learning-tabs > [role=tablist] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* 学习工作台浏览框架（D322）：左侧来源导航，右侧筛选和主要数据区。 */
+/* Expressions and jargon share a source directory and results layout (D410). */
 
 .learning-browser-layout {
   display: grid;
@@ -35,13 +35,6 @@
 }
 .learning-scope-heading strong { font-size: var(--text-h3); }
 .learning-scope-heading > span { color: var(--text-2); font-size: var(--text-meta); }
-.learning-scope-modes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-xs);
-  margin-block: var(--layout-inline-gap);
-}
-.learning-scope-modes .ui-btn { padding-inline: var(--space-xs); }
 .learning-scope-list { display: grid; max-height: min(62dvh, 42rem); overflow: auto; }
 .learning-scope-item {
   position: relative;
@@ -69,7 +62,6 @@
 .learning-scope-copy small { color: var(--text-2); font-size: var(--text-meta); }
 .learning-scope-count { color: var(--text-2); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
 .learning-scope-empty { margin: 0; padding: var(--layout-row-pad-y) var(--layout-row-pad-x); color: var(--text-2); font-size: var(--text-meta); }
-.learning-scope-summary { margin: 0; color: var(--text-2); font-size: var(--text-meta); }
 
 /* 各子页共同保留清晰的三段结构：摘要与主操作、筛选、结果。 */
 /* 统计摘要：主数字大而清楚，标签退到次要层级。 */
@@ -163,7 +155,6 @@
   .learning-scope-panel { position: static; padding-block: var(--space-xs); }
   .learning-scope-list { max-height: 14rem; }
   .learning-scope-empty { padding: var(--space-2xs) 0; }
-  .learning-scope-modes { max-width: 24rem; margin-block: var(--space-xs); }
   .learning-stat { padding: var(--space-xs) var(--space-xs-plus); }
   .learning-toolbar .ui-button-group { flex: 1 1 100%; }
   .learning-toolbar .ui-button-group > .ui-btn { flex: 1 1 auto; }

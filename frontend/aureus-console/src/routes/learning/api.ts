@@ -1,5 +1,5 @@
 import { queryKeys } from '../../lib/query'
-import { ApiError, apiData, jsonPost } from '../../lib/api'
+import { apiData, jsonPost } from '../../lib/api'
 
 export interface WorkbenchIdsStatus {
   done: number
@@ -8,19 +8,20 @@ export interface WorkbenchIdsStatus {
   error: string | null
 }
 
-export interface SessionLanguageDisableResult {
-  success: boolean
-  scope: string
-  expression_disabled_count: number
-  jargon_disabled_count: number
-  disabled_count: number
-  message: string
+export interface LearningChat {
+  chat_name: string
+  account_id?: string | null
+  is_legacy?: boolean
+  enable_learning?: boolean
+  use_expression?: boolean
+  settings_scope?: string
+  learning_enabled?: boolean
 }
 
-export async function disableSessionLanguage(scope: string): Promise<SessionLanguageDisableResult> {
-  const result = await apiData<SessionLanguageDisableResult>('/api/webui/session/disable-language', jsonPost({ scope }))
-  if (!result.success) throw new ApiError(200, result.message ?? '停用会话表达与黑话失败。')
-  return result
+export function saveSessionLearning(scope: string, enabled: boolean) {
+  return apiData<{ learning_enabled: boolean }>(`/api/sessions/${encodeURIComponent(scope)}/settings`, {
+    ...jsonPost({ learning_enabled: enabled }), method: 'PATCH',
+  })
 }
 
 export const workbenchIdsKey = [...queryKeys.learning, 'overview', 'workbench-ids'] as const

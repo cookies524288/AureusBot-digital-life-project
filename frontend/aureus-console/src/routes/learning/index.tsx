@@ -22,8 +22,8 @@ export default function LearningWorkbench() {
   const [overviewVisited, setOverviewVisited] = useState(tab === 'overview')
   if (tab === 'overview' && !overviewVisited) setOverviewVisited(true)
   return <section className="learning-workbench" aria-labelledby="learning-title">
-    <PageHeader title="学习工作台" headingId="learning-title" />
-    <Tabs className="learning-tabs" value={tab} aria-label="学习工作台" onValueChange={value => update(search => search.set('tab', value))}
+    <PageHeader title="学习" headingId="learning-title" />
+    <Tabs className="learning-tabs" value={tab} aria-label="学习" onValueChange={value => update(search => search.set('tab', value))}
       items={(Object.keys(panes) as LearningTab[]).map(id => {
         const { label, Component } = panes[id]
         return { id, label, content: (id === tab || (id === 'overview' && overviewVisited))

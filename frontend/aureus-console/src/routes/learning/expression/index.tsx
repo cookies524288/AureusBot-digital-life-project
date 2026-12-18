@@ -1,23 +1,13 @@
-import { Badge, Button, ButtonGroup, Card, ConfirmDialog, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, ScrollEdge, SearchField, Select, Stack, Tabs } from '../../../ui'
+import { Badge, Button, ButtonGroup, Card, ConfirmDialog, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, SearchField, Select, Stack, Tabs } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
-import { LearningScope } from '../learning-scope'
-import { pageSizes, sortLabels, type Chat, type Expression, type Filters } from './expression-api'
-import { chatLabel, expressionDate, useExpressionModel } from './expression-data'
+import { LearningScope, SessionLearning } from '../learning-scope'
+import { pageSizes, sortLabels, type Expression, type Filters } from './expression-api'
+import { expressionDate, useExpressionModel } from './expression-data'
 import { ClusterGrantDialog, ExpressionDetail, ExpressionEditor, ExpressionError, ExpressionPackageDialog,
   LegacyImportDialog, SelectedImportDialog } from './expression-dialogs'
 import { ExpressionClusters, ExpressionQuality } from './expression-operations'
 
 type Model = ReturnType<typeof useExpressionModel>
-
-function ScopeStatus({ sources }: { sources: Chat[] }) {
-  if (!sources.length) return null
-  function badge(label: string, key: 'enable_learning' | 'use_expression') {
-    const count = sources.filter(source => source[key]).length
-    const labelState = count === sources.length ? '开启' : count === 0 ? '关闭' : '部分开启'
-    return <Badge tone={count === sources.length ? 'ok' : count === 0 ? 'neutral' : 'warn'}>{label}：{labelState}</Badge>
-  }
-  return <Inline gap="sm">{badge('学习', 'enable_learning')}{badge('召回', 'use_expression')}</Inline>
-}
 
 function ExpressionStats({ model }: { model: Model }) {
   const stats = model.stats.data
@@ -28,36 +18,6 @@ function ExpressionStats({ model }: { model: Model }) {
     <div className="learning-stat"><dt>已停用</dt><dd>{stats.disabled_count}</dd></div>
     <div className="learning-stat"><dt>来源会话</dt><dd>{stats.chat_count}</dd></div>
   </dl>
-}
-
-function ExpressionScope({ model }: { model: Model }) {
-  const chats = model.chats.data ?? []
-  const groups = model.groups.data ?? []
-  const selectedScope = model.filters.scope
-  const scopeItem = (label: string, description: string, count: number | undefined, active: boolean, onSelect: () => void) =>
-    <button type="button" className="learning-scope-item" aria-current={active ? 'true' : undefined} onClick={onSelect}>
-      <span className="learning-scope-copy"><strong>{label}</strong><small>{description}</small></span>
-      <span className="learning-scope-count">{count ?? '—'}</span>
-    </button>
-  const summary = model.browseMode === 'chat' ? `${chats.length} 个会话` : model.browseMode === 'group' ? `${groups.length} 个共享组` : '全部来源'
-  return <LearningScope title="浏览范围" summary={summary} current={model.chat?.chat_name || model.group?.name || selectedScope || summary}>
-    <div className="learning-scope-modes" role="group" aria-label="表达方式浏览范围">
-      {(['chat', 'group', 'all'] as const).map(mode => <Button key={mode} size="sm" variant={model.browseMode === mode ? 'primary' : 'default'} aria-pressed={model.browseMode === mode} onClick={() => model.setBrowseMode(mode)}>
-        {mode === 'chat' ? '会话' : mode === 'group' ? '共享组' : '全部'}
-      </Button>)}
-    </div>
-    {(model.browseMode === 'chat' || model.browseMode === 'all') && <ScrollEdge><nav className="learning-scope-list" aria-label="表达方式会话范围">
-      {chats.map(chat => scopeItem(chat.chat_name || chat.chat_id, [chat.account_id, chat.is_legacy ? '历史来源' : ''].filter(Boolean).join(' · ') || '会话', chat.expression_count,
-        selectedScope === `chat:${chat.chat_id}`, () => model.move({ scope: `chat:${chat.chat_id}` })))}
-      {!chats.length && <p className="learning-scope-empty">{model.chats.isPending ? '正在读取会话…' : '暂无可选会话'}</p>}
-    </nav></ScrollEdge>}
-    {model.browseMode === 'group' && <ScrollEdge><nav className="learning-scope-list" aria-label="表达方式共享组范围">
-      {groups.map(group => scopeItem(group.name, group.is_global ? '全局共享组' : `${group.members.length} 个成员会话`, undefined,
-        selectedScope === `group:${group.index}`, () => model.move({ scope: `group:${group.index}` })))}
-      {!groups.length && <p className="learning-scope-empty">{model.groups.isPending ? '正在读取共享组…' : '暂无可选共享组'}</p>}
-    </nav></ScrollEdge>}
-    {model.browseMode === 'all' && <p className="learning-scope-empty">选择会话筛选；当前列表包含全部会话与共享组。</p>}
-  </LearningScope>
 }
 
 function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
@@ -85,9 +45,10 @@ function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
 
 function ExpressionRows({ model }: { model: Model }) {
   const items = model.list.data?.data ?? []
-  const sources = model.chat ? [model.chat] : model.group?.members ?? []
   return <div className="learning-browser-layout">
-    <ExpressionScope model={model} />
+    <LearningScope label="表达方式" active={model.chatId ?? ''} total={model.stats.data?.total} pending={model.chats.isPending}
+      chats={(model.chats.data ?? []).map(chat => ({ id: chat.chat_id, chat, count: chat.expression_count }))}
+      select={id => model.move({ scope: id ? `chat:${id}` : '' })} />
     <Stack className="learning-browser-main">
     <Card><Stack>
       <ExpressionStats model={model} />
@@ -113,15 +74,7 @@ function ExpressionRows({ model }: { model: Model }) {
           {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
         </Select></Field>
       </div>
-      {model.group && sources.length > 0 && <p className="learning-scope-summary">共享组成员：{sources.map(chatLabel).join('、')}</p>}
-      {(sources.length > 0 || model.chatId) && <Inline gap="sm" justify="between">
-        <ScopeStatus sources={sources} />
-        {model.chatId && <Button size="sm" variant="danger" disabled={model.disableSession.isPending}
-          onClick={() => model.showDialog({ kind: 'disable-session', scope: model.chatId!, name: model.chat?.chat_name || model.chatId! })}>停用本会话表达与黑话</Button>}
-      </Inline>}
-      {model.notice && <NoticeSurface tone="ok">{model.notice}</NoticeSurface>}
-      <ExpressionError error={model.chats.error || model.groups.error} />
-      {model.groupMissing && <NoticeSurface tone="warn">所选共享组已不存在，请选择其他来源。</NoticeSurface>}
+      <SessionLearning chat={model.chat} directory={model.chats} />
     </Stack></Card>
     {model.list.isFetching && !model.list.data && <NoticeSurface>正在读取表达方式…</NoticeSurface>}
     <ExpressionError error={model.list.error} />
@@ -139,7 +92,7 @@ function ExpressionRows({ model }: { model: Model }) {
         </ButtonGroup>}
       </Inline>
       <ExpressionError error={model.exportRows.error || model.enable.error} />
-      {items.length === 0 ? <EmptyState title={model.emptyGroup ? '这个共享组还没有成员' : '没有符合条件的表达方式'} description="可以调整范围或搜索条件。" /> : <ul className="learning-list" aria-label="表达方式列表">
+      {items.length === 0 ? <EmptyState title="没有符合条件的表达方式" description="可以调整范围或搜索条件。" /> : <ul className="learning-list" aria-label="表达方式列表">
         {items.map(item => <ExpressionRow key={item.id} item={item} model={model} />)}
       </ul>}
       <Inline justify="between"><span>共 {model.list.data?.total ?? 0} 条</span>
@@ -171,9 +124,5 @@ export default function ExpressionWorkbench() {
     {dialog?.kind === 'delete' && <ConfirmDialog open danger title={dialog.ids.length > 1 ? '批量删除表达方式' : '删除表达方式'}
       message={<Stack><p>确定移除这 {dialog.ids.length} 条表达方式吗？</p><ExpressionError error={model.deletion.error} /></Stack>}
       pending={model.deletion.isPending} onCancel={close} onConfirm={() => model.deletion.mutate(dialog.ids)} />}
-    {dialog?.kind === 'disable-session' && <ConfirmDialog open danger title="停用整个会话的表达方式和黑话" confirmLabel="确认停用"
-      message={<Stack><p>确定停用「{dialog.name}」会话中全部已启用的表达方式和黑话吗？停用后它们不再参与召回，原件与编辑会保留，后续可逐条恢复。</p>
-        <ExpressionError error={model.disableSession.error} /></Stack>}
-      pending={model.disableSession.isPending} onCancel={close} onConfirm={() => model.disableSession.mutate(dialog.scope)} />}
   </Stack>
 }

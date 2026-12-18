@@ -1,6 +1,8 @@
 import { learningResourceKeys } from '../../../lib/query'
 import { apiData, apiFile, ApiError, jsonPost } from '../../../lib/api'
 
+import type { LearningChat } from '../api'
+
 const endpoint = '/api/webui/expression'
 const qualityPath = '/api/resources/learning/quality'
 const grantPath = '/api/resources/learning/clusters/grants'
@@ -22,19 +24,13 @@ export interface Expression {
   is_enabled: boolean
 }
 
-export interface Chat {
+export interface Chat extends LearningChat {
   chat_id: string
-  chat_name: string
-  account_id?: string | null
-  is_legacy?: boolean
   is_other_account?: boolean
-  enable_learning: boolean
-  use_expression: boolean
   expression_count?: number
 }
 
 interface Statistics { total: number; recent_7days: number; chat_count: number; disabled_count: number; top_chats: Record<string, number> }
-interface Group { index: number; name: string; is_global: boolean; chat_ids: string[]; members: Chat[] }
 interface Success { success: boolean; message?: string; detail?: string }
 interface Listing extends Success { page: number; page_size: number; total: number; data: Expression[] }
 interface CountReceipt extends Success { imported_count: number; skipped_count: number; failed_count: number }
@@ -81,28 +77,26 @@ export interface VectorSpace {
 interface Spaces extends Success { state: 'syncing' | 'failed' | 'ready' | 'empty'; items: VectorSpace[]; last_error?: string }
 interface BuildProgress { status: 'disabled' | 'unconfigured' | 'waiting_profile' | 'pending' | 'running' | 'completed'; completed: number; total: number; percent: number }
 
-export function queryPath(path: string, values: Record<string, string | number | string[] | undefined>) {
+export function queryPath(path: string, values: Record<string, string | number | undefined>) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(values)) {
-    if (Array.isArray(value)) value.forEach(item => params.append(key, item))
-    else if (value !== undefined && value !== '') params.set(key, String(value))
+    if (value !== undefined && value !== '') params.set(key, String(value))
   }
   return params.size ? `${path}?${params}` : path
 }
 
 async function workbench<Data extends Success>(path: string, init?: RequestInit) {
   const result = await apiData<Data>(`${endpoint}${path}`, init)
-  if (!result.success) throw new ApiError(200, result.detail ?? result.message ?? '学习工作台未完成请求。')
+  if (!result.success) throw new ApiError(200, result.detail ?? result.message ?? '学习页面未完成请求。')
   return result
 }
 
-export const listExpressions = (filters: Filters, chatIds: string[] | undefined, signal?: AbortSignal) =>
+export const listExpressions = (filters: Filters, signal?: AbortSignal) =>
   workbench<Listing>(queryPath('/list', { page: filters.page, page_size: filters.size, search: filters.search,
     chat_id: filters.scope.startsWith('chat:') ? filters.scope.slice('chat:'.length) : undefined,
-    chat_ids: chatIds, include_legacy: 'true', sort_by: filters.sort }), { signal })
+    include_legacy: 'true', sort_by: filters.sort }), { signal })
 export const getChats = (signal: AbortSignal) => workbench<Success & { data: Chat[] }>('/chats?include_legacy=true', { signal }).then(result => result.data)
 export const getTargets = (signal: AbortSignal) => workbench<Success & { data: Chat[] }>('/chat-targets', { signal }).then(result => result.data)
-export const getGroups = (signal: AbortSignal) => workbench<Success & { data: Group[] }>('/groups?include_legacy=true', { signal }).then(result => result.data)
 export const getStatistics = (signal: AbortSignal) => workbench<Success & { data: Statistics }>('/stats/summary?include_legacy=true', { signal }).then(result => result.data)
 export const getExpression = (id: number, signal: AbortSignal) => workbench<Success & { data: Expression }>(`/${id}`, { signal }).then(result => result.data)
 export const createExpression = (body: Body, scope: string) => workbench<Success>('/', jsonPost({ ...body, ...(scope ? { chat_id: scope } : { is_global: true }) }))
