@@ -4,9 +4,11 @@
 
 The maintainer accepted [3.257](tasks/3.257.md) on 2026-12-18 after the offline review at b6bcd928. Migrations 0025 and 0026 retain the normal automatic migration and backup path. The bounded intake references start empty. A read cursor alone cannot establish actual intake.
 
-[3.258](tasks/3.258.md) is in progress under D422. Review the shared memory header, the text directory, filters and details with synthetic data. Keep both entry URLs, the single initial resource read, graph handoff and existing access boundaries. Run browser fixtures serially. Do not inspect private records or start the installed instance.
+[3.258](tasks/3.258.md) passed offline review under D422. Source and tests are in `1b94783d`, the matching 148-file console in `32b81189`. The browser group passed 43 cases, the unified resources API passed two and Vitest passed 378. Keep browser fixtures serial. Both text URLs share the directory cache. Filtering uses effective recall. Enablement alone cannot guarantee recall. Resizing keeps the same 12-record page.
 
 ## Pending observations
+
+After the maintainer restarts the root `Aureus.exe`, check the six destinations, search and reset, reading long records, and returning from edit or removal confirmation at normal window sizes. Agents must not start the installed instance or inspect private records.
 
 Keep separate pending observations for 3.254–3.256 (topic recall, profile evidence, QQ names and rolling summaries), 3.247, 3.248, 3.251 and 3.252 (affinity, scrolling, layout, controls and motion). The maintainer accepted 3.249, 3.250 and 3.253.
 
