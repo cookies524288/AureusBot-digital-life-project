@@ -177,7 +177,7 @@ function TextCard({ item, open, changed }: {
         {item.is_removed ? <Button size="sm" onClick={() => open('restore')}>恢复</Button> : <>
           <Button size="sm" iconOnly aria-label="编辑记忆" title="编辑记忆" disabled={toggle.isPending} onClick={() => open('correct')}><Icon name="edit" /></Button>
           <Button size="sm" iconOnly aria-label="删除记忆" title="删除记忆" disabled={toggle.isPending} onClick={() => open('remove')}><Icon name="trash" /></Button>
-          <Switch pixel aria-label="启用记忆" title={item.is_enabled ? '停用记忆' : '启用记忆'}
+          <Switch aria-label="启用记忆" title={item.is_enabled ? '停用记忆' : '启用记忆'}
             checked={item.is_enabled} disabled={toggle.isPending} onChange={() => toggle.mutate()} />
         </>}
       </div>

@@ -1,4 +1,4 @@
-import { Button, Inline, Input, ScrollEdge, Select, Stack } from '../../ui'
+import { Button, Field, Inline, Input, ScrollEdge, Select, Stack, Switch } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -105,6 +105,12 @@ export default function ModelsPage() {
     }
   }
 
+  function usageSwitch(view: ModelsView, model: Model) {
+    return <Switch aria-label={`启用模型 ${model.name}`} checked={model.enabled} disabled={saving || readback}
+      onChange={event => void save(view, saveModel(model, { ...model, enabled: event.target.checked }),
+        event.target.checked ? '模型已启用。' : '模型已停用。')} />
+  }
+
   return <section className="models-page" aria-labelledby="models-title">
     <header className="models-header"><h1 id="models-title">模型库</h1>
       <span className="models-status" role="status">{saving ? '正在保存…' : saved ? '已保存' : '未修改'}</span>
@@ -153,9 +159,7 @@ export default function ModelsPage() {
           {!compact ? <div className="ui-panel models-table-wrap"><table className="models-table" aria-label="模型列表">
             <thead><tr><th>使用</th><th>模型名称</th><th>模型标识符</th><th>模型厂商</th><th>视觉</th><th>默认输入</th><th>默认输出</th><th>操作</th></tr></thead>
             <tbody>{models.map(model => <tr key={model.name}>
-              <td className="models-center"><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
-                disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
-                  event.target.checked ? '模型已启用。' : '模型已停用。')} /></td>
+              <td className="models-center">{usageSwitch(data, model)}</td>
               <td><div className="models-row-name" title={model.name}><span className="models-row-name-text">{model.name}</span>
                 {!model.enabled && <span className="models-disabled">已停用</span>}</div>
                 {model.price_periods.length > 0 && <div className="models-periods">{model.price_periods.length} 个价格时段</div>}</td>
@@ -173,9 +177,8 @@ export default function ModelsPage() {
             </tr>)}</tbody>
           </table></div>
           : <Stack className="models-cards" aria-label="模型列表">{models.map(model => <article className="ui-card models-model-card" key={model.name}>
-            <div className="models-model-card-head"><h3>{model.name}</h3><label><input type="checkbox" aria-label={`启用模型 ${model.name}`} checked={model.enabled}
-              disabled={saving || readback} onChange={event => void save(data, saveModel(model, { ...model, enabled: event.target.checked }),
-                event.target.checked ? '模型已启用。' : '模型已停用。')} /> 使用</label></div>
+            <div className="models-model-card-head"><h3>{model.name}</h3>
+              <Field label="使用">{usageSwitch(data, model)}</Field></div>
             <p>{model.provider} · {model.identifier}</p><div className="models-model-meta">{kindLabels[model.kind]}<span className="models-vision-status">视觉<span className={`models-vision${model.vision ? ' is-enabled' : ''}`} role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></span>{!model.enabled && <span>已停用</span>}</div>
             <div className="models-model-prices"><span>输入 {model.price_in == null ? '未知' : `¥${model.price_in}/M`}</span>
               <span>输出 {model.price_out == null ? '未知' : `¥${model.price_out}/M`}</span></div>

@@ -460,6 +460,58 @@ check(document.documentElement.scrollWidth <= innerWidth, '窄屏无横向溢出
 
 
 @pytest.mark.parametrize("width", [390, 1280])
+def test_model_usage_switch_saves_from_label_and_keyboard(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (origin, rig, trace),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+    ):
+        rig.paths.models_config_file.write_text(
+            '[[providers]]\nname="fixture-provider"\nprotocol="openai"\n'
+            '[[models]]\nname="fixture-row"\nprovider="fixture-provider"\n'
+            'identifier="manual-model"\nenabled=false\n',
+            encoding="utf-8",
+        )
+        _navigate(browser, "/models-candidate")
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+const input = await wait(() => document.querySelector(
+  '[role=switch][aria-label="启用模型 fixture-row"]'), 'model switch');
+const track = input.nextElementSibling;
+const bounds = track.getBoundingClientRect();
+const cell = input.closest('td, .models-model-card-head').getBoundingClientRect();
+check(bounds.left >= cell.left && bounds.right <= cell.right, 'switch fits its column');
+check(getComputedStyle(track, '::after').borderRadius === '50%', 'round thumb');
+if (innerWidth <= 820) {
+  const label = [...input.labels].find(node => node.textContent === '使用');
+  label.click();
+} else input.focus();
+""",
+        )
+        if width == 1280:
+            for event in ("keyDown", "keyUp"):
+                browser.command(
+                    "Input.dispatchKeyEvent",
+                    type=event,
+                    key=" ",
+                    code="Space",
+                    windowsVirtualKeyCode=32,
+                )
+        _evaluate(
+            browser,
+            """
+await wait(() => document.querySelector('[role=switch]:checked:enabled') &&
+  text('模型已启用。'), 'model enabled after save and readback');
+""",
+        )
+        assert trace.writes == 1 and rig.service.read_models()[1].models[0].enabled
+
+
+@pytest.mark.parametrize("width", [390, 1280])
 def test_models_editor_crud_nested_keys_and_probes(
     tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:

@@ -136,7 +136,11 @@ await sleep(16); button('保存').click();
 await wait(() => !dialog() && row('已编辑事实'), '事实写入');
 checkbox('显示停用').click();
 const toggle = () => row('已编辑事实')?.querySelector('[role=switch]');
-(await wait(toggle, '事实开关')).click(); await wait(() => toggle() && !toggle().checked, '停用');
+const track = (await wait(toggle, '事实开关')).nextElementSibling;
+const thumb = getComputedStyle(track, '::after');
+if (parseFloat(getComputedStyle(track).borderRadius) < track.offsetHeight / 2 ||
+    thumb.width !== thumb.height || thumb.borderRadius !== '50%') throw Error('Round switch');
+track.click(); await wait(() => toggle() && !toggle().checked, '停用');
 await wait(() => !toggle().disabled, '停用已保存');
 toggle().click(); await wait(() => toggle()?.checked && !toggle().disabled, '启用');
 row('已编辑事实').querySelector('[aria-label=删除记忆]').click();
