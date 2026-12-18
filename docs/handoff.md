@@ -2,7 +2,9 @@
 
 ## Current baseline and pending acceptance
 
-Active work: [3.254](tasks/3.254.md) covers personal fact updates, sender recall and rolling summary recovery. D414 defines the scope. Use synthetic data only.
+[3.254](tasks/3.254.md) passed offline review through `921f7e8e`. The combined regression run passed 576 cases and the separate browser and API run passed 80. D414 includes the verified user in both private and group sender profiles. Existing personal facts are checked in bounded pages during eligible idle refreshes. Manual edits still require review. No schema migration or console rebuild.
+
+After the maintainer restarts the root `Aureus.exe`, check person details after consolidation, then ask about a recent activity in private chat or a group where the user is speaking. Compare the Timeline and Monitor rolling summary after an idle interval. Recovery needs surviving original material. An unextracted conversation cannot be recovered by profile catch-up. No live calls, private inspection or agent restart.
 
 The maintainer accepted [3.253](tasks/3.253.md) on 2026-12-18. All QQ Zone operations default on, with saved restrictions, budgets and own-post deletion checks retained. The offline baseline is recorded in the task document.
 
