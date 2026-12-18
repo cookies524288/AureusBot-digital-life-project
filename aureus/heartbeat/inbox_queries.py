@@ -14,6 +14,7 @@ from sqlite3 import Connection, Row
 from typing import TYPE_CHECKING, Literal
 
 from aureus.common.inbox_message_schema import INCOMING_MESSAGE, USER_VISIBLE_MESSAGE
+from aureus.common.qq_names import normalize_qq_name
 from aureus.common.sqlite import open_connection
 
 from .perception import (
@@ -156,6 +157,11 @@ class InboxMessage:
     attachment_notes: tuple[InboxImageNote | None, ...] = ()
 
     @property
+    def bot_sender_name(self) -> str:
+        """Prefer the original nickname, retaining the historic display when unavailable."""
+        return self.perception.sender_nickname or self.sender_name
+
+    @property
     def media_notes(self) -> tuple[str, ...]:
         """Render visible descriptions without losing positions or forward attribution."""
         result: list[str] = []
@@ -277,6 +283,8 @@ def _find_visible_message(
 
 def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
     key = _conversation(row)
+    nickname = normalize_qq_name(row["sender_nickname"]) if key.platform == "qq" else ""
+    card = normalize_qq_name(row["sender_name"]) if nickname and key.kind == "group" else ""
     components = json.loads(row["components"])
     for component in components:
         if component.get("attachment_indices") is not None:
@@ -298,6 +306,8 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
         components=tuple(MessageComponent(**value) for value in components),
         sender_group_title=row["sender_group_title"],
         sender_group_level=row["sender_group_level"],
+        sender_nickname=nickname or None,
+        sender_group_card=card if card and card != nickname else None,
     )
     return InboxMessage(
         row["id"],

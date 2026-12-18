@@ -15,8 +15,9 @@ def normalize_sql(statement: str | None) -> str:
 def matches_definition(
     key: tuple[str, str], actual: str | None, supported: tuple[str | None, ...]
 ) -> bool:
-    """导出移除版本表，收件箱仅剥离 0010 的成对可空字段后核对旧指纹。"""
+    """Recognize exported inboxes with the known nullable columns from 0010 and 0025."""
     normalized = normalize_sql(actual)
     if key == ("table", "inbox_messages"):
         normalized = normalized.replace(",sender_group_title text,sender_group_level text,", ",")
+        normalized = normalized.replace(",sender_nickname text,", ",")
     return normalized in map(normalize_sql, supported)

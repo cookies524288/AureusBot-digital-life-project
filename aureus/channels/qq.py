@@ -245,6 +245,22 @@ class QQChannel:
             return
         if not self._allows_route(route):
             return
+        sender = payload.get("sender")
+        if isinstance(sender, dict):
+            group = route.kind == "group"
+            nickname = display_name(sender.get("nickname"))
+            card = display_name(sender.get("card")) if group else ""
+            perception = replace(
+                perception,
+                sender_nickname=nickname or None,
+                sender_group_card=card if card and card != nickname else None,
+                sender_group_title=(display_name(sender.get("title")) or None)
+                if group and not notice
+                else None,
+                sender_group_level=group_level(sender.get("level"))
+                if group and not notice
+                else None,
+            )
         if notice:
             try:
                 await self._receive_notice(perception, route, payload)
@@ -509,21 +525,13 @@ class QQChannel:
         archive: str | None = None,
     ) -> bool:
         assert self._inbox_store is not None
-        sender = payload.get("sender")
-        nickname = display_name(sender.get("nickname")) if isinstance(sender, dict) else ""
-        card = display_name(sender.get("card")) if isinstance(sender, dict) else ""
+        nickname = perception.sender_nickname or ""
         group = route.kind == "group"
-        if group and isinstance(sender, dict) and archive != "notice":
-            perception = replace(
-                perception,
-                sender_group_title=display_name(sender.get("title")) or None,
-                sender_group_level=group_level(sender.get("level")),
-            )
         group_id = route.recipient_id
         name = display_name(payload.get("group_name")) if group else nickname
         if group and name:
             self._group_names[group_id] = name
-        sender_name = (card or nickname) if group else nickname
+        sender_name = perception.sender_group_card or nickname
         conversation_name = (name or self._group_names.get(group_id, "")) if group else name
         try:
             if archive is not None:

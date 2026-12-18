@@ -242,15 +242,18 @@ class InboxStore(InboxQueries):
                 """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id,
                 sender_name, content, visibility, trust, mentioned, quoted_message_id,
                 source_timestamp, source_message_id, timestamp, received_at, attachments,
-                direction, components, sender_group_title, sender_group_level)
+                direction, components, sender_group_title, sender_group_level, sender_nickname)
                 VALUES ((SELECT high_water + 1 FROM inbox_message_sequence WHERE id=1),
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (conversation_id, message_id) DO NOTHING RETURNING id""",
                 (
                     conversation_id,
                     route.message_id,
                     perception.sender_id,
-                    sender_name or perception.sender_id,
+                    sender_name
+                    or (perception.sender_group_card if key.kind == "group" else None)
+                    or perception.sender_nickname
+                    or perception.sender_id,
                     perception.content,
                     perception.visibility,
                     perception.trust,
@@ -265,6 +268,7 @@ class InboxStore(InboxQueries):
                     json.dumps(_resolve_components(database, conversation_id, perception)),
                     perception.sender_group_title,
                     perception.sender_group_level,
+                    perception.sender_nickname,
                 ),
             ).fetchone()
             if added is None:

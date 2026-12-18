@@ -156,11 +156,16 @@ class PlannerNavigation:
         self.activity_at = self.host._clock.now()
         if self.current is None or self.current.key != key:
             self._reset_page()
-            name = (
-                self.host._identity.user.name
-                if key == WEB_KEY
-                else record.metadata.get("person_name") or key.recipient_id
-            )
+            if key == WEB_KEY:
+                name = self.host._identity.user.name
+            elif key.platform == "qq" and key.kind == "group":
+                name = record.metadata.get("conversation_name") or key.recipient_id
+            elif key.platform == "qq" and key.kind == "private":
+                name = (
+                    target.sender_nickname or record.metadata.get("person_name") or key.recipient_id
+                )
+            else:
+                name = record.metadata.get("person_name") or key.recipient_id
             self.current = PlatformConversationEntry(key, name)
 
     def _can_act(self) -> bool:

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from aureus.heartbeat.inbox_store import InboxMessage
-from aureus.heartbeat.perception import TrustLevel
+from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.people import Person
 from aureus.timeline import ActorType, TimelineRecord
 
@@ -36,6 +36,21 @@ def record_source_kind(record: TimelineRecord) -> Literal["timeline", "inbox"]:
     return "inbox" if record.metadata.get("source_kind") == "inbox" else "timeline"
 
 
+def sender_fields(perception: Perception, primary: str) -> dict[str, str]:
+    """Keep a distinct local card separate from the single name used for evidence."""
+    fields = {"sender_name": primary}
+    card = perception.sender_group_card
+    if (
+        perception.channel == "qq"
+        and perception.route is not None
+        and perception.route.kind == "group"
+        and card
+        and card != primary
+    ):
+        fields["sender_group_card"] = card
+    return fields
+
+
 def inbox_message_to_record(
     message: InboxMessage,
     *,
@@ -58,7 +73,7 @@ def inbox_message_to_record(
         "recipient_id": message.conversation.recipient_id,
         "message_type": message.conversation.kind,
         "temporary_group_id": message.conversation.temporary_group_id,
-        "sender_name": message.sender_name,
+        **sender_fields(perception, message.bot_sender_name),
         "trust": perception.trust.value,
         "mentioned": perception.mentioned,
         "quoted_message_id": perception.quoted_message_id,
@@ -66,6 +81,8 @@ def inbox_message_to_record(
         "browsing": browsing,
         "boredom": boredom,
     }
+    if message.conversation_name:
+        metadata["conversation_name"] = message.conversation_name
     if message.direction == "incoming" and any(
         component.kind == "reaction" for component in perception.components
     ):

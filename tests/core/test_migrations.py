@@ -477,7 +477,11 @@ def test_visible_incoming_index_upgrade_backup_and_downgrade(
         **before,
         index: POST_BASELINE_OBJECTS[index],
     }
-    store = InboxStore(paths.database_file, ManualClock(NOW))
+    # Opening today's standalone store also installs columns newer than this pinned migration.
+    standalone = tmp_path / "standalone.db"
+    with closing(_database(paths)) as source, closing(sqlite3.connect(standalone)) as copy:
+        source.backup(copy)
+    store = InboxStore(standalone, ManualClock(NOW))
     assert store.list_conversations(visible_to_user=True)[0].unread_count == 1
     assert store.list_conversations()[0].unread_count == 2
     monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
@@ -496,6 +500,47 @@ def test_visible_incoming_index_upgrade_backup_and_downgrade(
     command.upgrade(migrations._alembic_config(), revision)
     assert current_version(paths) == revision
     assert _database_snapshot(paths.database_file)[index] == POST_BASELINE_OBJECTS[index]
+
+
+def test_qq_sender_nickname_preserves_old_rows_and_standalone_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    previous = "0024_visible_incoming"
+    revision = "0025_qq_sender_nickname"
+    migrations._upgrade_database(paths.database_file, previous)
+    with closing(_database(paths)) as database, database:
+        database.execute("""
+            INSERT INTO inbox_conversations (id, platform, account_id, kind, recipient_id,
+                temporary_group_id, name, first_read_id, last_read_id)
+            VALUES (1, 'qq', 'bot', 'group', 'room', '', '测试群', 1, 1)
+        """)
+        database.execute(
+            """
+            INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id, sender_name,
+                content, visibility, trust, mentioned, timestamp)
+            VALUES (1, 1, 'old', 'friend', '旧群名片', '原件', 'group', 'verified_contact', 0, ?)
+        """,
+            (NOW.isoformat(),),
+        )
+    before = _database_snapshot(paths.database_file)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.upgrade(config, revision)
+    with closing(_database(paths)) as database:
+        assert database.execute(
+            "SELECT sender_name, sender_nickname FROM inbox_messages"
+        ).fetchall() == [("旧群名片", None)]
+    old = InboxStore(paths.database_file, ManualClock(NOW)).get_message_by_id(1)
+    assert old and old.bot_sender_name == old.sender_name == "旧群名片"
+    assert old.perception.sender_nickname is None and old.perception.sender_group_card is None
+    assert old.status == "read"
+    command.downgrade(config, previous)
+    assert _database_snapshot(paths.database_file) == before
+    InboxStore(paths.database_file, ManualClock(NOW))
+    command.upgrade(config, revision)
+    assert current_version(paths) == revision
 
 
 def test_visible_incoming_index_rejects_conflicting_definition(tmp_path: Path) -> None:
@@ -714,7 +759,7 @@ def test_prepare_database_stamps_existing_rows_unchanged(tmp_path: Path) -> None
             " VALUES ('now', 'user', 'synthetic', 'message', 'keep row', 'user_only')"
         )
     before = _database_snapshot(paths.database_file)
-    _expect_qq_group_badge_columns(before)
+    _expect_qq_sender_columns(before)
     _expect_curiosity_findings(before)
     result = prepare_database(paths, ManualClock(NOW))
     assert result.from_version is None
@@ -747,7 +792,7 @@ def test_prepare_database_preserves_retired_bundle_vectors(tmp_path: Path) -> No
         database.execute("INSERT INTO memory_bundle_vectors VALUES (?, ?, ?, ?, ?)", row)
 
     before = _database_snapshot(paths.database_file)
-    _expect_qq_group_badge_columns(before)
+    _expect_qq_sender_columns(before)
     _expect_curiosity_findings(before)
     result = prepare_database(paths, ManualClock(NOW))
 
@@ -803,7 +848,7 @@ def test_prepare_database_preserves_retired_language_package_corpus(tmp_path: Pa
         database.execute("INSERT INTO language_package_corpus VALUES (?)", ("synthetic-digest",))
 
     before = _database_snapshot(paths.database_file)
-    _expect_qq_group_badge_columns(before)
+    _expect_qq_sender_columns(before)
     _expect_curiosity_findings(before)
     result = prepare_database(paths, ManualClock(NOW))
 
@@ -2051,14 +2096,14 @@ def _track_connections(monkeypatch: pytest.MonkeyPatch) -> list[sqlite3.Connecti
     return connections
 
 
-def _expect_qq_group_badge_columns(schema: dict[tuple[str, str], str | None]) -> None:
+def _expect_qq_sender_columns(schema: dict[tuple[str, str], str | None]) -> None:
     key = ("table", "inbox_messages")
     definition = schema[key]
     assert definition is not None
     anchor = ",\n    UNIQUE (conversation_id, message_id)"
     assert anchor in definition
     schema[key] = definition.replace(
-        anchor, ", sender_group_title TEXT, sender_group_level TEXT" + anchor
+        anchor, ", sender_group_title TEXT, sender_group_level TEXT, sender_nickname TEXT" + anchor
     )
 
 

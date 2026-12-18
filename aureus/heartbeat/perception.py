@@ -122,6 +122,8 @@ class Perception:
     components: tuple[MessageComponent, ...] = ()
     sender_group_title: str | None = None
     sender_group_level: str | None = None
+    sender_nickname: str | None = None
+    sender_group_card: str | None = None
 
     @property
     def has_shared_content(self) -> bool:

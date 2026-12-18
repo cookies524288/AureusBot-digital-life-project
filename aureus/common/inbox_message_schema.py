@@ -3,6 +3,7 @@
 # Keep the historical ALTER order so upgraded inboxes still match the import schema.
 ADD_ATTACHMENTS = "ALTER TABLE inbox_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'"
 ADD_DIRECTION = "ALTER TABLE inbox_messages ADD COLUMN direction TEXT NOT NULL DEFAULT 'incoming'"
+ADD_SENDER_NICKNAME = "ALTER TABLE inbox_messages ADD COLUMN sender_nickname TEXT"
 
 INCOMING_MESSAGE = "direction = 'incoming'"
 USER_VISIBLE_MESSAGE = "visibility IN ('user_only', 'group', 'public')"

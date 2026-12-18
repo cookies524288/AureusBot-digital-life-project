@@ -42,6 +42,7 @@ from aureus.heartbeat.inbox_projection import (
     effective_message_time,
     inbox_message_to_record,
     record_source_kind,
+    sender_fields,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import (
@@ -409,15 +410,20 @@ async def _take_in_perceptions(
             and inbox_message.conversation == residence.conversation
             else None
         )
-        person = await self._identify(
-            perception, "" if inbox_message is None else inbox_message.sender_name
+        primary = (
+            inbox_message.bot_sender_name
+            if inbox_message is not None
+            else perception.sender_nickname or perception.sender_group_card or ""
         )
+        person = await self._identify(perception, primary)
         metadata: dict[str, Any] = {
             "channel": perception.channel,
             "trust": perception.trust.value,
         }
         if person is not None:
             metadata["person_id"] = person.id
+        if inbox_message is None and perception.channel == "qq":
+            metadata.update(sender_fields(perception, primary or perception.sender_id))
         if route := perception.route:
             metadata.update(
                 account_id=route.account_id,
@@ -618,6 +624,9 @@ async def _identify(
         return None
     if perception.trust is TrustLevel.VERIFIED_USER:
         return self._people.find(perception.channel, perception.sender_id)
+    # An account fallback must remain eligible for D130 name completion.
+    if perception.channel == "qq" and sender_name == perception.sender_id:
+        sender_name = ""
     return await asyncio.to_thread(
         self._people.meet, perception.channel, perception.sender_id, sender_name
     )
@@ -659,7 +668,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         return
     if item.target.platform not in self._sinks:
         return
-    person = await self._identify(anchor.perception, anchor.sender_name)
+    person = await self._identify(anchor.perception, anchor.bot_sender_name)
     record = inbox_message_to_record(anchor, person=person)
     heard = _Heard(anchor.perception, record, anchor.perception.trust is TrustLevel.VERIFIED_USER)
     attempt = await self._timeline.async_append(

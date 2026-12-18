@@ -6,6 +6,7 @@ from aureus.common.inbox_media_schema import initialize_media_schema
 from aureus.common.inbox_message_schema import (
     ADD_ATTACHMENTS,
     ADD_DIRECTION,
+    ADD_SENDER_NICKNAME,
     CREATE_VISIBLE_INCOMING_INDEX,
 )
 from aureus.common.sqlite_script import execute_script
@@ -113,6 +114,8 @@ def initialize_inbox_schema(database: Connection) -> None:
         database.execute("ALTER TABLE inbox_messages ADD COLUMN sender_group_title TEXT")
     if "sender_group_level" not in columns:
         database.execute("ALTER TABLE inbox_messages ADD COLUMN sender_group_level TEXT")
+    if "sender_nickname" not in columns:
+        database.execute(ADD_SENDER_NICKNAME)
     database.execute(_INVALIDATE_IMAGE_NOTES)
     if "is_read" in columns:
         database.execute("ALTER TABLE inbox_conversations ADD COLUMN first_read_id INTEGER")
