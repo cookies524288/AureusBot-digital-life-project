@@ -2,9 +2,7 @@
 
 ## Current baseline and pending acceptance
 
-[3.253](tasks/3.253.md) passed offline review through `dcea6010`. All QQ Zone actions default on. Explicit saved restrictions, shared budgets and own-post deletion checks remain. The 187 integrated tests, 30 related tests, 24 browser and asset tests and 374 frontend tests passed. The independent console rebuild matched 148 files.
-
-After the maintainer restarts the root `Aureus.exe`, check the QQ Zone switches, publication and observation times, optional likes and silent visits. Check that browsing ends on pages older than seven days and recent replies remain visible. Verify actual thread placement for replies. A missing or mismatched parent receipt is reported as unconfirmed. Never repeat as a top-level comment. No live QQ or model tests by agents.
+The maintainer accepted [3.253](tasks/3.253.md) on 2026-12-18. All QQ Zone operations default on, with saved restrictions, budgets and own-post deletion checks retained. The offline baseline is recorded in the task document.
 
 [3.252](tasks/3.252.md) passed offline acceptance through `e7ef9b84`. The five material findings from [3.251](tasks/3.251.md) are resolved. TypeScript, guardrails, 374 frontend tests and 17 focused regression cases passed. An independent rebuild reproduced 148 files. Model search tests load the tracked release, so rebuild before running them on future UI changes.
 
