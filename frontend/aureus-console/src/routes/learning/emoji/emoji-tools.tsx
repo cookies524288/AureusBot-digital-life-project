@@ -1,4 +1,4 @@
-import { Button, ConfirmDialog, Dialog, EmptyState, FilePicker, FormRow, Input, Inline, NoticeSurface, Pager, Select, Stack, Switch, Textarea } from '../../../ui'
+import { Button, ConfirmDialog, Dialog, EmptyState, FilePicker, FormRow, IconButton, Input, Inline, NoticeSurface, Pager, Select, Stack, Switch, Textarea } from '../../../ui'
 import { type Emoji } from './emoji-api'
 import { imageAccept, useImageObjectUrl } from './emoji-data'
 import { useCacheMaintenance, useEmojiUpload, useExportEmojiPackage, useImportEmojiPackage, useIntegrityPreview, useReplacement } from './emoji-tools-data'
@@ -101,7 +101,7 @@ export function EmojiCache({ close }: CloseProps) {
           <Input type="number" min="1" max="1000" value={model.limit} onChange={event => model.setLimit(event.currentTarget.value)} />
         </FormRow>
         <Inline gap="sm">
-          <Button onClick={() => void model.stats.refetch()} loading={model.stats.isFetching}>刷新统计</Button>
+          <IconButton icon="refresh" label="刷新统计" onClick={() => void model.stats.refetch()} loading={model.stats.isFetching} />
           <Button onClick={() => model.action.mutate('preheat')} disabled={!model.validLimit || model.action.isPending}>预热缓存</Button>
           <Button onClick={() => model.action.mutate('cleanup')} disabled={model.action.isPending}>清理孤立缓存</Button>
           <Button variant="danger" onClick={() => model.setConfirmClear(true)} disabled={model.action.isPending}>清空缓存</Button>

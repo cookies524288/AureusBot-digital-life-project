@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 
-import { PageHeader, Stack, Tabs } from '../../ui'
+import { PageHeader, Tabs } from '../../ui'
+import './learning.css'
 import { learningTab, useLearningSearchParams, type LearningTab } from './learning-search'
 
 const Overview = lazy(() => import('./overview'))
@@ -20,13 +21,13 @@ export default function LearningWorkbench() {
   const tab = learningTab(params.get('tab'))
   const [overviewVisited, setOverviewVisited] = useState(tab === 'overview')
   if (tab === 'overview' && !overviewVisited) setOverviewVisited(true)
-  return <section aria-labelledby="learning-title"><Stack gap="section">
+  return <section className="learning-workbench" aria-labelledby="learning-title">
     <PageHeader title="学习工作台" headingId="learning-title" />
-    <Tabs value={tab} aria-label="学习工作台" onValueChange={value => update(search => search.set('tab', value))}
+    <Tabs className="learning-tabs" value={tab} aria-label="学习工作台" onValueChange={value => update(search => search.set('tab', value))}
       items={(Object.keys(panes) as LearningTab[]).map(id => {
         const { label, Component } = panes[id]
         return { id, label, content: (id === tab || (id === 'overview' && overviewVisited))
           ? <Suspense fallback={<p role="status">正在打开{label}…</p>}><Component /></Suspense> : null }
       })} />
-  </Stack></section>
+  </section>
 }

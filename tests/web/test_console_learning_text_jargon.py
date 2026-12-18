@@ -117,7 +117,7 @@ if (!receipt.body.is_global || receipt.body.target_session_ids.length
 const tabs = [...document.querySelectorAll('[role=tab]')];
 tabs.find(tab => tab.textContent.trim() === '黑话').click();
 await wait(() => text('合成冰桥') && text('穿越冰面'), '黑话列表');
-button('详情与编辑').click();
+document.querySelector('button[aria-label="详情与编辑黑话 44"]').click();
 const summary = await wait(() => [...document.querySelectorAll('dialog[open] summary')]
   .find(node => node.textContent === '证据与上下文'), '黑话证据入口');
 summary.click();

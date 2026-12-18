@@ -1,144 +1,144 @@
-/* 表情包矩阵（D322）：图片是视觉主角，角标、勾选框与审批按钮浮在四角，不占版面。 */
-.learning-emoji-workspace { gap: var(--layout-card-gap); }
-.learning-emoji-header { align-items: flex-start; }
-.learning-emoji-header h2 { margin: 0; font-size: var(--text-h2); }
-.learning-emoji-header p { margin: var(--space-2xs) 0 0; color: var(--text-2); font-size: var(--text-meta); }
-.learning-emoji-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--layout-card-gap); }
-.learning-emoji-controls > .ui-inline { align-self: end; }
-.learning-emoji-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--layout-inline-gap); }
-.learning-emoji-selection { padding-block: var(--space-sm); border-style: dashed; }
-.learning-emoji-batch { flex-wrap: wrap; align-items: center; }
-.learning-emoji-gallery { min-width: 0; }
-.learning-emoji-result-status { margin: 0; padding: var(--layout-card-pad); color: var(--text-2); }
-.learning-emoji-results { align-items: start; }
+/* The gallery gets the remaining page height. Manual page sizes can scroll normally. */
+.learning-workbench:has(.learning-emoji-workspace[data-automatic=true]),
+.learning-workbench:has(.learning-emoji-workspace[data-automatic=true]) > .learning-tabs {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.learning-tabs > [role=tabpanel]:has(.learning-emoji-workspace[data-automatic=true]) { flex: 1; min-height: 0; }
+.learning-emoji-workspace[data-automatic=true] { height: 100%; gap: var(--space-xs-plus); }
+.learning-emoji-workspace > * { flex: none; }
+.learning-emoji-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr); gap: var(--layout-inline-gap); }
+.learning-emoji-controls { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, auto); gap: var(--space-xs); }
+.learning-emoji-controls .ui-search-field { min-width: 0; }
+.learning-emoji-batch.ui-inline { flex-wrap: nowrap; }
+.learning-emoji-batch > span {
+  flex: 1;
+  min-width: 0;
+  text-align: end;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-label);
+  color: var(--text-2);
+}
+.learning-emoji-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.learning-emoji-results {
+  --tile-width: 12.5rem;
+  --tile-height: calc(13.5rem + var(--ui-touch));
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-width)), 1fr));
+  grid-auto-rows: var(--tile-height);
+  min-height: var(--tile-height);
+  gap: var(--layout-inline-gap);
+}
+
+.learning-emoji-results[data-size=small] { --tile-width: 10rem; --tile-height: calc(10rem + var(--ui-touch)); }
+.learning-emoji-results[data-size=large] { --tile-width: 16rem; --tile-height: calc(17rem + var(--ui-touch)); }
+.learning-emoji-workspace[data-automatic=true] .learning-emoji-results { flex: 1; }
+.learning-emoji-results > :not(.learning-emoji-card) { grid-column: 1 / -1; align-self: center; justify-self: center; }
 
 .learning-emoji-card {
   display: grid;
-  gap: var(--layout-inline-gap);
-  padding: var(--space-xs-plus);
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) var(--ui-touch);
+  grid-template-rows: minmax(0, 1fr) 2.75rem var(--ui-touch);
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
   overflow-wrap: anywhere;
 }
 
-.learning-emoji-card[data-selected='true'] {
+.learning-emoji-card[data-selected=true] {
   border-color: var(--mat-badge-accent-border);
   box-shadow: var(--mat-card-shadow), 0 0 0 2px var(--mat-field-focus-ring);
 }
 
-/* 方形图片框：语义底色给透明底表情包一个衬底，深浅主题都能分清图片边缘。 */
 .learning-emoji-frame {
-  position: relative;
+  grid-column: 1 / -1;
   display: grid;
-  place-items: center;
-  aspect-ratio: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   margin: 0;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--mat-divider-color);
   border-radius: var(--radius-inset);
   background: var(--surface-2);
 }
 
-.learning-emoji-image-button {
-  width: 100%;
-  height: 100%;
+.learning-emoji-card .learning-emoji-image-button,
+.learning-emoji-card .learning-emoji-body {
+  min-width: 0;
+  min-height: 0;
   padding: 0;
-  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
 }
 
-.learning-emoji-frame img {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
+.learning-emoji-frame .learning-emoji-image-button { width: 100%; height: 100%; border: 0; }
+.learning-emoji-frame img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
 .learning-emoji-original { margin: 0; display: grid; place-items: center; }
 .learning-emoji-original img { display: block; max-width: 100%; max-height: 40dvh; object-fit: contain; }
 
-/* 左上角状态角标：只留审批与登记状态，多条时纵向排。 */
-.learning-emoji-badges {
-  position: absolute;
-  inset-block-start: var(--space-2xs);
-  inset-inline-start: var(--space-2xs);
-  z-index: var(--layer-local-overlay);
+.learning-emoji-card .learning-emoji-body {
   display: grid;
-  justify-items: start;
-  gap: var(--space-2xs);
-  max-width: calc(100% - var(--ui-touch) - var(--space-sm));
-  pointer-events: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  text-align: start;
+  padding-inline: var(--space-2xs);
 }
 
-.learning-emoji-badges .ui-badge {
-  background: var(--mat-card-bg);
-  box-shadow: var(--shadow-offset-sm);
-}
-
-/* 右上角批量勾选：外层 label 保证触控热区，点击不会冒泡到图片按钮。 */
-.learning-emoji-pick {
-  position: absolute;
-  inset-block-start: var(--space-2xs);
-  inset-inline-end: var(--space-2xs);
-  z-index: var(--layer-local-overlay);
-  display: grid;
-  place-items: center;
-  min-width: var(--ui-touch);
-  min-height: var(--ui-touch);
-  cursor: pointer;
-}
-
+.learning-emoji-title, .learning-emoji-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.learning-emoji-meta { color: var(--text-2); font-size: var(--text-meta); }
+.learning-emoji-results:not([data-view=list]) .learning-emoji-counts { display: none; }
+.learning-emoji-meta > span + span { margin-inline-start: var(--space-2xs); }
+.learning-emoji-pick { display: grid; place-items: center; min-height: var(--ui-touch); cursor: pointer; }
 .learning-emoji-pick-input {
   width: 1.15rem;
   height: 1.15rem;
   min-height: 0;
+  margin: 0;
   padding: 0;
   accent-color: var(--mat-switch-track-bg-checked);
   cursor: inherit;
 }
 
-/* 右下角审批工具条：实底卡片材质压在图片上，任意亮暗图片上都读得清。 */
-.learning-emoji-actions {
-  position: absolute;
-  inset-block-end: var(--space-2xs);
-  inset-inline-end: var(--space-2xs);
-  z-index: var(--layer-local-overlay);
-  display: flex;
-  gap: var(--space-2xs);
-  padding: var(--space-2xs);
-  border: 1px solid var(--mat-card-border);
-  border-radius: var(--radius-group);
-  background: var(--mat-card-bg);
-  box-shadow: var(--shadow-offset-sm);
+.learning-emoji-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2xs); }
+.learning-emoji-results[data-view=list] { --tile-height: 7rem; grid-template-columns: minmax(0, 1fr); }
+.learning-emoji-results[data-view=list] .learning-emoji-card {
+  grid-template-columns: 6rem minmax(0, 1fr) var(--ui-touch) auto;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
 }
-
-.learning-emoji-actions .ui-btn {
-  min-width: var(--ui-touch);
-  min-height: var(--ui-touch);
-  padding: 0;
-  box-shadow: none;
-}
-
-.learning-emoji-retry {
-  position: absolute;
-  inset-block-end: var(--space-2xs);
-  inset-inline-start: var(--space-2xs);
-  z-index: var(--layer-local-overlay);
-}
-
-.learning-emoji-body { min-width: 0; }
-.learning-emoji-title { font-size: var(--text-label); }
-.learning-emoji-emotion, .learning-emoji-counts { color: var(--text-2); font-size: var(--text-meta); }
+.learning-emoji-results[data-view=list] .learning-emoji-frame { grid-column: 1; height: 100%; }
+.learning-emoji-results[data-view=list] .learning-emoji-actions { grid-column: auto; }
 
 .learning-emoji-upload-preview { width: 5em; margin: 0; }
 .learning-emoji-upload-preview img { display: block; max-width: 100%; max-height: 5em; object-fit: contain; }
 .learning-emoji-details { margin: 0; overflow-wrap: anywhere; }
 .learning-emoji-details dd { margin-inline-start: var(--layout-inline-gap); }
 
-/* 窄屏：审批按钮改为铺满一行，触屏上更好点。 */
+@media (min-width: 941px) and (max-height: 780px) {
+  .learning-emoji-results[data-size=medium]:not([data-view=list]) { --tile-width: 16rem; }
+}
+
+@media (max-width: 940px) {
+  .learning-emoji-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .learning-emoji-batch > span { text-align: start; }
+}
+
 @media (max-width: 640px) {
-  .learning-emoji-controls { grid-template-columns: minmax(0, 1fr); }
-  .learning-emoji-search-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .learning-emoji-header > .ui-button-group { width: 100%; }
-  .learning-emoji-header > .ui-button-group .ui-btn { flex: 1 1 auto; }
-  .learning-emoji-selection { padding-inline: var(--space-sm); }
-  .learning-emoji-actions { inset-inline: var(--space-2xs); }
-  .learning-emoji-actions .ui-btn { flex: 1; }
+  .learning-emoji-controls, .learning-emoji-batch, .learning-emoji-workspace .ui-pager { gap: var(--space-2xs); }
+
+  .learning-emoji-results[data-size=medium] { --tile-width: 9.5rem; --tile-height: 14rem; }
+  .learning-emoji-results[data-size=small] { --tile-width: 9.5rem; }
+  .learning-emoji-results[data-view=list] { --tile-height: 7rem; }
+  .learning-emoji-results[data-view=list] .learning-emoji-card {
+    grid-template-columns: minmax(0, 1fr) minmax(6rem, 1fr) var(--ui-touch);
+    grid-template-rows: 1fr var(--ui-touch);
+  }
+  .learning-emoji-results[data-view=list] .learning-emoji-frame { grid-row: 1 / -1; }
+  .learning-emoji-results[data-view=list] .learning-emoji-actions { grid-column: 2 / -1; }
 }

@@ -102,6 +102,8 @@ card.querySelector('button[aria-label="通过表情包 #17"]:enabled').click();
 await wait(() => text('已审核、待登记：登记容量已满。'), '审批保留登记结果');
 const call = emojiFixture.calls.find(call => call.path.endsWith('/review'));
 if (call?.method !== 'PATCH' || call.body.verdict !== 'approved') throw Error('审批请求错误');
+document.querySelector('button[aria-label="筛选与布局"]').click();
+await wait(() => document.querySelector('dialog[open] select'), '打开表情包筛选');
 const select = [...document.querySelectorAll('label')]
   .find(label => label.textContent === '审批').control;
 select.value = 'approved'; select.dispatchEvent(new Event('change', {bubbles:true}));
@@ -115,7 +117,10 @@ if (new URLSearchParams(location.search).get('emojiReview') !== 'approved')
         _evaluate(
             browser,
             """
-button('缩略图缓存').click();
+button('完成').click();
+await wait(() => !document.querySelector('dialog[open]'), '完成筛选');
+document.querySelector('button[aria-label="表情包工具"]').click();
+(await wait(() => button('缩略图缓存'), '表情包维护入口')).click();
 await wait(() => text('已缓存 1 / 1 张'), '缓存统计');
 button('清理孤立缓存').click();
 await wait(() => text('清理 1 张，保留 0 张。'), '缓存清理回执');
@@ -123,7 +128,7 @@ if (!emojiFixture.calls.some(call => call.path.endsWith('/cleanup') && call.meth
   throw Error('缓存清理请求错误');
 button('关闭').click();
 await wait(() => !document.querySelector('dialog[open]'), '缓存对话框关闭');
-button('新增表情包').click();
+document.querySelector('button[aria-label="新增表情包"]').click();
 await wait(() => document.querySelector('dialog[open] [type=file]'), '上传对话框打开');
 emojiFixture.setUpload();
 const upload = await wait(() => [...document.querySelectorAll('dialog[open] button')]
@@ -151,5 +156,125 @@ const image = await wait(() => tile.querySelector('img'), '上传后仍能查看
 const thumbnailUrl = image.src;
 link('/overview').click();
 await wait(() => emojiFixture.revoked.includes(thumbnailUrl), '离开工作台后释放缩略图');
+""",
+        )
+
+
+def test_learning_emoji_viewport_paging_and_filtered_review(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 1280, 800) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source=EMOJI_FIXTURE
+            + """
+const originalFetch = window.fetch;
+fixture.pages = [];
+fixture.rows = [row, ...Array.from({length:40}, (_,i) => ({...row, id:i+18}))];
+row.description = '合成表情说明'.repeat(40);
+window.fetch = (input, options) => {
+  const url = new URL(input, location.origin);
+  if (url.pathname === '/api/webui/emoji/list') {
+    const page = Number(url.searchParams.get('page'));
+    const size = Number(url.searchParams.get('page_size'));
+    fixture.pages.push({page, size});
+    const rows = fixture.rows.filter(item => item.review === url.searchParams.get('review'));
+    return Response.json({success:true, total:rows.length,
+      data:rows.slice((page-1)*size,page*size)});
+  }
+  if (url.pathname === '/api/webui/emoji/17') return Response.json({success:true, data:row});
+  if (url.pathname.endsWith('/thumbnail')) return baseFetch('/assets/organ-tile.png');
+  return originalFetch(input,options);
+};
+""",
+        )
+        _navigate(browser, "/learning?tab=emoji&emojiReview=unreviewed", location="/learning")
+        geometry = """
+const cards = () => [...document.querySelectorAll('.learning-emoji-card')];
+const measured = () => cards().length && cards().every(el => el.querySelector('img')?.naturalWidth);
+const inspect = () => {
+  const route = document.querySelector('.console-route');
+  const pager = document.querySelector('form[aria-label="表情包分页"]');
+  if (route.scrollHeight > route.clientHeight || route.scrollWidth > route.clientWidth ||
+    pager.getBoundingClientRect().bottom > route.getBoundingClientRect().bottom)
+    throw Error('Paging requires scrolling');
+  const first = cards()[0].getBoundingClientRect();
+  for (const card of cards()) {
+    const rect = card.getBoundingClientRect();
+    const frame = card.querySelector('figure').getBoundingClientRect();
+    const image = card.querySelector('img');
+    const box = image.getBoundingClientRect();
+    if (Math.abs(first.width - rect.width) > 1 || Math.abs(first.height - rect.height) > 1 ||
+        box.top < frame.top || box.bottom > frame.bottom ||
+        getComputedStyle(image).objectFit !== 'contain')
+      throw Error('Card or image bounds');
+    for (const el of card.querySelectorAll('.learning-emoji-actions, .learning-emoji-pick'))
+      if (el.getBoundingClientRect().top < frame.bottom) throw Error('Action covers preview');
+  }
+};
+"""
+        _evaluate(
+            browser,
+            geometry
+            + """
+await wait(measured, 'Desktop images');
+inspect();
+const fixture = emojiFixture;
+fixture.desktop = fixture.pages.at(-1).size;
+if (fixture.desktop !== cards().length || fixture.desktop <= 1)
+  throw Error('Result count does not match requested page size');
+if (cards()[0].querySelector('figure').clientHeight < 158) throw Error('Preview too small');
+cards()[0].querySelector('.learning-emoji-body').click();
+await wait(() => document.querySelector('dialog[open]')?.innerText
+  .includes('合成表情说明'.repeat(40)),
+  'Full text');
+button('关闭').click();
+await wait(() => !document.querySelector('dialog[open]'), 'Detail closed');
+cards()[0].querySelector('[aria-label="通过表情包 #17"]').click();
+await wait(() => !document.querySelector('[aria-label="表情包 #17"]') &&
+  text('已审核、待登记：登记容量已满。') && text('40 项'), 'Filtered review readback');
+button('下一页').click();
+await wait(() => fixture.pages.at(-1).page === 2 && measured(), 'Second page');
+fixture.anchor = cards()[0].getAttribute('aria-label');
+""",
+        )
+        browser.command(
+            "Emulation.setDeviceMetricsOverride",
+            width=390,
+            height=844,
+            mobile=True,
+            deviceScaleFactor=1,
+        )
+        _evaluate(
+            browser,
+            geometry
+            + """
+const fixture = emojiFixture;
+await wait(() => fixture.pages.at(-1).size < fixture.desktop &&
+  cards().length === fixture.pages.at(-1).size && measured() &&
+  cards().some(card => card.getAttribute('aria-label') === fixture.anchor), 'Resize anchor');
+inspect();
+const reads = fixture.pages.length;
+await sleep(200);
+if (reads !== fixture.pages.length) throw Error('Layout request loop');
+const first = cards()[0].getBoundingClientRect();
+fixture.rows.length = (fixture.pages.at(-1).page - 1) * cards().length + 2;
+document.querySelector('[aria-label="刷新表情包"]').click();
+await wait(() => cards().length === 1 && measured(), 'Sparse final page');
+const last = cards()[0].getBoundingClientRect();
+if (Math.abs(first.width - last.width) > 1 || Math.abs(first.height - last.height) > 1)
+  throw Error('Sparse grid changed dimensions');
+inspect();
 """,
         )

@@ -1,10 +1,10 @@
-import { Badge, Button, ButtonGroup, Card, EmptyState, Field, Inline, Input, NoticeSurface, Pager, ScrollEdge, SearchField, Select, Stack } from '../../../ui'
+import { Badge, Button, ButtonGroup, Card, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, ScrollEdge, Select, Stack } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
+import { LearningScope } from '../learning-scope'
 import { learningError } from '../api'
 import { jargonBatchLimit, jargonPageSizes, jargonSorts, jargonStatuses, type Jargon } from './jargon-data'
 import { JargonDialogs } from './jargon-dialogs'
 import { useJargon, type JargonBrowser } from './use-jargon'
-import '../learning.css'
 
 function JargonRow({ item, browser }: { item: Jargon; browser: JargonBrowser }) {
   const selected = browser.selected.has(item.id)
@@ -19,10 +19,10 @@ function JargonRow({ item, browser }: { item: Jargon; browser: JargonBrowser }) 
         {!item.is_enabled && <Badge tone="warn">已停用</Badge>}
       </div>
       <div className="learning-entry-actions">
-        <Button size="sm" onClick={() => browser.showDialog({ kind: 'detail', id: item.id })}>详情与编辑</Button>
+        <IconButton icon="edit" label={`详情与编辑黑话 ${item.id}`} title="详情与编辑" onClick={() => browser.showDialog({ kind: 'detail', id: item.id })} />
         <Button size="sm" disabled={browser.busy} onClick={() => browser.act({ kind: 'enable', item })}>{item.is_enabled ? '停用' : '恢复'}</Button>
-        <Button size="sm" variant="danger" disabled={browser.busy}
-          onClick={() => browser.showDialog({ kind: 'delete', ids: [item.id], title: `移除「${item.content}」` })}>移除</Button>
+        <IconButton icon="trash" label={`移除黑话 ${item.id}`} title="移除黑话" variant="danger" disabled={browser.busy}
+          onClick={() => browser.showDialog({ kind: 'delete', ids: [item.id], title: `移除「${item.content}」` })} />
       </div>
     </div>
     <p className="learning-entry-body">{item.meaning || '未填写含义'}</p>
@@ -33,14 +33,12 @@ function JargonRow({ item, browser }: { item: Jargon; browser: JargonBrowser }) 
 function JargonFilters({ browser }: { browser: JargonBrowser }) {
   const { filters, chats, stats } = browser
   return <Stack gap="sm">
-    <form onSubmit={event => { event.preventDefault(); browser.setFilter('jargonSearch', browser.draftSearch.trim()) }}>
-      <Inline align="end">
-        <Field label="搜索黑话"><SearchField maxLength={200} value={browser.draftSearch}
-          onChange={event => { browser.setDraftSearch(event.currentTarget.value); if (!event.currentTarget.value) browser.setFilter('jargonSearch', '') }} /></Field>
-        <Button type="submit"><Icon name="search" />搜索</Button>
-      </Inline>
-    </form>
     <div className="learning-filters learning-jargon-filters">
+      <form onSubmit={event => { event.preventDefault(); browser.setFilter('jargonSearch', browser.draftSearch.trim()) }}>
+        <Field label="搜索黑话"><Input type="search" maxLength={200} value={browser.draftSearch}
+          onChange={event => { browser.setDraftSearch(event.currentTarget.value); if (!event.currentTarget.value) browser.setFilter('jargonSearch', '') }} /></Field>
+        <IconButton icon="search" label="搜索黑话" type="submit" />
+      </form>
       <Field label="状态"><Select value={filters.status} onChange={event => browser.setFilter('jargonStatus', event.currentTarget.value)}>
         {Object.entries(jargonStatuses).map(([value, label]) => {
           const count = stats.data?.data[value as keyof typeof jargonStatuses]
@@ -58,11 +56,10 @@ function JargonFilters({ browser }: { browser: JargonBrowser }) {
   </Stack>
 }
 
-function JargonScope({ browser }: { browser: JargonBrowser }) {
+function JargonScope({ browser, current }: { browser: JargonBrowser; current: string }) {
   const chats = browser.chats.data?.data ?? []
   const active = browser.filters.source
-  return <Card className="learning-scope-panel">
-    <div className="learning-scope-heading"><strong>聊天范围</strong><span>{chats.length} 个</span></div>
+  return <LearningScope title="聊天范围" summary={`${chats.length} 个`} current={current}>
     <ScrollEdge><nav className="learning-scope-list" aria-label="黑话聊天范围">
       <button type="button" className="learning-scope-item" aria-current={!active ? 'true' : undefined} onClick={() => browser.setFilter('jargonSource', '')}>
         <span className="learning-scope-copy"><strong>全部聊天</strong><small>汇总所有来源</small></span>
@@ -76,7 +73,7 @@ function JargonScope({ browser }: { browser: JargonBrowser }) {
       {browser.chats.isPending && <p className="learning-scope-empty">正在读取聊天…</p>}
       {browser.chats.error && <p className="learning-scope-empty">{learningError(browser.chats.error)}</p>}
     </nav></ScrollEdge>
-  </Card>
+  </LearningScope>
 }
 
 export function JargonView({ browser }: { browser: JargonBrowser }) {
@@ -87,8 +84,8 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
   const stats = browser.stats.data?.data
   const activeChat = (browser.chats.data?.data ?? []).find(chat => chat.session_id === browser.filters.source)
   return <div className="learning-browser-layout">
-    <JargonScope browser={browser} />
-    <Stack gap="lg" className="learning-browser-main">
+    <JargonScope browser={browser} current={activeChat?.chat_name || browser.filters.source || '全部聊天'} />
+    <Stack className="learning-browser-main">
     <Card><Stack>
       {stats && <dl className="learning-stats">
         <div className="learning-stat"><dt>全部黑话</dt><dd>{stats.total}</dd></div>
@@ -97,13 +94,11 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
         <div className="learning-stat"><dt>停用</dt><dd>{stats.disabled_count}</dd></div>
       </dl>}
       <Inline justify="between" className="learning-toolbar">
-        <div className="learning-section-head">
-          <h2>黑话管理</h2>
-          <p>管理学习到的黑话及其含义，可按来源筛选、批量定性或导出。</p>
-        </div>
         <ButtonGroup>
           <Button variant="primary" onClick={() => browser.showDialog({ kind: 'create' })}><Icon name="plus" />新增黑话</Button>
           <Button onClick={browser.learnText}><Icon name="sparkle" />自动学习黑话</Button>
+        </ButtonGroup>
+        <ButtonGroup className="learning-secondary-actions">
           <Button onClick={() => browser.showDialog({ kind: 'import' })}><Icon name="upload" />导入黑话</Button>
           <Button onClick={() => browser.showDialog({ kind: 'export' })}><Icon name="download" />导出黑话</Button>
         </ButtonGroup>

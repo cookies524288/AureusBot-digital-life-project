@@ -1,5 +1,5 @@
 import { ApiError } from '../../../lib/api'
-import { Badge, Button, Card, Dialog, EmptyState, FormRow, Grid, Inline, Input, NoticeSurface, Pager, Progress, SearchField, Select, Stack } from '../../../ui'
+import { Badge, Button, Card, Dialog, EmptyState, Field, Grid, IconButton, Inline, Input, NoticeSurface, Pager, Progress, SearchField, Select, Stack } from '../../../ui'
 import { clusterSize, memberSize, qualityPageSize, type QualityAction } from './expression-api'
 import { expressionDate } from './expression-data'
 import { ExpressionError } from './expression-dialogs'
@@ -20,18 +20,18 @@ export function ExpressionQuality() {
   const pending = model.preview.isPending || model.write.isPending
   return <Stack>
     <Card><Stack>
-      <Inline justify="between"><h2>表达质检记录</h2><Button onClick={() => void model.list.refetch()}>刷新</Button></Inline>
-      <Inline align="end">
-        <FormRow label="质检来源"><Select value={model.filters.source} onChange={event => model.move({ source: event.target.value })}>
+      <Inline justify="between"><h2>表达质检记录</h2><IconButton icon="refresh" label="刷新质检记录" loading={model.list.isFetching} onClick={() => void model.list.refetch()} /></Inline>
+      <div className="learning-filters">
+        <Field label="质检来源"><Select value={model.filters.source} onChange={event => model.move({ source: event.target.value })}>
           <option value="">全部获准来源</option>
           {result?.sources.map(source => <option key={source.key} value={source.key}>{source.label}</option>)}
-        </Select></FormRow>
-        <FormRow label="质检状态"><Select value={model.filters.status} onChange={event => model.move({ status: event.target.value })}>
+        </Select></Field>
+        <Field label="质检状态"><Select value={model.filters.status} onChange={event => model.move({ status: event.target.value })}>
           <option value="">全部状态</option>{Object.entries(statuses).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
-        </Select></FormRow>
-        <FormRow label="开始日期（UTC）"><Input type="date" value={model.filters.start} onChange={event => model.move({ start: event.target.value })} /></FormRow>
-        <FormRow label="结束日期（UTC）"><Input type="date" value={model.filters.end} onChange={event => model.move({ end: event.target.value })} /></FormRow>
-      </Inline>
+        </Select></Field>
+        <Field label="开始日期（UTC）"><Input type="date" value={model.filters.start} onChange={event => model.move({ start: event.target.value })} /></Field>
+        <Field label="结束日期（UTC）"><Input type="date" value={model.filters.end} onChange={event => model.move({ end: event.target.value })} /></Field>
+      </div>
     </Stack></Card>
     {model.list.isPending && <NoticeSurface>正在读取质检记录…</NoticeSurface>}
     <ExpressionError error={model.list.error || model.preview.error} />
@@ -78,7 +78,8 @@ function ExpressionVectors() {
     <Dialog open={model.open} title="表达向量库" dismissible={!model.remove.isPending} onOpenChange={model.setOpen}
       actions={<Button onClick={() => model.setOpen(false)} disabled={model.remove.isPending}>关闭</Button>}>
       <Stack>
-        <Button disabled={model.spaces.isFetching || model.progress.isFetching} onClick={() => { void model.spaces.refetch(); void model.progress.refetch() }}>刷新向量库</Button>
+        <Inline justify="end"><IconButton icon="refresh" label="刷新向量库" loading={model.spaces.isFetching || model.progress.isFetching}
+          onClick={() => { void model.spaces.refetch(); void model.progress.refetch() }} /></Inline>
         {spaces && <p>{syncStates[spaces.state]}</p>}
         {progress && <Stack gap="xs"><p>{buildStates[progress.status]} · {progress.completed}/{progress.total} · {progress.percent}%</p>
           {progress.total > 0 && <Progress aria-label="表达向量构建进度" value={progress.percent} max={100} />}
@@ -111,7 +112,8 @@ export function ExpressionClusters({ openExpression }: { openExpression: (id: nu
     <Card><Stack>
       <Inline justify="between"><h2>表达聚类</h2><Inline>
         <ExpressionVectors />
-        <Button onClick={() => { void model.clusters.refetch(); if (active) void model.member.refetch() }}>刷新聚类</Button>
+        <IconButton icon="refresh" label="刷新聚类" loading={model.clusters.isFetching || model.member.isFetching}
+          onClick={() => { void model.clusters.refetch(); if (active) void model.member.refetch() }} />
       </Inline></Inline>
       {listing && <p>表达 {listing.sample_count} 条 · 聚类 {listing.total_clusters} 个
         {listing.embedding_model ? ` · ${listing.embedding_model}` : ''}

@@ -1,11 +1,11 @@
-import { Badge, Button, ButtonGroup, Card, ConfirmDialog, EmptyState, Field, Inline, Input, NoticeSurface, Pager, ScrollEdge, SearchField, Select, Stack, Tabs } from '../../../ui'
+import { Badge, Button, ButtonGroup, Card, ConfirmDialog, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, ScrollEdge, SearchField, Select, Stack, Tabs } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
+import { LearningScope } from '../learning-scope'
 import { pageSizes, sortLabels, type Chat, type Expression, type Filters } from './expression-api'
 import { chatLabel, expressionDate, useExpressionModel } from './expression-data'
 import { ClusterGrantDialog, ExpressionDetail, ExpressionEditor, ExpressionError, ExpressionPackageDialog,
   LegacyImportDialog, SelectedImportDialog } from './expression-dialogs'
 import { ExpressionClusters, ExpressionQuality } from './expression-operations'
-import '../learning.css'
 
 type Model = ReturnType<typeof useExpressionModel>
 
@@ -39,8 +39,8 @@ function ExpressionScope({ model }: { model: Model }) {
       <span className="learning-scope-copy"><strong>{label}</strong><small>{description}</small></span>
       <span className="learning-scope-count">{count ?? '—'}</span>
     </button>
-  return <Card className="learning-scope-panel">
-    <div className="learning-scope-heading"><strong>浏览范围</strong><span>{model.browseMode === 'chat' ? `${chats.length} 个会话` : model.browseMode === 'group' ? `${groups.length} 个共享组` : '全部来源'}</span></div>
+  const summary = model.browseMode === 'chat' ? `${chats.length} 个会话` : model.browseMode === 'group' ? `${groups.length} 个共享组` : '全部来源'
+  return <LearningScope title="浏览范围" summary={summary} current={model.chat?.chat_name || model.group?.name || selectedScope || summary}>
     <div className="learning-scope-modes" role="group" aria-label="表达方式浏览范围">
       {(['chat', 'group', 'all'] as const).map(mode => <Button key={mode} size="sm" variant={model.browseMode === mode ? 'primary' : 'default'} aria-pressed={model.browseMode === mode} onClick={() => model.setBrowseMode(mode)}>
         {mode === 'chat' ? '会话' : mode === 'group' ? '共享组' : '全部'}
@@ -57,7 +57,7 @@ function ExpressionScope({ model }: { model: Model }) {
       {!groups.length && <p className="learning-scope-empty">{model.groups.isPending ? '正在读取共享组…' : '暂无可选共享组'}</p>}
     </nav></ScrollEdge>}
     {model.browseMode === 'all' && <p className="learning-scope-empty">选择会话筛选；当前列表包含全部会话与共享组。</p>}
-  </Card>
+  </LearningScope>
 }
 
 function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
@@ -72,10 +72,10 @@ function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
         {item.modified_by && <Badge>{item.modified_by === 'user' ? '用户修订' : '模型修订'}</Badge>}
       </div>
       <div className="learning-entry-actions">
-        <Button size="sm" aria-label={`编辑表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'edit', id: item.id })}>编辑</Button>
+        <IconButton icon="edit" title="编辑表达" label={`编辑表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'edit', id: item.id })} />
         <Button size="sm" disabled={model.enable.isPending} onClick={() => model.enable.mutate(item)}>{item.is_enabled ? '停用表达' : '恢复表达'}</Button>
         {!!item.entry_key && <Button size="sm" onClick={() => model.showDialog({ kind: 'grant', expression: item })}>展示授权</Button>}
-        <Button size="sm" variant="danger" aria-label={`删除表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'delete', ids: [item.id] })}>删除</Button>
+        <IconButton icon="trash" variant="danger" title="删除表达" label={`删除表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'delete', ids: [item.id] })} />
       </div>
     </div>
     <p className="learning-entry-body">{item.style}</p>
@@ -128,7 +128,7 @@ function ExpressionRows({ model }: { model: Model }) {
     {model.list.data && <Card><Stack gap="sm">
       <Inline gap="sm" justify="between" className="learning-toolbar">
         <Inline gap="sm">
-          <label className="learning-check"><Input type="checkbox" checked={items.length > 0 && items.every(item => model.selected.has(item.id))}
+          <label className="learning-check"><Input type="checkbox" disabled={!items.length} checked={items.length > 0 && items.every(item => model.selected.has(item.id))}
             onChange={event => model.toggle(items.map(item => item.id), event.target.checked)} /> 选择本页</label>
           <span role="status">本页 {items.length} 条{!!model.selected.size && ` · 已选择 ${model.selected.size} 条`}</span>
         </Inline>

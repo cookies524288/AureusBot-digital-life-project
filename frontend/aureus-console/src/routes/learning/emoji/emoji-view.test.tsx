@@ -30,30 +30,31 @@ function renderRows(rows: Emoji[], selected?: Map<number, string>) {
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('矩阵卡片同时给出状态角标、批量勾选框和右下角三个审批按钮', () => {
+test('Gallery cards have a status, selection and three quick actions', () => {
   const markup = renderRows([emoji])
   expect(markup).toContain('aria-label="表情包列表"')
   expect(markup).toContain('待审核')
   expect(markup).toContain('aria-label="选择表情包 #17"')
   expect(markup).toContain('aria-label="审批表情包 #17"')
   for (const [action, title] of [['编辑', '编辑'], ['拒绝', '拒绝（弃用）'], ['通过', '通过']]) {
-    expect(markup).toContain(`aria-label="${action}表情包 #17" title="${title}"`)
+    expect(markup).toContain(`title="${title}" aria-label="${action}表情包 #17"`)
   }
   expect(markup).toContain('aria-label="查看表情包 #17"')
   expect(markup).toContain('收集 7 次 · 使用 2 次')
 })
 
-test('图片按钮、勾选框与审批按钮是兄弟节点，按钮内不嵌套交互控件', () => {
+test('Actions and full details are outside the image without nested controls', () => {
   const markup = renderRows([emoji])
-  const figure = markup.slice(markup.indexOf('learning-emoji-frame'), markup.indexOf('learning-emoji-body'))
-  const buttons = [...figure.matchAll(/<button\b[^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
-  expect(buttons.map(match => match[1])).toEqual(['查看表情包 #17', '编辑表情包 #17', '拒绝表情包 #17', '通过表情包 #17'])
+  const figure = markup.slice(markup.indexOf('learning-emoji-frame'), markup.indexOf('</figure>'))
+  expect(figure).not.toMatch(/learning-emoji-(actions|pick|body)/)
+  const buttons = [...markup.matchAll(/<button\b[^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
+  expect(buttons.map(match => match[1])).toEqual(['查看表情包 #17', '表情包 #17 完整信息', '编辑表情包 #17', '拒绝表情包 #17', '通过表情包 #17'])
   for (const [, label, content] of buttons) {
     expect(content, `${label} 内不应再嵌按钮或输入框`).not.toMatch(/<(?:button|input|select|textarea)\b/)
   }
   const imageButton = buttons[0][2]
   expect(imageButton).not.toContain('选择表情包')
-  expect(figure.indexOf('learning-emoji-pick')).toBeGreaterThan(figure.indexOf('</button>'))
+  expect(markup.indexOf('learning-emoji-pick')).toBeGreaterThan(markup.indexOf('</figure>'))
 })
 
 test('等待登记、封禁与已审批状态都会出现在角标里', () => {
@@ -80,6 +81,6 @@ test('没有图片时不能编辑或审批，已是目标状态或提交中时�
 
 test('已通过的表情包卡片上「通过」不可用，「拒绝」仍可点', () => {
   const markup = renderRows([{ ...emoji, review: 'approved' }])
-  expect(markup).toMatch(/aria-label="通过表情包 #17" title="通过"[^>]*disabled=""/)
-  expect(markup).not.toMatch(/aria-label="拒绝表情包 #17" title="拒绝（弃用）"[^>]*disabled=""/)
+  expect(markup).toMatch(/title="通过" aria-label="通过表情包 #17"[^>]*disabled=""/)
+  expect(markup).not.toMatch(/title="拒绝（弃用）" aria-label="拒绝表情包 #17"[^>]*disabled=""/)
 })

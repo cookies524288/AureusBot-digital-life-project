@@ -7,7 +7,6 @@ import { learningError, readWorkbenchIds, workbenchIdsKey } from '../api'
 import { useLearningSearchParams } from '../learning-search'
 import { TextLearningPanel } from './text-learning-panel'
 import { learningKinds } from './text-learning-data'
-import '../learning.css'
 
 const workbenchIdIntervalMs = 1000
 
@@ -32,6 +31,9 @@ export function WorkbenchIdStatus() {
 
   const status = result.data
   const running = !!status && !status.error && !status.finished
+  if (status?.finished && !status.error && !result.isError) {
+    return <p className="learning-workbench-ready" role="status">工作台 ID 整理完成（{status.done} / {status.total}）</p>
+  }
   return <Card aria-label="工作台 ID 整理状态"><Stack gap="sm">
     <div className="learning-section-head">
       <h2>工作台 ID 整理</h2>
@@ -51,8 +53,7 @@ export function WorkbenchIdStatus() {
 export default function LearningOverview() {
   const [params, update] = useLearningSearchParams()
   const kind = params.get('learningKind') === 'jargon' ? 'jargon' : 'expression'
-  return <Stack gap="section">
-    <WorkbenchIdStatus />
+  return <Stack>
     <Card><Stack>
       <Inline gap="sm" justify="between" className="learning-toolbar">
         <div className="learning-section-head">
@@ -68,5 +69,6 @@ export default function LearningOverview() {
       <div hidden={kind !== 'expression'}><TextLearningPanel kind="expression" /></div>
       <div hidden={kind !== 'jargon'}><TextLearningPanel kind="jargon" /></div>
     </Stack></Card>
+    <WorkbenchIdStatus />
   </Stack>
 }

@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { Badge, Button, Card, Dialog, Disclosure, EmptyState, FormRow, Grid, Inline, Input, NoticeSurface, SearchField, Select, Stack, Textarea,
+import { Badge, Button, Card, Dialog, Disclosure, EmptyState, Field, FormRow, IconButton, Inline, Input, NoticeSurface, Select, Stack, Textarea,
   type StatusTone } from '../../../ui'
-import { Icon } from '../../../ui/icons/Icon'
 import { reviews, sorts, statuses, type Emoji, type Review, type Status } from './emoji-api'
-import { actionLabels, pageSizes, selectionLimit, useEmojiDetail, useEmojiEditor, useEmojiImage, useEmojiLongPress, useEmojiReview,
-  type CatalogAction, type EmojiCatalog } from './emoji-data'
+import { actionLabels, gridSizes, pageSizes, selectionLimit, useEmojiDetail, useEmojiEditor, useEmojiImage, useEmojiLongPress, useEmojiReview,
+  type CatalogAction, type EmojiCatalog, type EmojiView, type GridSize } from './emoji-data'
 
 const reviewTones = { unreviewed: 'neutral', approved: 'ok', rejected: 'danger' } as const satisfies Record<Review, StatusTone>
 
@@ -34,40 +33,41 @@ function EmojiStatus({ emoji }: { emoji: Emoji }) {
 }
 
 export function EmojiFilters({ catalog }: { catalog: EmojiCatalog }) {
-  const { filters, setFilter, search, setSearch } = catalog
+  const { filters, setFilter } = catalog
   const stats = catalog.stats.data?.data
   const formats = Object.entries(stats?.formats ?? {})
-  return <Stack gap="sm">
-    <div className="learning-emoji-search-row">
-      <SearchField aria-label="搜索表情包" placeholder="搜索标签、描述或哈希" value={search} onChange={event => setSearch(event.currentTarget.value)} />
-      <Button onClick={catalog.refresh}>刷新</Button>
-    </div>
-    <Grid minItemWidth="9rem" gap="sm">
-      <FormRow label="状态"><Select value={filters.status} onChange={event => setFilter('status', event.currentTarget.value as typeof filters.status)}>
-        <option value="all">全部{stats && ` (${stats.total})`}</option>
-        {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}{stats && ` (${stats[key as Status]})`}</option>)}
-      </Select></FormRow>
-      <FormRow label="审批"><Select value={filters.review} onChange={event => setFilter('review', event.currentTarget.value as typeof filters.review)}>
-        <option value="all">全部</option>
-        {Object.entries(reviews).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </Select></FormRow>
-      <FormRow label="格式"><Select value={filters.format} onChange={event => setFilter('format', event.currentTarget.value)}>
-        <option value="all">全部</option>
-        {filters.format !== 'all' && !formats.some(([format]) => format === filters.format) && <option value={filters.format}>{filters.format.toUpperCase()}</option>}
-        {formats.map(([format, count]) => <option key={format} value={format}>{format.toUpperCase()} ({count})</option>)}
-      </Select></FormRow>
-      <FormRow label="排序"><Select value={filters.sort} onChange={event => setFilter('sort', event.currentTarget.value as typeof filters.sort)}>
-        {Object.entries(sorts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </Select></FormRow>
-      <FormRow label="顺序"><Select value={filters.order} onChange={event => setFilter('order', event.currentTarget.value as typeof filters.order)}>
-        <option value="desc">倒序</option><option value="asc">正序</option>
-      </Select></FormRow>
-      <FormRow label="每页显示"><Select value={filters.size} onChange={event => setFilter('size', Number(event.currentTarget.value))}>
-        {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
-      </Select></FormRow>
-    </Grid>
-    {catalog.stats.error && <NoticeSurface tone="danger">{catalog.stats.error.message}</NoticeSurface>}
-  </Stack>
+  return <div className="learning-filters learning-emoji-filters">
+    <Field label="状态"><Select value={filters.status} onChange={event => setFilter('status', event.currentTarget.value as typeof filters.status)}>
+      <option value="all">全部{stats && ` (${stats.total})`}</option>
+      {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}{stats && ` (${stats[key as Status]})`}</option>)}
+    </Select></Field>
+    <Field label="审批"><Select value={filters.review} onChange={event => setFilter('review', event.currentTarget.value as typeof filters.review)}>
+      <option value="all">全部</option>
+      {Object.entries(reviews).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </Select></Field>
+    <Field label="格式"><Select value={filters.format} onChange={event => setFilter('format', event.currentTarget.value)}>
+      <option value="all">全部</option>
+      {filters.format !== 'all' && !formats.some(([format]) => format === filters.format) && <option value={filters.format}>{filters.format.toUpperCase()}</option>}
+      {formats.map(([format, count]) => <option key={format} value={format}>{format.toUpperCase()} ({count})</option>)}
+    </Select></Field>
+    <Field label="排序"><Select value={filters.sort} onChange={event => setFilter('sort', event.currentTarget.value as typeof filters.sort)}>
+      {Object.entries(sorts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </Select></Field>
+    <Field label="顺序"><Select value={filters.order} onChange={event => setFilter('order', event.currentTarget.value as typeof filters.order)}>
+      <option value="desc">倒序</option><option value="asc">正序</option>
+    </Select></Field>
+    <Field label="每页显示"><Select value={catalog.automatic ? 0 : filters.size} onChange={event => setFilter('size', Number(event.currentTarget.value))}>
+      <option value={0}>自动（适应窗口）</option>
+      {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
+    </Select></Field>
+    <Field label="表情包浏览方式"><Select value={catalog.view} onChange={event => catalog.setView(event.currentTarget.value as EmojiView)}>
+      <option value="auto">自动布局</option><option value="list">列表视图</option><option value="grid">网格视图</option>
+    </Select></Field>
+    {catalog.view !== 'list' && <Field label="表情包网格大小"><Select value={catalog.gridSize}
+      onChange={event => catalog.setGridSize(event.currentTarget.value as GridSize)}>
+      {Object.entries(gridSizes).map(([key, text]) => <option value={key} key={key}>{text}卡片</option>)}
+    </Select></Field>}
+  </div>
 }
 
 export function EmojiCoverage({ catalog }: { catalog: EmojiCatalog }) {
@@ -76,7 +76,8 @@ export function EmojiCoverage({ catalog }: { catalog: EmojiCatalog }) {
   return <Disclosure summary="向量覆盖与候选统计">
     <Stack gap="sm">
       <Inline gap="sm">
-        <Button onClick={catalog.loadCoverage} loading={catalog.coverage.isFetching}>{catalog.coverageRequested ? '刷新向量覆盖' : '查看向量覆盖'}</Button>
+        {catalog.coverageRequested ? <IconButton icon="refresh" label="刷新向量覆盖" onClick={catalog.loadCoverage} loading={catalog.coverage.isFetching} />
+          : <Button onClick={catalog.loadCoverage}>查看向量覆盖</Button>}
         {catalog.stats.data && <span>候选表情 {catalog.stats.data.data.candidate_count}</span>}
       </Inline>
       {catalog.coverage.error && <NoticeSurface tone="danger">{catalog.coverage.error.message}</NoticeSurface>}
@@ -109,15 +110,15 @@ function EmojiOriginal({ emoji }: { emoji: Emoji }) {
   </figure>
 }
 
-/** 矩阵里的方形图片框：图片按钮铺满，角标、勾选框和审批按钮作为兄弟节点浮在四角。 */
-function EmojiTile({ emoji, trigger, children }: {
-  emoji: Emoji; trigger: (preview: ReactNode) => ReactNode; children: ReactNode
+function EmojiTile({ emoji, trigger }: {
+  emoji: Emoji; trigger: ReturnType<typeof useEmojiLongPress>
 }) {
   const image = useEmojiImage(emoji, false)
   return <figure className="learning-emoji-frame" ref={image.container}>
-    {trigger(<EmojiPreview emoji={emoji} image={image} />)}
-    {children}
-    {image.error && <Button size="sm" className="learning-emoji-retry" onClick={() => void image.refetch()}>重试图片</Button>}
+    <Button className="learning-emoji-image-button" variant="ghost" aria-label={`查看表情包 #${emoji.id}`} {...trigger}>
+      <EmojiPreview emoji={emoji} image={image} />
+    </Button>
+    {image.error && <Button size="sm" onClick={() => void image.refetch()}>重试图片</Button>}
   </figure>
 }
 
@@ -140,50 +141,44 @@ function EmojiCard({ emoji, catalog, open, edit, refreshStats }: {
 }) {
   const selected = catalog.selected.has(emoji.id)
   const selectable = selected || catalog.selected.size < selectionLimit
-  const review = useEmojiReview(emoji, refreshStats)
+  const review = useEmojiReview(emoji, refreshStats, true)
   const trigger = useEmojiLongPress(() => { if (selectable) catalog.select([emoji], true) }, () => open(emoji.id))
   const disabled = approvalDisabled(emoji, review.isPending)
   return <Card className="learning-emoji-card" aria-label={`表情包 #${emoji.id}`} data-selected={selected ? 'true' : undefined}>
-    <EmojiTile emoji={emoji} trigger={preview => <Button className="learning-emoji-image-button" variant="ghost"
-      aria-label={`查看表情包 #${emoji.id}`} {...trigger}>{preview}</Button>}>
-      <div className="learning-emoji-badges"><EmojiStatus emoji={emoji} /></div>
-      <label className="learning-emoji-pick">
-        <Input type="checkbox" className="learning-emoji-pick-input" aria-label={`选择表情包 #${emoji.id}`} checked={selected}
-          disabled={!selectable} onChange={event => catalog.select([emoji], event.currentTarget.checked)} />
-      </label>
-      <div className="learning-emoji-actions" role="group" aria-label={`审批表情包 #${emoji.id}`} aria-busy={review.isPending || undefined}>
-        <Button size="sm" iconOnly aria-label={`编辑表情包 #${emoji.id}`} title="编辑" disabled={disabled.edit} onClick={() => edit(emoji)}>
-          <Icon name="edit" /></Button>
-        <Button size="sm" iconOnly variant="danger" aria-label={`拒绝表情包 #${emoji.id}`} title="拒绝（弃用）"
-          disabled={disabled.reject} onClick={() => review.mutate('rejected')}>
-          <Icon name="close" /></Button>
-        <Button size="sm" iconOnly variant="primary" aria-label={`通过表情包 #${emoji.id}`} title="通过"
-          disabled={disabled.approve} onClick={() => review.mutate('approved')}>
-          <Icon name="check" /></Button>
-      </div>
-    </EmojiTile>
-    <Stack gap="xs" className="learning-emoji-body">
+    <EmojiTile emoji={emoji} trigger={trigger} />
+    <Button className="learning-emoji-body" variant="ghost" onClick={() => open(emoji.id)} aria-label={`表情包 #${emoji.id} 完整信息`}>
       <span className="learning-emoji-title">{emoji.description || `表情包 #${emoji.id}`}</span>
-      {emoji.emotion && <span className="learning-emoji-emotion">{emoji.emotion}</span>}
-      <span className="learning-emoji-counts">收集 {emoji.query_count} 次 · 使用 {emoji.usage_count} 次</span>
-      {review.isError && <NoticeSurface tone="danger">{review.error.message}</NoticeSurface>}
-      {review.data?.message && <span role="status">{review.data.message}</span>}
-    </Stack>
+      <span className="learning-emoji-meta">
+        <EmojiStatus emoji={emoji} />
+        {emoji.emotion && <span>{emoji.emotion}</span>}
+        <span className="learning-emoji-counts">收集 {emoji.query_count} 次 · 使用 {emoji.usage_count} 次</span>
+      </span>
+    </Button>
+    <label className="learning-emoji-pick">
+      <Input type="checkbox" className="learning-emoji-pick-input" aria-label={`选择表情包 #${emoji.id}`} checked={selected}
+        disabled={!selectable} onChange={event => catalog.select([emoji], event.currentTarget.checked)} />
+    </label>
+    <div className="learning-emoji-actions" role="group" aria-label={`审批表情包 #${emoji.id}`} aria-busy={review.isPending || undefined}>
+      <IconButton icon="edit" label={`编辑表情包 #${emoji.id}`} title="编辑" disabled={disabled.edit} onClick={() => edit(emoji)} />
+      <IconButton icon="close" variant="danger" label={`拒绝表情包 #${emoji.id}`} title="拒绝（弃用）"
+        disabled={disabled.reject} onClick={() => review.mutate('rejected')} />
+      <IconButton icon="check" variant="primary" label={`通过表情包 #${emoji.id}`} title="通过"
+        disabled={disabled.approve} onClick={() => review.mutate('approved')} />
+    </div>
   </Card>
 }
-
-const gridWidths = { small: '8rem', medium: '9rem', large: '13rem' }
 
 export function EmojiRows({ catalog, open, edit, refreshStats }: {
   catalog: EmojiCatalog; open: (id: number) => void; edit: (emoji: Emoji) => void; refreshStats: () => void
 }) {
-  if (catalog.list.isPending) return <p className="learning-emoji-result-status" role="status">正在加载表情包…</p>
-  if (catalog.list.error) return <NoticeSurface tone="danger"><Inline>{catalog.list.error.message}
-    <Button onClick={catalog.refresh}>重试</Button></Inline></NoticeSurface>
-  if (!catalog.rows.length) return <EmptyState title="没有符合条件的表情包" description="调整筛选条件，或尝试更短的关键词。" />
-  return <Grid gap="sm" minItemWidth={gridWidths[catalog.gridSize]} className="learning-emoji-results" data-view={catalog.view} aria-label="表情包列表">
-    {catalog.rows.map(emoji => <EmojiCard key={emoji.id} emoji={emoji} catalog={catalog} open={open} edit={edit} refreshStats={refreshStats} />)}
-  </Grid>
+  return <div className="learning-emoji-results" ref={catalog.grid} data-view={catalog.view} data-size={catalog.gridSize}
+    style={catalog.layout && { gridTemplateRows: `repeat(${catalog.layout.rows}, minmax(0, 1fr))` }} aria-label="表情包列表">
+    {catalog.list.isPending ? <p role="status">正在加载表情包…</p>
+      : catalog.list.error ? <NoticeSurface tone="danger"><Inline>{catalog.list.error.message}
+        <Button onClick={catalog.refresh}>重试</Button></Inline></NoticeSurface>
+      : !catalog.rows.length ? <EmptyState title="没有符合条件的表情包" description="调整筛选条件，或尝试更短的关键词。" />
+      : catalog.rows.map(emoji => <EmojiCard key={emoji.id} emoji={emoji} catalog={catalog} open={open} edit={edit} refreshStats={refreshStats} />)}
+  </div>
 }
 
 function formatDate(timestamp: number | null) {
@@ -217,7 +212,7 @@ export function EmojiDetails({ id, close, edit, replace, maintain, refreshStats,
       </dl>
       <EmojiReview emoji={emoji} refreshStats={refreshStats} />
       <Inline gap="sm">
-        <Button onClick={() => edit(emoji)} disabled={!emoji.emoji_hash}>编辑</Button>
+        <IconButton icon="edit" label="编辑表情包" onClick={() => edit(emoji)} disabled={!emoji.emoji_hash} />
         {emoji.is_banned ? <Button onClick={() => maintain({ kind: 'restore', ids: [id] })}>{actionLabels.restore}</Button>
           : <Button onClick={() => maintain({ kind: 'ban', ids: [id] })} disabled={!emoji.emoji_hash}>{actionLabels.ban}</Button>}
         {!emoji.is_banned && !emoji.is_registered && <>

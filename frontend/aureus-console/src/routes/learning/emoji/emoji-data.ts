@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
+import { pushToast } from '../../../notices/toast'
 import { learningResourceKeys } from '../../../lib/query'
 import { useLearningSearchParams } from '../learning-search'
 import { batchDelete, deleteEmoji, editEmoji, emojiCoverage, emojiDetail, emojiImage, emojiStats, listEmojis,
@@ -43,15 +44,49 @@ const filterKeys = {
   format: 'emojiFormat', sort: 'emojiSort', order: 'emojiOrder',
 } satisfies Record<keyof Filters, string>
 
+// CSS owns the card dimensions. Measure the remaining space after the toolbar and pager.
+export function emojiPageLayout(columns: number, height: number, rowHeight: number, gap: number) {
+  const rows = Math.max(1, Math.floor((height + gap) / (rowHeight + gap)))
+  return { rows, capacity: Math.min(100, columns * rows) }
+}
+
 export function useEmojiCatalog() {
   const [params, updateSearch] = useLearningSearchParams()
   const filters = readEmojiFilters(params)
   const viewParam = params.get('emojiView')
   const view: EmojiView = viewParam === 'list' || viewParam === 'grid' ? viewParam : 'auto'
   const gridSize = filterValue(params.get('emojiGridSize'), gridSizes, 'medium')
+  const automatic = !pageSizes.includes(Number(params.get('emojiSize')))
+  const page = filters.page
+  const grid = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState<ReturnType<typeof emojiPageLayout>>()
+  useLayoutEffect(() => {
+    const element = grid.current
+    if (!automatic || !element) {
+      setLayout(undefined)
+      return
+    }
+    let previousCapacity = 0
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry.contentRect.width) return
+      const style = getComputedStyle(element)
+      const columns = style.gridTemplateColumns.split(' ').length
+      const next = emojiPageLayout(columns, entry.contentRect.height, parseFloat(style.gridAutoRows), parseFloat(style.rowGap))
+      // Keep the first visible result on screen when a resize changes the number of rows.
+      if (previousCapacity && previousCapacity !== next.capacity && page > 1) {
+        const target = Math.floor((page - 1) * previousCapacity / next.capacity) + 1
+        updateSearch(params => params.set('emojiPage', String(target)), true)
+      }
+      previousCapacity = next.capacity
+      setLayout(current => current?.capacity === next.capacity && current.rows === next.rows ? current : next)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [automatic, view, gridSize, page, updateSearch])
+  if (automatic && layout) filters.size = layout.capacity
   const setFilter = <Key extends keyof Filters>(key: Key, value: Filters[Key]) => updateSearch(next => {
     if (key !== 'page') next.delete('emojiPage')
-    if (value === '') next.delete(filterKeys[key])
+    if (value === '' || (key === 'size' && value === 0)) next.delete(filterKeys[key])
     else next.set(filterKeys[key], String(value))
   }, key === 'search')
   const [search, setSearch] = useState(filters.search)
@@ -66,7 +101,8 @@ export function useEmojiCatalog() {
     return () => window.clearTimeout(timer)
   }, [search, filters.search, setFilter])
   const list = useQuery({
-    queryKey: [...listKey, filters], queryFn: ({ signal }) => listEmojis(filters, signal), refetchInterval: refreshInterval,
+    queryKey: [...listKey, filters], enabled: !automatic || !!layout,
+    queryFn: ({ signal }) => listEmojis(filters, signal), refetchInterval: refreshInterval,
   })
   const stats = useQuery({ queryKey: statsKey, queryFn: ({ signal }) => emojiStats(signal), refetchInterval: refreshInterval })
   const [coverageRequested, setCoverageRequested] = useState(false)
@@ -90,9 +126,9 @@ export function useEmojiCatalog() {
     })
   }
   return {
-    filters, setFilter, search, setSearch, list, stats, rows, pages, selected, select, view, gridSize,
-    setView: (next: EmojiView) => updateSearch(params => { params.set('emojiView', next) }, true),
-    setGridSize: (next: GridSize) => updateSearch(params => { params.set('emojiGridSize', next) }, true),
+    grid, automatic, layout, filters, setFilter, search, setSearch, list, stats, rows, pages, selected, select, view, gridSize,
+    setView: (next: EmojiView) => updateSearch(params => { params.set('emojiView', next); params.delete('emojiPage') }, true),
+    setGridSize: (next: GridSize) => updateSearch(params => { params.set('emojiGridSize', next); params.delete('emojiPage') }, true),
     removeSelection: (ids: number[]) => setSelected(previous => new Map([...previous].filter(([id]) => !ids.includes(id)))),
     clearSelection: () => setSelected(new Map()),
     refresh: () => { void list.refetch(); void stats.refetch() }, coverage, coverageRequested,
@@ -103,19 +139,21 @@ export function useEmojiCatalog() {
 export type EmojiCatalog = ReturnType<typeof useEmojiCatalog>
 export const refreshEmojis = (client: QueryClient) => client.invalidateQueries({ queryKey: emojiKey })
 
-export function useEmojiReview(emoji: Emoji, refreshStats: () => void) {
+export function useEmojiReview(emoji: Emoji, refreshStats: () => void, notify = false) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (verdict: Verdict) => reviewEmoji(emoji.id, verdict),
     onSuccess: result => {
+      if (notify && result.message) pushToast(`#${emoji.id} · ${result.message}`, 'ok')
       const next = result.data
       client.setQueryData([...emojiKey, 'detail', emoji.id], result)
       client.setQueriesData<Awaited<ReturnType<typeof listEmojis>>>({ queryKey: listKey }, page => page && {
         ...page, data: page.data.map(row => row.id === next.id ? next : row),
       })
-      void client.invalidateQueries({ queryKey: listKey, refetchType: 'none' })
+      void client.invalidateQueries({ queryKey: listKey })
       refreshStats()
     },
+    onError: error => { if (notify) pushToast(`#${emoji.id} · ${error.message}`, 'error') },
   })
 }
 

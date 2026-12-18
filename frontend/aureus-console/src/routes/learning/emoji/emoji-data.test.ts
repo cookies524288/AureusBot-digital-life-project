@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ApiError } from '../../../lib/api'
 import { confirmReplacement, listEmojis, maintainThumbnails, replacementChoices, reviewEmoji, suggestReplacement, type Emoji } from './emoji-api'
-import { maintainCatalog, makeEmojiPatch, readEmojiFilters, submitUploads, uploadProblem } from './emoji-data'
+import { emojiPageLayout, maintainCatalog, makeEmojiPatch, readEmojiFilters, submitUploads, uploadProblem } from './emoji-data'
 
 const emoji: Emoji = {
   id: 17, entry_key: `asset:${'a'.repeat(64)}`, emoji_hash: 'a'.repeat(64), format: 'png', description: '合成表情',
@@ -99,4 +99,11 @@ describe('表情工作台请求与状态', () => {
       message: '登记完成 1 项', succeeded: [17], failed: [{ id: 18, message: '登记容量已满。' }],
     })
   })
+})
+
+test('Automatic page sizes use complete rows with gaps and the server limit', () => {
+  expect(emojiPageLayout(5, 514, 252, 10)).toEqual({ rows: 2, capacity: 10 })
+  expect(emojiPageLayout(5, 513, 252, 10)).toEqual({ rows: 1, capacity: 5 })
+  expect(emojiPageLayout(1, 120, 160, 10)).toEqual({ rows: 1, capacity: 1 })
+  expect(emojiPageLayout(8, 2600, 120, 10).capacity).toBe(100)
 })
