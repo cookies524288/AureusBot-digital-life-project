@@ -464,7 +464,9 @@ async def _take_in_perceptions(
             and verified
             and self._social_observation_allowed(key)
         ):
-            await self._initiative.note_user_message_async(record.timestamp, target_key)
+            await self._initiative.note_user_message_async(
+                record.timestamp, target_key, original=inbox_message
+            )
         if (
             self._social_observer is not None
             and person is not None
@@ -520,9 +522,14 @@ async def _take_in_perceptions(
             and (verified or self._people is None)
             and perception.trust is TrustLevel.VERIFIED_USER
             and (perception.route is None or perception.route.kind == "private")
+            and (inbox_message is None or self._social_observation_allowed(key))
         ):
-            self._last_user_contact = perception
-            await self._initiative.note_user_message_async(record.timestamp)
+            if record.timestamp <= self._clock.now() and (
+                self._last_user_contact_at is None or record.timestamp >= self._last_user_contact_at
+            ):
+                self._last_user_contact = perception
+                self._last_user_contact_at = record.timestamp
+            await self._initiative.note_user_message_async(record.timestamp, original=inbox_message)
     if received_for_residence and inbox is not None and inbox.residence is residence:
         inbox.renew(self._clock.now())
 

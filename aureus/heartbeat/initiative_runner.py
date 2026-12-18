@@ -11,14 +11,17 @@ from aureus.common import BudgetCalendar, InitiativeConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.clock import Clock
 from aureus.feedback import PRIOR_CONFIDENCE, PROACTIVE_CONTACT, FeedbackStore, Outcome
+from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.events import (
     EVENT_INITIATIVE_CONSIDERED,
     EVENT_INITIATIVE_RESULT,
     EVENT_MESSAGE,
 )
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
+from aureus.heartbeat.inbox_contact import InitiativeContacts
+from aureus.heartbeat.inbox_store import InboxMessage
 from aureus.heartbeat.initiative import USER_TARGET, InitiativeDecision, InitiativeState
-from aureus.heartbeat.initiative_history import read_initiative_history
+from aureus.heartbeat.initiative_history import InitiativeHistory, read_initiative_histories
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planning import InitiativePlan
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
@@ -60,6 +63,7 @@ class InitiativeTracker:
         self._targets: dict[str, InitiativeState] = {}
         self._last_send: datetime | None = None
         self._restored = False
+        self._contacts: InitiativeContacts | None = None
         self._blocked_by = ""
 
     @property
@@ -72,27 +76,58 @@ class InitiativeTracker:
         """这一拍已恢复历史且没有读写失败时才允许考虑。"""
         return self.enabled and self._restored and not self.failed
 
-    def restore(self, now: datetime) -> None:
-        """只恢复消息已有的事实；反馈缺失不重建，首条来信按原窗口判定。"""
-        try:
-            history = read_initiative_history(self._timeline, self._calendar, now, self.config)
-            self.state = history.state
-            self._last_send = history.last_send
+    def _read(self, now: datetime) -> dict[str, InitiativeHistory]:
+        return read_initiative_histories(
+            self._timeline, self._calendar, now, self.config, self._contacts
+        )
+
+    def _adopt(self, now: datetime, histories: dict[str, InitiativeHistory]) -> None:
+        self.state = histories[USER_TARGET].state
+        self._last_send = histories[USER_TARGET].last_send
+        for key, history in histories.items():
+            if key != USER_TARGET:
+                self._targets[key] = history.state
             if history.message is not None:
-                self._messages[USER_TARGET] = history.message
-            self._day = self._calendar.day_of(now)
-            self._restored = True
-            if history.answer_at is not None:
-                self.note_user_message(history.answer_at)
+                self._messages[key] = history.message
+        self._day = self._calendar.day_of(now)
+        self._restored = True
+
+    def restore(self, now: datetime, contacts: InitiativeContacts | None = None) -> None:
+        """Restore state and settle original replies during synchronous wake-up."""
+        self._contacts = contacts
+        try:
+            histories = self._read(now)
+            self._adopt(now, histories)
+            for key, history in histories.items():
+                if history.answer_at is not None and history.message is not None:
+                    self._finish(
+                        answered=history.answer_at - history.message.timestamp
+                        < self._answer_window(key),
+                        key=key,
+                    )
+                    self._update_target(key, unanswered_streak=0)
         except Exception:
             self.failed = True
             logger.exception("主动联系的历史读不了，这一拍不主动")
 
-    def begin_beat(self, now: datetime) -> None:
+    async def restore_async(self, now: datetime, contacts: InitiativeContacts | None) -> None:
+        """Keep reads and settlement writes off the production heartbeat loop."""
+        self._contacts = contacts
+        try:
+            histories = await self._timeline.async_read(self._read, now)
+            self._adopt(now, histories)
+            for key, history in histories.items():
+                if history.answer_at is not None:
+                    await self.note_user_message_async(history.answer_at, key)
+        except Exception:
+            self.failed = True
+            logger.exception("主动联系的历史读不了，这一拍不主动")
+
+    async def begin_beat(self, now: datetime) -> None:
         """每拍重置故障标记，跨预算日清次数；未读到历史时再尝试读取。"""
         self.failed = False
         if not self._restored:
-            self.restore(now)
+            await self.restore_async(now, self._contacts)
         day = self._calendar.day_of(now)
         if self._day != day:
             self.state = replace(self.state, contacts_today=0)
@@ -117,23 +152,10 @@ class InitiativeTracker:
         )
 
     def target_state(self, key: str, now: datetime) -> InitiativeState:
-        """为首次见到的目标读取已有主动记录。"""
+        """All targets in the bounded history window were loaded together at wake-up."""
         if key == USER_TARGET:
             return self.state
-        if key not in self._targets:
-            history = read_initiative_history(self._timeline, self._calendar, now, self.config, key)
-            self._targets[key] = history.state
-            if history.message is not None:
-                self._messages[key] = history.message
-            if history.answer_at is not None and history.message is not None:
-                self._finish(
-                    answered=(
-                        history.answer_at - history.message.timestamp < self._answer_window(key)
-                    ),
-                    key=key,
-                )
-                self._update_target(key, unanswered_streak=0)
-        return self._targets[key]
+        return self._targets.get(key, InitiativeState())
 
     def _update_target(self, key: str, **updates: Any) -> None:
         if key == USER_TARGET:
@@ -340,6 +362,8 @@ class InitiativeTracker:
     def note_user_message(self, now: datetime) -> None:
         """用户开口立即清退避；有等待时按消息时刻判定，边界算窗口外。"""
         pending = self.state.pending_since
+        if pending is not None and now < pending:
+            return
         if pending is not None:
             self._finish(answered=now - pending < timedelta(hours=self.config.answer_window_hours))
         self.state = replace(self.state, unanswered_streak=0)
@@ -353,11 +377,32 @@ class InitiativeTracker:
                 )
                 await wait_for_cleanup(task)
 
-    async def note_user_message_async(self, now: datetime, key: str = USER_TARGET) -> None:
+    async def note_user_message_async(
+        self, now: datetime, key: str = USER_TARGET, *, original: InboxMessage | None = None
+    ) -> None:
         """来信收取时按原件时间结算回应，并等待已开始的收尾结束。"""
         if key != USER_TARGET and key not in self._targets:
-            return  # 重启后的首条来信已落盘，随后恢复这一目标时会读出。
-        pending = self.target_state(key, now).pending_since
+            return
+        state = self.target_state(key, now)
+        pending = state.pending_since
+        since = pending or state.last_sent_at
+        if original is not None:
+            arrived = original.received_at or original.timestamp
+            if self._clock is not None and max(arrived, now) > self._clock.now():
+                return
+            if (
+                pending
+                and key != USER_TARGET
+                and record_route(self._messages[key]) != original.conversation
+            ):
+                return
+            if since is not None:
+                if arrived <= since:
+                    return
+                if original.perception.source_timestamp == int(since.timestamp()):
+                    now = max(now, since)
+        if since is not None and now < since:
+            return
         if pending is None:
             self._update_target(key, unanswered_streak=0)
             return

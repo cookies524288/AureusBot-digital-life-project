@@ -25,11 +25,12 @@ from aureus.heartbeat.events import (
     EVENT_SHUT_DOWN,
     EVENT_WOKE_UP,
 )
+from aureus.heartbeat.heartbeat_idle_tasks import initiative_route_allowed
 from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
 from aureus.heartbeat.inbox_attention import (
     SELECTION_TASK,
 )
-from aureus.heartbeat.inbox_contact import restore_last_user_contact
+from aureus.heartbeat.inbox_contact import InitiativeContacts, restore_last_user_contact
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     MessageKind,
@@ -84,6 +85,12 @@ async def run(self: Heartbeat, *, finalize: bool = True) -> None:
     await wait_for_cleanup(
         asyncio.create_task(asyncio.to_thread(reconcile_incomplete_replies, self._timeline, cutoff))
     )
+    contacts = _restore_state(self, now)
+    if contacts is not None:
+        self._last_user_contact, self._last_user_contact_at = await self._timeline.async_read(
+            restore_last_user_contact, self._timeline, contacts, now
+        )
+    await self._initiative.restore_async(self._clock.now(), contacts)
     _finish_wake(self, now, downtime)
     reason = SHUTDOWN_REQUESTED
     async with finish_after(lambda: self.shut_down(reason, finalize=finalize)):
@@ -143,6 +150,12 @@ def wake_up(self: Heartbeat) -> Downtime:
     reconcile_incomplete_replies(
         self._timeline, now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
     )
+    contacts = _restore_state(self, now)
+    if contacts is not None:
+        self._last_user_contact, self._last_user_contact_at = restore_last_user_contact(
+            self._timeline, contacts, now
+        )
+    self._initiative.restore(self._clock.now(), contacts)
     return _finish_wake(self, now, downtime)
 
 
@@ -167,16 +180,21 @@ def _begin_wake(self: Heartbeat) -> tuple[datetime, Downtime]:
     return now, downtime
 
 
-def _finish_wake(self: Heartbeat, now: datetime, downtime: Downtime) -> Downtime:
+def _restore_state(self: Heartbeat, now: datetime) -> InitiativeContacts | None:
     self._record_identity_changes()
     self._restore_hormones(now)
     self._conversation.restore_monologue(now)
     self._boredom_stimulation.restore()
     if self._people is not None:
-        self._last_user_contact = restore_last_user_contact(
-            self._timeline, self._people, channels=self._sinks
+        return InitiativeContacts(
+            self._people,
+            self._platform_inbox.store if self._platform_inbox is not None else None,
+            lambda key: initiative_route_allowed(self, key),
         )
-    self._initiative.restore(self._clock.now())
+    return None
+
+
+def _finish_wake(self: Heartbeat, now: datetime, downtime: Downtime) -> Downtime:
     if self._platform_inbox is not None:
         self._platform_inbox.restore()
     elif self._people_attention is not None:

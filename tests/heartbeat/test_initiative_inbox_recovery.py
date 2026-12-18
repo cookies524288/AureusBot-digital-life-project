@@ -1,0 +1,237 @@
+"""Restart contact and settlement checks using real inbox and timeline tables."""
+
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from aureus.heartbeat import EVENT_INITIATIVE_RESULT, EVENT_MESSAGE, Perception, TrustLevel
+from aureus.heartbeat.inbox_attention import InboxAttention
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.perception import MessageComponent, MessageRoute
+from aureus.heartbeat.proactive_candidates import group_target
+from aureus.timeline import ActorType, VisibilityScope
+from tests.heartbeat.test_initiative_flow import Env, env
+from tests.heartbeat.test_judging_flow import CHANNEL, Rig
+
+__all__ = ["env"]
+pytestmark = pytest.mark.asyncio
+
+
+def _setup(env: Env) -> tuple[Rig, InboxStore]:
+    rig = env.build(wake=False)
+    env.people.ensure_user("阿明", [("qq", "owner")])
+    store = InboxStore(env.path / "aureus.db", env.clock)
+    heart = rig.heartbeat
+    heart.attach_channel("qq", rig.sent.append)
+    heart._platform_inbox = InboxAttention(
+        store,
+        rig.timeline,
+        env.people,
+        env.people.user_accounts(),
+        enabled=False,
+        read_limit=10,
+        clock=env.clock,
+        residence_seconds=0,
+        mention_pull_enabled=False,
+    )
+    heart.set_inbox_route_filter(lambda key: key.account_id == "bot")
+    return rig, store
+
+
+def _incoming(who: str, ref: str, *, group: bool = False) -> Perception:
+    return Perception(
+        "qq",
+        who,
+        ref,
+        VisibilityScope.GROUP if group else VisibilityScope.PRIVATE,
+        TrustLevel.VERIFIED_USER if who == "owner" and not group else TrustLevel.VERIFIED_CONTACT,
+        MessageRoute("bot", "group" if group else "private", "room" if group else who, ref),
+    )
+
+
+@pytest.mark.parametrize("mode", ["qq", "local", "blocked", "recalled", "backlog"])
+async def test_restart_uses_latest_available_bound_private_original(env: Env, mode: str) -> None:
+    rig, store = _setup(env)
+    start = env.clock.now()
+    env.clock.advance(timedelta(minutes=1))
+    rig.timeline.append(
+        EVENT_MESSAGE,
+        "本地",
+        ActorType.USER,
+        "local",
+        visibility=VisibilityScope.USER_ONLY,
+        metadata={"channel": CHANNEL, "trust": TrustLevel.VERIFIED_USER},
+    )
+    env.clock.advance(timedelta(minutes=1))
+    valid = _incoming("owner", "valid")
+    if mode == "backlog":
+        valid = replace(valid, source_timestamp=int(start.timestamp()))
+    row = store.add(valid)
+    assert row is not None
+    if mode == "recalled":
+        store.mark_recalled(row.conversation, "valid")
+    if mode == "blocked":
+        rig.heartbeat.set_inbox_route_filter(lambda _: False)
+    env.clock.advance(timedelta(minutes=1))
+    store.add(
+        replace(_incoming("owner", "reaction"), components=(MessageComponent("reaction", 0),))
+    )
+    store.add(
+        replace(
+            _incoming("owner", "temp"),
+            route=MessageRoute("bot", "private", "owner", "temp", "room"),
+        )
+    )
+    store.add(
+        replace(
+            _incoming("owner", "other"), route=MessageRoute("another", "private", "owner", "other")
+        )
+    )
+    store.add(replace(_incoming("stranger", "spoof"), trust=TrustLevel.VERIFIED_USER))
+    store.add(_incoming("owner", "chat", group=True))
+    if mode == "local":
+        rig.timeline.append(
+            EVENT_MESSAGE,
+            "本地更新",
+            ActorType.USER,
+            "local",
+            visibility=VisibilityScope.USER_ONLY,
+            metadata={"channel": CHANNEL, "trust": TrustLevel.VERIFIED_USER},
+        )
+    rig.heartbeat.wake_up()
+    restored = rig.heartbeat._last_user_contact
+    assert restored is not None
+    assert restored.content == (
+        "valid" if mode == "qq" else "本地更新" if mode == "local" else "本地"
+    )
+
+
+@pytest.mark.parametrize("kind", ["user", "friend", "group"])
+@pytest.mark.parametrize("when", ["before_restart", "live", "boundary"])
+async def test_first_real_response_settles_once_per_target(env: Env, kind: str, when: str) -> None:
+    rig, store = _setup(env)
+    who = "owner" if kind == "user" else "friend"
+    person = env.people.find("qq", "owner") if kind == "user" else env.people.meet("qq", who)
+    assert person
+    response = _incoming(who, "response", group=kind == "group")
+    route = ConversationKey.from_perception(response)
+    target = (
+        group_target(route)
+        if kind == "group"
+        else "user"
+        if kind == "user"
+        else f"friend:{person.id}"
+    )
+    sent = rig.timeline.append(
+        EVENT_MESSAGE,
+        "最近怎么样",
+        ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={
+            "initiative": True,
+            "initiative_target": target,
+            "channel": "qq",
+            "account_id": route.account_id,
+            "recipient_id": route.recipient_id,
+            "message_type": route.kind,
+            "person_id": None if kind == "group" else person.id,
+        },
+    )
+    env.clock.advance(timedelta(minutes=5))
+    old = int((sent.timestamp - timedelta(minutes=1)).timestamp())
+    stale = store.add(replace(_incoming(who, "old", group=kind == "group"), source_timestamp=old))
+    assert stale is not None
+    store.add(
+        replace(
+            _incoming(who, "reaction", group=kind == "group"),
+            components=(MessageComponent("reaction", 0),),
+        )
+    )
+    store.add(
+        replace(_incoming(who, "unknown", group=kind == "group"), trust=TrustLevel.UNVERIFIED)
+    )
+    store.add(replace(_incoming(who, "self", group=kind == "group"), sender_id="bot"))
+    store.add(_incoming(who, "withdrawn", group=kind == "group"))
+    store.mark_recalled(route, "withdrawn")
+    if when == "live":
+        rig.heartbeat.wake_up()
+        rig.heartbeat._submit_inbox([stale])
+        await rig.heartbeat._take_in_perceptions()
+        assert not rig.records(EVENT_INITIATIVE_RESULT)
+    env.clock.advance(timedelta(minutes=355 if when == "boundary" else 55))
+    first = store.add(response)
+    assert first
+    if when != "live":
+        env.clock.advance(timedelta(hours=7))
+        store.add(_incoming(who, "late", group=kind == "group"))
+        rig.heartbeat.wake_up()
+    else:
+        rig.heartbeat._submit_inbox([first])
+        await rig.heartbeat._take_in_perceptions()
+    [result] = rig.records(EVENT_INITIATIVE_RESULT)
+    assert result.metadata["answered"] is (when != "boundary")
+    assert result.metadata["message_id"] == sent.id
+    assert result.metadata.get("initiative_target", "user") == target
+    assert rig.heartbeat._initiative.state.contacts_today == 1
+    await rig.heartbeat.shut_down()
+    restarted, _ = _setup(env)
+    restarted.heartbeat.wake_up()
+    assert len(restarted.records(EVENT_INITIATIVE_RESULT)) == 1
+    state = restarted.heartbeat._initiative.target_state(target, env.clock.now())
+    assert state.pending_since is None and state.unanswered_streak == 0
+
+
+async def test_old_qq_backfill_does_not_displace_a_newer_live_contact(env: Env) -> None:
+    rig, store = _setup(env)
+    rig.heartbeat.wake_up()
+    env.clock.advance(timedelta(minutes=5))
+    old = int(env.clock.now().timestamp())
+    env.clock.advance(timedelta(minutes=1))
+    await rig.exchange("本地更新")
+    stale = store.add(replace(_incoming("owner", "迟到"), source_timestamp=old))
+    assert stale
+    rig.heartbeat._submit_inbox([stale])
+    await rig.heartbeat._take_in_perceptions()
+    contact = rig.heartbeat._last_user_contact
+    assert contact is not None and contact.channel == CHANNEL
+
+
+@pytest.mark.parametrize("mode", ["async", "live", "blocked", "future", "queued"])
+async def test_send_second_requires_actual_later_receipt_and_current_route(
+    env: Env, mode: str
+) -> None:
+    rig, store = _setup(env)
+    env.clock.advance(timedelta(microseconds=300000))
+    stamp = int(env.clock.now().timestamp())
+    incoming = replace(_incoming("owner", "同秒"), source_timestamp=stamp + int(mode == "future"))
+    if mode == "queued":
+        store.add(incoming)
+    sent = rig.timeline.append(
+        EVENT_MESSAGE,
+        "最近怎么样",
+        ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={"initiative": True, "initiative_target": "user", "channel": "qq"},
+    )
+    if mode == "live":
+        rig.heartbeat.wake_up()
+    env.clock.advance(timedelta(microseconds=100000))
+    if mode == "blocked":
+        rig.heartbeat.set_inbox_route_filter(lambda _: False)
+    if mode != "queued":
+        row = store.add(incoming)
+        assert row
+        if mode == "live":
+            rig.heartbeat._submit_inbox([row])
+            await rig.heartbeat._take_in_perceptions()
+    if mode == "async":
+        rig.heartbeat.request_stop()
+        await rig.heartbeat.run()
+    elif mode != "live":
+        rig.heartbeat.wake_up()
+    results = rig.records(EVENT_INITIATIVE_RESULT)
+    if mode in ("live", "async"):
+        assert [r.metadata for r in results] == [{"answered": True, "message_id": sent.id}]
+    else:
+        assert not results

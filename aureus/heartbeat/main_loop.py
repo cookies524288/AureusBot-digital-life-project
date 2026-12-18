@@ -314,6 +314,7 @@ class Heartbeat:
         self._stress_alarmed = False  # 这一轮压力偏高的自检通知发过了
         self._stress_lowering = False  # 压力偏高，回复做法降一档中（D70），回落有滞后
         self._last_user_contact: Perception | None = None  # 自检通知发往的地方
+        self._last_user_contact_at: datetime | None = None
         self._observer = CognitiveObserver(clock, feedback)
         self._judge = judge
         self._hormones = hormones
@@ -813,7 +814,7 @@ class Heartbeat:
             thought_slot.take_maintenance_task(self, pending_cancel)
         if self._maintenance_paused or self._maintenance_task is not None:
             return
-        self._initiative.begin_beat(self._clock.now())
+        await self._initiative.begin_beat(self._clock.now())
         self._exploration.begin_beat(self._clock.now())
         await self._watch_emergency_stop()
         inbox = self._platform_inbox

@@ -5,6 +5,8 @@ from datetime import datetime
 
 from aureus.common import BudgetCalendar, InitiativeConfig
 from aureus.heartbeat import events
+from aureus.heartbeat.inbox_contact import InitiativeContacts
+from aureus.heartbeat.inbox_projection import effective_message_time
 from aureus.heartbeat.initiative import USER_TARGET, InitiativeState
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
 
@@ -29,6 +31,18 @@ def read_initiative_history(
     target_key: str = USER_TARGET,
 ) -> InitiativeHistory:
     """消息就是联系凭据；考虑记录只用于恢复上次考虑的时刻（D78）。"""
+    histories = read_initiative_histories(timeline, calendar, now, config)
+    return histories.get(target_key, InitiativeHistory(InitiativeState()))
+
+
+def read_initiative_histories(
+    timeline: TimelineDatabase,
+    calendar: BudgetCalendar,
+    now: datetime,
+    config: InitiativeConfig,
+    contacts: InitiativeContacts | None = None,
+) -> dict[str, InitiativeHistory]:
+    """Restore the same bounded window for all targets, including quiet conversations."""
     messages = timeline.query(
         TimelineQuery(
             event_type=events.EVENT_MESSAGE,
@@ -46,36 +60,98 @@ def read_initiative_history(
             event_type=events.EVENT_INITIATIVE_CONSIDERED, latest=True, limit=_RESTORE_LIMIT
         )
     )
-    answers = timeline.query(
-        TimelineQuery(
-            event_type=events.EVENT_MESSAGE,
-            actor_type=ActorType.USER if target_key == USER_TARGET else None,
-            metadata={} if target_key == USER_TARGET else {"initiative_target": target_key},
-            since_id=messages[0].id if messages else 0,
-            without_metadata=("initiative", "qq_social_notice"),
-            latest=True,
-        )
-    )
-    latest_user_id = answers[-1].id if answers else 0
-    targets = [message for message in messages if _target_key(message) == target_key]
-    target_results = [result for result in results if _target_key(result) == target_key]
     last_send = next(
         (entry.timestamp for entry in reversed(considered) if entry.metadata.get("sent") is True),
         None,
     )
-    considered = [entry for entry in considered if _target_key(entry) == target_key]
-    streak = 0
-    for result in reversed(target_results):
-        if result.metadata["message_id"] < latest_user_id or result.metadata["answered"]:
-            break
-        streak += 1
-    settled = {result.metadata["message_id"] for result in results}
-    pending = targets[-1] if targets and targets[-1].id not in settled else None
-    answer = next((item for item in answers if pending is not None and item.id > pending.id), None)
     day = calendar.day_of(now)
     count = sum(calendar.day_of(message.timestamp) == day for message in messages)
     if len(messages) == _RESTORE_LIMIT and calendar.day_of(messages[0].timestamp) == day:
         count = max(count, config.max_per_day)
+    keys = dict.fromkeys([USER_TARGET, *map(_target_key, messages + considered + results)])
+    return {
+        key: _history_for(
+            timeline,
+            now,
+            key,
+            contacts,
+            [message for message in messages if _target_key(message) == key],
+            [result for result in results if _target_key(result) == key],
+            [entry for entry in considered if _target_key(entry) == key],
+            count,
+            last_send,
+        )
+        for key in keys
+    }
+
+
+def _history_for(
+    timeline: TimelineDatabase,
+    now: datetime,
+    target_key: str,
+    contacts: InitiativeContacts | None,
+    targets: list[TimelineRecord],
+    target_results: list[TimelineRecord],
+    considered: list[TimelineRecord],
+    count: int,
+    last_send: datetime | None,
+) -> InitiativeHistory:
+    settled = {result.metadata["message_id"] for result in target_results}
+    pending = targets[-1] if targets and targets[-1].id not in settled else None
+    by_id = {message.id: message for message in targets}
+    answers: list[TimelineRecord] = []
+    if targets and (target_key == USER_TARGET or contacts is None or contacts.inbox is None):
+        query = TimelineQuery(
+            event_type=events.EVENT_MESSAGE,
+            actor_type=ActorType.USER if target_key == USER_TARGET else ActorType.PERSON,
+            metadata={} if target_key == USER_TARGET else {"initiative_target": target_key},
+            since_id=targets[0].id,
+            without_metadata=("initiative", "qq_social_notice"),
+            latest=True,
+        )
+        answers = timeline.query(query)
+        if pending and len(answers) == query.limit and answers[0].id > pending.id:
+            answers.extend(
+                timeline.query(query.model_copy(update={"since_id": pending.id, "latest": False}))
+            )
+        answers = [
+            answer
+            for answer in answers
+            if answer.timestamp <= now
+            and effective_message_time(answer) <= now
+            and (contacts is None or target_key != USER_TARGET or contacts.local_contact(answer))
+        ]
+    # Group outcomes never create personal backoff, as in the live settlement path.
+    if target_key.startswith("group:"):
+        target_results = []
+    latest = (
+        contacts.inbox_contact(now, target_key, targets[0], latest=True)
+        if contacts and targets and target_results and not target_results[-1].metadata["answered"]
+        else None
+    )
+    streak = 0
+    for result in reversed(target_results):
+        sent = by_id.get(result.metadata["message_id"])
+        if result.metadata["answered"] or (
+            sent
+            and (
+                (latest and latest.timestamp > sent.timestamp)
+                or any(
+                    a.id > sent.id and effective_message_time(a) >= sent.timestamp for a in answers
+                )
+            )
+        ):
+            break
+        streak += 1
+    response_times: list[datetime] = []
+    if pending:
+        response_times = [
+            effective_message_time(a)
+            for a in answers
+            if a.id > pending.id and effective_message_time(a) >= pending.timestamp
+        ]
+        if contacts and (first := contacts.inbox_contact(now, target_key, pending, latest=False)):
+            response_times.append(max(first.timestamp, pending.timestamp))
     return InitiativeHistory(
         InitiativeState(
             contacts_today=count,
@@ -97,7 +173,7 @@ def read_initiative_history(
             ),
         ),
         pending,
-        answer.timestamp if answer is not None else None,
+        min(response_times, default=None),
         last_send,
     )
 

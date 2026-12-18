@@ -318,6 +318,57 @@ class InboxQueries:
 
     _path: Path
 
+    def private_routes(self, platform: str, recipient_id: str) -> list[ConversationKey]:
+        """List only ordinary private routes for the currently bound recipient."""
+        with closing(open_connection(self._path, read_only=True)) as database:
+            rows = database.execute(
+                "SELECT * FROM inbox_conversations WHERE platform = ? AND kind = 'private' "
+                "AND recipient_id = ? AND temporary_group_id = '' AND account_id != ''",
+                (platform, recipient_id),
+            )
+            return [_conversation(row) for row in rows]
+
+    def initiative_contact(
+        self,
+        key: ConversationKey,
+        trust: TrustLevel,
+        now: datetime,
+        *,
+        since: datetime | None = None,
+        latest: bool = False,
+    ) -> InboxMessage | None:
+        """Read one authenticated original on this route, ordered by source time."""
+        order = "DESC" if latest else "ASC"
+        cutoff = since.isoformat() if since else None
+        with closing(open_connection(self._path, read_only=True)) as database:
+            # Sort only source times and IDs within the indexed route. QQ timestamps have
+            # second precision, so use receipt time to disambiguate the send second.
+            row = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY} AND m.id = (
+                    SELECT i.id FROM inbox_messages i WHERE i.conversation_id = c.id
+                    AND i.direction = 'incoming' AND i.trust = ? AND i.sender_id != ''
+                    AND i.sender_id != c.account_id
+                    AND (c.kind = 'group' OR i.sender_id = c.recipient_id)
+                    AND i.timestamp <= ? AND COALESCE(i.received_at, i.timestamp) <= ?
+                    AND (? IS NULL OR ((i.timestamp >= ? OR i.source_timestamp = ?)
+                         AND COALESCE(i.received_at, i.timestamp) > ?))
+                    AND (instr(i.components, '"reaction"') = 0 OR NOT EXISTS (
+                         SELECT 1 FROM json_each(i.components)
+                         WHERE json_extract(value, '$.kind') = 'reaction'))
+                    ORDER BY i.timestamp {order}, i.id {order} LIMIT 1)""",
+                (
+                    *key.parameters(),
+                    trust,
+                    now.isoformat(),
+                    now.isoformat(),
+                    cutoff,
+                    cutoff,
+                    int(since.timestamp()) if since else None,
+                    cutoff,
+                ),
+            ).fetchone()
+        return _message(row) if row else None
+
     def get_visible_attachment(
         self, conversation: ConversationKey, identifier: int, position: int
     ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:
