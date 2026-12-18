@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Topic-based recall across group pages | D416 | [3.255](tasks/3.255.md) |
 | Social evidence, group recall and learning eligibility | D415 | [3.255](tasks/3.255.md) |
 | Person clues and rolling summary recovery | D414 | [3.254](tasks/3.254.md) |
 | QQ Zone publishing, freshness and directed replies | D413 | [3.253](tasks/3.253.md) |
@@ -135,3 +136,7 @@ Keep D385 immediate invalidation. A global exclusion can hide a summary indefini
 ### D415 · Verify relationship, recall and learning inputs at their point of use (2026-12-18)
 
 Apply D295 to the verified participant and original message. A group destination cannot stand for a personal account. Apply D354 to every personal claim supporting an automatically selected paragraph, including vector matches. Keep D402 when a group reply selects one speaker. Under D167, D337 and D410, later compaction must not enroll skipped or cleared samples. Check changing eligibility during processing and validate learned expressions at the same boundaries as jargon. Preserve valid independent evidence and keep historical records. See [3.255](tasks/3.255.md).
+
+### D416 · Keep people available across group pages (2026-12-18)
+
+The maintainer chose topic-based automatic recall for every known person and continuity across page changes. This supersedes the current-page person restrictions in D339, D354, D414 and D415. A page describes what is on screen. It cannot determine whom Aureus knows. Allow relevant memories from absent people in group conversation. Keep recalled material and verified speaker briefs available throughout the turn, including after scrolling. Preserve source permissions, withdrawal and version checks, the speaker identity of each message, linked accounts for first-person questions, explicit queries and existing prompt limits. See [3.255](tasks/3.255.md).
