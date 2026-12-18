@@ -2,6 +2,10 @@
 
 ## Current baseline and pending acceptance
 
+[3.256](tasks/3.256.md) passed offline review through `5e9180fc`. D417 prefers the QQ nickname in model inputs. Group cards appear as local aliases. The inbox keeps the usual console display. Migration 0025 adds one optional nickname column and retains old rows. Historical displays without a source nickname and existing summaries stay as recorded. No new provider call, console rebuild or manual migration.
+
+After the maintainer restarts the root `Aureus.exe`, compare a new group message with its quote, selected original and next rolling summary. Check one account with two cards and two accounts with the same nickname. The title and selected source should identify the group. Offline tests used synthetic data only.
+
 [3.255](tasks/3.255.md) is implemented through `1b3df0e7`. D416 supersedes the current-page person restriction. Keep the original speakers and the material recalled this turn when scrolling. Topic retrieval can find people outside the window. Direct name questions in QQ and local chat can use a unique, current profile without a vector provider. Keep first-person questions tied to the asker and preserve evidence checks and existing budgets.
 
 D415 fixes social attribution, learning admission and selected-expression checks. D338 recovery compares local and QQ contacts by source time and settles pending responses once. A legacy owner-only response can settle an outcome without granting a contact route. Final offline integration passed 662 cases. The optional interoperability fixture needs a pinned public source checkout. No private data, live model calls, application restart, migration or frontend rebuild.
