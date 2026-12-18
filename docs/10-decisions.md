@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| QQ speaker names in messages and memory | D417 | [3.256](tasks/3.256.md) |
 | Topic-based recall across group pages | D416 | [3.255](tasks/3.255.md) |
 | Social evidence, group recall and learning eligibility | D415 | [3.255](tasks/3.255.md) |
 | Person clues and rolling summary recovery | D414 | [3.254](tasks/3.254.md) |
@@ -140,3 +141,7 @@ Apply D295 to the verified participant and original message. A group destination
 ### D416 · Keep people available across group pages (2026-12-18)
 
 The maintainer chose topic-based automatic recall for every known person and continuity across page changes. This supersedes the current-page person restrictions in D339, D354, D414 and D415. A page describes what is on screen. It cannot determine whom Aureus knows. Allow relevant memories from absent people in group conversation. Keep recalled material and verified speaker briefs available throughout the turn, including after scrolling. Preserve source permissions, withdrawal and version checks, the speaker identity of each message, linked accounts for first-person questions, explicit queries and existing prompt limits. See [3.255](tasks/3.255.md).
+
+### D417 · Prefer QQ nicknames in model inputs (2026-12-18)
+
+This supersedes D335 for Bot history and speaker names in model inputs. Keep the console display and store the QQ nickname separately. Different groups can assign one account different cards. Use the QQ nickname first and show a distinct group card as an alias of that sender. Preserve account identifiers through selection and summarization so namesakes remain distinct. Keep existing contact names, original records and written summaries. Use the historical display when no source nickname survives. See [3.256](tasks/3.256.md).

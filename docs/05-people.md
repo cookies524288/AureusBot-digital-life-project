@@ -20,6 +20,7 @@ One person can have multiple accounts; a relationship belongs to the "person," n
 
 - **Identify by account ID, not nickname.** Anyone can change a nickname; someone changing theirs to the user's nickname in a group does not matter.
 - **A new account is a new person it has met.** By default, create a new person record for an account seen for the first time.
+- D417 uses the QQ nickname for a speaker and shows a distinct group card as a local alias. An existing contact name is preserved. Identity continues to follow the account.
 - **Cross-platform linking must be verified.** Do not simply believe someone who says, "I'm Wang from QQ."
 
 ---
