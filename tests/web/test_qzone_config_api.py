@@ -1,5 +1,6 @@
 """D300 QQ 空间控制台使用登录态、有效配置和可核对的平台回执。"""
 
+from datetime import UTC, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,8 +26,8 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
     try:
         changes = {
             "enabled": False,
-            "post_enabled": True,
-            "comment_enabled": True,
+            "post_enabled": False,
+            "comment_enabled": False,
             "browse_cooldown_seconds": 1800,
             "max_browses_per_day": 0,
             "bot_work_directory": str(tmp_path / "我的工作目录"),
@@ -45,8 +46,11 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
         assert fields["browse_enabled"]["default"] is True
         assert fields["browse_cooldown_seconds"]["default"] == 0
         assert fields["max_browses_per_day"]["default"] == -1
-        assert fields["post_enabled"]["default"] is False
-        assert fields["comment_enabled"]["default"] is False
+        assert fields["like_enabled"]["default"] is True
+        assert fields["post_enabled"]["default"] is True
+        assert fields["comment_enabled"]["default"] is True
+        assert "删帖" in fields["post_enabled"]["x-aureus-meta"]["title"]
+        assert "回复" in fields["comment_enabled"]["x-aureus-meta"]["title"]
         response = rig.client.put("/api/config", json={"changes": {"qzone": changes}})
         assert response.status_code == 200 and response.json()["restart_required"] is True
         stored = load_runtime_config(rig.paths).qzone.model_dump(mode="json")
@@ -81,9 +85,7 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
 
 
 def test_qzone_status_distinguishes_enabled_and_disconnected(tmp_path: Path) -> None:
-    rig = ConfigRig(
-        tmp_path, runtime=RuntimeConfig(qzone=QzoneConfig(enabled=True, post_enabled=True))
-    )
+    rig = ConfigRig(tmp_path, runtime=RuntimeConfig(qzone=QzoneConfig()))
     try:
         rig.log_in()
         response = rig.client.get("/api/qzone/status")
@@ -92,7 +94,7 @@ def test_qzone_status_distinguishes_enabled_and_disconnected(tmp_path: Path) -> 
             "enabled": True,
             "connected": False,
             "post_enabled": True,
-            "comment_enabled": False,
+            "comment_enabled": True,
             "browse_cooldown_seconds": 0,
             "feeds": [],
             "actions": [],
@@ -105,16 +107,25 @@ def test_qzone_status_distinguishes_enabled_and_disconnected(tmp_path: Path) -> 
 async def test_qzone_status_uses_committed_receipts_and_disabled_writes_stay_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    parsed = QzoneConfig(enabled=True)
+    parsed = QzoneConfig(enabled=True, post_enabled=False, comment_enabled=False)
     rig = ConfigRig(tmp_path, runtime=RuntimeConfig(qzone=parsed))
     people = PeopleDirectory(rig.paths.database_file, rig.clock)
     people.open()
     calls: list[str] = []
+    published = rig.clock.now().astimezone(UTC) - timedelta(hours=1)
 
     async def transport(action, _params):
         calls.append(action)
         if action == "get_qzone_feeds":
-            return [{"tid": "feed-1", "uin": 20000, "nickname": "合成好友", "content": "离线动态"}]
+            return [
+                {
+                    "tid": "feed-1",
+                    "uin": 20000,
+                    "nickname": "合成好友",
+                    "content": "离线动态",
+                    "time": published.timestamp(),
+                }
+            ]
         if action == "like_qzone":
             raise OneBotError("合成拒绝")
         pytest.fail(f"未授权的公开动作 {action}")
@@ -154,6 +165,11 @@ async def test_qzone_status_uses_committed_receipts_and_disabled_writes_stay_una
             feed["feed_id"] == "feed-1"
             and feed["content"] == "离线动态"
             and feed["liked_by_me"] == 0
+            and feed["published_at"] == published.isoformat()
+            and feed["first_seen_at"] == rig.clock.now().isoformat()
+        )
+        assert all(
+            action["recorded_at"] == rig.clock.now().isoformat() for action in state["actions"]
         )
         assert [(action["action_kind"], action["outcome"]) for action in state["actions"]] == [
             ("like", "failed"),

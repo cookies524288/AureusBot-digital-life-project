@@ -786,11 +786,13 @@ recall_enabled = true
 # enabled = true
 # browse_enabled = true
 # like_enabled = true
-# post_enabled = false
+# Posts and comments require no individual approval. Explicit off switches take precedence.
+# comment_enabled = true
+# Posting also permits deletion of confirmed own posts.
+# post_enabled = true
 # Bot 个人工作目录，填写运行 Aureus 的本机绝对路径。重启后在其中创建 Gallery，留空关闭图库。
 # 放入 Gallery 的图片可用于公开发说说。
 # bot_work_directory = ""
-# comment_enabled = false
 # browse_cooldown_seconds = 0
 # post_cooldown_seconds = 21600
 # comment_cooldown_seconds = 1800

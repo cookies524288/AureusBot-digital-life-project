@@ -93,6 +93,7 @@ _TOOL_NAMES = (
             "qzone_like",
             "qzone_post",
             "qzone_comment",
+            "qzone_reply",
             "qzone_delete_post",
             "finish_subagent",
             "web_search",
@@ -828,7 +829,7 @@ def planner_tools(
         tools.append(
             PlannerTool(
                 "visit_qzone",
-                "进入 QQ 空间，可翻页查看好友动态与回复。",
+                "进入 QQ 空间看看近期动态和新回复，可以只看就离开。",
                 _ToolArguments,
                 lambda _arguments: LobbyAction("qzone"),
                 category="lobby",

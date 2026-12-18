@@ -471,12 +471,16 @@ TRANSLATIONS: dict[str, str] = {
     "qzone.browse_enabled.hint": "Allow viewing Qzone feeds.",
     "qzone.like_enabled.title": "Allow Liking Feeds",
     "qzone.like_enabled.hint": "Allow liking Qzone feeds, subject to the daily limit.",
-    "qzone.comment_enabled.title": "Allow Feed Comments (Requires Permission)",
+    "qzone.comment_enabled.title": "Allow Autonomous Comments and Replies",
     "qzone.comment_enabled.hint": (
-        "Allow commenting on Qzone feeds; requires separate authorization."
+        "Comments and replies share a daily limit and cooldown. "
+        "Neither requires individual approval."
     ),
-    "qzone.post_enabled.title": "Allow Qzone Posts (Requires Permission)",
-    "qzone.post_enabled.hint": "Allow publishing Qzone posts; requires separate authorization.",
+    "qzone.post_enabled.title": "Allow Autonomous Posts and Deletions",
+    "qzone.post_enabled.hint": (
+        "Share experiences or thoughts without individual approval. Deleting confirmed own posts "
+        "shares the same daily limit and cooldown."
+    ),
     "qzone.bot_work_directory.title": "Bot Library Working Directory",
     "qzone.bot_work_directory.hint": (
         "Directory for the Bot-generated image library. The Gallery field must point inside this "

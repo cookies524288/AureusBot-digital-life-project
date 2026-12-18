@@ -334,15 +334,17 @@ class FocusMemory:
         for item in items:
             record = visible.get(focus_item_key(item))
             if record is not None:
-                focus_rows.append(
-                    {
-                        "record_id": record.id,
-                        "source_kind": item["source_kind"],
-                        "content": record.content,
-                        "why": item["why"],
-                        "source": item["scope_label"],
-                    }
-                )
+                row: dict[str, object] = {
+                    "record_id": record.id,
+                    "source_kind": item["source_kind"],
+                    "content": record.content,
+                    "why": item["why"],
+                    "source": item["scope_label"],
+                }
+                if record.metadata.get("channel") == "qzone":
+                    row["published_at"] = record.metadata.get("published_at")
+                    row["viewed_at"] = record.timestamp.isoformat()
+                focus_rows.append(row)
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
         return await self.summary(), json.dumps(
             {"精选消息": focus_rows, "自我轨迹": activities}, ensure_ascii=False

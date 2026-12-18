@@ -49,6 +49,7 @@ class Zone:
         self.details: dict[tuple[str, int], Row] = {}
         self.calls: list[tuple[str, Row]] = []
         self.reject = False
+        self.receipt: Row | None = None
         self.focus = FocusMemoryStore(database)
         self.focus.open()
         self.open()
@@ -103,6 +104,14 @@ class Zone:
         if action == "comment_qzone":
             if self.reject:
                 raise OneBotError("rejected comment")
+            if self.receipt is not None:
+                return self.receipt
+            if "comment_id" in params:
+                return {
+                    "comment_id": "1",
+                    "parent_comment_id": params["comment_id"],
+                    "parent_comment_uin": params["comment_uin"],
+                }
             return {"comment_id": "0"}
         pytest.fail(f"Unexpected action {action}")
 
@@ -166,10 +175,168 @@ async def test_one_admission_for_all_pages_and_selected_originals_survive_restar
     assert all(item["source"] == "QQ空间" for item in selected)
 
 
+async def test_publication_and_view_times_survive_refresh_and_reach_the_replier(zone: Zone) -> None:
+    post = _START - timedelta(hours=2)
+    first = post + timedelta(minutes=16)
+    reply = first + timedelta(minutes=10, milliseconds=25)
+    nested = comment(1, 4000, "Follow-up", time=str(int(reply.timestamp() * 1000)))
+    parent = comment(0, 3000, "First", time=int(first.timestamp()), replies=[nested])
+    zone.pages[1] = [{"key": "a", "uin": 2000, "html": "Post"}]
+    detail: Row = {
+        "tid": "a",
+        "published_at": "2026-12-17T14:00:00+08:00",
+        "comments": [parent],
+    }
+    zone.details["a", 0] = detail
+    page = json.loads(await zone.platform.browse(10))
+    assert page["viewed_at"] == _START.isoformat()
+    [thread] = page["feeds"]
+    assert thread["published_at"] == post.isoformat()
+    assert [item["published_at"] for item in thread["messages"]] == [
+        first.isoformat(),
+        reply.isoformat(),
+    ]
+    [feed] = zone.platform.snapshot()["feeds"]
+    assert feed["published_at"] == post.isoformat()
+    assert feed["first_seen_at"] == _START.isoformat()
+    selected = json.loads((await zone.memory.context())[1])["精选消息"]
+    assert [item["published_at"] for item in selected] == [
+        post.isoformat(),
+        first.isoformat(),
+        reply.isoformat(),
+    ]
+    assert all(item["viewed_at"] == _START.isoformat() for item in selected)
+    del detail["published_at"], parent["time"], nested["time"]
+    zone.clock.advance(timedelta(minutes=1))
+    assert await zone.view(history=True) == [thread]
+    target = thread["messages"][1]["message_id"]
+    context = await zone.platform.comment_context("a", target)
+    assert context and json.loads(context)["thread"] == thread
+
+
+async def test_old_friends_page_stops_without_expanding_or_marking_read(zone: Zone) -> None:
+    old = int((_START - timedelta(days=8)).timestamp())
+    zone.pages[1] = [{"key": "old", "html": "Old", "uin": 2000, "time": old}]
+    zone.pages[2] = [{"tid": "earlier", "uin": 2000, "content": "Earlier"}]
+    page = json.loads(await zone.platform.browse(10))
+    assert page["has_more"] is False and not page["feeds"]
+    assert any("停止翻页" in text for text in page["warnings"])
+    assert not any(action == "get_qzone_msg_detail" for action, _ in zone.calls)
+    assert not zone.timeline.query(TimelineQuery(event_type=EVENT_QZONE_FEED_READ))
+    assert not zone.platform.snapshot()["feeds"]
+
+
+async def test_unseen_dates_on_a_read_thread_update_draft_without_another_read(zone: Zone) -> None:
+    first = comment(0, 3000, "First")
+    zone.pages[1] = [{"tid": "post", "uin": 2000, "content": "Post", "comments": [first]}]
+    [thread] = await zone.view()
+    assert thread["published_at"] is None
+    token = thread["messages"][0]["message_id"]
+    zone.pages[1][0]["time"] = _START.isoformat()
+    first["time"] = _START.isoformat()
+    assert not await zone.view()
+    context = await zone.platform.comment_context("post", token)
+    assert context
+    updated = json.loads(context)["thread"]
+    assert updated["messages"][0]["published_at"] == updated["published_at"] == _START.isoformat()
+    assert zone.platform.snapshot()["feeds"][0]["published_at"] == _START.isoformat()
+    assert len(zone.timeline.query(TimelineQuery(event_type=EVENT_QZONE_FEED_READ))) == 2
+
+
+async def test_mixed_page_keeps_boundary_and_unknown_times_without_guessing(zone: Zone) -> None:
+    boundary = _START - timedelta(days=7)
+    zone.pages[1] = [
+        {"tid": "a", "uin": 2000, "content": "Old", "time": int(boundary.timestamp()) - 1},
+        {"tid": "b", "uin": 2000, "content": "Recent", "time": int(boundary.timestamp()) * 1000},
+        {
+            "tid": "c",
+            "uin": 2000,
+            "content": "Unknown",
+            "time": "bad",
+            "comments": [
+                comment(i, 3000, "Unknown", time=value)
+                for i, value in enumerate([0, -1, 10**30, True, None, "bad"])
+            ],
+        },
+    ]
+    zone.pages[2] = []
+    page = json.loads(await zone.platform.browse(10))
+    assert page["has_more"] and not page["warnings"]
+    recent, unknown = page["feeds"]
+    assert recent["published_at"] == boundary.isoformat()
+    assert unknown["published_at"] is None
+    assert len(unknown["messages"]) == 6
+    assert all(item["published_at"] is None for item in unknown["messages"])
+    del zone.pages[1][1]
+    assert json.loads(await zone.platform.browse(10))["has_more"]
+
+
+async def test_old_watched_post_only_reopens_for_fresh_or_undated_replies(zone: Zone) -> None:
+    old = int((_START - timedelta(days=8)).timestamp())
+    zone.pages[1] = [
+        {
+            "tid": "mine",
+            "uin": 1000,
+            "content": "My post",
+            "time": old,
+            "comments": [comment(0, 2000, "Old comment", time=old)],
+        }
+    ]
+    assert not await zone.view(history=True)
+    zone.pages[1] = [{"tid": "new", "uin": 2000, "content": "New", "time": _START.isoformat()}]
+    zone.pages[2] = []
+    comments = [comment(0, 2000, "Old comment", time=old)]
+    zone.details["mine", 0] = {"tid": "mine", "content": "My post", "comments": comments}
+    page = json.loads(await zone.platform.browse(10))
+    assert page["has_more"] and [feed["id"] for feed in page["feeds"]] == ["new"]
+    comments.append(comment(1, 3000, "Fresh", time=_START.isoformat()))
+    [reopened] = await zone.view()
+    assert reopened["id"] == "mine"
+    assert [item["text"] for item in reopened["messages"]] == ["Old comment", "Fresh"]
+    assert not await zone.view()
+    comments.append(comment(2, 4000, "Unknown"))
+    [reopened] = await zone.view()
+    assert reopened["messages"][-1]["published_at"] is None
+
+
+@pytest.mark.parametrize(
+    "receipt",
+    [
+        {"comment_id": "1"},
+        {"parent_comment_id": "1", "parent_comment_uin": 3000},
+        {"parent_comment_id": "0", "parent_comment_uin": 2000},
+    ],
+)
+async def test_unconfirmed_reply_does_not_close_target_or_fall_back(
+    zone: Zone, receipt: Row
+) -> None:
+    first = comment(0, 3000, "To me", reply_uin=1000)
+    zone.pages[1] = [{"tid": "post", "uin": 2000, "content": "Post", "comments": [first]}]
+    [thread] = await zone.view()
+    assert await zone.platform.comment_context("post") is None
+    assert "未获准" in await zone.reply("post")
+    assert not zone.comments
+    token = thread["messages"][0]["message_id"]
+    zone.receipt = receipt
+    result = await zone.reply("post", token)
+    assert "未确认定向回复" in result and "请勿重发" in result
+    assert len(zone.comments) == 1
+    assert zone.comments[0]["comment_id"] == "0" and zone.comments[0]["comment_uin"] == 3000
+    assert zone.platform.snapshot()["actions"][0]["outcome"] == "failed"
+    assert await zone.platform.comment_context("post", token) is None
+    zone.clock.advance(timedelta(minutes=1))
+    assert await zone.platform.comment_context("post", token)
+    zone.receipt = {"parent_comment_id": 0, "parent_comment_uin": "3000"}
+    assert await zone.reply("post", token) == "平台确认定向回复。"
+    zone.clock.advance(timedelta(minutes=1))
+    assert await zone.platform.comment_context("post", token) is None
+    assert await zone.platform.comment_context("post")
+
+
 async def test_followup_reopens_full_thread_and_only_new_target_is_answerable(zone: Zone) -> None:
     zone.pages[1] = [{"tid": "friend", "uin": 2000, "content": "Post"}]
     await zone.view()
-    assert "确认" in await zone.reply("friend")
+    assert await zone.reply("friend") == "平台确认评论说说。"
     zone.clock.advance(timedelta(minutes=1))
     zone.pages.clear()
     bot = comment(0, 1000, "Response", replies=[comment(7, 3000, "Unrelated", reply_uin=2000)])
@@ -310,7 +477,7 @@ async def test_own_list_rotates_on_visits_filters_private_and_deduplicates_detai
     ]
     for key in ("old", "recent"):
         zone.details[key, 0] = {"tid": key, "content": key, "comments": [comment(0, 2000, "Hi")]}
-    zone.platform.config = QzoneConfig()
+    zone.platform.config = QzoneConfig(comment_enabled=False)
     zone.platform.authorize_visit()
     [recent] = await zone.view()
     assert recent["id"] == "recent"
@@ -381,6 +548,7 @@ async def test_own_post_and_partial_detail_pages_retain_messages(zone: Zone) -> 
         await zone.platform.post_sources(),
         lambda: True,
     )
+    assert await zone.platform.own_post_times() == {"mine": _START.isoformat()}
     zone.details["mine", 0] = {
         "tid": "mine",
         "content": "Post",

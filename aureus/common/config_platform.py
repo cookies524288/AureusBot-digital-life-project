@@ -158,19 +158,24 @@ class QzoneConfig(BaseModel):
     comment_enabled: Annotated[
         bool,
         meta_field(
-            "允许评论（需权限）",
-            "允许给空间动态留言，仍需开通评论权限。",
+            "允许自主评论和回复",
+            "有话想说时可直接评论或回复，两者共用评论额度和冷却时间。",
             "qq",
             group="qzone",
             order=4,
         ),
-    ] = False
+    ] = True
     post_enabled: Annotated[
         bool,
         meta_field(
-            "允许发说说（需权限）", "允许发布动态，仍需开通发帖权限。", "qq", group="qzone", order=5
+            "允许自主发说说和删帖",
+            "有想分享的经历或想法时可直接发布。只能删除已确认由自己发布的说说，"
+            "与发帖共用额度和冷却时间。",
+            "qq",
+            group="qzone",
+            order=5,
         ),
-    ] = False
+    ] = True
     bot_work_directory: Annotated[
         str,
         meta_field(

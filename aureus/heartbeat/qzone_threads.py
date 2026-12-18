@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from html.parser import HTMLParser
 from sqlite3 import Connection
@@ -12,6 +13,8 @@ from aureus.timeline import ActorType
 from aureus.timeline.database import PrivateEvent
 
 type Row = dict[str, Any]
+BROWSE_AGE_DAYS = 7
+_MILLISECOND_THRESHOLD = 100_000_000_000
 
 
 class ViewedPage(NamedTuple):
@@ -54,6 +57,55 @@ def account(value: object) -> str:
     """Accept only the QQ account format supported by the configured connection."""
     text = str(value)
     return text if re.fullmatch(r"[1-9][0-9]{0,19}", text) else ""
+
+
+def reply_confirmed(receipt: object, params: Row) -> bool:
+    """An older peer may accept the request but ignore the reply address."""
+    return (
+        isinstance(receipt, dict)
+        and identifier(receipt.get("parent_comment_id")) == params["comment_id"]
+        and account(receipt.get("parent_comment_uin")) == str(params["comment_uin"])
+    )
+
+
+def _timestamp(value: object) -> str | None:
+    """Normalize QQ timestamps and stored originals without inventing a missing time."""
+    try:
+        if isinstance(value, str):
+            value = value.strip()
+            if not value.isdecimal():
+                moment = datetime.fromisoformat(value)
+                return moment.astimezone(UTC).isoformat() if moment.tzinfo else None
+            value = int(value)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            return None
+        seconds = value / 1000 if value >= _MILLISECOND_THRESHOLD else value
+        return datetime.fromtimestamp(seconds, UTC).isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def published_at(row: Row) -> str | None:
+    """Use the original feed or detail time, including the legacy stored field."""
+    return _timestamp(row.get("published_at")) or _timestamp(row.get("time"))
+
+
+def is_old(published: str | None, now: datetime) -> bool:
+    """Only known publication times can establish the end of recent posts."""
+    return published is not None and now - datetime.fromisoformat(published) > timedelta(
+        days=BROWSE_AGE_DAYS
+    )
+
+
+def needs_detail(row: Row, watched: bool) -> bool:
+    """Request partial comments or a detail record for a feed summary."""
+    if "comments" not in row:
+        return watched or "key" in row or bool(row.get("comment_num")) or "content" not in row
+    return (
+        isinstance(row["comments"], list)
+        and isinstance(row.get("comment_num"), int)
+        and len(row["comments"]) < row["comment_num"]
+    )
 
 
 class _FeedText(HTMLParser):
@@ -107,7 +159,7 @@ def _message(row: Row, parent: Row | None, feed_id: str, owner: str, me: str) ->
         "comment_uin": root_author,
         "nested": parent is not None,
         "to_me": recipient == me and author != me,
-        "published_at": row.get("time"),
+        "published_at": published_at(row),
     }
 
 
@@ -150,14 +202,30 @@ def messages(
     return list(result.values())
 
 
-def _markers(connection: Connection, me: str, feed_id: str) -> dict[str, bool]:
-    return {
-        key: bool(answered)
-        for key, answered in connection.execute(
-            "SELECT message_id,answered FROM qzone_messages WHERE account_id=? AND feed_id=?",
-            (me, feed_id),
+def _refresh_times(connection: Connection, me: str, feed: Row) -> dict[str, bool]:
+    """Keep publication times for previously viewed messages without reopening the thread."""
+    markers = {
+        key: (bool(answered), published)
+        for key, answered, published in connection.execute(
+            "SELECT message_id,answered,json_extract(payload,'$.published_at') "
+            "FROM qzone_messages WHERE account_id=? AND feed_id=?",
+            (me, feed["id"]),
         )
     }
+    for item in (feed, *feed["messages"]):
+        key = item.get("message_id", "")
+        if key not in markers:
+            continue
+        stored = markers[key][1]
+        if item["published_at"] is None:
+            item["published_at"] = _timestamp(stored)
+        elif item["published_at"] != stored:
+            connection.execute(
+                "UPDATE qzone_messages SET payload=json_set(payload,'$.published_at',?) "
+                "WHERE account_id=? AND feed_id=? AND message_id=?",
+                (item["published_at"], me, feed["id"], key),
+            )
+    return {key: answered for key, (answered, _) in markers.items()}
 
 
 def _confirmed_targets(replies: list[Row], me: str) -> set[str]:
@@ -179,6 +247,7 @@ def record_page(
 ) -> ViewedPage:
     """Only mark a thread read when this page will actually display it."""
     visible: list[Row] = []
+    now = datetime.fromisoformat(recorded)
     legacy_ids: list[str] = []
     if privacy_changes:
         for key, private in privacy_changes.items():
@@ -190,25 +259,34 @@ def record_page(
             )
     for feed in feeds:
         key = feed["id"]
-        seen = _markers(connection, me, key)
         previous = connection.execute(
             "SELECT author_account_id,commented_by_me,NOT EXISTS ("
-            "SELECT 1 FROM qzone_messages WHERE feed_id=? AND message_id='') "
+            "SELECT 1 FROM qzone_messages WHERE feed_id=? AND message_id=''),published_at "
             "FROM qzone_feeds WHERE feed_id=?",
             (key, key),
         ).fetchone()
         if previous and previous[0] != feed["author_id"]:
             continue
+        if previous:
+            feed["published_at"] = feed["published_at"] or _timestamp(previous[3])
+            if feed["published_at"] and feed["published_at"] != previous[3]:
+                connection.execute(
+                    "UPDATE qzone_feeds SET published_at=? WHERE feed_id=?",
+                    (feed["published_at"], key),
+                )
+        seen = _refresh_times(connection, me, feed)
         # D300 has no reader account on legacy originals. Respect both original flags.
         own = feed["author_id"] == me
         legacy = bool(previous and previous[2] and not own)
         unseen = not seen and not legacy and not own
         replies = feed["messages"]
         answers = _confirmed_targets(replies, me)
-        show = (
-            include_read
-            or unseen
-            or any(item["to_me"] and item["message_id"] not in seen for item in replies)
+        old = is_old(feed["published_at"], now)
+        show = ((include_read or unseen) and not old) or any(
+            item["to_me"]
+            and item["message_id"] not in seen
+            and (not old or not is_old(item["published_at"], now))
+            for item in replies
         )
         # A known own post can receive comments after it has left the feed.
         # Discovery does not confer deletion rights or mark any comments read.
@@ -289,6 +367,8 @@ def comment_target(
     thread = {
         key: {**json.loads(payload), "answered": bool(answered)} for key, payload, answered in rows
     }
+    for item in thread.values():
+        item["published_at"] = published_at(item)
     root = thread.pop("", None)
     if not root:
         return None
@@ -304,7 +384,11 @@ def comment_target(
     ]
     params: Row = {"tid": feed_id, "target_uin": int(owner)}
     if message_id is None:
-        if owner == me or root["answered"]:
+        if (
+            owner == me
+            or root["answered"]
+            or any(item["to_me"] and not item["answered"] for item in root["messages"])
+        ):
             return None
     else:
         target = thread.get(message_id)

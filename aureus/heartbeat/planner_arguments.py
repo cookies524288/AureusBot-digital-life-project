@@ -115,7 +115,8 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "qzone_browse_feeds": frozenset({"limit", "page", "include_read", "monologue"}),
     "qzone_like": frozenset({"feed_id", "unlike", "monologue"}),
     "qzone_post": frozenset({"source_id", "intent", "image_asset_ids", "monologue"}),
-    "qzone_comment": frozenset({"feed_id", "message_id", "intent", "monologue"}),
+    "qzone_comment": frozenset({"feed_id", "intent", "monologue"}),
+    "qzone_reply": frozenset({"feed_id", "message_id", "intent", "monologue"}),
     "qzone_delete_post": frozenset({"feed_id", "monologue"}),
 }
 
@@ -135,8 +136,13 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
     if known_fields is None:
         return dict(arguments)
     normalized = dict(arguments)
+    # A misspelled reply address on a public comment must reach strict validation.
     ignored_fields = sorted(
-        key for key in normalized if key not in known_fields and key in _IGNORED_LEGACY_FIELDS
+        key
+        for key in normalized
+        if key not in known_fields
+        and key in _IGNORED_LEGACY_FIELDS
+        and not (name == "qzone_comment" and key in ("reply", "should_reply"))
     )
     if ignored_fields:
         logger.warning("规划工具 %s 忽略无副作用的旧规划参数：%s", name, "、".join(ignored_fields))
@@ -180,10 +186,10 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
         if "unlike" in normalized:
             normalized["unlike"] = _normalize_bool(normalized["unlike"])
         return normalized
-    if name in ("qzone_comment", "qzone_delete_post"):
+    if name in ("qzone_comment", "qzone_reply", "qzone_delete_post"):
         if "feed_id" in normalized:
             normalized["feed_id"] = _normalize_str_id(normalized["feed_id"])
-        if name == "qzone_comment" and "message_id" in normalized:
+        if name == "qzone_reply" and "message_id" in normalized:
             normalized["message_id"] = _normalize_str_id(normalized["message_id"])
         return normalized
     if name == "robot_mark":

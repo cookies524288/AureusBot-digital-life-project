@@ -44,6 +44,7 @@ _DELEGATE = frozenset(
         "qzone_like",
         "qzone_post",
         "qzone_comment",
+        "qzone_reply",
         "qzone_delete_post",
         "read_tool_result",
     }

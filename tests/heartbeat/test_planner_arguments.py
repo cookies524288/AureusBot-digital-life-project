@@ -368,6 +368,13 @@ def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
 
     qzone_comment = _validated(
         "qzone_comment",
+        {"feed_id": 7766, "intent": "表示赞同"},
+        PlannerToolOptions(qzone_only=True, qzone_comment=True),
+    )
+    assert qzone_comment["feed_id"] == "7766" and "message_id" not in qzone_comment
+
+    qzone_reply = _validated(
+        "qzone_reply",
         {
             "feed_id": 7766,
             "message_id": 0,
@@ -377,8 +384,8 @@ def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
         },
         PlannerToolOptions(qzone_only=True, qzone_comment=True),
     )
-    assert qzone_comment["feed_id"] == "7766"
-    assert qzone_comment["message_id"] == "0"
+    assert qzone_reply["feed_id"] == "7766"
+    assert qzone_reply["message_id"] == "0"
 
     qzone_delete = _validated(
         "qzone_delete_post",
@@ -396,6 +403,14 @@ def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
         ("qzone_post", {"source_id": 1, "content": "direct"}),
         ("qzone_comment", {"feed_id": "post", "intent": "agree", "content": "direct"}),
         ("qzone_comment", {"feed_id": "post", "intent": "agree", "message_id": ""}),
+        ("qzone_comment", {"feed_id": "post", "intent": "agree", "message_id": "target"}),
+        ("qzone_comment", {"feed_id": "post", "intent": "agree", "reply": "target"}),
+        ("qzone_comment", {"feed_id": "post", "intent": "agree", "should_reply": True}),
+        ("qzone_reply", {"feed_id": "post", "intent": "agree"}),
+        ("qzone_reply", {"feed_id": "post", "intent": "agree", "message_id": None}),
+        ("qzone_reply", {"feed_id": "post", "intent": "agree", "message_id": " "}),
+        ("qzone_reply", {"feed_id": "post", "intent": "agree", "comment_id": "target"}),
+        ("qzone_reply", {"feed_id": "post", "message_id": "target", "content": "direct"}),
     ],
 )
 def test_qzone_rejects_invalid_pages_and_direct_public_text(
