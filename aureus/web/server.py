@@ -49,6 +49,7 @@ from aureus.heartbeat.live import (
 from aureus.heartbeat.memory_summary_source import VISIBLE_SUMMARY_SCOPES, WEB_PRIVATE_SCOPE
 from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
+from aureus.heartbeat.session_notes import normalize_session_scope
 from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.people import (
     LINK_COMMAND,
@@ -778,10 +779,13 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
                         "target_id": key.recipient_id,
                     }
         for scope, target in targets.items():
+            if session_settings is not None:
+                target["settings_scope"] = normalize_session_scope(scope)
+                target["learning_enabled"] = session_settings.learning_enabled(scope)
             target["enable_learning"] = (
                 resource_language is not None
                 and resource_language.learning_source_allowed(scope)
-                and (session_settings is None or session_settings.learning_enabled(scope))
+                and (session_settings is None or target["learning_enabled"])
             )
             target["use_expression"] = recall
         return targets

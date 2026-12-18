@@ -30,6 +30,13 @@ class SettingsBody(BaseModel):
     learning_enabled: bool = False
 
 
+class SessionLearningBody(BaseModel):
+    """Session opt-in for future expression and jargon learning."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    learning_enabled: bool
+
+
 class NoteBody(BaseModel):
     """维护者写入的注意事项。"""
 
@@ -121,6 +128,23 @@ def register_session_settings_routes(
 
         await bridge.call(apply_settings, name="session_settings.save")
         return await read(scope_key, token)
+
+    @app.patch("/api/sessions/{scope_key}/settings")
+    async def update_learning(
+        scope_key: str,
+        body: SessionLearningBody,
+        request: Request,
+        token: Annotated[str, Depends(ready)],
+    ) -> SessionLearningBody:
+        authorize(request, token)
+        key = get_key(scope_key)
+
+        async def apply_learning() -> None:
+            await service.set_learning_enabled(scope_key, body.learning_enabled)
+            on_change(key)
+
+        await bridge.call(apply_learning, name="session_settings.update_learning")
+        return body
 
     @app.post("/api/sessions/{scope_key}/notes")
     async def add(

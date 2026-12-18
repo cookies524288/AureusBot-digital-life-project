@@ -1,6 +1,7 @@
 """会话规则通过已认证的维护者接口管理。"""
 
 import threading
+from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import quote
 
@@ -8,14 +9,17 @@ import pytest
 from alembic import command
 
 from aureus.channels import WebChannel
-from aureus.common import HeartbeatConfig
+from aureus.common import HeartbeatConfig, LanguageConfig
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.heartbeat.session_notes import SessionSettingsStore
+from aureus.heartbeat.live import TOPIC_INBOX, LiveEvent
+from aureus.heartbeat.session_notes import SessionSettings, SessionSettingsStore
 from aureus.web.core_bridge import CoreBridge
 from aureus.web.server import create_app
 from tests.web.test_core_bridge import CoreLoop
+from tests.web.test_expression_vector_api import VectorRig
+from tests.web.test_expression_workbench_alias_api import _add_source
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
 
@@ -74,3 +78,95 @@ def test_session_settings_crud_and_rollback(
         core.close()
         writer.close()
         rig.close()
+
+
+def test_learning_patch_only_changes_selected_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "aureus.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "head")
+    rig = VectorRig(tmp_path)
+    qq = _add_source(rig, "example")
+    scope = qq.language_scope_key()
+    rig.language.set_learning_source_filter(lambda key: key != scope)
+    writer = DatabaseWriteQueue(path)
+    core = CoreLoop().start()
+    store = SessionSettingsStore(path, rig.web.clock, HeartbeatConfig(), writer, rig.web.timeline)
+    changes: list[tuple[str, SessionSettings, int]] = []
+    store.on_change = lambda key, settings: changes.append((key, settings, threading.get_ident()))
+    events: list[LiveEvent] = []
+    rig.web.live.subscribe(events.append)
+    rig.web.app = create_app(
+        bridge=CoreBridge(core.loop),
+        config=rig.web.config,
+        auth=rig.web.auth,
+        sessions=rig.web.sessions,
+        channel=WebChannel(FakeHeartbeat()),
+        timeline=rig.web.timeline,
+        session_settings=store,
+        resource_language=rig.language,
+        inbox_store=rig.inbox,
+        allows_inbox_conversation=rig.allowed.__contains__,
+        learning_language_config=LanguageConfig(recall_enabled=True),
+        live_events=rig.web.live,
+    )
+    endpoint = f"/api/sessions/{quote(scope, safe='')}/settings"
+    origin = {"Origin": "http://testserver"}
+    opt_in = {"learning_enabled": True}
+    try:
+        with rig.web.client() as client:
+            assert client.patch(endpoint, headers=origin, json=opt_in).status_code == 401
+            login(client, GOOD)
+            assert client.patch(endpoint, json=opt_in).status_code == 403
+            for invalid in ({}, {"learning_enabled": 1}, {**opt_in, "enabled": True}):
+                assert client.patch(endpoint, headers=origin, json=invalid).status_code == 422
+            invalid_key = "/api/sessions/not-a-scope/settings"
+            assert client.patch(invalid_key, headers=origin, json=opt_in).status_code == 422
+            assert not changes and not store.has_learning_sessions()
+
+            before = SessionSettings(enabled=False, manual_prompt="固定规则", notes_locked=True)
+            client.put(endpoint, headers=origin, json=asdict(before)).raise_for_status()
+            events.clear()
+            result = client.patch(endpoint, headers=origin, json=opt_in).raise_for_status()
+            assert result.json() == opt_in
+            expected = SessionSettings(False, "固定规则", True, True)
+            assert changes[-1] == (scope, expected, core.thread.ident)
+            assert events == [
+                LiveEvent(TOPIC_INBOX, {"conversation": asdict(qq), "session_settings": True})
+            ]
+            assert store.snapshot(scope)[0] == expected
+            assert not store.enabled(scope)
+            assert store.learning_enabled(scope)
+
+            for kind in ("expression", "jargon"):
+                rows = client.get(f"/api/webui/{kind}/chats").raise_for_status().json()["data"]
+                chats = {row["platform"]: row for row in rows}
+                assert chats["qq"]["settings_scope"] == scope
+                assert chats["qq"]["learning_enabled"] is True
+                assert chats["qq"]["enable_learning"] is False
+                assert chats["qq"]["use_expression"] is True
+                for platform in ("web", "terminal"):
+                    assert (
+                        chats[platform]["settings_scope"] == f'["{platform}","","local","local",""]'
+                    )
+                    assert chats[platform]["learning_enabled"] is False
+
+            web = quote(chats["web"]["settings_scope"], safe="")
+            client.patch(
+                f"/api/sessions/{web}/settings", headers=origin, json=opt_in
+            ).raise_for_status()
+            client.patch(
+                endpoint, headers=origin, json={"learning_enabled": False}
+            ).raise_for_status()
+            reopened = SessionSettingsStore(
+                path, rig.web.clock, HeartbeatConfig(), writer, rig.web.timeline
+            )
+            assert reopened.snapshot(scope)[0] == before
+            assert reopened.learning_enabled('["web","local"]')
+            assert not reopened.learning_enabled('["terminal","local"]')
+            assert not reopened.learning_enabled(scope)
+    finally:
+        core.close()
+        writer.close()
+        rig.web.close()

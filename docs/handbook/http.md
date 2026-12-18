@@ -2,7 +2,7 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 195 paths and 225 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 195 paths and 226 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
@@ -300,6 +300,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `DELETE /api/sessions/{scope_key}/notes/{note_id}` | `remove_api_sessions__scope_key__notes__note_id__delete` | path `scope_key` `string`, path `note_id` `integer` | — | 200 `application/json` `object` |
 | `PUT /api/sessions/{scope_key}/notes/{note_id}` | `update_api_sessions__scope_key__notes__note_id__put` | path `scope_key` `string`, path `note_id` `integer` | `application/json` `NoteBody` | 200 `application/json` `object` |
 | `GET /api/sessions/{scope_key}/settings` | `read_api_sessions__scope_key__settings_get` | path `scope_key` `string` | — | 200 `application/json` `object` |
+| `PATCH /api/sessions/{scope_key}/settings` | `update_learning_api_sessions__scope_key__settings_patch` | path `scope_key` `string` | `application/json` `SessionLearningBody` | 200 `application/json` `SessionLearningBody` |
 | `PUT /api/sessions/{scope_key}/settings` | `save_api_sessions__scope_key__settings_put` | path `scope_key` `string` | `application/json` `SettingsBody` | 200 `application/json` `object` |
 
 ## settings

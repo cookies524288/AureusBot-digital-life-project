@@ -551,6 +551,9 @@ export interface components {
     "SessionLanguageDisable": {
       "scope": string;
     };
+    "SessionLearningBody": {
+      "learning_enabled": boolean;
+    };
     "SessionStatusResponse": {
       "bot_pronoun"?: string;
       "can_open_terminal"?: boolean;
@@ -1814,6 +1817,15 @@ export interface ApiEndpoints {
       "scope_key": string;
     };
     response: Record<string, unknown>;
+    responseContent: "application/json";
+  };
+  "PATCH /api/sessions/{scope_key}/settings": {
+    path: {
+      "scope_key": string;
+    };
+    body: components["schemas"]["SessionLearningBody"];
+    bodyContent: "application/json";
+    response: components["schemas"]["SessionLearningBody"];
     responseContent: "application/json";
   };
   "PUT /api/sessions/{scope_key}/settings": {

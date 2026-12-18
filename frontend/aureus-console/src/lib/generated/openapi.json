@@ -3553,6 +3553,21 @@
         "title": "SessionLanguageDisable",
         "type": "object"
       },
+      "SessionLearningBody": {
+        "additionalProperties": false,
+        "description": "Session opt-in for future expression and jargon learning.",
+        "properties": {
+          "learning_enabled": {
+            "title": "Learning Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "learning_enabled"
+        ],
+        "title": "SessionLearningBody",
+        "type": "object"
+      },
       "SessionStatusResponse": {
         "description": "当前会话，以及在当前运行模式可用的控制台能力。",
         "properties": {
@@ -11817,6 +11832,53 @@
           }
         },
         "summary": "Read"
+      },
+      "patch": {
+        "operationId": "update_learning_api_sessions__scope_key__settings_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope_key",
+            "required": true,
+            "schema": {
+              "title": "Scope Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionLearningBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLearningBody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Learning"
       },
       "put": {
         "operationId": "save_api_sessions__scope_key__settings_put",

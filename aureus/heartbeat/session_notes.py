@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 from typing import Literal
 
 from aureus.common import Clock, HeartbeatConfig, SqliteStoreBase
@@ -54,6 +54,16 @@ class SessionSettings:
     manual_prompt: str = ""
     notes_locked: bool = False
     learning_enabled: bool = False
+
+    @classmethod
+    def from_row(cls, row: Row) -> "SessionSettings":
+        """Read the saved flags and prompt for a snapshot or change callback."""
+        return cls(
+            bool(row["enabled"]),
+            row["manual_prompt"],
+            bool(row["notes_locked"]),
+            bool(row["learning_enabled"]),
+        )
 
 
 @dataclass(frozen=True)
@@ -118,16 +128,7 @@ class SessionSettingsStore(SqliteStoreBase):
             record = conn.execute(
                 "SELECT * FROM session_settings WHERE scope_key=?", (scope,)
             ).fetchone()
-            settings = (
-                SessionSettings(
-                    bool(record["enabled"]),
-                    record["manual_prompt"],
-                    bool(record["notes_locked"]),
-                    bool(record["learning_enabled"]),
-                )
-                if record
-                else SessionSettings()
-            )
+            settings = SessionSettings.from_row(record) if record else SessionSettings()
             notes = [
                 dict(row)
                 for row in conn.execute(
@@ -152,7 +153,7 @@ class SessionSettingsStore(SqliteStoreBase):
         if len(settings.manual_prompt) > MANUAL_PROMPT_LIMIT:
             raise ValueError("人工固定提示词过长。")
 
-        def change(conn: Connection) -> None:
+        def change(conn: Connection) -> SessionSettings:
             conn.execute(
                 "INSERT INTO session_settings(scope_key, enabled, manual_prompt, notes_locked, "
                 "learning_enabled, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
@@ -169,8 +170,29 @@ class SessionSettingsStore(SqliteStoreBase):
                     self._clock.now().isoformat(),
                 ),
             )
+            return settings
 
-        def applied(_: None) -> None:
+        await self._commit_settings(scope, change)
+
+    async def set_learning_enabled(self, scope: str, enabled: bool) -> None:
+        """Update only the opt-in flag, preserving concurrent edits to other fields."""
+
+        def change(conn: Connection) -> SessionSettings:
+            row = conn.execute(
+                "INSERT INTO session_settings(scope_key, learning_enabled, updated_at) "
+                "VALUES (?, ?, ?) ON CONFLICT(scope_key) DO UPDATE SET "
+                "learning_enabled=excluded.learning_enabled, updated_at=excluded.updated_at "
+                "RETURNING enabled, manual_prompt, notes_locked, learning_enabled",
+                (scope, enabled, self._clock.now().isoformat()),
+            ).fetchone()
+            return SessionSettings.from_row(row)
+
+        await self._commit_settings(scope, change)
+
+    async def _commit_settings(
+        self, scope: str, change: Callable[[Connection], SessionSettings]
+    ) -> None:
+        def applied(settings: SessionSettings) -> None:
             self._muted = self._muted - {scope} if settings.enabled else self._muted | {scope}
             self._learning_enabled = (
                 self._learning_enabled | {scope}
@@ -178,7 +200,7 @@ class SessionSettingsStore(SqliteStoreBase):
                 else self._learning_enabled - {scope}
             )
 
-        await asyncio.wrap_future(
+        settings = await asyncio.wrap_future(
             self._submit_write("session.settings", WritePriority.USER, change, after_commit=applied)
         )
         if self.on_change is not None:
