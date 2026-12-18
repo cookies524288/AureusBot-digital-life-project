@@ -16,6 +16,118 @@ from tests.prompt_assertions import dialogue_text
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode", ["unverified", "quote", "owner_group", "withdrawn", "racing", "valid"]
+)
+async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
+    from aureus.common import HeartbeatConfig
+    from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+    from aureus.heartbeat.inbox_store import InboxStore
+    from aureus.heartbeat.perception import MessageRoute
+    from aureus.safety import EmergencyStop, PermissionChecker
+    from aureus.timeline import TimelineDatabase, VisibilityScope
+    from tests.heartbeat.test_main_loop import make_identity
+
+    ledger, people, clock, path = ledger_rig
+    user = people.ensure_user("主人", [("qq", "owner")])
+    friend = people.meet("qq", "friend", "同名")
+    room = mode != "unverified"
+    key = ConversationKey(
+        "qq", "bot", "group" if room else "private", "group" if room else "friend"
+    )
+    visibility = VisibilityScope.GROUP if room else VisibilityScope.PRIVATE
+    owner = mode == "owner_group"
+    source = user if owner else friend
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    stop = EmergencyStop(path.with_suffix(".halt"), clock)
+    calls = []
+
+    def send(sender: str, ref: str, *, quote: str | None = None) -> Perception:
+        return Perception(
+            "qq",
+            sender,
+            f"当前消息{ref}",
+            visibility,
+            TrustLevel.VERIFIED_CONTACT if room else TrustLevel.UNVERIFIED,
+            MessageRoute("bot", key.kind, key.recipient_id, ref),
+            quoted_message_id=quote,
+        )
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            calls.append(request)
+            if mode == "racing":
+                store.mark_recalled(key, "one")
+            return OrganResponse(
+                "fast_model",
+                json.dumps(
+                    {
+                        "threads": [{"ref": f"inbox:{first.id}", "topic": "准备比赛"}],
+                        "edges": [
+                            {
+                                "a": f"inbox:{first.id}",
+                                "b": f"inbox:{second.id}",
+                                "kind": "friendly",
+                                "strength": 0.5,
+                            }
+                        ],
+                        "closed": [{"id": old, "ref": f"inbox:{first.id}"}],
+                    }
+                ),
+            )
+
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=make_identity(),
+        config=HeartbeatConfig(shutdown_grace_seconds=0),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        people=people,
+        inbox_store=store,
+        social_ledger=ledger,
+    )
+    heart.attach_channel("qq", lambda _: None)
+    heart.set_inbox_route_filter(lambda candidate: candidate == key)
+    heart.wake_up()
+    try:
+        await ledger.note_interaction(source.id, outbound=True)
+        old = await ledger.add_thread(source.id, "先前话题", "m1", key.language_scope_key())
+        store.add_delivered(send("bot", "sent"), sender_name="助手")
+        first = store.add(send("owner" if owner else "friend", "one", quote="sent"))
+        second = store.add(send("other", "two"))
+        assert first and second
+        heart._submit_inbox([first, second] if room else [first])
+        await heart._take_in_perceptions()
+        observer = heart._social_observer
+        assert observer is not None
+        if mode in ("quote", "owner_group", "unverified"):
+            assert ledger.interaction(source.id).unanswered_outbound_streak == int(not room)
+            assert not observer._private
+            return
+        messages = observer._groups[key].items
+        if mode == "withdrawn":
+            store.mark_recalled(key, "one")
+        await observer.observe(key, messages, lambda k: k == key)
+        if mode == "valid":
+            assert [thread.topic for thread in ledger.open_threads(source.id)] == ["准备比赛"]
+            assert len(ledger.edges(source.id)) == 1
+            assert "inbox:" in calls[0].prompt.split("\n", 1)[0]
+        else:
+            assert [thread.topic for thread in ledger.open_threads(source.id)] == ["先前话题"]
+            assert not ledger.edges(source.id)
+            if mode == "withdrawn":
+                assert len(calls) == 1 and "当前消息two" in calls[0].prompt
+                assert all("当前消息one" not in request.prompt for request in calls)
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
 async def test_group_reflection_drops_invalid_or_same_person_message_refs(ledger_rig):
     ledger, people, clock, _ = ledger_rig
     first = people.meet("qq", "first", "同名").id

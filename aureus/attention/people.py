@@ -4,6 +4,7 @@ import asyncio
 import sqlite3
 from collections.abc import Callable
 
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.people.directory import MarkSource, PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 from aureus.timeline.database import PrivateEvent
@@ -144,20 +145,14 @@ class PeopleAttention:
         by: MarkSource,
         reason: str,
         source_record_id: int | None = None,
+        active: Callable[[], bool] = lambda: True,
     ) -> bool:
         """先追加来源事件再更新排队名单，不授予权限或抢占正在进行的思考。"""
         async with self._special_lock:
-            if not self._special_enabled:
+            if not self._special_enabled or (person_id in self._special) == special:
                 return False
-            person = self.people.get(person_id)
-            if (
-                person is None
-                or person.is_user
-                or (special and self.people.is_robot(person_id))
-                or (person_id in self._special) == special
-            ):
-                return False
-            await self._timeline.async_append(
+
+            event = PrivateEvent(
                 EVENT_SPECIAL_CONTACT,
                 "添加特别关心。" if special else "移除特别关心。",
                 ActorType.ME if by == "planner" else ActorType.USER,
@@ -169,8 +164,25 @@ class PeopleAttention:
                     "reason": reason[:200],
                 },
             )
-            if special:
-                self._special.add(person_id)
-            else:
-                self._special.discard(person_id)
-            return True
+
+            def change(conn: sqlite3.Connection) -> tuple[bool, list[PrivateEvent]]:
+                person = self.people.get(person_id, connection=conn)
+                if (
+                    not active()
+                    or person is None
+                    or person.is_user
+                    or (special and self.people.is_robot(person_id, connection=conn))
+                ):
+                    return False, []
+                return True, [event]
+
+            async def apply() -> bool:
+                if not await self._timeline.audited_change(change):
+                    return False
+                if special:
+                    self._special.add(person_id)
+                else:
+                    self._special.discard(person_id)
+                return True
+
+            return await wait_for_cleanup(asyncio.create_task(apply()))

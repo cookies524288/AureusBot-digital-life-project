@@ -15,6 +15,7 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.profile_refresh import ProfileRefresh
+from aureus.heartbeat.social_observer import verified_social_speaker
 from aureus.memory import MemoryIndex, SummaryScope
 from aureus.memory.resources import PERSON_CLUE_LIMIT
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
@@ -315,6 +316,7 @@ def register_people_routes(
             raise HTTPException(403, "需要同源请求。")
         if social_ledger is None or people is None or sources is None:
             raise HTTPException(409, "关系账本当前关闭。")
+        message = None
         if body.source_kind == "inbox":
             message = (
                 await asyncio.to_thread(sources.inbox.get_message_by_id, body.record_id)
@@ -330,6 +332,8 @@ def register_people_routes(
                 raise HTTPException(422, "线头需要引用可访问的原始来信。")
             person = people.find(message.conversation.platform, message.perception.sender_id)
             source = inbox_message_to_record(message, person=person)
+            if person is None or not verified_social_speaker(source, message.conversation, person):
+                raise HTTPException(422, "线头需要引用已核验的原始来信。")
         else:
             source = await sources.timeline.async_read(sources.timeline.get, body.record_id)
         if (
@@ -354,6 +358,32 @@ def register_people_routes(
         )
         if not active(token):
             raise HTTPException(401, "请先登录。")
+        directory, inbox, allows = people, sources.inbox, sources.allows_inbox
+
+        def current(conn: sqlite3.Connection) -> bool:
+            if not active(token) or source_id not in directory.linked_person_ids(
+                person_id, connection=conn
+            ):
+                return False
+            if message is None:
+                return True
+            if inbox is None or allows is None or not allows(key):
+                return False
+            row = inbox.get_messages_by_ids([message.id], connection=conn).get(message.id)
+            if row is None or row.direction != "incoming" or row.conversation != key:
+                return False
+            speaker = directory.find(key.platform, row.perception.sender_id, connection=conn)
+            return (
+                speaker is not None
+                and speaker.id == source_id
+                and row.perception.route == message.perception.route
+                and row.perception.sender_id == message.perception.sender_id
+                and row.perception.content == message.perception.content
+                and verified_social_speaker(
+                    inbox_message_to_record(row, person=speaker), key, speaker
+                )
+            )
+
         try:
             thread_id = await social_ledger.add_thread(
                 person_id,
@@ -362,9 +392,12 @@ def register_people_routes(
                 key.language_scope_key(),
                 body.ttl_days,
                 manual=True,
+                current=current,
             )
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
+        if thread_id is None:
+            raise HTTPException(409, "会话或话题来源已变化，请重新读取。")
         notify()
         return {"id": thread_id}
 
@@ -443,7 +476,11 @@ def register_people_routes(
         attention_service = attention
         if not await bridge.call(
             lambda: attention_service.set_special(
-                person_id, body.special, by="maintainer", reason="维护者在人际页调整"
+                person_id,
+                body.special,
+                by="maintainer",
+                reason="维护者在人际页调整",
+                active=lambda: active(_token),
             ),
             name="attention.set_special",
         ):

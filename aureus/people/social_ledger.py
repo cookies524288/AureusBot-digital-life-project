@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from sqlite3 import Connection, Row
-from typing import Literal
+from typing import Literal, overload
 
 from aureus.common import Clock, PeopleConfig, SqliteStoreBase
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
@@ -97,6 +97,7 @@ class SocialLedger(SqliteStoreBase):
             [(now, member, now) for member in ids],
         )
 
+    @overload
     async def add_thread(
         self,
         person_id: int,
@@ -106,7 +107,33 @@ class SocialLedger(SqliteStoreBase):
         ttl_days: int | None = None,
         *,
         manual: bool = False,
-    ) -> int:
+        current: None = None,
+    ) -> int: ...
+
+    @overload
+    async def add_thread(
+        self,
+        person_id: int,
+        topic: str,
+        evidence_ref: str,
+        source_scope: str,
+        ttl_days: int | None = None,
+        *,
+        manual: bool = False,
+        current: Callable[[Connection], bool],
+    ) -> int | None: ...
+
+    async def add_thread(
+        self,
+        person_id: int,
+        topic: str,
+        evidence_ref: str,
+        source_scope: str,
+        ttl_days: int | None = None,
+        *,
+        manual: bool = False,
+        current: Callable[[Connection], bool] | None = None,
+    ) -> int | None:
         """保存线头；同一证据及题目重复提交时沿用已有记录。"""
         topic = topic.strip()
         if not topic or len(topic) > THREAD_TOPIC_MAX or not evidence_ref.strip():
@@ -116,7 +143,9 @@ class SocialLedger(SqliteStoreBase):
         days = self.config.thread_default_ttl_days if ttl_days is None else ttl_days
         expires = now + timedelta(days=min(max(days, 1), self.config.thread_max_ttl_days))
 
-        def change(conn: Connection) -> int:
+        def change(conn: Connection) -> int | None:
+            if current is not None and not current(conn):
+                return None
             ids = self._people.linked_person_ids(person_id, connection=conn)
             self._expire(conn, ids, timestamp)
             rows = _rows_for(
@@ -154,12 +183,15 @@ class SocialLedger(SqliteStoreBase):
         *,
         fulfilled: bool,
         source_scope: str | None = None,
+        current: Callable[[Connection], bool] | None = None,
     ) -> bool:
         """结案或清除该人物的线头；自动结案只允许同一来源会话。"""
         now = self._now().isoformat()
         status = "fulfilled" if fulfilled else "dismissed"
 
         def change(conn: Connection) -> bool:
+            if current is not None and not current(conn):
+                return False
             ids = self._people.linked_person_ids(person_id, connection=conn)
             self._expire(conn, ids, now)
             row = conn.execute(
@@ -353,6 +385,8 @@ class SocialLedger(SqliteStoreBase):
         kind: RelationKind,
         strength: float,
         evidence_ref: str,
+        *,
+        current: Callable[[Connection], bool] | None = None,
     ) -> bool:
         """为两个不同的人保存最新有据关系，统一双向边的存放顺序。"""
         if (
@@ -366,6 +400,8 @@ class SocialLedger(SqliteStoreBase):
         now = self._now().isoformat()
 
         def change(conn: Connection) -> bool:
+            if current is not None and not current(conn):
+                return False
             if b in self._people.linked_person_ids(a, connection=conn):
                 return False
             conn.execute(

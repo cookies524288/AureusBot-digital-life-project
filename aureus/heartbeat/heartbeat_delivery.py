@@ -742,12 +742,18 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
 
                 self._defer_record(note_followup)
             ledger, directory = self._social_ledger, self._people
-            if ledger is None or directory is None:
+            recipient = job.conversation.person_id
+            if (
+                ledger is None
+                or directory is None
+                or job.target_kind == "group"
+                or recipient is None
+            ):
                 return
 
             async def note() -> None:
                 person = await asyncio.to_thread(directory.find, *_conversation_of(destination))
-                if person is not None:
+                if person is not None and person.id == recipient:
                     await ledger.note_interaction(person.id, outbound=True)
 
             self._defer_record(note)

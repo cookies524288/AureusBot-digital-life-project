@@ -640,6 +640,7 @@ class InboxAttention:
         by: MarkSource,
         reason: str,
         source_record_id: int | None = None,
+        active: Callable[[], bool] = lambda: True,
     ) -> bool:
         """先追加来源事件再更新排队名单，不授予权限或抢占正在进行的思考。"""
         if not self._enabled or self._people_attention is None:
@@ -650,4 +651,5 @@ class InboxAttention:
             by=by,
             reason=reason,
             source_record_id=source_record_id,
+            active=active,
         )

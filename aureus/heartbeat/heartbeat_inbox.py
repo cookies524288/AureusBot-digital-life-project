@@ -51,7 +51,7 @@ from aureus.heartbeat.perception import (
 from aureus.heartbeat.proactive_candidates import group_target
 from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.round_timing import RoundTiming, timing_now
-from aureus.heartbeat.social_observer import social_scope
+from aureus.heartbeat.social_observer import social_scope, verified_social_speaker
 from aureus.people import (
     Person,
 )
@@ -451,29 +451,38 @@ async def _take_in_perceptions(
                 visibility=perception.visibility,
                 metadata=metadata,
             )
-        received_for_residence |= message_residence is not None
         self._collect_trimmed_learning([record], intake=True)
+        received_for_residence |= message_residence is not None
         if inbox_message is not None and inbox is not None and message_residence is None:
             await inbox.store.async_mark_read([inbox_message.id])
         self._pending.popleft()
+        key = social_scope(perception)
+        verified = person is not None and verified_social_speaker(record, key, person)
         if (
             self._initiative.enabled
             and (target_key := metadata.get("initiative_target"))
-            and not record.metadata.get("qq_social_notice")
+            and verified
+            and self._social_observation_allowed(key)
         ):
             await self._initiative.note_user_message_async(record.timestamp, target_key)
         if (
             self._social_observer is not None
             and person is not None
-            and (perception.trust is not TrustLevel.UNVERIFIED or not person.is_user)
-            and not record.metadata.get("qq_social_notice")
+            and verified
+            and self._social_observation_allowed(key)
         ):
-            key = social_scope(perception)
-            if self._social_observation_allowed(key):
-                observer = self._social_observer
-                if key.kind != "group" or perception.mentioned:
-                    await observer.ledger.note_interaction(person.id, outbound=False)
-                observer.note(key, person.id, record)
+            observer = self._social_observer
+            if (
+                key.kind != "group"
+                or perception.mentioned
+                or (
+                    perception.quoted_message_id
+                    and inbox is not None
+                    and await asyncio.to_thread(inbox.is_direct_contact, perception)
+                )
+            ):
+                await observer.ledger.note_interaction(person.id, outbound=False)
+            observer.note(key, person.id, record)
         priority = self._reply_priority(perception, person)
         if priority is None:
             if not self._session_enabled(social_scope(perception)):
@@ -508,6 +517,7 @@ async def _take_in_perceptions(
         self._enqueue_reply(heard, priority)
         if (
             priority is Priority.USER
+            and (verified or self._people is None)
             and perception.trust is TrustLevel.VERIFIED_USER
             and (perception.route is None or perception.route.kind == "private")
         ):

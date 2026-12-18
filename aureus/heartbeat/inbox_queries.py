@@ -414,17 +414,21 @@ class InboxQueries:
             ).fetchone()
         return _message(row) if row is not None else None
 
-    def get_messages_by_ids(self, identifiers: Iterable[int]) -> dict[int, InboxMessage]:
+    def get_messages_by_ids(
+        self, identifiers: Iterable[int], *, connection: Connection | None = None
+    ) -> dict[int, InboxMessage]:
         """批量读取指定收件箱原件，忽略不存在或已撤回的编号。"""
         ids = tuple(dict.fromkeys(identifiers))
         if not ids:
             return {}
-        with closing(open_connection(self._path, read_only=True)) as database:
-            rows = database.execute(
-                f"{_MESSAGES} WHERE m.id IN (SELECT value FROM json_each(?)) "
-                "AND m.direction IN ('incoming', 'outgoing')",
-                (json.dumps(ids),),
-            ).fetchall()
+        if connection is None:
+            with closing(open_connection(self._path, read_only=True)) as database:
+                return self.get_messages_by_ids(ids, connection=database)
+        rows = connection.execute(
+            f"{_MESSAGES} WHERE m.id IN (SELECT value FROM json_each(?)) "
+            "AND m.direction IN ('incoming', 'outgoing')",
+            (json.dumps(ids),),
+        ).fetchall()
         messages = [_message(row) for row in rows]
         return {message.id: message for message in messages}
 

@@ -2242,6 +2242,10 @@ async def test_known_group_member_can_queue_but_never_preempt(tmp_path: Path) ->
             mention_pull_enabled=True,
         )
         source = timeline.append("message", "在吗", ActorType.PERSON)
+        assert not await attention.set_special(
+            person.id, True, by="maintainer", reason="过期会话", active=lambda: False
+        )
+        assert not attention.special_ids()
         plan = Plan(True, "回应", None, "", special_contact=True)
         group = Perception(
             "qq",

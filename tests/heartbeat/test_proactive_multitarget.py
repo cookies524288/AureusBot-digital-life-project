@@ -1,6 +1,7 @@
 """主动联系使用真实的会话权限、路线和交付结果（D338）。"""
 
 from datetime import timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -32,6 +33,9 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
         mood=mood,
     )
     heartbeat = rig.heartbeat
+    env.people.meet("qq", "allowed", "同号联系人")
+    interaction = AsyncMock()
+    heartbeat._social_ledger = interaction
     heartbeat.attach_channel("qq", rig.sent.append)
     store = InboxStore(env.path / "aureus.db", env.clock)
     heartbeat._platform_inbox = InboxAttention(
@@ -82,6 +86,8 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
     assert await heartbeat._maybe_start_initiative(forced_reasons=("约好和群友讨论新活动",))
     assert heartbeat.is_thinking
     await finish(rig)
+    await heartbeat._flush_deferred_records()
+    interaction.note_interaction.assert_not_awaited()
     [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]
     assert sent.route is not None and sent.route.recipient_id == "allowed"
     [reply] = [
