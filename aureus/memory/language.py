@@ -27,6 +27,7 @@ from aureus.memory.expression_quality import (
     save_quality_decision,
     save_quality_term,
 )
+from aureus.memory.expression_workbench import current_expressions
 from aureus.memory.jargon_workbench import jargon_candidates, selected_jargon_current
 from aureus.memory.language_import import (
     EXPRESSION_TABLE,
@@ -553,8 +554,8 @@ class LanguageStore(LanguageWorkbenchStore):
 
         return observe
 
-    @staticmethod
     def _save_expressions(
+        self,
         connection: Connection,
         scope: str,
         samples: Mapping[int, LanguageSample],
@@ -565,6 +566,7 @@ class LanguageStore(LanguageWorkbenchStore):
         candidates = expression_proposals(
             proposals, {record_id: fragment for record_id, (_, fragment) in accepted.items()}
         )
+        check = cache(self.learning_evidence_current) if self.learning_evidence_current else None
         for candidate in candidates:
             label = candidate.record_ids[0]
             source_key, fragment = accepted[label]
@@ -576,6 +578,7 @@ class LanguageStore(LanguageWorkbenchStore):
                     candidate.text,
                     candidate.detail,
                     ((source_key, fragment),),
+                    check,
                 )
                 continue
             decision = quality.get(candidate)
@@ -591,7 +594,14 @@ class LanguageStore(LanguageWorkbenchStore):
                 decision,
             )
             if decision.status == ExpressionQualityStatus.PASSED:
-                save_quality_term(connection, scope, candidate.text, candidate.detail, source_key)
+                save_quality_term(
+                    connection,
+                    scope,
+                    candidate.text,
+                    candidate.detail,
+                    source_key,
+                    check=check,
+                )
 
     def _save_jargons(
         self,
@@ -898,6 +908,7 @@ class LanguageStore(LanguageWorkbenchStore):
         *,
         conversation_key: str | None = None,
         selected_keys: list[str] | None = None,
+        selected_entries: list[LanguageEntry] | None = None,
     ) -> str:
         """生成 Replyer 的情景表达参考。"""
         entries = self.expression_candidates(conversation_key)
@@ -905,7 +916,17 @@ class LanguageStore(LanguageWorkbenchStore):
         reference = format_language(matches, jargon=False)
         if reference and selected_keys is not None:
             selected_keys.extend(entry.entry_key for entry in matches)
+        if reference and selected_entries is not None:
+            selected_entries.extend(matches)
         return reference
+
+    def current_expressions(self, selected: Sequence[LanguageEntry]) -> list[LanguageEntry]:
+        """Recheck the displayed choices against one current read snapshot (D415)."""
+        if not selected:
+            return []
+        with closing(open_connection(self._path, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            return current_expressions(connection, selected, self.learning_evidence_current)
 
     def expression_candidates(self, conversation_key: str | None) -> list[LanguageEntry]:
         """返回全局表达候选；兼容旧调用传入的会话参数。"""

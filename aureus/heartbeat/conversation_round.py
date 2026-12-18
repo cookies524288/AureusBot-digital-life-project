@@ -127,6 +127,7 @@ class _RoundRecall:
     heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
     jargon: list[LanguageEntry] = field(default_factory=list, repr=False)
+    expressions: list[LanguageEntry] = field(default_factory=list, repr=False)
     retained: tuple[RecallEvidence, ...] = field(default=(), repr=False)
     remembered: set[str] = field(default_factory=set)
 

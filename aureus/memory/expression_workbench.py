@@ -1,7 +1,7 @@
 """在权威语言库分页查询工作台表达方式，不加载每条表达的学习证据。"""
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from functools import partial
 from sqlite3 import Connection
@@ -13,7 +13,13 @@ from aureus.memory.language_import import (
     import_entry_key,
     imported_checked_sql,
 )
-from aureus.memory.learning_workbench_ids import _page_parameters, report_missing
+from aureus.memory.language_matching import LanguageEntry
+from aureus.memory.language_online import EvidenceCheck
+from aureus.memory.learning_workbench_ids import (
+    _page_parameters,
+    report_missing,
+    selected_parameters,
+)
 
 
 @dataclass(frozen=True)
@@ -31,17 +37,29 @@ class WorkbenchExpression:
     approved: bool
 
 
-_CATALOG = f"""
+def _catalog(*, selected: bool) -> str:
+    def source(table: str, keys: str, match: str) -> str:
+        if not selected:
+            return table
+        return f"json_each(:{keys}) AS chosen CROSS JOIN {table} ON {match}"
+
+    imported = source(
+        "language_import_rows",
+        EXPRESSION_TABLE,
+        "instance = json_extract(chosen.value, '$[0]') "
+        "AND source_key = json_extract(chosen.value, '$[1]')",
+    )
+    return f"""
 WITH sources(entry_key, text, detail, source_scope, term_id, digest, created_at, raw_values) AS (
     SELECT json_array('observed', entry.id), entry.text, entry.detail, NULL, NULL, NULL, NULL, NULL
-    FROM language_entries AS entry
+    FROM {source("language_entries AS entry", "observed", "entry.id = chosen.value")}
     WHERE entry.kind = 'expression' AND EXISTS (
         SELECT 1 FROM language_evidence AS evidence
         JOIN language_observations USING (source_key) WHERE evidence.entry_id = entry.id
     )
     UNION ALL
     SELECT 'online:' || term.id, term.text, term.detail, term.scope, term.id, NULL, NULL, NULL
-    FROM language_online_terms AS term
+    FROM {source("language_online_terms AS term", "online", "term.id = chosen.value")}
     WHERE term.kind = 'expression' AND EXISTS (
         SELECT 1 FROM language_online_evidence AS evidence
         JOIN language_observations USING (source_key) WHERE evidence.term_id = term.id
@@ -49,18 +67,15 @@ WITH sources(entry_key, text, detail, source_scope, term_id, digest, created_at,
     UNION ALL
     SELECT expression_import_key(instance, source_key), text, detail, NULL, NULL, NULL,
            {IMPORT_EXPRESSION_TIMESTAMP}, raw_values
-    FROM language_import_rows WHERE table_name = :import_table AND {VISIBLE_IMPORT_EXPRESSION}
+    FROM {imported} WHERE table_name = :import_table AND {VISIBLE_IMPORT_EXPRESSION}
     UNION ALL
     SELECT 'package:' || digest, text, detail, NULL, NULL, digest, NULL, original
-    FROM language_package_rows WHERE kind = 'expression'
+    FROM {source("language_package_rows AS package", "package", "package.digest = chosen.value")}
+    WHERE kind = 'expression'
     UNION ALL
-    SELECT json_array('manual', id), text, detail, NULL, NULL, NULL, NULL, NULL
-    FROM language_manual WHERE kind = 'expression'
-),
-packages AS (
-    SELECT digest, min(conversation_key) AS source_scope
-    FROM language_package_scopes
-    WHERE conversation_key <> '' GROUP BY digest
+    SELECT json_array('manual', manual.id), text, detail, NULL, NULL, NULL, NULL, NULL
+    FROM {source("language_manual AS manual", "manual", "manual.id = chosen.value")}
+    WHERE kind = 'expression'
 ),
 catalog AS (
     SELECT identifiers.id, sources.entry_key, sources.digest,
@@ -68,7 +83,8 @@ catalog AS (
            CASE WHEN edit.text IS NULL THEN sources.detail ELSE edit.detail END AS detail,
            CASE WHEN meta.entry_key IS NULL THEN sources.source_scope ELSE meta.origin_scope END
                AS origin_scope,
-           packages.source_scope AS package_scope,
+           (SELECT min(conversation_key) FROM language_package_scopes AS package
+               WHERE package.digest = sources.digest AND conversation_key <> '') AS package_scope,
            coalesce(meta.created_at, sources.created_at) AS created_at, sources.raw_values,
            edit.is_enabled IS NOT 0 AND (sources.digest IS NULL OR reusable.digest IS NOT NULL)
                AS enabled,
@@ -84,9 +100,20 @@ catalog AS (
     LEFT JOIN language_expression_quality_terms AS quality USING (term_id)
     LEFT JOIN learning_workbench_metadata AS meta
         ON meta.kind = 'expression' AND meta.entry_key = sources.entry_key
-    LEFT JOIN packages USING (digest)
     LEFT JOIN language_reusable_packages AS reusable USING (digest)
-),
+)
+"""
+
+
+_SELECTED = (
+    _catalog(selected=True)
+    + """
+SELECT entry_key, text, detail FROM catalog WHERE enabled AND NOT removed
+"""
+)
+_CATALOG = (
+    _catalog(selected=False)
+    + f""",
 visible AS (
     SELECT *, coalesce(nullif(origin_scope, ''), package_scope, '') AS scope
     FROM catalog WHERE removed = :removed
@@ -116,6 +143,42 @@ SELECT page.id, page.entry_key, page.text, page.detail, page.scope, page.created
        counts.total, counts.unidentified
 FROM counts LEFT JOIN page ON TRUE ORDER BY page.id {{direction}}
 """
+)
+
+
+def _prepare_catalog(connection: Connection) -> None:
+    connection.create_function(
+        "expression_import_key",
+        2,
+        partial(import_entry_key, EXPRESSION_TABLE),
+        deterministic=True,
+    )
+
+
+def current_expressions(
+    connection: Connection, selected: Sequence[LanguageEntry], check: EvidenceCheck | None
+) -> list[LanguageEntry]:
+    """Return only exact, still usable choices, preserving their original ranking."""
+    _prepare_catalog(connection)
+    params = selected_parameters((entry.entry_key for entry in selected), EXPRESSION_TABLE)
+    params["import_table"] = EXPRESSION_TABLE
+    rows = connection.execute(_SELECTED, params)
+    current = set()
+    for row in rows:
+        key = row["entry_key"]
+        if key.startswith("online:") and check is not None:
+            sources = connection.execute(
+                """SELECT scope, source_key, record_id FROM language_online_evidence
+                   JOIN language_online_terms ON id = term_id
+                   JOIN language_observations USING (source_key) WHERE term_id = ?""",
+                (int(key[7:]),),
+            )
+            if not any(
+                check(scope, source, number, connection) for scope, source, number in sources
+            ):
+                continue
+        current.add((key, row["text"], row["detail"]))
+    return [entry for entry in selected if (entry.entry_key, entry.text, entry.detail) in current]
 
 
 def read_expression_page(
@@ -136,12 +199,7 @@ def read_expression_page(
         "removed": removed,
         "import_table": EXPRESSION_TABLE,
     }
-    connection.create_function(
-        "expression_import_key",
-        2,
-        partial(import_entry_key, EXPRESSION_TABLE),
-        deterministic=True,
-    )
+    _prepare_catalog(connection)
     connection.create_function("language_casefold", 1, str.casefold, deterministic=True)
     connection.execute("BEGIN")
     direction = "ASC" if ascending else "DESC"

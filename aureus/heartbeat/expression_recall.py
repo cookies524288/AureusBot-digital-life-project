@@ -147,6 +147,7 @@ class ExpressionRecall:
         *,
         recheck: Callable[[], Awaitable[None]] | None = None,
         selected_keys: list[str] | None = None,
+        selected_entries: list[LanguageEntry] | None = None,
         context_hint: str = "",
         energy_tier: EnergyTier | None = None,
         model_preference: ModelPreference = ModelPreference.PREFERRED,
@@ -196,8 +197,11 @@ class ExpressionRecall:
                 return ""
             if recheck is not None:
                 await recheck()
+            eligible = await asyncio.to_thread(self._language.current_expressions, eligible)
             if self.space != space:
                 return None
+            if not eligible:
+                return ""
             reranked_scored: list[tuple[LanguageEntry, float]] | None = None
             if use_reranker:
                 try:
@@ -214,21 +218,20 @@ class ExpressionRecall:
                     eligible = ordered
                 if recheck is not None:
                     await recheck()
-                current = await self._current_fingerprints(scope, avoid)
+                current_entries = await asyncio.to_thread(
+                    self._language.current_expressions, eligible
+                )
                 if self.space != space:
                     return None
                 if reranked_scored is not None:
+                    current_keys = {entry.entry_key for entry in current_entries}
                     reranked_scored = [
                         (entry, score)
                         for entry, score in reranked_scored
-                        if current.get(entry.entry_key) == fingerprint(entry)
+                        if entry.entry_key in current_keys
                     ]
                 else:
-                    eligible = [
-                        entry
-                        for entry in eligible
-                        if current.get(entry.entry_key) == fingerprint(entry)
-                    ]
+                    eligible = current_entries
             elif rerank_enabled and not self._missing_reranker_logged:
                 logger.warning("表达重排序器官未配置，使用原向量候选")
                 self._missing_reranker_logged = True
@@ -256,16 +259,15 @@ class ExpressionRecall:
                 if not eligible:
                     return ""
                 chosen = await self._select(query, eligible)
-            current = await self._current_fingerprints(scope, avoid)
+            valid = await asyncio.to_thread(self._language.current_expressions, chosen)
             if self.space != space:
                 return None
-            valid = [
-                entry for entry in chosen if current.get(entry.entry_key) == fingerprint(entry)
-            ]
             # 选择为空时返回空字符串，本轮不注入表达块；None 只表示向量路线不可用。
             reference = format_vector_expressions(valid)
             if reference and selected_keys is not None:
                 selected_keys.extend(entry.entry_key for entry in valid)
+            if reference and selected_entries is not None:
+                selected_entries.extend(valid)
             return reference
         except (CallRejectedError, OrganCallError, ValueError, sqlite3.Error) as error:
             logger.warning("表达向量查询未采用（%s），使用普通候选", type(error).__name__)

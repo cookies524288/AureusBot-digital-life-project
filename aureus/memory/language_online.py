@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from itertools import groupby
 from sqlite3 import Connection, Row
 
@@ -124,7 +125,7 @@ def _append_sources(
     ).fetchone()["id"]
     identify_workbench_ids(connection, kind, (f"online:{term_id}",))
     limit = INFERENCE_THRESHOLDS[-1]
-    if kind == "jargon" and check is not None:
+    if check is not None:
         total = connection.execute(
             "SELECT count(*) FROM language_online_evidence WHERE term_id = ?", (term_id,)
         ).fetchone()[0]
@@ -234,16 +235,18 @@ def online_entries(
            WHERE term.kind = ? ORDER BY term.id, observation.record_id""",
         (kind,),
     )
+    current = cache(check) if check else None
     for term_id, group in groupby(rows, key=lambda row: row["id"]):
-        evidence = list(group)
-        first = evidence[0]
+        originals = list(group)
+        first = originals[0]
+        # Each online expression is proposed for a single original. Jargon meanings
+        # depend on the entire support recorded at inference time (D401, D415).
+        evidence = _current(connection, originals, current)
         detail = first["detail"]
         status = None
         if kind == "jargon":
-            total = len(evidence)
-            evidence = _current(connection, evidence, check)
             decision = _latest_decision(connection, term_id)
-            if not _supported(decision, [row["source_key"] for row in evidence], total):
+            if not _supported(decision, [row["source_key"] for row in evidence], len(originals)):
                 decision = None
             detail = decision["meaning"] if decision is not None else ""
             status = (

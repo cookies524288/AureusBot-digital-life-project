@@ -286,6 +286,12 @@ async def test_reference_loads_candidates_once_for_initial_checks(
     recall.has_reranker = True
     candidates = recall._candidates
     loads = 0
+    current = recall._language.current_expressions
+    rechecks = []
+
+    def recheck(entries):
+        rechecks.append(len(entries))
+        return current(entries)
 
     def counted(scope, avoid):
         nonlocal loads
@@ -296,10 +302,14 @@ async def test_reference_loads_candidates_once_for_initial_checks(
         return [(entry, 1.0) for entry in entries]
 
     monkeypatch.setattr(recall, "_candidates", counted)
+    monkeypatch.setattr(recall._language, "current_expressions", recheck)
     monkeypatch.setattr(recall, "_rerank", rerank)
     try:
         result = await recall.reference(PLAN, None)
         assert result
-        assert loads == 3
+        assert loads == 1
+        assert len(rechecks) == 3
+        assert rechecks[0] == rechecks[1] == 20
+        assert 0 < rechecks[2] < rechecks[1]
     finally:
         await recall.close()

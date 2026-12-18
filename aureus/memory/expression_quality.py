@@ -9,7 +9,7 @@ from hashlib import sha256
 from sqlite3 import Connection, Row
 
 from aureus.memory.language_matching import normalize
-from aureus.memory.language_online import save_online_term
+from aureus.memory.language_online import EvidenceCheck, save_online_term
 
 QUALITY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS language_expression_quality (
@@ -285,10 +285,13 @@ def save_quality_term(
     source_key: str,
     *,
     is_scoped: bool = False,
+    check: EvidenceCheck | None = None,
 ) -> int | None:
     """给合格条目添加不含原文的证据，新条目保留人工准入闸。"""
     existing = find_expression_term(connection, scope, text, detail)
-    term_id = save_online_term(connection, "expression", scope, text, detail, ((source_key, ""),))
+    term_id = save_online_term(
+        connection, "expression", scope, text, detail, ((source_key, ""),), check
+    )
     if existing is None and term_id is not None:
         connection.execute(
             "INSERT INTO language_expression_quality_terms VALUES (?, ?)", (term_id, is_scoped)

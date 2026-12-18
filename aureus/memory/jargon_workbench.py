@@ -24,7 +24,11 @@ from aureus.memory.language_matching import (
     normalize,
 )
 from aureus.memory.language_online import EvidenceCheck, jargon_support
-from aureus.memory.learning_workbench_ids import _page_parameters, report_missing
+from aureus.memory.learning_workbench_ids import (
+    _page_parameters,
+    report_missing,
+    selected_parameters,
+)
 
 
 @dataclass(frozen=True)
@@ -242,16 +246,6 @@ def selected_jargon_current(
 ) -> bool:
     """Check each exact displayed term and meaning, independently of later ranking."""
     expected = {(entry.entry_key, entry.text, entry.detail) for entry in selected}
-    keys: dict[str, list[object]] = {
-        name: [] for name in ("observed", "manual", "online", "package", JARGON_TABLE)
-    }
-    for key in {entry.entry_key for entry in selected}:
-        if key.startswith("["):
-            origin, *parts = json.loads(key)
-            keys[origin].append(parts if origin == JARGON_TABLE else parts[0])
-        else:
-            origin, value = key.split(":", 1)
-            keys[origin].append(value)
     _prepare_catalog(connection)
     rows = connection.execute(
         _SELECTED,
@@ -259,7 +253,7 @@ def selected_jargon_current(
             "import_table": JARGON_TABLE,
             "minimum_evidence": MIN_JARGON_EVIDENCE,
             "removed": False,
-            **{name: json.dumps(values) for name, values in keys.items()},
+            **selected_parameters((entry.entry_key for entry in selected), JARGON_TABLE),
         },
     )
     current = _available_entries(connection, rows, check)

@@ -477,6 +477,7 @@ class ConversationRecall:
                 job.language_scope_key,
                 recheck=lambda: self._require_current_recall(job, recall),
                 selected_keys=selected_keys,
+                selected_entries=recall.expressions,
                 context_hint="\n".join(
                     entry.text
                     for entry in self._feedback._recent_monologues(plan, job.session_scope)
@@ -497,6 +498,7 @@ class ConversationRecall:
                 speaker_key(job.messages[-1]),
                 conversation_key=job.language_scope_key,
                 selected_keys=selected_keys,
+                selected_entries=recall.expressions,
             )
         except sqlite3.Error:
             logger.exception("读取习得表达参考失败")
@@ -863,15 +865,22 @@ class ConversationRecall:
                 key, shown = batch.briefs
                 if await self._verified_briefs(key, shown) != shown:
                     raise _SummaryRecallChangedError
-        if jargon:
+        expressions = current.expressions if current is not None else []
+        if jargon or expressions:
             language = self._capabilities._language
             if language is None or not self._can_recall_language():
                 raise _SummaryRecallChangedError
             try:
-                if not await asyncio.to_thread(language.jargon_current, jargon):
+                if jargon and not await asyncio.to_thread(language.jargon_current, jargon):
+                    raise _SummaryRecallChangedError
+                if (
+                    expressions
+                    and await asyncio.to_thread(language.current_expressions, expressions)
+                    != expressions
+                ):
                     raise _SummaryRecallChangedError
             except sqlite3.Error as error:
-                logger.warning("黑话来源核验失败，原因类型：%s", type(error).__name__)
+                logger.warning("习得语言来源核验失败，原因类型：%s", type(error).__name__)
                 raise _SummaryRecallChangedError from error
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:

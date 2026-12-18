@@ -583,34 +583,11 @@ class LanguageSqlStore(SqliteStoreBase):
             return entries
         if kind == LanguageKind.JARGON:
             return [entry for entry in entries if entry.can_reference_jargon()]
-        entries = self._exclude_withdrawn_evidence(connection, kind, entries)
-        return [entry for entry in entries if entry.is_enabled]
-
-    def _exclude_withdrawn_evidence(
-        self, connection: Connection, kind: LanguageKind, entries: Sequence[LanguageEntry]
-    ) -> list[LanguageEntry]:
-        check = self.learning_evidence_current
-        if check is None:
-            return list(entries)
-        withdrawn: set[str] = set()
-        verified: dict[tuple[str, str, int], bool] = {}
-        for row in connection.execute(
-            """SELECT term.id, term.scope, observation.source_key, observation.record_id
-                   FROM language_online_terms AS term
-                   JOIN language_online_evidence AS evidence ON evidence.term_id = term.id
-                   JOIN language_observations AS observation USING (source_key)
-                   WHERE term.kind = ?""",
-            (kind,),
-        ):
-            entry_key = f"online:{row['id']}"
-            if entry_key in withdrawn:
-                continue
-            source = (row["scope"], row["source_key"], row["record_id"])
-            if source not in verified:
-                verified[source] = check(*source, connection)
-            if not verified[source]:
-                withdrawn.add(entry_key)
-        return [entry for entry in entries if entry.entry_key not in withdrawn]
+        return [
+            entry
+            for entry in entries
+            if entry.is_enabled and (entry.count or not entry.entry_key.startswith("online:"))
+        ]
 
     def browse_page(
         self,

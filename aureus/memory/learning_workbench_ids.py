@@ -38,6 +38,21 @@ def _page_parameters(offset: int, limit: int) -> dict[str, int]:
     return {"offset": offset, "limit": limit}
 
 
+def selected_parameters(entry_keys: Iterable[str], import_table: str) -> dict[str, str]:
+    """Group language keys by the source table's native primary key for point reads."""
+    keys: dict[str, list[object]] = {
+        name: [] for name in ("observed", "manual", "online", "package", import_table)
+    }
+    for key in set(entry_keys):
+        if key.startswith("["):
+            origin, *parts = json.loads(key)
+            keys[origin].append(parts if origin == import_table else parts[0])
+        else:
+            origin, value = key.split(":", 1)
+            keys[origin].append(value)
+    return {name: json.dumps(values) for name, values in keys.items()}
+
+
 def _existing(connection: Connection, kind: str, keys: set[str]) -> dict[str, int]:
     """只查询这些键已有的编号；缺编号的键不出现在结果里。"""
     if not keys:
