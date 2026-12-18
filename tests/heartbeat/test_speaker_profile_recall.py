@@ -109,12 +109,14 @@ async def test_group_recalls_absent_contacts_supported_fact(env: MemoryEnv, mode
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("conversation", ["group", "private", "terminal"])
 @pytest.mark.parametrize(
     "mode",
     [
         "unique",
         "recognition",
         "statement",
+        "explicit",
         "duplicate",
         "later_duplicate",
         "self",
@@ -123,10 +125,10 @@ async def test_group_recalls_absent_contacts_supported_fact(env: MemoryEnv, mode
         "partial",
     ],
 )
-async def test_group_recalls_only_exact_unambiguous_named_profile(
-    env: MemoryEnv, mode: str
+async def test_auto_recall_uses_only_exact_unambiguous_named_profile(
+    env: MemoryEnv, mode: str, conversation: str
 ) -> None:
-    env.organs.keywords = None
+    env.organs.keywords = ["小林"] if mode == "explicit" else None
     other = env.people.meet("qq", "bob", "小林")
     if mode == "duplicate":
         env.people.meet("qq", "different", "小林")
@@ -175,25 +177,31 @@ async def test_group_recalls_only_exact_unambiguous_named_profile(
             knowledge_vector_enabled=False,
         )
     )
-    rig.attach_channel("qq", env.sent.append)
-    rig.submit(
-        Perception(
-            "qq",
-            "alice",
-            {
-                "self": "还记得我的朋友，小林吗？",
-                "partial": "小林子最近怎么样？",
-                "recognition": "你认识小林吗？",
-                "statement": "刚认识了小林。",
-            }.get(mode, "小林最近怎么样？"),
-            VisibilityScope.GROUP,
-            TrustLevel.VERIFIED_CONTACT,
-            route=MessageRoute("bot", "group", "room", "question"),
-            mentioned=True,
+    content = {
+        "self": "还记得我的朋友，小林吗？",
+        "partial": "小林子最近怎么样？",
+        "recognition": "你认识小林吗？",
+        "statement": "刚认识了小林。",
+        "explicit": "查一下小林的资料吧。",
+    }.get(mode, "小林最近怎么样？")
+    if conversation == "terminal":
+        await env.exchange(rig, content=content)
+    else:
+        group = conversation == "group"
+        rig.attach_channel("qq", env.sent.append)
+        rig.submit(
+            Perception(
+                "qq",
+                "alice",
+                content,
+                VisibilityScope.GROUP if group else VisibilityScope.PRIVATE,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", conversation, "room" if group else "alice", "question"),
+                mentioned=group,
+            )
         )
-    )
-    await rig.beat()
-    await rig.wait_for_thought()
+        await rig.beat()
+        await rig.wait_for_thought()
     plan, *rest = env.organs.requests
     assert (profile in dialogue_text(plan)) is (
         mode in {"unique", "recognition", "withdrawn", "later_duplicate"}
@@ -203,10 +211,12 @@ async def test_group_recalls_only_exact_unambiguous_named_profile(
         mode in {"unique", "recognition"}
     )
     assert all(ids is not None and list(ids) == [other.id] for ids in looked_up)
-    if mode in {"duplicate", "disabled", "self", "partial", "statement"}:
+    if mode in {"duplicate", "disabled", "self", "partial", "statement", "explicit"}:
         assert not looked_up
     if mode == "statement":
         assert not env.index.searches
+    if mode == "explicit":
+        assert [words for words, _, _ in env.index.searches] == [("小林",)]
 
 
 @pytest.mark.asyncio

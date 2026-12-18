@@ -419,7 +419,7 @@ class ConversationRecall:
                 fact_only=None,
                 semantic=impression is not None,
                 query=impression,
-                named_profiles=key[0].kind == "group",
+                named_profiles=True,
             )
             return HeuristicRecallPayload.from_search(hits)
 
@@ -581,13 +581,11 @@ class ConversationRecall:
             job.legacy_user_extractions,
             fact_only=fact_only,
             semantic=semantic,
-            named_profiles=not explicit
-            and job.history_route is not None
-            and job.history_route.kind == "group",
+            named_profiles=not explicit,
         )
 
     def _named_profiles(self, words: tuple[str, ...]) -> list[MemoryHit]:
-        """Look up topic names without treating the subjects as group speakers."""
+        """Look up topic names without treating the subjects as speakers."""
         if self._people is None or self._memory is None:
             return []
         names = self._people.unique_profile_names(words)
