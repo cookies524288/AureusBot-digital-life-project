@@ -2,6 +2,8 @@
 
 ## Current baseline and pending acceptance
 
+[3.248](tasks/3.248.md) is in progress on the 4e712643 baseline. The next checks cover automatic emoji page capacity, fixed people cards, shared controls and both conversation pages. Use synthetic data only.
+
 [3.247](tasks/3.247.md) passed offline review on local main through `dd639ef3`. The QQ title shows a 0–100 score derived from recent two-way exchanges. The authorized inbox and the Planner each use their existing visibility rules. Higher scores influence optional destination selection after priority and eligibility checks. No new database migration is required.
 
 After the maintainer restarts the root `Aureus.exe`, switch between QQ chats and check the right-hand value after a delivered reply. During an idle lobby visit, inspect the directory order and verify that priority messages still come first. The Planner can stay silent. Disabling `heartbeat.conversation_affinity_enabled` and restarting removes the preference while leaving the console score visible. Live acceptance remains open.

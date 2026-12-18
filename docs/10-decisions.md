@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Console layout, shared actions and viewport-sized emoji pages | D407 | [3.248](tasks/3.248.md) |
 | Conversation affinity and autonomous chat selection | D406 | [3.247](tasks/3.247.md) |
 | SQLite checkpoint scheduling experiment | D209, D387, D388, D405 | [3.246](tasks/3.246-governance.md#f-bounded-checkpoint-experiment-d405) |
 | Inbox unread counts at large scale | D386, D404 | [3.246](tasks/3.246-governance.md) |
@@ -89,3 +90,7 @@ On 2026-12-18 the [four controlled trials](tasks/3.246-governance.md#acceptance-
 ### D406 · Prefer familiar conversations when starting a chat (2026-12-18)
 
 The maintainer wants Aureus to prefer chats it has interacted with and show the value in the QQ title bar. Derive conversation affinity from recent exchanges on the exact inbox route, so group volume alone earns nothing and no new store or model call is needed. Apply the existing visibility rules for each reader. Prefer higher scores among otherwise comparable destinations. Preserve priority, permission checks, interruption limits and the Planner’s choice to stay silent. Personal affinity still controls relationships and eligibility. The independent heartbeat switch disables the preference. See [3.247](tasks/3.247.md).
+
+### D407 · Prioritize console content and use shared actions (2026-12-18)
+
+The maintainer chose viewport-sized emoji pages with pagination and actions outside the image. This supersedes the overlay placement in D322. Keep uniform emoji and people cards within a layout, open full text on activation and reuse the console icon registry and scrollbars. Prioritize QQ and also cover private chat. Keep proposals discoverable without blocking conversation reading and isolate independent drafts. See [3.248](tasks/3.248.md).
