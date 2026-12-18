@@ -797,7 +797,10 @@ class PlannerNavigation:
         )
         soft_hints = await lobby_state(host, now, strategy)
         snapshot = await self.render_lobby()
-        system_context, memories = await lobby_context(host, now)
+        system_context, memories, revision = await lobby_context(host, now)
+        continuation = self.take_continuation() or PlannerContinuation()
+        if continuation.working_revision is None:
+            continuation = replace(continuation, working_revision=revision)
         thought_slot.start(
             host,
             host._conversation.planning.plan_lobby(
@@ -826,7 +829,7 @@ class PlannerNavigation:
                 ),
                 open_loops_enabled=loops.enabled,
                 record_context=self.record_model_context,
-                continuation=self.take_continuation(),
+                continuation=continuation,
                 screen=snapshot.full_screen_text,
             ),
             name=LOBBY_TASK,
@@ -837,6 +840,10 @@ class PlannerNavigation:
         """在大厅规划释放思考槽后，使用既有动作入口。"""
         continuation = self.continuation
         self.rest()
+        if continuation and not self.host._conversation.context.working_current(
+            continuation.working_revision
+        ):
+            return
         host = self.host
         if not self._can_act() or host._pending or host._unanswered:
             return

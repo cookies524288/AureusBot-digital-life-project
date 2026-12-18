@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from sqlite3 import Connection, Row
+from threading import Lock
 from typing import TYPE_CHECKING, Literal
 
 from aureus.common.inbox_message_schema import INCOMING_MESSAGE, USER_VISIBLE_MESSAGE
@@ -323,6 +324,31 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
     )
 
 
+class ExclusionWatermark:
+    """Mirror committed exclusions for delivery callbacks that cannot await database reads."""
+
+    def __init__(self, connection: Connection) -> None:
+        self._lock = Lock()
+        self._revision = self.read(connection)
+
+    @staticmethod
+    def read(connection: Connection) -> int:
+        """Read the authoritative cursor in the caller's transaction."""
+        return connection.execute(
+            "SELECT COALESCE(MAX(rowid), 0) FROM inbox_history_exclusions"
+        ).fetchone()[0]
+
+    def committed(self, revision: int) -> None:
+        """Writers can return from their transactions in a different order."""
+        with self._lock:
+            self._revision = max(self._revision, revision)
+
+    def current(self, revision: int) -> bool:
+        """Reject drafts older than any known commit without opening SQLite."""
+        with self._lock:
+            return self._revision <= revision
+
+
 class InboxQueries:
     """读取会话原件、历史版本和活动计数。"""
 
@@ -597,6 +623,4 @@ class InboxQueries:
     def global_history_revision(self) -> int:
         """返回所有会话原件撤回或清理的最大序号。"""
         with closing(open_connection(self._path, read_only=True)) as database:
-            return database.execute(
-                "SELECT COALESCE(MAX(rowid), 0) FROM inbox_history_exclusions"
-            ).fetchone()[0]
+            return ExclusionWatermark.read(database)

@@ -14,9 +14,148 @@ from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.navigation_context import lobby_context
 from aureus.heartbeat.planning import Plan
-from aureus.organs import ModelPreference, OrganRequest, OrganResponse
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_working_memory import NOW, _append, _heartbeat, _Organs
+from tests.prompt_assertions import dialogue_text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("withdraw", ["read", "lobby", "never"])
+async def test_lobby_rechecks_originals_before_first_and_next_screen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, withdraw: str
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "memory.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    inbox = InboxStore(path, clock)
+    original = inbox.add(
+        Perception(
+            "qq",
+            "other",
+            "earlier-message",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "original"),
+        )
+    )
+    assert original
+
+    class Lobby(_Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            assert request.context["task"] == "lobby"
+            self.requests.append(request)
+            if withdraw == "lobby":
+                inbox.mark_recalled(original.conversation, "original")
+            action = "stop" if request.tool_history else "web_list_conversations"
+            return OrganResponse("planner", "", tool_calls=(ToolCall(action, action, {}),))
+
+    organs = Lobby()
+    heart = _heartbeat(tmp_path, clock, timeline, HeartbeatConfig(), organs, inbox)
+    heart.update_available_organs(frozenset({"planner", "replyer"}))
+    heart.wake_up()
+    try:
+        await heart._focus_memory.record_rule_items(
+            [inbox_message_to_record(original)], reason="quote", scope_label="room", now=NOW
+        )
+        read = heart._focus_memory.context
+
+        async def during_read(limit: int) -> tuple[str, str]:
+            result = await read(limit)
+            inbox.mark_recalled(original.conversation, "original")
+            return result
+
+        if withdraw == "read":
+            monkeypatch.setattr(heart._focus_memory, "context", during_read)
+        heart._navigation.open_lobby("test")
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert len(organs.requests) == {"read": 0, "lobby": 1, "never": 2}[withdraw]
+        for request in organs.requests:
+            assert "earlier-message" in request.prompt
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("curated", [True, False])
+@pytest.mark.parametrize("withdraw", ["planner", "replyer", "delivery", "never"])
+async def test_web_turn_rechecks_cross_chat_working_material(
+    tmp_path: Path, curated: bool, withdraw: str
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "memory.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    inbox = InboxStore(path, clock)
+    original = inbox.add(
+        Perception(
+            "qq",
+            "other",
+            "earlier-message",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "original"),
+        )
+    )
+    assert original
+    timeline.append(
+        "working_memory_checkpoint",
+        "ordinary",
+        ActorType.ME,
+        metadata={"through": 0, "summaries": {"all": "earlier-summary"}, "revision": 0},
+    )
+    timeline.append(
+        "working_memory_summary",
+        "earlier-summary",
+        ActorType.ME,
+        metadata={"source": "focus", "revision": 0},
+    )
+
+    class WithdrawDuringCall(_Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            result = await super().call(request)
+            if request.organ_id == withdraw:
+                inbox.mark_recalled(original.conversation, "original")
+            return result
+
+    organs = WithdrawDuringCall()
+    config = HeartbeatConfig(
+        planning_enabled=True, focus_working_memory_enabled=curated, split_reply_enabled=False
+    )
+    heart = _heartbeat(tmp_path, clock, timeline, config, organs, inbox)
+    sent = []
+    heart._sinks["web"] = sent.append
+    heart.update_available_organs(frozenset({"planner", "replyer"}))
+    heart.wake_up()
+    try:
+        if curated:
+            await heart._focus_memory.record_rule_items(
+                [inbox_message_to_record(original)], reason="quote", scope_label="room", now=NOW
+            )
+        assert heart.submit(
+            Perception(
+                "web", "user", "question", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+            )
+        )
+        await heart.beat()
+        await heart.wait_for_thought()
+        if withdraw == "delivery":
+            inbox.mark_recalled(original.conversation, "original")
+        await heart.beat()
+        requests = [r for r in organs.requests if r.organ_id in ("planner", "replyer")]
+        assert [r.organ_id for r in requests] == (
+            ["planner"] if withdraw == "planner" else ["planner", "replyer"]
+        )
+        for request in requests:
+            assert "earlier-summary" in dialogue_text(request)
+            assert ("earlier-message" in dialogue_text(request)) is curated
+        assert len(sent) == int(withdraw == "never")
+    finally:
+        await heart.shut_down()
+        timeline.close()
 
 
 @pytest.mark.asyncio
@@ -209,7 +348,13 @@ async def test_mixed_speaker_snapshot_and_lobby_share_only_the_active_summary(
             job, Plan(True, "answer", None, "", target_record_id=heard[0].record.id)
         )
         assert targeted is not None and targeted.working_context == job.working_context
-        _, lobby = await lobby_context(heart, NOW)
+        _, lobby, revision = await lobby_context(heart, NOW)
+        assert (
+            revision
+            == job.working_revision
+            == targeted.working_revision
+            == (0 if enabled else None)
+        )
         for material in (lobby, job.working_context):
             for text in ("checkpoint", "curated"):
                 assert material.count(text) == int(text == expected)

@@ -188,6 +188,8 @@ class HistoryRetention:
             if not self._claim(preview):
                 return "changed"
             self._remove(connection, preview, candidates)
+            revision = self._store.exclusions.read(connection)
+        self._store.exclusions.committed(revision)
         return "completed"
 
     def forget(self, preview: CleanupPreview) -> None:

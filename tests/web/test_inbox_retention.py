@@ -153,6 +153,8 @@ def test_confirmation_rechecks_auth_only_removes_fixed_scoped_originals(rig: Ret
         revision_before = store.global_history_revision()
         assert rig.confirm(preview).status_code == 200
         assert store.global_history_revision() == store.history_revision(KEY) > revision_before
+        assert not store.exclusions.current(revision_before)
+        assert store.exclusions.current(store.global_history_revision())
         assert store.history_revision(other_key) == 0
         assert rig.confirm(preview).status_code == 409
         assert store.add(perception(KEY, "same", "refetched copy")) is None

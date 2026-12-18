@@ -322,9 +322,14 @@ async def _maybe_visit_qzone(self: Heartbeat, *, timed: bool = False) -> None:
     # Public drafting is model work. Bound the complete visit, including setup and the
     # Replier, with the same thinking deadline as chat. A late draft cannot be sent.
     deadline = asyncio.timeout(self._config.thought_deadline_seconds or None)
+    working_revision: int | None = None
 
     def visit_allowed() -> bool:
-        return not deadline.expired() and allowed()
+        return (
+            not deadline.expired()
+            and allowed()
+            and self._conversation.context.working_current(working_revision)
+        )
 
     def write_allowed() -> bool:
         if not visit_allowed() or not self._permissions.check(ACTION_CALL_ORGAN).allowed:
@@ -337,10 +342,13 @@ async def _maybe_visit_qzone(self: Heartbeat, *, timed: bool = False) -> None:
         )
 
     async def compose(source: str, intent: str) -> _ThoughtOutcome:
+        nonlocal working_revision
         if self._config.reply_organ not in self._available_organs:
             return _ThoughtOutcome(notice="回复器不可用，未发布。")
         memories = ""
         if platform.focus_memory is not None:
+            if working_revision is None:
+                working_revision = await self._conversation.context.working_revision()
             layers = await platform.focus_memory.context(self._config.focus_activity_retain)
             memories = "\n\n".join(filter(None, layers))
         if not write_allowed():
@@ -360,7 +368,8 @@ async def _maybe_visit_qzone(self: Heartbeat, *, timed: bool = False) -> None:
         )
 
     async def visit() -> None:
-        system, memories = await lobby_context(self, self._clock.now())
+        nonlocal working_revision
+        system, memories, working_revision = await lobby_context(self, self._clock.now())
         if not visit_allowed():
             return
         self._impulses.last_qzone_visit = self._clock.now()

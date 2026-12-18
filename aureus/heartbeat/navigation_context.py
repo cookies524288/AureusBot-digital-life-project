@@ -13,11 +13,12 @@ if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
 
 
-async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str]:
+async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str, int | None]:
     """沿用普通会话的身份、Focus 记忆与动态状态来源构造大厅上下文。"""
     identity = host._identity
     stable = build_identity_context(identity, now, host._timezone)
     memories = []
+    revision = await host._conversation.context.working_revision()
     if host._config.focus_working_memory_enabled and host._config.working_memory_enabled:
         layer2, layer3 = await host._focus_memory.context(host._config.focus_activity_retain)
         if layer2:
@@ -27,6 +28,8 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str]:
     elif host._config.working_memory_enabled:
         summaries = await host.working_memory_summaries()
         memories.extend(summaries.values())
+    if not memories:
+        revision = None
     monologues = (
         await host._timeline.async_query(
             TimelineQuery(
@@ -43,7 +46,7 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str]:
     ]
     if monologues:
         memories.append("【最近的三条内心独白】\n" + "\n".join(row.content for row in monologues))
-    return stable, "\n\n".join(memories)
+    return stable, "\n\n".join(memories), revision
 
 
 async def lobby_state(host: Heartbeat, now: datetime, strategy: ReplyStrategy) -> list[str]:

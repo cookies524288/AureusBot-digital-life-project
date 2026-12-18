@@ -411,6 +411,11 @@ class ConversationFlow:
         """Plan and generate the reply against the same start-of-turn snapshot (D400)."""
         originals = job.messages
         with _time_phase(job, "context_ms"):
+            revision = job.original_revision()
+            if job.round_trace is not None:
+                job.round_trace.working_revision = revision
+            if revision is not None and revision != await self.context.working_revision():
+                return _ThoughtOutcome(declined=True)
             if (
                 job.history_route is not None
                 and self.inbox_store is not None

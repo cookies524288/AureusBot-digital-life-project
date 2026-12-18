@@ -118,6 +118,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             result = thought.task.result()
             if thought.inbox_discard_reason is None:
                 plan = result
+        if (
+            isinstance(plan, Plan)
+            and plan.continuation
+            and not self._conversation.context.working_current(plan.continuation.working_revision)
+        ):
+            plan = None
         if isinstance(plan, Plan) and plan.navigation is not None:
             await self._navigation.apply(plan.navigation, plan.continuation)
         elif isinstance(plan, Plan) and plan.lobby_action is not None:
@@ -193,6 +199,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             plan=replace(outcome.plan, wait_seconds=0, followup_seconds=0, continuation=None),
         )
     if isinstance(outcome, _ThoughtOutcome) and outcome.plan and outcome.plan.navigation:
+        if not self._conversation.history_current(thought.round_trace):
+            rest_navigation()
+            return
         if thought.replying_to:
             target = thought.replying_to[-1].perception
             if self._navigation.allows(social_scope(target)):

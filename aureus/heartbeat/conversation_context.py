@@ -144,6 +144,18 @@ class ConversationContext:
         history = self.platform_history
         return history is None or history.allows is None or history.permits(key)
 
+    async def working_revision(self) -> int | None:
+        """Capture the exclusion cursor before reading any cross-chat material."""
+        if not self._config.working_memory_enabled or self.inbox_store is None:
+            return None
+        return await asyncio.to_thread(self.inbox_store.global_history_revision)
+
+    def working_current(self, revision: int | None) -> bool:
+        """Check the cross-chat cursor immediately before using a frozen result."""
+        return revision is None or (
+            self.inbox_store is not None and self.inbox_store.exclusions.current(revision)
+        )
+
     async def _working_context(
         self, memory: WorkingMemory, target: Perception, batch_ids: set[int], limit: int
     ) -> tuple[Sequence[TimelineRecord], str, tuple[int, ...]]:
@@ -304,6 +316,7 @@ class ConversationContext:
         contact = target.trust is not TrustLevel.VERIFIED_USER
         contact_account = f"{target.channel}:{target.sender_id}" if contact else None
         memory = self._working_memory
+        revision = frozen_history.working_revision if frozen_history is not None else None
         if frozen_history is not None:
             image_history = frozen_history.image_history
             history, working_context, experience_ids = (
@@ -343,6 +356,7 @@ class ConversationContext:
             working_context = ""
             experience_ids = ()
             if use_focus and memory is not None:
+                revision = await self.working_revision()
                 history, working_context, experience_ids = await self._working_context(
                     memory,
                     target,
@@ -511,6 +525,7 @@ class ConversationContext:
             and self._config.focus_working_memory_enabled
             and self._config.working_memory_enabled
         ):
+            revision = await self.working_revision()
             layer2, layer3 = await self._focus_memory.context(self._config.focus_activity_retain)
             if layer2 or layer3:
                 job = replace(
@@ -519,6 +534,8 @@ class ConversationContext:
                         part for part in (job.working_context, layer2, layer3) if part
                     ),
                 )
+        if job.working_context:
+            job = replace(job, working_revision=revision)
         if frozen_history is None and self._config.inner_monologue_enabled:
             monologues = await self._timeline.async_query(
                 TimelineQuery(
@@ -639,6 +656,7 @@ class ConversationContext:
             recent_message_count=job.recent_message_count,
             recent_messages_truncated=job.recent_messages_truncated,
             planner_run=job.planner_run,
+            planner_continuation=job.planner_continuation,
             round_trace=job.round_trace,
         )
 
@@ -683,7 +701,11 @@ class ConversationContext:
 
     def history_current(self, trace: _RoundTrace | None) -> bool:
         """发前复核用过的会话原件，权限或版本变化时放弃旧草稿。"""
-        if trace is None or trace.history_stamp is None or self.inbox_store is None:
+        if trace is None:
+            return True
+        if not self.working_current(trace.working_revision):
+            return False
+        if trace.history_stamp is None or self.inbox_store is None:
             return True
         key, revision = trace.history_stamp
         return self._route_allowed(key) and revision == self.inbox_store.history_revision(key)

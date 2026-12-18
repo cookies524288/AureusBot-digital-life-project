@@ -881,9 +881,19 @@ class ConversationRecall:
             except sqlite3.Error as error:
                 logger.warning("习得语言来源核验失败，原因类型：%s", type(error).__name__)
                 raise _SummaryRecallChangedError from error
+        if (
+            current is None
+            and continuation
+            and continuation.working_revision is not None
+            and continuation.working_revision != await self._context.working_revision()
+        ):
+            raise _SummaryRecallChangedError
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
-        if not self._context.history_current(job.round_trace):
-            raise _SummaryRecallChangedError
         await self._require_sources(job.session_scope, job.summary_scope, recall.seen)
         await self.require_continuation(job.planner_continuation, recall)
+        revision = job.original_revision()
+        if revision is not None and revision != await self._context.working_revision():
+            raise _SummaryRecallChangedError
+        if not self._context.history_current(job.round_trace):
+            raise _SummaryRecallChangedError

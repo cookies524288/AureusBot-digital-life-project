@@ -653,6 +653,10 @@ def test_global_history_revision_follows_exclusions_across_conversations(tmp_pat
     assert reopened.global_history_revision() == reopened.history_revision(other.conversation)
     assert reopened.global_history_revision() > recalled
     assert reopened.history_revision(first.conversation) == recalled
+    assert not reopened.exclusions.current(recalled)
+    assert reopened.exclusions.current(reopened.global_history_revision())
+    store.exclusions.committed(recalled)
+    assert not store.exclusions.current(recalled)
 
 
 def test_mark_read_after_clearing_is_idempotent_and_keeps_the_watermark(tmp_path: Path) -> None:

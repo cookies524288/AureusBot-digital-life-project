@@ -36,6 +36,7 @@ class PlannerContinuation:
     remembered: set[str] = field(default_factory=set, compare=False)
     recall: tuple[RecallEvidence, ...] = field(default=(), repr=False)
     jargon: tuple[LanguageEntry, ...] = field(default=(), repr=False)
+    working_revision: int | None = None
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:
         """判断已执行动作后是否还有下一次决策的额度。"""

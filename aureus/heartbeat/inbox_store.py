@@ -21,6 +21,7 @@ from .inbox_queries import (
     _PREVIEW_LENGTH,
     _SUMMARY_MESSAGE,
     _UNREAD,
+    ExclusionWatermark,
     InboxQueries,
     _affinity_projection,
     _attachment_data,
@@ -104,6 +105,7 @@ class InboxStore(InboxQueries):
         self._write_queue = write_queue
         with write_transaction(path, operation="inbox.schema") as database:
             initialize_inbox_schema(database)
+            self.exclusions = ExclusionWatermark(database)
 
     def add(
         self, perception: Perception, *, sender_name: str = "", conversation_name: str = ""
@@ -193,6 +195,8 @@ class InboxStore(InboxQueries):
                     (SELECT id FROM inbox_conversations WHERE {_KEY}) AND message_id = ?""",
                 (*conversation.parameters(), platform_message_id),
             )
+            revision = self.exclusions.read(database)
+        self.exclusions.committed(revision)
 
     def archive(
         self, perception: Perception, *, sender_name: str, conversation_name: str, notice: bool

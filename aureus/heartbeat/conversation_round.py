@@ -110,6 +110,7 @@ class _DelegatedRecall:
     seen: list[MemoryHit] = field(repr=False)
     inherited: tuple[RecallEvidence, ...] = field(repr=False)
     jargon: tuple[LanguageEntry, ...] = field(repr=False)
+    working_revision: int | None = None
 
     @property
     def recall(self) -> tuple[RecallEvidence, ...]:
@@ -151,6 +152,7 @@ class _RoundRecall:
             child.seen,
             (*previous.recall, *self.retained) if previous else self.retained,
             (*previous.jargon, *self.jargon) if previous else tuple(self.jargon),
+            job.original_revision(),
         )
 
     def include(self, source: _DelegatedRecall | None) -> None:
@@ -188,6 +190,9 @@ def _carry_recall(
         plan.continuation,
         recall=evidence,
         jargon=jargon,
+        working_revision=job.original_revision()
+        if job
+        else (previous.working_revision if previous else None),
     )
     return replace(plan, continuation=continuation)
 
@@ -317,6 +322,7 @@ class _ReplyJob:
     with_interests: bool = False
     history_ids: tuple[int, ...] = ()
     working_context: str = ""
+    working_revision: int | None = None
     dynamic_context: str = ""
     planner_emotion_context: str = ""
     replyer_emotion_context: str = ""
@@ -384,6 +390,13 @@ class _ReplyJob:
         Callable[[OpenLoopOperation, Callable[[], bool]], Awaitable[str]] | None
     ) = None
     expression: ExpressionReading = field(default_factory=ExpressionReading)
+
+    def original_revision(self) -> int | None:
+        """The oldest exclusion cursor covers all retained screens and task results."""
+        revisions = [self.working_revision, *(s.working_revision for s in self.subagent_sources)]
+        if self.planner_continuation:
+            revisions.append(self.planner_continuation.working_revision)
+        return min((revision for revision in revisions if revision is not None), default=None)
 
     def window_records(self) -> Sequence[TimelineRecord]:
         """读取规划器此刻所在页面的消息。"""
@@ -468,6 +481,7 @@ class _RoundTrace:
     timed_chat: PendingChat | None = None
     owner_nudge: PendingChat | None = None
     history_stamp: tuple[ConversationKey, int] | None = None
+    working_revision: int | None = None
     sticker_selection: asyncio.Task[EmojiReplyPart | None] | None = None
     residence_deadline: datetime | None = None
     mention_pull: tuple[MentionPull, ...] = ()
