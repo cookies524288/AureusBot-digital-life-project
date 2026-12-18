@@ -52,7 +52,7 @@ from aureus.organs.interface import (
     sum_costs,
 )
 from aureus.organs.llm_tools import ToolCallCollector, encode_tool_history, encode_tools
-from aureus.organs.llm_usage import TokenUsage, compute_cost, extract_usage
+from aureus.organs.llm_usage import TokenUsage, extract_usage, model_attempt
 from aureus.organs.model_breaker import ModelCircuitBreaker, ModelCircuitOpenError
 from aureus.organs.model_config import (
     CircuitBreakerConfig,
@@ -315,30 +315,6 @@ class LLMOrgan:
             known=False,
         )
 
-    def _attempt(
-        self,
-        route: ModelRoute,
-        usage: TokenUsage,
-        failure_reason: str | None = None,
-        *,
-        cancelled: bool = False,
-    ) -> CallAttempt:
-        # 确知一个 token 都没用（比如被服务商明确拒绝）时费用就是 0，没写价格也一样，
-        # 不是“算不出来”。
-        nothing_used = usage.known and usage.prompt_tokens + usage.completion_tokens == 0
-        # 取消仍要记账，但它不是服务商失败：succeeded 记为真，只把原因留下作说明（D152）。
-        return CallAttempt(
-            model=route.model.name,
-            provider=route.provider.name,
-            prompt_tokens=usage.prompt_tokens,
-            completion_tokens=usage.completion_tokens,
-            cached_tokens=usage.cached_tokens,
-            estimated=not usage.known,
-            succeeded=failure_reason is None or cancelled,
-            failure_reason=failure_reason,
-            cost=0.0 if nothing_used else compute_cost(route.model, usage, self._clock.now()),
-        )
-
     async def _call(
         self,
         route: ModelRoute,
@@ -481,6 +457,7 @@ class LLMOrgan:
         tools = ToolCallCollector(tool_names) if tool_names else None
         reasoning_only = False
         total_timeout = route.provider.timeout_seconds
+        requested_at = self._clock.now()
         try:
             pending = _send_chat(
                 route,
@@ -511,17 +488,20 @@ class LLMOrgan:
                         tool_calls = ()
         except asyncio.CancelledError:
             usage = self._estimate_usage(route, messages, 1, extra_bytes)
-            attempts.append(self._attempt(route, usage, CALL_CANCELLED_REASON, cancelled=True))
+            attempts.append(model_attempt(route, usage, requested_at, CALL_CANCELLED_REASON))
             raise
         except Exception as error:
             reason = _failure_reason(error)
             if _rejected_before_processing(error):
                 # 服务商明确拒绝，没有处理这个请求：不产生用量（06 号文档 12.3 节）。
-                attempt = self._attempt(route, TokenUsage(), reason)
+                attempt = model_attempt(route, TokenUsage(), requested_at, reason)
             else:
                 # 超时、断线这类失败，对方可能已经算完了：按一次请求估算。
-                attempt = self._attempt(
-                    route, self._estimate_usage(route, messages, 1, extra_bytes), reason
+                attempt = model_attempt(
+                    route,
+                    self._estimate_usage(route, messages, 1, extra_bytes),
+                    requested_at,
+                    reason,
                 )
             attempts.append(attempt)
             # from None：不带上原始异常，免得追踪信息里带出请求头里的密钥。
@@ -553,10 +533,10 @@ class LLMOrgan:
             # 已经用掉了 token 却没有可用内容（比如推理模型把 token 都花在
             # 思考上），这次请求照样要记账。D132：非流式空响应重试一次。
             reason = REASONING_ONLY_REASON if reasoning_only else EMPTY_REPLY_REASON
-            attempts.append(self._attempt(route, usage, reason))
+            attempts.append(model_attempt(route, usage, requested_at, reason))
             raise _RouteFailureError(reason, retryable=True, empty_reply=True)
         suggestion = (text or "") if tool_calls is not None or free_thought else ""
-        return suggestion, tool_calls, self._attempt(route, usage)
+        return suggestion, tool_calls, model_attempt(route, usage, requested_at)
 
     def _build_response(
         self,

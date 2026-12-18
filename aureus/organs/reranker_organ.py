@@ -2,7 +2,6 @@
 
 import asyncio
 from collections.abc import Sequence
-from datetime import datetime
 from math import isfinite
 from types import SimpleNamespace
 from typing import Any
@@ -34,7 +33,7 @@ from aureus.organs.interface import (
     RerankResponse,
     RerankScore,
 )
-from aureus.organs.llm_usage import TokenUsage, compute_cost, extract_usage
+from aureus.organs.llm_usage import TokenUsage, extract_usage, model_attempt
 from aureus.organs.model_breaker import ModelCircuitBreaker, ModelCircuitOpenError
 from aureus.organs.model_config import (
     CircuitBreakerConfig,
@@ -125,7 +124,7 @@ class RerankerOrgan:
                         scores = _read_rerank_scores(result, ranking)
                     except asyncio.CancelledError as error:
                         attempts.append(
-                            self._attempt(route, usage, requested_at, CALL_CANCELLED_REASON)
+                            model_attempt(route, usage, requested_at, CALL_CANCELLED_REASON)
                         )
                         raise OrganCallCancelled(attempts) from error
                     except (
@@ -138,12 +137,12 @@ class RerankerOrgan:
                         if _rejected_before_processing(error):
                             usage = TokenUsage()
                         failure = _failure_reason(error)
-                        attempts.append(self._attempt(route, usage, requested_at, failure))
+                        attempts.append(model_attempt(route, usage, requested_at, failure))
                         failures.append(f"{route.model.name}：{failure}")
                         permit.succeeded = False
                     else:
                         permit.succeeded = True
-                        attempts.append(self._attempt(route, usage, requested_at, None))
+                        attempts.append(model_attempt(route, usage, requested_at, None))
                         return OrganResponse(
                             self.organ_id,
                             "",
@@ -164,22 +163,6 @@ class RerankerOrgan:
             failures or ["未配置可用的重排序模型"],
             attempts,
             skipped_by_circuit=skipped > 0 and skipped == len(failures),
-        )
-
-    @staticmethod
-    def _attempt(
-        route: ModelRoute, usage: TokenUsage, requested_at: datetime, failure: str | None
-    ) -> CallAttempt:
-        return CallAttempt(
-            route.model.name,
-            route.provider.name,
-            usage.prompt_tokens,
-            usage.completion_tokens,
-            cached_tokens=usage.cached_tokens,
-            estimated=not usage.known,
-            succeeded=failure is None,
-            failure_reason=failure,
-            cost=0.0 if usage == TokenUsage() else compute_cost(route.model, usage, requested_at),
         )
 
     async def _send(

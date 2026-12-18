@@ -10,7 +10,8 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from aureus.common.clock import ensure_aware
-from aureus.organs.model_config import ModelConfig, PricePeriod
+from aureus.organs.interface import CallAttempt
+from aureus.organs.model_config import ModelConfig, ModelRoute, PricePeriod
 
 # 价格的单位是“元 / 百万 token”。
 TOKENS_PER_PRICE_UNIT = 1_000_000
@@ -138,3 +139,29 @@ def compute_cost(
         + usage.completion_tokens * price_out
     )
     return total / TOKENS_PER_PRICE_UNIT
+
+
+CALL_CANCELLED_REASON = "本轮生成已取消"
+
+
+def model_attempt(
+    route: ModelRoute,
+    usage: TokenUsage,
+    requested_at: datetime,
+    failure: str | None = None,
+    *,
+    free: bool = False,
+) -> CallAttempt:
+    """Account for a sent request at its original rate, without treating cancellation as failure."""
+    nothing_used = usage.known and not (usage.prompt_tokens or usage.completion_tokens)
+    return CallAttempt(
+        route.model.name,
+        route.provider.name,
+        usage.prompt_tokens,
+        usage.completion_tokens,
+        cached_tokens=usage.cached_tokens,
+        estimated=not usage.known,
+        succeeded=failure is None or failure == CALL_CANCELLED_REASON,
+        failure_reason=failure,
+        cost=0.0 if free or nothing_used else compute_cost(route.model, usage, requested_at),
+    )

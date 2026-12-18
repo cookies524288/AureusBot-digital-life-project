@@ -259,9 +259,6 @@ from aureus.organs.model_probe import (
     _model_test_tool as _model_test_tool,
 )
 from aureus.organs.model_probe import (
-    _probe_attempt as _probe_attempt,
-)
-from aureus.organs.model_probe import (
     _probe_reply as _probe_reply,
 )
 from aureus.organs.model_probe import (

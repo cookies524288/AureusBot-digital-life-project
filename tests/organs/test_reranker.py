@@ -217,4 +217,6 @@ async def test_cancelled_rerank_preserves_attempt_accounting(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert harness.ledger.latest_entries(1)[0].estimated
+    [entry] = harness.ledger.latest_entries(1)
+    assert entry.estimated and entry.succeeded
+    assert entry.failure_reason == "本轮生成已取消"

@@ -21,6 +21,7 @@ from aureus.organs.embedding_organ import (
     _uses_image_embedding_data_uri,
 )
 from aureus.organs.http_transport import (
+    CALL_CANCELLED_REASON,
     EMPTY_REPLY_REASON,
     LITELLM_PREFIX_BY_PROTOCOL,
     REASONING_ONLY_REASON,
@@ -43,6 +44,7 @@ from aureus.organs.http_transport import (
 )
 from aureus.organs.interface import (
     CallAttempt,
+    OrganCallCancelled,
     OrganCallError,
     OrganRequest,
     OrganResponse,
@@ -54,7 +56,7 @@ from aureus.organs.llm_organ import (
     _probe_audio,
 )
 from aureus.organs.llm_tools import ToolCallCollector
-from aureus.organs.llm_usage import TokenUsage, compute_cost, extract_usage
+from aureus.organs.llm_usage import TokenUsage, extract_usage, model_attempt
 from aureus.organs.model_config import (
     ModelConfig,
     ModelRoute,
@@ -200,28 +202,6 @@ def _probe_reply(text: str | None, calls: Sequence[ToolCall], reasoning: bool) -
     return REASONING_ONLY_REASON if reasoning else ""
 
 
-def _probe_attempt(
-    model: ModelConfig,
-    provider: ProviderConfig,
-    usage: TokenUsage,
-    failure: str | None,
-    clock: Clock,
-) -> CallAttempt:
-    return CallAttempt(
-        model=model.name,
-        provider=provider.name,
-        prompt_tokens=usage.prompt_tokens,
-        completion_tokens=usage.completion_tokens,
-        cached_tokens=usage.cached_tokens,
-        estimated=not usage.known,
-        succeeded=failure is None,
-        failure_reason=failure,
-        cost=0.0
-        if usage.known and not (usage.prompt_tokens or usage.completion_tokens)
-        else compute_cost(model, usage, clock.now()),
-    )
-
-
 async def probe_model(
     model: ModelConfig,
     provider: ProviderConfig,
@@ -332,6 +312,7 @@ async def probe_model(
             latency = loop.time() - started
 
     usage = _probe_usage(inputs, 0 if embedding or transcription else _MODEL_TEST_MAX_TOKENS)
+    requested_at = the_clock.now()
     try:
         if transcription:
             assert library is not None
@@ -375,7 +356,7 @@ async def probe_model(
                 max_tokens=_MODEL_TEST_MAX_TOKENS,
             )
             try:
-                text, usage, reasoning = await _read_stream(
+                text, actual, reasoning = await _read_stream(
                     _send_chat(
                         route,
                         completion,
@@ -389,6 +370,8 @@ async def probe_model(
                     first_chunk_timeout=first_timeout,
                     progress=progress,
                 )
+                if actual.known:
+                    usage = actual
             except _FirstChunkTimeoutError:
                 first_chunk_timed_out = True
             except TimeoutError:
@@ -409,16 +392,9 @@ async def probe_model(
             )
             if first_chunk_timed_out:
                 # 首包超时且没有任何数据：取消这次流式请求，按非流式重试一次（D131）。
-                attempts.append(
-                    _probe_attempt(
-                        model,
-                        provider,
-                        _probe_usage(inputs, _MODEL_TEST_MAX_TOKENS),
-                        "超时",
-                        the_clock,
-                    )
-                )
+                attempts.append(model_attempt(route, usage, requested_at, "超时"))
                 usage = _probe_usage(inputs, _MODEL_TEST_MAX_TOKENS)
+                requested_at = the_clock.now()
                 async with asyncio.timeout(provider.timeout_seconds):
                     result = await _send_chat(
                         route,
@@ -440,18 +416,16 @@ async def probe_model(
                 if text is None and not tool_calls:
                     # 流式没有正文和工具调用：同一请求去掉 stream 再试一次（D127）。
                     # 这次重试先按一次请求估算，拿到非流式响应的真实用量再覆盖。
-                    if not usage.known:
-                        usage = _probe_usage(inputs, _MODEL_TEST_MAX_TOKENS)
                     attempts.append(
-                        _probe_attempt(
-                            model,
-                            provider,
+                        model_attempt(
+                            route,
                             usage,
+                            requested_at,
                             REASONING_ONLY_REASON if reasoning else EMPTY_REPLY_REASON,
-                            the_clock,
                         )
                     )
                     usage = _probe_usage(inputs, _MODEL_TEST_MAX_TOKENS)
+                    requested_at = the_clock.now()
                     async with asyncio.timeout(provider.timeout_seconds):
                         result = await _send_chat(
                             route,
@@ -500,13 +474,16 @@ async def probe_model(
                 latency = elapsed
             if not any(call.name == _MODEL_TEST_TOOL_NAME for call in calls):
                 failure = MODEL_TEST_TOOL_MISSING_REASON
+    except asyncio.CancelledError as error:
+        attempts.append(model_attempt(route, usage, requested_at, CALL_CANCELLED_REASON))
+        raise OrganCallCancelled(attempts) from error
     except Exception as error:
         failure = _failure_reason(error)
         if _rejected_before_processing(error):
             usage = TokenUsage()
     if latency is None and failure is None:
         failure = EMPTY_REPLY_REASON
-    attempts.append(_probe_attempt(model, provider, usage, failure, the_clock))
+    attempts.append(model_attempt(route, usage, requested_at, failure))
     if failure is not None:
         raise ModelProbeError(failure, attempts, reply)
     assert latency is not None

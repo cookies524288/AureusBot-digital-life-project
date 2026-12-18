@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
 from math import isfinite
@@ -14,6 +15,7 @@ import httpx
 from aureus.common.clock import Clock, SystemClock
 from aureus.organs.api_keys import KeyResolver
 from aureus.organs.http_transport import (
+    CALL_CANCELLED_REASON,
     EMPTY_REPLY_REASON,
     LITELLM_PREFIX_BY_PROTOCOL,
     _failure_reason,
@@ -30,11 +32,12 @@ from aureus.organs.http_transport import (
 from aureus.organs.interface import (
     LOCAL_EXPRESSION_EMBEDDING,
     CallAttempt,
+    OrganCallCancelled,
     OrganCallError,
     OrganRequest,
     OrganResponse,
 )
-from aureus.organs.llm_usage import TokenUsage, compute_cost, extract_usage
+from aureus.organs.llm_usage import TokenUsage, extract_usage, model_attempt
 from aureus.organs.model_breaker import ModelCircuitBreaker, ModelCircuitOpenError
 from aureus.organs.model_config import (
     IMAGE_EMBEDDING_DATA_URI,
@@ -180,7 +183,14 @@ class EmbeddingOrgan:
         attempts: list[CallAttempt] = []
         failures: list[str] = []
         skipped = 0
+        requested_at: datetime | None = None
+
+        def mark_sent() -> None:
+            nonlocal requested_at
+            requested_at = self._clock.now()
+
         for route in routes:
+            requested_at = None
             try:
                 params = _provider_arguments(route.provider, self._resolver)
                 if route.model.kind == "image_embedding":
@@ -206,37 +216,43 @@ class EmbeddingOrgan:
                 with self._circuit_breaker.attempt(self.organ_id, route) as permit:
                     try:
                         async with asyncio.timeout(route.provider.timeout_seconds):
-                            result = await self._send(route, inputs, params, on_request=on_request)
+                            result = await self._send(
+                                route, inputs, params, mark_sent, on_request=on_request
+                            )
                         actual = extract_usage(result)
                         if actual.known:
                             usage = actual
                         vectors = _read_embedding_batch(result.data, len(inputs))
                         if not vectors:
                             failure = EMPTY_REPLY_REASON
+                    except asyncio.CancelledError as error:
+                        if requested_at is not None:
+                            attempts.append(
+                                model_attempt(
+                                    route,
+                                    usage,
+                                    requested_at,
+                                    CALL_CANCELLED_REASON,
+                                    free=bool(local_space),
+                                )
+                            )
+                        if attempts:
+                            raise OrganCallCancelled(attempts) from error
+                        raise
                     except Exception as error:
                         failure = _failure_reason(error)
                         if _rejected_before_processing(error):
                             usage = TokenUsage()
-                    permit.succeeded = failure is None
+                    if requested_at is not None:
+                        permit.succeeded = failure is None
             except ModelCircuitOpenError as error:
                 failures.append(f"{route.model.name}：{error}")
                 skipped += 1
                 continue
-            attempts.append(
-                CallAttempt(
-                    route.model.name,
-                    route.provider.name,
-                    usage.prompt_tokens,
-                    usage.completion_tokens,
-                    cached_tokens=usage.cached_tokens,
-                    estimated=not usage.known,
-                    succeeded=failure is None,
-                    failure_reason=failure,
-                    cost=0.0
-                    if local_space or usage == TokenUsage()
-                    else compute_cost(route.model, usage, self._clock.now()),
+            if requested_at is not None:
+                attempts.append(
+                    model_attempt(route, usage, requested_at, failure, free=bool(local_space))
                 )
-            )
             if failure is None:
                 space = local_space or self._route_space(route)
                 return OrganResponse(
@@ -259,6 +275,7 @@ class EmbeddingOrgan:
         route: ModelRoute,
         inputs: tuple[str | bytes, ...],
         params: dict[str, Any],
+        mark_sent: Callable[[], None],
         *,
         on_request: Callable[[float], None] | None = None,
     ) -> Any:
@@ -266,6 +283,7 @@ class EmbeddingOrgan:
             base = local_expression_endpoint(route)
             if base is not None:
                 # 回环免费的嵌入直连，复用连接池（D128）。
+                mark_sent()
                 return await _post_embeddings(
                     base,
                     {"model": route.model.identifier, "input": list(inputs)},
@@ -282,6 +300,7 @@ class EmbeddingOrgan:
                 protocol = "openai"
             library = await asyncio.to_thread(_import_litellm)
             _share_remote_client(library, self._transport, route.provider.name)
+            mark_sent()
             return await library.aembedding(
                 model=LITELLM_PREFIX_BY_PROTOCOL[protocol] + route.model.identifier,
                 input=list(inputs),
@@ -300,6 +319,7 @@ class EmbeddingOrgan:
                 "embedding_type": "float",
                 "input": [{"image": item} for item in encoded],
             }
+        mark_sent()
         return await _post_embeddings(
             base,
             payload,
