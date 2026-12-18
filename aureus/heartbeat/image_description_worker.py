@@ -59,7 +59,10 @@ class ImageDescriptionWorker:
         self._started_at = 0.0
         self._failed_digests: set[str] = set()
         self._write_lock = asyncio.Lock()
-        self._pending: deque[tuple[int, DeferredImage]] = deque(maxlen=max_images)
+        self._pending: deque[tuple[int, VisibilityScope, DeferredImage]] = deque(maxlen=max_images)
+        self._window: deque[tuple[int, VisibilityScope, TimelineRecord, ImageDescriber | None]] = (
+            deque(maxlen=history_limit)
+        )
 
     @property
     def trace(self) -> BackgroundImageTrace | None:
@@ -80,11 +83,22 @@ class ImageDescriptionWorker:
     ) -> None:
         """Serialize all image calls so a second worker never takes the reply permit."""
         deferred = deferred[-self._max_images :]
+        recent_records = (*history[-self._history_limit :], *messages)[-self._history_limit :]
+        describe = self._describe if vlm_enabled else None
+        if describe is None and self._index_image is None:
+            recent_records = ()
         if self._last_started is not None and self._last_started[0] == conversation:
-            if round_id <= self._last_started[1]:
+            if (
+                round_id <= self._last_started[1]
+                or (self._window and round_id <= self._window[-1][0])
+                or (self._pending and round_id <= self._pending[-1][0])
+            ):
                 return
             if self._task is not None and not self._task.done():
-                self._pending.extend((round_id, item) for item in deferred)
+                self._pending.extend((round_id, visibility, item) for item in deferred)
+                self._window.extend(
+                    (round_id, visibility, record, describe) for record in recent_records
+                )
                 return
         self.cancel()
         if self._digest_conversation != conversation:
@@ -95,11 +109,7 @@ class ImageDescriptionWorker:
             for record, source in zip(messages, sources, strict=False)
             if type(record.metadata.get("inbox_message_id")) is int
         }
-        recent_records = (*history[-self._history_limit :], *messages)[-self._history_limit :]
         if not recent_records and not deferred:
-            return
-        describe = self._describe if vlm_enabled else None
-        if describe is None and self._index_image is None and not deferred:
             return
         self._last_started = conversation, round_id
         self._started_at = timing_now()
@@ -122,6 +132,7 @@ class ImageDescriptionWorker:
     def cancel(self) -> None:
         """切换会话或停机时阻止新写入，不阻塞已开始的存储事务。"""
         self._pending.clear()
+        self._window.clear()
         task = self._task
         self._task = None
         if task is None or task.done():
@@ -206,14 +217,20 @@ class ImageDescriptionWorker:
         await self._run(
             conversation, visibility, round_id, records, source_by_id, describe, deferred
         )
-        while self._task is asyncio.current_task() and self._pending:
-            round_id = self._pending[0][0]
+        while self._task is asyncio.current_task() and (self._pending or self._window):
+            round_id = min(queue[0][0] for queue in (self._pending, self._window) if queue)
             batch: list[DeferredImage] = []
+            window: list[TimelineRecord] = []
             while self._pending and self._pending[0][0] == round_id:
-                batch.append(self._pending.popleft()[1])
+                _, visibility, item = self._pending.popleft()
+                batch.append(item)
+            while self._window and self._window[0][0] == round_id:
+                _, visibility, record, describe = self._window.popleft()
+                window.append(record)
             self._last_started = conversation, round_id
             self._started_at = timing_now()
-            await self._run(conversation, visibility, round_id, (), {}, None, batch)
+            # Reload queued sources from the inbox so withdrawal and note checks still apply.
+            await self._run(conversation, visibility, round_id, window, {}, describe, batch)
 
     async def _current(
         self, task: asyncio.Task[None], conversation: ConversationKey, item: DeferredImage

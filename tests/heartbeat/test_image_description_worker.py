@@ -123,6 +123,65 @@ async def test_worker_describes_only_visible_recent_non_emoji_images_and_saves_n
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["ready", "recalled", "cancelled", "index-only"])
+async def test_busy_worker_rechecks_same_chat_images_before_draining(
+    tmp_path: Path, state: str
+) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    started, release = asyncio.Event(), asyncio.Event()
+    described: list[str] = []
+    indexed: list[str] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        if attachment.file_id == "first":
+            started.set()
+            await release.wait()
+        return attachment.file_id.encode(), "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        described.append(attachment.file_id)
+        return "caption"
+
+    async def index(source: Perception, attachment: MediaReference, data: bytes) -> None:
+        indexed.append(attachment.file_id)
+
+    worker = ImageDescriptionWorker(
+        store, read, describe=describe, index_image=index, max_images=1, history_limit=1
+    )
+    first = _record(_store_message(store, "first"))
+    worker.start(KEY, first.visibility, 1, (), [first], [_source("first")])
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        second = _record(_store_message(store, "second"))
+        worker.start(
+            KEY,
+            second.visibility,
+            2,
+            [first],
+            [second],
+            [_source("second")],
+            vlm_enabled=state != "index-only",
+        )
+        if state == "recalled":
+            store.mark_recalled(KEY, "second")
+        elif state == "cancelled":
+            worker.cancel()
+        assert not described and not indexed
+    finally:
+        release.set()
+        await worker.wait()
+    initial = [] if state == "cancelled" else ["first"]
+    assert described == initial + (["second"] if state == "ready" else [])
+    assert indexed == initial + (["second"] if state in ("ready", "index-only") else [])
+    if state == "ready":
+        assert worker.trace and worker.trace.round_id == 2 and worker.trace.image_count == 1
+        saved = store.get_visible_image(KEY, second.id, 0)
+        assert saved and saved[2] == InboxImageNote("vlm", "caption")
+
+
+@pytest.mark.asyncio
 async def test_emoji_collection_reuses_first_registration_and_drains_next_round(
     tmp_path: Path,
 ) -> None:
