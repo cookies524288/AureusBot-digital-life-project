@@ -8,7 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
-| Recovery, evidence, cancellation and console consistency | D418–D420 | [3.257](tasks/3.257.md) |
+| Recovery, evidence, cancellation and console consistency | D418–D421 | [3.257](tasks/3.257.md) |
 | QQ speaker names in messages and memory | D417 | [3.256](tasks/3.256.md) |
 | Topic-based recall across group pages | D416 | [3.255](tasks/3.255.md) |
 | Social evidence, group recall and learning eligibility | D415 | [3.255](tasks/3.255.md) |
@@ -158,3 +158,7 @@ Distinguish authored content from displayed forwards and actual delivery from dr
 ### D420 · Consistent cancellation, cost and console state (2026-12-18)
 
 Apply D54, D134 and D152 at every request boundary. Stop active indexing for both emergency-stop entry points and suspend automatic public catalog updates while halted. Finish accounting for sent attempts across cancellation. Scope drafts to the entry where they can be reviewed. Use source timestamps for learning order and the server's time boundary for Timeline. Retire the inactive emoji refresh control without rejecting saved configurations. See [3.257](tasks/3.257.md).
+
+### D421 · Keep bounded evidence of actual inbox intake (2026-12-18)
+
+Advancing a conversation's read cursor can skip muted or older material. It cannot prove that the heartbeat experienced those messages. For [3.257](tasks/3.257.md), retain at most 1,000 recent message references from actual intake for overnight review, within the existing material cap. Keep originals in the inbox under D360. Recheck current visibility, withdrawal, day and D296 eligibility on use. Do not infer prior intake from old cursors. Older history requires independently verifiable references.
