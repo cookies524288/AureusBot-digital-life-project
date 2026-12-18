@@ -64,16 +64,16 @@ async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
                 "fast_model",
                 json.dumps(
                     {
-                        "threads": [{"ref": f"inbox:{first.id}", "topic": "准备比赛"}],
+                        "threads": [{"ref": first_ref, "topic": "准备比赛"}],
                         "edges": [
                             {
-                                "a": f"inbox:{first.id}",
-                                "b": f"inbox:{second.id}",
+                                "a": first_ref,
+                                "b": second_ref,
                                 "kind": "friendly",
                                 "strength": 0.5,
                             }
                         ],
-                        "closed": [{"id": old, "ref": f"inbox:{first.id}"}],
+                        "closed": [{"id": old, "ref": first_ref}],
                     }
                 ),
             )
@@ -100,6 +100,7 @@ async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
         first = store.add(send("owner" if owner else "friend", "one", quote="sent"))
         second = store.add(send("other", "two"))
         assert first and second
+        first_ref, second_ref = f"inbox:{first.id}", f"inbox:{second.id}"
         heart._submit_inbox([first, second] if room else [first])
         await heart._take_in_perceptions()
         observer = heart._social_observer
