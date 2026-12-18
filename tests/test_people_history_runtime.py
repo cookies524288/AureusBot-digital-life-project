@@ -13,11 +13,67 @@ from aureus.heartbeat.people_context import PEOPLE_CONTEXT_TEMPLATE, format_peop
 from aureus.heartbeat.recall import MAX_RECALL_CHARS
 from aureus.organs import KeyResolver, OrganBus, OrganRequest
 from aureus.people import HistoricalEntry, HistoricalKind, HistoricalRecord, PeopleDirectory
+from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_judging_flow import NOW
 from tests.prompt_assertions import dialogue_text
 from tests.test_exploration_runtime import _paths
 from tests.test_initiative_runtime import FixedOrgan
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("history", "local", "expected"),
+    [(False, True, []), (True, False, ["迁入画像"]), (True, True, ["本地修订"])],
+)
+async def test_profile_lookup_and_vectors_follow_reply_preferences(
+    tmp_path: Path, history: bool, local: bool, expected: list[str]
+) -> None:
+    paths = _paths(tmp_path)
+    paths.runtime_config_file.write_text(
+        f"[people]\nhistory_in_reply_enabled = {str(history).lower()}\n"
+        f"profile_content_maintenance_in_reply_enabled = {str(local).lower()}\n",
+        encoding="utf-8",
+    )
+    with runtime.open_core(
+        paths, fake_organs=True, clock=ManualClock(NOW), to_console=False
+    ) as core:
+        index, people = core.memory, core.people
+        assert index is not None
+        person = people.meet("qq", "bob", "小林")
+        people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="example",
+                    kind=HistoricalKind.PROFILE,
+                    source_key="bob",
+                    subject_key="bob",
+                    account=("qq", "bob"),
+                ),
+                HistoricalRecord(
+                    instance="example",
+                    kind=HistoricalKind.PROFILE_SNAPSHOT,
+                    source_key="snapshot",
+                    subject_key="bob",
+                    summary="迁入画像",
+                    occurred_at=NOW.timestamp(),
+                ),
+            ]
+        )
+        source = ProfileSource("example", HistoricalKind.PROFILE_SNAPSHOT, "snapshot")
+        plan = people.preview_profile(source, ProfileEdit(summary="本地修订"), lambda: True)
+        assert plan is not None and isinstance(plan_id := plan["plan_id"], str)
+        assert people.change_profile(plan_id, lambda: True, undo=False)
+        assert people.visible_profile_sections(person.id) == ["本地修订"]
+        names = people.unique_profile_names(("小林",))
+        assert [hit.text for hit in index.search_named_profiles(names)] == expected
+        profiles = [item for item in index.knowledge_missing("offline") if item.kind == "profile"]
+        assert [item.memory.text for item in profiles] == expected
+        if profiles:
+            await index.publish_knowledge_vectors("offline", profiles, [(1.0,)])
+        assert [
+            hit.text for hit in index.search_knowledge_vectors("offline", (1.0,), 1)
+        ] == expected
 
 
 def test_people_context_fits_remaining_recall_budget() -> None:

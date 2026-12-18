@@ -827,13 +827,17 @@ def visible_profile_sections_many(
     person_ids: Sequence[int],
     now: datetime,
     refresh_visible: RefreshVisible | None = None,
+    *,
+    use_local_content: bool = True,
 ) -> dict[int, list[str]]:
     """在同一只读事务内读取整批人物的当前生效摘要（D359）。"""
     if not person_ids:
         return {}
     conn.execute("BEGIN")
     return {
-        person_id: _visible_profile_sections(conn, person_id, now, refresh_visible)
+        person_id: _visible_profile_sections(
+            conn, person_id, now, refresh_visible, use_local_content
+        )
         for person_id in person_ids
     }
 
@@ -843,6 +847,7 @@ def _visible_profile_sections(
     person_id: int,
     now: datetime,
     refresh_visible: RefreshVisible | None,
+    use_local_content: bool,
 ) -> list[str]:
     result: list[str] = []
     manual: list[str] = []
@@ -851,13 +856,21 @@ def _visible_profile_sections(
         source = ProfileSource(record.instance, record.kind, record.source_key)
         target = _profile_target(conn, source, now)
         if target:
-            summary = _profile_view(target, target.edit)["summary"]
+            summary = (
+                _profile_view(target, target.edit)["summary"]
+                if use_local_content
+                else target.summary
+            )
             if isinstance(summary, str) and summary:
                 result.append(summary)
                 primary, _, _ = _base_profile(group, now.timestamp())
                 if primary and (
                     primary.record.kind is HistoricalKind.PROFILE_OVERRIDE
-                    or (target.edit.anchor == primary.id and target.edit.summary is not None)
+                    or (
+                        use_local_content
+                        and target.edit.anchor == primary.id
+                        and target.edit.summary is not None
+                    )
                 ):
                     manual.append(summary)
     refresh = profile_refresh.active_profile(conn, person_id, visible=refresh_visible)

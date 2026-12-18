@@ -621,7 +621,7 @@ class ConversationPlanning:
                     job,
                     words,
                     self._memory_config.query_default_limit if limit is None else limit,
-                    all_people=True,
+                    explicit=True,
                 )
                 if direct:
                     status.queries += 1

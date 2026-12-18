@@ -854,8 +854,22 @@ class PeopleDirectory:
                 conn, person_id, self._clock.now(), refresh_visible or self.profile_refresh_visible
             )
 
+    def unique_profile_names(self, names: Sequence[str]) -> dict[str, int]:
+        """Match exact, unambiguous topics without assigning a speaker identity."""
+        if not names:
+            return {}
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            rows = conn.execute(
+                f"""SELECT name, min(id) FROM people
+                    WHERE name IN ({",".join("?" for _ in names)})
+                      AND EXISTS (SELECT 1 FROM accounts WHERE accounts.person_id = people.id)
+                    GROUP BY name HAVING count(*) = 1""",
+                names,
+            )
+            return dict(rows)
+
     def recall_profile_summaries(
-        self, person_ids: Sequence[int] | None = None
+        self, person_ids: Sequence[int] | None = None, *, use_local_content: bool = True
     ) -> list[tuple[int, str, str]]:
         """读取生效的人物画像摘要，供长期记忆建立派生索引。"""
         if person_ids is not None and not person_ids:
@@ -869,7 +883,11 @@ class PeopleDirectory:
                 () if person_ids is None else person_ids,
             ).fetchall()
             sections = history.visible_profile_sections_many(
-                conn, [row["id"] for row in people], self._clock.now(), self.profile_refresh_visible
+                conn,
+                [row["id"] for row in people],
+                self._clock.now(),
+                self.profile_refresh_visible,
+                use_local_content=use_local_content,
             )
         return [
             (row["id"], row["name"], summary)

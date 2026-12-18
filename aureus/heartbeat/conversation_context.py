@@ -185,7 +185,6 @@ class ConversationContext:
         if (
             job.messages
             and job.person_id is not None
-            and (job.window_people is None or job.person_id in job.window_people)
             and self._people is not None
             and self._people_config.history_in_reply_enabled
         ):

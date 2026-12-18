@@ -8,7 +8,6 @@ from dataclasses import replace
 from datetime import tzinfo
 
 from aureus.common import Clock, LanguageConfig, MemoryConfig, PeopleConfig
-from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
@@ -145,14 +144,12 @@ class ConversationRecall:
         return text, (*memories, *shown_facts)
 
     async def brief_profiles(self, job: _ReplyJob, recall: _RoundRecall, used: int) -> str:
-        """Check the current page, then count only profiles in the formatted block."""
+        """Recheck the original speakers and keep their briefs when the page changes."""
         key, heuristic = job.recall_key, recall.heuristic
         self.status.profiles = self.status.eligible_profiles = 0
         if not (heuristic and heuristic.profiles and key):
             return ""
-        window = job.window_people
-        allowed = tuple(p for p in heuristic.profiles if window is None or p.person_id in window)
-        profiles = await self._verified_briefs(key, allowed)
+        profiles = await self._verified_briefs(key, heuristic.profiles)
         self.status.eligible_profiles = len(profiles)
         block, shown = format_brief_profiles(
             profiles, self.natural_recall_chars - used - (2 if used else 0)
@@ -411,7 +408,6 @@ class ConversationRecall:
                 record.actor_id != records[-1].actor_id for record in records
             ):
                 return HeuristicRecallPayload()
-            window = self._window_people(key[0], records)
             hits = await self._search_memory(
                 words,
                 self._memory_config.heuristic_max_results,
@@ -423,7 +419,7 @@ class ConversationRecall:
                 fact_only=None,
                 semantic=impression is not None,
                 query=impression,
-                window=window,
+                named_profiles=key[0].kind == "group",
             )
             return HeuristicRecallPayload.from_search(hits)
 
@@ -565,23 +561,6 @@ class ConversationRecall:
         )
         return payload.result(words, ids, self._clock.now())
 
-    @staticmethod
-    def _window_people(
-        route: ConversationKey | None, records: Sequence[TimelineRecord]
-    ) -> tuple[int, ...] | None:
-        if route is None or route.kind != "group":
-            return None
-        return tuple(
-            dict.fromkeys(
-                person
-                for record in records
-                if record.actor_type in (ActorType.USER, ActorType.PERSON)
-                and record_route(record) == route
-                and not record.metadata.get("qq_social_notice")
-                and (person := _person_id_of(record)) is not None
-            )
-        )
-
     async def _retrieve(
         self,
         job: _ReplyJob,
@@ -590,7 +569,7 @@ class ConversationRecall:
         *,
         fact_only: bool | None = None,
         semantic: bool = True,
-        all_people: bool = False,
+        explicit: bool = False,
     ) -> list[MemoryHit] | None:
         return await self._search_memory(
             words,
@@ -602,8 +581,19 @@ class ConversationRecall:
             job.legacy_user_extractions,
             fact_only=fact_only,
             semantic=semantic,
-            window=None if all_people else job.window_people,
+            named_profiles=not explicit
+            and job.history_route is not None
+            and job.history_route.kind == "group",
         )
+
+    def _named_profiles(self, words: tuple[str, ...]) -> list[MemoryHit]:
+        """Look up topic names without treating the subjects as group speakers."""
+        if self._people is None or self._memory is None:
+            return []
+        names = self._people.unique_profile_names(words)
+        return self._memory.search_named_profiles(names)[
+            : self._memory_config.heuristic_profile_max_results
+        ]
 
     async def _search_memory(
         self,
@@ -618,27 +608,26 @@ class ConversationRecall:
         fact_only: bool | None = None,
         semantic: bool = True,
         query: str | None = None,
-        window: tuple[int, ...] | None = None,
+        named_profiles: bool = False,
     ) -> list[MemoryHit] | None:
         """后台读取有上限的检索结果，保留查询失败与无命中的区别。"""
         if self._memory is None:
             return None
         try:
             person_keys = None
-            window_keys = None
             if _self_recall(newest):
-                if (
-                    person_id is None
-                    or self._people is None
-                    or (window is not None and person_id not in window)
-                ):
+                if person_id is None or self._people is None:
                     return []
                 person_keys = await asyncio.to_thread(self._people.memory_person_keys, person_id)
                 words = tuple("喜欢" if "喜欢什么" in term else term for term in words)
-            elif window is not None and self._people is not None:
-                window_keys = await asyncio.to_thread(
-                    self._people.window_memory_person_keys, window
-                )
+            names = (
+                words
+                if named_profiles
+                and person_keys is None
+                and not fact_only
+                and self._can_recall_profiles()
+                else ()
+            )
             # D373：先取较宽的候选池，再按遗忘权重和最终配额裁剪。
             pool_size = limit * 3
             sparse_search = asyncio.to_thread(
@@ -648,7 +637,6 @@ class ConversationRecall:
                 pool_size,
                 apply_retention=False,
                 person_key=person_keys,
-                window_person_keys=window_keys,
                 include_user_extractions=legacy_user_extractions,
                 summary_scope=summary_scope,
                 fact_only=fact_only,
@@ -665,16 +653,17 @@ class ConversationRecall:
                     legacy_user_extractions,
                     person_keys,
                     enabled=semantic,
-                    window_keys=window_keys,
                 ),
                 self._graph_recall(
                     words,
                     pool_size,
                     fact_only,
                     summary_scope,
-                    window_keys if window_keys is not None else person_keys,
+                    person_keys,
                 ),
             )
+            if names:
+                sparse.extend(await asyncio.to_thread(self._named_profiles, names))
             rerank = (
                 semantic
                 and self._capabilities.has_memory_reranker
@@ -793,7 +782,6 @@ class ConversationRecall:
         person_keys: tuple[str, ...] | None,
         *,
         enabled: bool = True,
-        window_keys: tuple[str, ...] | None = None,
     ) -> list[MemoryHit]:
         index, space = self._memory, self._capabilities.knowledge_space
         if (
@@ -817,7 +805,6 @@ class ConversationRecall:
                 fact_only=fact_only,
                 include_user_extractions=legacy_user_extractions,
                 person_keys=person_keys,
-                window_person_keys=window_keys,
             )
         except (CallRejectedError, OrganCallError, ValueError, sqlite3.Error) as error:
             logger.warning("知识向量召回失败，原因类型：%s", type(error).__name__)
@@ -828,7 +815,21 @@ class ConversationRecall:
             return hits
         if self._memory is None:
             return [hit for hit in hits if not hit.requires_profile_recheck]
-        return await asyncio.to_thread(self._memory.recheck_profile_hits, hits)
+        current = await asyncio.to_thread(self._memory.recheck_profile_hits, hits)
+        names = [hit.actor_label for hit in current if hit.matched_by_name]
+        if not names:
+            return current
+        owners = (
+            await asyncio.to_thread(self._people.unique_profile_names, names)
+            if self._people is not None and self._can_recall_profiles()
+            else {}
+        )
+        return [
+            hit
+            for hit in current
+            if not hit.matched_by_name
+            or (hit.source is not None and hit.source.key == (owners.get(hit.actor_label),))
+        ]
 
     async def _verified_memory(
         self, scope: tuple[str, str] | None, hits: Sequence[MemoryHit]

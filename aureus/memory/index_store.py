@@ -190,6 +190,7 @@ class MemoryHit:
     # Keep the source version separate from the display text and the stable source key.
     _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
     _is_interest_change: bool = field(default=False, kw_only=True, repr=False)
+    matched_by_name: bool = field(default=False, kw_only=True, repr=False)
 
     @property
     def recall_key(self) -> str | None:

@@ -419,7 +419,14 @@ def open_core(
                     config=runtime.memory,
                     bundle_attachment_root=paths.memory_dir,
                     write_queue=write_queue,
-                    profile_summaries=people.recall_profile_summaries,
+                    profile_summaries=(
+                        partial(
+                            people.recall_profile_summaries,
+                            use_local_content=runtime.people.profile_content_maintenance_in_reply_enabled,
+                        )
+                        if runtime.people.history_in_reply_enabled
+                        else None
+                    ),
                 )
                 memory.open()
                 stack.callback(memory.close)

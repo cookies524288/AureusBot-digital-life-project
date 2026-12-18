@@ -36,12 +36,19 @@ HEURISTIC_MEMORY_REFERENCE_MARKER = PromptTemplate(
 )
 _RECALL_CUES = re.compile(r"还记得|记得|我说过|你说过|之前|上次|以前|最近")
 _QUERY_WORD = re.compile(r"[^\W_]{2,20}")
+_KNOW_PERSON = re.compile(r"(?:你还?|还)?认识\s*(.+)")
 
 
 def heuristic_keywords(messages: Sequence[TimelineRecord]) -> tuple[str, ...]:
     """按本轮明确的回忆提示提取若干检索词，沿用 D80 的词数与长度限制。"""
     newest = messages[-1].content
     if not _RECALL_CUES.search(newest):
+        # Match a direct question, never a statement about meeting someone.
+        question = newest.strip().rstrip("？?。！!")
+        if question.endswith(("吗", "么")) or newest.rstrip().endswith(("？", "?")):
+            asked = _KNOW_PERSON.fullmatch(question.removesuffix("吗").removesuffix("么"))
+            if asked and _QUERY_WORD.fullmatch(asked[1]):
+                return (asked[1],)
         return ()
     query = _RECALL_CUES.sub(" ", newest).rstrip("？?。！! ").removesuffix("吗").removesuffix("呢")
     return tuple(dict.fromkeys(_QUERY_WORD.findall(query)))[:3]

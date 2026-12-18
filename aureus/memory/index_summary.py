@@ -723,6 +723,24 @@ class MemorySummaryIndex(MemoryIndexStore):
                 )
             ]
 
+    def search_named_profiles(self, names: dict[str, int]) -> list[MemoryHit]:
+        """Read only the profiles of exact name matches, using the vector source identity."""
+        if not names or self._profile_summaries is None:
+            return []
+        return [
+            MemoryHit(
+                None,
+                None,
+                name,
+                text[:MAX_HIT_CHARS],
+                MemorySource("aureus", "people", "profile_summary", (person_id,)),
+                _source_fingerprint=_clipped_fingerprint(text),
+                matched_by_name=True,
+            )
+            for person_id, name, text in self._profile_summaries(tuple(names.values()))
+            if names.get(name) == person_id
+        ]
+
     def recheck_profile_hits(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
         """重新查询画像提供器，只保留仍可见且正文未变的自动画像。"""
         if not any(hit.requires_profile_recheck for hit in hits):

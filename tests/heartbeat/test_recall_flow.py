@@ -906,7 +906,7 @@ async def test_automatic_recall_shares_five_slots_by_default(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scenario", ["normal", "low", "high_stress", "fast_error"])
+@pytest.mark.parametrize("scenario", ["normal", "group", "low", "high_stress", "fast_error"])
 async def test_heartbeat_impression_prefetch_gates_actual_recall(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
@@ -918,6 +918,22 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
     command.stamp(migration, "0003_expression_runtime_versions")
     command.upgrade(migration, "0004_hybrid_memory")
     env.organs.keywords = None  # 不发主动查询工具，检索只来自预取。
+    vector_only = "小林想进一步研究海底地貌。"
+    if scenario == "group":
+        other = env.people.meet("qq", "bob", "小林")
+        env.index.publish(
+            [
+                HistoricalMemory(
+                    MemorySource("sample", "memory", "paragraphs", (1,)),
+                    vector_only,
+                    person_key=f"aureus:{other.id}",
+                )
+            ]
+        )
+        [item] = env.index.knowledge_missing("synthetic-impression-space")
+        await env.index.publish_knowledge_vectors(
+            "synthetic-impression-space", [item], [(1.0, 0.0)]
+        )
     answer = env.organs.call
     impression = "想接着聊冰下海洋的观测。"
     space = "synthetic-impression-space"
@@ -968,20 +984,39 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
         )
         await heartbeat.beat()  # 采集身体读数，再由下一拍接收测试来信。
         content = "还记得木卫二吗？"
-        await env.exchange(heartbeat, content=content)
+        if scenario == "group":
+            heartbeat.attach_channel("qq", env.sent.append)
+            heartbeat.submit(
+                Perception(
+                    "qq",
+                    "alice",
+                    content,
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "room", "incoming"),
+                    mentioned=True,
+                )
+            )
+            await heartbeat.beat()
+            await heartbeat.wait_for_thought()
+            await heartbeat.beat()
+        else:
+            await env.exchange(heartbeat, content=content)
 
         [(keywords, _, _)] = env.index.searches
         assert keywords == ("木卫二",)
-        if scenario in {"normal", "fast_error"}:
+        if scenario in {"normal", "group", "fast_error"}:
             [fast] = impression_calls
             assert fast.organ_id == "fast_model"
             assert fast.purpose is CallPurpose.OPTIONAL and content in fast.prompt
         else:
             assert not impression_calls
-        assert embedding_inputs == ([(impression,)] if scenario == "normal" else [])
+        assert embedding_inputs == ([(impression,)] if scenario in {"normal", "group"} else [])
         planner, replyer = env.organs.requests
         assert planner.context["task"] == "plan" and memory_text in dialogue_text(planner)
         assert replyer.context["task"] == "reply"
+        if scenario == "group":
+            assert vector_only in dialogue_text(planner) and vector_only in dialogue_text(replyer)
         [sent] = [message for message in env.sent if message.kind is MessageKind.REPLY]
         assert sent.content == "记得。"
     finally:
@@ -1054,14 +1089,14 @@ async def test_group_explicit_recall_sees_outside_people_unless_self_recall(
     await rig.wait_for_thought()
     await rig.beat()
     planner, continued, replyer = env.organs.requests
-    assert unrelated not in dialogue_text(planner)
+    assert (unrelated in dialogue_text(planner)) is (not self_recall)
     for prompt in (continued.tool_history[0].results[0].content, dialogue_text(replyer)):
         assert current in prompt and associated in prompt
         assert (unrelated in prompt) is (not self_recall)
 
 
 @pytest.mark.asyncio
-async def test_group_automatic_recall_stays_on_current_page(env: MemoryEnv) -> None:
+async def test_group_automatic_recall_follows_topic_across_people(env: MemoryEnv) -> None:
     alice = env.people.meet("qq", "alice", "小青")
     linked = env.people.meet("wechat", "other-account", "小青")
     outside = env.people.meet("qq", "bob", "小蓝")
@@ -1095,23 +1130,38 @@ async def test_group_automatic_recall_stays_on_current_page(env: MemoryEnv) -> N
     await rig.beat()
     await rig.wait_for_thought()
     await rig.beat()
-    text = dialogue_text(env.organs.requests[0])
-    assert current in text
-    assert associated not in text and unrelated not in text
+    planner, replyer = env.organs.requests
+    for text in map(dialogue_text, (planner, replyer)):
+        assert current in text and associated in text and unrelated in text
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("scroll", [False, True])
-async def test_group_profile_follows_planner_page_in_both_prompts(
+async def test_group_speaker_brief_and_topic_survive_scrolling(
     env: MemoryEnv,
     scroll: bool,
 ) -> None:
     current, external = "当前账号独有画像", "另一个平台账号独有画像"
     alice = env.people.meet("qq", "alice", "小青")
     env.people.meet("qq", "bob", "小蓝")
+    absent = env.people.meet("qq", "other", "小林")
+    passage = "小林正在练习吉他。"
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("sample", "memory", "paragraphs", (1,)),
+                passage,
+                person_key=f"aureus:{absent.id}",
+            )
+        ]
+    )
     env.people.meet("wechat", "linked", "阿青")
     assert env.people.link_person_account(alice.id, "wechat", "linked")
-    for platform, account, summary in (("qq", "alice", current), ("wechat", "linked", external)):
+    for platform, account, summary in (
+        ("qq", "alice", current),
+        ("wechat", "linked", external),
+        ("qq", "bob", "仅旧页发言人的画像"),
+    ):
         env.people.publish_history(
             [
                 HistoricalRecord(
@@ -1168,7 +1218,7 @@ async def test_group_profile_follows_planner_page_in_both_prompts(
         Perception(
             "qq",
             "alice",
-            "新页来信",
+            "小林最近怎么样？",
             VisibilityScope.GROUP,
             TrustLevel.VERIFIED_CONTACT,
             route=MessageRoute("bot", "group", "room", "incoming"),
@@ -1180,12 +1230,11 @@ async def test_group_profile_follows_planner_page_in_both_prompts(
     await rig.beat()
     await rig.wait_for_thought()
     first, *continued, reply = env.organs.requests
-    assert current in dialogue_text(first) and external in dialogue_text(first)
-    assert (current in dialogue_text(reply)) == (not scroll)
-    assert (external in dialogue_text(reply)) == (not scroll)
+    for prompt in map(dialogue_text, (first, *continued, reply)):
+        assert current in prompt and external in prompt and passage in prompt
+        assert "仅旧页发言人的画像" not in prompt
     if scroll:
-        assert len(continued) == 1 and current not in dialogue_text(continued[0])
-        assert external not in dialogue_text(continued[0])
+        assert len(continued) == 1
         assert "旧群聊记录0" in dialogue_text(reply)
 
 
