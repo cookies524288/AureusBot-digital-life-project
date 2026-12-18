@@ -86,6 +86,7 @@ class _Checkpoint(BaseModel):
     through: int = Field(ge=0)
     summaries: dict[str, str] = Field(default_factory=dict)
     revision: int | None = Field(default=None, ge=0)
+    batch_after: int | None = Field(default=None, ge=0)
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,7 @@ class SummaryBatch:
     requests: tuple[tuple[str, OrganRequest], ...]
     trimmed: tuple[TimelineRecord, ...] = ()
     revision: int | None = None
+    recovery: bool = False
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,7 @@ class SummaryOutcome:
     summaries: dict[str, str] | None = None
     trimmed: tuple[TimelineRecord, ...] = ()
     revision: int | None = None
+    recovery: bool = False
 
 
 class WorkingMemory:
@@ -117,6 +120,7 @@ class WorkingMemory:
         self._checkpoint: _Checkpoint | None = None
         self._legacy_revision: tuple[int, int | None] | None = None
         self._retry_at: datetime | None = None
+        self._empty_recovery: tuple[int, int | None] | None = None
         self._nightly_reflection: str = ""
         self._focus: Sequence[TimelineRecord] = ()
         self._seen_id: int | None = None
@@ -131,12 +135,17 @@ class WorkingMemory:
         if not self.config.working_memory_enabled:
             return
         try:
-            latest = self.timeline.query(TimelineQuery(event_type=CHECKPOINT, latest=True, limit=1))
+            latest = self.timeline.query(TimelineQuery(event_type=CHECKPOINT, latest=True, limit=2))
             if latest:
-                record = latest[0]
+                record = latest[-1]
                 metadata = record.metadata
                 checkpoint = _Checkpoint.model_validate(metadata)
                 if checkpoint.summaries:
+                    if checkpoint.batch_after is None and len(latest) == 2:
+                        # Older checkpoints only recorded the inclusive end of each batch.
+                        previous = latest[0].metadata.get("through")
+                        if type(previous) is int and 0 <= previous < checkpoint.through:
+                            checkpoint.batch_after = previous
                     summaries = checkpoint.summaries
                     text = (
                         summaries[ALL_SCOPE]
@@ -194,34 +203,57 @@ class WorkingMemory:
         return self._focus
 
     async def prepare(self, now: datetime, preference: ModelPreference) -> SummaryBatch | None:
-        """达到容量时固定最老一批经历和读取前的全局原件版本。"""
+        """Prepare the oldest pending batch or reproject a stale checkpoint range (D414)."""
         checkpoint = self._checkpoint
         if checkpoint is None or (self._retry_at is not None and now < self._retry_at):
             return None
         try:
-            if len(await self._refresh()) < self.config.working_memory_capacity:
-                return None
+            recovery = len(await self._refresh()) < self.config.working_memory_capacity
             count = self.config.working_memory_capacity - self.config.working_memory_retain
-            oldest = (await self.timeline.async_query(self._query(checkpoint, latest=False)))[
-                :count
-            ]
+            if recovery and (not checkpoint.summaries or checkpoint.batch_after is None):
+                return None
             revision = await self.timeline.async_read(self.revision)
+            query = self._query(checkpoint, latest=recovery)
+            query.limit = count
+            if recovery:
+                if checkpoint.revision == revision or self._empty_recovery == (
+                    checkpoint.through,
+                    revision,
+                ):
+                    return None
+                assert checkpoint.batch_after is not None
+                query.since_id = checkpoint.batch_after
+                query.before_id = checkpoint.through + 1
+            oldest = await self.timeline.async_query(query)
             visible = tuple(await self._project(oldest))
         except sqlite3.Error:
             self._retry_at = now + _RETRY_DELAY
             logger.exception("工作记忆材料读失败")
             return None
+        records = [record for record in visible if not record.metadata.get("delivery_status")]
+        if recovery and not records:
+            self._empty_recovery = checkpoint.through, revision
+            return None
         request = build_working_memory_summary_request(
-            self._summary(checkpoint, revision),
-            [record for record in visible if not record.metadata.get("delivery_status")],
-            preference,
+            self._summary(checkpoint, revision), records, preference
         )
-        return SummaryBatch(oldest[-1].id, ((ALL_SCOPE, request),), visible, revision)
+        return SummaryBatch(
+            checkpoint.through if recovery else oldest[-1].id,
+            ((ALL_SCOPE, request),),
+            () if recovery else visible,
+            revision,
+            recovery,
+        )
 
     async def finish(self, outcome: SummaryOutcome, now: datetime) -> tuple[TimelineRecord, ...]:
         """成功才共同推进摘要及游标；失败保留原先可见内容。"""
         checkpoint = self._checkpoint
-        if checkpoint is None or outcome.through <= checkpoint.through:
+        if checkpoint is None:
+            return ()
+        if outcome.recovery:
+            if outcome.through != checkpoint.through or checkpoint.revision == outcome.revision:
+                return ()
+        elif outcome.through <= checkpoint.through:
             return ()
         if outcome.summaries is not None:
             try:
@@ -232,6 +264,7 @@ class WorkingMemory:
                     through=outcome.through,
                     summaries={ALL_SCOPE: outcome.summaries[ALL_SCOPE]},
                     revision=outcome.revision,
+                    batch_after=checkpoint.batch_after if outcome.recovery else checkpoint.through,
                 )
                 await self.timeline.async_append(
                     CHECKPOINT,
@@ -351,6 +384,7 @@ async def summarize(
 ) -> SummaryOutcome:
     """后台只取建议，任何一份失败则本批不更新。"""
     summaries: dict[str, str] = {}
+    failed = SummaryOutcome(batch.through, revision=batch.revision, recovery=batch.recovery)
     for scope, request in batch.requests:
         try:
             response = await call(request)
@@ -361,7 +395,7 @@ async def summarize(
                 batch.through,
                 type(error).__name__,
             )
-            return SummaryOutcome(batch.through)
+            return failed
         text = response.suggestion.strip()
         if not text or len(text) > _SUMMARY_MAX_CHARS:
             logger.warning(
@@ -371,6 +405,6 @@ async def summarize(
                 "empty" if not text else "too_long",
                 len(text),
             )
-            return SummaryOutcome(batch.through)
+            return failed
         summaries[scope] = text
-    return SummaryOutcome(batch.through, summaries, batch.trimmed, batch.revision)
+    return SummaryOutcome(batch.through, summaries, batch.trimmed, batch.revision, batch.recovery)

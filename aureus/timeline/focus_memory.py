@@ -207,14 +207,15 @@ class FocusMemoryStore:
             for row in reversed(rows)
         ]
 
-    def summaries(self) -> list[FocusSummaryRow]:
+    def summaries(self, limit: int = 20) -> list[FocusSummaryRow]:
         """读取精选工作记忆滚动摘要。"""
         with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT id, timestamp, content, metadata FROM timeline "
                 "WHERE event_type='working_memory_summary' "
                 "AND json_extract(metadata, '$.source')='focus' "
-                "ORDER BY id DESC LIMIT 20"
+                "ORDER BY id DESC LIMIT ?",
+                (limit,),
             ).fetchall()
         return [
             FocusSummaryRow(
@@ -224,6 +225,20 @@ class FocusMemoryStore:
                 metadata=str(row["metadata"]),
             )
             for row in reversed(rows)
+        ]
+
+    def archived_keys(self, summary_id: int, limit: int) -> list[FocusItemKey]:
+        """Read at most one batch from the append-ordered archive (D414)."""
+        with closing(self._connection()) as connection:
+            rows = connection.execute(
+                "SELECT source_kind, record_id, summary_id FROM working_memory_focus_archive "
+                "ORDER BY rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            (row["source_kind"], row["record_id"])
+            for row in reversed(rows)
+            if row["summary_id"] == summary_id
         ]
 
     def discard_missing_items(self, keys: list[FocusItemKey]) -> None:

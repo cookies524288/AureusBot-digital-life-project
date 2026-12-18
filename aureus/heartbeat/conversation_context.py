@@ -495,24 +495,10 @@ class ConversationContext:
             ),
         )
         if (
-            not self._config.focus_working_memory_enabled
-            and self._working_memory is not None
-            and self._working_memory.config.working_memory_enabled
-        ):
-            summaries = await self._timeline.async_query(
-                TimelineQuery(event_type="working_memory_summary", latest=True, limit=1)
-            )
-            if summaries:
-                job = replace(
-                    job,
-                    working_context="\n".join(
-                        part for part in (job.working_context, summaries[0].content) if part
-                    ),
-                )
-        if (
             frozen_history is None
             and self._focus_memory is not None
             and self._config.focus_working_memory_enabled
+            and self._config.working_memory_enabled
         ):
             layer2, layer3 = await self._focus_memory.context(self._config.focus_activity_retain)
             if layer2 or layer3:

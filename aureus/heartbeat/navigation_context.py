@@ -18,7 +18,7 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str]:
     identity = host._identity
     stable = build_identity_context(identity, now, host._timezone)
     memories = []
-    if host._config.focus_working_memory_enabled:
+    if host._config.focus_working_memory_enabled and host._config.working_memory_enabled:
         layer2, layer3 = await host._focus_memory.context(host._config.focus_activity_retain)
         if layer2:
             memories.append(layer2)

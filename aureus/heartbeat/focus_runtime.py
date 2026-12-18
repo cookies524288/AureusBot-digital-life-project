@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 async def working_memory_summaries(self: Heartbeat) -> dict[str, str]:
     """读取当前启用的工作记忆摘要。"""
+    if not self._config.working_memory_enabled:
+        return {}
     if self._config.focus_working_memory_enabled:
         summary = await self._focus_memory.summary()
         return {"all": summary} if summary else {}
@@ -32,7 +34,7 @@ async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
     activities = await self._timeline.async_read(
         self.focus_memory_store.activities, self._config.focus_activity_retain
     )
-    focus_summary = await self._focus_memory.summary()
+    summaries = await self.working_memory_summaries()
     monologues = await self._timeline.async_query(
         TimelineQuery(event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3)
     )
@@ -50,7 +52,7 @@ async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
         for item in items
     ]
     return {
-        "summary": focus_summary,
+        "summary": summaries.get("all", ""),
         "items": enriched_items,
         "activities": [
             {"timestamp": item["timestamp"], "kind": item["kind"], "summary": item["summary"]}

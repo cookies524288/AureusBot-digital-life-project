@@ -219,6 +219,7 @@ async def test_legacy_summary_is_preserved_until_success(
             "through": batch.through,
             "summaries": {"all": "新" * 800},
             "revision": None,
+            "batch_after": 0,
         }
         assert timeline.get(prior.id) == prior
     finally:

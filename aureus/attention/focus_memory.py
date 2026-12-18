@@ -134,6 +134,7 @@ class FocusMemory:
             Callable[[Sequence[TimelineRecord]], Awaitable[list[TimelineRecord]]] | None
         ) = None
         self._compact_retry_at: datetime | None = None
+        self._checked_revision: int | None = None
         self._selection_retry_at: datetime | None = None
         self._compact_lock = asyncio.Lock()
         self._nightly_reflection = ""
@@ -147,21 +148,32 @@ class FocusMemory:
         preference: ModelPreference,
         activity_limit: int = 15,
     ) -> tuple[TimelineRecord, ...]:
-        """容量到达时复用已有 WorkingMemory 摘要器官并压旧留新。"""
+        """Compact pending originals first, or rebuild the last invalidated batch (D414)."""
         if capacity <= retain:
             return ()
         async with self._compact_lock:
             if self._compact_retry_at is not None and now < self._compact_retry_at:
                 return ()
+            archive_id = None
             while True:
                 items = await asyncio.to_thread(self.store.items, capacity, oldest_first=True)
-                if len(items) < capacity:
-                    return ()
-                oldest = items[: capacity - retain]
-                keys = [focus_item_key(item) for item in oldest]
                 revision = await self._revision()
+                if len(items) < capacity:
+                    if revision == self._checked_revision:
+                        return ()
+                    _, archive_id = await self._summary_state(revision)
+                    if archive_id is None:
+                        self._checked_revision = revision
+                        return ()
+                    keys = await self.timeline.async_read(
+                        self.store.archived_keys, archive_id, capacity - retain
+                    )
+                else:
+                    keys = [focus_item_key(item) for item in items[: capacity - retain]]
                 records = await self._get_records(keys)
                 pairs = list(zip(keys, records, strict=True))
+                if archive_id is not None:
+                    break
                 missing = [
                     key
                     for key, record in pairs
@@ -173,16 +185,21 @@ class FocusMemory:
             selected_keys = [key for key, record in pairs if record is not None]
             selected = [record for record in records if record is not None]
             if not selected:
+                self._checked_revision = revision
                 return ()
-            previous = await self._rolling_summary(revision)
-            activities = await asyncio.to_thread(self.store.activities, activity_limit)
+            previous = ""
+            if archive_id is None:
+                previous, _ = await self._summary_state(revision)
             request = build_working_memory_summary_request(previous, selected, preference)
-            material = json.loads(request.prompt)
-            material["自我轨迹"] = "\n".join(
-                f"{item['timestamp']} {item['kind']}: {item['summary']}" for item in activities
-            )
-            request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
-            batch = SummaryBatch(selected_keys[-1][1], ((ALL_SCOPE, request),), revision=revision)
+            if archive_id is None:
+                activities = await asyncio.to_thread(self.store.activities, activity_limit)
+                material = json.loads(request.prompt)
+                material["自我轨迹"] = "\n".join(
+                    f"{item['timestamp']} {item['kind']}: {item['summary']}" for item in activities
+                )
+                request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
+            through = keys[-1][1] if archive_id is not None else selected_keys[-1][1]
+            batch = SummaryBatch(through, ((ALL_SCOPE, request),), revision=revision)
             try:
                 outcome = await summarize(batch, call, mode="focus")
                 content = outcome.summaries[ALL_SCOPE] if outcome.summaries else ""
@@ -190,6 +207,8 @@ class FocusMemory:
                     self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
                     return ()
                 if await self._revision() != outcome.revision:
+                    if archive_id is not None:
+                        self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
                     return ()
 
                 await self.timeline.async_append(
@@ -200,16 +219,22 @@ class FocusMemory:
                         "through": outcome.through,
                         "source": "focus",
                         "revision": outcome.revision,
+                        **({"archive_id": archive_id} if archive_id is not None else {}),
                     },
-                    in_transaction=lambda connection: self.store.archive_for_appended_summary(
-                        connection, selected_keys
+                    in_transaction=(
+                        None
+                        if archive_id is not None
+                        else lambda connection: self.store.archive_for_appended_summary(
+                            connection, selected_keys
+                        )
                     ),
                 )
             except Exception:
                 self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
                 raise
             self._compact_retry_at = None
-            return tuple(selected)
+            self._checked_revision = revision
+            return () if archive_id is not None else tuple(selected)
 
     async def select_page(
         self,
@@ -304,20 +329,23 @@ class FocusMemory:
             return None
         return await self.timeline.async_read(self.inbox_store.global_history_revision)
 
-    async def _rolling_summary(self, revision: int | None) -> str:
-        """D385：旧版无版本摘要仅在没有原件排除记录时可继承。"""
-        summaries = await self.timeline.async_read(self.store.summaries)
+    async def _summary_state(self, revision: int | None) -> tuple[str, int | None]:
+        """Return current text or its stale archive reference, never both (D385, D414)."""
+        summaries = await self.timeline.async_read(self.store.summaries, 1)
         if not summaries:
-            return ""
+            return "", None
         latest = summaries[-1]
         metadata = json.loads(latest["metadata"])
-        if "revision" not in metadata:
-            return latest["content"] if revision in (None, 0) else ""
-        return latest["content"] if metadata["revision"] == revision else ""
+        current = (
+            metadata["revision"] == revision if "revision" in metadata else revision in (None, 0)
+        )
+        if current:
+            return latest["content"], None
+        return "", metadata.get("archive_id", latest["id"])
 
     async def summary(self) -> str:
         """读取模型和观察页共用的夜间沉淀及滚动摘要。"""
-        rolling = await self._rolling_summary(await self._revision())
+        rolling, _ = await self._summary_state(await self._revision())
         if not self._nightly_reflection:
             return rolling
         return "\n\n".join(
