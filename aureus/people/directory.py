@@ -687,9 +687,11 @@ class PeopleDirectory:
                 conn, profile_id, self._clock.now().timestamp(), write=True, aliases=normalized
             )
 
-    def accounts_of(self, person_id: int) -> list[tuple[str, str]]:
-        """这个人的全部（平台，账号 ID），按平台和账号排序。"""
-        conn = self._require_open()
+    def accounts_of(
+        self, person_id: int, *, connection: sqlite3.Connection | None = None
+    ) -> list[tuple[str, str]]:
+        """Read the person's platform accounts in the caller's snapshot when supplied."""
+        conn = self._require_open() if connection is None else connection
         rows = conn.execute(
             "SELECT platform, account_id FROM accounts WHERE person_id = ? "
             "ORDER BY platform, account_id",
