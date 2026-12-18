@@ -6,6 +6,8 @@ The maintainer accepted [3.257](tasks/3.257.md) on 2026-12-18 after the offline 
 
 [3.258](tasks/3.258.md) passed offline review under D422. Source and tests are in `1b94783d`, the matching 148-file console in `32b81189`. The browser group passed 43 cases, the unified resources API passed two and Vitest passed 378. Keep browser fixtures serial. Both text URLs share the directory cache. Filtering uses effective recall. Enablement alone cannot guarantee recall. Resizing keeps the same 12-record page.
 
+The D423 follow-up to 3.258 is in progress. Match Learning below the title and isolate the panel transition. Preserve the original URLs, first load, cache and graph behavior.
+
 ## Pending observations
 
 After the maintainer restarts the root `Aureus.exe`, check the six destinations, search and reset, reading long records, and returning from edit or removal confirmation at normal window sizes. Agents must not start the installed instance or inspect private records.

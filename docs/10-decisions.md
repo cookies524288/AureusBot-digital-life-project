@@ -8,7 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
-| Long-term memory navigation, reading and filtering | D422 | [3.258](tasks/3.258.md) |
+| Long-term memory navigation, reading, filtering and panel motion | D422, D423 | [3.258](tasks/3.258.md) |
 | Recovery, evidence, cancellation and console consistency | D418–D421 | [3.257](tasks/3.257.md) |
 | QQ speaker names in messages and memory | D417 | [3.256](tasks/3.256.md) |
 | Topic-based recall across group pages | D416 | [3.255](tasks/3.255.md) |
@@ -167,3 +167,7 @@ Advancing a conversation's read cursor can skip muted or older material. It cann
 ### D422 · Make the memory directory reflect effective recall (2026-12-18)
 
 Use one set of six destinations across the long-term memory pages. Keep both text entry URLs and their shared cache. Replace the overlapping inclusion and removal checkboxes with explicit recall scopes. The directory filters on effective recall. The switch still controls enablement, which alone cannot guarantee recall. Show counts for the current result only. Let readers open the body directly and act from details while keeping D372 source checks and confirmation. See [3.258](tasks/3.258.md).
+
+### D423 · Keep long-term memory navigation in place during tab changes (2026-12-18)
+
+Refine D422 in [3.258](tasks/3.258.md). Put the six links below the stitched page title, as in Learning. Keep that header mounted between memory destinations. Share the tab indicator and panel motion with Learning so the selection moves while only the content below the links enters. Reserve the full route entrance for entering the workbench from outside. Preserve destination URLs and lazy reads.
