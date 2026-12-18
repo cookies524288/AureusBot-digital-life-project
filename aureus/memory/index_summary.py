@@ -63,6 +63,7 @@ from aureus.memory.summary_store import (
     previous_summary,
     profile_backfill_page,
     profile_refresh_facts,
+    profile_source_withdrawn,
     save_summary,
     search_authorized_summaries,
     summary_cursor,
@@ -444,6 +445,18 @@ class MemorySummaryIndex(MemoryIndexStore):
         if not self._config.auto_correction_enabled or allows is None or resolve is None:
             return 0, {}
         return profile_backfill_page(connection, before, limit, allows, resolve)
+
+    def profile_source_withdrawn(
+        self, connection: sqlite3.Connection, fact_ids: tuple[int, ...]
+    ) -> bool:
+        """Inspect only the sources named in one generated profile."""
+        allows, check = self.summary_scope_allowed, self.summary_evidence
+        return (
+            self._config.auto_correction_enabled
+            and allows is not None
+            and check is not None
+            and profile_source_withdrawn(connection, fact_ids, allows, check)
+        )
 
     def profile_refresh_facts(
         self,

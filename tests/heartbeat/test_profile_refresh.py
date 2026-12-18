@@ -53,6 +53,181 @@ def _activities(*facts: dict[str, object]) -> str:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.parametrize("withdraw", ["a", "b", "both"])
+@pytest.mark.parametrize("restart", [False, True])
+async def test_withdrawn_evidence_renews_a_profile_from_surviving_facts(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, withdraw: str, restart: bool
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    command.upgrade(_alembic_config(), "0009_profile_refresh")
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    try:
+        person = people.ensure_user("阿青", [("qq", "200")])
+        rig.index.summary_person_for_claim = lambda *_: person.id
+        rig.index.summary_scope_allowed = rig.source.allows_scope
+        rig.add("a", "我在练双拼")
+        rig.add("b", "我在练速算")
+        window = rig.window()
+        delta = parse_delta(
+            _activities(_activity("a", "200", "双拼"), _activity("b", "200", "速算")), window
+        )
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+        remaining = "速算" if withdraw == "a" else "双拼"
+        organs = ScriptedOrgans(
+            '{"summary":"在练双拼和速算。"}', json.dumps({"summary": remaining})
+        )
+        refresh = ProfileRefresh(rig.index, rig.clock)
+
+        async def run() -> bool:
+            return await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+
+        assert await run()
+        assert not await run()
+        assert refresh.details(person.id, lambda _: True)
+        for message in ("a", "b") if withdraw == "both" else (withdraw,):
+            rig.inbox.mark_recalled(rig.key, message)
+        if restart:
+            refresh = ProfileRefresh(rig.index, rig.clock)
+        assert refresh.details(person.id, lambda _: True) is None
+        if withdraw == "both":
+            assert not await run() and len(organs.requests) == 1
+        else:
+            assert await run()
+            assert json.loads(organs.requests[-1].prompt.split("\n", 1)[1]) == [
+                f"最近正在练习{remaining}。"
+            ]
+            people.profile_refresh_visible = refresh.visible
+            assert people.visible_profile_sections(person.id) == [remaining]
+            assert len(organs.requests) == 2
+        assert not await run()
+        assert not await ProfileRefresh(rig.index, rig.clock).run(
+            organs.call, ModelPreference.CHEAPEST, lambda: True
+        )
+        assert len(organs.requests) == (1 if withdraw == "both" else 2)
+    finally:
+        people.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+async def test_failed_pending_profile_does_not_block_renewal(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    command.upgrade(_alembic_config(), "0009_profile_refresh")
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    try:
+        person = people.meet("qq", "200", "阿青")
+        other = people.meet("qq", "201", "阿蓝")
+        rig.index.summary_person_for_claim = lambda _, _scope, sender: (
+            person.id if sender == "200" else other.id
+        )
+        rig.index.summary_scope_allowed = rig.source.allows_scope
+        rig.add("a", "我在练双拼")
+        rig.add("b", "我在练速算")
+        window = rig.window()
+        delta = parse_delta(
+            _activities(_activity("a", "200", "双拼"), _activity("b", "200", "速算")), window
+        )
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+        organs = ScriptedOrgans('{"summary":"在练双拼和速算。"}', "无效", '{"summary":"双拼。"}')
+        refresh = ProfileRefresh(rig.index, rig.clock)
+
+        async def run() -> bool:
+            return await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+
+        assert await run()
+        rig.inbox.mark_recalled(rig.key, "b")
+        rig.add("c", "我在练游泳", sender="201")
+        rig.add("d", "合成上下文")
+        window = rig.window()
+        delta = parse_delta(_activities(_activity("c", "201", "游泳")), window)
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+        assert not await run()
+        assert len(organs.requests) == 2 and "游泳" in organs.requests[-1].prompt
+        assert await run()
+        assert len(organs.requests) == 3 and "双拼" in organs.requests[-1].prompt
+        assert "速算" not in organs.requests[-1].prompt
+        assert not await run()
+        assert len(organs.requests) == 4 and "游泳" in organs.requests[-1].prompt
+    finally:
+        people.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.parametrize("decision", ["pending", "ignore", "rollback"])
+async def test_withdrawal_preserves_manual_review_and_explicit_decisions(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, decision: str
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(rig.path))
+    command.upgrade(_alembic_config(), "0009_profile_refresh")
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    try:
+        person = people.meet("qq", "200", "阿青")
+        people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="test",
+                    kind=HistoricalKind.PROFILE,
+                    subject_key="200",
+                    source_key="person",
+                    account=("qq", "200"),
+                ),
+                HistoricalRecord(
+                    instance="test",
+                    kind=HistoricalKind.PROFILE_OVERRIDE,
+                    subject_key="200",
+                    source_key="manual",
+                    summary="人工正文",
+                ),
+            ]
+        )
+        rig.index.summary_person_for_claim = lambda *_: person.id
+        rig.index.summary_scope_allowed = rig.source.allows_scope
+        rig.add("a", "我在练双拼")
+        rig.add("b", "我在练速算")
+        window = rig.window()
+        delta = parse_delta(
+            _activities(_activity("a", "200", "双拼"), _activity("b", "200", "速算")), window
+        )
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+        organs = ScriptedOrgans('{"summary":"草稿一"}', '{"summary":"草稿二"}')
+        refresh = ProfileRefresh(rig.index, rig.clock)
+        people.profile_refresh_visible = refresh.visible
+
+        async def run() -> bool:
+            return await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
+
+        assert await run()
+        if decision == "rollback":
+            assert await refresh.review(person.id, 1, "adopt", lambda _: True, lambda: True)
+            assert await refresh.review(person.id, 1, "rollback", lambda _: True, lambda: True)
+        elif decision == "ignore":
+            assert await refresh.review(person.id, 1, "ignore", lambda _: True, lambda: True)
+        rig.inbox.mark_recalled(rig.key, "a")
+        rig.source.allows = lambda _: False
+        assert not await run()
+        rig.source.allows = lambda key: key == rig.key
+        assert await run() == (decision == "pending")
+        details = refresh.details(person.id, lambda _: True)
+        if decision == "pending":
+            assert details and set(details) == {"draft"}
+            assert "双拼" not in organs.requests[-1].prompt
+        else:
+            assert details is None
+        assert people.visible_profile_sections(person.id) == ["人工正文"]
+        assert not await run()
+        assert len(organs.requests) == (2 if decision == "pending" else 1)
+    finally:
+        people.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
 async def test_new_user_activities_refresh_across_group_and_verified_web(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -387,6 +387,32 @@ def profile_refresh_facts(
     return tuple(facts)
 
 
+def profile_source_withdrawn(
+    connection: Connection,
+    fact_ids: tuple[int, ...],
+    allows: ScopeCheck,
+    check: EvidenceCheck,
+) -> bool:
+    """Distinguish unavailable originals from temporary route restrictions and manual edits."""
+    rows = connection.execute(
+        _RESOURCE_ROWS + " WHERE fact.id IN (SELECT value FROM json_each(?))"
+        " AND fact.superseded_by IS NULL",
+        (json.dumps(fact_ids),),
+    )
+    for row in rows:
+        scope = _scope(row)
+        if (
+            row["is_enabled"]
+            and not row["is_removed"]
+            and not row["is_bundle_removed"]
+            and allows(scope)
+            and not _source_exists(connection, scope, row, check)
+            and allows(scope)
+        ):
+            return True
+    return False
+
+
 def profile_backfill_page(
     connection: Connection,
     before: int | None,
