@@ -314,7 +314,8 @@ if (document.activeElement !== editor()) throw Error('恢复默认读回后未�
             browser,
             FIELDS
             + """
-await press('刷新提示词');
+(await wait(() =>
+  document.querySelector('button[aria-label=刷新提示词]:enabled'), '刷新提示词')).click();
 await wait(() => text('临时测试拒绝读取') && !editor(), '资源拒绝隐藏旧数据');
 if (location.pathname !== '/prompts') throw Error('403不能注销会话');
 """,

@@ -1,4 +1,4 @@
-import { Button, Card, Inline } from '../../ui'
+import { IconButton, Card, Inline } from '../../ui'
 import { useState } from 'react'
 import type { PseudoCliSnapshot } from './monitor-data'
 
@@ -21,9 +21,8 @@ export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
       <Inline gap="sm" wrap>
         <span>{snapshot.mode === 'in_conversation' ? snapshot.active_scope : snapshot.mode === 'lobby' ? '大厅' : '待机'}</span>
         {snapshot.updated_at && <time dateTime={snapshot.updated_at}>更新于 {new Date(snapshot.updated_at).toLocaleTimeString()}</time>}
-        <Button size="sm" type="button" disabled={!snapshot.model_context_text} onClick={() => void copyContext()}>
-          {copyResult?.text === text && copyResult.success ? '已复制' : '复制上下文'}
-        </Button>
+        <IconButton icon="copy" label="复制上下文" disabled={!snapshot.model_context_text} onClick={() => void copyContext()} />
+        {copyResult?.text === text && copyResult.success && <span role="status">已复制</span>}
         {copyResult?.text === text && !copyResult.success && <span role="status">复制失败，可选中文本手动复制</span>}
       </Inline>
     </header>

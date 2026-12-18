@@ -149,8 +149,8 @@ await wait(() => document.querySelector('.console-graph') && missing(), '重返�
         _evaluate(
             browser,
             """
-await wait(() => button('刷新') && !button('刷新').disabled, '可刷新');
-button('刷新').click();
+await wait(() => document.querySelector('button[aria-label=刷新关系图]:enabled'), '可刷新');
+document.querySelector('button[aria-label=刷新关系图]:enabled').click();
 await wait(() => heading('登录 Aureus'), '真实 401');
 if (new URLSearchParams(location.search).get('next') !== '/memory/graph')
   throw Error(location.href);
@@ -200,7 +200,7 @@ return performance.now();
         _evaluate(
             browser,
             """
-button('刷新').click();
+document.querySelector('button[aria-label=刷新文字记忆]:enabled').click();
 await wait(() => heading('登录 Aureus'), '真实文字 401');
 if (new URLSearchParams(location.search).get('next') !== '/memory/text') throw Error('丢失目的地');
 """,

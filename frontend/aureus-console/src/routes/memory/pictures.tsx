@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, Field, ScrollEdge, SearchField, Select } from '../../ui'
+import { Button, IconButton, Field, ScrollEdge, SearchField, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
@@ -136,7 +136,7 @@ export default function PictureMemoryView() {
           }}>
             <option value="">全部</option><option value="archived">已归档</option><option value="reference">仅有引用</option>
           </Select></Field>
-          <Button type="submit" variant="primary">查询</Button>
+          <IconButton type="submit" variant="primary" icon="search" label="查询图片记忆" />
         </form> : <Button type="button" className="console-picture-reset" onClick={() => select({ ...selection, similarTo: null, page: 0 })}>返回图片列表</Button>}
         <div className="console-picture-sizes" role="group" aria-label="缩略图大小">
           {(Object.keys(pictureSizes) as PictureSize[]).map((value, index) => <Button key={value} type="button" aria-pressed={size === value}

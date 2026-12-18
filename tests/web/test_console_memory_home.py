@@ -226,12 +226,17 @@ await wait(() => pageStatus().startsWith('第 2 /'), '主页分页');
 fill(document.querySelector('[inputmode=numeric]'), '1'); await paint();
 document.querySelector('[inputmode=numeric]').form.requestSubmit();
 await wait(() => pageStatus().startsWith('第 1 /') && home(), '页码返回');
-fill(search(), '段落原文 15'); await paint(); button('查询').click();
+fill(search(), '段落原文 15'); await paint();
+document.querySelector('button[aria-label=查询文字记忆]:enabled').click();
 await wait(() => rows().length === 1 && row('段落原文 15'), '主页搜索');
-fill(search(), '合成不匹配搜索'); await paint(); button('查询').click();
+fill(search(), '合成不匹配搜索'); await paint();
+document.querySelector('button[aria-label=查询文字记忆]:enabled').click();
 await wait(() => !rows().length && text('没有符合条件的文字记忆'), '主页空态');
-fill(search(), ''); await paint(); button('查询').click(); await wait(home, '清空搜索');
-window.memoryStatus = 500; button('刷新').click();
+fill(search(), ''); await paint();
+document.querySelector('button[aria-label=查询文字记忆]:enabled').click();
+await wait(home, '清空搜索');
+window.memoryStatus = 500;
+document.querySelector('button[aria-label=刷新文字记忆]:enabled').click();
 await wait(() => text('合成主页错误 500') && rows().length, '普通错误保留可读资料');
 window.memoryStatus = 0; button('重新读取').click();
 await wait(() => !text('合成主页错误 500'), '手动重试');
@@ -281,7 +286,8 @@ await idle();
         _evaluate(
             browser,
             """
-button('刷新').click(); await wait(() => heading('登录 Aureus'), '真实会话撤销 401');
+document.querySelector('button[aria-label=刷新文字记忆]:enabled').click();
+await wait(() => heading('登录 Aureus'), '真实会话撤销 401');
 if (new URLSearchParams(location.search).get('next') !== '/memory') throw Error('401 精确回跳');
 if (text('段落原文') || document.querySelector('dialog[open]')) throw Error('登录页残留资料');
 """,

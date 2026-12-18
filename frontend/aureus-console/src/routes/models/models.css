@@ -169,7 +169,6 @@
 .models-add-hint { color: var(--text-2); font-size: var(--text-meta); }
 
 .models-toolbar-actions .models-add-model { min-height: 40px; }
-.models-vendors-head .models-add-provider, .models-icon-actions > .models-icon-action { min-width: var(--ui-touch); padding-inline: 0; flex: none; }
 
 .models-table-wrap { overflow: hidden; padding: 0; }
 .models-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--text-caption); }
@@ -252,6 +251,3 @@
   .models-extra-row .models-extra-value { grid-column: 1 / -1; }
   .models-extra-row > button:last-child { grid-column: 3; grid-row: 1; justify-self: end; }
 }
-
-.models-icon-action .ui-icon { width: 16px; height: 16px; }
-.models-icon-action:focus-visible { outline-width: 2px; outline-offset: 1px; }

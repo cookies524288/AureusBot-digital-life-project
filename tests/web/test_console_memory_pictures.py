@@ -462,7 +462,7 @@ await wait(() => text('合成新增图片'), '恢复后不能手动读取');
         service.sessions.revoke_all()
         _evaluate(
             browser,
-            "(button('搜索') || button('查询')).click(); "
+            "document.querySelector('button[aria-label=查询图片记忆]:enabled').click(); "
             "await wait(() => text('需要登录'), '401 未清空');",
         )
 
@@ -702,7 +702,9 @@ if (document.querySelector('.console-picture-tile, .console-picture-dialog')) {
         _form(browser, GOOD)
         _evaluate(browser, PICTURES_READY)
         service.sessions.revoke_all()
-        _evaluate(browser, "(button('搜索') || button('查询')).click();")
+        _evaluate(
+            browser, "document.querySelector('button[aria-label=查询图片记忆]:enabled').click();"
+        )
         _evaluate(browser, login)
         _form(browser, GOOD)
         _evaluate(

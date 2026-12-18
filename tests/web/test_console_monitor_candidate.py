@@ -420,7 +420,8 @@ if (!text('正在读取运行状态') || monitorReads.length !== before + 1 ||
             """
 const before = monitorReads.length;
 retry('运行状态').click();
-await wait(() => text('合成观察任务') && button('刷新状态'), '总览恢复');
+await wait(() => text('合成观察任务') &&
+  document.querySelector('button[aria-label=刷新状态]:enabled'), '总览恢复');
 if (monitorReads.length !== before + 1 || monitorReads.at(-1) !== '/api/overview') {
   throw Error('总览重试重复请求时间线');
 }

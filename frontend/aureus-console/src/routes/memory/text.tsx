@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { Button, Input, ScrollEdge, SearchField, Select, Switch } from '../../ui'
+import { Button, IconButton, Input, ScrollEdge, SearchField, Select, Switch } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
@@ -112,8 +112,8 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
         <label><Input type="checkbox" checked={selection.showDisabled} disabled={selection.removed}
           onChange={event => search({ showDisabled: event.currentTarget.checked })} />显示停用</label>
         <label><Input type="checkbox" checked={selection.removed} onChange={event => search({ removed: event.currentTarget.checked })} />查看已移除</label>
-        <Button type="button" onClick={() => select({ ...selection })}>刷新</Button>
-        <Button type="submit" variant="primary">查询</Button>
+        <IconButton icon="refresh" label="刷新文字记忆" disabled={result.isFetching} onClick={() => select({ ...selection })} />
+        <IconButton type="submit" variant="primary" icon="search" label="查询文字记忆" />
       </form>
       {data?.enabled && <p className="console-text-counts console-memory-stats" role="status">{Object.entries(categories).flatMap(([key, label]) => {
         const count = data.counts[key as keyof typeof categories]

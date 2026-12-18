@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { Button, Disclosure, Field, Input, ScrollEdge, Select } from '../../ui'
+import { Button, IconButton, Disclosure, Field, Input, ScrollEdge, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { useInitialReadWait } from '../../lib/wait'
@@ -29,7 +29,7 @@ function EventDetail({ entry, close, opener }: { entry: FlowEvent; close(): void
     {entry.recorded_at ? <time dateTime={entry.recorded_at}>{profileTime(entry.recorded_at)}</time> : <p>时间未记录</p>}
     <p>{displayText(entry.summary)}</p>
     {entry.conversations.length > 0 && <p>聊天流：{entry.conversations.join(' · ')}</p>}
-    <form method="dialog"><Button type="submit">关闭</Button></form>
+    <form method="dialog"><IconButton type="submit" icon="close" label="关闭详情" /></form>
   </dialog>
 }
 

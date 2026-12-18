@@ -57,7 +57,8 @@ def test_template_roundtrip_and_builtin(tmp_path: Path) -> None:
 
 def test_manual_changes_use_a_new_validated_snapshot(tmp_path: Path) -> None:
     service = ThemePackService(tmp_path)
-    files = _files(icons={"home": {"src": "icons/home.svg"}})
+    names = ("home", "rename", "send", "settings", "restart")
+    files = _files(icons={name: {"src": "icons/home.svg"} for name in names})
     files["tokens.css"] = b":root { --gold: #f0bf00; }"
     files["motion.css"] = b"@keyframes sample { from { opacity: .8 } to { opacity: 1 } }"
     files["icons/home.svg"] = (
@@ -72,7 +73,7 @@ def test_manual_changes_use_a_new_validated_snapshot(tmp_path: Path) -> None:
     assert current.asset("tokens.css") == path.read_bytes()
     assert current.asset("../tokens.css") is None
     assert current.public_metadata()["icons"] == {
-        "home": {"src": "/themes/demo/icons/home.svg", "mode": "mask"}
+        name: {"src": "/themes/demo/icons/home.svg", "mode": "mask"} for name in names
     }
 
 

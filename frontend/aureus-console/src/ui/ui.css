@@ -110,8 +110,10 @@
 
 .ui-btn-icon {
   min-width: var(--ui-touch);
-  padding: 0 8px;
+  padding: 0;
+  flex: none;
 }
+.ui-btn-icon:focus-visible { outline-width: 2px; outline-offset: 1px; }
 
 /* 缝线页头：左下两段金线缝边，右侧放操作按钮。 */
 .ui-page-header {
@@ -167,6 +169,8 @@
 /* 下拉选择框：用 mask 绘制箭头，自动随 --text-2 适配深浅色。 */
 .ui-select-wrap {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
 }
@@ -200,6 +204,7 @@
 }
 
 .ui-select {
+  flex: 1 1 auto;
   appearance: none;
   padding-inline-end: 2.1rem;
   cursor: pointer;
@@ -405,6 +410,8 @@ dialog::backdrop {
 }
 
 .ui-dialog-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-h2);
   line-height: 1.3;

@@ -1,7 +1,7 @@
 import { MemeCatalogSettings } from './meme-catalog'
 import { useId, useState } from 'react'
 
-import { Badge, Button, Dialog, Input } from '../../ui'
+import { Badge, Button, IconButton, Dialog, Input } from '../../ui'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import type {
   InstalledMarketplacePlugin,
@@ -34,7 +34,7 @@ export function MarketplaceListView({
   if (plugins.length === 0) {
     return <div className="console-page-empty" role="status">
       <p>官方市场暂时没有可用插件。</p>
-      {onRefresh && <Button type="button" disabled={busy} onClick={onRefresh}>刷新市场</Button>}
+      {onRefresh && <IconButton icon="refresh" label="刷新市场" disabled={busy} onClick={onRefresh} />}
     </div>
   }
   return <ul className="marketplace-list" aria-label="插件市场">

@@ -223,7 +223,10 @@ await wait(() => field('value')?.tagName === 'TEXTAREA', '其他类型支持多�
         assert browser.evaluate(SENSITIVE_EMPTY) is True
         trace.hold_write = False
         trace.release.set()
-        _evaluate(browser, "await wait(() => text('密钥已保存。') && button('改名'), '创建读回');")
+        _evaluate(
+            browser,
+            "await wait(() => text('密钥已保存。') && document.querySelector('.key-actions button[title=改名]:enabled'), '创建读回');",
+        )
         rows = rig.service.view_keys()["entries"]
         assert len(rows) == 1 and set(rows[0]) == {"id", "name", "kind"}
         assert rows[0]["kind"] == "other"
@@ -233,12 +236,31 @@ await wait(() => field('value')?.tagName === 'TEXTAREA', '其他类型支持多�
             == "<b>合成条目</b>"
         )
         assert browser.evaluate("!document.querySelector('.key-list h2 b')")
+        _evaluate(
+            browser,
+            """
+const actions = [...document.querySelectorAll('.key-entry:first-child .key-actions button')];
+const touch = innerWidth <= 820 ? 44 : 36;
+if (actions.map(node => node.title).join() !== '改名,修改密钥值,删除')
+  throw Error('Key actions in unexpected order');
+for (const action of actions) {
+  const icon = action.querySelector('.ui-icon');
+  if (action.innerText.trim() || !action.ariaLabel.includes('<b>合成条目</b>') ||
+      action.offsetWidth < touch || action.offsetHeight < touch ||
+      icon?.getBoundingClientRect().width !== 16 || icon.getBoundingClientRect().height !== 16)
+    throw Error('Key action size or accessible name');
+}
+if (!actions[2].classList.contains('ui-btn-danger') ||
+    new Set(actions.map(node => node.querySelector('path').getAttribute('d'))).size !== 3)
+  throw Error('Key actions need distinct icons and delete treatment');
+""",
+        )
         _evaluate(browser, DIALOG + "action('改名：<b>合成条目</b>');")
         input_fields(browser, name="合成改名后", password=GOOD)
         _evaluate(
             browser,
             DIALOG
-            + "submit(); await wait(() => text('合成改名后') && button('改名'), '改名回读');",
+            + "submit(); await wait(() => text('合成改名后') && document.querySelector('.key-actions button[title=改名]:enabled'), '改名回读');",
         )
         assert rig.service.view_keys()["entries"] == [
             {"id": identifier, "name": "合成改名后", "kind": "other"}
@@ -255,7 +277,7 @@ await wait(() => field('value')?.tagName === 'TEXTAREA', '其他类型支持多�
         _evaluate(
             browser,
             DIALOG
-            + "submit(); await wait(() => text('密钥值已更新。') && button('删除'), '改值回执');",
+            + "submit(); await wait(() => text('密钥值已更新。') && document.querySelector('.key-actions button[title=删除]:enabled'), '改值回执');",
         )
         _evaluate(
             browser,
@@ -339,7 +361,9 @@ def test_keys_write_receipt_retries_only_read_and_clears_expired_form(
         assert rig.service.view_keys()["entries"][0]["name"] == "合成回执条目"
         trace.read_status = 200
         _evaluate(
-            browser, DIALOG + "await press('重新读取'); await wait(() => button('改名'), '补读');"
+            browser,
+            DIALOG
+            + "await press('重新读取'); await wait(() => document.querySelector('.key-actions button[title=改名]:enabled'), '补读');",
         )
         assert trace.paths == ["/api/keys"]
         _evaluate(browser, DIALOG + "await press('添加密钥');")

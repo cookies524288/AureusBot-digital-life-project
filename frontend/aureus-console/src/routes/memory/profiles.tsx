@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Button, Inline, Input, ScrollEdge, SearchField } from '../../ui'
+import { Button, IconButton, Inline, Input, ScrollEdge, SearchField } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
@@ -58,7 +58,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
       <label><Input type="checkbox" checked={selection.includeVersions} onChange={event => {
         select(draft, event.currentTarget.checked, 0)
       }} />显示最近三份画像</label>
-      <Button type="submit" variant="primary">搜索</Button>
+      <IconButton type="submit" variant="primary" icon="search" label="查询人物画像" />
     </form>
     {result.isPending && <p role="status">正在读取人物画像…</p>}
     {result.error && <div role="alert"><p>{result.error.message}</p>

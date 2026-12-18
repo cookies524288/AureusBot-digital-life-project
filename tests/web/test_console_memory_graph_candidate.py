@@ -401,7 +401,7 @@ await new Promise(resolve => setTimeout(resolve, 120));
 if (graphRequests.length !== hiddenReads) throw Error('隐藏后仍在读取图谱');
 window.dispatchEvent(new PageTransitionEvent('pageshow'));
 await wait(() => plot() && sources().length === 3, '恢复时重验');
-graphHold = 'graph'; button('刷新').click();
+graphHold = 'graph'; document.querySelector('button[aria-label=刷新关系图]:enabled').click();
 await wait(() => graphRelease, '扣住旧页面响应');
 button('离开图谱').click();
 const leftReads = graphRequests.length;

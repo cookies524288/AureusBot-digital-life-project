@@ -216,6 +216,7 @@ button('预检生成范围').click();
 await wait(() => transferRelease, '首份生成预检延迟');
 const old = transferRelease; transferRelease = null;
 const level = document.querySelector('select');
+if (level.offsetWidth !== level.parentElement.clientWidth) throw Error('Select arrow detached');
 level.value = 'full'; level.dispatchEvent(new Event('change', {bubbles:true}));
 await wait(() => button('预检生成范围'), '改范围不锁死预检');
 old(); await sleep(70);
@@ -249,7 +250,8 @@ if (!cancel(bundle).disabled || text('已取消，未安装。') || text('安装
   throw Error('写入已发出时不能伪造取消/成功');
 transferRelease(); transferRelease = null;
 await wait(() => text('安装成功') && text('安装记录读回失败'), '已收回执但读回失败');
-window.failBundleList = false; button('刷新安装记录').click();
+window.failBundleList = false;
+document.querySelector('button[aria-label=刷新安装记录]:enabled').click();
 await wait(() => button('卸载'), '只刷新');
 if (writes().length !== 1 || writes()[0].mode !== 'merge' ||
     writes()[0].file !== '实际安装.amembundle')
@@ -324,8 +326,8 @@ link('/memory').click();
 await wait(() => heading('导入导出'), '重新进入');
 if (text('安装成功') || text('已取消，未安装。') || document.querySelector(bundle).files.length)
   throw Error('上一页回执污染新页面');
-await wait(() => button('刷新安装记录'), '可手动读实际结果');
-button('刷新安装记录').click();
+(await wait(() => document.querySelector('button[aria-label=刷新安装记录]:enabled'),
+  '可手动读实际结果')).click();
 await wait(() => document.querySelectorAll('.console-transfer-installation').length === 2,
   '真实写入状态由服务器读回');
 if (writes().length !== 2 || writes()[1].file !== '离页确认.amembundle') throw Error('离页补发');

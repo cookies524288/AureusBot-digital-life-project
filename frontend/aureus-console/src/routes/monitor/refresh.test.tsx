@@ -15,7 +15,7 @@ test.each([monitorKeys.status, monitorKeys.pseudoCli])('刷新期间禁用状态
   const client = new QueryClient()
   const button = () => renderToStaticMarkup(<QueryClientProvider client={client}>
     <MonitorPage />
-  </QueryClientProvider>).match(/<button[^>]*>刷新状态<\/button>/)?.[0]
+  </QueryClientProvider>).match(/<button[^>]*aria-label="刷新状态"[^>]*>/)?.[0]
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   const pending = client.fetchQuery({ queryKey, queryFn: async () => { await gate; return null } })

@@ -8,7 +8,7 @@ import {
   applyActiveThemePack, BUILTIN_THEME_PACK, deleteThemePack, importThemePack, readThemePacks, refreshThemePack,
   selectThemePack, THEME_PACK_API, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState, type ThemePack,
 } from '../../lib/theme-pack'
-import { Button, ButtonGroup, ConfirmDialog, Field, FilePicker, FormRow, NoticeSurface, Select } from '../../ui'
+import { Button, IconButton, ButtonGroup, ConfirmDialog, Field, FilePicker, FormRow, NoticeSurface, Select } from '../../ui'
 import { DesignGallery } from '../../ui/gallery/DesignGallery'
 
 export function AppearancePanel() {
@@ -97,7 +97,7 @@ export function AppearancePanel() {
       {catalog.data.packs.some(pack => pack.id !== BUILTIN_THEME_PACK) && <ul className="cfg-theme-list" aria-label="已安装材质包">
         {catalog.data.packs.filter(pack => pack.id !== BUILTIN_THEME_PACK).map(pack => <li key={pack.id}>
           <span>{pack.name}　{pack.version}</span>
-          <Button size="sm" variant="danger" disabled={busy} aria-label={`删除材质包 ${pack.name}`} onClick={() => setConfirmation({ pack })}>删除</Button>
+          <IconButton icon="trash" variant="danger" disabled={busy} label={`删除材质包 ${pack.name}`} onClick={() => setConfirmation({ pack })} />
         </li>)}
       </ul>}
       {catalog.data.invalid_packs.map(pack => <NoticeSurface key={pack.directory} tone="danger">

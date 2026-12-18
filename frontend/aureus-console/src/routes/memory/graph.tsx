@@ -1,4 +1,4 @@
-import { Button, Input, ScrollEdge } from '../../ui'
+import { Button, IconButton, Input, ScrollEdge } from '../../ui'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ConsoleLive } from '../../lib/console-live'
@@ -33,7 +33,7 @@ function GraphDetail({ item, close, browse, open }: {
       {endpoints.map(node => <Button type="button" key={node.source} onClick={() => browse(node.source)}>浏览 {node.name} 的一跳关系</Button>)}
       {item.kind === 'relation' && endpoints.map((node, index) => <Button type="button" key={node.source}
         onClick={() => open(node.source)}>查看{index === 0 ? '起点' : '终点'}实体：{node.name}</Button>)}
-      <Button type="button" onClick={() => dialog.current?.close()}>关闭</Button>
+      <IconButton icon="close" label="关闭详情" onClick={() => dialog.current?.close()} />
     </div>
   </dialog>
 }
@@ -86,10 +86,10 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
     }}>
       <Input type="search" value={draft} maxLength={200} placeholder="实体名或关系谓词" aria-label="搜索关系图"
         onChange={event => setDraft(event.currentTarget.value)} />
-      <Button type="button" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving}>刷新</Button>
+      <IconButton icon="refresh" label="刷新关系图" onClick={() => setSelection({ ...selection })} disabled={reading.loading || saving} />
       {selection.anchor && <Button type="button" onClick={resetAnchor}>返回全部图谱</Button>}
       {onReturnToText && <Button type="button" onClick={onReturnToText}>返回文字记忆</Button>}
-      <Button type="submit" variant="primary">查询</Button>
+      <IconButton type="submit" variant="primary" icon="search" label="查询关系图" />
     </form>
     <span className="console-graph-status console-graph-count" role="status">{countStatus}</span>
     <span className="console-graph-status" role="status">{reading.error || reading.detailError ? <span role="alert">{detailStatus}</span> : detailStatus || null}</span>

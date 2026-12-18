@@ -1,4 +1,4 @@
-import { Button, Input, Select, Textarea } from '../../ui'
+import { Button, IconButton, Input, Select, Textarea } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
@@ -122,8 +122,9 @@ export default function PromptsPage() {
 
   return <section className="prompts-page" aria-labelledby="prompts-title">
     <PageHeader headingId="prompts-title" title="Prompt 管理" actions={
-      <Button type="button" size="sm" className="prompts-refresh" disabled={busy || catalog.isFetching} onClick={() => void run()}>
-        {receipt || catalog.error ? '重新读取提示词' : '刷新提示词'}</Button>} />
+      receipt || catalog.error
+        ? <Button size="sm" disabled={busy || catalog.isFetching} onClick={() => void run()}>重新读取提示词</Button>
+        : <IconButton icon="refresh" label="刷新提示词" disabled={busy || catalog.isFetching} onClick={() => void run()} />} />
     {notice && <p role="status" className="console-page-banner">{notice}</p>}
     {receipt && <p role="status">{receipt.message} 等待重新读取。</p>}
     {(error || catalog.error) && <p role="alert" className="console-page-error">{error || errorText(catalog.error)}</p>}

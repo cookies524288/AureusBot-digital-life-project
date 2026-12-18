@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { IconButton } from '../Button'
 import { Icon } from './Icon'
 import { getIconOverride, ICON_NAMES, setIconOverrides, subscribeIcons } from './registry'
 
 afterEach(() => setIconOverrides({}))
 
 test('每个注册名称都有像素材质，默认是装饰图标', () => {
-  expect(ICON_NAMES).toHaveLength(44)
+  expect(ICON_NAMES).toHaveLength(46)
   for (const name of ICON_NAMES) {
     const markup = renderToStaticMarkup(<Icon name={name} />)
     expect(markup).toContain('aria-hidden="true"')
@@ -39,4 +40,14 @@ test('覆写切换遮罩和原色图像，更新后通知订阅者并可清空',
   expect(observed).toHaveBeenCalledTimes(2)
   expect(observed.mock.results[1].value).toEqual({ src: target, mode: 'image' })
   expect(renderToStaticMarkup(<Icon name="search" />)).toContain('<svg')
+})
+
+test('shared action buttons use theme overrides and keep the row name separate from the tooltip', () => {
+  setIconOverrides({ rename: { src: '/themes/demo/rename.svg', mode: 'image' } })
+  const markup = renderToStaticMarkup(<IconButton icon="rename" title="改名" label="改名：示例" loading />)
+  expect(markup).toContain('src="/themes/demo/rename.svg"')
+  expect(markup).toContain('title="改名"')
+  expect(markup).toContain('aria-label="改名：示例"')
+  expect(markup).toContain('aria-busy="true"')
+  expect(markup).toContain('disabled=""')
 })

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { Button, Inline, Tabs } from '../../ui'
+import { Button, IconButton, Inline, Tabs } from '../../ui'
 import { confirmPlugin, fetchPluginList, pluginListKey, setPluginEnabled, type PluginListResponse } from '../../plugins/plugin-api'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import {
@@ -47,7 +47,7 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
     {plugins.length === 0
       ? <div className="console-page-empty" role="status">
         <p>{errors.length ? '没有可显示的插件。' : '尚未安装本地插件。'}</p>
-        {onRefresh && <Button type="button" disabled={busy} onClick={onRefresh}>刷新列表</Button>}
+        {onRefresh && <IconButton icon="refresh" label="刷新列表" disabled={busy} onClick={onRefresh} />}
       </div>
       : <ul className="plugin-list" aria-label="插件列表">
         {plugins.map(plugin => <li className="ui-card plugin-card" key={plugin.manifest.id}>

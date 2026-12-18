@@ -1,10 +1,9 @@
-import { Button } from '../../ui'
+import { Button, IconButton } from '../../ui'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, type ReactNode } from 'react'
 
 import { organLabel } from '../../lib/organ-labels'
-import { ShellIcon } from '../../shell-icons'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { configFields, configOptions } from '../config/config-data'
 import { readIndex, readTools, type IndexItem, type PlannerTool } from './organ-data'
@@ -73,13 +72,12 @@ export function OrganDialog({ title, onClose, locked = false, className = '', dr
   if (drawer) return <dialog ref={dialog} className={`ui-drawer organ-dialog organ-editor-drawer ${className}`} aria-label={title}
     {...{ closedby: locked ? 'none' : 'any' }} onClose={onClose} onCancel={event => { if (locked) event.preventDefault() }}>
     <div className="organ-editor-shell"><header><h2>{title}</h2>
-      <Button type="button" aria-label="关闭编辑" disabled={locked} autoFocus onClick={() => dialog.current?.close()}>
-        <ShellIcon name="close" /></Button></header><div className="organ-editor-body">{children}</div></div>
+      <IconButton icon="close" label="关闭编辑" disabled={locked} autoFocus onClick={() => dialog.current?.close()} /></header><div className="organ-editor-body">{children}</div></div>
   </dialog>
   return <dialog closedby={locked ? 'closerequest' : 'any'} ref={dialog} className={`ui-dialog organ-dialog ${className}`} aria-label={title}
     onCancel={event => { event.preventDefault(); if (!locked) onClose() }}>
     <header className="console-page-card-heading"><h2 ref={heading} tabIndex={-1}>{title}</h2>
-      <Button type="button" onClick={onClose} disabled={locked}>关闭</Button></header>
+      <IconButton icon="close" label="关闭详情" onClick={onClose} disabled={locked} /></header>
     {children}
   </dialog>
 }

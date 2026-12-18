@@ -304,7 +304,8 @@ await wait(() => field('她怎么称呼你'), '切回人设');
             browser,
             FIELDS
             + """
-await press('刷新人设');
+(await wait(() =>
+  document.querySelector('button[aria-label=刷新人设]:enabled'), '刷新人设')).click();
 await wait(() => heading('登录 Aureus') && text('登录已失效'), '真实 401');
 if (new URLSearchParams(location.search).get('next') !== '/persona') throw Error('回跳位置不正确');
 """,
@@ -628,7 +629,8 @@ if (field('表达风格').value !== '未交表达草稿' || !button('保存表�
             browser,
             FIELDS
             + """
-await press('刷新人设');
+(await wait(() =>
+  document.querySelector('button[aria-label=刷新人设]:enabled'), '刷新人设')).click();
 await wait(() => text('合成请求失败') && !field('名字'), '读取撤权清屏');
 if (!heading('人设') || heading('登录候选')) throw Error('403错误登出');
 """,

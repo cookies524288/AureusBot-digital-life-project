@@ -1,4 +1,4 @@
-import { Button, PageHeader, Select } from '../../ui'
+import { Button, IconButton, PageHeader, Select } from '../../ui'
 import { useIsFetching, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
@@ -68,7 +68,7 @@ function LogsPanel() {
       <label>来源<Select size="sm" value={filter.source} onChange={event => update({ source: event.target.value as IssueFilter['source'] })}>
         <option value="">全部</option>{Object.entries(issueSources).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </Select></label>
-      <Button type="button" disabled={isFetching} aria-label="刷新日志" onClick={refresh}>刷新</Button>
+      <IconButton icon="refresh" label="刷新日志" disabled={isFetching} onClick={refresh} />
     </div>
     {notice}
     {data && <><p role="status">{issueNotices(data)}</p>
@@ -84,13 +84,13 @@ export default function MonitorPage() {
   const statusFetching = useIsFetching({ queryKey: monitorKeys.status }) > 0
   const pseudoCliFetching = useIsFetching({ queryKey: monitorKeys.pseudoCli }) > 0
   return <section className="monitor-page" data-view={logs ? 'logs' : 'status'} aria-labelledby="monitor-heading">
-    <PageHeader title="观察" headingId="monitor-heading" actions={!logs && <Button size="sm" type="button" disabled={statusFetching || pseudoCliFetching}
+    <PageHeader title="观察" headingId="monitor-heading" actions={!logs && <IconButton icon="refresh" label="刷新状态" disabled={statusFetching || pseudoCliFetching}
         onClick={() => void runActiveRequest(async () => {
           await Promise.all([
             client.refetchQueries({ queryKey: monitorKeys.status }),
             client.refetchQueries({ queryKey: monitorKeys.pseudoCli }),
           ])
-        })}>刷新状态</Button>} />
+        })} />} />
     <div className="monitor-tabs" role="tablist" aria-label="观察视图">
       {[['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]].map(([id, title, path]) =>
         <button className="ui-tab" key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}

@@ -1,4 +1,4 @@
-import { Button, Select, Input, Stack } from '../../ui'
+import { Button, IconButton, Select, Input, Stack } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
@@ -94,8 +94,8 @@ export default function OrgansPage() {
 
   return <section className="organ-page" aria-labelledby="organs-title">
     <header className="console-page-header"><h1 id="organs-title">器官</h1>
-      <Button type="button" variant="ghost" data-motion-press="none" disabled={models.isFetching}
-        onClick={() => void runActiveRequest(() => models.refetch())}>刷新器官</Button></header>
+      <IconButton icon="refresh" label="刷新器官" variant="ghost" data-motion-press="none" disabled={models.isFetching}
+        onClick={() => void runActiveRequest(() => models.refetch())} /></header>
     {models.isPending && <p role="status">正在读取模型与器官配置…</p>}
     {models.error && <div role="alert" className="console-page-error">{organError(models.error)}
       <Button type="button" disabled={models.isFetching} onClick={() => void runActiveRequest(() => models.refetch())}>重新读取配置</Button></div>}
@@ -129,12 +129,6 @@ export default function OrgansPage() {
 
 function Receipt({ name, restart }: { name: string; restart: boolean }) {
   return <p role="status">{organLabel(name)} 配置已保存并读回。{restart && '重启程序后生效。'}</p>
-}
-
-function OrderIcon({ down = false }: { down?: boolean }) {
-  return <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" shapeRendering="crispEdges">
-    <path transform={down ? 'translate(0 16) scale(1 -1)' : undefined}
-      d="M7 2h2v1h1v1h1v1h1v1h1v2h-2V7h-1V6H9v8H7V6H6v1H5v1H3V6h1V5h1V4h1V3h1z" /></svg>
 }
 
 function OrganEditor({ view, dialog, receipt, close, change, reread, preview, tools }: {
@@ -171,11 +165,11 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
             dragIndex.current = undefined
           }}>
           <span className="organ-order">{index + 1}</span><span className={`organ-model-name${unavailable ? ' organ-missing' : ''}`}>{model}</span>
-          <Button type="button" aria-label={`上移 ${model}`} disabled={blocked || index === 0} onClick={() => move(index, index - 1)}><OrderIcon /></Button>
-          <Button type="button" aria-label={`下移 ${model}`} disabled={blocked || index === organ.models.length - 1}
-            onClick={() => move(index, index + 1)}><OrderIcon down /></Button>
-          <Button type="button" aria-label={`移除 ${model}`} disabled={blocked} onClick={() => change(current => ({ ...current,
-            models: current.models.filter((_, row) => row !== index) }))}>移除</Button>
+          <IconButton icon="chevronDown" className="organ-move-up" label={`上移 ${model}`} disabled={blocked || index === 0} onClick={() => move(index, index - 1)} />
+          <IconButton icon="chevronDown" label={`下移 ${model}`} disabled={blocked || index === organ.models.length - 1}
+            onClick={() => move(index, index + 1)} />
+          <IconButton icon="close" variant="danger" label={`移除 ${model}`} disabled={blocked} onClick={() => change(current => ({ ...current,
+            models: current.models.filter((_, row) => row !== index) }))} />
         </li>
       })}</ol> : <p className="organ-binding-empty">{name === 'focus'
         ? '未独立绑定模型时，依次使用 fast_model、utils。' : `${organLabel(name)}未配置模型`}</p>}

@@ -8,7 +8,7 @@
 .organ-board-tools,.organ-flow .organ-board-help{margin:0;padding:var(--layout-row-pad-y) var(--space-md);font-size:var(--text-caption);color:var(--text-2)}
 .organ-board-tools{border-bottom:1px solid var(--rule)}
 .organ-board-help{border-top:1px solid var(--rule)}
-.organ-page>.console-page-header button{min-height:36px;padding:var(--space-xs) var(--layout-row-pad-x);border:0;border-radius:var(--radius-pill);background:var(--surface-2);color:var(--text-2);font-size:var(--text-caption);box-shadow:none}
+.organ-page>.console-page-header button{min-height:var(--ui-touch);padding:0;border:0;border-radius:var(--radius-pill);background:var(--surface-2);color:var(--text-2);font-size:var(--text-caption);box-shadow:none}
 /* 读取失败重试和非抽屉弹窗的关闭是普通动作按钮；器官流向图节点与模型选择器保持扁平。 */
 :is(.organ-dialog,.organ-editor-drawer) .organ-picker>button,
 :is(.organ-dialog,.organ-editor-drawer) .organ-picker-panel button[role=option]{box-shadow:none;transform:none}
@@ -130,9 +130,8 @@ dialog.organ-editor-drawer.ui-drawer{position:fixed;inset:16px 16px 16px auto;ma
 .organ-editor-body .organ-binding-list .organ-model-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .organ-editor-drawer header button,.organ-editor-body .organ-binding-list button{flex:none}
 .organ-editor-body .organ-editor-section>button{align-self:flex-start}
-.organ-editor-body .organ-binding-list svg,.organ-editor-drawer header svg{display:block;width:16px;height:16px;flex:none}
+.organ-move-up .ui-icon { transform: scaleY(-1); }
 .organ-editor-drawer button:disabled{opacity:.5}
-.organ-editor-body .organ-binding-list button:last-child{border-color:var(--danger);color:var(--danger)}
 .organ-editor-drawer label{display:flex;flex-direction:column;gap:var(--space-2xs);margin:0;font-size:var(--text-caption);color:var(--text-2)}
 .organ-picker>.ui-select-wrap,.organ-picker>.ui-select-wrap>button{width:100%}
 .organ-picker>.ui-select-wrap>button{padding-inline-end:var(--layout-page-y);justify-content:flex-start}

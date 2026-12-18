@@ -102,7 +102,7 @@ await sleep(30);
             ("logs", "/#monitor/logs", "回复投递失败"),
         ):
             destination = "/monitor/logs" if name == "logs" else "/monitor"
-            refresh_label = "刷新" if name == "logs" else "刷新状态"
+            refresh_label = "刷新日志" if name == "logs" else "刷新状态"
             _navigate(browser, path, location=destination)
             elapsed = float(
                 cast(
@@ -111,8 +111,8 @@ await sleep(30);
                         browser,
                         f"""
 await wait(() => heading('观察') && text({json.dumps(expected)}) &&
-  ({json.dumps(refresh_label)} === '刷新' ? monitorRefresh() :
-    button({json.dumps(refresh_label)})), '首屏可读');
+  document.querySelector('button[aria-label={refresh_label}]:enabled'),
+    '首屏可读');
 await new Promise(requestAnimationFrame);
 return performance.now();
 """,
@@ -149,7 +149,8 @@ const logs = async () => {
   await new Promise(requestAnimationFrame);
   return performance.now() - start;
 };
-const statusReady = () => readStatus() && button('刷新状态') &&
+const statusReady = () => readStatus() &&
+  document.querySelector('button[aria-label=刷新状态]:enabled') &&
   document.querySelector('.console-route:not([inert]) #monitor-status-panel');
 const logsReady = () => readLogs() && monitorRefresh() &&
   document.querySelector('.console-route:not([inert]) #monitor-logs-panel');
@@ -271,7 +272,8 @@ await wait(() => location.pathname === '/monitor' && text('合成观察任务'),
         _evaluate(
             browser,
             """
-(await wait(() => button('刷新状态'), '刷新按钮')).click();
+(await wait(() =>
+  document.querySelector('button[aria-label=刷新状态]:enabled'), '刷新按钮')).click();
 await wait(() => location.pathname === '/auth' && heading('登录 Aureus'), '状态401登录');
 if (new URLSearchParams(location.search).get('next') !== '/monitor') {
   throw Error('状态401返回目标丢失');

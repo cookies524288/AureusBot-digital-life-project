@@ -30,6 +30,8 @@ const shellPaths = {
 } as const
 
 const actionPaths = {
+  rename: 'M3 2h8v2H5v3h6v2H9v1h1v1h1v1h1v1h1v1h-3v-1H9v-1H8v-1H7v-1H6V9H5v5H3zM11 3h2v5h-2z',
+  send: 'M12 1h3v3h-1v3h-1v3h-1v3h-1v2H9v-2H8v-2H7v-1H5V9H3V8H1V6h3V5h3V4h2V3h3zm0 3h-1v1h-2v1H6v1H4v1h3v1h1V8h1V7h1V6h1V5h1zm-2 5H9v2h1v-1h1V8h-1z',
   settings: 'M7 1h2v4h-2zM3 3h4v2h-4zM9 3h4v2h-4zM3 5h2v8h-2zM11 5h2v8h-2zM1 7h2v2h-2zM13 7h2v2h-2zM5 11h6v2h-6zM7 13h2v2h-2z',
   search: 'M4 1h5v2h-5zM3 2h1v3h-1zM9 2h1v3h-1zM2 3h1v7h-1zM4 3h1v1h-1zM8 3h1v1h-1zM10 3h1v8h-1zM1 4h1v5h-1zM11 4h1v5h-1zM3 8h1v3h-1zM9 8h1v3h-1zM4 9h1v3h-1zM8 9h1v3h-1zM5 10h3v2h-3zM11 10h1v2h-1zM12 11h1v2h-1zM13 12h1v2h-1zM14 13h1v2h-1z',
   upload: 'M7 1h2v14h-2zM6 2h1v4h-1zM9 2h1v4h-1zM5 3h1v3h-1zM10 3h1v3h-1zM4 4h1v2h-1zM11 4h1v2h-1zM3 5h1v1h-1zM12 5h1v1h-1zM2 11h2v4h-2zM12 11h2v4h-2zM4 13h3v2h-3zM9 13h3v2h-3z',

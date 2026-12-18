@@ -1,5 +1,6 @@
 import type { ComponentPropsWithRef } from 'react'
 
+import { Icon, type IconProps } from './icons/Icon'
 import { uiClassName } from './class-name'
 
 export interface ButtonProps extends ComponentPropsWithRef<'button'> {
@@ -23,4 +24,15 @@ export function Button({
       disabled={disabled || loading}
     />
   )
+}
+
+export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'iconOnly' | 'aria-label'> {
+  icon: IconProps['name']
+  label: string
+}
+
+export function IconButton({ icon, label, title = label, ...props }: IconButtonProps) {
+  return <Button {...props} iconOnly title={title} aria-label={label}>
+    <Icon name={icon} />
+  </Button>
 }

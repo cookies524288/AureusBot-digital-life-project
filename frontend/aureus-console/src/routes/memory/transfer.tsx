@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, Disclosure, Field, FilePicker, Input, Select } from '../../ui'
+import { Button, IconButton, Disclosure, Field, FilePicker, Input, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryClient, queryKeys } from '../../lib/query'
 import { beginActiveRequest } from '../../lib/wait'
@@ -196,8 +196,10 @@ function BundleImportCard() {
     </div>}
     <p role="status">{'status' in state ? state.status : ''}</p>
     {state.phase === 'error' && <p role="alert">{state.error}</p>}
-    <h4>安装记录</h4>
-    <Button type="button" disabled={result.isFetching} onClick={refresh}>刷新安装记录</Button>
+    <div className="console-transfer-actions">
+      <h4>安装记录</h4>
+      <IconButton icon="refresh" label="刷新安装记录" disabled={result.isFetching} onClick={refresh} />
+    </div>
     {result.error && <p role="alert">{result.error.message}</p>}
     {change?.status && <p role="status">{change.status}</p>}
     {change?.error && <p role="alert">{change.error}</p>}
@@ -299,9 +301,12 @@ function BundleExportCard() {
     <label className="row"><Input type="checkbox" checked={selection.include_images} disabled={exporting} onChange={event => {
       clear(); setSelection({ ...selection, include_images: event.currentTarget.checked })
     }} />包含获准的归档图片</label>
-    <Button type="button" disabled={exporting || sources.isFetching} onClick={() => {
-      clear(); setSelection({ ...selection, source_ids: [] }); void sources.refetch()
-    }}>刷新可信来源</Button>
+    <div className="console-transfer-actions">
+      <h4>可信来源</h4>
+      <IconButton icon="refresh" label="刷新可信来源并清除选择" disabled={exporting || sources.isFetching} onClick={() => {
+        clear(); setSelection({ ...selection, source_ids: [] }); void sources.refetch()
+      }} />
+    </div>
     <div className="console-transfer-choices">
       {sources.error ? <p role="alert">{sources.error.message}</p>
         : sources.data?.items.length === 0 && <div>没有可选择的可信迁入批次。先导入或迁移资料后再生成。</div>}

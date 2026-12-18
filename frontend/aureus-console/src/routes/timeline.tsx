@@ -1,4 +1,4 @@
-import { Button, ButtonGroup, Card, EmptyState, ScrollEdge, Select } from '../ui'
+import { Button, IconButton, ButtonGroup, Card, EmptyState, ScrollEdge, Select } from '../ui'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
@@ -169,7 +169,7 @@ export default function Timeline() {
   return <section className="console-timeline-page" aria-labelledby="console-timeline-title">
     <header className="console-page-header"><div className="console-timeline-header-inner">
       <h1 id="console-timeline-title">时间线</h1>
-      <Button size="sm" type="button" onClick={refresh} disabled={query.isFetching}>刷新时间线</Button>
+      <IconButton icon="refresh" label="刷新时间线" onClick={refresh} disabled={query.isFetching} />
     </div>
     </header>
     <ScrollEdge fill className="console-timeline-viewport"><div className="console-timeline-scroll" ref={scrollRef} tabIndex={0} aria-label="时间线记录" role="region"

@@ -1,4 +1,4 @@
-import { Button } from '../../ui'
+import { Button, IconButton } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
@@ -114,7 +114,9 @@ export default function PersonaPage() {
   const canEdit = !busy && !drafts.receipt
   return <section className="persona-page" aria-labelledby="persona-heading">
     <header className="console-page-header"><h1 id="persona-heading">人设</h1>
-      <Button type="button" disabled={busy || query.isFetching} onClick={() => void run()}>{drafts.receipt || query.error ? '重新读取人设' : '刷新人设'}</Button>
+      {drafts.receipt || query.error
+        ? <Button disabled={busy || query.isFetching} onClick={() => void run()}>重新读取人设</Button>
+        : <IconButton icon="refresh" label="刷新人设" disabled={busy || query.isFetching} onClick={() => void run()} />}
     </header>
     {notice && <p className="console-page-banner" role="status">{notice}</p>}
     {drafts.receipt && !busy && !error && <p role="status">已收到保存回执，等待重新读取。</p>}

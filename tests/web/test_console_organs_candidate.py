@@ -516,7 +516,8 @@ await clickDrawer('关闭编辑');
             browser,
             JS
             + """
-await press('刷新器官');
+(await wait(() =>
+  document.querySelector('button[aria-label=刷新器官]:enabled'), '刷新器官')).click();
 await wait(() => text('临时候选拒绝') && !card('text_embedding'), '403清空');
 if (!heading('器官') || text('没有活动会话')) throw Error('403误退出');
 """,
@@ -527,7 +528,8 @@ if (!heading('器官') || text('没有活动会话')) throw Error('403误退出'
             browser,
             JS
             + """
-await press('刷新器官');
+(await wait(() =>
+  document.querySelector('button[aria-label=刷新器官]:enabled'), '刷新器官')).click();
 await wait(() => text('没有活动会话') && !card('text_embedding'), '401清除候选内容');
 """,
         )

@@ -1,4 +1,4 @@
-import { Button, Input, Select, Switch } from '../../ui'
+import { Button, IconButton, Input, Select, Switch } from '../../ui'
 import { useEffect, useEffectEvent, useRef, useState, type ComponentPropsWithoutRef, type FormEvent } from 'react'
 
 import { ApiError, apiData, jsonPost } from '../../lib/api'
@@ -140,7 +140,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
           <CatalogPicker models={catalogState?.models ?? []} current={identifier} onChoose={choice => {
             setIdentifier(choice); if (!name.trim()) setName(choice)
           }} />
-          <Button type="button" aria-label={catalogState ? '刷新目录' : '读取目录'} disabled={catalogState?.busy} onClick={() => void loadCatalog()}><ShellIcon name="refresh" />刷新</Button>
+          <IconButton icon="refresh" label={catalogState ? '刷新目录' : '读取目录'} disabled={catalogState?.busy} onClick={() => void loadCatalog()} />
         </div>
         {catalogState?.busy && <p role="status">正在读取目录…</p>}
         {catalogState?.error && <p role="alert">{catalogState.error} 可以手动填写标识符。</p>}

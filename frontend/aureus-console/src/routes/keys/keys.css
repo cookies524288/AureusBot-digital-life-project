@@ -2,7 +2,9 @@
 .key-list { display: grid; gap: var(--layout-stack-gap); list-style: none; padding: 0; margin: 0; }
 .key-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--layout-stack-gap); }
 .key-entry h2 { margin: 0; font-size: var(--text-h3); }
-.key-actions { --ui-layout-gap: var(--space-xs-plus); }
+.key-entry > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.key-entry .key-actions { flex: none; }
+.key-page > .ui-page-header, .key-page > p { margin: 0; }
 .key-page .key-add, .key-dialog-actions button, .key-dialog-head button { min-height: 44px; }
 dialog.key-dialog { width: min(580px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; }
 .key-dialog-form { display: flex; flex-direction: column; }
