@@ -8,7 +8,6 @@ import { OverviewTile, StatusEmitter, useOverviewTilt } from './overview-motion'
 import { apiData } from '../lib/api';
 import { typedGet } from '../lib/typed-api';
 import { queryKeys } from '../lib/query';
-import { organLabel } from '../lib/organ-labels';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
 import { accessRevoked, displayError, eventName, formatRecordTime, readTimeline } from './timeline-data';
 import type { ReplyMonologue, TimelineRecord } from './timeline-data';
@@ -124,10 +123,19 @@ function callDuration(milliseconds: number): string {
   return milliseconds < 50 ? '<0.1 秒' : `${(milliseconds / 1000).toFixed(1)} 秒`;
 }
 
-function CallRow({ call, tool = false, stage }: { call: Record<string, unknown>; tool?: boolean; stage: number }) {
-  const rawName = tool ? plannerAction(String(call.action)) : String(call.label ?? organLabel(String(call.organ ?? '')));
-  const name = rawName === flowStages[stage] ? '' : rawName;
-  const model = typeof call.model === 'string' ? call.model : '';
+/** Strip provider prefixes such as `[provider]` and `vendor/` so call details show only the model name. */
+export function callModelName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const withoutBracket = trimmed.replace(/^\[[^\]]+\]\s*/, '').trim();
+  const slash = withoutBracket.lastIndexOf('/');
+  const stripped = slash >= 0 ? withoutBracket.slice(slash + 1).trim() : withoutBracket;
+  return stripped || withoutBracket || trimmed;
+}
+
+function CallRow({ call, tool = false }: { call: Record<string, unknown>; tool?: boolean }) {
+  const title = tool ? plannerAction(String(call.action)) : callModelName(call.model);
   const status = String(call.status ?? '');
   const running = status === 'running';
   const waiting = status === 'requested';
@@ -142,7 +150,7 @@ function CallRow({ call, tool = false, stage }: { call: Record<string, unknown>;
         ? (duration || '进行中')
         : (duration || '—');
   return <div className="console-flow-call">
-    {(name || model) && <p className="console-flow-call-title">{[name, model].filter(Boolean).join(' · ')}</p>}
+    {title && <p className="console-flow-call-title">{title}</p>}
     <p className="console-flow-call-timer">{timer}
       {(running || waiting) && <span className="console-flow-cursor" aria-hidden="true">▋</span>}
     </p>
@@ -242,8 +250,8 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
         if (!present && active !== index) return null;
         return <li key={label} data-state={index === flowStages.length - 1 && failed ? 'failed' : active === index ? 'running' : present ? 'done' : 'skipped'}>
           <strong>{label}</strong><div>{contents[index]}
-            {stageCalls.map((call, position) => <CallRow call={call} stage={index} key={position} />)}
-            {stageTools.map((call, position) => <CallRow call={call} stage={index} tool key={position} />)}
+            {stageCalls.map((call, position) => <CallRow call={call} key={position} />)}
+            {stageTools.map((call, position) => <CallRow call={call} tool key={position} />)}
             {!present && active === index && <p className="console-flow-stage-waiting">进行中<span className="console-flow-cursor" aria-hidden="true">▋</span></p>}
           </div>
         </li>;

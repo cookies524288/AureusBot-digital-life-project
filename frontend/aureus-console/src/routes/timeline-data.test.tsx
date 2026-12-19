@@ -7,7 +7,7 @@ import { logout, refreshAuth } from '../lib/auth';
 import { accessRevoked, eventName, mergeTimelinePages, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
-import { latestRound, readLiveRound, RoundFlow } from './overview';
+import { callModelName, latestRound, readLiveRound, RoundFlow } from './overview';
 import { plannerAction, TimelineItem } from './timeline-item';
 
 function record(id: number, eventType = 'message', extra: Partial<TimelineRecord> = {}): TimelineRecord {
@@ -271,6 +271,59 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).not.toContain('<strong>其它</strong>');
     expect(html).toContain('排序模型');
     expect(html).toContain('旧标签');
+    expect(html).not.toContain('reranker');
+  });
+
+  test('callModelName 只保留纯模型名称，去掉供应商前缀且保留标签', () => {
+    expect(callModelName('[openai]gpt-5')).toBe('gpt-5');
+    expect(callModelName('[合成厂商] fixture-model')).toBe('fixture-model');
+    expect(callModelName('deepseek-ai/DeepSeek-V3')).toBe('DeepSeek-V3');
+    expect(callModelName('[siliconflow]Pro/deepseek-ai/DeepSeek-V3')).toBe('DeepSeek-V3');
+    expect(callModelName('[Ollama]qwen2.5:7b')).toBe('qwen2.5:7b');
+    expect(callModelName('deepseek-r1:free')).toBe('deepseek-r1:free');
+    expect(callModelName('gpt-5')).toBe('gpt-5');
+    expect(callModelName('[openai]')).toBe('[openai]');
+    expect(callModelName('vendor/')).toBe('vendor/');
+    expect(callModelName('')).toBe('');
+    expect(callModelName('   ')).toBe('');
+    expect(callModelName(null)).toBe('');
+    expect(callModelName(undefined)).toBe('');
+    expect(callModelName(123)).toBe('');
+  });
+
+  test('调用详情卡片的器官行只显示纯模型名称，不带供应商名和器官名', () => {
+    const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      id: 10,
+      calls: [
+        { organ: 'replyer', label: '回复器', model: '[openai]gpt-5', status: 'completed', duration_ms: 250 },
+        { organ: 'text_embedding', label: '文本向量', model: '[siliconflow]BAAI/bge-m3', status: 'completed', duration_ms: 120 },
+        { organ: 'image_embedding', label: '图片向量', model: 'Pro/jina/jina-clip-v2', status: 'completed', duration_ms: 80 },
+        { organ: 'reranker', label: 'reranker', model: '[Ollama]bge-reranker:latest', status: 'completed', duration_ms: 90 },
+        { organ: 'focus', label: 'FOCUS', model: 'deepseek-ai/DeepSeek-V3', status: 'completed', duration_ms: 150 },
+        { organ: 'fast_model', label: '分段', model: '[合成厂商] fast-chat', status: 'completed', duration_ms: 60 },
+        { organ: 'unknown_organ', label: '其它器官', model: '', status: 'completed', duration_ms: 0 },
+      ],
+      tools: [
+        { action: 'query_memory', status: 'completed', duration_ms: 31 },
+        { action: 'subagent', status: 'completed', duration_ms: 20 },
+      ],
+      suggestion: null,
+      total_first_token_ms: null,
+    }} />);
+    const titles = [...html.matchAll(/<p class="console-flow-call-title">(.*?)<\/p>/g)].map(match => match[1]);
+    expect(titles).toEqual([
+      '查询记忆',
+      '派发子代理',
+      'bge-m3',
+      'jina-clip-v2',
+      'bge-reranker:latest',
+      'gpt-5',
+      'fast-chat',
+      'DeepSeek-V3',
+    ]);
+    for (const forbidden of ['[openai]', '[siliconflow]', '[Ollama]', '[合成厂商]', 'BAAI/', 'Pro/jina/', 'deepseek-ai/', '回复器', '文本向量', '图片向量', 'FOCUS', '分段', '其它器官']) {
+      expect(html).not.toContain(forbidden);
+    }
   });
 
   test('被新消息打断的调用显示为已取消而不是失败', () => {
