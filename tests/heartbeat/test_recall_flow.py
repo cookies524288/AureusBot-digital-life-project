@@ -24,7 +24,7 @@ from aureus.common.sqlite import open_connection
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, MessageKind, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.context import build_initiative_plan_prompt
-from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED
+from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED, EVENT_TOOL_CALLED
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import parse_plan
@@ -1581,13 +1581,30 @@ async def test_query_preview_only_reinforces_visible_memory(
         return OrganResponse("planner", "", tool_calls=(tool,))
 
     monkeypatch.setattr(env.organs, "call", call)
-    await env.exchange(env.build(heartbeat=HeartbeatConfig(tool_result_preview_chars=300)))
+    rig = env.build(heartbeat=HeartbeatConfig(tool_result_preview_chars=300))
+    await env.exchange(rig)
     expected = {
         source.encode()
         for source, text in zip(sources, texts, strict=True)
         if any(text[-8:] in part for part in slices)
     }
     assert len(expected) == (2 if read_tail else 1)
+    # Both the original search and later pages are temporary views of revocable evidence.
+    events = [
+        event
+        for event in env.records(EVENT_TOOL_CALLED)
+        if event.metadata["tool"] in {"query_memory", "read_tool_result"}
+    ]
+    assert [event.metadata["tool"] for event in events] == (
+        ["query_memory", "read_tool_result"] if read_tail else ["query_memory"]
+    )
+    assert rig.focus_memory_store is not None
+    activities = [row["summary"] for row in rig.focus_memory_store.activities()]
+    for event in events:
+        assert event.content in activities
+        assert event.visibility is VisibilityScope.PRIVATE
+        assert "成功：已查询，结果已交给规划器" in event.content
+    assert all(text[-8:] not in activity for text in texts for activity in activities)
     with closing(open_connection(env.database)) as conn:
         assert dict(conn.execute("SELECT item_key, reinforce_count FROM memory_reinforcement")) == {
             key: 1 for key in expected

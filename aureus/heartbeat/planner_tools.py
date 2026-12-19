@@ -65,7 +65,12 @@ from aureus.heartbeat.subagent_tools import (
     SubagentWebRequest,
     _ToolArguments,
 )
-from aureus.heartbeat.tool_result_store import HistoryToolText, ReadToolResult, ToolResultStore
+from aureus.heartbeat.tool_result_store import (
+    HistoryToolText,
+    MemoryToolText,
+    ReadToolResult,
+    ToolResultStore,
+)
 from aureus.organs import OrganRequest, OrganResponse, ToolCall, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
 
@@ -885,8 +890,10 @@ async def dispatch_planner_tools[Recall](
                 if subagent_dispatch.history_used is not None:
                     subagent_dispatch.history_used()
             content, recall_result = fetched
-            # Chat originals must never become a second copy in shared self-behavior history.
-            detail = outcome_text if isinstance(content, HistoryToolText) else content
+            # A persistent copy of a revocable result would bypass later checks (D99, D433).
+            detail = (
+                outcome_text if isinstance(content, (HistoryToolText, MemoryToolText)) else content
+            )
             await _record_tool("completed", detail)
             if recall_result is not None:
                 recalled_results.append(recall_result)
