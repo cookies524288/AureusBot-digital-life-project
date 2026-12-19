@@ -382,6 +382,8 @@ async def _settle_thought_before_shutdown(self: Heartbeat) -> None:
         elif thought is None or not thought_slot.cancel(self, thought):
             return
         await asyncio.wait({task}, timeout=_CANCEL_WAIT_SECONDS)
+        if not task.done():
+            self._conversation.planning.close_tool_activity()
     if self._maintenance_task is task:
         if not thought_slot.take_maintenance_task(self, task):
             task.add_done_callback(
