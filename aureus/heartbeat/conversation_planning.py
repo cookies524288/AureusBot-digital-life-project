@@ -63,6 +63,7 @@ from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.subagent_manager import SubagentManager, current_task_results
 from aureus.heartbeat.subagent_tools import subagent_guidance
+from aureus.heartbeat.tool_result_store import HistoryToolText
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolDefinition, join_prompt
 from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType, VisibilityScope
@@ -869,7 +870,7 @@ class ConversationPlanning:
                     if job.viewport is not None:
                         job.viewport.snapshot = viewport_snapshot
                         job.viewport.page = page
-                    return viewport_snapshot.full_screen_text
+                    return HistoryToolText(viewport_snapshot.full_screen_text)
                 if job.navigation_call is None:
                     raise RuntimeError("当前规划器没有导航入口")
                 return await job.navigation_call(request)
