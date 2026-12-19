@@ -169,6 +169,26 @@ class _RoundRecall:
             self.jargon.extend(entry for entry in source.jargon if entry not in self.jargon)
             self.history_ids.update(source.history_ids)
 
+    def for_adoption(self, job: "_ReplyJob") -> "_RoundRecall | None":
+        """Keep only the sources selected for the draft, without the job or tool history."""
+        previous = job.planner_continuation
+        retained = (*previous.recall, *self.retained) if previous else self.retained
+        if self.seen:
+            shown = RecallEvidence(job.session_scope, job.summary_scope, tuple(self.seen))
+            retained = (*retained, shown)
+        jargon = [*previous.jargon, *self.jargon] if previous else self.jargon.copy()
+        history_ids = self.history_ids.copy()
+        if previous:
+            history_ids.update(previous.history_ids)
+        if not (retained or jargon or self.expressions or history_ids):
+            return None
+        return _RoundRecall(
+            retained=retained,
+            jargon=jargon,
+            expressions=self.expressions.copy(),
+            history_ids=history_ids,
+        )
+
 
 def _carry_recall(
     plan: Plan | None,
@@ -676,6 +696,7 @@ class _ThoughtOutcome:
     quote_mode: QuoteMode = "auto"
     inbox_message_id: int | None = None
     timed_out: bool = False
+    selected_recall: _RoundRecall | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
