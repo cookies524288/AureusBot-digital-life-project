@@ -694,13 +694,12 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         or not self._permissions.check(ACTION_CALL_ORGAN).allowed
     ):
         return
+
     async def release_if_unowned(
         target_key: ConversationKey, *, generation: int | None = None
     ) -> None:
         if not await asyncio.to_thread(chat.has_pending_recheck, target_key):
-            self._navigation.leave_idle_conversation(
-                key=target_key, window_generation=generation
-            )
+            self._navigation.leave_idle_conversation(key=target_key, window_generation=generation)
 
     due = await chat.take_due()
     if due is None:

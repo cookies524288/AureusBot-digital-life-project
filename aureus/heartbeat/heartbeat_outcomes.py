@@ -674,11 +674,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         ):
             scope = target_scope.language_scope_key()
             self._defer_record(lambda: self._open_loop_runtime.delivered(self, loop_id, scope))
-        if (
-            recheck_planned
-            and not recheck_enqueued
-            and len(confirmed_segments) == len(segments)
-        ):
+        if recheck_planned and not recheck_enqueued and len(confirmed_segments) == len(segments):
             recheck_enqueued = True
             self._defer_record(schedule_recheck)
         if callback:
