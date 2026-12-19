@@ -768,7 +768,7 @@ async def dispatch_planner_tools[Recall](
                             fetched = await retrieve(result.keywords, result.limit)
                     except asyncio.CancelledError:
                         if tool_timeout is None or not tool_timeout.expired():
-                            finish_tool("failed", "查询被取消")
+                            finish_tool("cancelled")
                         raise
                     except CallRejectedError:
                         record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")

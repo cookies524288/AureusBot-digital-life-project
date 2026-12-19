@@ -1,5 +1,6 @@
 """对话轮次的器官调用观测；没有轮次上下文时完全旁路。"""
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -107,6 +108,7 @@ _LABELS = {
     "text_embedding": "文本向量",
     "image_embedding": "图片向量",
     "vlm": "视觉识别",
+    "reranker": "重排序",
 }
 
 # fast_model 目前在任务标签中用于表达选择（D181）。
@@ -167,6 +169,11 @@ async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> Org
         entry = timing.begin_call(request.organ_id, label)
         try:
             yield
+        except asyncio.CancelledError as error:
+            # A new message interrupting the round is not a failure (D427); no reason text,
+            # so the console shows only the status word.
+            timing.finish_call(entry, model=_error_model(error), status="cancelled")
+            raise
         except OrganCallError as error:
             timing.finish_call(entry, model=_error_model(error), status="failed", reason="调用失败")
             raise

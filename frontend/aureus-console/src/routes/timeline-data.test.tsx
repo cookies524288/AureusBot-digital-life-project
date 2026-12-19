@@ -248,6 +248,48 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).not.toContain('历史参考');
   });
 
+  test('重排序单独成组，不并入其它', () => {
+    const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      id: 10,
+      calls: [
+        { organ: 'reranker', label: '重排序', model: '排序模型', status: 'completed', duration_ms: 200 },
+        { organ: 'reranker', label: 'reranker', model: '旧标签', status: 'completed', duration_ms: 100 },
+      ],
+      tools: [], suggestion: null, total_first_token_ms: null,
+    }} />);
+    expect(html).toContain('<strong>重排序</strong>');
+    expect(html).not.toContain('<strong>其它</strong>');
+    expect(html).toContain('排序模型');
+    expect(html).toContain('旧标签');
+  });
+
+  test('被新消息打断的调用显示为已取消而不是失败', () => {
+    const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      id: 10,
+      calls: [{ organ: 'replyer', label: '回复器', model: '回复模型', status: 'cancelled', duration_ms: 300, reason: '' }],
+      tools: [{ action: 'query_memory', status: 'cancelled', duration_ms: 200 }],
+      suggestion: null, total_first_token_ms: null,
+    }} />);
+    expect(html).toContain('已取消 · 0.3 秒');
+    expect(html).toContain('已取消 · 0.2 秒');
+    expect(html).not.toContain('失败');
+    expect(html).not.toContain('已取消 · 0.3 秒<span');
+  });
+
+  test('顶部显示上一轮用时，并跳过没有用时的中断轮次', () => {
+    const done = record(11, 'reply_delivered', { round_id: 10, metadata: { total_first_token_ms: 2500, total_end_to_end_ms: 2800 } });
+    const interrupted = record(21, 'planning_interrupted', { round_id: 20, content: '新消息中断了本次规划，未投递。' });
+    const records = [record(10), done, record(20), interrupted];
+    const running = renderToStaticMarkup(<RoundFlow records={records} live={{
+      id: 20, calls: [], tools: [], suggestion: null, total_first_token_ms: null,
+    }} />);
+    expect(running).toContain('上一轮用时 · 2.50 秒 · 端到端 2.80 秒');
+    expect(running.indexOf('上一轮用时')).toBeLessThan(running.indexOf('轮次 #20'));
+    const idle = renderToStaticMarkup(<RoundFlow records={[record(12, 'reply_delivered', { metadata: { total_first_token_ms: 2500 } })]} live={null} idle={<p>待机</p>} />);
+    expect(idle.indexOf('上一轮用时')).toBeLessThan(idle.indexOf('待机'));
+    expect(renderToStaticMarkup(<RoundFlow records={[record(30)]} live={null} />)).not.toContain('上一轮用时');
+  });
+
   test('总览调用详情隐藏空步骤、终态状态词并保留运行光标', () => {
     const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
       id: 10,

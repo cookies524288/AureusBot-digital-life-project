@@ -16,8 +16,8 @@ type Phase = Literal[
     "gateway_wait_ms",
     "bookkeeping_ms",
 ]
-type CallStatus = Literal["running", "completed", "failed", "rejected"]
-type ToolStatus = Literal["requested", "completed", "failed", "rejected", "not_run"]
+type CallStatus = Literal["running", "completed", "failed", "rejected", "cancelled"]
+type ToolStatus = Literal["requested", "completed", "failed", "rejected", "not_run", "cancelled"]
 
 
 def timing_now() -> float:

@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Call details card, cancelled calls and standalone reranking | D427 | [3.262](tasks/3.262.md) |
 | Web responsiveness, SQLite pooling and read snapshots | D424–D426 | [3.259](tasks/3.259.md), [3.260](tasks/3.260.md), [3.261](tasks/3.261.md) |
 | Long-term memory navigation, reading, filtering and panel motion | D422, D423 | [3.258](tasks/3.258.md) |
 | Recovery, evidence, cancellation and console consistency | D418–D421 | [3.257](tasks/3.257.md) |
@@ -184,3 +185,7 @@ Eliminate per-query `sqlite3.connect()` / `close()` churn and cold 2 MiB page-ca
 ### D426 · Lock-free web read snapshots and bounded route-reveal wait (2026-12-19)
 
 Reduce read-only `CoreBridge` round-trips and eliminate multi-second `inert` page freezes during navigation. Maintain an atomically swapped `frozenset[int]` snapshot on `PeopleAttention` for lock-free `special_ids()` reads in `people_api`, and keep mutations on `CoreBridge`. In `ConsoleShell` and `revealReadyRoute`, bound route-reveal waiting with `maxWaitMs = 450` so slow secondary queries reveal the page shell progressively instead of locking the viewport behind `inert`. See [3.261](tasks/3.261.md).
+
+### D427 · Interrupted calls are cancelled, not failed; reranking and last-round time in the call card (2026-12-19)
+
+Applies D152 to the round trace and the console. A call or planner tool interrupted by a new message is recorded with the status `cancelled` and shown as 已取消, never as a failure; it adds no `organ_call_failed` event and no stress or hormone input (the gateway, ledger and circuit breaker already treat `OrganCallCancelled` as non-failing). The call card lists reranking as its own stage after vector recall instead of under 其它, and shows the previous finished round's time at the very top. See [3.262](tasks/3.262.md).

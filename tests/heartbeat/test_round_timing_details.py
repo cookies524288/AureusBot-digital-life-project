@@ -133,3 +133,17 @@ def test_round_timing_includes_retrieval_subphases(monkeypatch) -> None:
     assert timing.metadata()["replyer_ms"] == 750
     assert timing.total_first_token_ms() == 875
     assert timing.total_end_to_end_ms() == 875
+
+
+def test_cancelled_call_and_tool_keep_their_status_and_duration(monkeypatch) -> None:
+    monkeypatch.setattr(round_timing, "monotonic", lambda: 1.0)
+    timing = round_timing.RoundTiming(queued_at=1.0)
+    call = timing.begin_call("replyer", "回复器", started=2.0)
+    round_timing.RoundTiming.finish_call(call, status="cancelled", ended=2.3)
+    tool = timing.begin_tool("query_memory", started=3.0)
+    round_timing.RoundTiming.finish_tool(tool, status="cancelled", ended=3.2)
+    assert timing.calls_snapshot()[0]["status"] == "cancelled"
+    assert timing.calls_snapshot()[0]["duration_ms"] == 300
+    assert timing.tools_snapshot() == [
+        {"action": "query_memory", "status": "cancelled", "duration_ms": 200, "reason": ""}
+    ]

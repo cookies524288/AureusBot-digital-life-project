@@ -89,8 +89,23 @@ export function latestRound(records: TimelineRecord[], live: LiveRound | null) {
 }
 
 const flowStages = [
-  '收到消息', '判断', '规划', '内心独白', '向量召回', '表达选择', '生成回复', '其它', '投递',
+  '收到消息', '判断', '规划', '内心独白', '向量召回', '重排序', '表达选择', '生成回复', '其它', '投递',
 ] as const;
+
+/** Duration of the most recent finished round, shown above the current round. */
+function latestCompletedTiming(records: TimelineRecord[], live: LiveRound | null) {
+  const pick = (total: unknown, endToEnd: unknown) => typeof total === 'number'
+    ? { total, endToEnd: typeof endToEnd === 'number' ? endToEnd : undefined } : null;
+  if (live && !live.background_only) {
+    const current = pick(live.total_first_token_ms, live.total_end_to_end_ms);
+    if (current) return current;
+  }
+  for (const record of [...records].reverse()) {
+    const found = pick(record.metadata.total_first_token_ms, record.metadata.total_end_to_end_ms);
+    if (found) return found;
+  }
+  return null;
+}
 
 function callStage(call: Record<string, unknown>, tool: boolean): number {
   if (tool) return 2;
@@ -99,9 +114,10 @@ function callStage(call: Record<string, unknown>, tool: boolean): number {
   if (organ === 'judge') return 1;
   if (organ === 'planner') return 2;
   if (organ.toLowerCase().includes('embedding') || label.includes('embedding') || label.includes('向量')) return 4;
-  if (label === '表达选择' || (organ === 'fast_model' && call.task === 'expression_selection')) return 5;
-  if (organ === 'replyer' || label === '分段' || (organ === 'fast_model' && call.task === 'reply_segments')) return 6;
-  return 7;
+  if (organ.toLowerCase().includes('rerank') || label.includes('rerank') || label.includes('重排')) return 5;
+  if (label === '表达选择' || (organ === 'fast_model' && call.task === 'expression_selection')) return 6;
+  if (organ === 'replyer' || label === '分段' || (organ === 'fast_model' && call.task === 'reply_segments')) return 7;
+  return 8;
 }
 
 function callDuration(milliseconds: number): string {
@@ -115,7 +131,7 @@ function CallRow({ call, tool = false, stage }: { call: Record<string, unknown>;
   const status = String(call.status ?? '');
   const running = status === 'running';
   const waiting = status === 'requested';
-  const terminalStatus = ['failed', 'rejected', 'not_run'].includes(status);
+  const terminalStatus = ['failed', 'rejected', 'not_run', 'cancelled'].includes(status);
   const duration = typeof call.duration_ms === 'number' ? callDuration(call.duration_ms) : '';
   const reason = typeof call.reason === 'string' ? call.reason : '';
   const timer = terminalStatus
@@ -148,7 +164,11 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
 }) {
   const round = latestRound(records, live);
   const background = live?.background_images;
+  const lastTiming = latestCompletedTiming(records, live);
+  const lastTotal = lastTiming && <p className="console-flow-last-total">上一轮用时 · {durationText(lastTiming.total)}
+    {typeof lastTiming.endToEnd === 'number' && ` · 端到端 ${durationText(lastTiming.endToEnd)}`}</p>;
   if (!round) return <>
+    {lastTotal}
     {idle ?? <p className="console-page-muted">待机中</p>}
     <BackgroundImages trace={background} />
   </>;
@@ -173,7 +193,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
     ...planningOutcomes.map(record => <p key={record.id}>{record.content}</p>),
     ...plans.flatMap(record => objectEntries(record.metadata.actions).map((action, index) => {
       const status = String(action.status);
-      const state = ['failed', 'rejected', 'not_run'].includes(status) ? ` · ${callStatus(status)}` : '';
+      const state = ['failed', 'rejected', 'not_run', 'cancelled'].includes(status) ? ` · ${callStatus(status)}` : '';
       return <p key={`${record.id}-${index}`}>{plannerAction(String(action.action))}{state}
         {typeof action.reason === 'string' && action.reason && `：${action.reason}`}</p>;
     })),
@@ -187,14 +207,14 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
     }),
     separateJudge ? judgmentsContent : [],
     planningContent,
-    [], [], [], [], [],
+    [], [], [], [], [], [],
     deliveries.map(record => <p key={record.id}>{record.event_type === 'reply_delivered' ? '已送达' : record.content}</p>),
   ];
   const historicalMonologue = replyMonologues?.find(item => item.plan_id === finalPlan?.id);
   const liveSuggestion = liveDetail?.suggestion;
   const monologue = liveSuggestion?.should_reply ? liveSuggestion.monologue : historicalMonologue?.content;
   const contents = [eventContents[0], eventContents[1], eventContents[2], monologue ? [<p key="monologue">{monologue}</p>] : [],
-    eventContents[4], eventContents[5], eventContents[6], eventContents[7], eventContents[8]];
+    eventContents[4], eventContents[5], eventContents[6], eventContents[7], eventContents[8], eventContents[9]];
   const lastContent = contents.reduce((latest, content, index) => content.length ? index : latest, -1);
   const callStages = calls.map(call => callStage(call, false));
   const toolStages = tools.map(() => 2);
@@ -211,6 +231,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
     ? completedBackground as BackgroundTrace : background;
   const failed = deliveries.some(record => record.event_type === 'reply_delivery_failed');
   return <>
+    {lastTotal}
     <p className="console-page-muted">{round.id ? `轮次 #${round.id}` : '当前来信'}</p>
     {round.messages.length > 2 && <p className="console-page-muted">本轮共 {round.messages.length} 条来信</p>}
     <ol className="console-overview-flow">
@@ -219,7 +240,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
         const stageTools = index === 2 ? tools : [];
         const present = contents[index].length > 0 || stageCalls.length > 0 || stageTools.length > 0;
         if (!present && active !== index) return null;
-        return <li key={label} data-state={index === 8 && failed ? 'failed' : active === index ? 'running' : present ? 'done' : 'skipped'}>
+        return <li key={label} data-state={index === flowStages.length - 1 && failed ? 'failed' : active === index ? 'running' : present ? 'done' : 'skipped'}>
           <strong>{label}</strong><div>{contents[index]}
             {stageCalls.map((call, position) => <CallRow call={call} stage={index} key={position} />)}
             {stageTools.map((call, position) => <CallRow call={call} stage={index} tool key={position} />)}

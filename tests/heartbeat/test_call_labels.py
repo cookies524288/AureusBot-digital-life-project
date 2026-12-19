@@ -19,11 +19,11 @@ from tests.safety.test_gateway import harness as harness
 class FakeCaller:
     """返回预设响应或抛出预设异常，不访问真实器官。"""
 
-    def __init__(self, result: OrganResponse | Exception) -> None:
+    def __init__(self, result: OrganResponse | BaseException) -> None:
         self._result = result
 
     async def call(self, request: OrganRequest) -> OrganResponse:
-        if isinstance(self._result, Exception):
+        if isinstance(self._result, BaseException):
             raise self._result
         return self._result
 
@@ -125,3 +125,58 @@ async def test_rejected_before_call_fast_model_keeps_task_label(harness: Harness
     [call] = timing.calls
     assert call.label == "表达选择"
     assert call.status == "rejected"
+
+
+def test_reranker_has_its_own_label() -> None:
+    from aureus.heartbeat.round_trace import _label_for
+
+    assert _label_for(request("reranker")) == "重排序"
+
+
+@pytest.mark.asyncio
+async def test_cancelled_call_is_not_recorded_as_failed() -> None:
+    from aureus.organs import OrganCallCancelled
+    from tests.safety.test_gateway import make_attempt
+
+    timing = RoundTiming(queued_at=0.0)
+    error = OrganCallCancelled((make_attempt(10, 12, succeeded=True),))
+    with current_trace(timing), pytest.raises(asyncio.CancelledError):
+        await observed_organ_call(FakeCaller(error), request("planner"))
+    [call] = timing.calls
+    assert (call.status, call.reason) == ("cancelled", "")
+    assert call.duration_ms is not None
+    assert timing.calls_snapshot()[0]["status"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_plain_cancellation_before_any_attempt_is_cancelled_too() -> None:
+    timing = RoundTiming(queued_at=0.0)
+    with current_trace(timing), pytest.raises(asyncio.CancelledError):
+        await observed_organ_call(FakeCaller(asyncio.CancelledError()), request("replyer"))
+    [call] = timing.calls
+    assert (call.status, call.reason) == ("cancelled", "")
+
+
+@pytest.mark.asyncio
+async def test_cancelled_call_through_gateway_adds_no_failure(harness: Harness) -> None:
+    from aureus.organs import OrganCallCancelled
+    from aureus.organs.llm_adapter import CALL_CANCELLED_REASON
+    from aureus.safety.gateway import EVENT_CALL_FAILED
+    from tests.safety.test_gateway import make_attempt
+
+    class Interrupted:
+        organ_id = "replyer"
+
+        async def process(self, request: OrganRequest) -> OrganResponse:
+            raise OrganCallCancelled(
+                (make_attempt(10, 12, succeeded=True, failure_reason=CALL_CANCELLED_REASON),)
+            )
+
+    harness.bus.register(Interrupted())
+    timing = RoundTiming(queued_at=0.0)
+    with current_trace(timing), pytest.raises(asyncio.CancelledError):
+        await observed_organ_call(harness.build(), request("replyer"))
+    [call] = timing.calls
+    assert call.status == "cancelled"
+    assert harness.events(EVENT_CALL_FAILED) == []
+    assert harness.ledger.latest_entries(1)[0].succeeded

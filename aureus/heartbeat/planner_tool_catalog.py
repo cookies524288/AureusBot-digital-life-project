@@ -126,7 +126,7 @@ class PlannerAction:
     """可展示的行动证据，只保留已知动作、状态与显式回复参考。"""
 
     action: str
-    status: Literal["requested", "rejected", "not_run", "failed", "completed"]
+    status: Literal["requested", "rejected", "not_run", "failed", "completed", "cancelled"]
     reason: str = ""
     reference: str = ""
     duration_ms: int | None = None
