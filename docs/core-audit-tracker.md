@@ -58,7 +58,8 @@ The follow-up started from `c18ecac4`. The 13 failures documented in [3.269](tas
 | [R11](tasks/R11.md) | Selected live and imported evidence during planning, generation and continuation | `3aeae54e` | `5ee68555` | Approved |
 | [R12](tasks/R12.md) | Scroll pages and directory previews in the active exchange, clear, reopen and compaction | `8b213c21` | `ece53929` | Approved |
 | [R13](tasks/R13.md) | Cleared QQ originals in background tools, queued callbacks, status and later delegation | `c9367ae1`, `b80efade` | `9dc41197` | Approved |
-| [R14](tasks/R14.md) | Recheck selected evidence between generation and adoption of a conversation draft | — | — | In progress |
+| [R14](tasks/R14.md) | Recheck selected evidence between generation and adoption of a conversation draft | `4486d6f9`, `cd28ca71`, `d7ed7068` | `ab3ecca0` | Approved |
+| [R15](tasks/R15.md) | Active contact and roleplay when a previous idle association still owns the task slot | — | — | In progress |
 
 ## Decisions
 
@@ -73,7 +74,7 @@ D436 establishes empathy source eligibility. DQ01–DQ05 are the original open q
 | [DQ05](core-audit.md#dq05) | Should confidence directly change action selection? | R4, calibration | Awaiting maintainer | — |
 | DQ06 | How should active prompts display older activity or summaries that already contain copied results with no source markers? | [R9](tasks/R9.md#open-design-questions), R10, R12 | Awaiting maintainer | Choose between retaining the existing display and excluding unverified historical material from future prompts. Preserve the archive in either case. |
 | DQ07 | Should a task or an expression constraint that quotes a source remain visible as a historical argument under D432? | [R8](tasks/R8.md#open-design-questions), R10, R13 | Awaiting maintainer | Keep the current argument display or define which fields need source tracking or reduced display. A matching phrase alone does not establish its origin. |
-| DQ08 | What should happen if selected evidence changes after a reply is adopted and queued? | [R14](tasks/R14.md), R4, R6 | Awaiting maintainer | Decide separately for a queued first part and remaining parts after partial delivery. Preserve confirmed receipts and prior evidence. |
+| DQ08 | What should happen if selected evidence changes after a reply is adopted and queued? | [R14 replay](tasks/R14.md#acceptance-review), R4, R6 | Awaiting maintainer | Part two still sent after source removal following confirmation of part one. Decide separately for a queued first part and remaining parts after partial delivery. Preserve confirmed receipts. |
 
 ## Cross-session procedure
 
