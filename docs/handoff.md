@@ -2,14 +2,14 @@
 
 ## Current baseline
 
-[3.270](tasks/3.270.md) (D435) is in progress on top of `408e6aaf`. The existing WinForms launcher will host the same React/Vite console served to browsers. Keep Windows-specific code in the native host and the frontend transport adapter. Preserve URL access and ordinary web authentication.
+[3.270](tasks/3.270.md) (D435) passed offline review on local main. The root Windows x64 launcher at `1edee358` hosts the same React/Vite console served to browsers. Keep `scripts/webview2/` with the executable. The transport adapter and native host own Windows-specific behavior. The desktop profile lives under the selected data root in `cache/webview2/`. Direct browser visits have their own login and local preferences.
 
 [3.269](tasks/3.269.md) (D434) passed maintainer-authorized automated acceptance on 2026-12-19 at `e6ab6c70`. The final selection had 1,142 passes and 13 failures reproduced on `2c66bf44`. Preserve the per-speaker suffix, static judgment template and original activity snapshot. The maintainer accepted 3.257 and 3.259–3.268. 3.258 passed authorized automated acceptance. Preserve shared memory and the non-disclosure reminder (D432) and the two clear commands (D433).
 
 ## Pending acceptance
 
-- Finish the shared title bar, native host, source packaging and synthetic tests. Build the root executable only while the installed launcher is stopped. Do not start it or touch private data.
-- After the next maintainer restart, observe one desktop window, root-folder and license access, resize and maximize, close to tray, activation without reload, shutdown and direct browser access.
+- The maintainer exited the previous launcher. The root binary matches the tested build. No agent started the installed instance. Offline tests covered real WebView2, synthetic React login, navigation, tray behavior, host supervision, build reproducibility and source packaging.
+- Await maintainer observation of one desktop window, root-folder and license access, back and forward, dragging and maximization, close to tray, activation without reload, shutdown and direct browser access. Do not start the installed launcher or touch private data.
 - 3.269 still has optional live observations of `prefix_tag`, `tools_tag` and `cached_tokens` across speakers, proactive replies, veto rewrites and the non-owner notice. No live hit rate was measured. Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251 and 3.252.
 
 ## Deferred work and pitfalls
