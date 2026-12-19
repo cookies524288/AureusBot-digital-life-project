@@ -587,6 +587,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     elif outcome.emoji_task is not None:
         outcome.emoji_task.cancel()
 
+    target_scope = social_scope(target)
+    window_generation = self._navigation.window_generation
     confirmed_segments: set[int] = set()
     continuation = outcome.plan.continuation if outcome.plan is not None else None
     if continuation is not None and not continuation.can_resume(
@@ -597,26 +599,39 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     correction_receipt = self._typo_receipt(target, typo_plans, route_permitted)
     wait_seconds = outcome.plan.wait_seconds if outcome.plan is not None else 0
     followup_seconds = metadata.get("followup_seconds", 0)
+    recheck_planned = (
+        kind != CALLBACK_TASK and bool(segments) and bool(wait_seconds or followup_seconds)
+    )
+    recheck_enqueued = False
 
     async def schedule_recheck() -> None:
-        if not can_deliver():
-            return
-        if wait_seconds:
-            await _wait_in_conversation(self, target, wait_seconds, trace)
-        elif (chat := self._conversation.chat_plugins) is not None:
-            await chat.recheck("followup", target, followup_seconds)
+        scheduled = False
+        if can_deliver():
+            if wait_seconds:
+                scheduled = await _wait_in_conversation(self, target, wait_seconds, trace)
+            elif (chat := self._conversation.chat_plugins) is not None:
+                scheduled = await chat.recheck("followup", target, followup_seconds)
+        if not scheduled:
+            self._navigation.leave_idle_conversation(
+                key=target_scope, window_generation=window_generation
+            )
 
     def release_idle_after_receipt() -> None:
-        if not (wait_seconds or followup_seconds or continuation):
-            self._navigation.leave_idle_conversation()
+        if not (recheck_planned or recheck_enqueued or continuation):
+            self._navigation.leave_idle_conversation(
+                key=target_scope, window_generation=window_generation
+            )
 
     def after_receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
         nonlocal acknowledged, continuation, nontext_confirmed
+        nonlocal recheck_enqueued, recheck_planned
         tail = None
         if receipt is not None:
             receipt(segment, accepted)
         if not accepted:
             continuation = None
+            if segment is not None or not segments:
+                recheck_planned = False
             release_idle_after_receipt()
             return None
         self._navigation.hops = 0
@@ -629,7 +644,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             current = self._navigation.current
             if (
                 current is not None
-                and current.key == social_scope(target)
+                and current.key == target_scope
                 and can_deliver()
                 and self._bound_arrivals == bound_arrivals
                 and not self._pending
@@ -649,22 +664,26 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 and (emoji_selector := self._conversation.emoji_selector) is not None
             ):
                 emoji_selector.record_sent(outcome.emoji.digest)
-            release_idle_after_receipt()
+            if not segments or len(confirmed_segments) == len(segments):
+                release_idle_after_receipt()
             return None
         if (
             len(confirmed_segments) == len(segments)
             and outcome.plan is not None
             and (loop_id := outcome.plan.open_loop_id) is not None
         ):
-            scope = social_scope(target).language_scope_key()
+            scope = target_scope.language_scope_key()
             self._defer_record(lambda: self._open_loop_runtime.delivered(self, loop_id, scope))
         if (
-            kind != CALLBACK_TASK
+            recheck_planned
+            and not recheck_enqueued
             and len(confirmed_segments) == len(segments)
-            and (wait_seconds or followup_seconds)
         ):
+            recheck_enqueued = True
             self._defer_record(schedule_recheck)
         if callback:
+            if len(confirmed_segments) == len(segments):
+                release_idle_after_receipt()
             return None
         if not acknowledged:
             acknowledged = True
@@ -682,7 +701,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         if chat is not None and target_key is not None and nudge_id:
             nudge_target = target_key
             self._defer_record(lambda: chat.consume_nudge(nudge_target, nudge_id))
-        release_idle_after_receipt()
+        if len(confirmed_segments) == len(segments):
+            release_idle_after_receipt()
         return tail
 
     if metadata.get("boredom_navigation"):

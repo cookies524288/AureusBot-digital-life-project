@@ -81,7 +81,8 @@ class PlannerNavigation:
             conversation_affinity_enabled=heartbeat._config.conversation_affinity_enabled,
         )
         self.qq_native: QQNativePlatform | None = None
-        self.current: PlatformConversationEntry | None = None
+        self._current: PlatformConversationEntry | None = None
+        self._window_generation = 0
         self.pending_lobby: str | None = None
         self.pending_entry: EnterPlatformConversation | None = None
         self.continuation: PlannerContinuation | None = None
@@ -106,6 +107,22 @@ class PlannerNavigation:
         self._focus_review_ids: set[FocusItemKey] = set()
         self._lobby_directory: ListPlatformConversations | None = None
         self._viewport_task: asyncio.Task[None] | None = None
+
+    @property
+    def current(self) -> PlatformConversationEntry | None:
+        """Return the conversation currently occupying the foreground window."""
+        return self._current
+
+    @current.setter
+    def current(self, value: PlatformConversationEntry | None) -> None:
+        self._current = value
+        if value is not None:
+            self._window_generation += 1
+
+    @property
+    def window_generation(self) -> int:
+        """Return the monotonic generation incremented whenever a window turn takes ownership."""
+        return self._window_generation
 
     def note_new_messages(self, key: ConversationKey, count: int) -> None:
         """实时刷新大厅或当前会话窗口。"""
@@ -180,7 +197,7 @@ class PlannerNavigation:
         key = social_scope(target)
         self.conversation_wait = None
         self.activity_at = self.host._clock.now()
-        if self.current is None or self.current.key != key:
+        if self._current is None or self._current.key != key:
             self._reset_page()
             if key == WEB_KEY:
                 name = self.host._identity.user.name
@@ -192,7 +209,8 @@ class PlannerNavigation:
                 )
             else:
                 name = record.metadata.get("person_name") or key.recipient_id
-            self.current = PlatformConversationEntry(key, name)
+            self._current = PlatformConversationEntry(key, name)
+        self._window_generation += 1
 
     def _can_browse(self, platform: str | None = None) -> bool:
         """D94 leaves local Web navigation independent of the platform inbox switch."""
@@ -705,16 +723,33 @@ class PlannerNavigation:
         self.activity_at = self.host._clock.now()
         self.host._open_loop_runtime.selected = None
 
-    def leave_idle_conversation(self) -> None:
-        """自然会话收尾时释放窗口，保留等待或导航队列。"""
+    def leave_idle_conversation(
+        self,
+        *,
+        key: ConversationKey | None = None,
+        window_generation: int | None = None,
+    ) -> None:
+        """Release an idle window while keeping active waits, navigation, or newer turns."""
         if (
             self.conversation_wait is not None
             or self.pending_entry is not None
             or self.pending_lobby is not None
+            or self.pending_lobby_action is not None
+            or self.continuation is not None
         ):
             return
-        self.current = None
+        if self._current is None:
+            return
+        if key is not None and self._current.key != key:
+            return
+        if window_generation is not None and self._window_generation != window_generation:
+            return
+        if self.host._thought is not None:
+            return
+        self._current = None
         self._reset_page()
+        if self.activity_at is None:
+            self.activity_at = self.host._clock.now()
 
     async def render_lobby(self, *, background: bool = False) -> PseudoCliSnapshot:
         """用本地收件箱聚合生成大厅画面，查看平台时再读取实时名单。"""
