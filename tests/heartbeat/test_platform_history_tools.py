@@ -23,7 +23,7 @@ from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.recall import MAX_RECALL_CHARS
 from aureus.identity import Identity
 from aureus.memory import HistoricalMemory, MemoryHit, MemoryIndex, MemorySource, parse_delta
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.planner_fixtures import plan_response
@@ -93,7 +93,6 @@ async def test_private_fact_reaches_group_planner_and_replyer(
                 assert (fact in dialogue_text(request)) == (not automatic)
                 assert ordinary in dialogue_text(request)
                 assert original not in dialogue_text(request)
-                assert "不要向对方透露" in request.system_context
                 return OrganResponse("replyer", "合成回复")
             assert original not in request.prompt
             assert (fact in request.prompt) == (automatic and mode != "before_first_call")
@@ -222,7 +221,11 @@ async def test_private_fact_reaches_group_planner_and_replyer(
             if mode not in {"explicit_revoked", "expression_revoked"}:
                 expected.append("replyer")
             assert names == expected
-            assert requests[1].tool_history and "不要向对方透露" in requests[1].system_context
+            assert requests[1].tool_history
+        for request in requests:
+            system, *dialogue = assemble_messages(request)
+            assert "不要向对方透露" in system["content"] and "qq:group-member" in system["content"]
+            assert all("不要向对方透露" not in message["content"] for message in dialogue)
         if mode in {"other_query_revoked", "expression_revoked", "explicit_revoked"}:
             [record] = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
             assert planner_reference not in record.content
@@ -467,7 +470,9 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
                 assert tool_name not in tool_names and "subagent" in tool_names
                 if async_cleanup:
                     if not request.tool_history:
-                        assert "后台子代理不提供平台历史清理预览" in request.prompt
+                        guidance = "后台子代理不提供平台历史清理预览"
+                        assert guidance in assemble_messages(request)[0]["content"]
+                        assert guidance not in dialogue_text(request)
                         call = ToolCall("subagent", "delegate", {"task": "预览清理"})
                     else:
                         result = json.loads(request.tool_history[-1].results[0].content)

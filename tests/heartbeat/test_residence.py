@@ -19,7 +19,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxSto
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import Plan
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
 from aureus.people import PeopleDirectory
 from aureus.safety import (
     ACTION_CALL_ORGAN,
@@ -519,7 +519,9 @@ async def test_bound_account_waits_before_any_residence_exists(tmp_path: Path) -
         await finish_round(heart)
         await finish_round(heart)
         assert "绑定账号的群来信" in organs.plans[-1].prompt
-        assert "不是你的用户" in organs.plans[-1].system_context
+        system, *dialogue = assemble_messages(organs.plans[-1])
+        assert "不是你的用户" in system["content"] and "qq:owner" in system["content"]
+        assert all("不是你的用户" not in message["content"] for message in dialogue)
         assert [message.route.recipient_id for message in sent if message.route] == [
             "current",
             "owner-group",

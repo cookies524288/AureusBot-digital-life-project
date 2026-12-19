@@ -23,7 +23,14 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.identity import Identity
-from aureus.organs import CallAttempt, CallPurpose, OrganCallError, OrganRequest, OrganResponse
+from aureus.organs import (
+    CallAttempt,
+    CallPurpose,
+    OrganCallError,
+    OrganRequest,
+    OrganResponse,
+    assemble_messages,
+)
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import (
     ActorType,
@@ -212,8 +219,10 @@ async def test_planner_returns_action_and_judgment_in_one_call(
     planner, replyer = rig.organs.requests
     assert planner.purpose is CallPurpose.USER_REPLY
     assert planner.prompt.count("你这个破 AI") == 1
-    assert "toward_me" in planner.prompt
-    assert "toward_me" not in replyer.prompt + replyer.system_context
+    system, *dialogue = assemble_messages(planner)
+    assert "toward_me" in system["content"]
+    assert all("toward_me" not in message["content"] for message in dialogue)
+    assert all("toward_me" not in message["content"] for message in assemble_messages(replyer))
     assert rig.replies() == ["好的。"]
     [record] = rig.records(EVENT_JUDGMENT)
     assert record.visibility is VisibilityScope.PRIVATE
@@ -255,7 +264,7 @@ async def test_disabled_or_low_energy_omits_the_field_and_instruction(
     await rig.exchange("在吗")
     assert rig.organ_ids() == ["planner", "replyer"]
     planner = rig.organs.requests[0]
-    assert "toward_me" not in planner.prompt
+    assert all("toward_me" not in message["content"] for message in assemble_messages(planner))
     assert all("judgment" not in tool.parameters["properties"] for tool in planner.tools)
     assert rig.replies() == ["好的。"]
     assert rig.records(EVENT_JUDGMENT) == []
@@ -279,8 +288,8 @@ async def test_single_sender_review_uses_only_the_initial_assessment(
     await rig.exchange("在吗")
     assert rig.organ_ids() == ["planner", "replyer", "planner", "replyer"]
     first, _, revised, _ = organs.requests
-    assert "不参考历史" in first.prompt
-    assert "toward_me" not in revised.prompt
+    assert "不参考历史" in assemble_messages(first)[0]["content"]
+    assert all("toward_me" not in message["content"] for message in assemble_messages(revised))
     assert all("judgment" not in tool.parameters["properties"] for tool in revised.tools)
     [report] = rig.records(EVENT_JUDGMENT)
     assert report.metadata["judgment"]["others"][0]["emotion"] == "hurt"

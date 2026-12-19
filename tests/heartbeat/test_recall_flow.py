@@ -46,6 +46,7 @@ from aureus.organs import (
     RerankResponse,
     RerankScore,
     ToolCall,
+    assemble_messages,
 )
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
@@ -329,6 +330,61 @@ async def test_recall_reaches_reply_prompt_and_metadata(
     assert reply.metadata["recall_keywords"] == ["木卫二"]
     assert reply.metadata["recall_record_ids"] == [old.id]
     assert env.records("message")[-2].id in env.index.searches[-1][1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [False, True])
+async def test_planner_revalidates_frozen_speaker_brief_after_query(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, changed: bool
+) -> None:
+    brief = "近期开始练习手风琴。"
+    env.people.publish_history(
+        [
+            HistoricalRecord(
+                instance="fixture",
+                kind=HistoricalKind.PROFILE,
+                source_key="owner",
+                subject_key="owner",
+                account=("terminal", "local"),
+                impression=brief,
+            )
+        ]
+    )
+    env.organs.keywords = ["星图"]
+    search = env.index.search
+
+    def search_and_publish(words: Sequence[str], *args: Any, **kwargs: Any) -> list[MemoryHit]:
+        hits = search(words, *args, **kwargs)
+        if changed and tuple(words) == ("星图",):
+            env.people.publish_history(
+                [
+                    HistoricalRecord(
+                        instance="fixture",
+                        kind=HistoricalKind.PROFILE_SNAPSHOT,
+                        source_key="revision",
+                        subject_key="owner",
+                        summary="近来正在学小提琴。",
+                        occurred_at=env.clock.now().timestamp(),
+                    )
+                ]
+            )
+        return hits
+
+    monkeypatch.setattr(env.index, "search", search_and_publish)
+    rig = env.build(MemoryConfig(heuristic_recall_enabled=True))
+    await env.exchange(rig, content="早啊")
+    first, *following = env.organs.requests
+    assert first.organ_id == "planner" and not first.tool_history
+    assert brief in first.prompt and "人物画像（简略）" in first.prompt
+    assert any(words == ("星图",) for words, _, _ in env.index.searches)
+    if changed:
+        assert not following and not env.sent
+        assert rig._conversation.recall.status.phase == "来源已变化，本轮已中止"
+    else:
+        continued, reply = following
+        assert continued.organ_id == "planner" and reply.organ_id == "replyer"
+        assert continued.tool_history[0].calls[0].name == "query_memory"
+        assert assemble_messages(continued) == assemble_messages(first)
 
 
 @pytest.mark.asyncio
@@ -860,9 +916,10 @@ async def test_subagent_enabled_keeps_direct_memory_tool(env: MemoryEnv) -> None
     planner = env.organs.requests[0]
     names = {tool.name for tool in planner.tools}
     assert {"query_memory", "subagent"} <= names
-    assert "query_memory：需要回忆以前的约定" in planner.prompt
-    assert "查长期记忆（含人物画像、共同经历）直接用 query_memory" in planner.prompt
-    assert "要查记忆、历史、聊天资料" not in planner.prompt
+    system, *dialogue = assemble_messages(planner)
+    assert "query_memory：需要回忆以前的约定" in system["content"]
+    assert "查长期记忆（含人物画像、共同经历）直接用 query_memory" in system["content"]
+    assert all("要查记忆、历史、聊天资料" not in item["content"] for item in (system, *dialogue))
 
 
 @pytest.mark.asyncio
