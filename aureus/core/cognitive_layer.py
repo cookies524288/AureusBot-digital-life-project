@@ -36,7 +36,7 @@ class CognitiveState:
 
     # 当前焦点
     current_task: str = ""  # "回复用户" / "计划今天" / "思考问题" / "待机"
-    planning_depth: int = 0  # 正在规划第几步 [0, 7]
+    planning_depth: int | None = None  # 正在规划第几步 [0, 7]；没有可靠来源时保持 None
     # 对当前决策的信心 [0, 1]：来自反馈里该类事情最近的真实成功率（D67）。
     # None 表示没有数据（没有反馈存储、没指定类别，或这一类还没有有结果的历史）。
     planning_confidence: float | None = None
@@ -68,7 +68,7 @@ class CognitiveState:
 
         parts = [f"我现在在{self.current_task}"]
 
-        if self.planning_depth > 0:
+        if self.planning_depth is not None and self.planning_depth > 0:
             parts.append(f"，正规划第{self.planning_depth}步")
 
         if self.why_this_decision:
@@ -76,8 +76,6 @@ class CognitiveState:
 
         if self.obstacles:
             parts.append(f"。但有障碍：{' / '.join(self.obstacles)}")
-        else:
-            parts.append("，没有明显障碍")
 
         if self.next_likely_action:
             parts.append(f"。接下来可能会{self.next_likely_action}")
@@ -128,7 +126,7 @@ class CognitiveObserver:
         """
         context = context or {}
         current_task = context.get("task_name", "待机")
-        planning_depth = context.get("planning_depth", 0)
+        planning_depth = context.get("planning_depth")
         # 规划信心：读反馈里这一类事情的真实成功率（D67）
         planning_confidence, confidence_note = self._read_confidence(
             context.get("feedback_category")
@@ -136,6 +134,11 @@ class CognitiveObserver:
         # 精力：直接用身体给的档位，不在这里另算
         energy_state = energy.tier.value if energy is not None else _TIER_UNLIMITED
         energy_level = energy.fraction if energy is not None else None
+        obstacles = list(
+            dict.fromkeys(
+                [*self._identify_obstacles(energy_state), *(context.get("obstacles") or ())]
+            )
+        )
         return CognitiveState(
             current_task=current_task,
             planning_depth=planning_depth,
@@ -145,9 +148,9 @@ class CognitiveObserver:
             energy_state=energy_state,
             energy_level=energy_level,
             attention_focus=context.get("focus_target", ""),
-            why_this_decision=self._explain_current_state(energy_state),
-            obstacles=self._identify_obstacles(energy_state),
-            next_likely_action=self._predict_next_action(current_task, energy_state),
+            why_this_decision=str(context.get("reason", "")),
+            obstacles=obstacles,
+            next_likely_action=context.get("next_likely_action"),
             last_updated=self.clock.now(),
         )
 
