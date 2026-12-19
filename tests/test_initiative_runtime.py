@@ -1,5 +1,6 @@
 """主动联系的运行时接线与扮演模式对照，器官全是假实现（D76）。"""
 
+import asyncio
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -9,7 +10,16 @@ from aureus.common import AureusPaths, ManualClock
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.feedback import COMMITMENT_KEPT, Outcome
-from aureus.heartbeat import MessageKind, OutgoingMessage, Perception, TrustLevel
+from aureus.heartbeat import Heartbeat, MessageKind, OutgoingMessage, Perception, TrustLevel
+from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
+from aureus.heartbeat.conversation_round import _ThoughtOutcome
+from aureus.heartbeat.events import (
+    EVENT_BOREDOM_TRIGGERED,
+    EVENT_INITIATIVE_CONSIDERED,
+    EVENT_PROACTIVE_SHARED,
+)
+from aureus.heartbeat.impulse_arbiter import ImpulseKind
+from aureus.heartbeat.impulse_runtime import EVENT_IMPULSE_DECIDED
 from aureus.heartbeat.initiative import InitiativeDecision
 from aureus.organs import (
     CallAttempt,
@@ -55,9 +65,16 @@ class FixedOrgan:
         return OrganResponse(organ_id=self.organ_id, suggestion=text, attempts=attempts)
 
 
-@pytest.mark.parametrize("roleplay", [False, True])
+@pytest.mark.parametrize(
+    ("roleplay", "busy_association"),
+    [
+        pytest.param(False, False, id="False"),
+        pytest.param(False, True, id="association-busy"),
+        pytest.param(True, False, id="True"),
+    ],
+)
 async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, roleplay: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, roleplay: bool, busy_association: bool
 ) -> None:
     paths = AureusPaths(tmp_path / "home")
     paths.ensure_directories()
@@ -82,10 +99,11 @@ async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
     monkeypatch.setattr(runtime, "_build_organ_bus", build_bus)
     clock = ManualClock(NOW)
     with runtime.open_core(paths, clock=clock, to_console=False) as core:
+        heartbeat = core.heartbeat
         sent: list[OutgoingMessage] = []
-        core.heartbeat.attach_channel("terminal", sent.append)
-        core.heartbeat.wake_up()
-        assert core.heartbeat.submit(
+        heartbeat.attach_channel("terminal", sent.append)
+        heartbeat.wake_up()
+        assert heartbeat.submit(
             Perception(
                 channel="terminal",
                 sender_id="local",
@@ -94,31 +112,81 @@ async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
                 trust=TrustLevel.VERIFIED_USER,
             )
         )
-        await core.heartbeat.beat()
-        await core.heartbeat.wait_for_thought()
-        await core.heartbeat.beat()
+        await heartbeat.beat()
+        await heartbeat.wait_for_thought()
+
+        # Collecting the first reply can start a real association in that same beat.
+        release = asyncio.Event()
+        if busy_association:
+            associate = heartbeat._associations.run
+
+            async def delayed_association(host: Heartbeat) -> _ThoughtOutcome:
+                await release.wait()
+                return await associate(host)
+
+            monkeypatch.setattr(heartbeat._associations, "run", delayed_association)
+
+        await heartbeat.beat()
+        assert [r.context.get("task") for r in requests] == ["plan", "reply"]
         before = len(requests)
-        core.timeline.append(
+        reflection = core.timeline.append(
             "nightly_reflection",
             "想到一个可分享的新点子",
             ActorType.ME,
             metadata={"day": clock.now().date().isoformat()},
         )
-        clock.advance(timedelta(hours=20))
-        await core.heartbeat.beat()
-        await core.heartbeat.wait_for_thought()
-        await core.heartbeat.beat()
-        considered = core.timeline.query(TimelineQuery(event_type="initiative_considered"))
+        choices = TimelineQuery(
+            since_id=reflection.id, event_types=(EVENT_IMPULSE_DECIDED, EVENT_BOREDOM_TRIGGERED)
+        )
+        considerations = TimelineQuery(event_type=EVENT_INITIATIVE_CONSIDERED)
+        association = heartbeat._thought
         if roleplay:
-            assert core.heartbeat._body is None
-            assert not core.heartbeat._initiative.enabled
+            assert association is None
+        else:
+            assert association is not None and association.task.get_name() == ASSOCIATION_TASK
+            if not busy_association:
+                await heartbeat.wait_for_thought()
+
+        clock.advance(timedelta(hours=20))
+        await heartbeat.beat()
+        if busy_association:
+            assert association is not None and heartbeat._thought is association
+            assert not association.task.done() and not core.timeline.query(choices)
+            assert len(requests) == before
+            release.set()
+            await heartbeat.wait_for_thought()
+            await heartbeat.beat()
+
+        if not roleplay:
+            assert association is not None and association.task.exception() is None
+            [choice] = core.timeline.query(choices)
+            assert choice.event_type == EVENT_IMPULSE_DECIDED
+            assert choice.metadata["kind"] == ImpulseKind.SOCIAL_OUTREACH
+            assert choice.metadata["started"] is True
+            assert heartbeat._thought is not None and heartbeat._thought.initiative is not None
+        await heartbeat.wait_for_thought()
+        # Even a completed suggestion requires the next beat to commit and deliver it.
+        assert not core.timeline.query(considerations)
+        assert len([message for message in sent if message.kind is MessageKind.REPLY]) == 1
+        await heartbeat.beat()
+        considered = core.timeline.query(considerations)
+        if roleplay:
+            assert heartbeat._body is None
+            assert not heartbeat._initiative.enabled and not core.timeline.query(choices)
             assert len(requests) == before and not considered
         else:
-            assert core.heartbeat._initiative.enabled
-            assert considered and considered[-1].metadata["sent"] is True
+            assert heartbeat._initiative.enabled
+            [contact] = considered
+            assert contact.metadata["sent"] is True
+            [shared] = core.timeline.query(TimelineQuery(event_type=EVENT_PROACTIVE_SHARED))
+            assert shared.metadata["reflection_id"] == reflection.id
+            assert [r.context.get("task") for r in requests[before:]] == [
+                "initiative_plan",
+                "initiative_reply",
+            ]
             assert [request.purpose for request in requests[before:]] == [CallPurpose.OPTIONAL] * 2
             assert len([message for message in sent if message.kind is MessageKind.REPLY]) == 2
-        await core.heartbeat.shut_down()
+        await heartbeat.shut_down()
 
 
 @pytest.mark.parametrize(
