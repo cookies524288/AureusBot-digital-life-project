@@ -20,8 +20,8 @@
 .models-model-full{grid-column:1/-1;min-width:0}
 .models-model-dialog label:not(.ui-switch){display:flex;flex-direction:column;gap:var(--space-2xs);min-width:0}
 .models-model-dialog label:not(.ui-switch)>span:not(.ui-select-wrap){font-size:var(--text-label);color:var(--text-2)}
-.models-model-dialog button[type=submit].ui-btn-primary{width:64px;font-size:0}
-.models-model-dialog button[type=submit].ui-btn-primary::after{content:'保存';font-size:var(--text-label)}
+.models-model-dialog button[type=submit].ui-btn-primary{min-width:64px;gap:0;font-size:0;white-space:nowrap}
+.models-model-dialog button[type=submit].ui-btn-primary::after{content:'保存';font-size:var(--text-label);white-space:nowrap}
 .models-model-dialog .shell-icon{width:16px;height:16px;shape-rendering:crispEdges}
 .models-model-foot{display:flex;justify-content:flex-end;align-items:center;gap:var(--layout-inline-gap);flex-wrap:wrap;padding:var(--layout-card-gap) var(--layout-section-gap);border-top:1px solid var(--rule)}
 .models-model-body .models-model-hint,.models-model-body .models-model-note{font-size:var(--text-meta);color:var(--text-2)}

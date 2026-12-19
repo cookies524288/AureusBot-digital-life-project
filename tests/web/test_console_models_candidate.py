@@ -567,6 +567,9 @@ change(search, 'FIXTURE');
 const catalog = await wait(() => dialog().querySelector('[role=option]'), '只显示匹配目录');
 check(dialog().querySelectorAll('[role=option]').length === 1, '过滤目录');
 catalog.click();
+await wait(() => field('模型名称').value === '[合成厂商]' + field('模型标识符').value, '自动填入带厂商前缀的模型名称');
+check(Math.abs(button('保存模型').getBoundingClientRect().height - button('取消').getBoundingClientRect().height) <= 2,
+  '保存按钮保持单行横向排版');
 await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '模型读回');
 await invoke('测速');

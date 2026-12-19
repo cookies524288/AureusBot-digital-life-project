@@ -26,6 +26,27 @@ export function withoutReasoning(params: Record<string, unknown>) {
   return result
 }
 
+export function formatModelName(providerName: string, identifier: string) {
+  return providerName ? `[${providerName}]${identifier}` : identifier
+}
+
+/** Update an empty or previously auto-generated model name without overwriting custom input. */
+export function resolveAutoModelName(
+  currentName: string,
+  previousProvider: string,
+  previousIdentifier: string,
+  nextProvider: string,
+  nextIdentifier: string,
+  isAdding: boolean,
+) {
+  const nextDefault = formatModelName(nextProvider, nextIdentifier)
+  if (!currentName.trim()) return nextDefault
+  if (isAdding && previousIdentifier && currentName === formatModelName(previousProvider, previousIdentifier)) {
+    return nextDefault
+  }
+  return currentName
+}
+
 export function allowsReasoningOff(data: ModelsView, provider: Provider | undefined, identifier: string) {
   const verified = provider && data.choices.reasoning_off[provider.protocol]
   if (!provider || !verified?.identifiers.includes(identifier)) return false
@@ -113,7 +134,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
       editor.onError('请先应用额外参数，或放弃未应用的参数修改。'); return
     }
     editor.onSave(saveModel(before, {
-      name: name.trim() || `[${providerName}]${identifier.trim()}`, identifier: identifier.trim(), provider: providerName, kind,
+      name: name.trim() || formatModelName(providerName, identifier.trim()), identifier: identifier.trim(), provider: providerName, kind,
       enabled: before?.enabled ?? defaults.enabled ?? true, vision: kind === 'llm' && fields.has('vision'),
       price_in: number('price_in'), price_out: number('price_out'), price_cache_in: number('price_cache_in'),
       price_periods: periods.map(({ id: _id, ...period }) => period).sort((left, right) => left.start.localeCompare(right.start)),
@@ -129,16 +150,23 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
   </>}>
     <fieldset disabled={editor.busy} className="models-model-fields">
       <section className="models-model-section" aria-label="基本信息"><h3>基本信息</h3><div className="models-model-grid">
-      <label><span>模型名称</span><Input name="model_name" value={name} onChange={event => setName(event.target.value)} placeholder={`[${providerName}]${identifier}`} /></label>
+      <label><span>模型名称</span><Input name="model_name" value={name} onChange={event => setName(event.target.value)} placeholder={formatModelName(providerName, identifier)} /></label>
       <label><span>模型厂商</span><Select value={providerName} onChange={event => {
-        catalogRequest.current?.abort(); setCatalog(undefined); setProvider(event.target.value)
+        const nextProvider = event.target.value
+        catalogRequest.current?.abort()
+        setCatalog(undefined)
+        setProvider(nextProvider)
+        if (!before && identifier) {
+          setName(current => resolveAutoModelName(current, providerName, identifier, nextProvider, identifier, true))
+        }
       }}>
         {data.config.providers.map(item => <option key={item.name}>{item.name}</option>)}
       </Select></label></div>
       <div className="models-model-grid"><div className="models-model-full"><label><span>模型标识符</span><Input required value={identifier} placeholder="从厂商目录选择，或手动填写" onChange={event => setIdentifier(event.target.value)} /></label>
         <div className="models-model-catalog">
           <CatalogPicker models={catalogState?.models ?? []} current={identifier} onChoose={choice => {
-            setIdentifier(choice); if (!name.trim()) setName(choice)
+            setIdentifier(choice)
+            setName(current => resolveAutoModelName(current, providerName, identifier, providerName, choice, !before))
           }} />
           <IconButton icon="refresh" label={catalogState ? '刷新目录' : '读取目录'} disabled={catalogState?.busy} onClick={() => void loadCatalog()} />
         </div>
