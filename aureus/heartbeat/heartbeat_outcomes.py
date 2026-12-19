@@ -285,7 +285,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             await asyncio.to_thread(store.add, share)
         if self._config.focus_working_memory_enabled:
             await self._focus_memory.record_activity(
-                "state",
+                "action",
                 f"探索结果：{outcome.outcome.value}",
                 scope_label=None,
                 now=self._clock.now(),

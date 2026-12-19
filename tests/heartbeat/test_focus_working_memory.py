@@ -215,13 +215,18 @@ async def test_focus_compaction_includes_activity_text_and_retries_after_failure
             timeline.append("message", f"原文 {index}", ActorType.USER) for index in range(3)
         ]
         await focus.record_rule_items(records, reason="规则", scope_label="会话", now=NOW)
-        await focus.record_activity("state", "从停机中醒来", scope_label=None, now=NOW)
+        await focus.record_activity(
+            "tool",
+            "query_memory(keywords=['星图']) -> 成功：找到相关记录",
+            scope_label="会话",
+            now=NOW,
+        )
         calls = 0
 
         async def fail_then_summarize(request: OrganRequest) -> OrganResponse:
             nonlocal calls
             calls += 1
-            assert "从停机中醒来" in json.loads(request.prompt)["自我轨迹"]
+            assert "query_memory(keywords=['星图'])" in json.loads(request.prompt)["自我轨迹"]
             if calls == 1:
                 raise RuntimeError("器官暂不可用")
             return OrganResponse(request.organ_id, "保留的重要信息")
@@ -422,3 +427,56 @@ async def test_shutdown_focus_compaction_grace_and_zero_cancel(
     finally:
         rig.timeline.close()
         rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_self_behavior_timeline_excludes_state_interleaves_and_never_truncates(
+    tmp_path: Path,
+) -> None:
+    from aureus.common.sqlite import write_transaction
+
+    path = tmp_path / "self_timeline.db"
+    timeline = TimelineDatabase(path, ManualClock(NOW))
+    timeline.open()
+    store = FocusMemoryStore(path)
+    store.open()
+    focus = FocusMemory(store, timeline)
+    try:
+        # Insert a legacy 'state' row directly to verify read-side filtering.
+        with write_transaction(path, operation="test.legacy_state") as conn:
+            conn.execute(
+                "INSERT INTO working_memory_activity_log(timestamp, kind, summary, scope_label) "
+                "VALUES (?, 'state', '历史状态变化不应出现', NULL)",
+                (NOW.isoformat(),),
+            )
+        long_result = "长结果" * 200
+        await focus.record_activity("monologue", "我先查一下资料。", scope_label="群·123", now=NOW)
+        await focus.record_activity(
+            "tool",
+            f"query_memory(keywords=['资料']) -> 成功：{long_result}",
+            scope_label="群·123",
+            now=NOW + timedelta(seconds=1),
+        )
+        for index in range(10):
+            await focus.record_activity(
+                "action",
+                f"后续动作 {index}",
+                scope_label="私聊",
+                now=NOW + timedelta(seconds=2 + index),
+            )
+        rows = store.activities()
+        assert len(rows) == 10
+        assert all(row["kind"] != "state" for row in rows)
+        assert rows[0]["summary"] == "后续动作 0"
+        assert rows[-1]["summary"] == "后续动作 9"
+
+        _, context_text = await focus.context()
+        payload = json.loads(context_text)
+        assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in payload["自我时间线说明"]
+
+        full_rows = store.activities(50)
+        assert all(row["kind"] != "state" for row in full_rows)
+        assert any(long_result in row["summary"] for row in full_rows)
+        assert [row["kind"] for row in full_rows[:2]] == ["monologue", "tool"]
+    finally:
+        timeline.close()

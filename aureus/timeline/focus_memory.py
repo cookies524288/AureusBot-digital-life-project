@@ -148,13 +148,13 @@ class FocusMemoryStore:
 
     def add_activity(
         self,
-        kind: Literal["tool", "navigation", "state"],
+        kind: Literal["tool", "monologue", "navigation", "action"],
         summary: str,
         *,
         scope_label: str | None,
         now: datetime,
     ) -> None:
-        """追加自身工具、导航或状态活动。"""
+        """Append a tool call, inner monologue, navigation, or action entry."""
         with write_transaction(self.database_path, operation="focus_memory.activity") as connection:
             connection.execute(
                 "INSERT INTO working_memory_activity_log(timestamp, kind, summary, scope_label) "
@@ -188,12 +188,12 @@ class FocusMemoryStore:
             for row in (rows if oldest_first else reversed(rows))
         ]
 
-    def activities(self, limit: int = 15) -> list[FocusActivityRow]:
-        """读取最近活动并按发生时间升序返回。"""
+    def activities(self, limit: int = 10) -> list[FocusActivityRow]:
+        """Read recent self-behavior entries chronologically, excluding legacy state rows (D432)."""
         with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT id, timestamp, kind, summary, scope_label "
-                "FROM working_memory_activity_log ORDER BY id DESC LIMIT ?",
+                "FROM working_memory_activity_log WHERE kind != 'state' ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [

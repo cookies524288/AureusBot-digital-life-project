@@ -1231,3 +1231,32 @@ def test_overview_reports_configured_capacity_and_latest_reference(rig: Rig) -> 
         "channel": "qq",
     }
     assert not recent_dialogue(rig.timeline, visibility=VisibilityScope.GROUP, limit=10)
+
+
+def test_timeline_default_excludes_state_noise_and_shows_tools_and_monologues(rig: Rig) -> None:
+    rig.timeline.append("cognitive_state", "状态变更", ActorType.ME)
+    rig.timeline.append("hormone_triggered", "激素变化", ActorType.ME)
+    rig.timeline.append("boredom_triggered", "无聊触发", ActorType.ME)
+    rig.timeline.append("boredom_relieved", "解闷清零", ActorType.ME)
+    rig.timeline.append(
+        "tool_called",
+        "qq_send_face(face_id=14) -> 成功：已发送",
+        ActorType.ME,
+        metadata={"tool": "qq_send_face", "status": "completed", "scope": "qq:group:1"},
+    )
+    rig.timeline.append(
+        EVENT_INNER_MONOLOGUE,
+        "我想回应一下刚才的话。",
+        ActorType.ME,
+        metadata={"action_kind": "reply", "conversation_label": "群·1"},
+    )
+    rig.log_in()
+    default_data = rig.client.get("/api/timeline?hours=24").json()
+    default_types = [row["event_type"] for row in default_data["records"]]
+    assert "tool_called" in default_types
+    assert EVENT_INNER_MONOLOGUE in default_types
+    for noisy in ("cognitive_state", "hormone_triggered", "boredom_triggered", "boredom_relieved"):
+        assert noisy not in default_types
+
+    explicit_data = rig.client.get("/api/timeline?hours=24&types=hormone_triggered").json()
+    assert [row["event_type"] for row in explicit_data["records"]] == ["hormone_triggered"]

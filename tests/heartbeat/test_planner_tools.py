@@ -846,3 +846,55 @@ async def test_qq_native_aborts_round_when_scope_revoked(revoke_before_execution
     assert actions[-1].action == "qq_send_face"
     assert actions[-1].status == "rejected"
     assert "会话已被抢占" in actions[-1].reason
+
+
+@pytest.mark.asyncio
+async def test_record_activity_logs_arguments_and_untruncated_result() -> None:
+    long_detail = "检索结果内容" * 100
+    recorded: list[tuple[str, str, str]] = []
+    sent = False
+
+    async def call(_request: OrganRequest) -> OrganResponse:
+        nonlocal sent
+        if not sent:
+            sent = True
+            return OrganResponse(
+                "planner",
+                "",
+                tool_calls=(
+                    ToolCall(
+                        "qq_send_face",
+                        "c1",
+                        {"face_id": 14, "monologue": "发个表情缓和一下"},
+                    ),
+                ),
+            )
+        return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "c2", {}),))
+
+    async def native(_req: QQNativeRequest) -> QQNativeResult:
+        return QQNativeResult("completed", f"第一行\n{long_detail}")
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        return None
+
+    async def record_activity(tool_name: str, status: str, summary: str) -> None:
+        recorded.append((tool_name, status, summary))
+
+    await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(qq_conversation="group")),
+        call,
+        retrieve,
+        subagent_dispatch=SubagentDispatch(native=native, record_activity=record_activity),
+        loop_config=PlannerToolLoopConfig(),
+    )
+    assert len(recorded) == 2
+    first_name, first_status, first_summary = recorded[0]
+    assert first_name == "qq_send_face"
+    assert first_status == "completed"
+    assert "face_id=14" in first_summary
+    assert "monologue=" not in first_summary
+    assert f"成功：第一行 {long_detail}" in first_summary
+    assert "\n" not in first_summary
+    assert recorded[1][0] == "stop"
+    assert recorded[1][1] == "completed"

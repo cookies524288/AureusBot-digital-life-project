@@ -150,7 +150,7 @@ class FocusMemory:
         now: datetime,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
         preference: ModelPreference,
-        activity_limit: int = 15,
+        activity_limit: int = 10,
         *,
         max_chars: int = _SUMMARY_MAX_CHARS,
     ) -> tuple[TimelineRecord, ...]:
@@ -319,13 +319,13 @@ class FocusMemory:
 
     async def record_activity(
         self,
-        kind: Literal["tool", "navigation", "state"],
+        kind: Literal["tool", "monologue", "navigation", "action"],
         summary: str,
         *,
         scope_label: str | None,
         now: datetime,
     ) -> None:
-        """在线程池追加一条工具、导航或自身状态轨迹。"""
+        """Append a tool call, inner monologue, navigation, or action entry on the worker pool."""
         await asyncio.to_thread(
             self.store.add_activity, kind, summary, scope_label=scope_label, now=now
         )
@@ -362,8 +362,8 @@ class FocusMemory:
             part for part in (f"【夜间沉淀】\n{self._nightly_reflection}", rolling) if part
         )
 
-    async def context(self, activity_limit: int = 15) -> tuple[str, str]:
-        """生成滚动摘要与精选原文、近期轨迹组成的工作记忆层。"""
+    async def context(self, activity_limit: int = 10) -> tuple[str, str]:
+        """Build rolling summary, curated messages, and self-behavior timeline (D432)."""
         items = await self.timeline.async_read(self.store.items, 200)
         keys = [focus_item_key(item) for item in items]
         records = await self._get_records(keys)
@@ -393,7 +393,15 @@ class FocusMemory:
                 focus_rows.append(row)
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
         return await self.summary(), json.dumps(
-            {"精选消息": focus_rows, "自我轨迹": activities}, ensure_ascii=False
+            {
+                "精选消息": focus_rows,
+                "自我时间线说明": (
+                    "以下按时间顺序记录你最近调用的工具、执行结果与内心独白，仅用于保持自身行为一致；"
+                    "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
+                ),
+                "自我轨迹": activities,
+            },
+            ensure_ascii=False,
         )
 
     async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:

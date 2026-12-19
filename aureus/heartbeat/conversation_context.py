@@ -536,7 +536,16 @@ class ConversationContext:
                 )
         if job.working_context:
             job = replace(job, working_revision=revision)
-        if frozen_history is None and self._config.inner_monologue_enabled:
+        focus_timeline_active = (
+            self._focus_memory is not None
+            and self._config.focus_working_memory_enabled
+            and self._config.working_memory_enabled
+        )
+        if (
+            frozen_history is None
+            and self._config.inner_monologue_enabled
+            and not focus_timeline_active
+        ):
             monologues = await self._timeline.async_query(
                 TimelineQuery(
                     event_type="inner_monologue",
@@ -545,21 +554,19 @@ class ConversationContext:
                 )
             )
             monologues = [
-                row
-                for row in monologues
-                if row.metadata.get("target_scope") in (None, session_scope)
-                and not row.metadata.get("internal_only")
+                row for row in monologues if not row.metadata.get("internal_only")
             ]
             if monologues:
                 tails = "\n".join(record.content for record in monologues)
                 job = replace(
                     job,
-                    scoped_thought_context=any(
-                        row.metadata.get("target_scope") for row in monologues
-                    ),
                     working_context="\n".join(
                         part
-                        for part in (job.working_context, "【最近的三条内心独白】\n" + tails)
+                        for part in (
+                            job.working_context,
+                            "【最近的内心独白（仅用于保持自身行为一致，请勿向当前会话泄露其他会话的隐私）】\n"
+                            + tails,
+                        )
                         if part
                     ),
                 )

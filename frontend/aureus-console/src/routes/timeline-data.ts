@@ -33,11 +33,12 @@ export interface ReplyMonologue {
 
 export const timelineFilters = [
   ['全部', ''],
+  ['工具与独白', 'tool_called,inner_monologue'],
   ['回复', 'reply_delivered'],
   ['规划', 'reply_reference,planning_interrupted,reply_declined,reply_delivery_failed'],
   ['日记与人设', 'diary_written,diary_failed,persona_changed,persona_unchanged,persona_review_failed'],
   ['行动与日程', 'agenda_added,agenda_due,agenda_closed,initiative_considered,initiative_result,exploration_started,exploration_result,interest_changed'],
-  ['系统与安全', 'woke_up,shut_down,emergency_stop,emergency_resume,self_check,organ_call_abandoned,organ_call_rejected,organ_call_failed,cognitive_state'],
+  ['系统与安全', 'woke_up,shut_down,emergency_stop,emergency_resume,self_check,organ_call_abandoned,organ_call_rejected,organ_call_failed'],
 ] as const;
 
 const eventNames: Record<string, string> = {
@@ -55,6 +56,8 @@ const eventNames: Record<string, string> = {
   recall_feedback: '召回评价', recall_reply_delivered: '召回回复投递', empathy: '共情',
   working_memory_checkpoint: '工作记忆检查点',
   working_memory_summary: '工作记忆滚动摘要',
+  tool_called: '工具调用',
+  inner_monologue: '内心独白',
   special_contact_changed: '特别关心变化',
 };
 

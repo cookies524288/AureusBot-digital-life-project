@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
 
+from aureus.attention.focus_memory import FocusMemory
 from aureus.common import (
     Clock,
     EmpathyConfig,
@@ -59,6 +60,7 @@ class ConversationFeedback:
         hormones: Hormones | None,
         timeline: TimelineDatabase,
         capabilities: ConversationCapabilities,
+        focus_memory: FocusMemory | None = None,
     ) -> None:
         self._affinity = affinity
         self._clock = clock
@@ -68,6 +70,7 @@ class ConversationFeedback:
         self._hormones = hormones
         self._timeline = timeline
         self._capabilities = capabilities
+        self._focus_memory = focus_memory
         self._monologue = GlobalMonologueBuffer()
 
     def restore_monologue(self, now: datetime) -> None:
@@ -172,6 +175,17 @@ class ConversationFeedback:
                 internal_only,
             )
         )
+        if (
+            not internal_only
+            and self._focus_memory is not None
+            and self._config.focus_working_memory_enabled
+        ):
+            await self._focus_memory.record_activity(
+                "monologue",
+                text,
+                scope_label=label,
+                now=record.timestamp,
+            )
         return record.id
 
     async def _apply_hormones(

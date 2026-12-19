@@ -47,6 +47,12 @@ DEFAULT_HOURS = 24
 MAX_HOURS = 720
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 300
+_TIMELINE_DEFAULT_EXCLUDED_TYPES = (
+    "cognitive_state",
+    "hormone_triggered",
+    "boredom_triggered",
+    "boredom_relieved",
+)
 CORE_OVERVIEW_CACHE_SECONDS = 5
 OVERVIEW_OPEN_LOOP_LIMIT = 5
 CONVERSATION_FIELDS = ("platform", "account_id", "kind", "recipient_id")
@@ -546,6 +552,7 @@ def register_timeline_routes(
             latest=after is None,
             limit=bounded_limit,
             event_types=event_types,
+            exclude_event_types=() if event_types else _TIMELINE_DEFAULT_EXCLUDED_TYPES,
             without_metadata=excluded,
         )
         key = _conversation_key(conversation) if conversation is not None else None

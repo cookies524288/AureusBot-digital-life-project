@@ -174,8 +174,6 @@ def _begin_wake(self: Heartbeat) -> tuple[datetime, Downtime]:
         visibility=VisibilityScope.PRIVATE,
         metadata=downtime.to_metadata(),
     )
-    if self._config.focus_working_memory_enabled:
-        self.focus_memory_store.add_activity("state", "醒来", scope_label=None, now=now)
     # 写在 woke_up 之后：停机时长看的是醒来前的最后一条记录，不能被这条挡住。
     return now, downtime
 
@@ -338,10 +336,6 @@ async def _finalize_shutdown(self: Heartbeat) -> None:
     try:
         await self._flush_deferred_records()
         if (reason := self._shutdown_reason) is not None:
-            if self._config.focus_working_memory_enabled:
-                await self._focus_memory.record_activity(
-                    "state", "停机", scope_label=None, now=self._clock.now()
-                )
             await self._timeline.async_append(
                 event_type=EVENT_SHUT_DOWN,
                 content=f"关闭：{reason}。",

@@ -30,22 +30,24 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str, int |
         memories.extend(summaries.values())
     if not memories:
         revision = None
+    focus_timeline_active = (
+        host._config.focus_working_memory_enabled and host._config.working_memory_enabled
+    )
     monologues = (
         await host._timeline.async_query(
             TimelineQuery(
                 event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3
             )
         )
-        if host._config.inner_monologue_enabled
+        if host._config.inner_monologue_enabled and not focus_timeline_active
         else ()
     )
-    monologues = [
-        row
-        for row in monologues
-        if row.metadata.get("target_scope") is None and not row.metadata.get("internal_only")
-    ]
+    monologues = [row for row in monologues if not row.metadata.get("internal_only")]
     if monologues:
-        memories.append("【最近的三条内心独白】\n" + "\n".join(row.content for row in monologues))
+        memories.append(
+            "【最近的内心独白（仅用于保持自身行为一致，请勿向当前会话泄露其他会话的隐私）】\n"
+            + "\n".join(row.content for row in monologues)
+        )
     return stable, "\n\n".join(memories), revision
 
 

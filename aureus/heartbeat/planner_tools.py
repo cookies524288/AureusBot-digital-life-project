@@ -102,9 +102,63 @@ class SubagentDispatch[Recall]:
     navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
     manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
-    record_activity: Callable[[str, str], Awaitable[None]] | None = None
+    record_activity: Callable[[str, str, str], Awaitable[None]] | None = None
     continuation: PlannerContinuation | None = None
     screen: str = ""
+
+
+_ACTIVITY_STATUS_LABELS: dict[str, str] = {
+    "completed": "成功",
+    "failed": "失败",
+    "rejected": "已拒绝",
+    "not_run": "未执行",
+    "cancelled": "已取消",
+}
+
+
+def _format_activity_value(value: Any) -> str:
+    if isinstance(value, str):
+        return " ".join(value.splitlines()).strip()
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _format_tool_activity(
+    name: str, raw_arguments: dict[str, Any], status: str, detail: str
+) -> str:
+    """Format a tool call with key arguments and one-line result, untruncated (D432)."""
+    args_parts = [
+        f"{key}={_format_activity_value(value)}"
+        for key, value in raw_arguments.items()
+        if key not in ("monologue", "judgment")
+    ]
+    call_text = f"{name}({', '.join(args_parts)})" if args_parts else name
+    status_label = _ACTIVITY_STATUS_LABELS.get(status, status)
+    one_line_detail = " ".join(detail.splitlines()).strip()
+    if one_line_detail:
+        return f"{call_text} -> {status_label}：{one_line_detail}"
+    return f"{call_text} -> {status_label}"
+
+
+def _make_record_tool(
+    record_activity: Callable[[str, str, str], Awaitable[None]] | None,
+    tool_name: str,
+    raw_args: dict[str, Any],
+) -> Callable[[str, str], Awaitable[None]]:
+    """Create a once-per-call activity recorder bound to the current tool invocation."""
+    recorded = False
+
+    async def _record(status: str, detail: str = "") -> None:
+        nonlocal recorded
+        if recorded or record_activity is None:
+            return
+        recorded = True
+        await record_activity(
+            tool_name,
+            status,
+            _format_tool_activity(tool_name, raw_args, status, detail),
+        )
+
+    return _record
 
 
 _TERMINAL_TOOLS = frozenset({"wait", "stop", "robot_mark", "finish_subagent"})
@@ -512,10 +566,14 @@ async def dispatch_planner_tools[Recall](
                 if tool_started is not None
                 else None
             )
+            _record_tool = _make_record_tool(
+                subagent_dispatch.record_activity,
+                name,
+                arguments_data if isinstance(arguments_data, dict) else {},
+            )
+
             try:
                 async with tool_timeout if tool_timeout is not None else nullcontext():
-                    if subagent_dispatch.record_activity is not None:
-                        await subagent_dispatch.record_activity("tool", name)
                     if isinstance(
                         result,
                         (
@@ -530,12 +588,14 @@ async def dispatch_planner_tools[Recall](
                         navigation = await subagent_dispatch.navigate(result)
                         if still_authorized is not None and not still_authorized():
                             record_tool_status(name, finish_tool, "rejected", "会话权限已变化")
+                            await _record_tool("rejected", "会话权限已变化")
                             stop_after_queries = True
                             break
                         if isinstance(navigation, str):
                             record_tool_status(
                                 name, finish_tool, "completed", "已返回会话目录或验证结果"
                             )
+                            await _record_tool("completed", navigation)
                             query_calls.append(call)
                             query_results.append(ToolResult(call.call_id, navigation))
                             continue
@@ -543,6 +603,7 @@ async def dispatch_planner_tools[Recall](
                     if isinstance(result, SubagentFinish) and subagent_dispatch.finish is not None:
                         subagent_dispatch.finish(result.summary)
                         record_tool_status(name, finish_tool, "completed", "子代理完成")
+                        await _record_tool("completed", result.summary)
                         return None, tuple(recalled_results) if recalled_results else None
                     if (
                         record_monologue is not None
@@ -560,6 +621,7 @@ async def dispatch_planner_tools[Recall](
                             record_tool_status(
                                 name, finish_tool, "rejected", "会话已被抢占或失去读取权限"
                             )
+                            await _record_tool("rejected", "会话已被抢占或失去读取权限")
                             stop_after_queries = True
                             break
                     if isinstance(result, QQNativeRequest):
@@ -573,11 +635,13 @@ async def dispatch_planner_tools[Recall](
                             record_tool_status(
                                 name, finish_tool, "rejected", "会话已被抢占或失去读取权限"
                             )
+                            await _record_tool("rejected", "会话已被抢占或失去读取权限")
                             stop_after_queries = True
                             break
                         if isinstance(result, QQNativeResult):
                             reason = "" if result.status == "completed" else result.detail
                             record_tool_status(name, finish_tool, result.status, reason)
+                            await _record_tool(result.status, result.detail)
                             if name == "qq_recall" and result.status == "completed":
                                 for pending_call in selected[index + 1 :]:
                                     mark_not_run(pending_call, "撤回已确认，本轮上下文已失效")
@@ -612,6 +676,7 @@ async def dispatch_planner_tools[Recall](
                                     duration_ms=tool_entry.duration_ms if tool_entry else None,
                                 )
                             )
+                            await _record_tool("completed", "已选择回复")
                         else:
                             finish_tool("completed")
                             evidence.append(
@@ -622,6 +687,7 @@ async def dispatch_planner_tools[Recall](
                                     duration_ms=tool_entry.duration_ms if tool_entry else None,
                                 )
                             )
+                            await _record_tool("completed", reason)
                         later_calls = selected[index + 1 :]
                         if continuation is not None and name not in _TERMINAL_TOOLS:
                             query_calls.append(call)
@@ -702,6 +768,7 @@ async def dispatch_planner_tools[Recall](
                                         duration_ms=tool_entry.duration_ms if tool_entry else None,
                                     )
                                 )
+                                await _record_tool(status, f"{reason}：{subagent.summary}")
                                 if not authorized:
                                     stop_after_queries = True
                                     break
@@ -769,28 +836,34 @@ async def dispatch_planner_tools[Recall](
                     except asyncio.CancelledError:
                         if tool_timeout is None or not tool_timeout.expired():
                             finish_tool("cancelled")
+                            await _record_tool("cancelled", "工具执行被取消")
                         raise
-                    except CallRejectedError:
+                    except CallRejectedError as error:
                         record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")
+                        await _record_tool("rejected", str(error) or "安全网关拒绝查询")
                         raise
-                    except Exception:
+                    except Exception as error:
                         record_tool_status(name, finish_tool, "failed", "查询失败")
+                        await _record_tool("failed", str(error) or type(error).__name__)
                         raise
             except TimeoutError:
                 if tool_timeout is None or not tool_timeout.expired():
                     raise
                 record_tool_status(name, finish_tool, "failed", "工具时间预算已用完")
+                await _record_tool("failed", "工具时间预算已用完")
                 break
             finally:
                 if tool_started is not None:
                     tool_time_used += timing_now() - tool_started
             if fetched is None:
                 record_tool_status(name, finish_tool, "failed", "没有取得查询结果")
+                await _record_tool("failed", "没有取得查询结果")
                 stop_after_queries = True
                 break
             if still_authorized is not None and not still_authorized():
                 reason = "会话已被抢占或失去读取权限，丢弃查询结果"
                 record_tool_status(name, finish_tool, "rejected", reason)
+                await _record_tool("rejected", reason)
                 stop_after_queries = True
                 break
             finish_tool("completed")
@@ -807,6 +880,7 @@ async def dispatch_planner_tools[Recall](
                 if subagent_dispatch.history_used is not None:
                     subagent_dispatch.history_used()
             content, recall_result = fetched
+            await _record_tool("completed", content)
             if recall_result is not None:
                 recalled_results.append(recall_result)
             query_calls.append(call)

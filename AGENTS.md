@@ -105,6 +105,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 - The timeline is append-only: never update or delete entries; every record carries source and visibility scope.
 - Read all time from a clock object; never read the system clock directly.
 - Consider safety review while preserving digital-life integrity. Do not erase agent memories or context for safety reasons.
+- Do not implement memory isolation across sessions or scopes; use shared memory and self-timeline with a non-disclosure prompt reminder ("do not leak private information to other sessions") instead (D432).
 - Do not perform blocking operations in the heartbeat loop.
 
 ## Technical Conventions

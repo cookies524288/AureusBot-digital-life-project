@@ -54,7 +54,6 @@ class GlobalMonologueBuffer:
             for entry in self._entries
             if cutoff <= entry.recorded_at <= now
             and not entry.internal_only
-            and entry.target_scope in (None, scope)
             and (reply_event_id is None or entry.event_id != reply_event_id)
         )
         limit = self.MAX_ENTRIES if reply_event_id is None else self.MAX_ENTRIES - 1

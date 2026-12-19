@@ -76,6 +76,9 @@ class TimelineQuery(BaseModel):
     event_types: tuple[str, ...] = Field(
         default=(), description="允许的事件类型（空元组表示不过滤）"
     )
+    exclude_event_types: tuple[str, ...] = Field(
+        default=(), description="排除的事件类型（空元组表示不排除）"
+    )
     actor_type: ActorType | None = Field(default=None, description="按执行者类型过滤")
     visible_to_current_user: bool = Field(default=False, description="只返回当前用户可见的记录")
     visibility: VisibilityScope | None = Field(default=None, description="只返回这个可见范围的记录")

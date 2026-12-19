@@ -20,6 +20,9 @@ const plannerActions: Record<string, string> = {
   qq_poke: '戳一戳', qq_react: '贴表情回应', qq_recall: '撤回消息', qq_send_face: '发送 QQ 表情',
   qq_send_asset: '发送素材', qq_resend_image: '重发原图', qq_send_like: '资料卡点赞',
   qq_open_private_chat: '打开群成员私聊',
+  qq_plus_one: '+1 复读',
+  qq_group_ban: '群禁言',
+  qq_group_kick: '移出群聊',
 };
 const plannerStatuses: Record<string, string> = {
   requested: '已请求', rejected: '已拒绝', not_run: '未执行', failed: '失败', completed: '完成', running: '调用中',
@@ -35,6 +38,7 @@ const detailLabels: Record<string, string> = {
   organ_calls: '器官调用', planner_tools: '规划工具', call_details: '调用详情', stage_timings: '本轮阶段计时', segment: '片段',
   current_task: '当前任务', energy_level: '精力', active_hormones: '情绪变化', background_images: '并行描述', rating: '评价',
   label: '名称', organ: '器官', model: '模型', action: '行动', status: '状态', duration_ms: '耗时',
+  tool: '工具', scope: '场景',
 };
 const internalFields = new Set(['outbox_internal', 'in_reply_to', 'recall_source_keys', 'recall_feedback_refs', 'evidence_key']);
 

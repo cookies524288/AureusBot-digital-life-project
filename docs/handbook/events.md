@@ -48,4 +48,5 @@ This page is generated from declarations. Run `uv run python scripts/export_hand
 | `self_check` | `EVENT_SELF_CHECK` |
 | `session_note_changed` | `EVENT_SESSION_NOTE_CHANGED` |
 | `shut_down` | `EVENT_SHUT_DOWN` |
+| `tool_called` | `EVENT_TOOL_CALLED` |
 | `woke_up` | `EVENT_WOKE_UP` |

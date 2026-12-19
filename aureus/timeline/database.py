@@ -610,6 +610,10 @@ class TimelineDatabase:
             placeholders = ",".join("?" for _ in query.event_types)
             conditions.append(f"event_type IN ({placeholders})")
             params.extend(query.event_types)
+        if query.exclude_event_types:
+            placeholders = ",".join("?" for _ in query.exclude_event_types)
+            conditions.append(f"event_type NOT IN ({placeholders})")
+            params.extend(query.exclude_event_types)
 
         if query.actor_type is not None:
             conditions.append("actor_type = ?")

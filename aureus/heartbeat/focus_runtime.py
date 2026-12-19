@@ -32,7 +32,7 @@ async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
     """读取精选记忆、摘要、轨迹与最近独白。"""
     items = await self._timeline.async_read(self.focus_memory_store.items, 200)
     activities = await self._timeline.async_read(
-        self.focus_memory_store.activities, self._config.focus_activity_retain
+        self.focus_memory_store.activities, max(50, self._config.focus_activity_retain)
     )
     summaries = await self.working_memory_summaries()
     monologues = await self._timeline.async_query(

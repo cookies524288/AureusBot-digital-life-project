@@ -191,6 +191,7 @@ class ConversationFlow:
             hormones=hormones,
             timeline=timeline,
             capabilities=self._capabilities,
+            focus_memory=deps.memory.focus_memory,
         )
         self.context = ConversationContext(
             memory=deps.memory,

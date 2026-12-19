@@ -13,6 +13,11 @@ Aureus 首先是陪伴者，用拟人的方式和你相处。按路线图，专�
 
 认知内核的 Phase 0 至 Phase 2 已完成。Phase 3 的测试 bot 已迁入原 MaiBot 的记忆、表达、黑话和人际资料，沿用 Aureus 人格，在获准的 QQ 群和私聊通过真实收发与旧记忆召回验收。后续功能的进度和验收分别记录，不以该次验收代替。[路线图](docs/08-roadmap.md) · [迁移验收记录](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md)
 
+## 隐私与使用风险提示
+
+> 请勿向 bot 透露密码、身份证号、银行卡或财务信息、私人密钥以及其他敏感隐私内容。
+> AureusBot 在不同会话之间共享统一的记忆与自我行为时间线，仅通过提示词提醒 bot 不要泄露其他会话的隐私，不做硬性的跨会话记忆隔离。
+
 ## 快速开始
 
 需要 Python 3.12 或更高版本，以及 [uv](https://docs.astral.sh/uv/)。

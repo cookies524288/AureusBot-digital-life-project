@@ -426,7 +426,7 @@ class HeartbeatPlanningConfig(BaseModel):
             order=149,
         ),
     ] = True
-    focus_activity_retain: Annotated[int, FILE_ONLY_FIELD] = Field(default=15, ge=5, le=40)
+    focus_activity_retain: Annotated[int, FILE_ONLY_FIELD] = Field(default=10, ge=5, le=40)
     lobby_idle_wakeup_minutes: Annotated[
         int,
         meta_field(

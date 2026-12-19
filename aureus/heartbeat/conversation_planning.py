@@ -34,6 +34,7 @@ from aureus.heartbeat.conversation_round import (
 )
 from aureus.heartbeat.dialogue_format import planning_trigger, viewport_messages
 from aureus.heartbeat.emoji_selection import EmojiSelector
+from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
@@ -64,7 +65,7 @@ from aureus.heartbeat.subagent_manager import SubagentManager, current_task_resu
 from aureus.heartbeat.subagent_tools import subagent_guidance
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolDefinition, join_prompt
 from aureus.safety import CallRejectedError
-from aureus.timeline import VisibilityScope
+from aureus.timeline import ActorType, VisibilityScope
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,7 @@ class ConversationPlanning:
         self._call = core.call
         self._clock = core.clock
         self._config = core.config
+        self._timeline = core.timeline
         self._subagent_manager = subagent_manager
         self._subagent = SubagentRunner[_Recall](
             SubagentConfig.from_planner(core.config), core.clock, core.call, core.subagent_web
@@ -246,12 +248,19 @@ class ConversationPlanning:
         async def no_memory(_words: tuple[str, ...], _limit: int | None) -> None:
             return None
 
-        async def record_activity(_kind: str, name: str) -> None:
+        async def record_activity(tool_name: str, status: str, summary: str) -> None:
             memory = self._context._focus_memory
             if memory is not None and self._config.focus_working_memory_enabled:
                 await memory.record_activity(
-                    "tool", name, scope_label="大厅", now=self._clock.now()
+                    "tool", summary, scope_label="大厅", now=self._clock.now()
                 )
+            await self._timeline.async_append(
+                event_type=EVENT_TOOL_CALLED,
+                content=summary,
+                actor_type=ActorType.ME,
+                visibility=VisibilityScope.PRIVATE,
+                metadata={"tool": tool_name, "status": status, "scope": "大厅"},
+            )
 
         async def delegate(task: SubagentRequest):
             return await self._subagent.run(
@@ -809,15 +818,22 @@ class ConversationPlanning:
                     ensure_ascii=False,
                 )
 
-            async def record_activity(_kind: str, name: str) -> None:
+            async def record_activity(tool_name: str, status: str, summary: str) -> None:
                 memory = self._context._focus_memory
                 if memory is not None and self._config.focus_working_memory_enabled:
                     await memory.record_activity(
                         "tool",
-                        name,
+                        summary,
                         scope_label=job.session_scope,
                         now=self._clock.now(),
                     )
+                await self._timeline.async_append(
+                    event_type=EVENT_TOOL_CALLED,
+                    content=summary,
+                    actor_type=ActorType.ME,
+                    visibility=VisibilityScope.PRIVATE,
+                    metadata={"tool": tool_name, "status": status, "scope": job.session_scope},
+                )
 
             async def navigate(request: NavigationRequest) -> str | Plan:
                 if isinstance(request, ScrollPage) and job.viewport_navigate is not None:

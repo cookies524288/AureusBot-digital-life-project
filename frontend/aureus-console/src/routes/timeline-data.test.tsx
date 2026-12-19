@@ -58,14 +58,23 @@ describe('时间线真实接口与显示合同', () => {
     expect(eventName(record(1, 'proactive_shared'))).toBe('主动分享');
     expect(eventName(record(2, 'boredom_relieved'))).toBe('解闷清零');
     expect(eventName(record(3, 'working_memory_summary'))).toBe('工作记忆滚动摘要');
+    expect(eventName(record(4, 'tool_called'))).toBe('工具调用');
+    expect(eventName(record(5, 'inner_monologue'))).toBe('内心独白');
+  });
+
+  test('筛选包含工具与独白且系统与安全不再包含状态变化', () => {
+    const labels = timelineFilters.map(([label]) => label);
+    expect(labels).toContain('工具与独白');
+    const systemFilter = timelineFilters.find(([label]) => label === '系统与安全')?.[1] ?? '';
+    expect(systemFilter).not.toContain('cognitive_state');
   });
 
   test('筛选与游标按服务端字段传送，保留 all 摘要', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(page([5])));
     vi.stubGlobal('fetch', fetch);
-    const result = await readTimeline(168, 100, new AbortController().signal, timelineFilters[2][1], { before_id: 25 });
+    const result = await readTimeline(168, 100, new AbortController().signal, timelineFilters[3][1], { before_id: 25 });
     const params = new URL(fetch.mock.calls[0][0] as string, 'http://example.invalid').searchParams;
-    expect(Object.fromEntries(params)).toEqual({ hours: '168', limit: '100', types: timelineFilters[2][1], before_id: '25' });
+    expect(Object.fromEntries(params)).toEqual({ hours: '168', limit: '100', types: timelineFilters[3][1], before_id: '25' });
     expect(params.has('since_id')).toBe(false);
     expect(result.summary).toEqual({ all: '合成滚动摘要' });
     expect(summarySource('all')).toBe('全部经历');

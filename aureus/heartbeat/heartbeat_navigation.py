@@ -425,9 +425,6 @@ class PlannerNavigation:
                 self.page_anchor = self._platform_anchors[self.page_index - 1]
             self.last_scroll_note = "已回到最新页" if not self.page_index else "已翻到较新一页"
         page = await self.conversation_page(key)
-        await self.record_activity(
-            "navigation", self.last_scroll_note, key.recipient_id, publish=False
-        )
         self.review_page(page)
         return page, self.render_page(page, self._page_title, self._page_tools)
 
@@ -580,7 +577,7 @@ class PlannerNavigation:
 
     async def record_activity(
         self,
-        kind: Literal["tool", "navigation", "state"],
+        kind: Literal["tool", "monologue", "navigation", "action"],
         summary: str,
         scope: str | None = None,
         *,
@@ -633,7 +630,6 @@ class PlannerNavigation:
         await self.render_lobby()
         self.continuation = continuation
         if isinstance(navigation, LeaveConversation):
-            await self.record_activity("navigation", "离开会话返回大厅")
             if continuation and not continuation.can_resume(
                 host._config.planner_max_rounds, host._config.planner_max_total_calls
             ):
@@ -652,11 +648,6 @@ class PlannerNavigation:
             self.hops += 1
             self.pending_entry = navigation
             host._wake.set()
-            await self.record_activity(
-                "navigation",
-                f"进入「{navigation.entry.display_name}」",
-                navigation.entry.display_name,
-            )
 
     def rest(self) -> None:
         """一次导航活动结束，下一次可重新使用完整换房额度。"""

@@ -108,7 +108,7 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.emoji_selection_cancel_wait_seconds` | `number` | `1.0` | minimum=0.1, maximum=5.0 | Editable / Restart | Emoji-cancellation wait (seconds) Maximum wait after cancelling emoji selection; on timeout, send text only. |
 | `heartbeat.emoji_selection_grace_seconds` | `number` | `0.8` | minimum=0, maximum=5 | Editable / Restart | Emoji-selection grace period (seconds) Maximum wait after text is ready to send an emoji with it. After this, send text first; if follow-up is enabled, the emoji may still be sent later in the round. |
 | `heartbeat.fact_boundary_guard_enabled` | `boolean` | `true` | — | Editable / Restart | Private-chat fact boundary In private chats, remind the model to distinguish confirmed facts from guesses. |
-| `heartbeat.focus_activity_retain` | `integer` | `15` | minimum=5, maximum=40 | Hidden / Restart | — |
+| `heartbeat.focus_activity_retain` | `integer` | `10` | minimum=5, maximum=40 | Hidden / Restart | — |
 | `heartbeat.focus_working_memory_enabled` | `boolean` | `true` | — | Editable / Restart | Curated working memory Select current-page messages in parallel and record the action trajectory. |
 | `heartbeat.identity_changes_in_prompt` | `boolean` | `true` | — | Editable / Restart | Persona-change prompt When replying, remind the model which persona layers you changed. |
 | `heartbeat.impulse_arbiter_enabled` | `boolean` | `true` | — | Editable / Restart | Idle-impulse arbitration Choose idle behavior based on current state; when off, restore the original order. |
