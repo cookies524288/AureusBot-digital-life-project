@@ -11,12 +11,10 @@ On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424
 
 ## Pending observations
 
-[3.262](tasks/3.262.md) (D427) passed offline checks and awaits maintainer restart acceptance. Restart the root `Aureus.exe` and observe the call details card (Overview and Inbox):
-- Sending a new message while the bot is thinking: the interrupted call shows `已取消 · <time>`, not `失败`, and the pressure value in the state summary does not rise.
-- `重排序` appears as its own step after `向量召回`, not under `其它`.
-- `上一轮用时` appears at the very top, both while idle and while a new round runs.
+[3.262](tasks/3.262.md) (D427) was accepted by the maintainer on 2026-12-19 and pushed to `origin/main`.
 
-Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252. The maintainer accepted 3.249, 3.250, 3.253, 3.257, and 3.259–3.261.
+Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252. The maintainer accepted 3.249, 3.250, 3.253, 3.257, and 3.259–3.262.
+
 ## Previous 3.246 round closure
 
 2026-12-18 · The maintainer closed this round of 3.246 for a return to Phase 3 feature work. [Windows run 50216258769](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/50216258769) tested clean `main` at `b774ee169e7f94ab47435fa44ec24176b27638b2` and passed. Phase G browser timing and Phase F 24-hour 250 ms write-hold tail remain deferred until remaining Phase 3 features are complete.
