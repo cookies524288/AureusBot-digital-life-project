@@ -22,6 +22,7 @@ from tests.prompt_assertions import dialogue_text
 
 _ORIGINAL = "selected private source"
 _SUMMARY = f"child conclusion about {_ORIGINAL}"
+_DERIVED = "conclusion based on the earlier status"
 
 
 @pytest.mark.asyncio
@@ -43,6 +44,8 @@ _SUMMARY = f"child conclusion about {_ORIGINAL}"
         ("empty", True, True, True),
         ("rollback", False, True, True),
         ("legacy", False, True, True),
+        ("reuse", False, True, True),
+        ("reuse_clear", False, True, True),
     ],
 )
 async def test_delegated_history_checks_only_returned_inbox_originals(
@@ -62,10 +65,17 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
     started, release = asyncio.Event(), asyncio.Event()
     parents: list[OrganRequest] = []
     phase = "dispatch"
+    reuse = change in {"reuse", "reuse_clear"}
 
     class Organs:
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "subagent":
+                if phase == "status":
+                    assert reuse and not request.tool_history
+                    assert _ORIGINAL not in dialogue_text(request)
+                    started.set()
+                    await release.wait()
+                    return OrganResponse(request.organ_id, _DERIVED)
                 if not request.tool_history:
                     read = ToolCall("read_platform_history", "read", {"keyword": "selected"})
                     return OrganResponse(request.organ_id, "", tool_calls=(read,))
@@ -83,6 +93,9 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
                 if not usable:
                     later = ToolCall("subagent", "later", {"task": "must never start"})
                     return OrganResponse(request.organ_id, "", tool_calls=(action, later))
+            elif phase == "status" and reuse and len(request.tool_history) == 1:
+                assert _SUMMARY in _history(request)
+                action = ToolCall("subagent", "again", {"task": "derive a follow-up"})
             else:
                 action = _STOP
             return OrganResponse(request.organ_id, "", tool_calls=(action,))
@@ -113,6 +126,17 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
     )
     heart.attach_channel("qq", lambda _message: None)
     heart.set_inbox_route_filter(lambda key: key == KEY)
+
+    async def round_trip(stage: str, message: str | None = None) -> None:
+        nonlocal phase
+        phase = stage
+        parents.clear()
+        if message is not None:
+            heart.submit(perception(KEY, stage, message))
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+
     try:
         key = replace(KEY, recipient_id="other") if change == "other_chat" else KEY
 
@@ -152,10 +176,7 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
         if boundary is None:
             boundary = archive_command()
         heart.wake_up()
-        heart.submit(perception(KEY, "now", "look up the history"))
-        await heart.beat()
-        await heart.wait_for_thought()
-        await heart.beat()
+        await round_trip("dispatch", "look up the history")
         assert len(parents) == 2
         await asyncio.wait_for(started.wait(), timeout=3)
         manager = heart._subagent_manager
@@ -178,7 +199,7 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
             with pytest.raises(sqlite3.OperationalError, match="synthetic rollback"):
                 await clear_working_memory(heart, command_source, before_id=boundary, hard=True)
             assert store.get_message_by_id(item.id) is not None
-        elif change != "none":
+        elif change != "none" and not reuse:
             ids = await clear_working_memory(
                 heart,
                 command_source,
@@ -191,13 +212,9 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
             assert (item.id in store.get_messages_by_ids([item.id])) == (item.id not in ids)
             assert item.id in {m.id for m in store.list_messages(KEY, visible_to_user=True)}
 
-        parents.clear()
-        phase = "callback"
         release.set()
         await asyncio.wait_for(pending, timeout=3)
-        await heart.beat()
-        await heart.wait_for_thought()
-        await heart.beat()
+        await round_trip("callback")
         assert not heart._subagent_callbacks
         assert len(parents) == int(usable)
         if usable:
@@ -206,16 +223,32 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
         [record] = snapshot["recent"]
         assert record["status"] == ("completed" if queued or usable else "cancelled")
         assert _ORIGINAL not in str(snapshot)
-        parents.clear()
-        phase = "status"
-        heart.submit(perception(KEY, "later", "check the task"))
-        await heart.beat()
-        await heart.wait_for_thought()
-        await heart.beat()
-        assert len(parents) == (2 if usable else 1)
-        assert len(manager.snapshot()["recent"]) == 1
+        started.clear()
+        release.clear()
+        await round_trip("status", "check the task")
+        assert len(parents) == (2 if usable else 1) + int(reuse)
         assert any(_SUMMARY in _history(request) for request in parents) == usable
         assert all(_SUMMARY not in dialogue_text(request) for request in parents)
+        if not reuse:
+            assert len(manager.snapshot()["recent"]) == 1
+            return
+
+        # This child never queried history itself. Its only source is the parent's status read.
+        await asyncio.wait_for(started.wait(), timeout=3)
+        [follow_up] = manager._tasks.values()
+        if change == "reuse_clear":
+            ids = await clear_working_memory(heart, command_source, before_id=boundary, hard=False)
+            assert item.id in ids
+        release.set()
+        await asyncio.wait_for(follow_up, timeout=3)
+        await round_trip("follow_up")
+        statuses = {row["task_id"]: row["status"] for row in manager.snapshot()["recent"]}
+        assert statuses["sa-1"] == "completed"
+        if change == "reuse_clear":
+            assert statuses["sa-2"] == "cancelled" and not parents
+        else:
+            assert statuses["sa-2"] == "completed" and len(parents) == 1
+            assert _DERIVED in dialogue_text(parents[0])
     finally:
         release.set()
         await heart.shut_down()
