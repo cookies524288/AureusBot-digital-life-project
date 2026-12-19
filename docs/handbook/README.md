@@ -25,6 +25,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Check nightly diary and persona evidence | [Backend · Behavior](behavior.md#behavioral-regulation) | `NightlySources`, `prepare_diary`, `evidence_inbox_ids` |
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
 | Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |
+| Trace temporary empathy to a retained message | [Behavioral Regulation](behavior.md#behavioral-regulation) | `EmpathyFocus`, `HormoneTrigger.source_kind`, `source_record_id`, `stranger_affinity` |
 | Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |
 | Check QQ Zone dates, optional posts, comments, replies and own-post deletion | [Backend · QQ Zone](behavior.md#qq-zone) · [Settings](config.md#qzone) · [Console](frontend.md#pages-and-routing) | `visit_qzone`, `qzone_browse_feeds`, `published_at`, `message_id`, `qzone_post`, `qzone_comment`, `qzone_reply`, `own_post_times`, `QzoneStatusPanel` |
 | Verify incoming-message evidence and execution permissions for session notes | [Backend · Behavior and Activity](behavior.md) | `PlannerSessionNotes`, `note_evidence_ref`, `SessionSettingsStore.bot_change` |

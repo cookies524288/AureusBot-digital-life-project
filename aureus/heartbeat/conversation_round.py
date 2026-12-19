@@ -11,9 +11,6 @@ from datetime import datetime, timedelta
 from functools import partial
 
 from aureus.attention import Priority, SummaryOutcome
-from aureus.common import (
-    PeopleConfig,
-)
 from aureus.heartbeat import exploration_runner
 from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.chat_plugins import PendingChat
@@ -89,7 +86,6 @@ from aureus.timeline import (
     VisibilityScope,
 )
 
-_DEFAULT_STRANGER_AFFINITY = PeopleConfig().stranger_affinity
 _REVIEW_SENTINEL_PREFIX = "reply_review_"
 _MAX_REVIEW_REASON_CHARS = 500
 _PREFETCH_PROFILE_LIMIT = 2
@@ -492,6 +488,8 @@ class _RoundTrace:
     started_at: datetime | None = None
     record_ids: tuple[int, ...] = ()
     inbox_record_ids: tuple[int, ...] = ()
+    # A slow Replyer can leave the selected original outside curated memory at adoption.
+    pending_empathy: tuple[HormoneTrigger, ...] = ()
     suggestion: SuggestionSnapshot | None = None
     forced_by_must_reply: bool = False
     navigation_recheck: bool = False

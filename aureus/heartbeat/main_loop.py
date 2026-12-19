@@ -323,6 +323,7 @@ class Heartbeat:
         self._empathy_focus = EmpathyFocus(
             timeline,
             working_memory,
+            self._focus_memory,
             (
                 hormones.config
                 if hormones is not None and empathy is not None and empathy.enabled

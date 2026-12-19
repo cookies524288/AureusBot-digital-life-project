@@ -134,7 +134,7 @@ class ConversationFlow:
         language_config = deps.memory.language_config
         expression_index = deps.memory.expression_index
         people = deps.social.people
-        people_config = deps.social.people_config
+        people_config = deps.social.people_config or PeopleConfig()
         session_settings = deps.social.session_settings
         working_memory = deps.memory.working_memory
         platform_history = deps.channels.platform_history
@@ -184,6 +184,7 @@ class ConversationFlow:
         )
         self.feedback = ConversationFeedback(
             affinity=affinity,
+            stranger_affinity=people_config.stranger_affinity,
             clock=clock,
             config=config,
             empathy=empathy,
@@ -219,7 +220,7 @@ class ConversationFlow:
             memory=memory,
             memory_config=self._memory_config,
             people=people,
-            people_config=people_config or PeopleConfig(),
+            people_config=people_config,
             session_settings=session_settings,
             heuristic_prefetch=self.heuristic_prefetch,
             context=self.context,

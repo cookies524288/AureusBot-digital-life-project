@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
 
-from aureus.attention.focus_memory import FocusMemory
+from aureus.attention.focus_memory import FocusMemory, focus_record_key
 from aureus.common import (
     Clock,
     EmpathyConfig,
@@ -13,7 +13,6 @@ from aureus.common import (
 )
 from aureus.heartbeat.conversation_deps import ConversationCapabilities
 from aureus.heartbeat.conversation_round import (
-    _DEFAULT_STRANGER_AFFINITY,
     _person_id_of,
     _ReplyJob,
 )
@@ -53,6 +52,7 @@ class ConversationFeedback:
         self,
         *,
         affinity: AffinityBook | None,
+        stranger_affinity: float,
         clock: Clock,
         config: HeartbeatConfig,
         empathy: EmpathyConfig | None,
@@ -63,6 +63,7 @@ class ConversationFeedback:
         focus_memory: FocusMemory | None = None,
     ) -> None:
         self._affinity = affinity
+        self._stranger_affinity = stranger_affinity
         self._clock = clock
         self._config = config
         self._empathy = empathy
@@ -249,6 +250,8 @@ class ConversationFeedback:
         judgment: Judgment,
         messages: Sequence[TimelineRecord],
         person_id: int | None,
+        *,
+        pending_empathy: list[HormoneTrigger] | None = None,
     ) -> tuple[HormoneTrigger, ...]:
         """判断被采纳时再算触发（D69 第 2 条、D110）：时钟和最近的触发都按这一刻算。"""
         hormones = self._hormones
@@ -269,7 +272,8 @@ class ConversationFeedback:
             if person_id is not None
             else []
         )
-        return (*direct, *await self._empathy_from(judgment, messages, hormones, now))
+        empathic = await self._empathy_from(judgment, messages, hormones, now, pending_empathy)
+        return (*direct, *empathic)
 
     async def _empathy_from(
         self,
@@ -277,15 +281,15 @@ class ConversationFeedback:
         messages: Sequence[TimelineRecord],
         hormones: Hormones,
         now: datetime,
+        pending_empathy: list[HormoneTrigger] | None,
     ) -> tuple[HormoneTrigger, ...]:
         empathy = self._empathy
         if empathy is None or not empathy.enabled or not judgment.others:
             return ()
-        focus = await self._empathy_focus.source_ids()
+        focus = await self._empathy_focus.sources()
         candidates = await self._empathy_focus.candidates(focus)
-        sources = {record.id: record for record in messages if record.id in focus}
         used = {
-            (trigger.source_record_id, trigger.empathy_for.casefold())
+            (trigger.source_kind, trigger.source_record_id, trigger.empathy_for.casefold())
             for trigger in candidates
             if trigger.empathy_for is not None
         }
@@ -294,14 +298,27 @@ class ConversationFeedback:
             source_id = item.source_record_id
             if source_id is None and len(messages) == 1:
                 source_id = messages[0].id
-            source = sources.get(source_id) if source_id is not None else None
-            if source is None or (person_id := _person_id_of(source)) is None:
+            # Planner supplies only a number. A mixed-store collision cannot identify a row.
+            matches = [record for record in messages if record.id == source_id]
+            if len(matches) != 1:
                 continue
-            key = (source.id, item.subject.casefold())
+            source = matches[0]
+            origin = focus_record_key(source)
+            if (person_id := _person_id_of(source)) is None:
+                continue
+            key = (*origin, item.subject.casefold())
             if key in used or (
-                item.subject != SENDER_SUBJECT and key[1] not in source.content.casefold()
+                item.subject != SENDER_SUBJECT and key[2] not in source.content.casefold()
             ):
                 continue
+            destination = empathic
+            recent = (*candidates, *empathic)
+            if origin not in focus:
+                if origin[0] != "inbox" or pending_empathy is None:
+                    continue
+                # Only subjects of the same pending original can qualify together.
+                destination = pending_empathy
+                recent += tuple(t for t in pending_empathy if t.source_record_id == source.id)
             triggers = make_triggers_from_empathy(
                 (item,),
                 person_id=person_id,
@@ -309,14 +326,15 @@ class ConversationFeedback:
                     subject, sender_id
                 ),
                 source_record_id=source.id,
+                source_kind=origin[0],
                 source_visibility=source.visibility,
                 now=now,
                 config=hormones.config,
                 empathy=empathy,
-                recent_triggers=(*candidates, *empathic),
+                recent_triggers=recent,
             )
             if triggers and kind_enabled(triggers[0].kind, hormones.config):
-                empathic.extend(triggers)
+                destination.extend(triggers)
                 used.add(key)
         return tuple(empathic)
 
@@ -326,7 +344,7 @@ class ConversationFeedback:
         发消息的人取他的好感；消息里提到的人或动物没有档案，好感账关着时，都按陌生人默认值。
         """
         if self._affinity is None:
-            return _DEFAULT_STRANGER_AFFINITY
+            return self._stranger_affinity
         if subject == SENDER_SUBJECT:
             return self._affinity.current(sender_id)
         return self._affinity.config.stranger_affinity
