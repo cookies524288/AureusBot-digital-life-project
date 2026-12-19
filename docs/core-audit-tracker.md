@@ -6,7 +6,7 @@ Audit baseline `54e423ab42b6a5c8cdfb1b02b20df445eab29bff`. The linked report is 
 
 ## Dispatch
 
-Five packets passed D77 and are on local main. R6 needs revision on its original branch. Live observations remain separate. P0/P1 indicate packet priority, independent of individual H/M/L severity.
+All six packets passed D77 and are on local main through `3c3dd201`. All 15 assigned findings are approved. M05 remains held for DQ01. Live observations remain separate. P0/P1 indicate packet priority, independent of individual H/M/L severity.
 
 | Packet | Priority | Wave | Scope | IDs | Session / branch | Status |
 |---|---|---:|---|---|---|---|
@@ -15,7 +15,7 @@ Five packets passed D77 and are on local main. R6 needs revision on its original
 | [R3](tasks/R3.md) | P0 | 1 | Fatigue, priority and autonomous inbox reading | H03, H04, M01 | `codex/r3-inbox` | Approved · local main `d9234e20` · observation pending |
 | [R4](tasks/R4.md) | P0 | 2 | Feedback reliability and delivery evidence | H07, M03, M04, M06 | `codex/r4-feedback` | Approved · local main `8ff4fc28` · observation pending |
 | [R5](tasks/R5.md) | P1 | 2 | Hormone switches, energy reserve and sleep context | H06, M02, L02 | `codex/r5-hormones-energy-sleep` | Approved · local main `38336966` · observation pending |
-| [R6](tasks/R6.md) | P1 | 2 | Lobby release and accurate self-observation | H05, H08 | `docs_tasks_r6_md` | Changes Requested · `d4c01c57` |
+| [R6](tasks/R6.md) | P1 | 2 | Lobby release and accurate self-observation | H05, H08 | `docs_tasks_r6_md` | Approved · local main `3c3dd201` · observation pending |
 
 - R1 and R5 share the judgment and working-context paths. Keep source eligibility and the hormone switch independently testable.
 - R2 owns the person on entry, R3 owns entry eligibility, R4 owns receipt timing, and R6 owns window release. Coordinate edits to navigation_enter.py, heartbeat_inbox.py and heartbeat_outcomes.py. Validate the combined result on the merged revision.
@@ -32,10 +32,10 @@ Each link opens the original evidence and acceptance criteria. A dash means no e
 | [H02](core-audit.md#h02) | [R2](tasks/R2.md) | H02.1–4 | `efe810c8`, `642a5e3f` | Approved | `2b6b52fa` | Pending |
 | [H03](core-audit.md#h03) | [R3](tasks/R3.md) | H03.1–3 | `c72f109c` | Approved | `d9234e20` | Pending |
 | [H04](core-audit.md#h04) | [R3](tasks/R3.md) | H04.1–3 | `6578c714` | Approved | `d9234e20` | Pending |
-| [H05](core-audit.md#h05) | [R6](tasks/R6.md) | H05.1–3 | `95c86cf0` | Revise H05.1 and fixture | — | — |
+| [H05](core-audit.md#h05) | [R6](tasks/R6.md) | H05.1–3 | `95c86cf0`, `1c5e7f59` | Approved | `3c3dd201` | Pending |
 | [H06](core-audit.md#h06) | [R5](tasks/R5.md) | H06.1–3 | `0bc9e612` | Approved | `38336966` | Pending |
 | [H07](core-audit.md#h07) | [R4](tasks/R4.md) | H07.1–3 | `c25c55ef` | Approved | `8ff4fc28` | Pending |
-| [H08](core-audit.md#h08) | [R6](tasks/R6.md) | H08.1–3 | `3ff7f119` | Behavior passed · strengthen H08.2 assertion | — | — |
+| [H08](core-audit.md#h08) | [R6](tasks/R6.md) | H08.1–3 | `3ff7f119`, `1c5e7f59` | Approved | `3c3dd201` | Pending |
 | [L01](core-audit.md#l01) | [R1](tasks/R1.md) | L01.1–2 | `7f386ef4` | Approved | `7b862f9b` | Pending |
 | [L02](core-audit.md#l02) | [R5](tasks/R5.md) | L02.1–2 | `2c456f9e` | Approved | `38336966` | Pending |
 | [M01](core-audit.md#m01) | [R3](tasks/R3.md) | M01.1–3 | `8f36844b` | Approved | `d9234e20` | Pending |
@@ -71,33 +71,33 @@ D436 is now on local main with R1. It establishes empathy source eligibility and
 |---|---|---|
 | R1 + R5 | Same-number QQ and timeline originals, high and low affinity, disabled kind, later mood and prompt, removal and restart | Passed · `8ff4fc28` · hurt off gave zero for both DM orders |
 | R2 + R3 | Known private entry, correct authority, disabled browsing and directed high-fatigue controls | Passed · `2b6b52fa` and integrated suites · friend unread off/on 1/0 |
-| R2 + R4 + R6 | Confirmed, rejected and partial sends update relationship and conflict state once where eligible, with no stranded window | Partial · accounting passed, H05.1 failed during unrelated diary work |
-| R3 + R6 | High-fatigue recheck and later recovery without a new incoming message, including a newer active session | Candidate fatigue and newer-session controls passed · repeat after R6 changes |
+| R2 + R4 + R6 | Confirmed, rejected and partial sends update relationship and conflict state once where eligible, with no stranded window | Passed · `3c3dd201` · full, partial and rejected receipts, including diary overlap |
+| R3 + R6 | High-fatigue recheck and later recovery without a new incoming message, including a newer active session | Passed · `3c3dd201` · recovery, distinct sessions and newer same-key turn |
 | R4 + R5 | Immediate peer response, failure injection and subsequent confidence, hormone and mood changes under individual switches | Passed · `8ff4fc28` · timed continuation and sticker, see review evidence |
-| R6 + diary | Actual task, focus sample, broadcast and resulting synthetic diary material agree | Candidate observation passed · strengthen event assertion and recheck with revised R6 |
+| R6 + diary | Actual task, focus sample, broadcast and resulting synthetic diary material agree | Passed · `3c3dd201` · private event count 1/0 with broadcasting on/off |
 
 ## Review history
 
 | Packet / finding | Reviewed revision | Reviewer | Evidence / outcome | Next owner |
 |---|---|---|---|---|
 | Round 1 baseline | `54e423ab42b6` | Main audit | Static review only. 15 findings in six packets, M05 on hold, five questions open. | Maintainer for dispatch |
-| R1 | `7fdd99e5` | D77 | H01.1 depends on Replyer timing. [Rework details](#revision-instructions) on branch at `9f1966cc`. | R1 implementer |
-| R2 | `12c6f224` | D77 | Stale owner effects after in-flight rebind or revocation. [Rework details](#revision-instructions) on branch at `e367b38b`. | R2 implementer |
+| R1 | `7fdd99e5` | D77 | H01.1 depends on Replyer timing. [Rework details](tasks/R1.md#acceptance-review) on branch at `9f1966cc`. | R1 implementer |
+| R2 | `12c6f224` | D77 | Stale owner effects after in-flight rebind or revocation. [Rework details](tasks/R2.md#acceptance-review) on branch at `e367b38b`. | R2 implementer |
 | R3 | `d9234e20` | D77 | All nine checks approved. 202 passes in isolation. Integrated by fast-forward. | Maintainer observation |
 | R1 | `e2efed40` | D77 | Both reply orders now record one event, with correct eligibility. | Maintainer observation |
 | R2 | `8b70b773` | D77 | Rebind and revocation prevent stale writes. Confirmed transport evidence survives. | Maintainer observation |
 | R5 | `3405be3b` | D77 | All seven checks passed. Integrated after R1 and R2. | Maintainer observation |
 | R4 | `fa9ec4b0` | D77 | All twelve checks passed with R2 authority checks and R5 switches. | Maintainer observation |
 | R6 | `ba8f3805` | D77 | Window still stranded on rejection during diary work. Two Pyright errors and a vacuous event check. | R6 implementer · `d4c01c57` |
-
-## Revision instructions
-
-Only R6 remains in implementation. Read `git show d4c01c57:docs/tasks/R6.md` on branch `docs_tasks_r6_md`. The main copy is the original brief until integration. Preserve the branch self-check history and append the replacement revision and evidence.
-
-- Reject the sole text while the diary owns the thought slot. Finish the diary without another inbound message. The old window remained open and the lobby ran zero times over two one-minute intervals, compared with two in the control. Avoid losing a release request to unrelated work. Preserve newer same-key turns and real waits.
-- Correct both H05 constructor inputs, run Pyright including the tests and require the private cognitive event via TimelineQuery. Recheck R2/R4 receipt effects, R3 fatigue recovery and diary observation before integration.
+| R6 | `674539ec` | D77 | All six checks passed. [Re-review](tasks/R6.md#acceptance-review) includes the diary overlap, corrected fixtures and private event assertion. | Maintainer observation |
 
 ## Review evidence
+
+### Final R6 review
+
+On `3c3dd201`, 721 cases across 47 files passed with two QQ integration cases excluded. This selection overlaps previous runs. The original diary overlap now yields two lobby wake-ups in two eligible intervals, matching the control. Split delivery during diary work preserved one success and one failure without stranding the window. Full and partial proactive delivery each settled once. A completely rejected send settled no success effects. The real private event query and both corrected fixture types passed. All nine changed Python files passed Ruff and Pyright and all 11 import contracts held.
+
+All implementation reviews are complete. Record live observations and explicit maintainer acceptance separately in the ledger. M05, DQ01–DQ05 and the previously reproduced compaction assertion remain outside the completed packets.
 
 ### Second review
 

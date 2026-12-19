@@ -8,13 +8,13 @@
 
 ## Core audit and next steps
 
-Start with the [repair tracker](core-audit-tracker.md#revision-instructions). R1, R2, R3, R4 and R5 passed D77 and reached local main through `8ff4fc28`. D436 requires retained, readable, store-tagged empathy sources. The approved selection passed 794 cases with 10 integration cases excluded. The previously reproduced compaction assertion at `tests/test_timeline_slimming_and_focus_memory.py:170` remains open.
+All six [repair packets](core-audit-tracker.md) passed D77 and are on local main through `3c3dd201`. R6 re-review covered window ownership during diary work, delayed receipts, newer turns, fatigue recovery and private self-observation. The final offline selection passed 721 cases with two QQ integration cases excluded. Keep D436 source eligibility intact.
 
-R6 alone needs revision. Read `git show d4c01c57:docs/tasks/R6.md` on `docs_tasks_r6_md`. An unrelated diary task can prevent idle release after rejection. Correct the two fixture types and assert the real private event. Review the replacement against R2/R4 delivery, R3 fatigue recovery, newer active turns and diary sampling. Keep M05 and DQ01–DQ05 separate.
+No packet awaits rework. Record explicit maintainer acceptance in the [ledger](core-audit-tracker.md#per-finding-ledger). M05 awaits DQ01. DQ01–DQ05 and the prior compaction failure at `tests/test_timeline_slimming_and_focus_memory.py:170` remain open outside the six packets.
 
 ## Pending acceptance
 
-- R1–R5 await maintainer observation after restart. Watch QQ empathy for retained messages, private proactive accounting, group priority under fatigue, receipt timing, individual hormone switches, optional energy limits and wake context. No live platform or model was used. See [review evidence](core-audit-tracker.md#review-evidence).
+- R1–R6 await maintainer observation after restart. Check that unrelated diary work does not strand a failed chat, newer turns remain active and self-observation identifies the actual task. Retain the earlier QQ empathy, authority, fatigue, receipt, hormone, energy and wake-context checks. No live platform or model was used. See [review evidence](core-audit-tracker.md#review-evidence).
 - 3.269 still has optional live observations of `prefix_tag`, `tools_tag` and `cached_tokens` across speakers, proactive replies, veto rewrites and the non-owner notice. No live hit rate was measured. Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251 and 3.252.
 
 ## Deferred work and pitfalls
