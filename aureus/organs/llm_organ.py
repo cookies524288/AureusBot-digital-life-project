@@ -71,9 +71,7 @@ EMPTY_SYSTEM_MESSAGE = PromptTemplate(
 )
 
 
-def _render_system_parts(
-    request: OrganRequest, overrides: Any
-) -> tuple[str, str]:
+def _render_system_parts(request: OrganRequest, overrides: Any) -> tuple[str, str]:
     """Render static and suffix system sections from a single template snapshot (D90, D434)."""
     static = render_prompt(request.system_context, overrides).strip()
     suffix = render_prompt(request.system_suffix, overrides).strip()

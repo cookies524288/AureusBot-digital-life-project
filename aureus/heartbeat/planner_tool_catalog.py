@@ -548,7 +548,6 @@ def planner_tools(
             Field(
                 default=None,
                 description="仅当本次发言实际推进这项念头时填写。",
-                json_schema_extra={"enum": [*options.open_loop_ids, None]},
             ),
         )
     if options.special_contact:
@@ -581,22 +580,29 @@ def planner_tools(
             ),
         )
     target_ids = options.target_record_ids
+    fallback_target = options.default_reply_target or (
+        next(iter(target_ids)) if len(target_ids) == 1 else None
+    )
     if target_ids:
+        # Keep the JSON schema free of per-turn ID enums/defaults for prompt-cache stability (D434).
         extras["target_record_id"] = (
-            int,
+            int | None,
             Field(
-                default=options.default_reply_target
-                or (next(iter(target_ids)) if len(target_ids) == 1 else ...),
+                default=None,
                 ge=1,
-                description="从本批候选择一条要回应的记录序号，不是平台消息号。",
-                json_schema_extra={"enum": list(target_ids)},
+                description="从本批候选记录中选一条要回应的记录序号（正整数，不是平台消息号）。多条候选时必填。",
             ),
         )
 
     def targeted_reply(arguments: _Arguments) -> Plan | None:
         plan = _reply(arguments)
-        if plan is None or (target_ids and plan.target_record_id not in target_ids):
+        if plan is None:
             return None
+        if target_ids:
+            if plan.target_record_id is None and fallback_target is not None:
+                plan = replace(plan, target_record_id=fallback_target)
+            if plan.target_record_id not in target_ids:
+                return None
         return plan
 
     if options.agenda:

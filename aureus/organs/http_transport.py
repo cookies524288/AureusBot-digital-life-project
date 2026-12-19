@@ -434,11 +434,7 @@ def _apply_anthropic_cache_control(
     updated_tools = list(tools) if tools is not None else None
     if updated_tools:
         updated_tools[-1] = {**updated_tools[-1], "cache_control": {"type": "ephemeral"}}
-    if (
-        has_tool_history
-        and updated_messages
-        and updated_messages[-1].get("role") == "tool"
-    ):
+    if has_tool_history and updated_messages and updated_messages[-1].get("role") == "tool":
         updated_messages[-1] = {
             **updated_messages[-1],
             "cache_control": {"type": "ephemeral"},

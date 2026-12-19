@@ -21,6 +21,7 @@ from aureus.heartbeat import interest_changes
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state
 from aureus.heartbeat.chat_history import CHAT_EVENTS, ChatHistory, record_route
 from aureus.heartbeat.context import (
+    build_contact_context,
     build_identity_context,
     prompt_speakers,
     round_context_notices,
@@ -398,7 +399,7 @@ class ConversationContext:
                 now,
                 self._timezone,
                 include_behavior_style=include_behavior_style,
-                contact_account=contact_account,
+                include_contact=False,
             )
 
         def build_contexts(
@@ -459,6 +460,7 @@ class ConversationContext:
             user_name=identity.user.name,
             full_context=context(include_behavior_style=True),
             replyer_context=context(include_behavior_style=False),
+            contact_context=build_contact_context(identity, contact_account),
             base_strategy=strategy,
             person_id=person_id,
             viewer_is_user=not contact,
@@ -524,14 +526,17 @@ class ConversationContext:
             and self._config.working_memory_enabled
         ):
             revision = await self.working_revision()
-            layer2, layer3 = await self._focus_memory.context(self._config.focus_activity_retain)
-            if layer2 or layer3:
-                job = replace(
-                    job,
-                    working_context="\n".join(
-                        part for part in (job.working_context, layer2, layer3) if part
-                    ),
-                )
+            summary, curated, activity_log = await self._focus_memory.tiered_context(
+                self._config.focus_activity_retain
+            )
+            slow_context = "\n".join(
+                part for part in (job.working_context, summary, curated) if part
+            )
+            job = replace(
+                job,
+                working_context=slow_context,
+                activity_context=activity_log,
+            )
         if job.working_context:
             job = replace(job, working_revision=revision)
         focus_timeline_active = (
@@ -556,10 +561,10 @@ class ConversationContext:
                 tails = "\n".join(record.content for record in monologues)
                 job = replace(
                     job,
-                    working_context="\n".join(
+                    activity_context="\n".join(
                         part
                         for part in (
-                            job.working_context,
+                            job.activity_context,
                             "【最近的内心独白（仅用于保持自身行为一致，请勿向当前会话泄露其他会话的隐私）】\n"
                             + tails,
                         )

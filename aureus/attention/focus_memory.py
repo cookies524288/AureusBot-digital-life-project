@@ -378,13 +378,12 @@ class FocusMemory:
             part for part in (f"【夜间沉淀】\n{self._nightly_reflection}", rolling) if part
         )
 
-    async def context(self, activity_limit: int = 10) -> tuple[str, str]:
-        """Build rolling summary, curated messages, and self-behavior timeline (D432)."""
+    async def _focus_rows(self) -> list[dict[str, object]]:
         items = await self.timeline.async_read(self.store.items, 200)
         keys = [focus_item_key(item) for item in items]
         records = await self._get_records(keys)
         visible = {key: record for key, record in zip(keys, records, strict=True)}
-        focus_rows = []
+        focus_rows: list[dict[str, object]] = []
         for item in items:
             record = visible.get(focus_item_key(item))
             if record is not None:
@@ -407,18 +406,39 @@ class FocusMemory:
                     row["published_at"] = record.metadata.get("published_at")
                     row["viewed_at"] = record.timestamp.isoformat()
                 focus_rows.append(row)
+        return focus_rows
+
+    _SELF_TIMELINE_NOTE = (
+        "以下按时间顺序记录你最近调用的工具、执行结果与内心独白，仅用于保持自身行为一致；"
+        "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
+    )
+
+    async def context(self, activity_limit: int = 10) -> tuple[str, str]:
+        """Build rolling summary, curated messages, and self-behavior timeline (D432)."""
+        focus_rows = await self._focus_rows()
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
         return await self.summary(), json.dumps(
             {
                 "精选消息": focus_rows,
-                "自我时间线说明": (
-                    "以下按时间顺序记录你最近调用的工具、执行结果与内心独白，仅用于保持自身行为一致；"
-                    "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
-                ),
+                "自我时间线说明": self._SELF_TIMELINE_NOTE,
                 "自我轨迹": activities,
             },
             ensure_ascii=False,
         )
+
+    async def tiered_context(self, activity_limit: int = 10) -> tuple[str, str, str]:
+        """Split rolling summary, slow curated messages, and volatile self-behavior logs (D434)."""
+        focus_rows = await self._focus_rows()
+        activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
+        curated = json.dumps({"精选消息": focus_rows}, ensure_ascii=False)
+        activity_log = json.dumps(
+            {
+                "自我时间线说明": self._SELF_TIMELINE_NOTE,
+                "自我轨迹": activities,
+            },
+            ensure_ascii=False,
+        )
+        return await self.summary(), curated, activity_log
 
     async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""

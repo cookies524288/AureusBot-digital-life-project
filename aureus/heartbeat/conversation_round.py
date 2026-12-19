@@ -322,6 +322,8 @@ class _ReplyJob:
     with_interests: bool = False
     history_ids: tuple[int, ...] = ()
     working_context: str = ""
+    activity_context: str = ""
+    contact_context: str = ""
     working_revision: int | None = None
     dynamic_context: str = ""
     planner_emotion_context: str = ""
@@ -728,6 +730,7 @@ def _organ_request(
     task: str,
     prompt: str,
     system_context: str,
+    system_suffix: str = "",
     purpose: CallPurpose = CallPurpose.USER_REPLY,
 ) -> OrganRequest:
     """规划和回复共用的请求格式；主动联系显式传 OPTIONAL（D76）。"""
@@ -748,5 +751,6 @@ def _organ_request(
             else purpose
         ),
         system_context=system_context,
+        system_suffix=system_suffix,
         model_preference=job.strategy.model_preference,
     )

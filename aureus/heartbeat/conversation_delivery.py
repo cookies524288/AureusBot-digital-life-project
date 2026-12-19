@@ -631,13 +631,19 @@ class ConversationDelivery:
                         if part
                     ]
                 ),
+                system_suffix=job.contact_context,
                 attention_drift=build_attention_drift_block(self._attention_drift),
                 working_context=join_prompt(
                     [
                         job.working_context,
                         job.open_loops_prompt,
-                        job.social_context,
                         job.session_context,
+                    ]
+                ),
+                volatile_working_context=join_prompt(
+                    [
+                        job.activity_context,
+                        job.social_context,
                     ]
                 ),
                 recall=recall_text,

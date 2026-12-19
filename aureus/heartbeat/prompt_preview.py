@@ -23,6 +23,7 @@ from aureus.heartbeat.context import (
     build_initiative_reply_prompt,
     build_judgment_instruction,
     build_plan_prompt,
+    build_plan_static_instructions,
     build_reply_request,
     build_system_context,
     replyer_system_context,
@@ -46,6 +47,7 @@ from aureus.heartbeat.memory_consolidation import (
 )
 from aureus.heartbeat.people_context import PEOPLE_CONTEXT_TEMPLATE
 from aureus.heartbeat.persona_growth import REVIEW_TEMPLATES, build_prompt
+from aureus.heartbeat.planner_tools import PlannerToolOptions, planner_tools
 from aureus.heartbeat.recall import (
     HEURISTIC_MEMORY_REFERENCE_MARKER,
     REPLYER_MEMORY_REFERENCE_MARKER,
@@ -58,6 +60,7 @@ from aureus.organs import (
     ModelPreference,
     OrganRequest,
     PromptTemplate,
+    join_prompt,
     prompt_template_keys,
 )
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
@@ -217,20 +220,54 @@ def build_prompt_scenes(
             if judge.enabled
             else ""
         )
+
+        def plan_system(
+            *,
+            rich: bool = False,
+            contact: bool = False,
+            with_agenda: bool = False,
+            with_interests: bool = False,
+            with_recall: bool = False,
+            with_expressions: bool = False,
+            judgment_instruction: str = "",
+        ) -> str:
+            tools = planner_tools(
+                PlannerToolOptions(
+                    agenda=with_agenda,
+                    interests=with_interests,
+                    recall=with_recall,
+                    expressions=with_expressions,
+                ),
+                slimming=True,
+            )
+            instructions = build_plan_static_instructions(
+                tools=tools,
+                with_agenda=with_agenda,
+                with_interests=with_interests,
+                with_recall=with_recall,
+                with_expressions=with_expressions,
+                judgment_instruction=judgment_instruction,
+            )
+            return join_prompt([system(rich=rich, contact=contact), instructions])
+
         plan_input = _NUMBERED_INPUT if instruction else _INPUT
         add(
             "plan",
             "plan",
             "回应规划",
-            build_plan_prompt([], plan_input, user, judgment_instruction=instruction),
-            system(),
+            build_plan_prompt(
+                [], plan_input, user, include_instructions=False, judgment_instruction=instruction
+            ),
+            plan_system(judgment_instruction=instruction),
         )
         add(
             "plan",
             "plan_review",
             "回应规划 · 回复再审",
-            build_plan_prompt(_HISTORY, _INPUT, user, review_reason="〔再审理由〕"),
-            system(),
+            build_plan_prompt(
+                _HISTORY, _INPUT, user, include_instructions=False, review_reason="〔再审理由〕"
+            ),
+            plan_system(),
         )
         add(
             "plan",
@@ -240,6 +277,7 @@ def build_prompt_scenes(
                 _HISTORY,
                 plan_input,
                 user,
+                include_instructions=False,
                 judgment_instruction=instruction,
                 with_agenda=True,
                 with_interests=True,
@@ -248,7 +286,14 @@ def build_prompt_scenes(
                 with_expressions=True,
                 heuristic_recall=automatic,
             ),
-            system(rich=True),
+            plan_system(
+                rich=True,
+                with_agenda=True,
+                with_interests=True,
+                with_recall=True,
+                with_expressions=True,
+                judgment_instruction=instruction,
+            ),
         )
         add(
             "plan",
@@ -258,11 +303,18 @@ def build_prompt_scenes(
                 _HISTORY,
                 plan_input,
                 user,
+                include_instructions=False,
                 with_agenda=True,
                 with_recall=True,
                 judgment_instruction=instruction,
             ),
-            system(rich=True, contact=True),
+            plan_system(
+                rich=True,
+                contact=True,
+                with_agenda=True,
+                with_recall=True,
+                judgment_instruction=instruction,
+            ),
         )
         incoming = [sample(3, ActorType.PERSON, _INPUT)]
         reply_history = [
@@ -346,13 +398,18 @@ def build_prompt_scenes(
                 [],
                 plan_input,
                 user,
+                include_instructions=False,
                 judgment_instruction=instruction,
                 with_recall=True,
                 jargon=jargon,
                 with_expressions=True,
                 heuristic_recall=automatic,
             ),
-            system(),
+            plan_system(
+                with_recall=True,
+                with_expressions=True,
+                judgment_instruction=instruction,
+            ),
         )
         add(
             "reply",

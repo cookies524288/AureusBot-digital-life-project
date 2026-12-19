@@ -251,7 +251,12 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                         working_context = next(
                             line for line in text.splitlines() if line.startswith('{"精选消息"')
                         )
-                        assert len(working_context) > NATURAL_RECALL_LIMIT
+                        activity_context = next(
+                            line
+                            for line in text.splitlines()
+                            if line.startswith('{"自我时间线说明"')
+                        )
+                        assert len(working_context) + len(activity_context) > NATURAL_RECALL_LIMIT
                         items = json.loads(working_context)["精选消息"]
                         assert [(item["source_kind"], item["content"]) for item in items] == [
                             ("inbox", QUESTION),

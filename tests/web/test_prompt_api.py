@@ -20,15 +20,16 @@ from aureus.common.config import ConfigError
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import ReplyLength, build_prompt_scenes, registered_templates
 from aureus.heartbeat.context import (
-    build_attention_drift_block,
     build_diary_prompt,
     build_exploration_prompt,
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
     build_judgment_instruction,
     build_plan_prompt,
+    build_plan_static_instructions,
     build_reply_request,
     build_system_context,
+    replyer_system_context,
 )
 from aureus.heartbeat.language_requests import build_expression_quality
 from aureus.heartbeat.persona_growth import MaterialLine, build_prompt
@@ -41,6 +42,7 @@ from aureus.organs import (
     PromptStore,
     PromptTemplate,
     assemble_messages,
+    join_prompt,
     organ_tasks,
 )
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
@@ -172,12 +174,13 @@ def test_planner_preview_follows_judgment_settings(
         response = rig.client.get("/api/organs/planner/prompt-preview")
         assert response.status_code == 200
         scenes = {scene["id"]: scene["messages"] for scene in response.json()["scenes"]}
+        system_text = scenes["plan"][0]["content"]
         prompt = scenes["plan"][1]["content"]
         assert ("记录序号 〔当前消息记录号〕" in prompt) is enabled
-        assert (build_judgment_instruction(0, not roleplay) in prompt) is enabled
-        assert ("toward_me" in prompt) is enabled
-        assert "toward_me" not in scenes["initiative_plan"][1]["content"]
-        assert "toward_me" not in scenes["plan_review"][1]["content"]
+        assert (build_judgment_instruction(0, not roleplay) in system_text) is enabled
+        assert ("toward_me" in system_text) is enabled
+        assert "toward_me" not in scenes["initiative_plan"][0]["content"]
+        assert "toward_me" not in scenes["plan_review"][0]["content"]
         judge = rig.client.get("/api/organs/judge/prompt-preview").json()
         assert all(not scene["id"].startswith("judge") for scene in judge["scenes"])
         catalog = rig.client.get("/api/prompts").json()
@@ -200,7 +203,7 @@ def test_retired_judge_override_preserves_active_customizations(tmp_path: Path) 
         "plan_task": "修改规划要求",
     }
     plan = build_prompt_scenes("planner", {"plan"}, IDENTITY, NOW)[0]
-    prompt = assemble_messages(plan.request, store)[1]["content"]
+    prompt = assemble_messages(plan.request, store)[0]["content"]
     assert "旧指令" not in prompt and "修改规划要求" in prompt and "toward_me" in prompt
 
 
@@ -253,26 +256,31 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
     reply = build_system_context(
         IDENTITY, NOW, None, UTC, include_behavior_style=False, initiative_note="主动触发样本"
     )
-    reply = build_reply_request(
-        "replyer",
-        [],
-        [_record(3, "当前说话人", "当前材料")],
-        user,
-        UTC,
-        system_context=reply,
-        attention_drift=build_attention_drift_block(AttentionDriftConfig()),
-    ).system_context
+    reply = replyer_system_context(reply, AttentionDriftConfig())
     exploration, exploration_system = build_exploration_prompt(
         "探索材料", WebPage("https://example.test/", "页面标题样本", "网页正文样本", False)
     )
     # 这里传入普通运行材料，使用正式构造函数及适配器；预览来自真实网页端点。
+    plan_judgment = build_judgment_instruction(5, True)
+    plan_tools = planner_tools(PlannerToolOptions(), slimming=True)
+    plan_system = join_prompt(
+        [
+            full,
+            build_plan_static_instructions(tools=plan_tools, judgment_instruction=plan_judgment),
+        ]
+    )
     cases = {
         "plan": _request(
             "planner",
             build_plan_prompt(
-                [], incoming, user, UTC, judgment_instruction=build_judgment_instruction(5, True)
+                [],
+                incoming,
+                user,
+                UTC,
+                include_instructions=False,
+                judgment_instruction=plan_judgment,
             ),
-            full,
+            plan_system,
         ),
         "initiative_first": _request(
             "planner", build_initiative_plan_prompt([], user, ["主动原因样本"], UTC), full
@@ -410,7 +418,7 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
     if enabled:
         assert set(schemas["query_memory"]["required"]) == {"keywords", "monologue"}
         assert schemas["query_memory"]["properties"]["keywords"]["maxItems"] == 3
-    for text in (messages[1]["content"], captured["messages"][1]["content"]):
+    for text in (messages[0]["content"], captured["messages"][1]["content"]):
         assert "toward_me" in text
         assert "发言必须通过reply工具" in text
         assert "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。" in text
@@ -459,7 +467,7 @@ async def test_save_invalid_reset_restart_and_upgrade_share_the_live_default(
     saved = client.put(f"/api/prompts/{instruction}", json={"source": "简短一点，保留 $$。"})
     assert saved.json()["customized"]
     await organ.process(request)
-    assert fake.calls[-1]["messages"][-1]["content"].endswith("简短一点，保留 $。")
+    assert "简短一点，保留 $。" in fake.calls[-1]["messages"][0]["content"]
     assert "简短一点，保留 $。" in client.get("/api/organs/replyer/prompt-preview").text
 
     before = path.read_bytes()
@@ -472,20 +480,20 @@ async def test_save_invalid_reset_restart_and_upgrade_share_the_live_default(
     )
     assert path.read_bytes() == before
     await organ.process(request)
-    assert fake.calls[-1]["messages"][-1]["content"].endswith("简短一点，保留 $。")
+    assert "简短一点，保留 $。" in fake.calls[-1]["messages"][0]["content"]
     restarted = PromptStore(path, registered_templates())
-    assert assemble_messages(request, restarted)[-1]["content"].endswith("简短一点，保留 $。")
+    assert "简短一点，保留 $。" in assemble_messages(request, restarted)[0]["content"]
 
     deleted = client.delete(f"/api/prompts/{instruction}").json()
     assert deleted["source"] == default and not deleted["customized"]
     assert tomllib.loads(path.read_text(encoding="utf-8")) == {"reply_length": "短一点 $length。"}
     await organ.process(request)
-    assert fake.calls[-1]["messages"][-1]["content"].endswith(default)
+    assert default in fake.calls[-1]["messages"][0]["content"]
     scenes = client.get("/api/organs/replyer/prompt-preview").json()["scenes"]
     reply = next(scene for scene in scenes if scene["id"] == "reply")
-    assert reply["messages"][-1]["content"].endswith(default)
+    assert default in reply["messages"][0]["content"]
     restarted = PromptStore(path, registered_templates())
-    assert assemble_messages(request, restarted)[-1]["content"].endswith(default)
+    assert default in assemble_messages(request, restarted)[0]["content"]
 
     updated = PromptTemplate(instruction, "发言要求", "升级后维护的默认文字。")
     installed = tuple(

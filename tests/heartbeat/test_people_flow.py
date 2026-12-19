@@ -26,7 +26,7 @@ from aureus.heartbeat import (
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.people_context import format_people_context_group
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganRequest, OrganResponse, assemble_messages
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
@@ -408,12 +408,13 @@ async def test_another_person_gets_a_reply_and_the_user_is_not_addressed(
 
     assert rig.replies_to(STRANGER) == ["嗯。"]
     request = rig.organs.requests[-1]
-    assert "不是你的用户" in request.system_context
-    assert f"{CHANNEL}:{STRANGER}" in request.system_context
-    assert "称呼对方“阿明”" not in request.system_context
-    assert "套话" in request.system_context
+    system_text = assemble_messages(request)[0]["content"]
+    assert "不是你的用户" in system_text
+    assert f"{CHANNEL}:{STRANGER}" in system_text
+    assert "称呼对方“阿明”" not in system_text
+    assert "套话" in system_text
     history, references = dialogue_text(request).split('{"精选消息":', 1)
-    assert USER_SECRET not in request.system_context + history
+    assert USER_SECRET not in system_text + history
     assert USER_SECRET in references
     assert all(USER_SECRET not in text for text in rig.replies_to(STRANGER))
 
@@ -423,7 +424,7 @@ async def test_the_user_still_gets_the_user_context(made: list[Rig], tmp_path: P
     rig.say(USER_ID, "早", TrustLevel.VERIFIED_USER)
     await rig.settle()
 
-    context = rig.organs.requests[-1].system_context
+    context = assemble_messages(rig.organs.requests[-1])[0]["content"]
     assert "你称呼对方“阿明”" in context
     assert "不是你的用户" not in context
 

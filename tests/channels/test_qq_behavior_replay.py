@@ -83,7 +83,7 @@ class ReplayOrgan:
         self.calls.append((self.clock.now(), request, text))
         if request.context["task"] == "plan":
             response = plan_response(request, text)
-            if "toward_me" in request.prompt:
+            if "toward_me" in request.system_context or "toward_me" in request.prompt:
                 [action] = response.tool_calls
                 action.arguments["judgment"] = json.loads(self.judgment)
             return response
@@ -920,8 +920,10 @@ async def test_imported_memory_and_edited_prompts_in_group_replay(
             )
             assert "Preserve this personality." in system["content"]
             content = "\n".join(row["content"] or "" for row in conversation)
-            instruction = "待回应的群消息：\n" if task == "plan" else "请按当前群聊内容回复。"
-            assert instruction in content and question in content
+            if task == "plan":
+                assert "待回应的群消息：\n" in content and question in content
+            else:
+                assert "请按当前群聊内容回复。" in system["content"] and question in content
             assert (memory.text in content) is hits
             assert ("来源 episodes/" in content) is hits
             if task == "plan":

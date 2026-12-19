@@ -319,7 +319,9 @@ async def test_prompt_measurement_tags_stay_stable_across_system_suffix_changes(
 
 @pytest.mark.asyncio
 async def test_anthropic_stream_does_not_mutate_caller_tools_or_messages() -> None:
-    config = _make_config("anthropic", "claude-sonnet-4-20250514", base_url="https://fixture.invalid")
+    config = _make_config(
+        "anthropic", "claude-sonnet-4-20250514", base_url="https://fixture.invalid"
+    )
     route = config.routes_for("planner")[0]
     seen: list[dict[str, Any]] = []
 
@@ -328,7 +330,9 @@ async def test_anthropic_stream_does_not_mutate_caller_tools_or_messages() -> No
 
         async def _stream() -> AsyncIterator[Any]:
             yield SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="ok"), finish_reason="stop")],
+                choices=[
+                    SimpleNamespace(delta=SimpleNamespace(content="ok"), finish_reason="stop")
+                ],
                 usage=None,
             )
 

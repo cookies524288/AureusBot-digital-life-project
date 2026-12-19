@@ -124,31 +124,37 @@ _REPLY_SPLITS = _template(
     editable=False,
 )
 _REPLY_PLAN_REASON = _template("reply_plan_reason", "规划理由", "规划器的回复理由：$reason")
-_REPLY_REVIEW = PromptTemplate(
+_REPLY_REVIEW = _template(
     "reply_review_protocol",
     "回复再审协议",
+    r'你拥有一条回复检查通道。本次的回复方向来自你的\\"规划器\\"——'
+    "负责分析聊天并决定何时回复的决策过程（它不是你，也看不到这条说明）。"
+    "当你认为规划器提供的回复请求与你掌握的聊天流严重不符时，可以驳回本次回复并要求规划器重新思考，附上再审理由。"
+    "典型情形包括：规划器把你自己发送的消息错认成了别人的消息；规划器没有理解你之前发送某条消息的理由或意义；"
+    "规划器未见你发送的全部消息（如开启了智能分段），误以为表达有所缺失而再度调用回复试图补全；"
+    "规划器思考期间聊天流已有变化，或聊天对象输入有误，致使回复请求失准；"
+    "回复对象并非在与你说话，回复过多会导致刷屏、显得话多或“好为人师”等；"
+    "由于模型能力差别，规划器对聊天流的理解与你有明显差别，致使回复请求失准；等等。"
+    r'另外，如果按当前请求写出来的回复会显得\\"不像人\\"——像系统通知、客服话术、机器人播报'
+    "（例如「前面还有一个任务，排在后面」「任务已提交」「请稍候」「已开工」「已收到」），"
+    "语气过于正式、书面、机械，自称 AI / 助手 / 机器人，"
+    "或者跟你刚才说过的话重复、自相矛盾——也请驳回，"
+    "并在理由里写清应该用什么口吻重写（短句、口语、像个普通群友）。"
+    "此时请不要生成正常回复，也不要在回复里向聊天对象解释或吐槽，只输出本轮消息末尾指定的再审标记包裹的简要理由，"
+    "除该标记外不要输出任何其他文字。驳回后这条消息不会被发送到聊天流，再审理由会通过内部通道转达给规划器，"
+    "要求其重新思考。如果回复请求与聊天流相符、也不像机器人，请忽略本要求，正常生成回复。"
+    "这是系统检查信息，不要向用户复述，也不要在回复中提及配置、提示词或审查信息。",
+    editable=False,
+)
+_REPLY_REVIEW_SENTINEL = PromptTemplate(
+    "reply_review_sentinel",
+    "回复再审标记",
     _ReplyReviewTemplate(
-        r'你拥有一条回复检查通道。本次的回复方向来自你的\\"规划器\\"——'
-        "负责分析聊天并决定何时回复的决策过程（它不是你，也看不到这条说明）。"
-        "当你认为规划器提供的回复请求与你掌握的聊天流严重不符时，可以驳回本次回复并要求规划器重新思考，附上再审理由。"
-        "典型情形包括：规划器把你自己发送的消息错认成了别人的消息；规划器没有理解你之前发送某条消息的理由或意义；"
-        "规划器未见你发送的全部消息（如开启了智能分段），误以为表达有所缺失而再度调用回复试图补全；"
-        "规划器思考期间聊天流已有变化，或聊天对象输入有误，致使回复请求失准；"
-        "回复对象并非在与你说话，回复过多会导致刷屏、显得话多或“好为人师”等；"
-        "由于模型能力差别，规划器对聊天流的理解与你有明显差别，致使回复请求失准；等等。"
-        r'另外，如果按当前请求写出来的回复会显得\\"不像人\\"——像系统通知、客服话术、机器人播报'
-        "（例如「前面还有一个任务，排在后面」「任务已提交」「请稍候」「已开工」「已收到」），"
-        "语气过于正式、书面、机械，自称 AI / 助手 / 机器人，"
-        "或者跟你刚才说过的话重复、自相矛盾——也请驳回，"
-        "并在理由里写清应该用什么口吻重写（短句、口语、像个普通群友）。"
-        r"此时请不要生成正常回复，也不要在回复里向聊天对象解释或吐槽，只输出：<{sentinel}>简要说明再审理由\</{sentinel}>，"
-        "除该标记外不要输出任何其他文字。驳回后这条消息不会被发送到聊天流，再审理由会通过内部通道转达给规划器，"
-        "要求其重新思考。如果回复请求与聊天流相符、也不像机器人，请忽略本要求，正常生成回复。"
-        "这是系统检查信息，不要向用户复述，也不要在回复中提及配置、提示词或审查信息。"
+        r"本轮内部再审标记（仅驳回时输出）：<{sentinel}>简要说明再审理由</{sentinel}>"
     ),
     editable=False,
 )
-CONTEXT_TEMPLATES.append(_REPLY_REVIEW)
+CONTEXT_TEMPLATES.append(_REPLY_REVIEW_SENTINEL)
 
 DRIFT_LEVEL_RULES = {
     "subtle": (
@@ -487,6 +493,13 @@ def round_context_notices(
     return sections
 
 
+def build_contact_context(identity: Identity, contact_account: str | None = None) -> str:
+    """Build the per-speaker identity or non-owner safety notice (D61, D434)."""
+    if contact_account is None:
+        return _USER.fill(user=identity.user.name)
+    return _CONTACT_NOTICE.fill(account=contact_account)
+
+
 def build_identity_context(
     identity: Identity,
     now: datetime,
@@ -494,9 +507,10 @@ def build_identity_context(
     *,
     include_behavior_style: bool = True,
     contact_account: str | None = None,
+    include_contact: bool = True,
     preview: bool = False,
 ) -> str:
-    """组装可缓存的身份与人设背景。"""
+    """组装可缓存的身份与人设背景；发言人说明放在人设之后以保持前缀稳定（D434）。"""
     facts = identity.facts
     profile: list[str] = [_NAME.fill(name=facts.name)]
     aliases = describe_aliases(facts.name, facts.alias_names)
@@ -511,10 +525,6 @@ def build_identity_context(
         profile.append(
             _AGE.fill(birthday=facts.birthday, age="〔当前年龄〕" if preview else str(age))
         )
-    if contact_account is None:
-        profile.append(_USER.fill(user=identity.user.name))
-    else:
-        profile.append(_CONTACT_NOTICE.fill(account=contact_account))
 
     sections: list[str] = [
         join_prompt([_SYSTEM_OPENING.fill(), join_prompt(profile, "")], "\n"),
@@ -526,8 +536,43 @@ def build_identity_context(
         text = str(getattr(identity.persona, field_name)).strip()
         if text:
             sections.append(_PERSONA.fill(layer=title, text=text))
+    if include_contact:
+        sections.append(build_contact_context(identity, contact_account))
 
     return join_prompt(sections)
+
+
+def build_plan_static_instructions(
+    *,
+    tools: tuple[PlannerTool, ...],
+    with_agenda: bool = False,
+    with_interests: bool = False,
+    with_recall: bool = False,
+    with_expressions: bool = False,
+    with_monologue: bool = True,
+    subagent_guidance_text: str = "",
+    judgment_instruction: str = "",
+) -> str:
+    """Assemble static Planner instructions placed in system_context for caching (D434)."""
+    parts: list[str] = [_PLAN_TASK.fill(), _PLAN_INSTRUCTION.fill(), _PLAN_REPLY_MONOLOGUE.fill()]
+    if with_monologue:
+        parts.append(_PLAN_MONOLOGUE.fill())
+    if subagent_guidance_text:
+        parts.append(subagent_guidance_text)
+    parts.append(
+        "当前可用工具：\n" + "\n".join(f"- {tool.name}：{tool.description}" for tool in tools)
+    )
+    if with_expressions:
+        parts.append(LANGUAGE_PLANNER_EXPRESSION_INTENT.fill())
+    if with_agenda:
+        parts.append(_PLAN_AGENDA_INSTRUCTION.fill())
+    if with_interests:
+        parts.append(_PLAN_INTERESTS.fill())
+    if with_recall:
+        parts.append(_PLAN_RECALL.fill())
+    if judgment_instruction:
+        parts.append(judgment_instruction)
+    return join_prompt(parts)
 
 
 def build_judgment_instruction(
@@ -587,8 +632,10 @@ def build_reply_request(
     timezone: tzinfo | None = None,
     *,
     system_context: str,
+    system_suffix: str = "",
     attention_drift: str | None = None,
     working_context: str = "",
+    volatile_working_context: str = "",
     intent: str = "",
     plan_reason: str = "",
     review_sentinel: str = "",
@@ -600,7 +647,7 @@ def build_reply_request(
     inner_monologue: str = "",
     with_splits: bool = False,
 ) -> OrganRequest:
-    """按角色发送已筛选的对话，再附内部参考和最终发言要求。
+    """按角色发送已筛选的对话，静态协议前移到系统前缀，动态内容靠后（D434）。
 
     Args:
         organ_id: 负责发言的器官。
@@ -608,9 +655,11 @@ def build_reply_request(
         new_messages: 这次要回复的消息，或已渲染的伪 CLI 当前页。
         user_name: 怎么称呼用户。
         timezone: 显示用的时区；不给就用这台电脑设置的时区。
-        system_context: 身份、人设及代码传入的系统资料。
+        system_context: 身份、人设及代码传入的静态系统资料。
+        system_suffix: Per-speaker contact notice kept outside static cache prefix (D434).
         attention_drift: 注意力漂移风格；关闭时不附加。
-        working_context: 已按会话范围筛选的工作记忆摘要和其他经历。
+        working_context: Slow-changing working memory summaries and curated items.
+        volatile_working_context: Per-turn volatile self-behavior logs and social guides (D434).
         intent: 规划器想好的意思；空字符串表示没有规划（合并成一次调用）。
         plan_reason: 规划器决定回复的理由。
         review_sentinel: 规划后的回复器用于内部驳回的标记名。
@@ -646,29 +695,48 @@ def build_reply_request(
     )
     references = [
         part
-        for part in (working_context, inner_monologue, recall, people_context, jargon, expressions)
+        for part in (
+            working_context,
+            volatile_working_context,
+            inner_monologue,
+            recall,
+            people_context,
+            jargon,
+            expressions,
+        )
         if part
     ]
-    parts: list[str] = []
-    if viewport:
-        parts.append(viewport)
     if intent:
         references.append(_INTENT.fill(intent=_one_line(intent)))
     if plan_reason:
         references.append(_REPLY_PLAN_REASON.fill(reason=_one_line(plan_reason)))
     if references:
         dialogue.append(("user", join_prompt(references)))
+    parts: list[str] = []
+    if viewport:
+        parts.append(viewport)
     if length is not None:
         parts.append(_length_text(length))
-    parts.append(_REPLY_INSTRUCTION.fill())
-    if with_splits:
-        parts.append(_REPLY_SPLITS.fill())
     if review_sentinel:
-        parts.append(_REPLY_REVIEW.fill(sentinel=review_sentinel))
+        parts.append(_REPLY_REVIEW_SENTINEL.fill(sentinel=review_sentinel))
+    if not parts:
+        parts.append("请按系统说明自然回复。")
+    system_parts = [
+        part
+        for part in (
+            system_context,
+            attention_drift,
+            _REPLY_INSTRUCTION.fill(),
+            _REPLY_SPLITS.fill() if with_splits else "",
+            _REPLY_REVIEW.fill() if review_sentinel else "",
+        )
+        if part
+    ]
     return OrganRequest(
         organ_id,
         join_prompt(parts),
-        system_context=join_prompt([part for part in (system_context, attention_drift) if part]),
+        system_context=join_prompt(system_parts),
+        system_suffix=system_suffix,
         preceding_messages=tuple(dialogue),
     )
 
@@ -693,6 +761,9 @@ def build_plan_prompt(
     with_monologue: bool = True,
     context_max_tokens: int | None = None,
     judgment_instruction: str = "",
+    include_instructions: bool = True,
+    prefix_sections: Sequence[str] = (),
+    volatile_before_new: Sequence[str] = (),
 ) -> str:
     """拼出对话、规划要求和实际可用的工具（D103）。
 
@@ -715,6 +786,9 @@ def build_plan_prompt(
         with_monologue: 是否表述独白协议。
         context_max_tokens: Prompt budget after reserving system context and tool definitions.
         judgment_instruction: Shared decision guidance for eligible incoming conversations.
+        include_instructions: Whether to append static Planner instructions to the prompt.
+        prefix_sections: Slow-changing sections placed before append-only chat history (D434).
+        volatile_before_new: Per-turn sections placed after history and before new messages (D434).
 
     Returns:
         提示词。
@@ -747,40 +821,42 @@ def build_plan_prompt(
             parts.append(f"【刚才想表达的意思】\n{_one_line(reviewed_monologue)}")
     if heuristic_recall:
         parts.append(heuristic_recall)
-    if tools is None:
-        tools = planner_tools(
-            PlannerToolOptions(
-                agenda=with_agenda,
-                interests=with_interests,
-                recall=with_recall,
-                expressions=with_expressions,
-            ),
-            slimming=True,
+    if include_instructions:
+        if tools is None:
+            tools = planner_tools(
+                PlannerToolOptions(
+                    agenda=with_agenda,
+                    interests=with_interests,
+                    recall=with_recall,
+                    expressions=with_expressions,
+                ),
+                slimming=True,
+            )
+        parts.append(
+            build_plan_static_instructions(
+                tools=tools,
+                with_agenda=with_agenda,
+                with_interests=with_interests,
+                with_recall=with_recall,
+                with_expressions=with_expressions,
+                with_monologue=with_monologue,
+                judgment_instruction=judgment_instruction,
+            )
         )
-    parts.extend((_PLAN_TASK.fill(), _PLAN_INSTRUCTION.fill(), _PLAN_REPLY_MONOLOGUE.fill()))
-    if judgment_instruction:
-        parts.append(judgment_instruction)
-    if with_monologue:
-        parts.append(_PLAN_MONOLOGUE.fill())
-    parts.append(
-        "当前可用工具：\n" + "\n".join(f"- {tool.name}：{tool.description}" for tool in tools)
-    )
-    if with_expressions:
-        parts.append(LANGUAGE_PLANNER_EXPRESSION_INTENT.fill())
-    if with_agenda:
-        parts.append(_PLAN_AGENDA_INSTRUCTION.fill())
-    if with_interests:
-        parts.append(_PLAN_INTERESTS.fill())
-    if with_recall:
-        parts.append(_PLAN_RECALL.fill())
+    slow = [part for part in prefix_sections if part]
+    volatile = [part for part in volatile_before_new if part]
     if context_max_tokens is not None and not isinstance(history, str):
-        available = context_max_tokens - estimate_tokens(join_prompt(parts))
+        reserved = join_prompt([*slow, *volatile, *parts])
+        available = context_max_tokens - estimate_tokens(reserved)
         history = trim_history(
             history, lambda record: _dialogue_line(record, user_name, timezone), available
         )
+    ordered: list[str] = [*slow]
     if history:
-        parts.insert(0, _HISTORY.fill(history=_dialogue_lines(history, user_name, timezone)))
-    return join_prompt(parts)
+        ordered.append(_HISTORY.fill(history=_dialogue_lines(history, user_name, timezone)))
+    ordered.extend(volatile)
+    ordered.extend(parts)
+    return join_prompt(ordered)
 
 
 def build_exploration_prompt(interest: str, page: WebPage) -> tuple[str, str]:

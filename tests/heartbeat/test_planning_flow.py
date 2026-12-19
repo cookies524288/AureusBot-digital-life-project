@@ -219,8 +219,8 @@ async def test_normal_tier_replies_with_monologue_even_when_history_is_off(
     planner, replyer = rig.organs.requests
     assert all(r.purpose is CallPurpose.USER_REPLY for r in rig.organs.requests)
     assert planner.model_preference is ModelPreference.PREFERRED
-    assert "# Using your tools" in planner.prompt
-    assert "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。" in planner.prompt
+    assert "# Using your tools" in planner.system_context
+    assert "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。" in planner.system_context
     [reply_tool] = [tool for tool in planner.tools if tool.name == "reply"]
     assert "monologue" in reply_tool.parameters["required"]
     assert "reply_reference" not in reply_tool.parameters["properties"]
@@ -263,7 +263,7 @@ def review_reply(form: str) -> Callable[[OrganRequest], str]:
         assert match is not None
         sentinel = match.group(1)
         assert "【本次回复的内心独白】" in dialogue_text(request)
-        assert f"\\</{sentinel}>" in request.prompt
+        assert f"</{sentinel}>" in request.prompt
         return form.format(sentinel=sentinel, reason=REVIEW_REASON)
 
     return respond
@@ -437,7 +437,7 @@ async def test_group_prompt_keeps_speaker_persona_and_silence(
         replyer_messages = assemble_messages(rig.organs.requests[1])
         assert "句子短。" in replyer_messages[0]["content"]
         assert "少打断。" not in replyer_messages[0]["content"]
-        assert "不要加名字或时间前缀" in replyer_messages[-1]["content"]
+        assert "不要加名字或时间前缀" in replyer_messages[0]["content"]
     else:
         assert rig.organ_ids() == ["planner"]
 

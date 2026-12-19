@@ -10,7 +10,7 @@ from functools import partial
 
 from aureus.common import MemoryConfig
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
-from aureus.heartbeat.context import build_plan_prompt
+from aureus.heartbeat.context import build_plan_prompt, build_plan_static_instructions
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import (
     ConversationCapabilities,
@@ -484,12 +484,24 @@ class ConversationPlanning:
         if options.viewport_enabled or job.navigation_call is not None:
             tools += navigation_tools((), lobby=False)
         visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
+        with_monologue = self._config.inner_monologue_enabled and not job.subagent_callback_text
+        judgment = job.judgment_instruction if not review_reason or job.target_builder else ""
         context_parts = [job.full_context]
         if defer_tools and (directory := tool_directory(tools)):
             context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
+        context_parts.append(
+            build_plan_static_instructions(
+                tools=visible_tools,
+                with_agenda=options.agenda,
+                with_interests=options.interests,
+                with_recall=options.recall,
+                with_expressions=options.expressions,
+                with_monologue=with_monologue,
+                subagent_guidance_text=subagent_guidance({tool.name for tool in visible_tools}),
+                judgment_instruction=judgment,
+            )
+        )
         planner_context = join_prompt(context_parts)
-        with_monologue = self._config.inner_monologue_enabled and not job.subagent_callback_text
-        judgment = job.judgment_instruction if not review_reason or job.target_builder else ""
         schema_tokens = sum(
             estimate_tokens(
                 json.dumps(
@@ -538,6 +550,45 @@ class ConversationPlanning:
             notes = PlannerSessionNotes(
                 self._session_settings, job.session_scope, job.messages, self._call
             )
+        slow_sections = [
+            part
+            for part in (job.working_context, job.open_loops_prompt, job.session_context)
+            if part
+        ]
+        volatile_sections = [
+            part
+            for part in (
+                job.activity_context,
+                self._last_tool_summary,
+                social_context,
+                job.subagent_callback_text,
+                native.target_guide(plus_one=plus_one) if native is not None else "",
+            )
+            if part
+        ]
+        if mention_prompt := _mention_pull_prompt(job):
+            volatile_sections.append(mention_prompt)
+            if trace is not None:
+                trace.mention_pull = job.mention_pull
+                trace.other_mention_count = job.other_mention_count
+        if is_recheck:
+            cause = {
+                "reminder": "定时提醒到期",
+                "wait": "之前决定等待，现在到点回看",
+                "followup": "上次回复已送达，现检查有无新内容",
+            }[timed.kind if timed is not None else "wait"]
+            volatile_sections.append(
+                f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
+                "不重复上次答复；可以沉默，不能自行再排回看。"
+            )
+            if timed and timed.note:
+                volatile_sections.append("意图：" + json.dumps(timed.note, ensure_ascii=False))
+        if trace and trace.owner_nudge:
+            trace.used_platform_history = True
+            volatile_sections.append(
+                "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
+                + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
+            )
         prompt = build_plan_prompt(
             () if viewport_mode else job.history,
             viewport_messages(
@@ -557,46 +608,16 @@ class ConversationPlanning:
             reviewed_monologue=reviewed_monologue,
             tools=visible_tools,
             with_monologue=with_monologue,
+            include_instructions=False,
+            prefix_sections=slow_sections,
+            volatile_before_new=volatile_sections,
             context_max_tokens=self._config.planner_context_max_tokens
-            - estimate_tokens(planner_context + social_context)
+            - estimate_tokens(planner_context + job.contact_context)
             - schema_tokens,
             judgment_instruction=judgment,
             target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
             with_session_notes=options.session_notes,
         )
-        additions = [
-            job.working_context,
-            job.open_loops_prompt,
-            self._last_tool_summary,
-            subagent_guidance({tool.name for tool in visible_tools}),
-            social_context,
-            job.session_context,
-            job.subagent_callback_text,
-            native.target_guide(plus_one=plus_one) if native is not None else "",
-        ]
-        if mention_prompt := _mention_pull_prompt(job):
-            additions.append(mention_prompt)
-            if trace is not None:
-                trace.mention_pull = job.mention_pull
-                trace.other_mention_count = job.other_mention_count
-        if is_recheck:
-            cause = {
-                "reminder": "定时提醒到期",
-                "wait": "之前决定等待，现在到点回看",
-                "followup": "上次回复已送达，现检查有无新内容",
-            }[timed.kind if timed is not None else "wait"]
-            additions.append(
-                f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
-                "不重复上次答复；可以沉默，不能自行再排回看。"
-            )
-            if timed and timed.note:
-                additions.append("意图：" + json.dumps(timed.note, ensure_ascii=False))
-        if trace and trace.owner_nudge:
-            trace.used_platform_history = True
-            additions.append(
-                "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
-                + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
-            )
         trigger = planning_trigger(
             job.messages, self._clock.now(), job.navigation_opened, is_recheck
         )
@@ -606,7 +627,6 @@ class ConversationPlanning:
             task="plan",
             prompt=join_prompt(
                 [
-                    *additions,
                     prompt,
                     job.dynamic_context,
                     job.planner_emotion_context,
@@ -616,6 +636,7 @@ class ConversationPlanning:
                 ]
             ),
             system_context=planner_context,
+            system_suffix=job.contact_context,
         )
         request = replace(request, stream=self._config.planner_message_steering)
         run = job.planner_run if not review_reason else None
@@ -659,9 +680,18 @@ class ConversationPlanning:
                 target.track(current_hits)
                 return content, (words, current_hits)
 
+        frozen_brief: str | None = None
+
         async def call_planner(request: OrganRequest) -> OrganResponse:
+            nonlocal frozen_brief
             request = await self._context._with_vision(job, request)
-            block = await self._recall.brief_profiles(job, recall, len(heuristic_recall))
+            current_brief = await self._recall.brief_profiles(job, recall, len(heuristic_recall))
+            if not request.tool_history:
+                frozen_brief = current_brief
+            elif frozen_brief is not None and current_brief != frozen_brief:
+                # Freeze Round-1 prompt bytes on tool loops; abort on profile change (D401, D434).
+                raise _SummaryRecallChangedError()
+            block = frozen_brief if frozen_brief is not None else current_brief
             if block:
                 request = replace(request, prompt=join_prompt([request.prompt, block]))
             await self._recall._require_current_recall(job, recall)
