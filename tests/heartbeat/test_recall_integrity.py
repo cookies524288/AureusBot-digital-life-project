@@ -1,5 +1,6 @@
 """D401 recall budgets and profile freshness through the heartbeat."""
 
+import re
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import replace
@@ -33,9 +34,16 @@ def _enable_vectors(env: MemoryEnv, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("activities", "query"), [(1, False), (9, False), (15, False), (15, True)])
+@pytest.mark.parametrize(
+    ("activities", "query", "retain"),
+    [(1, False, None), (9, False, None), (15, False, None), (15, True, None), (15, True, 15)],
+)
 async def test_busy_turn_preserves_natural_recall(
-    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, activities: int, query: bool
+    env: MemoryEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    activities: int,
+    query: bool,
+    retain: int | None,
 ) -> None:
     _enable_vectors(env, monkeypatch)
     paragraph = MemorySource("fixture", "memory", "paragraphs", (1,))
@@ -44,14 +52,19 @@ async def test_busy_turn_preserves_natural_recall(
     env.index.publish([HistoricalMemory(paragraph, passage), HistoricalMemory(fact, fact_text)])
     if not query:
         env.organs.keywords = None
-    rig = env.build(MemoryConfig(heuristic_max_results=2))
+    heartbeat = HeartbeatConfig(focus_activity_retain=retain) if retain is not None else None
+    rig = env.build(MemoryConfig(heuristic_max_results=2), heartbeat=heartbeat)
     store = rig.focus_memory_store
     assert store is not None
-    for _ in range(activities - len(store.activities())):
-        store.add_activity("tool", "reply", scope_label=None, now=env.clock.now())
-    assert len(store.activities()) == activities
+    markers = [f"activity-{index}" for index in range(activities)]
+    for marker in markers:
+        store.add_activity("tool", marker, scope_label=None, now=env.clock.now())
+    assert [row["summary"] for row in store.activities(limit=activities)] == markers
+    assert [row["summary"] for row in store.activities()] == markers[-10:]
     await env.exchange(rig)
     first, *continued, reply = env.organs.requests
+    for request in env.organs.requests:
+        assert re.findall(r"activity-\d+", dialogue_text(request)) == markers[-(retain or 10) :]
     assert passage in dialogue_text(first) and fact_text in dialogue_text(first)
     assert passage in dialogue_text(reply)
     assert (fact_text in dialogue_text(reply)) is query

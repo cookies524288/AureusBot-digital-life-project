@@ -2,12 +2,15 @@
 
 import asyncio
 import logging
+from typing import Never
+from unittest.mock import ANY, AsyncMock
 
 import pytest
 
 from aureus.heartbeat import round_timing
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
     PlannerToolLoopConfig,
@@ -34,6 +37,7 @@ async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
     requests: list[OrganRequest] = []
     actions: list[PlannerAction] = []
     timing = round_timing.RoundTiming(queued_at=now)
+    activity = AsyncMock()
 
     async def call(request: OrganRequest) -> OrganResponse:
         requests.append(request)
@@ -54,6 +58,7 @@ async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
         actions=actions,
         loop_config=PlannerToolLoopConfig(budget_seconds=0.01),
         tool_timing=timing,
+        subagent_dispatch=SubagentDispatch(record_activity=activity),
     )
     assert plan is None and recalled is None
     assert len(requests) == 2
@@ -67,6 +72,8 @@ async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
     )
     assert timing.tools_snapshot()[0]["status"] == "failed"
     assert timing.tools_snapshot()[0]["reason"] == "工具时间预算已用完"
+    assert [a.status for a in actions if a.action == "query_memory"] == ["requested", "failed"]
+    activity.assert_awaited_once_with("query_memory", "failed", ANY)
 
 
 @pytest.mark.asyncio
@@ -78,6 +85,8 @@ async def test_tool_own_timeout_is_not_budget_expiry() -> None:
         raise TimeoutError("合成工具自身超时")
 
     actions: list[PlannerAction] = []
+    activity = AsyncMock()
+    timing = round_timing.RoundTiming(queued_at=round_timing.timing_now())
     with pytest.raises(TimeoutError, match="合成工具自身超时"):
         await dispatch_planner_tools(
             OrganRequest("planner", "合成来信"),
@@ -85,9 +94,15 @@ async def test_tool_own_timeout_is_not_budget_expiry() -> None:
             call,
             retrieve,
             actions=actions,
+            subagent_dispatch=SubagentDispatch(record_activity=activity),
+            tool_timing=timing,
             loop_config=PlannerToolLoopConfig(budget_seconds=20),
         )
     assert actions[-1].reason == "查询失败"
+    assert [action.status for action in actions] == ["requested", "failed"]
+    [tool] = timing.tools_snapshot()
+    assert tool["status"] == "failed"
+    activity.assert_awaited_once_with("query_memory", "failed", ANY)
 
 
 @pytest.mark.asyncio
@@ -374,15 +389,29 @@ async def test_bounded_tool_measurements_keep_queries_before_terminal_tool(monke
 
 
 @pytest.mark.asyncio
-async def test_cancelled_query_does_not_remain_requested(monkeypatch):
+@pytest.mark.parametrize(
+    "invocation",
+    [
+        _query("query"),
+        ToolCall("scroll_page", "scroll", {"direction": "older"}),
+        ToolCall("qq_send_face", "face", {"face_id": 14}),
+        _REPLY,
+    ],
+    ids=["recall", "navigation", "native", "monologue"],
+)
+async def test_cancelled_query_does_not_remain_requested(
+    monkeypatch: pytest.MonkeyPatch, invocation: ToolCall
+) -> None:
     now = 1.0
     monkeypatch.setattr(round_timing, "monotonic", lambda: now)
     timing = round_timing.RoundTiming(queued_at=now)
+    actions: list[PlannerAction] = []
+    activity = AsyncMock()
 
-    async def call(_request):
-        return OrganResponse("planner", "", tool_calls=(_query("query"),))
+    async def call(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", tool_calls=(invocation,))
 
-    async def retrieve(_words, _limit):
+    async def interrupt(*_args: object) -> Never:
         nonlocal now
         now += 0.5
         raise asyncio.CancelledError
@@ -390,14 +419,54 @@ async def test_cancelled_query_does_not_remain_requested(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await dispatch_planner_tools(
             OrganRequest("planner", "合成来信"),
-            planner_tools(PlannerToolOptions(recall=True)),
+            planner_tools(PlannerToolOptions(recall=True, qq_conversation="private"))
+            + navigation_tools((), lobby=False),
             call,
-            retrieve,
-            loop_config=PlannerToolLoopConfig(),
+            interrupt,
+            actions=actions,
+            subagent_dispatch=SubagentDispatch(
+                navigate=interrupt, native=interrupt, record_activity=activity
+            ),
+            record_monologue=interrupt,
+            loop_config=PlannerToolLoopConfig(budget_seconds=20),
             tool_timing=timing,
         )
     [tool] = timing.tools_snapshot()
-    assert (tool["status"], tool["duration_ms"]) == ("failed", 500)
+    assert (tool["action"], tool["status"], tool["duration_ms"]) == (
+        invocation.name,
+        "cancelled",
+        500,
+    )
+    assert [(a.action, a.status) for a in actions] == [
+        (invocation.name, "requested"),
+        (invocation.name, "cancelled"),
+    ]
+    activity.assert_awaited_once_with(invocation.name, "cancelled", ANY)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_activity_write_keeps_the_completed_tool() -> None:
+    actions: list[PlannerAction] = []
+    timing = round_timing.RoundTiming(queued_at=round_timing.timing_now())
+    activity = AsyncMock(side_effect=asyncio.CancelledError)
+
+    async def call(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("planner", "", tool_calls=(_REPLY,))
+
+    with pytest.raises(asyncio.CancelledError):
+        await dispatch_planner_tools(
+            OrganRequest("planner", "合成来信"),
+            planner_tools(PlannerToolOptions()),
+            call,
+            AsyncMock(),
+            actions=actions,
+            subagent_dispatch=SubagentDispatch(record_activity=activity),
+            tool_timing=timing,
+        )
+    [tool] = timing.tools_snapshot()
+    assert tool["status"] == "completed"
+    assert [action.status for action in actions] == ["requested", "completed"]
+    activity.assert_awaited_once_with("reply", "completed", ANY)
 
 
 def test_planner_tool_loop_config_defaults_match_d158() -> None:
