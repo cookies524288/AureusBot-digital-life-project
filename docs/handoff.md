@@ -10,6 +10,8 @@ The maintainer accepted [3.267](tasks/3.267.md) (`90c5577e`, D432) on 2026-12-19
 
 The maintainer accepted [3.268](tasks/3.268.md) (`3c42e118`, D433) on 2026-12-19. Preserve the arrival-time group check, full route, soft-clear rolling summary, and local history and self-behavior records across both clear commands.
 
+[3.269](tasks/3.269.md) (D434) is in progress to optimize LLM prompt-cache hit rates without changing behavior.
+
 Separate pre-existing regressions on both 90c5577e and the current tree concern D432's 10-entry default (two cases in test_recall_integrity.py) and subagent task arguments visible in self-behavior (six cases in test_delegated_recall.py). See the task review.
 
 ## Pending observations
