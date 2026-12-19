@@ -31,6 +31,12 @@ internal static class SupervisorChild
 {
     private static int Main(string[] args)
     {
+        if (File.Exists("fixture-owner.txt"))
+        {
+            Console.WriteLine("AUREUS_WEB_ATTACH=" + File.ReadAllText("fixture-owner.txt")
+                + " http://127.0.0.1:38415/");
+            return 0;
+        }
         const string counter = "fixture-starts.txt";
         int generation = File.Exists(counter) ? int.Parse(File.ReadAllText(counter)) + 1 : 1;
         File.WriteAllText(counter, generation.ToString());

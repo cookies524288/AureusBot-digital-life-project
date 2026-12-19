@@ -40,7 +40,8 @@ requestAnimationFrame(() => requestAnimationFrame(firstFrame => {
       if (state === 'ready' && performance.now() - firstFrame >= minimumVisibleMs) {
         const destination = new URL(target);
         destination.searchParams.set('aureus-startup-at', startupAt);
-        location.replace(destination);
+        // Retain a cross-origin navigation boundary between console sessions (D435).
+        location.assign(destination);
         return;
       }
       setTimeout(poll, pollIntervalMs);

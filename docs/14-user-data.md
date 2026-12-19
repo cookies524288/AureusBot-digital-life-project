@@ -51,6 +51,8 @@ In a source checkout, the data root defaults to `aureus_home/` in the project ro
 
 **Received attachments:** Xiaodou can read text documents from the same conversation, as well as the contents of DOCX, XLSX, and PPTX files. Reading PDFs with a text layer requires `pdftotext` to be available locally; only the first eight pages are read, without OCR. Extracting video frames at specific times and audio clips requires `ffmpeg`. Document excerpts are limited to 2,000 characters. Macros are not run, external links are not followed, and if decoding fails, the filename is not presented as though it were the content. Text inside forwarded messages or sharing cards is treated as a quotation; web pages and video subtitles are not fetched automatically. To create a reminder, preserve an instruction, or send a delegated asset based on a quotation, send a separate request in your own words (you may quote the original message).
 
+**Desktop console (D435):** On Windows x64 the launcher loads the host-announced loopback URL in WebView2. A second launch activates the existing window. The desktop uses the same console assets and API as direct browser visits. Its browser profile lives in `cache/webview2/` under the selected data root. This local cache can contain session cookies and display preferences. It stays outside the [export allowlist](../aureus/core/portability.py). A browser has its own profile. The title bar folder button always opens the installation directory containing `Aureus.exe`, even when the data root is elsewhere.
+
 ## 3. Updating Software
 
 - The database uses Alembic revisions to record schema versions (D246/3.143). Use `aureus db current` to inspect the version read-only; after stopping the instance, `aureus db upgrade` can upgrade manually. Normal startup also checks and runs required migrations before opening each store. If the program encounters an unrecognized version, it refuses to continue and does not downgrade automatically. ZIP `format_version` is the export-bundle format version and is independent of the database version.
@@ -103,7 +105,7 @@ Goal: make the software easy to install, update, and move; keep user data self-c
 ### 6.4 Installation and Updates
 
 - Pin dependencies with uv (`uv.lock`). On a new machine, run `uv sync` to install dependencies, then initialize the data root.
-- On Windows, double-click `Aureus.exe` in the project root; the browser opens once the web server is listening. After logging in to the local web UI, the CLI is available from the sidebar. Closing the CLI window leaves the web UI running; enter `/quit` in the CLI to shut down Aureus. See [Windows launcher](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#windows-launcher).
+- On Windows x64, keep `scripts/webview2/` with the launcher and install the Microsoft Edge WebView2 Runtime. Double-click the root `Aureus.exe` for the desktop console. Closing the window hides it to the tray. Restore it by clicking the tray icon or launching again. To stop Aureus, use the tray Exit action or enter `/quit` in the CLI. Direct browser access remains available at the configured URL while the host runs. See [3.270](tasks/3.270.md).
 - Update software as described in section 3: do not touch the data root; back it up before migrating if its data version is behind.
 - Export/import as described in section 4: the data root is self-contained and can continue running after its export is imported on a new machine.
 

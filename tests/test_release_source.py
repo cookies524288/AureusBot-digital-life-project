@@ -22,6 +22,14 @@ INCLUDED = {
     "config/identity.example.toml",
     "scripts/build_console.py",
     "scripts/build-launcher.ps1",
+    "scripts/WindowsLauncher.manifest",
+    "scripts/DesktopRuntime.cs",
+    "scripts/DesktopWindow.cs",
+    "scripts/webview2/LICENSE.txt",
+    "scripts/webview2/NOTICE.txt",
+    "scripts/webview2/Microsoft.Web.WebView2.Core.dll",
+    "scripts/webview2/Microsoft.Web.WebView2.WinForms.dll",
+    "scripts/webview2/WebView2Loader.dll",
     "scripts/console_notices.py",
     "assets/logo/logo.svg",
     "aureus/web/static/console-NOTICES.txt",
@@ -37,6 +45,7 @@ INCLUDED = {
 }
 EXCLUDED = {
     "Aureus.exe",
+    "scripts/webview2/other.dll",
     "docs/notes.md",
     "config/private.toml",
     "aureus_home/test.py",

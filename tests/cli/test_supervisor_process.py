@@ -30,21 +30,6 @@ def compile_fixture(
     child = root / ".venv/Scripts/pythonw.exe"
     child.parent.mkdir(parents=True)
 
-    window = (scripts / "LauncherWindow.cs").read_text(encoding="utf-8")
-    external_browser = (
-        "var info = new ProcessStartInfo(url) { UseShellExecute = true };\n"
-        "        using (Process opened = Process.Start(info)) { }"
-    )
-    assert window.count(external_browser) == 1
-    window_path = root / "LauncherWindow.cs"
-    window_path.write_text(
-        window.replace(
-            external_browser,
-            'File.WriteAllText("fixture-status-url.txt", url);\n'
-            '        File.AppendAllText("fixture-openings.txt", url + Environment.NewLine);',
-        ),
-        encoding="utf-8",
-    )
     shared = [
         str(compiler),
         "/nologo",
@@ -65,7 +50,8 @@ def compile_fixture(
             f"/resource:{icon},Aureus.Tray.ico",
             f"/resource:{shell},Aureus.Startup.html",
             str(fixture),
-            str(window_path),
+            str(Path(__file__).with_name("desktop_window_fixture.cs")),
+            str(scripts / "LauncherWindow.cs"),
             *(
                 str(scripts / f"{name}.cs")
                 for name in (
@@ -85,6 +71,47 @@ def compile_fixture(
         )
         assert result.returncode == 0, (result.stdout + result.stderr).decode(errors="replace")
     return launcher
+
+
+def test_attached_desktop_handles_second_launch_until_owner_exits(tmp_path: Path) -> None:
+    launcher = compile_fixture(tmp_path)
+    owner = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        stdin=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    (tmp_path / "fixture-owner.txt").write_text(str(owner.pid), encoding="utf-8")
+    process = subprocess.Popen(
+        [str(launcher)], cwd=tmp_path, creationflags=subprocess.CREATE_NO_WINDOW
+    )
+    try:
+        visits = tmp_path / "fixture-navigations.txt"
+        openings = tmp_path / "fixture-openings.txt"
+        deadline = monotonic() + 10
+        while not visits.exists():
+            assert process.poll() is None and monotonic() < deadline
+            sleep(0.025)
+        subprocess.run(
+            [str(launcher)],
+            cwd=tmp_path,
+            timeout=10,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        while len(openings.read_text().splitlines()) < 2:
+            assert process.poll() is None and monotonic() < deadline
+            sleep(0.025)
+        assert visits.read_text().splitlines() == ["http://127.0.0.1:38415/"]
+        assert not (tmp_path / "fixture-error.txt").exists()
+        assert owner.stdin
+        owner.stdin.close()
+        assert owner.wait(timeout=5) == 0
+        assert process.wait(timeout=5) == 0
+    finally:
+        for child in (process, owner):
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
 
 
 def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) -> None:
@@ -132,7 +159,9 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
                     if (address := url()) and client.get(address + "?state").text.startswith(
                         "ready\nhttp://127.0.0.1:"
                     ):
-                        assert "#aureus-launcher=" in client.get(address + "?state").text
+                        assert (
+                            client.get(address + "?state").text == "ready\nhttp://127.0.0.1:12345/"
+                        )
                         break
                     sleep(0.025)
                 else:
@@ -207,6 +236,10 @@ def test_launcher_stops_after_five_crashes_and_retry_recovers(tmp_path: Path) ->
             assert len(list(tmp_path.glob("child-*.started"))) == 7
             original, reopened = openings.read_text(encoding="utf-8").splitlines()
             assert original == reopened
+            visits = (tmp_path / "fixture-navigations.txt").read_text().splitlines()
+            assert visits == ["http://127.0.0.1:12345/", "status", "status"] * 6 + [
+                "http://127.0.0.1:12345/"
+            ]
             assert not error_path.exists()
     finally:
         if process.poll() is None:

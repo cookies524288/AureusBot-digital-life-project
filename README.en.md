@@ -23,7 +23,11 @@ uv run aureus --home ./aureus_home init         # create the data root
 uv run aureus --home ./aureus_home chat --fake  # trial run with a fake organ: no model calls, no cost
 ```
 
-Source checkouts store user data in the project-root `aureus_home/` folder by default. Keep this folder when updating; moving the project also moves its data. Use `--home` or `AUREUS_HOME` to choose another location (see [docs/14-user-data.md](docs/14-user-data.md)). The web interface defaults to `http://127.0.0.1:28976`. To connect real models, see [docs/15-model-management.md](docs/15-model-management.md). The full check, `uv run python scripts/check.py`, covers formatting, types, architecture and tests; see the [development guide](docs/11-dev-guide.md) for the release workflow.
+After initialization on Windows x64, double-click `Aureus.exe` in the project root. The desktop console requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Closing the window hides it to the tray. Click the tray icon or launch again to restore it. Use Exit in the tray menu to stop Aureus.
+
+While Aureus runs, a browser can open the same console at [http://127.0.0.1:28976](http://127.0.0.1:28976) or the configured port. The desktop and browser maintain separate login sessions and local display preferences. The desktop title bar provides the installation folder, Back, Forward, and the source and license dialog. The browser keeps the dialog in its sidebar.
+
+Source checkouts store user data in the project-root `aureus_home/` folder by default. Keep this folder when updating; moving the project also moves its data. Use `--home` or `AUREUS_HOME` to choose another location (see [docs/14-user-data.md](docs/14-user-data.md)). To connect real models, see [docs/15-model-management.md](docs/15-model-management.md). The full check, `uv run python scripts/check.py`, covers formatting, types, architecture and tests; see the [development guide](docs/11-dev-guide.md) for the release workflow.
 
 The design documents are in Chinese only.
 

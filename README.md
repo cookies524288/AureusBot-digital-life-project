@@ -30,7 +30,11 @@ uv run aureus --home ./aureus_home chat --fake  # 用假器官试运行：不调
 uv run aureus lab list                         # 列出可离线运行的实验
 ```
 
-源码运行默认把用户数据放在项目根目录的 `aureus_home/`，移动整个项目即可一起带走；升级时保留这个文件夹。需要另存到其他位置时，可用 `--home` 或环境变量 `AUREUS_HOME` 指定，见 [docs/14-user-data.md](docs/14-user-data.md)。网页默认地址为 `http://127.0.0.1:28976`。接入真实模型见 [docs/15-model-management.md](docs/15-model-management.md)。
+在 Windows x64 上完成初始化后，双击根目录的 `Aureus.exe` 打开桌面控制台。需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。点右上角 × 会收起到托盘，单击托盘图标或再次双击启动器即可恢复。要完全关闭，请在托盘菜单选“退出”。
+
+运行期间也可以用浏览器访问 [http://127.0.0.1:28976](http://127.0.0.1:28976)，修改过端口时请使用实际端口。桌面端和网页端加载同一份界面，登录状态与本地外观偏好各自保存。桌面标题栏左侧依次是打开根目录、后退、前进和源码与许可。网页端在侧栏保留“源码与许可”入口。
+
+源码运行默认把用户数据放在项目根目录的 `aureus_home/`，移动整个项目即可一起带走；升级时保留这个文件夹。需要另存到其他位置时，可用 `--home` 或环境变量 `AUREUS_HOME` 指定，见 [docs/14-user-data.md](docs/14-user-data.md)。接入真实模型见 [docs/15-model-management.md](docs/15-model-management.md)。
 
 完整检查入口为 `uv run python scripts/check.py`，涵盖格式、类型、架构和测试；日常小步与最终发布的检查约定见[开发守则](docs/11-dev-guide.md)。
 

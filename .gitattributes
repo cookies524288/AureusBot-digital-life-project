@@ -3,3 +3,5 @@
 /docs/10-decisions.md text eol=crlf whitespace=trailing-space,space-before-tab,cr-at-eol
 /frontend/aureus-console/src/lib/generated/openapi.json text eol=lf
 /frontend/aureus-console/src/lib/generated/api-types.ts text eol=lf
+# Preserve the SDK's original notice and license bytes.
+/scripts/webview2/*.txt -text whitespace=cr-at-eol,-blank-at-eol

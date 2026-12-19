@@ -1,0 +1,263 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+/// <summary>Windows adapter for the shared console. Only the launcher can change the trusted origin.</summary>
+internal sealed class DesktopWindow : Form
+{
+    private const int CaptionStyle = 0x00C00000; // WS_CAPTION, retaining WS_THICKFRAME for native resizing.
+    private readonly WebView2 view = new WebView2 { Name = "consoleView", Dock = DockStyle.Fill };
+    private readonly string statusOrigin;
+    private readonly string statusUrl;
+    private string consoleOrigin;
+    private bool showingStatus = true;
+    private bool initialized;
+    private bool customCaption;
+    private FormWindowState restoreState = FormWindowState.Normal;
+
+    public DesktopWindow(Icon icon, string statusUrl)
+    {
+        Icon = icon;
+        Text = "AureusBot";
+        BackColor = Color.FromArgb(253, 246, 227);
+        StartPosition = FormStartPosition.CenterScreen;
+        Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        // The screen reports physical pixels. Scale the initial logical viewport before capping it.
+        using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero))
+        {
+            const float baseDpi = 96;
+            float scale = screen.DpiX / baseDpi;
+            MinimumSize = new Size(Math.Min((int)(640 * scale), area.Width), Math.Min((int)(480 * scale), area.Height));
+            Size = new Size(Math.Min((int)(1440 * scale), area.Width * 9 / 10),
+                Math.Min((int)(960 * scale), area.Height * 9 / 10));
+        }
+        statusOrigin = LocalOrigin(statusUrl);
+        this.statusUrl = statusUrl;
+        Controls.Add(view);
+        Shown += InitializeView;
+    }
+
+    // Match resolve_startup_home. Keep the browser profile outside the exported data set.
+    internal static string ProfileDirectory(string root)
+    {
+        string home = Environment.GetEnvironmentVariable("AUREUS_HOME");
+        if (String.IsNullOrWhiteSpace(home))
+        {
+            string pointer = Path.Combine(root, "aureus-home.txt");
+            if (!File.Exists(pointer))
+                home = Path.Combine(root, "aureus_home");
+            else
+            {
+                home = File.ReadAllText(pointer, new UTF8Encoding(false, true)).Trim();
+                if (!Directory.Exists(home))
+                    throw new DirectoryNotFoundException("请在 aureus-home.txt 中填写现有数据根目录的绝对路径。");
+            }
+        }
+        else
+        {
+            home = home.Trim();
+            if (home == "~" || home.StartsWith(@"~\") || home.StartsWith("~/"))
+                home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + home.Substring(1);
+        }
+        if (Path.GetPathRoot(home).Length < 3)
+            throw new ArgumentException("Aureus 数据根目录必须是绝对路径。");
+        return Path.Combine(home, "cache", "webview2");
+    }
+
+    private async void InitializeView(object sender, EventArgs args)
+    {
+        try
+        {
+            string profile = ProfileDirectory(AppDomain.CurrentDomain.BaseDirectory);
+            var environment = await CoreWebView2Environment.CreateAsync(null, profile);
+            if (IsDisposed) return;
+            await view.EnsureCoreWebView2Async(environment);
+            if (IsDisposed) return;
+            var core = view.CoreWebView2;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+            core.Settings.IsNonClientRegionSupportEnabled = true;
+            core.NavigationStarting += NavigationStarting;
+            core.NewWindowRequested += NewWindowRequested;
+            core.WebMessageReceived += MessageReceived;
+            core.ContentLoading += delegate { SetCustomCaption(false); };
+            // NavigationStarting admits only the status server and the host-announced console.
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if (self === top && location.hostname === '127.0.0.1' && location.origin !== '"
+                + statusOrigin + "') window.__AUREUS_DESKTOP__ = true;");
+            if (IsDisposed) return;
+            initialized = true;
+            core.Navigate(statusUrl);
+        }
+        catch (Exception error)
+        {
+            if (IsDisposed) return;
+            view.Visible = false;
+            Controls.Add(new Label {
+                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+                Text = "桌面控制台初始化失败。请检查 Microsoft Edge WebView2 运行时和数据目录权限，"
+                    + "从托盘退出后重试。\n" + error.Message
+            });
+            Restore();
+        }
+    }
+
+    private static string LocalOrigin(string url)
+    {
+        Uri uri;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttp
+            || uri.Host != "127.0.0.1" || uri.UserInfo.Length != 0)
+            throw new ArgumentException("控制台地址必须是本机 HTTP 地址。");
+        return uri.GetLeftPart(UriPartial.Authority);
+    }
+
+    internal static bool IsConsoleUrl(string origin, string url)
+    {
+        Uri uri;
+        return origin != null && Uri.TryCreate(url, UriKind.Absolute, out uri)
+            && uri.Scheme == Uri.UriSchemeHttp && uri.Host == "127.0.0.1"
+            && uri.UserInfo.Length == 0 && uri.GetLeftPart(UriPartial.Authority) == origin;
+    }
+
+    internal static bool IsExternalLink(string url, bool userInitiated)
+    {
+        Uri uri;
+        return userInitiated && Uri.TryCreate(url, UriKind.Absolute, out uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && uri.UserInfo.Length == 0;
+    }
+
+    public void SetConsoleUrl(string url)
+    {
+        consoleOrigin = LocalOrigin(url);
+    }
+
+    public void ShowStatus()
+    {
+        consoleOrigin = null;
+        showingStatus = true;
+        if (initialized) view.CoreWebView2.Navigate(statusUrl);
+    }
+
+    private void NavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+        if (IsConsoleUrl(statusOrigin, args.Uri))
+        {
+            // A browser shortcut must not reopen an earlier startup or supervisor page.
+            args.Cancel = !showingStatus;
+            return;
+        }
+        if (IsConsoleUrl(consoleOrigin, args.Uri))
+        {
+            showingStatus = false;
+            return;
+        }
+        args.Cancel = true;
+        if (IsExternalLink(args.Uri, args.IsUserInitiated && !args.IsRedirected))
+            OpenShellTarget(args.Uri);
+    }
+
+    private void NewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs args)
+    {
+        args.Handled = true;
+        if (IsExternalLink(args.Uri, args.IsUserInitiated))
+            OpenShellTarget(args.Uri);
+    }
+
+    private void OpenShellTarget(string target)
+    {
+        try
+        {
+            using (Process opened = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })) { }
+        }
+        catch (Win32Exception error)
+        {
+            BeginInvoke(new Action(delegate {
+                MessageBox.Show(this, error.Message, "无法打开", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }));
+        }
+    }
+
+    private void MessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (!IsConsoleUrl(consoleOrigin, args.Source) || !IsConsoleUrl(consoleOrigin, view.CoreWebView2.Source))
+            return;
+        // Accept only the fixed string messages from the top-level document.
+        switch (args.WebMessageAsJson)
+        {
+            case "\"ready\"":
+                SetCustomCaption(true);
+                PublishState();
+                break;
+            case "\"open-root\"":
+                OpenShellTarget(AppDomain.CurrentDomain.BaseDirectory);
+                break;
+            case "\"minimize\"":
+                WindowState = FormWindowState.Minimized;
+                break;
+            case "\"toggle-maximize\"":
+                WindowState = WindowState == FormWindowState.Maximized
+                    ? FormWindowState.Normal : FormWindowState.Maximized;
+                break;
+            case "\"hide\"":
+                Hide();
+                break;
+        }
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams parameters = base.CreateParams;
+            if (customCaption) parameters.Style &= ~CaptionStyle;
+            return parameters;
+        }
+    }
+
+    private void SetCustomCaption(bool enabled)
+    {
+        if (customCaption == enabled) return;
+        customCaption = enabled;
+        UpdateStyles();
+    }
+
+    private void PublishState()
+    {
+        if (customCaption && initialized && !Disposing && IsConsoleUrl(consoleOrigin, view.CoreWebView2.Source))
+            view.CoreWebView2.PostWebMessageAsString(WindowState == FormWindowState.Maximized ? "maximized" : "restored");
+    }
+
+    protected override void OnResize(EventArgs args)
+    {
+        base.OnResize(args);
+        if (WindowState == FormWindowState.Minimized || restoreState == WindowState) return;
+        restoreState = WindowState;
+        PublishState();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs args)
+    {
+        if (args.CloseReason == CloseReason.UserClosing)
+        {
+            args.Cancel = true;
+            Hide();
+        }
+        base.OnFormClosing(args);
+    }
+
+    public void Restore()
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = restoreState;
+        Activate();
+    }
+}

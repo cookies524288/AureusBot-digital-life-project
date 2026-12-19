@@ -7,6 +7,7 @@ using System.Drawing;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -46,8 +47,24 @@ internal static class WindowsLauncher
                     );
                     return 1;
                 }
+                DesktopRuntime.Initialize();
+                Application.EnableVisualStyles();
+                // One message loop owns the desktop across every host restart and attachment.
                 using (var window = new LauncherWindow())
-                    return Launch(args, root, python, window);
+                using (var context = new ApplicationContext())
+                {
+                    int result = 1;
+                    EventHandler start = null;
+                    start = async delegate
+                    {
+                        Application.Idle -= start;
+                        result = await Launch(args, root, python, window);
+                        context.ExitThread();
+                    };
+                    Application.Idle += start;
+                    Application.Run(context);
+                    return result;
+                }
             }
         }
         catch (Exception error)
@@ -57,7 +74,7 @@ internal static class WindowsLauncher
         }
     }
 
-    private static int Launch(string[] args, string root, string python, LauncherWindow window)
+    private static async Task<int> Launch(string[] args, string root, string python, LauncherWindow window)
     {
         try
         {
@@ -106,7 +123,7 @@ internal static class WindowsLauncher
                     {
                         var status = new ChildStatus();
                         requests.ResetBusy();
-                        RunTray(started, window, status, requests);
+                        await RunTray(started, window, status, requests);
                         started.WaitForExit();
                         if (status.Attached)
                         {
@@ -120,8 +137,7 @@ internal static class WindowsLauncher
                             using (owner)
                             {
                                 window.Ready(status.Url);
-                                owner.WaitForExit();
-                                window.Exited();
+                                await WaitForOwner(owner, window, requests);
                             }
                             return 0;
                         }
@@ -142,7 +158,7 @@ internal static class WindowsLauncher
                             if (decision.DelaySeconds > 0)
                             {
                                 window.ShowWaiting(CrashDetails(status), decision.DelaySeconds, true);
-                                string action = WaitForSupervisorAction(
+                                string action = await WaitForSupervisorAction(
                                     window,
                                     requests,
                                     supervisorClock,
@@ -150,7 +166,6 @@ internal static class WindowsLauncher
                                 );
                                 if (action == "stop")
                                 {
-                                    window.Exited();
                                     return 0;
                                 }
                             }
@@ -161,7 +176,7 @@ internal static class WindowsLauncher
                         if (decision.CrashLoop)
                         {
                             window.ShowCrashLoop(CrashDetails(status), true);
-                            string action = WaitForSupervisorAction(window, requests, supervisorClock, null);
+                            string action = await WaitForSupervisorAction(window, requests, supervisorClock, null);
                             if (action == "retry" || action == "restart")
                             {
                                 policy.Retry();
@@ -169,7 +184,6 @@ internal static class WindowsLauncher
                                 info.Arguments = arguments + " --restarted";
                                 continue;
                             }
-                            window.Exited();
                             return 0;
                         }
                         if (!ready && !requestedExit)
@@ -180,7 +194,6 @@ internal static class WindowsLauncher
                             );
                             return started.ExitCode == 0 ? 1 : started.ExitCode;
                         }
-                        window.Exited();
                         return requestedExit ? 0 : started.ExitCode;
                     }
                 }
@@ -193,11 +206,37 @@ internal static class WindowsLauncher
         }
     }
 
-    /// <summary>
-/// 等待倒计时或连续崩溃停止：处理状态页按钮、托盘菜单和命名管道请求。
-/// 返回 restart、retry、stop；null 表示倒计时正常结束。
-/// </summary>
-private static string WaitForSupervisorAction(
+    // The independently started owner keeps its own lifecycle. Only close the attached desktop.
+    private static async Task WaitForOwner(Process owner, LauncherWindow window, LauncherRequestQueue requests)
+    {
+        using (var menu = new ContextMenuStrip())
+        using (var tray = new NotifyIcon())
+        {
+            bool exit = false;
+            menu.Items.Add("打开桌面端").Click += delegate { window.Open(); };
+            menu.Items.Add("退出桌面端").Click += delegate { exit = true; };
+            tray.Icon = window.Icon;
+            tray.Text = "AureusBot";
+            tray.ContextMenuStrip = menu;
+            tray.MouseClick += delegate(object sender, MouseEventArgs args)
+            {
+                if (args.Button == MouseButtons.Left) window.Open();
+            };
+            tray.Visible = true;
+            while (!exit && !owner.HasExited)
+            {
+                LauncherCommand command;
+                while (requests.TryTake(out command))
+                {
+                    if (command == LauncherCommand.Open) window.Open();
+                    else exit = true;
+                }
+                await Task.Delay(SupervisorPollMilliseconds);
+            }
+        }
+    }
+
+    private static async Task<string> WaitForSupervisorAction(
         LauncherWindow window,
         LauncherRequestQueue requests,
         Stopwatch clock,
@@ -217,7 +256,6 @@ private static string WaitForSupervisorAction(
                 if (requested != null)
                     return requested;
             }
-            Application.DoEvents();
             string action;
             if (window.TryTakeAction(out action))
                 return action;
@@ -241,7 +279,7 @@ private static string WaitForSupervisorAction(
                     shown = remaining;
                 }
             }
-            Thread.Sleep(SupervisorPollMilliseconds);
+            await Task.Delay(SupervisorPollMilliseconds);
         }
     }
 
@@ -250,7 +288,7 @@ private static string WaitForSupervisorAction(
     {
         if (command == LauncherCommand.Open)
         {
-            window.OpenStatusPage();
+            window.Open();
             return null;
         }
         return command == LauncherCommand.Restart ? "restart" : "stop";
@@ -401,7 +439,7 @@ private static string WaitForSupervisorAction(
         catch (System.ComponentModel.Win32Exception) { }
     }
 
-    private static void RunTray(
+    private static async Task RunTray(
         Process process,
         LauncherWindow window,
         ChildStatus status,
@@ -411,23 +449,14 @@ private static string WaitForSupervisorAction(
         const string urlPrefix = "AUREUS_WEB_URL=";
         const string attachPrefix = "AUREUS_WEB_ATTACH=";
         const string errorPrefix = "AUREUS_WEB_ERROR=";
-        using (var context = new ApplicationContext())
-        using (var stream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("Aureus.Tray.ico"))
-        using (var icon = new Icon(stream))
-        using (var smallIcon = new Icon(icon, SystemInformation.SmallIconSize))
+        using (var smallIcon = new Icon(window.Icon, SystemInformation.SmallIconSize))
         using (var menuIcon = smallIcon.ToBitmap())
         using (var tray = new NotifyIcon())
         using (var menu = new ContextMenuStrip())
-        using (var timer = new System.Windows.Forms.Timer { Interval = 200 })
         {
             Stopwatch restartRequestedAt = null;
             Stopwatch exitRequestedAt = null;
-            Action openPage = delegate
-            {
-                string url = Volatile.Read(ref status.Url);
-                if (url != null && !process.HasExited)
-                    window.Open(url);
-            };
+            bool ready = false;
             Action beginRestart = delegate
             {
                 restartRequestedAt = Stopwatch.StartNew();
@@ -442,8 +471,8 @@ private static string WaitForSupervisorAction(
                 exitRequestedAt = Stopwatch.StartNew();
                 process.StandardInput.Close();
             };
-            var open = menu.Items.Add("打开主页面", menuIcon);
-            open.Click += delegate { openPage(); };
+            var open = menu.Items.Add("打开桌面端", menuIcon);
+            open.Click += delegate { window.Open(); };
             var restart = menu.Items.Add("重启");
             var exit = menu.Items.Add("退出");
             restart.Click += delegate
@@ -467,10 +496,11 @@ private static string WaitForSupervisorAction(
             tray.Icon = smallIcon;
             tray.Text = "AureusBot";
             tray.ContextMenuStrip = menu;
+            tray.Visible = true;
             tray.MouseClick += delegate(object sender, MouseEventArgs args)
             {
                 if (args.Button == MouseButtons.Left && open.Enabled)
-                    openPage();
+                    window.Open();
             };
             process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args)
             {
@@ -505,18 +535,13 @@ private static string WaitForSupervisorAction(
                 }
             };
             process.BeginOutputReadLine();
-            timer.Tick += delegate
+            while (!process.HasExited)
             {
-                if (process.HasExited)
-                {
-                    context.ExitThread();
-                    return;
-                }
                 LauncherCommand command;
                 while (requests.TryTake(out command))
                 {
                     if (command == LauncherCommand.Open)
-                        openPage();
+                        window.Open();
                     else if (command == LauncherCommand.Restart)
                     {
                         restart.Enabled = false;
@@ -546,14 +571,13 @@ private static string WaitForSupervisorAction(
                     status.KilledForExit = true;
                     KillProcessTree(process);
                 }
-                if (!tray.Visible && Volatile.Read(ref status.Url) != null && !status.Attached)
+                if (!ready && Volatile.Read(ref status.Url) != null && !status.Attached)
                 {
                     window.Ready(status.Url);
-                    tray.Visible = true;
+                    ready = true;
                 }
-            };
-            timer.Start();
-            Application.Run(context);
+                await Task.Delay(SupervisorPollMilliseconds);
+            }
         }
     }
 }
