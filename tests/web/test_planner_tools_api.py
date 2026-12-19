@@ -149,7 +149,13 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         catalog = rig.client.get(path).json()
         groups = {item["mode"]: item["tools"] for item in catalog["planner_tool_groups"]}
         group_tools = {tool["name"]: tool for tool in groups["qq_group"]}
-        assert set(group_tools) == {"reply", "qq_react", "qq_open_private_chat"}
+        assert set(group_tools) == {
+            "reply",
+            "qq_react",
+            "qq_open_private_chat",
+            "qq_group_ban",
+            "qq_group_kick",
+        }
         assert "mention_target" in group_tools["reply"]["parameters"]["properties"]
         assert {tool["name"] for tool in groups["qq_private"]} == {
             "qq_poke",

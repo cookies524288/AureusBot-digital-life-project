@@ -269,6 +269,8 @@ def _send_reply_part(
         "resend_image": "[重发原图]",
         "send_asset": "[已发送受托素材]",
         "plus_one": "[+1复读]",
+        "group_ban": "已执行群禁言操作。",
+        "group_kick": "已将指定成员移出群聊。",
     }
     content = text or (descriptions.get(action.kind, "") if action else "发送了表情。")
     key = (

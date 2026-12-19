@@ -20,6 +20,7 @@ from aureus.heartbeat.perception import (
     QQChatAction,
     TrustLevel,
 )
+from aureus.heartbeat.planner_arguments import normalize_tool_arguments
 from aureus.heartbeat.planner_tool_catalog import PlannerToolOptions, planner_tools
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.qq_native_actions import (
@@ -29,6 +30,8 @@ from aureus.heartbeat.qq_native_actions import (
 )
 from aureus.heartbeat.qq_native_tools import (
     QQFaceArguments,
+    QQGroupBanArguments,
+    QQGroupKickArguments,
     QQNativeRequest,
     QQOpenPrivateArguments,
     QQPlusOneArguments,
@@ -377,3 +380,147 @@ def test_encode_message_plus_one() -> None:
 
     with pytest.raises(ValueError):
         encode_message(replace(msg, content="   "), route)
+
+
+def test_group_moderation_tools_gated_by_group_admin() -> None:
+    def names(conv: str, admin: bool) -> set[str]:
+        return {
+            t.name
+            for t in planner_tools(
+                PlannerToolOptions(qq_conversation=conv, qq_group_admin=admin)  # type: ignore[arg-type]
+            )
+        }
+
+    assert {"qq_group_ban", "qq_group_kick"} <= names("group", True)
+    assert {"qq_group_ban", "qq_group_kick"}.isdisjoint(names("group", False))
+    assert {"qq_group_ban", "qq_group_kick"}.isdisjoint(names("private", True))
+    assert {"qq_group_ban", "qq_group_kick"}.isdisjoint(names("private", False))
+
+
+@pytest.mark.asyncio
+async def test_native_is_group_admin_handles_scope_and_errors(tmp_path: Path) -> None:
+    class AdminError(RuntimeError):
+        pass
+
+    async def send(_message: OutgoingMessage) -> str:
+        pytest.fail("不应发送")
+
+    async def verify(_key: ConversationKey, _user_id: str) -> str:
+        pytest.fail("不应核对成员")
+
+    async def is_friend(_user_id: str) -> bool:
+        pytest.fail("不应读取好友")
+
+    def open_private(_key: ConversationKey, _name: str, _count: int) -> str:
+        pytest.fail("不应切换会话")
+
+    async def ok_admin(group_id: str) -> bool:
+        assert group_id == "8000"
+        return True
+
+    async def not_admin(_group_id: str) -> bool:
+        return False
+
+    async def boom_admin(_group_id: str) -> bool:
+        raise AdminError("network down")
+
+    store = InboxStore(tmp_path / "test.db", ManualClock(NOW))
+    group_key = ConversationKey("qq", "9000", "group", "8000")
+    private_key = ConversationKey("qq", "9000", "private", "2100")
+
+    def make(key: ConversationKey, cb):
+        return QQNativeConversation(
+            QQNativePlatform(send, verify, is_friend, open_private, (AdminError,), None, cb),
+            store,
+            key,
+            VisibilityScope.GROUP if key.kind == "group" else VisibilityScope.PRIVATE,
+            MessageRoute("9000", key.kind, key.recipient_id, ""),
+            lambda: (),
+            lambda: True,
+            "Aureus",
+        )
+
+    assert await make(group_key, ok_admin).is_group_admin() is True
+    assert await make(group_key, not_admin).is_group_admin() is False
+    assert await make(group_key, None).is_group_admin() is False
+    assert await make(group_key, boom_admin).is_group_admin() is False
+    assert await make(private_key, ok_admin).is_group_admin() is False
+
+
+@pytest.mark.asyncio
+async def test_group_ban_and_kick_execution_and_validation(tmp_path: Path) -> None:
+    sent: list[OutgoingMessage] = []
+
+    async def send(message: OutgoingMessage) -> str:
+        sent.append(message)
+        return ""
+
+    async def verify(_key: ConversationKey, _user_id: str) -> str:
+        pytest.fail("不应额外核对")
+
+    async def is_friend(_user_id: str) -> bool:
+        pytest.fail("不应读取好友")
+
+    def open_private(_key: ConversationKey, _name: str, _count: int) -> str:
+        pytest.fail("不应切换会话")
+
+    store = InboxStore(tmp_path / "test.db", ManualClock(NOW))
+    platform = QQNativePlatform(send, verify, is_friend, open_private, ())
+    group = QQNativeConversation(
+        platform,
+        store,
+        ConversationKey("qq", "9000", "group", "8000"),
+        VisibilityScope.GROUP,
+        MessageRoute("9000", "group", "8000", "10"),
+        lambda: (),
+        lambda: True,
+        "Aureus",
+    )
+
+    ban_res = await group.run(
+        QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="2100", duration_seconds=600))
+    )
+    assert ban_res == QQNativeResult("completed", "已禁言该群成员 600 秒。")
+    assert sent[-1].qq_action == QQChatAction("group_ban", "2100", duration_seconds=600)
+
+    unban_res = await group.run(
+        QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="2100", duration_seconds=0))
+    )
+    assert unban_res == QQNativeResult("completed", "已解除该群成员禁言。")
+    assert sent[-1].qq_action == QQChatAction("group_ban", "2100", duration_seconds=0)
+
+    kick_res = await group.run(
+        QQNativeRequest(
+            "qq_group_kick", QQGroupKickArguments(user_id="2100", reject_add_request=True)
+        )
+    )
+    assert kick_res == QQNativeResult("completed", "已将该成员移出群聊。")
+    assert sent[-1].qq_action == QQChatAction("group_kick", "2100", reject_add_request=True)
+
+    self_ban = await group.run(
+        QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="9000", duration_seconds=60))
+    )
+    assert isinstance(self_ban, QQNativeResult) and self_ban.status == "rejected"
+
+    private = replace(
+        group,
+        key=ConversationKey("qq", "9000", "private", "2100"),
+        visibility=VisibilityScope.PRIVATE,
+        source=MessageRoute("9000", "private", "2100", "11"),
+    )
+    priv_ban = await private.run(
+        QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="2100", duration_seconds=60))
+    )
+    assert isinstance(priv_ban, QQNativeResult) and priv_ban.status == "rejected"
+
+
+def test_normalize_group_moderation_arguments() -> None:
+    ban = normalize_tool_arguments(
+        "qq_group_ban", {"user_id": 2100, "duration_seconds": "180"}
+    )
+    assert ban == {"user_id": "2100", "duration_seconds": 180}
+
+    kick = normalize_tool_arguments(
+        "qq_group_kick", {"user_id": 2100, "reject_add_request": "true"}
+    )
+    assert kick == {"user_id": "2100", "reject_add_request": True}

@@ -447,6 +447,11 @@ class ConversationPlanning:
                 job.qq_sender_name,
             )
         plus_one = await asyncio.to_thread(native.plus_one_target) if native is not None else None
+        group_admin = (
+            await native.is_group_admin()
+            if native is not None and key and key.kind == "group"
+            else False
+        )
         platform = self._capabilities.qzone
         options = replace(
             options,
@@ -457,6 +462,7 @@ class ConversationPlanning:
                 key.kind if native and key and key.kind in ("group", "private") else None
             ),
             qq_plus_one=plus_one is not None,
+            qq_group_admin=group_admin,
             qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
             session_notes=bool(
                 self._session_settings is not None

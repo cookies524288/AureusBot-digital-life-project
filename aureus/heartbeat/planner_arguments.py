@@ -50,6 +50,7 @@ _INT_FIELDS = frozenset(
         "face_id",
         "read_count",
         "image_number",
+        "duration_seconds",
         "seconds",
         "identifier",
         "id",
@@ -113,6 +114,8 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "qq_send_like": frozenset({"target_record_id", "user_id", "times", "monologue"}),
     "qq_open_private_chat": frozenset({"target_record_id", "user_id", "read_count", "monologue"}),
     "qq_plus_one": frozenset({"monologue"}),
+    "qq_group_ban": frozenset({"target_record_id", "user_id", "duration_seconds", "monologue"}),
+    "qq_group_kick": frozenset({"target_record_id", "user_id", "reject_add_request", "monologue"}),
     "qzone_browse_feeds": frozenset({"limit", "page", "include_read", "monologue"}),
     "qzone_like": frozenset({"feed_id", "unlike", "monologue"}),
     "qzone_post": frozenset({"source_id", "intent", "image_asset_ids", "monologue"}),
@@ -178,6 +181,8 @@ def normalize_tool_arguments(name: str, arguments: dict[str, Any]) -> dict[str, 
                 normalized[field] = _normalize_str_id(normalized[field], strip_str=True)
         if "emoji_id" in normalized:
             normalized["emoji_id"] = _normalize_emoji_id(normalized["emoji_id"])
+        if "reject_add_request" in normalized:
+            normalized["reject_add_request"] = _normalize_bool(normalized["reject_add_request"])
         return normalized
     if name == "qzone_browse_feeds" and "include_read" in normalized:
         normalized["include_read"] = _normalize_bool(normalized["include_read"])

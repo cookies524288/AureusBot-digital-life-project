@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| QQ group admin moderation tools | D431 | [3.266](tasks/3.266.md) |
 | Rolling-summary capacity, shutdown grace and label | D429 | [3.264](tasks/3.264.md) |
 | QQ native +1 repeat button tool | D430 | [3.265](tasks/3.265.md) |
 | Call details card, cancelled calls and standalone reranking | D427 | [3.262](tasks/3.262.md) |
@@ -203,3 +204,7 @@ Double the default rolling-summary budget from 500 target / 800 max characters t
 ### D430 · Expose QQ native +1 repeat button tool on consecutive identical messages (2026-12-19)
 
 Replicate the native QQ client `+1` repeat button as a `qq_plus_one` tool in `QQ_NATIVE_TOOLS`, available in both group and private QQ sessions whenever the current conversation has 2 or more consecutive identical incoming verified messages (same or different senders) within 300 seconds, with no intervening non-notice message (including outgoing or recalled). Reuse `repeat_signature()` for short plain text, native QQ faces, and single images, and re-verify the streak before sending. Text repeats use `QQChatAction("plus_one", target_id=...)` with per-target deduplication; face and image repeats reuse existing `face` and `resend_image` actions. Surface the prompt `(调用后按下复读，这个按钮让人有种想按下去的冲动)` in both the tool description and `QQNativeConversation.target_guide()`. See [3.265](tasks/3.265.md).
+
+### D431 · Gate QQ group ban and kick tools on live admin role verification (2026-12-19)
+
+OneBot v11 / SnowLuma supports `get_group_member_info(group_id, user_id=self_id, no_cache=True)` returning `role` (`owner`, `admin`, or `member`). Add `QQDirectory.is_group_admin()` (60-second cache per `(socket, group_id)`, invalidated on `group_admin` notices for `self_id` and role rejections) and expose `qq_group_ban` (requiring `duration_seconds` in `0..2592000`, where `0` unmutes) and `qq_group_kick` (optional `reject_add_request: bool = False`) only in QQ group chats where the bot is `owner` or `admin` and `chat_actions_enabled` is on. Re-verify both bot and target roles via `QQDesktop.member_role()` before calling `set_group_ban` / `set_group_kick`, refusing actions against `owner` or peer `admin` (when bot is not `owner`) and wrapping OneBot rejections with a permission hint. Do not add these two actions to `_recent_actions` so sequential mute/unmute/re-mute calls succeed. See [3.266](tasks/3.266.md).

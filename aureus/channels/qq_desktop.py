@@ -190,10 +190,10 @@ class QQDesktop:
         await self._member_name(socket, key, target)
         return target
 
-    async def _member_name(
+    async def _member_info(
         self, socket: ClientConnection, key: ConversationKey, target: str
-    ) -> str:
-        if key.kind != "group" or account_id(target) is None or target == key.account_id:
+    ) -> dict[str, object]:
+        if key.kind != "group" or account_id(target) is None:
             raise DesktopError(422, "不是当前群可选的成员。")
         data = await self._call(
             socket,
@@ -202,15 +202,42 @@ class QQDesktop:
             "核对群成员",
             preflight=True,
         )
-        nickname = data.get("nickname")
         if (
             account_id(data.get("group_id")) != key.recipient_id
             or account_id(data.get("user_id")) != target
-            or not isinstance(nickname, str)
-            or not nickname.strip()
         ):
             raise DesktopError(409, "QQ 没有确认对方仍是当前群成员，没有发送。")
+        return data
+
+    async def _member_name(
+        self, socket: ClientConnection, key: ConversationKey, target: str
+    ) -> str:
+        if target == key.account_id:
+            raise DesktopError(422, "不是当前群可选的成员。")
+        data = await self._member_info(socket, key, target)
+        nickname = data.get("nickname")
+        if not isinstance(nickname, str) or not nickname.strip():
+            raise DesktopError(409, "QQ 没有确认对方仍是当前群成员，没有发送。")
         return nickname.strip()
+
+    async def member_role(
+        self,
+        socket: ClientConnection,
+        key: ConversationKey,
+        target: str,
+        *,
+        require_other: bool = True,
+    ) -> str:
+        """Return the member's lowercased group role ('owner', 'admin', 'member', or '')."""
+        if require_other and target == key.account_id:
+            raise DesktopError(422, "不是当前群可选的成员。")
+        data = await self._member_info(socket, key, target)
+        if require_other:
+            nickname = data.get("nickname")
+            if not isinstance(nickname, str) or not nickname.strip():
+                raise DesktopError(409, "QQ 没有确认对方仍是当前群成员，没有发送。")
+        role = data.get("role")
+        return role.strip().lower() if isinstance(role, str) else ""
 
     async def verify_group_member(self, key: ConversationKey, target: str) -> str:
         """在当前会话和连接中核对群成员并返回昵称。"""

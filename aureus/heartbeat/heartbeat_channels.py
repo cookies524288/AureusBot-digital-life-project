@@ -170,10 +170,17 @@ def planner_tool_definitions(
                 options,
                 qq_conversation="group" if group else "private",
                 qq_plus_one=True,
+                qq_group_admin=group,
                 qq_profile_like=bool(platform and platform.qq.profile_like_enabled),
             )
         )
-        group_names = {"qq_react", "qq_open_private_chat", "reply"}
+        group_names = {
+            "qq_react",
+            "qq_open_private_chat",
+            "qq_group_ban",
+            "qq_group_kick",
+            "reply",
+        }
         tools = tuple(
             tool
             for tool in available

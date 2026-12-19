@@ -35,6 +35,42 @@ class QQDirectory:
         self._bot_account = bot_account
         self._allows = allows
         self._cache: dict[_Kind, tuple[ClientConnection, datetime, list[_Name]]] = {}
+        self._admin_cache: dict[str, tuple[ClientConnection, datetime, bool]] = {}
+
+    def invalidate_group_admin(self, group_id: str) -> None:
+        """Drop cached admin status for a group after a notice or role rejection."""
+        self._admin_cache.pop(group_id, None)
+
+    async def is_group_admin(self, group_id: str) -> bool:
+        """Return whether the connected bot account is owner or admin of the group."""
+        if account_id(group_id) is None:
+            return False
+        socket = self._transport.socket
+        if socket is None:
+            return False
+        now = self._clock.now()
+        cached = self._admin_cache.get(group_id)
+        if cached is not None and cached[0] is socket and now < cached[1]:
+            return cached[2]
+        try:
+            data = await self._transport.call(
+                socket,
+                "get_group_member_info",
+                {"group_id": group_id, "user_id": self._bot_account, "no_cache": True},
+            )
+        except (OneBotError, OSError, TimeoutError, WebSocketException):
+            return False
+        if self._transport.socket is not socket:
+            return False
+        if (
+            account_id(data.get("group_id")) != group_id
+            or account_id(data.get("user_id")) != self._bot_account
+        ):
+            return False
+        role = data.get("role")
+        is_admin = isinstance(role, str) and role.strip().lower() in {"owner", "admin"}
+        self._admin_cache[group_id] = (socket, self._clock.now() + _DIRECTORY_TTL, is_admin)
+        return is_admin
 
     async def list_available_groups(self) -> list[_Name]:
         """列出当前允许进入的群及主名称。"""

@@ -47,6 +47,7 @@ class ActionPeer(FakeOneBot):
         self.hold: asyncio.Event | None = None
         self.seen = asyncio.Event()
         self.on_member: Callable[[], None] | None = None
+        self.roles: dict[str, str] = {}
 
     async def send(self, remote: ServerConnection, **payload: Any) -> None:
         if payload.get("post_type") == "message":
@@ -68,12 +69,13 @@ class ActionPeer(FakeOneBot):
             elif method == "get_group_list":
                 data = [{"group_id": GROUP, "group_name": "合成群"}]
             elif method == "get_group_member_info":
-                if self.on_member:
+                if self.on_member and str(params["user_id"]) != str(ACCOUNT):
                     self.on_member()
                 data = {
                     "group_id": params["group_id"],
                     "user_id": params["user_id"],
                     "nickname": "" if self.bad_member else "群友",
+                    "role": self.roles.get(str(params["user_id"]), "member"),
                 }
             elif method == "get_msg":
                 data = self.originals.get(params["message_id"], {})
@@ -1068,3 +1070,102 @@ async def test_plus_one_end_to_end_replay_and_dedup(
 
         assert plus_one_target(store, KEY, VisibilityScope.GROUP) is None
         assert len(peer.writes) == 1
+
+
+async def test_group_moderation_role_gating_and_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer
+) -> None:
+    clock = ManualClock(START)
+    async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        # 1. Bot is regular member -> tools not exposed
+        peer.roles = {str(ACCOUNT): "member", str(SENDER): "member"}
+        await replay.receive(event(7801, SENDER, "hello", group=GROUP))
+        await replay.step()
+        first_tools = {tool.name for tool in replay.planner.calls[-1][1].tools}
+        assert {"qq_group_ban", "qq_group_kick"}.isdisjoint(first_tools)
+
+        # 2. Bot promoted to admin -> send group_admin notice to invalidate cache
+        await replay.fake.send(
+            replay.remote,
+            post_type="notice",
+            notice_type="group_admin",
+            sub_type="set",
+            self_id=ACCOUNT,
+            group_id=GROUP,
+            user_id=ACCOUNT,
+            time=int(clock.now().timestamp()),
+        )
+        peer.roles = {str(ACCOUNT): "admin", str(SENDER): "member", "20002": "admin"}
+        await replay.receive(event(7802, SENDER, "spam", group=GROUP))
+        await replay.step()
+        second_tools = {tool.name for tool in replay.planner.calls[-1][1].tools}
+        assert {"qq_group_ban", "qq_group_kick"} <= second_tools
+
+        # 3. Ban member for 120s
+        await replay.receive(event(7807, SENDER, "ban me", group=GROUP))
+        ban_detail = await native_step(
+            replay,
+            "qq_group_ban",
+            "completed",
+            user_id=str(SENDER),
+            duration_seconds=120,
+        )
+        assert ban_detail == "已禁言该群成员 120 秒。"
+        assert peer.writes[-1] == (
+            "set_group_ban",
+            {"group_id": GROUP, "user_id": SENDER, "duration": 120},
+        )
+
+        # 4. Unmute same member (must not be blocked by recent_actions dedup)
+        await replay.receive(event(7803, SENDER, "sorry", group=GROUP))
+        unban_detail = await native_step(
+            replay,
+            "qq_group_ban",
+            "completed",
+            user_id=str(SENDER),
+            duration_seconds=0,
+        )
+        assert unban_detail == "已解除该群成员禁言。"
+        assert peer.writes[-1] == (
+            "set_group_ban",
+            {"group_id": GROUP, "user_id": SENDER, "duration": 0},
+        )
+
+        # 5. Admin cannot ban another admin
+        await replay.receive(event(7804, SENDER, "admin?", group=GROUP))
+        refused = await native_step(
+            replay,
+            "qq_group_ban",
+            "failed",
+            user_id="20002",
+            duration_seconds=60,
+        )
+        assert "没有权限" in refused
+        assert len(peer.writes) == 2
+
+        # 6. Kick member with reject_add_request=True
+        await replay.receive(event(7805, SENDER, "bye", group=GROUP))
+        kick_detail = await native_step(
+            replay,
+            "qq_group_kick",
+            "completed",
+            user_id=str(SENDER),
+            reject_add_request=True,
+        )
+        assert kick_detail == "已将该成员移出群聊。"
+        assert peer.writes[-1] == (
+            "set_group_kick",
+            {"group_id": GROUP, "user_id": SENDER, "reject_add_request": True},
+        )
+
+        # 7. OneBot failure wraps with permission hint
+        peer.failure = "reject"
+        await replay.receive(event(7806, SENDER, "again", group=GROUP))
+        failed = await native_step(
+            replay,
+            "qq_group_ban",
+            "failed",
+            user_id=str(SENDER),
+            duration_seconds=60,
+        )
+        assert "没有权限" in failed

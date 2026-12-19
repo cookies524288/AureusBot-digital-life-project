@@ -703,6 +703,7 @@ def open_core(
                 heartbeat._navigation.open_private,
                 (OneBotError, DesktopError, DirectoryUnavailableError),
                 qzone.profile_like_receipt,
+                qq.is_group_admin,
             )
             heartbeat.enable_qq_actions(runtime.qq.chat_actions_enabled)
             heartbeat.set_chat_group_reader(qq.list_groups, is_owner=is_qq_owner)

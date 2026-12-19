@@ -17,6 +17,8 @@ type QQNativeName = Literal[
     "qq_send_like",
     "qq_open_private_chat",
     "qq_plus_one",
+    "qq_group_ban",
+    "qq_group_kick",
 ]
 
 
@@ -92,6 +94,25 @@ class QQPlusOneArguments(_ToolArguments):
     """按下 QQ 复读按钮 +1，不需要额外参数。"""
 
 
+class QQGroupBanArguments(QQMemberArguments):
+    """禁言或解除禁言当前群成员。"""
+
+    duration_seconds: int = Field(
+        ge=0,
+        le=2_592_000,
+        description="禁言时长（秒），0 表示解除禁言，最长 2592000 秒（30 天）。",
+    )
+
+
+class QQGroupKickArguments(QQMemberArguments):
+    """将当前群成员移出群聊。"""
+
+    reject_add_request: bool = Field(
+        default=False,
+        description="是否拒绝此人再次加群申请，默认 false。",
+    )
+
+
 @dataclass(frozen=True)
 class QQNativeRequest:
     """解析后的 QQ 工具请求，由当前会话执行。"""
@@ -108,6 +129,7 @@ class QQNativeTool:
     description: str
     arguments: type[_ToolArguments]
     group_only: bool = False
+    admin_only: bool = False
 
 
 QQ_NATIVE_TOOLS = (
@@ -133,6 +155,20 @@ QQ_NATIVE_TOOLS = (
         "qq_open_private_chat",
         "打开当前群内指定成员的私聊窗口。",
         QQOpenPrivateArguments,
+        True,
+    ),
+    QQNativeTool(
+        "qq_group_ban",
+        "禁言当前群内的指定成员，或将 duration_seconds 设为 0 以解除禁言（仅群管理员/群主可用）。",
+        QQGroupBanArguments,
+        True,
+        True,
+    ),
+    QQNativeTool(
+        "qq_group_kick",
+        "将当前群内的指定成员移出群聊（仅群管理员/群主可用）。",
+        QQGroupKickArguments,
+        True,
         True,
     ),
 )

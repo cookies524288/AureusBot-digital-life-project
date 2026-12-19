@@ -121,9 +121,11 @@ class QQChannel:
         )
         self.read_inbox_attachment = self.attachments.read
         directory = QQDirectory(self._transport, self._clock, config.account_id, self._allows_route)
+        self._directory = directory
         self.list_available_groups = directory.list_available_groups
         self.list_available_friends = directory.list_available_friends
         self.is_friend = directory.is_friend
+        self.is_group_admin = directory.is_group_admin
         self.verify_group_member = self.desktop.verify_group_member
         self._seen: OrderedDict[tuple[ConversationKey, str], None] = OrderedDict()
         self._recent_notices: OrderedDict[tuple[ConversationKey, str], Perception] = OrderedDict()
@@ -216,6 +218,15 @@ class QQChannel:
     async def _receive(self, payload: dict[str, Any]) -> None:
         notice = payload.get("post_type") == "notice"
         account = self._config.account_id
+        if (
+            notice
+            and payload.get("notice_type") == "group_admin"
+            and account_id(payload.get("self_id")) == account
+            and account_id(payload.get("user_id")) == account
+            and (admin_group := account_id(payload.get("group_id"))) is not None
+        ):
+            self._directory.invalidate_group_admin(admin_group)
+            return
         perception = (
             (
                 decode_poke_notice(payload, account)
@@ -919,13 +930,57 @@ class QQChannel:
                         method = "uploaded"
                 elif action.kind == "plus_one":
                     await asyncio.to_thread(original, action.target_id)
+                elif action.kind in {"group_ban", "group_kick"}:
+                    if key.kind != "group":
+                        raise OneBotError("群管理动作只能在群聊中执行。")
+                    target = account_id(action.target_id)
+                    if target is None or target == key.account_id:
+                        raise OneBotError("请选择当前群内的其他成员。")
+                    if action.source_message_id and (
+                        original(action.source_message_id).perception.sender_id != target
+                    ):
+                        raise OneBotError("动作对象不是消息来源")
+                    bot_role = await self.desktop.member_role(
+                        socket, key, key.account_id, require_other=False
+                    )
+                    if bot_role not in {"owner", "admin"}:
+                        self._directory.invalidate_group_admin(key.recipient_id)
+                        raise OneBotError("当前账号不是本群管理员，没有权限执行此操作。")
+                    target_role = await self.desktop.member_role(
+                        socket, key, target, require_other=True
+                    )
+                    if target_role == "owner" or (
+                        target_role == "admin" and bot_role != "owner"
+                    ):
+                        raise OneBotError("没有权限对群主或管理员执行此操作。")
+                    if action.kind == "group_ban":
+                        if not 0 <= action.duration_seconds <= 2_592_000:
+                            raise OneBotError("禁言时长必须在 0 到 2592000 秒之间。")
+                        method = "set_group_ban"
+                        params = {
+                            "group_id": int(key.recipient_id),
+                            "user_id": int(target),
+                            "duration": action.duration_seconds,
+                        }
+                    else:
+                        method = "set_group_kick"
+                        params = {
+                            "group_id": int(key.recipient_id),
+                            "user_id": int(target),
+                            "reject_add_request": bool(action.reject_add_request),
+                        }
             if method == "send_msg":
                 params = encode_message(message, route, image=image)
             if method != "uploaded":
                 if message.check_qq_source is not None and not await message.check_qq_source():
                     raise OneBotError("投递前原件或会话已失效")
                 authorize_send()
-                receipt = await self._transport.call(socket, method, params)
+                try:
+                    receipt = await self._transport.call(socket, method, params)
+                except OneBotError as error:
+                    if method in {"set_group_ban", "set_group_kick"}:
+                        raise OneBotError(f"没有权限或群管理操作失败：{error}") from error
+                    raise
                 if method == "send_msg":
                     identifier = message_id(receipt.get("message_id"))
                     if identifier is None:
@@ -952,7 +1007,9 @@ class QQChannel:
                     else "QQ 未确认这段回复投递成功。"
                 )
             return
-        if action_key is not None:
+        if action_key is not None and (
+            action is None or action.kind not in {"group_ban", "group_kick"}
+        ):
             self._recent_actions[action_key] = None
             if len(self._recent_actions) > _RECENT_MESSAGE_LIMIT:
                 self._recent_actions.popitem(last=False)

@@ -14,6 +14,8 @@ from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.qq_native_tools import (
     QQAssetArguments,
     QQFaceArguments,
+    QQGroupBanArguments,
+    QQGroupKickArguments,
     QQImageArguments,
     QQLikeArguments,
     QQMemberArguments,
@@ -50,6 +52,7 @@ class QQNativePlatform:
     like: (
         Callable[[str, int, frozenset[str], Callable[[], bool]], Awaitable[QQNativeResult]] | None
     ) = None
+    is_group_admin: Callable[[str], Awaitable[bool]] | None = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,15 @@ class QQNativeConversation:
     def plus_one_target(self) -> PlusOneTarget | None:
         """Return the current streak eligible for the QQ +1 repeat button, if any."""
         return plus_one_target(self.store, self.key, self.visibility)
+
+    async def is_group_admin(self) -> bool:
+        """Return whether the connected bot account is admin or owner in this group."""
+        if self.key.kind != "group" or self.platform.is_group_admin is None:
+            return False
+        try:
+            return bool(await self.platform.is_group_admin(self.key.recipient_id))
+        except self.platform.errors:
+            return False
 
     def target_guide(self, *, plus_one: PlusOneTarget | None = None) -> str:
         """显示当前窗口的 QQ 动作候选编号。"""
@@ -134,6 +146,15 @@ class QQNativeConversation:
             return QQNativeResult("rejected", str(error))
         except self.platform.errors as error:
             return QQNativeResult("failed", str(getattr(error, "detail", str(error))))
+        if action.kind == "group_ban":
+            detail = (
+                "已解除该群成员禁言。"
+                if action.duration_seconds == 0
+                else f"已禁言该群成员 {action.duration_seconds} 秒。"
+            )
+            return QQNativeResult("completed", detail)
+        if action.kind == "group_kick":
+            return QQNativeResult("completed", "已将该成员移出群聊。")
         detail = f"QQ 已确认动作，消息号 {receipt}。" if receipt else "QQ 已确认动作。"
         return QQNativeResult("completed", detail)
 
@@ -146,6 +167,30 @@ class QQNativeConversation:
         if request.name == "qq_poke" and isinstance(args, QQMemberArguments):
             target, source = await self._member(args, allow_private=True)
             return QQChatAction("poke", target, source_message_id=source)
+        if (
+            request.name == "qq_group_ban"
+            and isinstance(args, QQGroupBanArguments)
+            and self.key.kind == "group"
+        ):
+            target, source = await self._member(args, allow_private=False)
+            return QQChatAction(
+                "group_ban",
+                target,
+                source_message_id=source,
+                duration_seconds=args.duration_seconds,
+            )
+        if (
+            request.name == "qq_group_kick"
+            and isinstance(args, QQGroupKickArguments)
+            and self.key.kind == "group"
+        ):
+            target, source = await self._member(args, allow_private=False)
+            return QQChatAction(
+                "group_kick",
+                target,
+                source_message_id=source,
+                reject_add_request=args.reject_add_request,
+            )
         if isinstance(args, QQRecallArguments):
             return await self._recall(args)
         if isinstance(args, QQReactionArguments) and self.key.kind == "group":

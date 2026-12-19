@@ -4,16 +4,16 @@
 
 The maintainer accepted [3.257](tasks/3.257.md) on 2026-12-18 after the offline review at b6bcd928. [3.258](tasks/3.258.md) passed maintainer-authorized automated acceptance on 2026-12-18 under D422 and D423.
 
-On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424), [3.260](tasks/3.260.md) (`dd7c6576`, D425), [3.261](tasks/3.261.md) (`47f48355`, D426), [3.262](tasks/3.262.md) (D427), [3.263](tasks/3.263.md) (`f5911217`, D428), and [3.264](tasks/3.264.md) (`32f316bc`, D429).
+On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424), [3.260](tasks/3.260.md) (`dd7c6576`, D425), [3.261](tasks/3.261.md) (`47f48355`, D426), [3.262](tasks/3.262.md) (D427), [3.263](tasks/3.263.md) (`f5911217`, D428), [3.264](tasks/3.264.md) (`32f316bc`, D429), and [3.265](tasks/3.265.md) (`7dea2a10`, D430).
 
-[3.265](tasks/3.265.md) (D430) is implemented on `main` and awaiting maintainer acceptance:
-- Added `InboxStore.recent_non_notice()` and `plus_one_target()` to detect 2+ consecutive identical verified incoming QQ messages (same or different senders, within 300 seconds) for short plain text, native QQ faces, and single images.
-- Added `qq_plus_one` to `QQ_NATIVE_TOOLS` and `QQChatAction.kind`, dynamically exposed in both group and private QQ sessions only when a streak is active, with the prompt `(调用后按下复读，这个按钮让人有种想按下去的冲动)` in both the tool description and `target_guide()`.
-- `QQNativeConversation._plus_one()` re-verifies the streak before sending (`plus_one` for text with per-target deduplication, reusing `face` and `resend_image` for faces and single images).
+[3.266](tasks/3.266.md) (D431) is implemented on `main` and awaiting maintainer acceptance:
+- Added `QQDirectory.is_group_admin()` using OneBot v11 `get_group_member_info(group_id, user_id=self_id, no_cache=True)` with a 60-second cache per `(socket, group_id)` and invalidation on incoming `group_admin` notices for `self_id` or role rejections.
+- Added `qq_group_ban` (`duration_seconds` in `0..2592000`, `0` unmutes) and `qq_group_kick` (`reject_add_request: bool = False`) to `QQ_NATIVE_TOOLS`, gated by `group_only=True`, `admin_only=True`, and `PlannerToolOptions.qq_group_admin`.
+- `QQChannel._send()` re-verifies both bot and target roles via `QQDesktop.member_role()`, rejects actions against `owner` or peer `admin` (when bot is not `owner`), wraps OneBot rejections with a permission hint, and omits these two actions from `_recent_actions` so sequential mute/unmute/re-mute calls work.
 
 ## Pending observations
 
-- [3.265](tasks/3.265.md) (D430): restart root `Aureus.exe` and verify that when 2+ identical messages are sent in a QQ group or private chat (by the same or different users), Planner sees `qq_plus_one` with the `(调用后按下复读，这个按钮让人有种想按下去的冲动)` hint and repeats the message cleanly, breaking the streak afterward.
+- [3.266](tasks/3.266.md) (D431): restart root `Aureus.exe` and verify that in a QQ group where the bot is admin/owner, Planner sees `qq_group_ban` (with `duration_seconds`) and `qq_group_kick` (with optional `reject_add_request`), can mute/unmute/kick ordinary members, refuses actions against owners/admins with a permission error, and does not see these tools in non-admin groups or private chats.
 - Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252.
 
 ## Previous 3.246 round closure
