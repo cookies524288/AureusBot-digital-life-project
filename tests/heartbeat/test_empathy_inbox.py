@@ -1,5 +1,7 @@
 """Exercise empathy adoption with projected inbox originals (D360, D400)."""
 
+import asyncio
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
@@ -7,17 +9,25 @@ from pathlib import Path
 
 import pytest
 
-from aureus.common import EmpathyConfig, HeartbeatConfig
+from aureus.common import EmpathyConfig, HeartbeatConfig, HormonesConfig
 from aureus.heartbeat.conversation_round import _PendingJudgment
-from aureus.heartbeat.events import EVENT_EMPATHY, EVENT_MESSAGE
+from aureus.heartbeat.events import (
+    EVENT_EMPATHY,
+    EVENT_HORMONE_TRIGGERED,
+    EVENT_JUDGMENT,
+    EVENT_MESSAGE,
+)
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_queries import InboxMessage
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.judging import Judgment, parse_judgment
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.hormones import HormoneTrigger
+from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
-from tests.heartbeat.test_empathy_flow import SAD, Env
-from tests.heartbeat.test_judging_flow import Rig
+from tests.heartbeat.test_empathy_flow import SAD, SAD_CAT, Env
+from tests.heartbeat.test_judging_flow import GOOD_JUDGMENT, GatedReplyer, Rig, ScriptedOrgans
+from tests.planner_fixtures import plan_response
 
 pytestmark = pytest.mark.asyncio
 
@@ -63,6 +73,144 @@ async def _adopt(rig: Rig, record: TimelineRecord) -> None:
     await rig.heartbeat._adopt_judgment(
         _PendingJudgment(_sad_judgment(), (record,), 1, None, None, None)
     )
+
+
+def _start_dm(
+    env: Env,
+    store: InboxStore,
+    organs: ScriptedOrgans,
+    *,
+    curated: bool = True,
+    mentioned: bool = False,
+) -> tuple[Rig, InboxMessage]:
+    config = HeartbeatConfig(message_debounce_mode="off", focus_working_memory_enabled=curated)
+    rig, _, _ = env.build([], inbox_store=store, config=config, organs=organs)
+    heart = rig.heartbeat
+    heart.attach_channel("qq", rig.sent.append)
+    assert heart._people
+    heart._people.ensure_user("阿明", [("qq", "peer")])
+    incoming = store.add(
+        Perception(
+            "qq",
+            "peer",
+            "我和小橘都很难过",
+            VisibilityScope.USER_ONLY,
+            TrustLevel.VERIFIED_USER,
+            route=MessageRoute("bot", "private", "peer", "1"),
+            mentioned=mentioned,
+        )
+    )
+    assert incoming
+    heart.on_inbox_message(incoming)
+    return rig, incoming
+
+
+@pytest.mark.parametrize("judgment_first", [False, True])
+async def test_dm_repeat_decay_for_two_subjects(env: Env, judgment_first: bool) -> None:
+    report = json.loads(SAD)
+    report["others"].extend(json.loads(SAD_CAT)["others"])
+    gate, started = asyncio.Event(), asyncio.Event()
+    organs = GatedReplyer([json.dumps(report)], gate, started)
+    store = InboxStore(env.tmp_path / "aureus.db", env.clock)
+    rig, incoming = _start_dm(env, store, organs)
+    await rig.heartbeat.beat()
+    await asyncio.wait_for(started.wait(), timeout=3)
+    try:
+        if judgment_first:
+            await rig.heartbeat.beat()
+            assert not rig.records(EVENT_EMPATHY)
+    finally:
+        gate.set()
+    await rig.heartbeat.wait_for_thought()
+    await rig.heartbeat.beat()
+    await rig.settle_judgments()
+    sender, cat = rig.records(EVENT_EMPATHY)
+    assert sender.metadata["source_record_id"] == cat.metadata["source_record_id"] == incoming.id
+    assert sender.metadata["empathy_for"] == "sender"
+    assert sender.metadata["rise"] == pytest.approx(0.252)
+    assert cat.metadata["empathy_for"] == "小橘"
+    assert cat.metadata["rise"] == pytest.approx(0.132 * HormonesConfig().repeat_decay)
+
+
+async def test_declined_dm_never_enters_focus(env: Env) -> None:
+    class DecliningOrgans(ScriptedOrgans):
+        def plan(self, request: OrganRequest) -> OrganResponse:
+            return plan_response(request, {"reply": False, "reason": "不想回"})
+
+    store = InboxStore(env.tmp_path / "aureus.db", env.clock)
+    rig, incoming = _start_dm(env, store, DecliningOrgans([SAD]))
+    await rig.heartbeat.beat()
+    await rig.heartbeat.wait_for_thought()
+    await rig.heartbeat.beat()
+    await rig.settle_judgments()
+    assert not rig.sent
+    assert len(rig.records(EVENT_JUDGMENT)) == 1
+    assert ("inbox", incoming.id) not in await rig.heartbeat._empathy_focus.sources()
+    assert not rig.records(EVENT_EMPATHY)
+
+
+@pytest.mark.parametrize(
+    ("order", "direct"),
+    [
+        ("outcome_first", False),
+        ("judgment_first", False),
+        ("outcome_first", True),
+        ("judgment_first", True),
+        ("recalled", False),
+        ("disabled", False),
+        ("mentioned", False),
+    ],
+)
+async def test_ordinary_dm_intake(env: Env, order: str, direct: bool) -> None:
+    store = InboxStore(env.tmp_path / "aureus.db", env.clock)
+    gate, started = asyncio.Event(), asyncio.Event()
+    organs = GatedReplyer([GOOD_JUDGMENT if direct else SAD], gate, started)
+    rig, incoming = _start_dm(
+        env, store, organs, curated=order != "disabled", mentioned=order == "mentioned"
+    )
+    heart = rig.heartbeat
+    await heart.beat()
+    await asyncio.wait_for(started.wait(), timeout=3)
+    try:
+        [current] = [r.prompt for r in organs.requests if r.organ_id == "replyer"]
+        assert "替对方难过" not in current
+        if order != "outcome_first":
+            await heart.beat()
+            assert len(rig.records(EVENT_JUDGMENT)) == 1
+            assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(direct)
+            assert len(rig.records(EVENT_EMPATHY)) == int(incoming.perception.mentioned)
+            retained = ("inbox", incoming.id) in await heart._empathy_focus.sources()
+            assert retained == incoming.perception.mentioned
+        if order == "recalled":
+            store.mark_recalled(incoming.conversation, "1")
+    finally:
+        gate.set()
+    await heart.wait_for_thought()
+    await heart.beat()
+    await rig.settle_judgments()
+    assert len(rig.records(EVENT_JUDGMENT)) == 1
+    assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(direct)
+    if order in ("recalled", "disabled"):
+        assert not rig.records(EVENT_EMPATHY)
+        assert not await heart._empathy_focus.active()
+        return
+    assert len(rig.sent) == 1
+    assert ("inbox", incoming.id) in await heart._empathy_focus.sources()
+    [event] = rig.records(EVENT_EMPATHY)
+    assert event.visibility == VisibilityScope.PRIVATE
+    assert event.metadata["source_kind"] == "inbox"
+    assert event.metadata["source_record_id"] == incoming.id
+    assert event.metadata["empathy_affinity"] == 80
+    assert event.metadata["rise"] == pytest.approx(0.252 * 0.6 * 0.8 if direct else 0.252)
+    if direct:
+        [trigger] = rig.records(EVENT_HORMONE_TRIGGERED)
+        assert trigger.metadata["kind"] == "anger"
+        assert trigger.metadata["rise"] == pytest.approx(0.7 * 0.9 * HormonesConfig().base_amount)
+    else:
+        assert "低落 0.25" in heart.describe_state()
+        await env.say(rig, "后来呢")
+        prompt = [r.prompt for r in organs.requests if r.organ_id == "replyer"][-1]
+        assert "低落" in prompt and "替对方难过" in prompt and "心情 -0.13" in prompt
 
 
 async def test_retained_inbox_source_restores_and_recall_removes_effect(env: Env) -> None:

@@ -250,6 +250,8 @@ class ConversationFeedback:
         judgment: Judgment,
         messages: Sequence[TimelineRecord],
         person_id: int | None,
+        *,
+        pending_empathy: list[HormoneTrigger] | None = None,
     ) -> tuple[HormoneTrigger, ...]:
         """判断被采纳时再算触发（D69 第 2 条、D110）：时钟和最近的触发都按这一刻算。"""
         hormones = self._hormones
@@ -270,7 +272,8 @@ class ConversationFeedback:
             if person_id is not None
             else []
         )
-        return (*direct, *await self._empathy_from(judgment, messages, hormones, now))
+        empathic = await self._empathy_from(judgment, messages, hormones, now, pending_empathy)
+        return (*direct, *empathic)
 
     async def _empathy_from(
         self,
@@ -278,6 +281,7 @@ class ConversationFeedback:
         messages: Sequence[TimelineRecord],
         hormones: Hormones,
         now: datetime,
+        pending_empathy: list[HormoneTrigger] | None,
     ) -> tuple[HormoneTrigger, ...]:
         empathy = self._empathy
         if empathy is None or not empathy.enabled or not judgment.others:
@@ -300,13 +304,21 @@ class ConversationFeedback:
                 continue
             source = matches[0]
             origin = focus_record_key(source)
-            if origin not in focus or (person_id := _person_id_of(source)) is None:
+            if (person_id := _person_id_of(source)) is None:
                 continue
             key = (*origin, item.subject.casefold())
             if key in used or (
                 item.subject != SENDER_SUBJECT and key[2] not in source.content.casefold()
             ):
                 continue
+            destination = empathic
+            recent = (*candidates, *empathic)
+            if origin not in focus:
+                if origin[0] != "inbox" or pending_empathy is None:
+                    continue
+                # Only subjects of the same pending original can qualify together.
+                destination = pending_empathy
+                recent += tuple(t for t in pending_empathy if t.source_record_id == source.id)
             triggers = make_triggers_from_empathy(
                 (item,),
                 person_id=person_id,
@@ -319,10 +331,10 @@ class ConversationFeedback:
                 now=now,
                 config=hormones.config,
                 empathy=empathy,
-                recent_triggers=(*candidates, *empathic),
+                recent_triggers=recent,
             )
             if triggers and kind_enabled(triggers[0].kind, hormones.config):
-                empathic.extend(triggers)
+                destination.extend(triggers)
                 used.add(key)
         return tuple(empathic)
 

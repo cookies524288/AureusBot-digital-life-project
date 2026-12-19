@@ -488,6 +488,8 @@ class _RoundTrace:
     started_at: datetime | None = None
     record_ids: tuple[int, ...] = ()
     inbox_record_ids: tuple[int, ...] = ()
+    # A slow Replyer can leave the selected original outside curated memory at adoption.
+    pending_empathy: tuple[HormoneTrigger, ...] = ()
     suggestion: SuggestionSnapshot | None = None
     forced_by_must_reply: bool = False
     navigation_recheck: bool = False

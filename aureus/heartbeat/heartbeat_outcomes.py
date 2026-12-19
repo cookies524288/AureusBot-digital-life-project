@@ -40,6 +40,7 @@ from aureus.heartbeat.heartbeat_routing import (
 from aureus.heartbeat.inbox_attention import (
     InboxSelection,
 )
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.live import (
     RESOURCE_MEMORY,
     TOPIC_CONSOLE,
@@ -445,6 +446,13 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             scope_label=target_key.recipient_id if target_key else target.channel,
             now=self._clock.now(),
         )
+        if trace and trace.pending_empathy and record_source_kind(selected.record) == "inbox":
+            # Only the selected original can qualify now. Recheck retention and deduplicate.
+            await self._empathy_focus.record(
+                trigger
+                for trigger in trace.pending_empathy
+                if trigger.source_record_id == selected.record.id
+            )
     typo_plans: tuple[TypoPlan, ...] = ()
     if (
         self._typos is not None

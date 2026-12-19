@@ -75,9 +75,19 @@ async def _collect_finished_judgments(self: Heartbeat) -> None:
 
 async def _adopt_judgment(self: Heartbeat, pending: _PendingJudgment) -> None:
     """Use the adoption clock and current source permissions for all effects."""
+    trace = pending.round_trace
+    pending_empathy: list[HormoneTrigger] | None = None
+    if (
+        trace is not None
+        and self._thought is not None
+        and self._thought.round_trace is trace
+        and self._config.working_memory_enabled
+        and self._config.focus_working_memory_enabled
+    ):
+        pending_empathy = []
     triggers = (
         await self._conversation.judgment_triggers(
-            pending.judgment, pending.messages, pending.person_id
+            pending.judgment, pending.messages, pending.person_id, pending_empathy=pending_empathy
         )
         if pending.judgment is not None
         else ()
@@ -88,6 +98,8 @@ async def _adopt_judgment(self: Heartbeat, pending: _PendingJudgment) -> None:
     if pending.invalidated or not self._judgment_source_allowed(pending):
         return
     await self._record_triggers(triggers)
+    if trace is not None and pending_empathy:
+        trace.pending_empathy = tuple(pending_empathy)
     await self._record_affinity(pending.person_id, pending.judgment, record)
     if (
         self._social_ledger is not None
