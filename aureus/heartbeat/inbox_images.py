@@ -6,6 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from datetime import datetime, timedelta
+from hashlib import sha256
 from math import hypot, isfinite, sumprod
 from pathlib import Path
 from sqlite3 import Connection, Row
@@ -14,6 +15,7 @@ from typing import Any
 
 from aureus.common import Clock, SystemClock
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
+from aureus.heartbeat.emoji_match import primary_image_space
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_queries import read_attachment_note
 from aureus.heartbeat.inbox_store import (
@@ -22,8 +24,9 @@ from aureus.heartbeat.inbox_store import (
     InboxStore,
 )
 from aureus.heartbeat.perception import MediaReference, Perception
-from aureus.organs import OrganCallError, OrganRequest, OrganResponse
+from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
+from aureus.timeline import VisibilityScope
 
 logger = logging.getLogger(__name__)
 
@@ -543,3 +546,187 @@ class InboxImageIndex:
                 dict(details, score=score)
                 for score, details in nlargest(limit, matches, key=lambda item: item[0])
             ]
+
+    async def recall_similar_caption(
+        self,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        data: bytes,
+        mime: str,
+        preference: ModelPreference = ModelPreference.PREFERRED,
+        *,
+        exclude_message_id: int | None = None,
+        min_score: float = 0.90,
+    ) -> str | None:
+        """Recall a saved VLM caption for an ordinary image by exact digest or vector similarity.
+
+        Only considers incoming, non-recalled, permitted, non-emoji attachments whose visibility
+        is safe for the target conversation (same conversation, group, or user_only when target is
+        user_only).
+        """
+        _ = mime
+        digest = sha256(data).hexdigest()
+        exact = await asyncio.to_thread(
+            self._exact_caption_by_digest, conversation, visibility, digest, exclude_message_id
+        )
+        if exact is not None:
+            return exact
+        if not self.enabled or self._spaces is None:
+            return None
+        space = primary_image_space(self._spaces())
+        if space is None:
+            return None
+        try:
+            response = await self._call(
+                OrganRequest(
+                    "image_embedding",
+                    "",
+                    purpose=CallPurpose.OPTIONAL,
+                    model_preference=preference,
+                    embedding_inputs=(data,),
+                    embedding_space=space,
+                )
+            )
+        except (CallRejectedError, OrganCallError, OSError, ValueError):
+            logger.debug("历史图片相似向量检索不可用")
+            return None
+        if response.metadata.get("embedding_space") != space or len(response.embeddings) != 1:
+            return None
+        raw = response.embeddings[0]
+        norm = hypot(*raw)
+        if not norm or not isfinite(norm):
+            return None
+        query = tuple(x / norm for x in raw)
+        return await asyncio.to_thread(
+            self._similar_caption_by_vector,
+            conversation,
+            visibility,
+            space,
+            query,
+            exclude_message_id,
+            min_score,
+        )
+
+    @staticmethod
+    def _visibility_filter(visibility: VisibilityScope) -> str:
+        # Enforce strict scope isolation: private captions never leak across conversations.
+        if visibility is VisibilityScope.USER_ONLY:
+            return f"(({_CONVERSATION_KEY}) OR m.visibility IN ('group', 'user_only'))"
+        return f"(({_CONVERSATION_KEY}) OR m.visibility = 'group')"
+
+    def _exact_caption_by_digest(
+        self,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        digest: str,
+        exclude_message_id: int | None,
+    ) -> str | None:
+        try:
+            with read_only_connection(self._path) as connection:
+                has_links = (
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_schema "
+                        "WHERE type='table' AND name='inbox_media_links'"
+                    ).fetchone()
+                    is not None
+                )
+                if not has_links:
+                    return None
+                self.prepare_picture_queries(connection)
+                scope_sql = self._visibility_filter(visibility)
+                row = connection.execute(
+                    f"""SELECT picture_caption(m.image_notes, link.position) AS caption
+                        FROM inbox_media_links link
+                        JOIN inbox_messages m ON m.id = link.message_id
+                        {_ALLOWED_CONVERSATION}
+                        JOIN json_each(m.attachments) attachment
+                            ON attachment.key = link.position
+                            AND attachment.value->>'$[0]' = 'image'
+                            AND NOT coalesce(attachment.value->>'$[2]', 0)
+                        WHERE link.digest = ?
+                            AND m.direction = 'incoming'
+                            AND m.direction != 'recalled'
+                            AND {USER_VISIBLE_INBOX_MESSAGE}
+                            AND (? IS NULL OR m.id <> ?)
+                            AND {scope_sql}
+                            AND picture_caption(m.image_notes, link.position) IS NOT NULL
+                        ORDER BY m.id DESC
+                        LIMIT 1""",
+                    (
+                        digest,
+                        exclude_message_id,
+                        exclude_message_id,
+                        *conversation.parameters(),
+                    ),
+                ).fetchone()
+                if row is None or not isinstance(row["caption"], str):
+                    return None
+                caption = row["caption"].strip()
+                return caption or None
+        except SQLiteError:
+            logger.debug("历史图片精确摘要检索失败", exc_info=True)
+            return None
+
+    def _similar_caption_by_vector(
+        self,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        space: str,
+        query: tuple[float, ...],
+        exclude_message_id: int | None,
+        min_score: float,
+    ) -> str | None:
+        try:
+            with read_only_connection(self._path) as connection:
+                self.prepare_picture_queries(connection)
+                scope_sql = self._visibility_filter(visibility)
+                rows = connection.execute(
+                    f"""SELECT v.vector,
+                               picture_caption(m.image_notes, attachment.key) AS caption,
+                               m.id AS message_id
+                        FROM inbox_image_vectors v
+                        JOIN inbox_messages m ON m.id = v.message_id
+                        {_ALLOWED_CONVERSATION}
+                        JOIN json_each(m.attachments) attachment
+                            ON attachment.key = ({_VECTOR_POSITION})
+                            AND NOT coalesce(attachment.value->>'$[2]', 0)
+                        WHERE v.space = ?
+                            AND m.direction = 'incoming'
+                            AND m.direction != 'recalled'
+                            AND {USER_VISIBLE_INBOX_MESSAGE}
+                            AND (? IS NULL OR m.id <> ?)
+                            AND {scope_sql}
+                            AND picture_caption(m.image_notes, attachment.key) IS NOT NULL""",
+                    (
+                        space,
+                        exclude_message_id,
+                        exclude_message_id,
+                        *conversation.parameters(),
+                    ),
+                )
+                best_score: float | None = None
+                best_caption: str | None = None
+                best_id = -1
+                for row in rows:
+                    caption = row["caption"]
+                    if not isinstance(caption, str) or not caption.strip():
+                        continue
+                    vector = json.loads(row["vector"])
+                    if len(vector) != len(query):
+                        continue
+                    score = sumprod(query, vector)
+                    if score < min_score:
+                        continue
+                    message_id = int(row["message_id"])
+                    if (
+                        best_score is None
+                        or score > best_score
+                        or (score == best_score and message_id > best_id)
+                    ):
+                        best_score = score
+                        best_caption = caption.strip()
+                        best_id = message_id
+                return best_caption
+        except (SQLiteError, ValueError, TypeError):
+            logger.debug("历史图片向量相似检索失败", exc_info=True)
+            return None

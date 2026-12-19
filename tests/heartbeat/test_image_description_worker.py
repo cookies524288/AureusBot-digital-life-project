@@ -237,7 +237,7 @@ async def test_emoji_collection_reuses_first_registration_and_drains_next_round(
         saved = store.get_visible_image(KEY, record.id, position)
         assert saved and saved[2] == InboxImageNote("emoji_catalog", sha256(data).hexdigest())
     [visible] = await media.cached_descriptions([pair], KEY)
-    assert visible.content.count("[表情识别] 开心，挥手") == 2
+    assert visible.content.count("【表情包】开心，挥手") == 2
     catalog.set_status(sha256(red).hexdigest(), is_registered=True, is_banned=True)
     assert await media.cached_descriptions([pair], KEY) == [pair]
 

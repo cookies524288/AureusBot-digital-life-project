@@ -115,7 +115,11 @@ async def enter(
     )
     if key != WEB_KEY:
         page = await navigation.conversation_page(key)
-        job = replace(job, history=page.messages)
+        job = replace(
+            job,
+            history=page.messages,
+            image_history=job.image_history or page.messages,
+        )
     if not allowed():
         navigation.current = None
         navigation.rest()

@@ -4,16 +4,18 @@
 
 The maintainer accepted [3.257](tasks/3.257.md) on 2026-12-18 after the offline review at b6bcd928. [3.258](tasks/3.258.md) passed maintainer-authorized automated acceptance on 2026-12-18 under D422 and D423.
 
-On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424), [3.260](tasks/3.260.md) (`dd7c6576`, D425), and [3.261](tasks/3.261.md) (`47f48355`, D426); `main` through `3c3d44ce` is pushed to `origin`. They delivered:
-- `SessionStore.touch()` coalesces 30-second renewals into a background flush worker (`close()` drains) instead of blocking HTTP reads on `aureus.db`; `TimelineDatabase._READ_WORKERS = 6`.
-- `open_connection()` configures `PRAGMA cache_size = -32000` and `PRAGMA temp_store = MEMORY`; `open_core()` registers a shared `ReadOnlyConnectionPool(max_connections=8)` used by `SqliteStoreBase` and hot inbox/people stores; `DatabaseWriteQueue` reuses a single persistent worker-thread connection.
-- `PeopleAttention.special_ids()` serves an atomically swapped `frozenset` snapshot without `CoreBridge`; `ConsoleShell` bounds `revealReadyRoute` wait to `450 ms` (`148`-file console bundle rebuilt; Vitest passed `382`).
+On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424), [3.260](tasks/3.260.md) (`dd7c6576`, D425), [3.261](tasks/3.261.md) (`47f48355`, D426), and [3.262](tasks/3.262.md) (D427); `main` through `3c3d44ce` is pushed to `origin`.
+
+[3.263](tasks/3.263.md) (D428) is implemented on the working tree and awaiting maintainer acceptance:
+- Live chat/viewport projections omit `没有已取得的说明` via `InboxMessage.live_media_notes()`; `read_platform_history` keeps `media_notes`.
+- Emojis are tagged `【表情包】` at intake, projection, and recall (including registered emoji tags without `vlm`); ordinary images use `[图片]` / `[图片：<caption]`.
+- `vision_selection` compares immutable source fields, appends ` · 来信 m<id>` to `source_label`, runs concurrently with `enrich()`, and `navigation_enter` populates `image_history`.
+- Earlier ordinary images beyond `vision.max_images_per_request` recall saved VLM captions via `InboxImageIndex.recall_similar_caption()` (exact digest then single-space vector similarity, visibility-isolated) before falling back to parallel background `ImageDescriptionWorker`.
 
 ## Pending observations
 
-[3.262](tasks/3.262.md) (D427) was accepted by the maintainer on 2026-12-19 and pushed to `origin/main`.
-
-Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252. The maintainer accepted 3.249, 3.250, 3.253, 3.257, and 3.259–3.262.
+- [3.263](tasks/3.263.md) (D428): restart root `Aureus.exe` and verify Planner sees ordinary images, sees `【表情包】` tags with recalled semantics for emojis, and recalls similar saved image captions for earlier pictures (with background VLM fallback).
+- Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252.
 
 ## Previous 3.246 round closure
 

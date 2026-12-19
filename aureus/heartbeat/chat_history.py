@@ -12,6 +12,10 @@ from aureus.heartbeat.events import (
     EVENT_SESSION_NOTE_CHANGED,
 )
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, sender_fields
+from aureus.heartbeat.inbox_queries import (
+    attachment_placeholders,
+    legacy_attachment_placeholders,
+)
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.reply_records import (
@@ -185,15 +189,32 @@ class ChatHistory:
         for row in rows:
             person = people.get(row.perception.sender_id) if row.direction == "incoming" else None
             record = self.references(inbox_message_to_record(row, person=person), known)
-            if notes := row.media_notes:
+            live_notes = row.live_media_notes()
+            note_by_pos = dict(live_notes)
+            placeholders = attachment_placeholders(row.perception)
+            legacy = legacy_attachment_placeholders(row.perception)
+            is_bare = bool(row.perception.attachments) and record.content in (
+                " ".join(placeholders),
+                " ".join(legacy),
+            )
+            if is_bare:
+                rendered = [
+                    note_by_pos.get(position, placeholder)
+                    for position, placeholder in enumerate(placeholders)
+                ]
+                content = " ".join(rendered)
+                metadata = dict(record.metadata)
+                if live_notes:
+                    metadata[RENDERED_ATTACHMENTS] = [pos for pos, _ in live_notes]
+                if content != record.content or live_notes:
+                    record = record.model_copy(update={"content": content, "metadata": metadata})
+            elif live_notes:
                 record = record.model_copy(
                     update={
-                        "content": "\n".join((record.content, *notes)),
+                        "content": "\n".join((record.content, *(text for _, text in live_notes))),
                         "metadata": {
                             **record.metadata,
-                            RENDERED_ATTACHMENTS: [
-                                i for i, note in enumerate(row.attachment_notes) if note is not None
-                            ],
+                            RENDERED_ATTACHMENTS: [pos for pos, _ in live_notes],
                         },
                     }
                 )

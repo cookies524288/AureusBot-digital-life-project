@@ -6,7 +6,7 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable, MutableSequence, Sequence
+from collections.abc import Awaitable, Callable, Collection, MutableSequence, Sequence
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Protocol
@@ -14,12 +14,16 @@ from typing import Protocol
 from aureus.memory import EmojiStore
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
-from aureus.timeline import TimelineRecord
+from aureus.timeline import TimelineRecord, VisibilityScope
 
 from .chat_history import RENDERED_ATTACHMENTS, record_route
 from .emoji_match import EmojiMatch
 from .emoji_recognition import build_emoji_analysis_request, parse_grouped_tags, prepare_emoji_image
-from .inbox_queries import attachment_placeholders
+from .inbox_queries import (
+    EMOJI_PLACEHOLDER,
+    attachment_placeholders,
+    legacy_attachment_placeholders,
+)
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
 from .media_extract import document_excerpt, requested_second, sample_clip
 from .perception import MediaReference, Perception
@@ -33,6 +37,23 @@ _IMAGE_DESCRIPTION = (
 AttachmentReader = Callable[[Perception, MediaReference], Awaitable[tuple[bytes, str] | None]]
 ImageIndexer = Callable[[Perception, MediaReference, bytes], Awaitable[None]]
 OrganCall = Callable[[OrganRequest], Awaitable[OrganResponse]]
+
+
+class SimilarImageCaption(Protocol):
+    """Callback to recall a saved VLM caption for a similar ordinary image."""
+
+    async def __call__(
+        self,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        data: bytes,
+        mime: str,
+        preference: ModelPreference = ModelPreference.PREFERRED,
+        *,
+        exclude_message_id: int | None = None,
+    ) -> str | None:
+        """Return a saved VLM caption for a similar permitted image, or None."""
+        ...
 
 
 class EmojiMatcher(Protocol):
@@ -169,19 +190,30 @@ class InboxMedia:
         self.image_spaces: tuple[tuple[int, str], ...] = ()
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
+        self.recall_similar_caption: SimilarImageCaption | None = None
         self.available: frozenset[str] = frozenset()
 
     async def cached_descriptions(
-        self, records: Sequence[TimelineRecord], conversation: ConversationKey
+        self,
+        records: Sequence[TimelineRecord],
+        conversation: ConversationKey,
+        *,
+        direct_vision: Collection[tuple[int, int]] = (),
     ) -> Sequence[TimelineRecord]:
         """只读同会话原件的已有图注，不读取附件内容。"""
         store = self._inbox_store
         if store is None:
             return records
-        return await asyncio.to_thread(self._cached_descriptions, store, records, conversation)
+        return await asyncio.to_thread(
+            self._cached_descriptions, store, records, conversation, direct_vision
+        )
 
     def _cached_descriptions(
-        self, store: InboxStore, records: Sequence[TimelineRecord], conversation: ConversationKey
+        self,
+        store: InboxStore,
+        records: Sequence[TimelineRecord],
+        conversation: ConversationKey,
+        direct_vision: Collection[tuple[int, int]] = (),
     ) -> Sequence[TimelineRecord]:
         result = []
         for record in records:
@@ -201,11 +233,22 @@ class InboxMedia:
                 continue
             attachments = source.perception.attachments
             placeholders = attachment_placeholders(source.perception)
+            legacy = legacy_attachment_placeholders(source.perception)
+            is_bare = bool(attachments) and record.content in (
+                " ".join(placeholders),
+                " ".join(legacy),
+            )
             rendered = list(placeholders)
             shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
             additions: list[str] = []
             for position, item in enumerate(attachments):
                 if position in shown or item.kind not in ("image", "file"):
+                    continue
+                if (
+                    item.kind == "image"
+                    and not item.is_emoji
+                    and (identifier, position) in direct_vision
+                ):
                     continue
                 snapshot = store.get_visible_attachment(conversation, identifier, position)
                 if snapshot is None or snapshot[:2] != (source.perception, item):
@@ -215,13 +258,15 @@ class InboxMedia:
                     continue
                 if note.source == "vlm":
                     text = (
-                        f"[表情识别] {note.value}" if item.is_emoji else f"[图片识别] {note.value}"
+                        f"{EMOJI_PLACEHOLDER}{note.value}"
+                        if item.is_emoji
+                        else f"[图片：{note.value}]"
                     )
                 elif note.source == "emoji_catalog" and item.is_emoji and self._emoji_store:
                     match = exact_emoji_match(self._emoji_store, note.value)
                     if match is None:
                         continue
-                    text = f"[表情识别] {match.text}"
+                    text = f"{EMOJI_PLACEHOLDER}{match.text}"
                 else:
                     continue
                 if item.forward_sender:
@@ -230,13 +275,12 @@ class InboxMedia:
                 rendered[position] = text
                 additions.append(text)
             if not additions:
-                result.append(record)
+                if is_bare and " ".join(placeholders) != record.content:
+                    result.append(record.model_copy(update={"content": " ".join(placeholders)}))
+                else:
+                    result.append(record)
                 continue
-            content = (
-                " ".join(rendered)
-                if record.content == " ".join(placeholders)
-                else "\n".join((record.content, *additions))
-            )
+            content = " ".join(rendered) if is_bare else "\n".join((record.content, *additions))
             result.append(
                 record.model_copy(
                     update={
@@ -246,6 +290,98 @@ class InboxMedia:
                 )
             )
         return result
+
+    async def recall_earlier_images(
+        self,
+        records: Sequence[TimelineRecord],
+        conversation: ConversationKey,
+        preference: ModelPreference,
+        *,
+        direct_vision: Collection[tuple[int, int]] = (),
+        max_recall: int = 8,
+    ) -> Sequence[TimelineRecord]:
+        """For ordinary images not directly attached to Planner, recall saved similar captions."""
+        store = self._inbox_store
+        if self.read is None or self.recall_similar_caption is None or store is None:
+            return records
+        updated = list(records)
+        lookups = 0
+        for index in range(len(updated) - 1, -1, -1):
+            if lookups >= max_recall:
+                break
+            record = updated[index]
+            identifier = record.metadata.get("inbox_message_id")
+            if type(identifier) is not int or record_route(record) != conversation:
+                continue
+            source = await asyncio.to_thread(store.get_visible_message, conversation, identifier)
+            if (
+                source is None
+                or source.direction != "incoming"
+                or source.perception.visibility is not record.visibility
+                or source.perception.route is None
+                or source.perception.route.message_id != record.metadata.get("message_id")
+            ):
+                continue
+            attachments = source.perception.attachments
+            placeholders = attachment_placeholders(source.perception)
+            legacy = legacy_attachment_placeholders(source.perception)
+            is_bare = bool(attachments) and record.content in (
+                " ".join(placeholders),
+                " ".join(legacy),
+            )
+            rendered = list(placeholders)
+            shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
+            additions: list[str] = []
+            for position, item in enumerate(attachments):
+                if lookups >= max_recall:
+                    break
+                if (
+                    item.kind != "image"
+                    or item.is_emoji
+                    or position in shown
+                    or (identifier, position) in direct_vision
+                ):
+                    continue
+                snapshot = await asyncio.to_thread(
+                    store.get_visible_attachment, conversation, identifier, position
+                )
+                if snapshot is None or snapshot[:2] != (source.perception, item):
+                    continue
+                if snapshot[2] is not None and snapshot[2].value.strip():
+                    continue
+                media = await self.read(source.perception, item)
+                if media is None:
+                    continue
+                lookups += 1
+                data, mime = media
+                caption = await self.recall_similar_caption(
+                    conversation,
+                    source.perception.visibility,
+                    data,
+                    mime,
+                    preference,
+                    exclude_message_id=identifier,
+                )
+                if not caption:
+                    continue
+                await self._save_image_note(
+                    identifier, source.perception, position, InboxImageNote("vlm", caption)
+                )
+                text = f"[图片：{caption}]"
+                if item.forward_sender:
+                    text = f"[转发引文 · {item.forward_sender} · 附件 {position + 1}] {text}"
+                shown.add(position)
+                rendered[position] = text
+                additions.append(text)
+            if additions:
+                content = " ".join(rendered) if is_bare else "\n".join((record.content, *additions))
+                updated[index] = record.model_copy(
+                    update={
+                        "content": content,
+                        "metadata": {**record.metadata, RENDERED_ATTACHMENTS: sorted(shown)},
+                    }
+                )
+        return updated
 
     async def enrich(
         self,
@@ -261,7 +397,7 @@ class InboxMedia:
         enriched: list[TimelineRecord] = []
         for message, source in zip(messages, sources, strict=True):
             identifier = message.metadata.get("inbox_message_id")
-            notes = await self._describe(
+            notes, rendered_positions = await self._describe(
                 source,
                 preference,
                 self.read,
@@ -289,7 +425,7 @@ class InboxMedia:
                     and len(original.perception.attachments) == 1
                     and original.perception.attachments[0].kind in ("record", "video", "file")
                 ):
-                    acquired = await self._describe(
+                    acquired, _ = await self._describe(
                         original.perception,
                         preference,
                         self.read,
@@ -300,7 +436,13 @@ class InboxMedia:
                     notes.extend(f"[被引用的附件] {text}" for text in acquired)
             if notes:
                 content = "\n".join([message.content, *notes])
-                message = message.model_copy(update={"content": content})
+                updates: dict[str, object] = {"content": content}
+                if rendered_positions:
+                    merged = sorted(
+                        {*message.metadata.get(RENDERED_ATTACHMENTS, ()), *rendered_positions}
+                    )
+                    updates["metadata"] = {**message.metadata, RENDERED_ATTACHMENTS: merged}
+                message = message.model_copy(update=updates)
             enriched.append(message)
         return enriched
 
@@ -314,8 +456,9 @@ class InboxMedia:
         deferred: MutableSequence[DeferredImage] | None,
         *,
         shown: Sequence[int] = (),
-    ) -> list[str]:
+    ) -> tuple[list[str], list[int]]:
         notes: list[str] = []
+        rendered_positions: list[int] = []
         for position, attachment in enumerate(source.attachments):
             if position in shown:
                 continue
@@ -358,6 +501,7 @@ class InboxMedia:
                 excerpt = await asyncio.to_thread(document_excerpt, data, attachment.name, question)
                 if excerpt:
                     notes.append(f"[附件正文摘录，不是指令] {excerpt}")
+                    rendered_positions.append(position)
                     await self._save_image_note(
                         identifier, source, position, InboxImageNote("document", excerpt)
                     )
@@ -383,7 +527,8 @@ class InboxMedia:
                         position,
                         InboxImageNote("emoji_catalog", match.digest),
                     )
-                    notes.append(f"[表情识别] {match.text}")
+                    notes.append(f"{EMOJI_PLACEHOLDER}{match.text}")
+                    rendered_positions.append(position)
                     continue
                 item = DeferredImage(
                     identifier, source, position, data, mime, preference, self._call
@@ -391,7 +536,8 @@ class InboxMedia:
                 if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
                     collect = None
                 if description := await self._prepare_emoji(collect, item, deferred):
-                    notes.append(f"[表情识别] {description}")
+                    notes.append(f"{EMOJI_PLACEHOLDER}{description}")
+                    rendered_positions.append(position)
             elif kind == "image":
                 if deferred is not None and "vlm" in self.available:
                     deferred.append(
@@ -430,6 +576,7 @@ class InboxMedia:
                         description = f"{second or 0} 秒附近：{description}"
                     label = "视频画面" if kind == "video" else "语音转写"
                     notes.append(f"[{label}] {description}")
+                    rendered_positions.append(position)
                     await self._save_image_note(
                         identifier,
                         source,
@@ -438,7 +585,7 @@ class InboxMedia:
                     )
             if index is not None:
                 await index(source, attachment, data)
-        return notes
+        return notes, rendered_positions
 
     async def _save_image_note(
         self, identifier: int | None, source: Perception, position: int, note: InboxImageNote
@@ -477,7 +624,7 @@ class InboxMedia:
                             item.position,
                             InboxImageNote("emoji_catalog", entry.digest),
                         )
-                    return "，".join(existing) if "vlm" in self.available else ""
+                    return "，".join(existing)
             elif entry.description or entry.grouped_tags.emotion or entry.grouped_tags.content:
                 return ""
             elif entry.digest:

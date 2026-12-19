@@ -164,7 +164,7 @@ async def test_cached_ordinary_image_description_replaces_placeholder(tmp_path: 
     assert unchanged.content == "[图片]"
     assert store.save_image_note(message.id, source, 0, InboxImageNote("vlm", "一张合成蓝图"))
     [enriched] = await flow.cached_descriptions([record], key)
-    assert enriched.content == "[图片识别] 一张合成蓝图"
+    assert enriched.content == "[图片：一张合成蓝图]"
 
 
 @pytest.mark.asyncio
@@ -246,7 +246,7 @@ async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collect
     )
 
     saved = inbox.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
-    assert enriched.content.endswith("[表情识别] 精确摘要描述")
+    assert enriched.content.endswith("【表情包】精确摘要描述")
     assert requests == [] and indexed == [] and deferred == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
     assert emoji_store.candidates()[0].collection_count == before
@@ -406,7 +406,7 @@ async def test_single_space_vector_hit_embeds_once_and_skips_vlm(tmp_path: Path)
     )
 
     saved = inbox.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
-    assert enriched.content.endswith("[表情识别] 向量命中描述")
+    assert enriched.content.endswith("【表情包】向量命中描述")
     assert request_organs == ["image_embedding"] and indexed == [] and deferred == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
 

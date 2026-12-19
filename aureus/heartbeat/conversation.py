@@ -464,20 +464,6 @@ class ConversationFlow:
                 cleanup.push_async_callback(_finish_vision_selection, vision_selection)
                 job = replace(job, vision_selection=vision_selection)
             try:
-                if (
-                    job.history_route
-                    and self.platform_history
-                    and self.platform_history.permits(job.history_route)
-                ):
-                    records = await self.inbox_media.cached_descriptions(
-                        (*job.history, *job.messages), job.history_route
-                    )
-                    if self.platform_history.permits(job.history_route):
-                        job = replace(
-                            job,
-                            history=records[: len(job.history)],
-                            messages=records[len(job.history) :],
-                        )
                 if job.media_sources:
                     messages = await self.inbox_media.enrich(
                         job.messages,
@@ -486,6 +472,32 @@ class ConversationFlow:
                         deferred=job.deferred_images,
                     )
                     job = replace(job, messages=messages)
+                direct_vision: set[tuple[int, int]] = set()
+                if vision_selection is not None and "planner" in self.vision_organs:
+                    selected = await vision_selection
+                    direct_vision = {(item.inbox_id, item.position) for item in selected}
+                if (
+                    job.history_route
+                    and self.platform_history
+                    and self.platform_history.permits(job.history_route)
+                ):
+                    records = await self.inbox_media.cached_descriptions(
+                        (*job.history, *job.messages),
+                        job.history_route,
+                        direct_vision=direct_vision,
+                    )
+                    records = await self.inbox_media.recall_earlier_images(
+                        records,
+                        job.history_route,
+                        job.strategy.model_preference,
+                        direct_vision=direct_vision,
+                    )
+                    if self.platform_history.permits(job.history_route):
+                        job = replace(
+                            job,
+                            history=records[: len(job.history)],
+                            messages=records[len(job.history) :],
+                        )
                 if job.images_ready is not None:
                     job.images_ready()
                 if job.viewport_page is not None:

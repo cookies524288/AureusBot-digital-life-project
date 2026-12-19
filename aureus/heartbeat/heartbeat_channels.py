@@ -337,9 +337,10 @@ def set_inbox_attachment_reader(self: Heartbeat, reader: AttachmentReader) -> No
 
 
 def set_inbox_image_indexer(self: Heartbeat, indexer: InboxImageIndex) -> None:
-    """把已经取回的图片交给同一收件箱的图像索引，并保留后台回填入口。"""
+    """把已经取回的图片交给同一收件箱的图像索引，并保留后台回填与相似图注召回入口。"""
     self._inbox_image_index = indexer
     self._conversation.inbox_media.index_image = indexer.index
+    self._conversation.inbox_media.recall_similar_caption = indexer.recall_similar_caption
 
 
 async def _mark_muted_inbox_read(

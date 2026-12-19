@@ -44,6 +44,7 @@ _AFFINITY_GAP = timedelta(minutes=30)
 _AFFINITY_PER_TURN = 5
 _AFFINITY_MAX = 100
 _MEDIA_LABELS = {"image": "图片", "record": "语音", "file": "文件", "video": "视频"}
+EMOJI_PLACEHOLDER = "【表情包】"
 _MESSAGE_COLUMNS = f"""
 m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
        NOT ({_UNREAD}) AS is_read
@@ -168,17 +169,44 @@ class InboxMessage:
         result: list[str] = []
         for position, note in enumerate(self.attachment_notes):
             item = self.perception.attachments[position]
-            label = "表情" if item.is_emoji else _MEDIA_LABELS[item.kind]
+            label = "表情包" if item.is_emoji else _MEDIA_LABELS[item.kind]
             text = note.value if note else "没有已取得的说明"
             if item.forward_sender:
                 text = f"[转发引文 · {item.forward_sender}] {text}"
             result.append(f"[附件 {position + 1} · {label}] {text}")
         return tuple(result)
 
+    def live_media_notes(self) -> tuple[tuple[int, str], ...]:
+        """Render only resolved attachment notes for live chat and viewport context."""
+        result: list[tuple[int, str]] = []
+        for position, note in enumerate(self.attachment_notes):
+            if note is None or not note.value.strip():
+                continue
+            item = self.perception.attachments[position]
+            prefix = f"[转发引文 · {item.forward_sender}] " if item.forward_sender else ""
+            if item.is_emoji:
+                text = f"{prefix}{EMOJI_PLACEHOLDER}{note.value}"
+            elif item.kind == "image":
+                text = f"{prefix}[图片：{note.value}]"
+            else:
+                text = f"{prefix}[附件 {position + 1} · {_MEDIA_LABELS[item.kind]}] {note.value}"
+            result.append((position, text))
+        return tuple(result)
+
+
+def legacy_attachment_placeholders(perception: Perception) -> list[str]:
+    """Recognize legacy OneBot attachment-only projections where emojis used [图片]."""
+    return [f"[{_MEDIA_LABELS[item.kind]}]{item.name}" for item in perception.attachments]
+
 
 def attachment_placeholders(perception: Perception) -> list[str]:
-    """Recognize OneBot's attachment-only projection, including any display names."""
-    return [f"[{_MEDIA_LABELS[item.kind]}]{item.name}" for item in perception.attachments]
+    """Recognize OneBot's attachment-only projection, distinguishing emojis from images."""
+    return [
+        EMOJI_PLACEHOLDER
+        if item.kind == "image" and item.is_emoji
+        else f"[{_MEDIA_LABELS[item.kind]}]{item.name}"
+        for item in perception.attachments
+    ]
 
 
 def authored_text(perception: Perception) -> str:
@@ -186,8 +214,10 @@ def authored_text(perception: Perception) -> str:
     if perception.channel != "qq":
         return perception.content
     if not perception.components:
-        if perception.content == " ".join(attachment_placeholders(perception)) or any(
-            marker in perception.content for marker in _SHARED_MARKERS
+        if (
+            perception.content == " ".join(attachment_placeholders(perception))
+            or perception.content == " ".join(legacy_attachment_placeholders(perception))
+            or any(marker in perception.content for marker in _SHARED_MARKERS)
         ):
             return ""
         return perception.content

@@ -17,6 +17,7 @@ from aureus.heartbeat import (
     TrustLevel,
     VisibilityScope,
 )
+from aureus.heartbeat.inbox_queries import EMOJI_PLACEHOLDER
 
 from .qq_rich import (
     card_summary,
@@ -83,7 +84,12 @@ def decode_message(payload: dict[str, Any], receiving_account: str) -> Perceptio
     if not text:
         if attachments:
             labels = {"image": "[图片]", "record": "[语音]", "file": "[文件]", "video": "[视频]"}
-            text = " ".join(labels[item.kind] + item.name for item in attachments)
+            text = " ".join(
+                EMOJI_PLACEHOLDER
+                if item.kind == "image" and item.is_emoji
+                else labels[item.kind] + item.name
+                for item in attachments
+            )
         elif any(item.kind == "poke" for item in components):
             text = "[窗口抖动]"
         elif quoted is not None:

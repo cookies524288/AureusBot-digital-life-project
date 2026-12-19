@@ -50,6 +50,17 @@ class SelectedImage:
     attachment: MediaReference
 
 
+def _same_image_source(stored: Perception, expected: Perception) -> bool:
+    """Compare immutable source identity so cosmetic nickname updates do not drop images."""
+    return (
+        stored.visibility is expected.visibility
+        and stored.route == expected.route
+        and stored.sender_id == expected.sender_id
+        and stored.attachments == expected.attachments
+        and stored.content == expected.content
+    )
+
+
 def visible_images(
     store: InboxStore, key: ConversationKey, selected: Sequence[SelectedImage]
 ) -> tuple[VisionImage, ...]:
@@ -61,7 +72,11 @@ def visible_images(
         except sqlite3.Error:
             logger.warning("视觉原件快照复核失败，已跳过")
             continue
-        if snapshot is not None and snapshot[:2] == (item.source, item.attachment):
+        if (
+            snapshot is not None
+            and (snapshot[0].route, snapshot[0].sender_id, snapshot[0].visibility, snapshot[1])
+            == (item.source.route, item.source.sender_id, item.source.visibility, item.attachment)
+        ):
             result.append(item.image)
     return tuple(result)
 
@@ -123,7 +138,10 @@ async def select_vision_images(
                 or source.route is None
                 or source.route.message_id != message_id
                 or source.sender_id != record.actor_id
-                or (record.id in current_ids and source != current)
+                or (
+                    record.id in current_ids
+                    and (current is None or not _same_image_source(source, current))
+                )
             ):
                 continue
             for position, attachment in reversed(tuple(enumerate(source.attachments))):
@@ -155,7 +173,10 @@ async def select_vision_images(
                 sender = qq_sender_label(
                     row.bot_sender_name, source.sender_group_card, name_limit=32
                 )
-                label = f"{sender} / {record.timestamp.isoformat(timespec='minutes')}"
+                label = (
+                    f"{sender} / {record.timestamp.isoformat(timespec='minutes')}"
+                    f" · 来信 m{record.id}"
+                )
                 if attachment.forward_sender:
                     origin = f"转发引文 · {attachment.forward_sender} · 附件 {position + 1}"
                     label = f"{origin} / {label}"
