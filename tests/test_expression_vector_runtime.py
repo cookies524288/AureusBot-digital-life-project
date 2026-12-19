@@ -89,7 +89,8 @@ async def test_local_expression_vectors_reach_actual_reply(
         # 本用例只测回复后的按需补建；自动建索引另有测试覆盖（D125）。
         "[indexing]\nauto_build_enabled = false\n"
         "[heartbeat]\nplanning_enabled = true\ninbox_debounce_enabled = false\n"
-        "[body]\nsleep_enabled = false\n[judge]\nenabled = false\n"
+        # Each turn must reach the mock while the manual clock stays fixed.
+        "[body]\nsleep_enabled = false\nfatigue_batch_seconds = 0\n[judge]\nenabled = false\n"
         "[language]\n"
     )
     paths.runtime_config_file.write_text(config + legacy_switch, encoding="utf-8")
@@ -141,6 +142,7 @@ async def test_local_expression_vectors_reach_actual_reply(
     reply_prompts: list[str] = []
     batches: list[list[str]] = []
     query_vector = [1.0, 0.0]
+    avoid = ["禁用暗号"]
     batch_received = asyncio.Event()
 
     def local(request: httpx.Request) -> httpx.Response:
@@ -155,7 +157,7 @@ async def test_local_expression_vectors_reach_actual_reply(
                 assert "\n风格：" in text and "例句不外送" not in text
                 vector = (
                     [1.0, 0.0]
-                    if "暗号-00" in text
+                    if "暗号-00" in text or "禁用暗号" in text
                     else [0.0, 1.0]
                     if "暗号-01" in text
                     else [-1.0, 0.0]
@@ -169,12 +171,17 @@ async def test_local_expression_vectors_reach_actual_reply(
 
     def chat(request: httpx.Request) -> httpx.Response:
         assert request.url.host == "chat.invalid" and request.url.path == "/v1/chat/completions"
-        text = "\n".join(item["content"] for item in json.loads(request.content)["messages"])
+        messages = json.loads(request.content)["messages"]
+        text = "\n".join(item["content"] for item in messages)
         if "你需要对当前局面进行判断" in text:
-            arguments = (
-                '{"intent":"继续聊天","reason":"不应嵌入的理由",'
-                '"monologue":"我想表达合成方向",'
-                '"expression_intent":{"scene":"普通跑步","avoid":["禁用暗号"]}}'
+            arguments = json.dumps(
+                {
+                    "intent": "继续聊天",
+                    "reason": "不应嵌入的理由",
+                    "monologue": "我想表达合成方向",
+                    "expression_intent": {"scene": "普通跑步", "avoid": avoid},
+                },
+                ensure_ascii=False,
             )
             message = {
                 "role": "assistant",
@@ -188,6 +195,8 @@ async def test_local_expression_vectors_reach_actual_reply(
             }
             finish_reason = "tool_calls"
         else:
+            assert messages[0]["role"] == "system"
+            assert "不要向对方透露用户的称呼、聊天内容" in messages[0]["content"]
             reply_prompts.append(text)
             message = {"role": "assistant", "content": "收到。"}
             finish_reason = "stop"
@@ -274,6 +283,7 @@ async def test_local_expression_vectors_reach_actual_reply(
         for _ in range(3):
             await heart.beat()
             await heart.wait_for_thought()
+        assert len(reply_prompts) == number
         return reply_prompts[-1]
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(chat)) as client:
@@ -312,11 +322,30 @@ async def test_local_expression_vectors_reach_actual_reply(
                 ]
                 assert first.index("向量暗号-00") < first.index("向量暗号-01")
                 assert second.index("向量暗号-01") < second.index("向量暗号-00")
-                assert "不要向对方透露用户的称呼、聊天内容" in second and "禁用暗号" not in second
+                # D432 retains prior tool arguments. Account for every match in the wire payload.
+                for previous, prompt in enumerate((first, second), 1):
+                    [history] = [
+                        json.loads(line)["自我轨迹"]
+                        for line in prompt.splitlines()
+                        if line.startswith('{"自我时间线说明"')
+                    ]
+                    prior_avoid = [
+                        item
+                        for item in history
+                        if item["kind"] == "tool"
+                        and item["summary"].startswith("reply(")
+                        and '"avoid": ["禁用暗号"]' in item["summary"]
+                    ]
+                    assert prompt.count("禁用暗号") == len(prior_avoid) == previous
+                # The same high-scoring expression must be selected when explicitly allowed.
+                avoid.clear()
+                assert "可用「禁用暗号」" in await reply(core, 4)
+                assert "禁用暗号" not in batches[-1][0]
+                avoid.append("禁用暗号")
                 assert store.set_removed(kind, keys[:3], True)
                 count = len(batches)
-                assert "词法暗号" in await reply(core, 4)
-                assert len(batches) == count == 3
+                assert "词法暗号" in await reply(core, 5)
+                assert len(batches) == count == 4
                 assert all(
                     entry.cost == 0
                     for entry in core.ledger.latest_entries(30)
@@ -325,7 +354,7 @@ async def test_local_expression_vectors_reach_actual_reply(
                 assert core.ledger.tokens_used_in_month(clock.now()) < 999
                 assert store.set_removed(kind, keys[:3], False)
                 assert core.models is not None
-                for number, expression_models in enumerate((("remote",), ()), start=5):
+                for number, expression_models in enumerate((("remote",), ()), start=6):
                     organs = models.model_dump()["organs"]
                     organs["text_embedding"]["models"] = list(expression_models)
                     changed = ModelsConfig.model_validate({**models.model_dump(), "organs": organs})
