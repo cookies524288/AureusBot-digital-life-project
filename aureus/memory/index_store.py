@@ -1,6 +1,7 @@
 """记忆索引的连接生命周期、派生表与资源持久化。"""
 
 import asyncio
+import json
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing
@@ -72,6 +73,7 @@ from aureus.memory.history import (
     HistoricalMemory,
     MemoryEvidence,
     MemorySource,
+    active_history_knowledge,
     browse_history,
     count_history_sources,
     open_history,
@@ -83,6 +85,7 @@ from aureus.memory.lifecycle import (
     open_lifecycle,
 )
 from aureus.memory.message_boundary import (
+    KNOWLEDGE_SOURCE_TABLES,
     NON_INDEXED_EVENT_TYPES,
     has_knowledge_text,
     is_non_memory_event,
@@ -191,6 +194,26 @@ class MemoryHit:
     _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
     _is_interest_change: bool = field(default=False, kw_only=True, repr=False)
     matched_by_name: bool = field(default=False, kw_only=True, repr=False)
+    requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
+
+    @classmethod
+    def from_knowledge(
+        cls, item: HistoricalMemory, relevance: float, sparse_score: float = 0.0
+    ) -> "MemoryHit":
+        """Keep the same source version for lexical and vector matches."""
+        return cls(
+            None,
+            item.recorded_at,
+            item.actor_label,
+            item.text[:MAX_HIT_CHARS],
+            item.source,
+            item.time_precision,
+            item.evidence,
+            relevance,
+            sparse_score,
+            _source_fingerprint=_clipped_fingerprint(item.text),
+            requires_resource_recheck=item.source.table in KNOWLEDGE_SOURCE_TABLES,
+        )
 
     @property
     def recall_key(self) -> str | None:
@@ -430,6 +453,59 @@ class MemoryIndexStore(SqliteStoreBase):
             )
             for item in records
         ]
+
+    def recheck_resource_hits(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
+        """Revalidate only selected text resources in one read snapshot (D99, D100)."""
+        selected = [hit for hit in hits if hit.requires_resource_recheck]
+        if not selected:
+            return list(hits)
+        live = [hit.record_id for hit in selected if hit.record_id is not None]
+        history = [hit.source for hit in selected if hit.source is not None]
+        current_live: dict[int, tuple[str, str]] = {}
+        current_history: dict[str, HistoricalMemory] = {}
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            if live:
+                rows = conn.execute(
+                    f"""SELECT m.record_id, m.actor_label, coalesce(edit.edited_content, m.content)
+                        FROM memory_index m JOIN timeline event ON event.id = m.record_id
+                        LEFT JOIN memory_edits edit
+                          ON edit.kind = 'live' AND edit.entry_id = m.rowid
+                        WHERE m.rowid IN (SELECT value FROM json_each(?))
+                          AND NOT ({is_non_memory_event("event.event_type")})
+                          AND coalesce(edit.is_enabled, 1) = 1
+                          AND NOT coalesce(edit.is_removed, 0)""",
+                    (json.dumps(live),),
+                )
+                for record_id, actor, text in rows:
+                    if has_knowledge_text(text):
+                        current_live[int(record_id)] = (actor, text)
+            if history:
+                for item in active_history_knowledge(conn, self._clock.now(), source=history):
+                    current_history[item.source.encode()] = item
+
+        def matches(hit: MemoryHit) -> bool:
+            if not hit.requires_resource_recheck:
+                return True
+            if hit.source is not None:
+                item = current_history.get(hit.source.encode())
+                return (
+                    item is not None
+                    and MemoryHit.from_knowledge(item, hit.relevance, hit.sparse_score) == hit
+                )
+            if hit.record_id is None:
+                return False
+            record = current_live.get(hit.record_id)
+            if record is None:
+                return False
+            actor, text = record
+            return (
+                actor == hit.actor_label
+                and text[:MAX_HIT_CHARS] == hit.text
+                and _clipped_fingerprint(text) == hit._source_fingerprint
+            )
+
+        return [hit for hit in hits if matches(hit)]
 
     def get_history(self, source: MemorySource) -> HistoricalMemory | None:
         """读指定记忆原件及证据，包括归档记录但不读取平台消息。"""

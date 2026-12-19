@@ -378,6 +378,8 @@ class MemoryIndex(MemorySummaryIndex):
                     row["content"][:MAX_HIT_CHARS],
                     relevance=row["relevance"],
                     sparse_score=row["sparse_score"],
+                    requires_resource_recheck=True,
+                    _source_fingerprint=_clipped_fingerprint(row["content"]),
                     _is_interest_change=bool(row["is_interest_change"]),
                 )
                 for row in rows
@@ -503,17 +505,7 @@ class MemoryIndex(MemorySummaryIndex):
         finally:
             conn.close()
         hits.extend(
-            MemoryHit(
-                None,
-                record.recorded_at,
-                record.actor_label,
-                record.text[:MAX_HIT_CHARS],
-                record.source,
-                record.time_precision,
-                record.evidence,
-                score,
-                sparse_score,
-            )
+            MemoryHit.from_knowledge(record, score, sparse_score)
             for record, score, sparse_score in history
         )
         weights = (
