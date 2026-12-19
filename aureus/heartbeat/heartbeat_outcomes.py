@@ -509,9 +509,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         metadata["recall_feedback_refs"] = list(outcome.recall_feedback_refs)
     if outcome.effects is not None:
         metadata["hormones"] = outcome.effects.to_metadata()
-        if self._hormones is not None:
-            retaliated = outcome.effects.retaliation is RetaliationMode.ALLOWED
-            self._hormones.note_reply(person_id, self._clock.now(), retaliated=retaliated)
     if target.trust is TrustLevel.VERIFIED_USER:
         metadata["to_user"] = True
     if self._navigation.boredom and thought.navigation_opened:
@@ -621,9 +618,15 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             return None
         self._navigation.hops = 0
         if segment is None:
+            # An accompanying sticker cannot stand in for an undelivered text reply.
+            first_reply = not segments and not nontext_confirmed
             nontext_confirmed = True
         else:
+            first_reply = not confirmed_segments
             confirmed_segments.add(segment)
+        if first_reply and self._hormones is not None and outcome.effects is not None:
+            retaliated = outcome.effects.retaliation is RetaliationMode.ALLOWED
+            self._hormones.note_reply(person_id, self._clock.now(), retaliated=retaliated)
         all_delivered = nontext_confirmed and len(confirmed_segments) == len(segments)
         if continuation is not None and all_delivered:
             current = self._navigation.current
