@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
 
-from aureus.attention.focus_memory import FocusMemory
+from aureus.attention.focus_memory import FocusMemory, focus_record_key
 from aureus.common import (
     Clock,
     EmpathyConfig,
@@ -282,11 +282,10 @@ class ConversationFeedback:
         empathy = self._empathy
         if empathy is None or not empathy.enabled or not judgment.others:
             return ()
-        focus = await self._empathy_focus.source_ids()
+        focus = await self._empathy_focus.sources()
         candidates = await self._empathy_focus.candidates(focus)
-        sources = {record.id: record for record in messages if record.id in focus}
         used = {
-            (trigger.source_record_id, trigger.empathy_for.casefold())
+            (trigger.source_kind, trigger.source_record_id, trigger.empathy_for.casefold())
             for trigger in candidates
             if trigger.empathy_for is not None
         }
@@ -295,12 +294,17 @@ class ConversationFeedback:
             source_id = item.source_record_id
             if source_id is None and len(messages) == 1:
                 source_id = messages[0].id
-            source = sources.get(source_id) if source_id is not None else None
-            if source is None or (person_id := _person_id_of(source)) is None:
+            # Planner supplies only a number. A mixed-store collision cannot identify a row.
+            matches = [record for record in messages if record.id == source_id]
+            if len(matches) != 1:
                 continue
-            key = (source.id, item.subject.casefold())
+            source = matches[0]
+            origin = focus_record_key(source)
+            if origin not in focus or (person_id := _person_id_of(source)) is None:
+                continue
+            key = (*origin, item.subject.casefold())
             if key in used or (
-                item.subject != SENDER_SUBJECT and key[1] not in source.content.casefold()
+                item.subject != SENDER_SUBJECT and key[2] not in source.content.casefold()
             ):
                 continue
             triggers = make_triggers_from_empathy(
@@ -310,6 +314,7 @@ class ConversationFeedback:
                     subject, sender_id
                 ),
                 source_record_id=source.id,
+                source_kind=origin[0],
                 source_visibility=source.visibility,
                 now=now,
                 config=hormones.config,

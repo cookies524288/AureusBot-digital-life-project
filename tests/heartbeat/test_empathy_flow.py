@@ -22,6 +22,7 @@ from aureus.common import (
 )
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_EMPATHY, EVENT_HORMONE_TRIGGERED
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.hormones import HormoneKind, Hormones
 from aureus.identity import Identity
 from aureus.mood import Mood
@@ -67,6 +68,7 @@ class Env:
         empathy: EmpathyConfig | None = None,
         with_affinity: bool = True,
         people_config: PeopleConfig | None = None,
+        inbox_store: InboxStore | None = None,
         config: HeartbeatConfig | None = None,
         organs: ScriptedOrgans | None = None,
     ) -> tuple[Rig, Hormones, AffinityBook | None]:
@@ -119,6 +121,7 @@ class Env:
             hormones=hormones,
             mood=Mood(MoodConfig()),
             affinity=affinity,
+            inbox_store=inbox_store,
             empathy=empathy if empathy is not None else EmpathyConfig(),
             working_memory=WorkingMemory(timeline, config),
         )

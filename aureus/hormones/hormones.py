@@ -9,11 +9,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from aureus.common import EmpathyConfig, HormonesConfig
 from aureus.common.clock import ensure_aware
 from aureus.timeline import VisibilityScope
+from aureus.timeline.focus_memory import FocusSourceKind
 
 if TYPE_CHECKING:
     from aureus.heartbeat.judging import OtherEmotion, TowardMe
@@ -70,6 +71,8 @@ class HormoneTrigger:
     empathy_for: str | None = None
     # 共情时那个对象的好感（0 到 100），留痕用。
     empathy_affinity: float | None = None
+    # Only new empathy evidence identifies the store of the original message (D360).
+    source_kind: FocusSourceKind | None = None
 
     @property
     def is_empathy(self) -> bool:
@@ -81,6 +84,8 @@ class HormoneTrigger:
         extra: dict[str, object] = {}
         if self.empathy_for is not None:
             extra = {"empathy_for": self.empathy_for, "empathy_affinity": self.empathy_affinity}
+            if self.source_kind is not None:
+                extra["source_kind"] = self.source_kind
         return {
             **extra,
             "kind": self.kind.value,
@@ -121,6 +126,9 @@ class HormoneTrigger:
         ):
             return None
         empathy_for = metadata.get("empathy_for")
+        source_kind = metadata.get("source_kind")
+        if source_kind not in (None, "timeline", "inbox"):
+            return None
         affinity = metadata.get("empathy_affinity")
         if empathy_for is not None and not isinstance(empathy_for, str):
             return None
@@ -144,6 +152,7 @@ class HormoneTrigger:
             source_visibility=visibility,
             empathy_for=empathy_for,
             empathy_affinity=None if affinity is None else float(affinity),
+            source_kind=cast(FocusSourceKind | None, source_kind),
         )
 
 
@@ -224,6 +233,7 @@ def make_triggers_from_empathy(
     config: HormonesConfig,
     empathy: EmpathyConfig,
     recent_triggers: Iterable[HormoneTrigger],
+    source_kind: FocusSourceKind | None = None,
 ) -> list[HormoneTrigger]:
     """判断器官报的「别人的情绪」变成共情触发（D72）。
 
@@ -235,8 +245,9 @@ def make_triggers_from_empathy(
         others: 判断结果里别人的情绪。
         person_id: 发消息的人（刷屏递减按这个人数）。
         affinity_of: 对象（"sender" 或消息里提到的称呼）当前的好感，0 到 100。
-        source_record_id: 判断记录在时间线里的序号。
-        source_visibility: 判断记录的可见范围。
+        source_record_id: Original message ID in its own store.
+        source_kind: Store of the original message.
+        source_visibility: Visibility of the original message.
         now: 触发时刻（UTC）。
         config: 激素配置（单次上限、递减、窗口、最低把握）。
         empathy: 同理心配置（开关、基础量、好感系数下限）。
@@ -279,6 +290,7 @@ def make_triggers_from_empathy(
                 source_visibility=source_visibility,
                 empathy_for=item.subject,
                 empathy_affinity=affinity,
+                source_kind=source_kind,
             )
         )
     return triggers
