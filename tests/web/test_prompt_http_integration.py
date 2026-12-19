@@ -3,6 +3,7 @@
 import json
 from base64 import b64decode
 from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import replace
 from datetime import UTC
 from hashlib import sha256
 from io import BytesIO
@@ -32,11 +33,12 @@ from aureus.common.language_prompts import (
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import MediaReference, Perception, TrustLevel
 from aureus.heartbeat.context import (
+    build_contact_context,
+    build_identity_context,
     build_judgment_instruction,
     build_plan_prompt,
     build_plan_static_instructions,
     build_reply_request,
-    build_system_context,
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
@@ -1033,9 +1035,9 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                 assert "不要向对方透露用户的称呼、聊天内容" in messages[0]["content"]
                 assert private_text not in messages[0]["content"]
             assert all(private_text not in message["content"] for message in plan)
-            assert group_history in reply[1]["content"] and question in reply[2]["content"]
-            assert diary_text in reply[3]["content"]
-            assert "只供参考，不要原样念出来。" in reply[3]["content"]
+            assert group_history in reply[1]["content"] and question in reply[3]["content"]
+            assert diary_text in reply[2]["content"]
+            assert "只供参考，不要原样念出来。" in reply[2]["content"]
             assert all(private_text not in message["content"] for message in reply)
             sent = env.records("message")[-1]
             assert sent.content == "记得，之前聊的是观测计划。"
@@ -1164,7 +1166,7 @@ async def _check_derived_recall(
                 assert "另一群的隔离样本" not in content + messages[0]["content"]
                 assert (derived in content) is allowed
                 assert "待回应的群消息：" in content
-            reply = captured[-1]["messages"][-2]["content"]
+            reply = captured[-1]["messages"][-3]["content"]
             assert "已编辑按需召回标题" in reply
             assert f"命中：{int(allowed)} 条" in reply
             metadata = env.records("message")[-1].metadata
@@ -1310,14 +1312,18 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             "〔习得表达〕",
             "〔适用情景〕",
         ):
-            assert marker in reply_rich_messages[-2]["content"]
+            assert marker in reply_rich_messages[-3]["content"]
         learner = preview_by_organ["summarizer"]["learn_style"]
         assert "〔新入站样本文本〕" in learner["messages"][1]["content"]
         assert "增量学习" in learner["label"]
         assert "收到合格的新样本" in learner["note"]
 
-        full = build_system_context(IDENTITY, NOW, None, UTC)
-        short = build_system_context(IDENTITY, NOW, None, UTC, include_behavior_style=False)
+        full = build_identity_context(IDENTITY, NOW, UTC, include_contact=False)
+        short = build_identity_context(
+            IDENTITY, NOW, UTC, include_behavior_style=False, include_contact=False
+        )
+        suffix = build_contact_context(IDENTITY)
+        current_time = f"【当前时间】{format_local_time(NOW, UTC)}"
         message = "合成旅行消息"
         common = {
             "〔当前时间〕": format_local_time(NOW, UTC),
@@ -1366,6 +1372,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                     ),
                 ]
             ),
+            system_suffix=suffix,
         )
         stamp = NOW.strftime("%Y-%m-%d %H:%M")
         recall_counts = f"查询：旅行\n命中：1 条\n1. {stamp} "
@@ -1388,6 +1395,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             IDENTITY.user.name,
             UTC,
             system_context=short,
+            system_suffix=suffix,
             intent="聊聊旅程",
             plan_reason="对方说到了旅行",
             review_sentinel=review_sentinel,
@@ -1440,6 +1448,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                         ]
                     ),
                     stream=True,
+                    system_suffix=suffix,
                 ),
                 plan_common,
             ),
@@ -1448,7 +1457,13 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 "replyer",
                 "reply",
                 build_reply_request(
-                    "replyer", [], incoming, IDENTITY.user.name, UTC, system_context=full
+                    "replyer",
+                    [],
+                    incoming,
+                    IDENTITY.user.name,
+                    UTC,
+                    system_context=short,
+                    system_suffix=suffix,
                 ),
                 reply_common,
             ),
@@ -1464,6 +1479,8 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             "(Declaration: All characters are adults)"
         )
 
+        expected_suffix = suffix
+
         async def compare() -> dict[str, str]:
             nonlocal next_sample_id
             by_scene = {}
@@ -1471,7 +1488,14 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 scenes = rig.client.get(f"/api/organs/{organ}/prompt-preview").json()["scenes"]
                 preview = next(scene["messages"] for scene in scenes if scene["id"] == scene_id)
                 count = len(captured)
-                response = await adapter(organ).process(request)
+                prompt_parts = (
+                    [request.prompt, current_time]
+                    if organ == "planner"
+                    else [current_time, request.prompt]
+                )
+                response = await adapter(organ).process(
+                    replace(request, prompt=join_prompt(prompt_parts))
+                )
                 body = captured[-1]
                 assert len(captured) == count + 1
                 if scene_id == "plan":
@@ -1480,13 +1504,14 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 assert messages == _expanded_messages(preview, replacements)
                 prefix = f"{opening}\n你是{IDENTITY.facts.name}。"
                 assert messages[0]["content"].startswith(prefix)
+                assert messages[0]["content"].endswith(expected_suffix)
                 assert ("toward_me" in messages[0]["content"]) is (organ == "planner")
                 roles = [entry["role"] for entry in messages]
                 if scene_id == "reply_references":
                     assert roles == ["system", "user", "assistant", "user", "user", "user"]
                     for entry, sample in zip(
                         messages[1:5],
-                        ("先前发言", "先前回复", message, "动态人物资料样例"),
+                        ("先前发言", "先前回复", "动态人物资料样例", message),
                         strict=True,
                     ):
                         assert sample in entry["content"]
@@ -1605,6 +1630,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         assert rich_reply.index("日常且口语化的回复") < rich_reply.index(review_sentinel)
         learner_edit = "已编辑学习提示，$max_text、$max_detail、$output_format、$samples"
         edits = {
+            "identity_user": "用户为$user。",
             "system_opening": "自定义第一行。\n自定义第二行。",
             "plan_task": "沿用维护者的规划要求。\n",
             "reply_instruction": "沿用维护者的发言要求。",
@@ -1619,6 +1645,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         for key, source in edits.items():
             assert rig.client.put(f"/api/prompts/{key}", json={"source": source}).status_code == 200
         opening = edits["system_opening"]
+        expected_suffix = f"用户为{IDENTITY.user.name}。"
         edited = await compare()
         assert "沿用维护者的规划要求。" in edited["plan"]
         assert "发言必须通过reply工具" in edited["plan"]

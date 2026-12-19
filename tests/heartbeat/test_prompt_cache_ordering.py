@@ -1,14 +1,16 @@
 """D345 检查实际器官收到的缓存前缀与共享屏幕。"""
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 from pathlib import Path
 
 import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Perception, TrustLevel
-from aureus.organs import OrganRequest
+from aureus.heartbeat.context import build_reply_request
+from aureus.organs import OrganRequest, assemble_messages
 from aureus.timeline import ActorType, VisibilityScope
+from tests.heartbeat.test_context import message
 from tests.heartbeat.test_judging_flow import make_rig
 
 
@@ -20,6 +22,55 @@ def _wire_text(request: OrganRequest) -> str:
             request.prompt,
         )
     )
+
+
+def test_reply_without_viewport_keeps_references_before_each_new_message() -> None:
+    history = [message(1, ActorType.USER, "上一句", 3), message(2, ActorType.ME, "上次回复", 2)]
+    sentinel = "reply_review_0123456789abcdef0123456789abcdef"
+    prefixes = []
+    for marker in ("询问甲", "询问乙"):
+        request = build_reply_request(
+            "replyer",
+            history,
+            [message(3, ActorType.USER, marker, 1), message(4, ActorType.USER, "补充来信", 0)],
+            "阿明",
+            UTC,
+            system_context="固定身份",
+            working_context="稳定摘要",
+            volatile_working_context="本轮自我轨迹",
+            recall="召回参考",
+            review_sentinel=sentinel,
+        )
+        messages = assemble_messages(request)
+        assert [row["role"] for row in messages] == [
+            "system",
+            "user",
+            "assistant",
+            "user",
+            "user",
+            "user",
+            "user",
+        ]
+        expected = (
+            "固定身份",
+            "上一句",
+            "上次回复",
+            "稳定摘要",
+            marker,
+            "补充来信",
+            f"</{sentinel}>",
+        )
+        for row, text in zip(messages, expected, strict=True):
+            assert text in row["content"]
+            assert sum(other["content"].count(text) for other in messages) == 1
+        references = messages[3]["content"]
+        assert (
+            references.index("稳定摘要")
+            < references.index("本轮自我轨迹")
+            < references.index("召回参考")
+        )
+        prefixes.append(messages[:4])
+    assert prefixes[0] == prefixes[1]
 
 
 @pytest.mark.asyncio

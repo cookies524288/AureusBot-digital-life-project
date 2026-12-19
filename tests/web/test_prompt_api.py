@@ -3,6 +3,7 @@
 import json
 import tomllib
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC
 from pathlib import Path
 
@@ -20,8 +21,10 @@ from aureus.common.config import ConfigError
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import ReplyLength, build_prompt_scenes, registered_templates
 from aureus.heartbeat.context import (
+    build_contact_context,
     build_diary_prompt,
     build_exploration_prompt,
+    build_identity_context,
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
     build_judgment_instruction,
@@ -192,6 +195,31 @@ def test_planner_preview_follows_judgment_settings(
         rig.close()
 
 
+@pytest.mark.parametrize(
+    "organ,tasks",
+    [("planner", {"plan", "initiative_plan"}), ("replyer", {"reply", "initiative_reply"})],
+)
+def test_conversation_previews_keep_contact_at_end_of_system(
+    organ: str, tasks: set[str], tmp_path: Path
+) -> None:
+    store = PromptStore(tmp_path / "prompts.toml", registered_templates())
+    store.write("identity_user", "当前用户：$user")
+    scenes = build_prompt_scenes(organ, tasks, IDENTITY, NOW)
+    assert {scene.task for scene in scenes} == tasks
+    for scene in scenes:
+        contact = scene.key.endswith("_contact")
+        suffix = build_contact_context(IDENTITY, "〔联系人账号〕" if contact else None)
+        assert scene.request.system_suffix == suffix
+        assert suffix not in scene.request.system_context
+        assert ("contact_notice" if contact else "identity_user") in scene.template_keys()
+        messages = assemble_messages(scene.request, store)
+        expected = suffix if contact else f"当前用户：{IDENTITY.user.name}"
+        assert messages[0]["content"].endswith(expected)
+        assert all(expected not in entry["content"] for entry in messages[1:])
+        assert "〔当前时间〕" not in messages[0]["content"]
+        assert "【当前时间】〔当前时间〕" in messages[-1]["content"]
+
+
 def test_retired_judge_override_preserves_active_customizations(tmp_path: Path) -> None:
     path = tmp_path / "prompts.toml"
     path.write_text('judge_task = "旧指令"\nplan_task = "新规划要求"\n', encoding="utf-8")
@@ -253,10 +281,12 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
     user = IDENTITY.user.name
     incoming = [_record(2, "当前说话人", "当前材料")]
     full = build_system_context(IDENTITY, NOW, None, UTC)
-    reply = build_system_context(
-        IDENTITY, NOW, None, UTC, include_behavior_style=False, initiative_note="主动触发样本"
+    planner = build_identity_context(IDENTITY, NOW, UTC, include_contact=False)
+    reply = build_identity_context(
+        IDENTITY, NOW, UTC, include_behavior_style=False, include_contact=False
     )
-    reply = replyer_system_context(reply, AttentionDriftConfig())
+    suffix = build_contact_context(IDENTITY)
+    current_time = f"【当前时间】{format_local_time(NOW, UTC)}"
     exploration, exploration_system = build_exploration_prompt(
         "探索材料", WebPage("https://example.test/", "页面标题样本", "网页正文样本", False)
     )
@@ -265,31 +295,51 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
     plan_tools = planner_tools(PlannerToolOptions(), slimming=True)
     plan_system = join_prompt(
         [
-            full,
+            planner,
             build_plan_static_instructions(tools=plan_tools, judgment_instruction=plan_judgment),
         ]
     )
     cases = {
-        "plan": _request(
+        "plan": OrganRequest(
             "planner",
-            build_plan_prompt(
-                [],
-                incoming,
-                user,
-                UTC,
-                include_instructions=False,
-                judgment_instruction=plan_judgment,
+            join_prompt(
+                [
+                    build_plan_prompt(
+                        [],
+                        incoming,
+                        user,
+                        UTC,
+                        include_instructions=False,
+                        judgment_instruction=plan_judgment,
+                    ),
+                    current_time,
+                ]
             ),
-            plan_system,
+            system_context=plan_system,
+            system_suffix=suffix,
         ),
-        "initiative_first": _request(
-            "planner", build_initiative_plan_prompt([], user, ["主动原因样本"], UTC), full
+        "initiative_first": OrganRequest(
+            "planner",
+            join_prompt(
+                [current_time, build_initiative_plan_prompt([], user, ["主动原因样本"], UTC)]
+            ),
+            system_context=planner,
+            system_suffix=suffix,
         ),
-        "reply": build_reply_request("replyer", [], incoming, user, UTC, system_context=full),
-        "initiative_reply_first": _request(
+        "reply": build_reply_request(
+            "replyer", [], incoming, user, UTC, system_context=reply, system_suffix=suffix
+        ),
+        "initiative_reply_first": OrganRequest(
             "replyer",
-            build_initiative_reply_prompt([], user, UTC, "意图样本", with_splits=True),
-            reply,
+            join_prompt(
+                [
+                    current_time,
+                    "主动触发样本",
+                    build_initiative_reply_prompt([], user, UTC, "意图样本", with_splits=True),
+                ]
+            ),
+            system_context=replyer_system_context(reply, AttentionDriftConfig()),
+            system_suffix=suffix,
         ),
         "exploration": _request("summarizer", exploration, exploration_system),
         "diary": _request("summarizer", build_diary_prompt("当天经历样本", 300), full),
@@ -297,6 +347,9 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
             "summarizer", build_prompt([MaterialLine(1, "引用经历样本")], IDENTITY), full
         ),
     }
+    cases["reply"] = replace(
+        cases["reply"], prompt=join_prompt([current_time, cases["reply"].prompt])
+    )
     replacements = {
         "〔当前时间〕": format_local_time(NOW, UTC),
         "〔当前年龄〕": str(NOW.year - 2000),
@@ -352,7 +405,8 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
         assert completion.calls[-1]["messages"] == expected
 
     planned = previews["replyer"]["reply_planned"]
-    assert "〔记忆召回：查询词、命中数、时间、说话人和记录〕" in planned[-2]["content"]
+    assert "〔记忆召回：查询词、命中数、时间、说话人和记录〕" in planned[-3]["content"]
+    assert "〔当前消息〕" in planned[-2]["content"]
     assert "〔回复长度〕" in planned[-1]["content"]
     assert (
         ReplyLength.SHORT.describe() in previews["replyer"]["initiative_reply_first"][1]["content"]
@@ -375,16 +429,21 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
         PlannerToolOptions(agenda=enabled, interests=enabled, recall=enabled, expressions=enabled),
         slimming=True,
     )
+    judgment = build_judgment_instruction(5, True)
     prompt = build_plan_prompt(
         [],
         [_record(2, "当前说话人", "当前材料")],
         IDENTITY.user.name,
         UTC,
+        include_instructions=False,
+        judgment_instruction=judgment,
+    )
+    instructions = build_plan_static_instructions(
         with_agenda=enabled,
         with_interests=enabled,
         with_recall=enabled,
         with_expressions=enabled,
-        judgment_instruction=build_judgment_instruction(5, True),
+        judgment_instruction=judgment,
         tools=tools,
     )
     completion = FakeCompletion(make_response("模拟输出"))
@@ -399,6 +458,10 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
         OrganRequest(
             "planner",
             prompt,
+            system_context=join_prompt(
+                [build_identity_context(IDENTITY, NOW, UTC, include_contact=False), instructions]
+            ),
+            system_suffix=build_contact_context(IDENTITY),
             tools=tuple(tool.definition(with_judgment=True) for tool in tools),
         )
     )
@@ -418,7 +481,7 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
     if enabled:
         assert set(schemas["query_memory"]["required"]) == {"keywords", "monologue"}
         assert schemas["query_memory"]["properties"]["keywords"]["maxItems"] == 3
-    for text in (messages[0]["content"], captured["messages"][1]["content"]):
+    for text in (messages[0]["content"], captured["messages"][0]["content"]):
         assert "toward_me" in text
         assert "发言必须通过reply工具" in text
         assert "先判断对方是否在对你说话，再考虑是否回复以及说话的方式。" in text

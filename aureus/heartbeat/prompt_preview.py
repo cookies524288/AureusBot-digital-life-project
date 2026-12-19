@@ -1,6 +1,6 @@
 """用只读身份和具名占位符构造器官预览（D90）。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from aureus.actions.web import WebPage
@@ -17,8 +17,10 @@ from aureus.heartbeat.body_summary import ROLEPLAY_NOTE
 from aureus.heartbeat.context import (
     CONTEXT_TEMPLATES,
     build_attention_drift_block,
+    build_contact_context,
     build_diary_prompt,
     build_exploration_prompt,
+    build_identity_context,
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
     build_judgment_instruction,
@@ -27,6 +29,7 @@ from aureus.heartbeat.context import (
     build_reply_request,
     build_system_context,
     replyer_system_context,
+    round_context_notices,
 )
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_recognition import EMOJI_GROUPED_TAGS, build_emoji_analysis_request
@@ -65,6 +68,7 @@ from aureus.organs import (
 )
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
+_CONVERSATION_TASKS = {"plan", "reply", "initiative_plan", "initiative_reply"}
 _HISTORY = "〔聊天历史〕"
 _INPUT = "〔当前消息〕"
 _NUMBERED_INPUT = "记录序号 〔当前消息记录号〕 " + _INPUT
@@ -153,20 +157,62 @@ def build_prompt_scenes(
     scenes: list[PromptScene] = []
     drift_config = attention_drift or AttentionDriftConfig()
 
-    def add(
-        task: str, variant: str, label: str, prompt: str | OrganRequest, system: str = ""
-    ) -> None:
-        if task in tasks:
-            scenes.append(
-                PromptScene(
-                    variant,
-                    task,
-                    label,
-                    prompt
-                    if isinstance(prompt, OrganRequest)
-                    else OrganRequest(organ, prompt, system_context=system),
+    def dynamic_context(task: str, rich: bool, contact: bool) -> str:
+        # Keep volatile sample material in the same role as the live conversation (D434).
+        dynamic = ["【当前时间】〔当前时间〕"]
+        if rich:
+            dynamic.extend(
+                round_context_notices(
+                    now,
+                    Downtime(now, None, False, None),
+                    UTC,
+                    ["〔醒来前修改的人设层〕"],
+                    ["〔刚修改的人设层〕"],
+                    preview=True,
                 )
             )
+        if roleplay:
+            dynamic.append(ROLEPLAY_NOTE)
+        elif rich:
+            dynamic.append("〔身体状态〕")
+        if rich:
+            dynamic.extend(["〔人际状态〕", "〔当前日程〕"])
+            if not contact:
+                dynamic.append("〔兴趣和最近收获〕")
+        if task == "initiative_reply":
+            dynamic.append("〔主动联系触发原因〕")
+        if rich:
+            dynamic.extend(["〔当前心情〕", "〔激素状态和行为说明〕"])
+        return join_prompt(dynamic)
+
+    def add(
+        task: str,
+        variant: str,
+        label: str,
+        prompt: str | OrganRequest,
+        system: str = "",
+        *,
+        rich: bool = False,
+        contact: bool = False,
+    ) -> None:
+        if task not in tasks:
+            return
+        request = (
+            prompt
+            if isinstance(prompt, OrganRequest)
+            else OrganRequest(organ, prompt, system_context=system)
+        )
+        if task in _CONVERSATION_TASKS:
+            dynamic = dynamic_context(task, rich, contact)
+            parts = [request.prompt, dynamic] if task == "plan" else [dynamic, request.prompt]
+            request = replace(
+                request,
+                prompt=join_prompt(parts),
+                system_suffix=build_contact_context(
+                    identity, "〔联系人账号〕" if contact else None
+                ),
+            )
+        scenes.append(PromptScene(variant, task, label, request))
 
     def sample(ident: int, actor: ActorType, text: str) -> TimelineRecord:
         return TimelineRecord(
@@ -179,28 +225,19 @@ def build_prompt_scenes(
             visibility=VisibilityScope.GROUP,
         )
 
-    def system(
-        *, full: bool = True, rich: bool = False, contact: bool = False, initiative: bool = False
-    ) -> str:
+    def system() -> str:
         return build_system_context(
-            identity,
-            now,
-            Downtime(now, None, False, None) if rich else None,
-            include_behavior_style=full,
-            contact_account="〔联系人账号〕" if contact else None,
-            identity_changes=["〔醒来前修改的人设层〕"] if rich else [],
-            identity_changes_live=["〔刚修改的人设层〕"] if rich else [],
-            body_state=ROLEPLAY_NOTE if roleplay else ("〔身体状态〕" if rich else ""),
-            hormone_state="〔激素状态和行为说明〕" if rich else "",
-            affinity_state="〔人际状态〕" if rich else "",
-            mood_state="〔当前心情〕" if rich else "",
-            agenda_state="〔当前日程〕" if rich else "",
-            interests_state="〔兴趣和最近收获〕" if rich and not contact else "",
-            initiative_note="〔主动联系触发原因〕" if initiative else "",
-            preview=True,
+            identity, now, None, body_state=ROLEPLAY_NOTE if roleplay else "", preview=True
         )
 
-    if tasks & {"plan", "reply", "initiative_plan", "initiative_reply"}:
+    if tasks & _CONVERSATION_TASKS:
+        planner_identity = build_identity_context(
+            identity, now, UTC, include_contact=False, preview=True
+        )
+        replyer_identity = build_identity_context(
+            identity, now, UTC, include_behavior_style=False, include_contact=False, preview=True
+        )
+
         jargon = language_reference_block(
             [LANGUAGE_JARGON_ITEM.fill(text="〔习得黑话〕", detail="〔黑话释义〕")], jargon=True
         )
@@ -223,8 +260,6 @@ def build_prompt_scenes(
 
         def plan_system(
             *,
-            rich: bool = False,
-            contact: bool = False,
             with_agenda: bool = False,
             with_interests: bool = False,
             with_recall: bool = False,
@@ -248,7 +283,7 @@ def build_prompt_scenes(
                 with_expressions=with_expressions,
                 judgment_instruction=judgment_instruction,
             )
-            return join_prompt([system(rich=rich, contact=contact), instructions])
+            return join_prompt([planner_identity, instructions])
 
         plan_input = _NUMBERED_INPUT if instruction else _INPUT
         add(
@@ -287,13 +322,13 @@ def build_prompt_scenes(
                 heuristic_recall=automatic,
             ),
             plan_system(
-                rich=True,
                 with_agenda=True,
                 with_interests=True,
                 with_recall=True,
                 with_expressions=True,
                 judgment_instruction=instruction,
             ),
+            rich=True,
         )
         add(
             "plan",
@@ -309,12 +344,12 @@ def build_prompt_scenes(
                 judgment_instruction=instruction,
             ),
             plan_system(
-                rich=True,
-                contact=True,
                 with_agenda=True,
                 with_recall=True,
                 judgment_instruction=instruction,
             ),
+            rich=True,
+            contact=True,
         )
         incoming = [sample(3, ActorType.PERSON, _INPUT)]
         reply_history = [
@@ -327,7 +362,13 @@ def build_prompt_scenes(
             "reply",
             "回复 · 基础布局",
             build_reply_request(
-                organ, [], incoming, user, UTC, system_context=system(), attention_drift=drift
+                organ,
+                [],
+                incoming,
+                user,
+                UTC,
+                system_context=replyer_identity,
+                attention_drift=drift,
             ),
         )
         add(
@@ -340,7 +381,7 @@ def build_prompt_scenes(
                 incoming,
                 user,
                 UTC,
-                system_context=system(rich=True),
+                system_context=replyer_identity,
                 attention_drift=drift,
                 working_context="〔工作记忆〕",
                 length=_LENGTH,
@@ -349,6 +390,7 @@ def build_prompt_scenes(
                 expressions=expression,
                 people_context=people,
             ),
+            rich=True,
         )
         add(
             "reply",
@@ -360,7 +402,7 @@ def build_prompt_scenes(
                 incoming,
                 user,
                 UTC,
-                system_context=system(full=False, rich=True),
+                system_context=replyer_identity,
                 attention_drift=drift,
                 intent=_INTENT,
                 plan_reason=_PLAN_REASON,
@@ -371,6 +413,7 @@ def build_prompt_scenes(
                 expressions=expression,
                 people_context=people,
             ),
+            rich=True,
         )
         add(
             "reply",
@@ -382,13 +425,15 @@ def build_prompt_scenes(
                 incoming,
                 user,
                 UTC,
-                system_context=system(full=False, rich=True, contact=True),
+                system_context=replyer_identity,
                 attention_drift=drift,
                 intent=_INTENT,
                 plan_reason=_PLAN_REASON,
                 review_sentinel=_REVIEW_SENTINEL,
                 with_splits=True,
             ),
+            rich=True,
+            contact=True,
         )
         add(
             "plan",
@@ -421,7 +466,7 @@ def build_prompt_scenes(
                 incoming,
                 user,
                 UTC,
-                system_context=system(full=False),
+                system_context=replyer_identity,
                 attention_drift=drift,
                 intent=_INTENT,
                 plan_reason=_PLAN_REASON,
@@ -438,14 +483,15 @@ def build_prompt_scenes(
             "initiative_plan",
             "主动规划",
             build_initiative_plan_prompt(_HISTORY, user, ["〔主动联系原因〕"]),
-            system(rich=True),
+            planner_identity,
+            rich=True,
         )
         add(
             "initiative_plan",
             "initiative_first",
             "主动规划 · 无历史",
             build_initiative_plan_prompt([], user, ["〔主动联系原因〕"]),
-            system(),
+            planner_identity,
         )
         add(
             "initiative_reply",
@@ -454,14 +500,15 @@ def build_prompt_scenes(
             build_initiative_reply_prompt(
                 _HISTORY, user, intent=_INTENT, length=_LENGTH, with_splits=True
             ),
-            replyer_system_context(system(full=False, rich=True, initiative=True), drift_config),
+            replyer_system_context(replyer_identity, drift_config),
+            rich=True,
         )
         add(
             "initiative_reply",
             "initiative_reply_first",
             "主动发言 · 无历史",
             build_initiative_reply_prompt([], user, intent=_INTENT, with_splits=True),
-            replyer_system_context(system(full=False, initiative=True), drift_config),
+            replyer_system_context(replyer_identity, drift_config),
         )
     if "exploration_summary" in tasks:
         prompt, background = build_exploration_prompt(

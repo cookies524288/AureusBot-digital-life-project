@@ -689,10 +689,6 @@ def build_reply_request(
         )
         for record in (() if viewport else history)
     ]
-    dialogue.extend(
-        ("user", _NEW_MESSAGES.fill(messages=_dialogue_line(record, user_name, timezone)))
-        for record in (() if isinstance(new_messages, str) else new_messages)
-    )
     references = [
         part
         for part in (
@@ -712,6 +708,11 @@ def build_reply_request(
         references.append(_REPLY_PLAN_REASON.fill(reason=_one_line(plan_reason)))
     if references:
         dialogue.append(("user", join_prompt(references)))
+    if not isinstance(new_messages, str):
+        dialogue.extend(
+            ("user", _NEW_MESSAGES.fill(messages=_dialogue_line(record, user_name, timezone)))
+            for record in new_messages
+        )
     parts: list[str] = []
     if viewport:
         parts.append(viewport)
