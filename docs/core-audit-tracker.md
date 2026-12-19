@@ -6,16 +6,16 @@ Audit baseline `54e423ab42b6a5c8cdfb1b02b20df445eab29bff`. The linked report is 
 
 ## Dispatch
 
-The maintainer assigns packets. R1 and R2 return to their original branches for revision. R4–R6 can start from current local main in separate worktrees and return together. Suggested waves indicate coordination order. P0/P1 are packet priorities, independent of the H/M/L severity of individual findings.
+Five packets passed D77 and are on local main. R6 needs revision on its original branch. Live observations remain separate. P0/P1 indicate packet priority, independent of individual H/M/L severity.
 
 | Packet | Priority | Wave | Scope | IDs | Session / branch | Status |
 |---|---|---:|---|---|---|---|
-| [R1](tasks/R1.md) | P0 | 1 | Empathy sources and affinity defaults | H01, L01 | `codex/r1-empathy` | Changes Requested · `9f1966cc` |
-| [R2](tasks/R2.md) | P0 | 1 | Identity and accounting on proactive entry | H02 | `fix/r2-proactive-identity` | Changes Requested · `e367b38b` |
+| [R1](tasks/R1.md) | P0 | 1 | Empathy sources and affinity defaults | H01, L01 | `codex/r1-empathy` | Approved · local main `7b862f9b` · observation pending |
+| [R2](tasks/R2.md) | P0 | 1 | Identity and accounting on proactive entry | H02 | `fix/r2-proactive-identity` | Approved · local main `2b6b52fa` · observation pending |
 | [R3](tasks/R3.md) | P0 | 1 | Fatigue, priority and autonomous inbox reading | H03, H04, M01 | `codex/r3-inbox` | Approved · local main `d9234e20` · observation pending |
-| [R4](tasks/R4.md) | P0 | 2 | Feedback reliability and delivery evidence | H07, M03, M04, M06 | Unassigned | Ready for Implementation |
-| [R5](tasks/R5.md) | P1 | 2 | Hormone switches, energy reserve and sleep context | H06, M02, L02 | Unassigned | Ready for Implementation |
-| [R6](tasks/R6.md) | P1 | 2 | Lobby release and accurate self-observation | H05, H08 | Unassigned | Ready for Implementation |
+| [R4](tasks/R4.md) | P0 | 2 | Feedback reliability and delivery evidence | H07, M03, M04, M06 | `codex/r4-feedback` | Approved · local main `8ff4fc28` · observation pending |
+| [R5](tasks/R5.md) | P1 | 2 | Hormone switches, energy reserve and sleep context | H06, M02, L02 | `codex/r5-hormones-energy-sleep` | Approved · local main `38336966` · observation pending |
+| [R6](tasks/R6.md) | P1 | 2 | Lobby release and accurate self-observation | H05, H08 | `docs_tasks_r6_md` | Changes Requested · `d4c01c57` |
 
 - R1 and R5 share the judgment and working-context paths. Keep source eligibility and the hormone switch independently testable.
 - R2 owns the person on entry, R3 owns entry eligibility, R4 owns receipt timing, and R6 owns window release. Coordinate edits to navigation_enter.py, heartbeat_inbox.py and heartbeat_outcomes.py. Validate the combined result on the merged revision.
@@ -28,26 +28,26 @@ Each link opens the original evidence and acceptance criteria. A dash means no e
 
 | ID | Packet | Acceptance IDs | Implementation commit / evidence | Main review | Local main revision | Maintainer acceptance |
 |---|---|---|---|---|---|---|
-| [H01](core-audit.md#h01) | [R1](tasks/R1.md) | H01.1–5 | `acd072f6`, `ed03eb3b` | Revise H01.1 · H01.2–5 passed | — | — |
-| [H02](core-audit.md#h02) | [R2](tasks/R2.md) | H02.1–4 | `efe810c8` | Revise H02.2–3 · H02.1 and H02.4 passed | — | — |
+| [H01](core-audit.md#h01) | [R1](tasks/R1.md) | H01.1–5 | `acd072f6`, `ed03eb3b`, `be0bbf86` | Approved | `7b862f9b` | Pending |
+| [H02](core-audit.md#h02) | [R2](tasks/R2.md) | H02.1–4 | `efe810c8`, `642a5e3f` | Approved | `2b6b52fa` | Pending |
 | [H03](core-audit.md#h03) | [R3](tasks/R3.md) | H03.1–3 | `c72f109c` | Approved | `d9234e20` | Pending |
 | [H04](core-audit.md#h04) | [R3](tasks/R3.md) | H04.1–3 | `6578c714` | Approved | `d9234e20` | Pending |
-| [H05](core-audit.md#h05) | [R6](tasks/R6.md) | H05.1–3 | — | Pending | — | — |
-| [H06](core-audit.md#h06) | [R5](tasks/R5.md) | H06.1–3 | — | Pending | — | — |
-| [H07](core-audit.md#h07) | [R4](tasks/R4.md) | H07.1–3 | — | Pending | — | — |
-| [H08](core-audit.md#h08) | [R6](tasks/R6.md) | H08.1–3 | — | Pending | — | — |
-| [L01](core-audit.md#l01) | [R1](tasks/R1.md) | L01.1–2 | `7f386ef4` | Passed · held with R1 | — | — |
-| [L02](core-audit.md#l02) | [R5](tasks/R5.md) | L02.1–2 | — | Pending | — | — |
+| [H05](core-audit.md#h05) | [R6](tasks/R6.md) | H05.1–3 | `95c86cf0` | Revise H05.1 and fixture | — | — |
+| [H06](core-audit.md#h06) | [R5](tasks/R5.md) | H06.1–3 | `0bc9e612` | Approved | `38336966` | Pending |
+| [H07](core-audit.md#h07) | [R4](tasks/R4.md) | H07.1–3 | `c25c55ef` | Approved | `8ff4fc28` | Pending |
+| [H08](core-audit.md#h08) | [R6](tasks/R6.md) | H08.1–3 | `3ff7f119` | Behavior passed · strengthen H08.2 assertion | — | — |
+| [L01](core-audit.md#l01) | [R1](tasks/R1.md) | L01.1–2 | `7f386ef4` | Approved | `7b862f9b` | Pending |
+| [L02](core-audit.md#l02) | [R5](tasks/R5.md) | L02.1–2 | `2c456f9e` | Approved | `38336966` | Pending |
 | [M01](core-audit.md#m01) | [R3](tasks/R3.md) | M01.1–3 | `8f36844b` | Approved | `d9234e20` | Pending |
-| [M02](core-audit.md#m02) | [R5](tasks/R5.md) | M02.1–2 | — | Pending | — | — |
-| [M03](core-audit.md#m03) | [R4](tasks/R4.md) | M03.1–3 | — | Pending | — | — |
-| [M04](core-audit.md#m04) | [R4](tasks/R4.md) | M04.1–3 | — | Pending | — | — |
+| [M02](core-audit.md#m02) | [R5](tasks/R5.md) | M02.1–2 | `15ddba69` | Approved | `38336966` | Pending |
+| [M03](core-audit.md#m03) | [R4](tasks/R4.md) | M03.1–3 | `648f760a` | Approved | `8ff4fc28` | Pending |
+| [M04](core-audit.md#m04) | [R4](tasks/R4.md) | M04.1–3 | `541346d6` | Approved | `8ff4fc28` | Pending |
 | [M05](core-audit.md#m05) | [Design](#decisions) | M05.1–2 | — | Held for DQ01 | — | — |
-| [M06](core-audit.md#m06) | [R4](tasks/R4.md) | M06.1–3 | — | Pending | — | — |
+| [M06](core-audit.md#m06) | [R4](tasks/R4.md) | M06.1–3 | `2e569f29` | Approved | `8ff4fc28` | Pending |
 
 ## Decisions
 
-The R1 branch records the maintainer’s source eligibility decision D436 at `ed03eb3b`. It is separate from DQ01–DQ05 and awaits R1 integration. When resolved, link the maintainer decision and its rationale in the decision record, then identify any authorized follow-up. A pending question blocks only the dependent policy choice.
+D436 is now on local main with R1. It establishes empathy source eligibility and leaves the five independent design questions below open.
 
 | ID | Decision needed | Related work | Status | Decision / owner / next action |
 |---|---|---|---|---|
@@ -69,12 +69,12 @@ The R1 branch records the maintainer’s source eligibility decision D436 at `ed
 
 | Cross-packet scenario | Required evidence on integrated revision | Revision / verdict |
 |---|---|---|
-| R1 + R5 | Same-number QQ and timeline originals, high and low affinity, disabled kind, later mood and prompt, removal and restart | Pending |
-| R2 + R3 | Known private entry, correct authority, disabled browsing and directed high-fatigue controls | Candidate only · friend unread off/on 1/0. Recheck after R2 revision |
-| R2 + R4 + R6 | Confirmed, rejected and partial sends update relationship and conflict state once where eligible, with no stranded window | Pending |
-| R3 + R6 | High-fatigue recheck and later recovery without a new incoming message, including a newer active session | Pending |
-| R4 + R5 | Immediate peer response, failure injection and subsequent confidence, hormone and mood changes under individual switches | Pending |
-| R6 + diary | Actual task, focus sample, broadcast and resulting synthetic diary material agree | Pending |
+| R1 + R5 | Same-number QQ and timeline originals, high and low affinity, disabled kind, later mood and prompt, removal and restart | Passed · `8ff4fc28` · hurt off gave zero for both DM orders |
+| R2 + R3 | Known private entry, correct authority, disabled browsing and directed high-fatigue controls | Passed · `2b6b52fa` and integrated suites · friend unread off/on 1/0 |
+| R2 + R4 + R6 | Confirmed, rejected and partial sends update relationship and conflict state once where eligible, with no stranded window | Partial · accounting passed, H05.1 failed during unrelated diary work |
+| R3 + R6 | High-fatigue recheck and later recovery without a new incoming message, including a newer active session | Candidate fatigue and newer-session controls passed · repeat after R6 changes |
+| R4 + R5 | Immediate peer response, failure injection and subsequent confidence, hormone and mood changes under individual switches | Passed · `8ff4fc28` · timed continuation and sticker, see review evidence |
+| R6 + diary | Actual task, focus sample, broadcast and resulting synthetic diary material agree | Candidate observation passed · strengthen event assertion and recheck with revised R6 |
 
 ## Review history
 
@@ -84,17 +84,31 @@ The R1 branch records the maintainer’s source eligibility decision D436 at `ed
 | R1 | `7fdd99e5` | D77 | H01.1 depends on Replyer timing. [Rework details](#revision-instructions) on branch at `9f1966cc`. | R1 implementer |
 | R2 | `12c6f224` | D77 | Stale owner effects after in-flight rebind or revocation. [Rework details](#revision-instructions) on branch at `e367b38b`. | R2 implementer |
 | R3 | `d9234e20` | D77 | All nine checks approved. 202 passes in isolation. Integrated by fast-forward. | Maintainer observation |
+| R1 | `e2efed40` | D77 | Both reply orders now record one event, with correct eligibility. | Maintainer observation |
+| R2 | `8b70b773` | D77 | Rebind and revocation prevent stale writes. Confirmed transport evidence survives. | Maintainer observation |
+| R5 | `3405be3b` | D77 | All seven checks passed. Integrated after R1 and R2. | Maintainer observation |
+| R4 | `fa9ec4b0` | D77 | All twelve checks passed with R2 authority checks and R5 switches. | Maintainer observation |
+| R6 | `ba8f3805` | D77 | Window still stranded on rejection during diary work. Two Pyright errors and a vacuous event check. | R6 implementer · `d4c01c57` |
 
 ## Revision instructions
 
-The R1 and R2 packets on main are the original briefs until integration. Use the review commits below in the respective worktrees. Preserve the original self-checks and append new evidence. Return the replacement head and the named checks. The main reviewer will recheck each revision and their combined behavior.
+Only R6 remains in implementation. Read `git show d4c01c57:docs/tasks/R6.md` on branch `docs_tasks_r6_md`. The main copy is the original brief until integration. Preserve the branch self-check history and append the replacement revision and evidence.
 
-- **R1** — `git show 9f1966cc:docs/tasks/R1.md`. One ordinary bound QQ DM yielded one private empathy event with immediate Replyer completion and zero with an intervening heartbeat. Both retained the original after reply. Cover both orders through real intake and require the same single later contribution for the selected, eligible original. Preserve D400 and D436, including removal and never-retained controls.
-- **R2** — `git show e367b38b:docs/tasks/R2.md`. Change the binding or revoke permission after the last channel check but before a successful receipt. The old owner still gained an outbound count, commitment and interest. Preserve transport evidence and prevent unauthorized person-specific effects. Include deferred settlement and stable split-message controls. Coordinate with R4.
-- **R4–R6** — Return together or separately. Use separate worktrees and report shared edits. R4 and R6 both touch receipt and window handling. Recheck R5 with revised R1. A design conflict can be escalated independently.
+- Reject the sole text while the diary owns the thought slot. Finish the diary without another inbound message. The old window remained open and the lobby ran zero times over two one-minute intervals, compared with two in the control. Avoid losing a release request to unrelated work. Preserve newer same-key turns and real waits.
+- Correct both H05 constructor inputs, run Pyright including the tests and require the private cognitive event via TimelineQuery. Recheck R2/R4 receipt effects, R3 fatigue recovery and diary observation before integration.
 
 ## Review evidence
 
+### Second review
+
+The isolated candidate with all five submissions passed 717 cases with two integration cases excluded. The independent overlap probe failed both there and on R6 alone. The approved tree `8ff4fc28` excludes R6. In a separate 51-file selection on that tree, 794 passed and 10 QQ integration cases were excluded. These selections overlap. Ruff lint and formatting and Pyright passed on 39 changed Python files. All 11 import contracts, handbook export, core document hygiene and whitespace checks passed in a clean checkout. Verification used synthetic data and offline channels.
+
+With R4 and R5, a same-second response to each of a sticker and timed continuation gave one confidence sample. Mood valence was 0.175 with joy enabled and 0.05 with joy disabled. An injected outcome update failure left feedback unknown, confidence samples at zero and valence at zero. With R1 and R5, disabling hurt suppressed empathy for both delayed and immediate DM replies and the already-retained control.
+
+R5 moved the six historical Planner instruction assertions to the actual system context. They passed. The separate baseline compaction test still fails at `tests/test_timeline_slimming_and_focus_memory.py:170` on `8ff4fc28`. No live acceptance has been inferred.
+
+### First review
+
 The isolated combination of `7fdd99e5`, `12c6f224` and `d9234e20` passed 323 focused cases. The only import conflict required keeping R3's `Priority` while removing R1's obsolete `PeopleConfig` import. The two additional timing probes above failed both in combination and on each affected branch. The combination was excluded from main.
 
-The adjacent selection returned 152 passes and the same seven failures on both the combination and clean `0f1e29f2`. These remain open baseline failures. In `tests/heartbeat/test_hormones_flow.py` they were the four cases of `test_judgment_affects_only_the_next_round`, `test_judge_does_not_reuse_private_or_other_group_evidence` and `test_roleplay_disallows_state_guidance_for_judgment`. The seventh was `tests/test_timeline_slimming_and_focus_memory.py::test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen`. No live model, platform or maintainer acceptance is implied.
+The adjacent selection returned 152 passes and the same seven failures on both the combination and clean `0f1e29f2`. These were the original baseline failures. In `tests/heartbeat/test_hormones_flow.py` they were the four cases of `test_judgment_affects_only_the_next_round`, `test_judge_does_not_reuse_private_or_other_group_evidence` and `test_roleplay_disallows_state_guidance_for_judgment`. The seventh was `tests/test_timeline_slimming_and_focus_memory.py::test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen`. No live model, platform or maintainer acceptance is implied.
