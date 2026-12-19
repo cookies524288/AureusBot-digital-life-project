@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-[3.270](tasks/3.270.md) (D435) passed offline review after the first maintainer run. The root Windows x64 launcher at `ac5758aa` hosts the shared console updated in `e9e89669`. Keep `scripts/webview2/` with the executable. The desktop profile lives under the selected data root in `cache/webview2/`. Direct browser visits have their own login and local preferences.
+[3.270](tasks/3.270.md) (D435) passed offline review after the first maintainer run. The root Windows x64 launcher at `ac5758aa` hosts the shared console. The shared light frame now uses `#FCF4E1` after the warm cream palette review. Keep `scripts/webview2/` with the executable. The desktop profile lives under the selected data root in `cache/webview2/`. Direct browser visits have their own login and local preferences.
 
 [3.269](tasks/3.269.md) (D434) passed maintainer-authorized automated acceptance on 2026-12-19 at `e6ab6c70`. The final selection had 1,142 passes and 13 failures reproduced on `2c66bf44`. Preserve the per-speaker suffix, static judgment template and original activity snapshot. The maintainer accepted 3.257 and 3.259–3.268. 3.258 passed authorized automated acceptance. Preserve shared memory and the non-disclosure reminder (D432) and the two clear commands (D433).
 
