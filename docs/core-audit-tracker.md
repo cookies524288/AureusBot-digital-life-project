@@ -112,6 +112,73 @@ D436 establishes empathy source eligibility. DQ01–DQ05 are the original open q
 
 ## Review evidence
 
+### Integrated follow-up review
+
+The first combined run at `ab3ecca0` covered all 36 changed test files and adjacent callers. Of 118 files, only the proactive contact runtime test failed. The run passed 1,735 cases, skipped one optional reference comparison and excluded two live QQ integrations. An independent delivery selection passed 65 cases and excluded eight live QQ integrations. [R15](tasks/R15.md) traces the remaining failure to collection timing. The final selection includes both groups and 11 related files. Counts from earlier checks overlap and must not be added to the final result.
+
+Independent replays with both local and imported evidence suppressed all eight obsolete replies during automatic planning, explicit planning, reply generation or the interval before draft adoption. Each unmodified control delivered once. A second set of six synchronous delegation replays distinguished valid current conclusions from later copies. A gated background task completed once without a clear and produced no stale callback after either clear or withdrawal. Both Web read paths retained authorized output in the active exchange and omitted it from new activity, private events and later requests after both clear commands.
+
+<details>
+<summary>Reproduce the integrated selection in PowerShell</summary>
+
+Run from a clean project checkout with its prepared Python environment. The optional bundle interoperability case uses a separately supplied fixed public reference. No reference was supplied for this review.
+
+```powershell
+$cases = @(
+    'tests/body/test_global_boredom.py'
+    'tests/channels/test_qq_directory.py'
+    'tests/core/test_cognitive_layer.py'
+    'tests/core/test_runtime_feedback.py'
+    'tests/feedback/test_dialogue_feedback.py'
+    @(
+        'affinity_flow', 'agenda_flow', 'associative_thoughts', 'async_subagent', 'autonomous_inbox',
+        'body_behaviors', 'body_sampling', 'body_summary', 'boredom_drive', 'brief_profile_delivery',
+        'busy_group_debounce', 'chat_capabilities', 'chat_window_clear', 'conflict_receipts',
+        'conversation_energy', 'conversation_preference', 'delegated_history_clear',
+        'delegated_recall', 'dialogue_feedback_failures', 'dialogue_receipts', 'diary_flow',
+        'draft_recall', 'emoji_label_maintenance', 'empathy_flow', 'empathy_inbox',
+        'exploration_flow', 'expression_delivery', 'expression_recall', 'expression_rerank_flow',
+        'fatigue_priority', 'feedback_hormones', 'focus_lifecycle', 'focus_memory_store',
+        'focus_working_memory', 'heuristic_impression', 'heuristic_recall', 'hormone_switches',
+        'hormones_acceptance', 'hormones_behavior', 'hormones_flow', 'imported_association_material',
+        'impulse_arbiter', 'inbox_attention', 'inbox_reply_review', 'initiative_flow',
+        'initiative_inbox_recovery', 'initiative_parse', 'initiative_recovery', 'initiative_rules',
+        'initiative_unhanded', 'jargon_delivery', 'jargon_evidence', 'judging_flow',
+        'language_maintenance', 'legacy_qq_receipts', 'lobby_release_h05', 'main_loop',
+        'maintainer_commands', 'memory_clear', 'memory_summary', 'mood_flow', 'navigation_activity',
+        'navigation_continuation', 'people_flow', 'planner_arguments', 'planner_navigation',
+        'planner_slimming', 'planner_tool_loop', 'planner_tools', 'planning_flow',
+        'platform_directory', 'platform_history_tools', 'proactive_entry_identity',
+        'proactive_multitarget', 'profile_refresh', 'prompt_cache_ordering', 'prompt_cache_stability',
+        'pseudo_cli_viewport', 'qq_native_actions', 'qzone_idle_replay', 'recall_continuation',
+        'recall_flow', 'recall_integrity', 'recall_merge', 'recall_resources', 'recall_status',
+        'reply_outbox', 'reply_reconciliation', 'reply_robustness', 'reply_splitting', 'residence',
+        'rolling_summary_recovery', 'round_timing_details', 'round_trace', 'self_observation_h08',
+        'sleep_working_memory', 'speaker_profile_recall', 'subagent', 'subagent_manager',
+        'summary_lookup_work', 'thought_deadline', 'thought_slot', 'unified_lobby_wakeup',
+        'web_memory_summary', 'working_memory'
+    ) | ForEach-Object { "tests/heartbeat/test_$_.py" }
+    'tests/hormones/test_effects.py'
+    'tests/hormones/test_empathy.py'
+    @(
+        'bundle_generation', 'bundle_interop', 'graph_query', 'history', 'hybrid_recall',
+        'memory_correction_and_reinforcement', 'memory_index', 'message_boundary'
+    ) | ForEach-Object { "tests/memory/test_$_.py" }
+    'tests/organs/test_prompt_cache_transport.py'
+    @(
+        'd109_expression_recall_gate', 'expression_vector_runtime', 'initiative_runtime',
+        'roleplay_mode', 'stale_message_handling', 'timeline_slimming_and_focus_memory'
+    ) | ForEach-Object { "tests/test_$_.py" }
+    @(
+        'chat_receipts', 'inbox_retention', 'overview_subagents', 'prompt_api',
+        'prompt_http_integration', 'recall_feedback_api'
+    ) | ForEach-Object { "tests/web/test_$_.py" }
+)
+uv run --offline --no-sync python -m pytest -q --disable-warnings --tb=short -m "not qq_integration" -rs --show-capture=no @cases
+```
+
+</details>
+
 ### Final R6 review
 
 On `3c3dd201`, 721 cases across 47 files passed with two QQ integration cases excluded. This selection overlaps previous runs. The original diary overlap now yields two lobby wake-ups in two eligible intervals, matching the control. Split delivery during diary work preserved one success and one failure without stranding the window. Full and partial proactive delivery each settled once. A completely rejected send settled no success effects. The real private event query and both corrected fixture types passed. All nine changed Python files passed Ruff and Pyright and all 11 import contracts held.
