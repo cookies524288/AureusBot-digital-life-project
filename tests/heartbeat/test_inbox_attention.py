@@ -1548,8 +1548,9 @@ async def test_priority_messages_include_mentions_and_dedupe(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_group_mention_wakes_and_is_answered_without_autonomous_browsing(
-    tmp_path: Path,
+@pytest.mark.parametrize("trigger", ["mention", "owner", "special", "quote"])
+async def test_targeted_group_message_wakes_without_autonomous_browsing(
+    tmp_path: Path, trigger: str
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
@@ -1558,7 +1559,13 @@ async def test_group_mention_wakes_and_is_answered_without_autonomous_browsing(
     people = PeopleDirectory(database, clock)
     people.open()
     try:
-        people.ensure_user("主人", [])
+        people.ensure_user("主人", [("qq", "owner")])
+        visitor = people.meet("qq", "visitor")
+        if trigger == "special":
+            from aureus.attention.people import PeopleAttention
+
+            prior = PeopleAttention(people, timeline, special_enabled=True)
+            assert await prior.set_special(visitor.id, True, by="maintainer", reason="test")
         store = InboxStore(database, clock)
         stop = EmergencyStop(tmp_path / "halt.json", clock)
         organs = Organs()
@@ -1574,6 +1581,7 @@ async def test_group_mention_wakes_and_is_answered_without_autonomous_browsing(
                 }
             ),
             config=HeartbeatConfig(
+                inbox_attention_enabled=False,
                 split_reply_enabled=False,
                 message_debounce_mode="off",
                 planner_message_steering=False,
@@ -1588,13 +1596,28 @@ async def test_group_mention_wakes_and_is_answered_without_autonomous_browsing(
         heart.wake_up()
         perception = Perception(
             "qq",
-            "visitor",
+            "owner" if trigger == "owner" else "visitor",
             "测试助手在吗",
             VisibilityScope.GROUP,
             TrustLevel.VERIFIED_CONTACT,
             route=MessageRoute("bot", "group", "group", "mention"),
-            mentioned=True,
+            mentioned=trigger == "mention",
+            quoted_message_id="original" if trigger == "quote" else None,
         )
+        if trigger == "quote":
+            store.add_delivered(
+                replace(
+                    perception,
+                    sender_id="bot",
+                    route=MessageRoute("bot", "group", "group", "original"),
+                    quoted_message_id=None,
+                ),
+                sender_name="bot",
+            )
+        if trigger == "special":
+            inbox = heart._platform_inbox
+            assert inbox is not None and inbox.is_special(perception)
+            assert not await inbox.set_special(visitor.id, False, by="planner", reason="test")
         message = store.add(perception)
         assert message is not None
         heart.on_inbox_message(message)

@@ -40,7 +40,7 @@ async def enter(
     inbox = host._platform_inbox
     stale_age = None
     if key != WEB_KEY:
-        if inbox is None:
+        if inbox is None or not host._inbox_attention_enabled():
             navigation.rest()
             return
 

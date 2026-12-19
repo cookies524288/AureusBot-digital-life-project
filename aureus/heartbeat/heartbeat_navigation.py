@@ -316,6 +316,8 @@ class PlannerNavigation:
             return Plan(False, "", None, "离开会话", navigation=request)
         if request.platform not in self.platforms() or not self._can_act():
             return "该平台当前不可用。"
+        if request.platform != WEB_CHANNEL_NAME and not self.host._config.inbox_attention_enabled:
+            return "当前未启用自主翻阅收件箱。"
         directory = await self.directory.list_platform_conversations(request.platform)
         if isinstance(request, ListPlatformConversations):
             rows = self._render_platform_directory(request, directory)
