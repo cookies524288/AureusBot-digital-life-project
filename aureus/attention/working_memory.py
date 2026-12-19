@@ -37,9 +37,13 @@ _EVENTS = (
     "exploration_result",
 )
 _ENTRY_CHARS = 400
-_SUMMARY_TARGET_CHARS = 500
-_SUMMARY_MAX_CHARS = 800
+_SUMMARY_TARGET_CHARS = 1000
+_SUMMARY_MAX_CHARS = 1600
 _RETRY_DELAY = timedelta(minutes=5)
+
+
+def _summary_target_chars(max_chars: int) -> int:
+    return max(100, round(max_chars * 5 / 8))
 
 
 def speaker_fields(record: TimelineRecord) -> dict[str, str]:
@@ -89,9 +93,14 @@ def _entry(record: TimelineRecord) -> dict[str, str | int]:
 
 
 def build_working_memory_summary_request(
-    previous: str, records: Sequence[TimelineRecord], preference: ModelPreference
+    previous: str,
+    records: Sequence[TimelineRecord],
+    preference: ModelPreference,
+    *,
+    max_chars: int = _SUMMARY_MAX_CHARS,
 ) -> OrganRequest:
     """用旧摘要和本批所有来源的新经历构造请求。"""
+    target_chars = _summary_target_chars(max_chars)
     return OrganRequest(
         ORGAN,
         json.dumps(
@@ -105,7 +114,7 @@ def build_working_memory_summary_request(
             "优先保留新增经历中已确认的当前约定、纠正后的结论和近期重要事实，保留人物归属。"
             "旧摘要优先级低，只保留对后续对话仍有用的精华。"
             "同一事实有明确更正时只保留最新结论；省略已过时、重复或无关的内容，不编造。"
-            f"只返回摘要正文，目标约 {_SUMMARY_TARGET_CHARS} 字，最多 {_SUMMARY_MAX_CHARS} 字。"
+            f"只返回摘要正文，目标约 {target_chars} 字，最多 {max_chars} 字。"
         ),
         context={"task": TASK},
         model_preference=preference,
@@ -128,6 +137,7 @@ class SummaryBatch:
     trimmed: tuple[TimelineRecord, ...] = ()
     revision: int | None = None
     recovery: bool = False
+    max_chars: int = _SUMMARY_MAX_CHARS
 
 
 @dataclass(frozen=True)
@@ -264,8 +274,9 @@ class WorkingMemory:
         if recovery and not records:
             self._empty_recovery = checkpoint.through, revision
             return None
+        max_chars = self.config.working_memory_summary_max_chars
         request = build_working_memory_summary_request(
-            self._summary(checkpoint, revision), records, preference
+            self._summary(checkpoint, revision), records, preference, max_chars=max_chars
         )
         return SummaryBatch(
             checkpoint.through if recovery else oldest[-1].id,
@@ -273,6 +284,7 @@ class WorkingMemory:
             () if recovery else visible,
             revision,
             recovery,
+            max_chars=max_chars,
         )
 
     async def finish(self, outcome: SummaryOutcome, now: datetime) -> tuple[TimelineRecord, ...]:
@@ -427,7 +439,7 @@ async def summarize(
             )
             return failed
         text = response.suggestion.strip()
-        if not text or len(text) > _SUMMARY_MAX_CHARS:
+        if not text or len(text) > batch.max_chars:
             logger.warning(
                 "工作记忆摘要校验失败 mode=%s through=%d reason=%s chars=%d",
                 mode,

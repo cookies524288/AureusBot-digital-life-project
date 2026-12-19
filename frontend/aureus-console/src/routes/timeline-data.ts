@@ -53,7 +53,9 @@ const eventNames: Record<string, string> = {
   diary_written: '写了日记', diary_failed: '日记没写成', persona_changed: '人设变了', persona_unchanged: '人设没变',
   persona_review_failed: '人设回顾失败', organ_call_rejected: '调用被拒', organ_call_failed: '调用失败',
   recall_feedback: '召回评价', recall_reply_delivered: '召回回复投递', empathy: '共情',
-  working_memory_checkpoint: '工作记忆检查点', special_contact_changed: '特别关心变化',
+  working_memory_checkpoint: '工作记忆检查点',
+  working_memory_summary: '工作记忆滚动摘要',
+  special_contact_changed: '特别关心变化',
 };
 
 export function eventName(record: TimelineRecord): string {

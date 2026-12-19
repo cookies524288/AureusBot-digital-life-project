@@ -327,3 +327,98 @@ async def test_declined_conversation_leaves_message_out_of_focus_pool(
         await heart.shut_down()
         rig.timeline.close()
         rig.ledger.close()
+
+
+@pytest.mark.asyncio
+async def test_focus_compact_honors_max_chars_and_persists_across_reopen(tmp_path: Path) -> None:
+    path = tmp_path / "focus-persist.db"
+    timeline = TimelineDatabase(path, ManualClock(NOW))
+    timeline.open()
+    store = FocusMemoryStore(path)
+    store.open()
+    focus = FocusMemory(store, timeline)
+    try:
+        records = [
+            timeline.append("message", f"经历 {index}", ActorType.USER) for index in range(3)
+        ]
+        await focus.record_rule_items(records, reason="重要", scope_label="会话", now=NOW)
+        long_summary = "摘" * 1200
+
+        async def too_long(request: OrganRequest) -> OrganResponse:
+            assert "目标约 625 字，最多 1000 字。" in request.system_context
+            return OrganResponse(request.organ_id, long_summary)
+
+        async def fits_default(request: OrganRequest) -> OrganResponse:
+            assert "目标约 1000 字，最多 1600 字。" in request.system_context
+            return OrganResponse(request.organ_id, long_summary)
+
+        assert (
+            await focus.compact(
+                3, 1, NOW, too_long, ModelPreference.PREFERRED, max_chars=1000
+            )
+            == ()
+        )
+        assert await focus.summary() == ""
+        trimmed = await focus.compact(
+            3, 1, NOW + timedelta(minutes=5), fits_default, ModelPreference.PREFERRED
+        )
+        assert trimmed == tuple(records[:2])
+    finally:
+        timeline.close()
+
+    reopened_timeline = TimelineDatabase(path, ManualClock(NOW + timedelta(minutes=10)))
+    reopened_timeline.open()
+    reopened_store = FocusMemoryStore(path)
+    reopened_store.open()
+    reopened_focus = FocusMemory(reopened_store, reopened_timeline)
+    try:
+        assert await reopened_focus.summary() == "摘" * 1200
+        assert [row["record_id"] for row in reopened_store.items()] == [records[2].id]
+    finally:
+        reopened_timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("grace_seconds", [5.0, 0.0], ids=["grace-waits", "zero-cancels"])
+async def test_shutdown_focus_compaction_grace_and_zero_cancel(
+    tmp_path: Path, grace_seconds: float
+) -> None:
+    rig = make_rig([], tmp_path, None, enabled=False, organs=ScriptedOrgans(None))
+    heart = rig.heartbeat
+    heart._config = heart._config.model_copy(update={"shutdown_grace_seconds": grace_seconds})
+    entered = asyncio.Event()
+    finished = asyncio.Event()
+    cancelled = False
+
+    async def in_flight_compaction() -> None:
+        nonlocal cancelled
+        entered.set()
+        try:
+            await asyncio.sleep(0.05)
+            await heart._timeline.async_append(
+                "working_memory_summary",
+                "关机前完成的滚动摘要",
+                ActorType.ME,
+                metadata={"source": "focus", "revision": None},
+            )
+            finished.set()
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+
+    try:
+        task = asyncio.create_task(in_flight_compaction(), name="aureus-focus-memory-compaction")
+        heart._focus_tasks.add(task)
+        await entered.wait()
+        await heart.shut_down()
+        if grace_seconds > 0:
+            assert finished.is_set()
+            assert not cancelled
+            assert await heart._focus_memory.summary() == "关机前完成的滚动摘要"
+        else:
+            assert cancelled
+            assert not finished.is_set()
+            assert await heart._focus_memory.summary() == ""
+    finally:
+        rig.timeline.close()
+        rig.ledger.close()

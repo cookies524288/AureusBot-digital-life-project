@@ -229,6 +229,7 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.working_memory_capacity` | `integer` | `50` | minimum=2, maximum=300 | Editable / Restart | Working-memory capacity Retain at most this many latest items in context per round; remove older items from context without deleting originals. Consolidate oldest experiences when the total reaches this count. Default 50. Takes effect after restart. |
 | `heartbeat.working_memory_enabled` | `boolean` | `true` | — | Editable / Restart | Working memory Use perceived recent experiences and rolling summaries as conversation context. Takes effect after restart. |
 | `heartbeat.working_memory_retain` | `integer` | `20` | minimum=1 | Editable / Restart | Recent experiences to retain Number of original experiences retained in working memory after each consolidation. Default 20. Takes effect after restart. |
+| `heartbeat.working_memory_summary_max_chars` | `integer` | `1600` | minimum=400, maximum=4000 | Editable / Restart | Rolling-summary character limit Maximum number of characters allowed in a single rolling summary; the target length scales proportionally. Default 1600. Takes effect after restart. |
 
 ## attention_drift
 

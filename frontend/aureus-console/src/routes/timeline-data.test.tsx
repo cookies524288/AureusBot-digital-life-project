@@ -57,6 +57,7 @@ describe('时间线真实接口与显示合同', () => {
     expect(eventName(record(1, 'boredom_triggered'))).toBe('无聊驱动');
     expect(eventName(record(1, 'proactive_shared'))).toBe('主动分享');
     expect(eventName(record(2, 'boredom_relieved'))).toBe('解闷清零');
+    expect(eventName(record(3, 'working_memory_summary'))).toBe('工作记忆滚动摘要');
   });
 
   test('筛选与游标按服务端字段传送，保留 all 摘要', async () => {

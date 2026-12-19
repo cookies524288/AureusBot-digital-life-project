@@ -147,7 +147,7 @@ async def test_prepare_builds_single_summary_request(tmp_path: Path) -> None:
             "用户的私事",
             "内部日程",
         ]
-        assert "目标约 500 字，最多 800 字" in request.system_context
+        assert "目标约 1000 字，最多 1600 字" in request.system_context
         assert "本分区" not in request.system_context
         await memory.finish(await summarize(batch, invalid), clock.now())
         assert await memory.summaries() == {}
@@ -168,7 +168,7 @@ async def test_prepare_builds_single_summary_request(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("invalid", ["", "摘" * 801, None], ids=["empty", "too-long", "failed"])
+@pytest.mark.parametrize("invalid", ["", "摘" * 1601, None], ids=["empty", "too-long", "failed"])
 async def test_legacy_summary_is_preserved_until_success(
     tmp_path: Path, invalid: str | None, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -196,7 +196,7 @@ async def test_legacy_summary_is_preserved_until_success(
         return OrganResponse(request.organ_id, invalid)
 
     async def at_limit(request: OrganRequest) -> OrganResponse:
-        return OrganResponse(request.organ_id, f" {'新' * 800}\n")
+        return OrganResponse(request.organ_id, f" {'新' * 1600}\n")
 
     try:
         batch = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
@@ -214,14 +214,54 @@ async def test_legacy_summary_is_preserved_until_success(
         clock.advance(timedelta(minutes=5))
         assert await memory.prepare(clock.now(), ModelPreference.PREFERRED) == batch
         await memory.finish(await summarize(batch, at_limit), clock.now())
-        assert await memory.summaries() == {"all": "新" * 800}
+        assert await memory.summaries() == {"all": "新" * 1600}
         assert timeline.query(query)[0].metadata == {
             "through": batch.through,
-            "summaries": {"all": "新" * 800},
+            "summaries": {"all": "新" * 1600},
             "revision": None,
             "batch_after": 0,
         }
         assert timeline.get(prior.id) == prior
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_working_memory_summary_respects_configured_max_chars(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
+    timeline.open()
+    memory = WorkingMemory(
+        timeline,
+        HeartbeatConfig(
+            working_memory_capacity=2,
+            working_memory_retain=1,
+            working_memory_summary_max_chars=1200,
+        ),
+    )
+    memory.restore()
+    _append(timeline, "第一条")
+    _append(timeline, "第二条")
+
+    async def over_limit(request: OrganRequest) -> OrganResponse:
+        assert "目标约 750 字，最多 1200 字。" in request.system_context
+        return OrganResponse(request.organ_id, "超" * 1201)
+
+    async def at_limit(request: OrganRequest) -> OrganResponse:
+        assert "目标约 750 字，最多 1200 字。" in request.system_context
+        return OrganResponse(request.organ_id, "合" * 1200)
+
+    try:
+        batch = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
+        assert batch is not None
+        assert batch.max_chars == 1200
+        await memory.finish(await summarize(batch, over_limit), clock.now())
+        assert await memory.summaries() == {}
+        clock.advance(timedelta(minutes=5))
+        retry_batch = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
+        assert retry_batch == batch
+        await memory.finish(await summarize(retry_batch, at_limit), clock.now())
+        assert await memory.summaries() == {"all": "合" * 1200}
     finally:
         timeline.close()
 

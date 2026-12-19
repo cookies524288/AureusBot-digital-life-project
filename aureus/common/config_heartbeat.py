@@ -686,6 +686,15 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             order=93,
         ),
     ] = Field(default=20, ge=1)
+    working_memory_summary_max_chars: Annotated[
+        int,
+        meta_field(
+            "滚动摘要字数上限",
+            "单条滚动摘要允许的最大字数，目标字数按比例自适应。默认 1600。保存后重启生效。",
+            "heartbeat",
+            order=93,
+        ),
+    ] = Field(default=1600, ge=400, le=4000)
 
     @property
     def effective_qq_emoji_duel_cooldown_seconds(self) -> float:

@@ -518,16 +518,26 @@ def test_working_memory_defaults_example_and_explicit_values(tmp_path: Path) -> 
     lines = example.read_text(encoding="utf-8").splitlines()
     assert "# working_memory_capacity = 50" in lines
     assert "# working_memory_retain = 20" in lines
+    assert "# working_memory_summary_max_chars = 1600" in lines
+    assert defaults.working_memory_summary_max_chars == 1600
     paths = AureusPaths(tmp_path)
     write_runtime_config(
-        paths, "[heartbeat]\nworking_memory_capacity = 120\nworking_memory_retain = 40\n"
+        paths,
+        "[heartbeat]\nworking_memory_capacity = 120\nworking_memory_retain = 40\n"
+        "working_memory_summary_max_chars = 2400\n",
     )
     heartbeat = load_runtime_config(paths).heartbeat
     assert (heartbeat.working_memory_capacity, heartbeat.working_memory_retain) == (120, 40)
-    # 去掉显式值后恢复默认 50/20。
+    assert heartbeat.working_memory_summary_max_chars == 2400
+    # 去掉显式值后恢复默认 50/20/1600。
     write_runtime_config(paths, "[heartbeat]\n")
     restored = load_runtime_config(paths).heartbeat
     assert (restored.working_memory_capacity, restored.working_memory_retain) == (50, 20)
+    assert restored.working_memory_summary_max_chars == 1600
+    write_runtime_config(paths, "[heartbeat]\nworking_memory_summary_max_chars = 399\n")
+    assert "working_memory_summary_max_chars" in error_message_of(paths)
+    write_runtime_config(paths, "[heartbeat]\nworking_memory_summary_max_chars = 4001\n")
+    assert "working_memory_summary_max_chars" in error_message_of(paths)
 
 
 def test_planner_tool_loop_values_load_from_example_and_explicit_config(

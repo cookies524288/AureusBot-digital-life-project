@@ -354,6 +354,11 @@ TRANSLATIONS: dict[str, str] = {
         "Number of original experiences retained in working memory after each consolidation. "
         "Default 20. Takes effect after restart."
     ),
+    "滚动摘要字数上限": "Rolling-summary character limit",
+    "单条滚动摘要允许的最大字数，目标字数按比例自适应。默认 1600。保存后重启生效。": (
+        "Maximum number of characters allowed in a single rolling summary; the target length "
+        "scales proportionally. Default 1600. Takes effect after restart."
+    ),
     "反馈统计": "Feedback statistics",
     "是否根据过去的结果统计反馈。": "Whether to track feedback based on past outcomes.",
     "反馈统计窗口": "Feedback window",

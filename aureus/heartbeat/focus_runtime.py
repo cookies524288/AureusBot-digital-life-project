@@ -90,6 +90,7 @@ async def summarize_focus_memory(self: Heartbeat) -> None:
             self._call_organ,
             self._current_strategy().model_preference,
             activity_limit=self._config.focus_activity_retain,
+            max_chars=self._config.working_memory_summary_max_chars,
         )
         self._publish_pseudo_cli_change()
 

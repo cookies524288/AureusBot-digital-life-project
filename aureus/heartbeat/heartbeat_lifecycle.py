@@ -416,13 +416,21 @@ def _cancel_focus_tasks(self: Heartbeat) -> set[asyncio.Task[None]]:
 
 
 async def _stop_focus_tasks(self: Heartbeat) -> None:
-    """等待 focus 停止，沿用器官任务的取消时限。"""
-    tasks = _cancel_focus_tasks(self)
-    if tasks:
-        _, pending = await asyncio.wait(tasks, timeout=_CANCEL_WAIT_SECONDS)
+    """关闭前短暂等待 focus 完成落库，超时再取消。"""
+    tasks = {task for task in self._focus_tasks if not task.done()}
+    pending: set[asyncio.Task[None]] = tasks
+    if tasks and self._config.shutdown_grace_seconds > 0:
+        grace = min(self._config.shutdown_grace_seconds, _CANCEL_WAIT_SECONDS)
+        _, pending = await asyncio.wait(tasks, timeout=grace)
         self._focus_tasks.difference_update(task for task in tasks if task.done())
-        if pending:
-            logger.warning("focus 任务取消后仍未停止：%s 项", len(pending))
+    if pending:
+        for task in pending:
+            if not task.done() and not task.cancelling():
+                task.cancel()
+        _, still_pending = await asyncio.wait(pending, timeout=_CANCEL_WAIT_SECONDS)
+        self._focus_tasks.difference_update(task for task in pending if task.done())
+        if still_pending:
+            logger.warning("focus 任务取消后仍未停止：%s 项", len(still_pending))
 
 
 def is_background_thought(thought: _Thought) -> bool:

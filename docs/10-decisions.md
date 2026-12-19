@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Rolling-summary capacity, shutdown grace and label | D429 | [3.264](tasks/3.264.md) |
 | Call details card, cancelled calls and standalone reranking | D427 | [3.262](tasks/3.262.md) |
 | Web responsiveness, SQLite pooling and read snapshots | D424–D426 | [3.259](tasks/3.259.md), [3.260](tasks/3.260.md), [3.261](tasks/3.261.md) |
 | Long-term memory navigation, reading, filtering and panel motion | D422, D423 | [3.258](tasks/3.258.md) |
@@ -193,3 +194,7 @@ Applies D152 to the round trace and the console. A call or planner tool interrup
 ### D428 · Vision visibility, distinct emoji/image tags, and similar-image recall (2026-12-19)
 
 Ensure Planner reliably sees attached ordinary images and distinguishes emojis from ordinary pictures in context. Stop `ChatHistory.inbox_page()` from injecting `没有已取得的说明` into live chat and viewport views (keeping it only on `InboxMessage.media_notes` for `read_platform_history`). Compare immutable source fields in `vision_selection` so cosmetic nickname/card updates never drop images, include `来信 m<id>` in vision labels, and populate `image_history` when entering a conversation. Tag emoji placeholders and recalled emoji semantics with `【表情包】` (recalling registered emoji tags even without `vlm`), and tag ordinary images with `[图片]` / `[图片：<caption]`. Keep `vision_selection` concurrent with `enrich`, skip stale placeholders for directly attached images (up to `vision.max_images_per_request`), and for earlier ordinary images first recall saved VLM captions via `InboxImageIndex.recall_similar_caption` (exact digest then vector similarity, enforcing strict visibility isolation so private captions never leak into group chats) before falling back to parallel background `ImageDescriptionWorker` VLM recognition. See [3.263](tasks/3.263.md).
+
+### D429 · Configurable rolling-summary capacity, shutdown grace, and timeline label (2026-12-19)
+
+Double the default rolling-summary budget from 500 target / 800 max characters to 1000 target / 1600 max characters, and expose `heartbeat.working_memory_summary_max_chars` (range `400–4000`, target scaled as `round(max_chars * 5 / 8)` with a floor of 100) so cross-session summaries are less prone to `too_long` rejection and hold more useful context. Keep immediate SQLite persistence for summaries, uncompacted focus items, seen markers, and activity logs; during normal shutdown with `shutdown_grace_seconds > 0`, give in-flight focus tasks up to `min(shutdown_grace_seconds, _CANCEL_WAIT_SECONDS)` to finish persisting before cancelling. Add the Chinese timeline label `工作记忆滚动摘要` for `working_memory_summary`. See [3.264](tasks/3.264.md).

@@ -531,7 +531,7 @@ async def test_working_memory_preview_matches_single_rolling_summary_http_reques
         "优先保留新增经历中已确认的当前约定、纠正后的结论和近期重要事实，保留人物归属。"
         "旧摘要优先级低，只保留对后续对话仍有用的精华。"
         "同一事实有明确更正时只保留最新结论；省略已过时、重复或无关的内容，不编造。"
-        "只返回摘要正文，目标约 500 字，最多 800 字。"
+        "只返回摘要正文，目标约 1000 字，最多 1600 字。"
     )
     assert [message["role"] for message in preview] == ["system", "user"]
     assert preview[0]["content"] == system

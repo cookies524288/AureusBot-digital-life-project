@@ -252,6 +252,7 @@ config_version = 1
 # working_memory_enabled = true
 # working_memory_capacity = 50
 # working_memory_retain = 20
+# working_memory_summary_max_chars = 1600
 # 再审次数达到升级门槛后，增加收敛提示。达到上限后关闭本轮的再审标记。
 # reply_review_escalate_at = 2
 # reply_review_max_vetoes = 3

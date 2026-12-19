@@ -14,6 +14,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from aureus.attention.working_memory import (
+    _SUMMARY_MAX_CHARS,
     ALL_SCOPE,
     SummaryBatch,
     build_working_memory_summary_request,
@@ -150,6 +151,8 @@ class FocusMemory:
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
         preference: ModelPreference,
         activity_limit: int = 15,
+        *,
+        max_chars: int = _SUMMARY_MAX_CHARS,
     ) -> tuple[TimelineRecord, ...]:
         """Compact pending originals first, or rebuild the last invalidated batch (D414)."""
         if capacity <= retain:
@@ -193,7 +196,9 @@ class FocusMemory:
             previous = ""
             if archive_id is None:
                 previous, _ = await self._summary_state(revision)
-            request = build_working_memory_summary_request(previous, selected, preference)
+            request = build_working_memory_summary_request(
+                previous, selected, preference, max_chars=max_chars
+            )
             if archive_id is None:
                 activities = await asyncio.to_thread(self.store.activities, activity_limit)
                 material = json.loads(request.prompt)
@@ -202,7 +207,9 @@ class FocusMemory:
                 )
                 request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
             through = keys[-1][1] if archive_id is not None else selected_keys[-1][1]
-            batch = SummaryBatch(through, ((ALL_SCOPE, request),), revision=revision)
+            batch = SummaryBatch(
+                through, ((ALL_SCOPE, request),), revision=revision, max_chars=max_chars
+            )
             try:
                 outcome = await summarize(batch, call, mode="focus")
                 content = outcome.summaries[ALL_SCOPE] if outcome.summaries else ""
