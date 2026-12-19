@@ -54,7 +54,7 @@ internal sealed class LauncherWindow : IDisposable
         supervisorReplace.Text = "立即重启";
         supervisorReplaceAction = "restart";
         UpdateWaiting(seconds);
-        desktop.ShowStatus();
+        desktop.ShowStatus(true);
         if (announce)
             Balloon("Aureus 异常退出", "Aureus 异常退出，正在等待自动重启。");
     }
@@ -89,7 +89,7 @@ internal sealed class LauncherWindow : IDisposable
             Actions("重试", "retry", "停止", "stop"),
             "处理完以后可以在托盘点“重试”。"
         );
-        desktop.ShowStatus();
+        desktop.ShowStatus(true);
         if (announce)
             Balloon("Aureus 连续崩溃", "10 分钟内连续崩溃 5 次，已停止自动重启。");
     }

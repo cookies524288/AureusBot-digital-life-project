@@ -23,14 +23,15 @@ internal sealed class DesktopWindow : Form
     private string consoleOrigin;
     private bool showingStatus = true;
     private bool initialized;
-    private bool customCaption;
+    private bool customCaption = true;
     private FormWindowState restoreState = FormWindowState.Normal;
 
     public DesktopWindow(Icon icon, string statusUrl)
     {
         Icon = icon;
         Text = "AureusBot";
-        BackColor = Color.FromArgb(253, 246, 227);
+        BackColor = Color.FromArgb(251, 246, 232);
+        view.DefaultBackgroundColor = BackColor;
         StartPosition = FormStartPosition.CenterScreen;
         Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
         // The screen reports physical pixels. Scale the initial logical viewport before capping it.
@@ -93,7 +94,6 @@ internal sealed class DesktopWindow : Form
             core.NavigationStarting += NavigationStarting;
             core.NewWindowRequested += NewWindowRequested;
             core.WebMessageReceived += MessageReceived;
-            core.ContentLoading += delegate { SetCustomCaption(false); };
             // NavigationStarting admits only the status server and the host-announced console.
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "if (self === top && location.hostname === '127.0.0.1' && location.origin !== '"
@@ -105,6 +105,7 @@ internal sealed class DesktopWindow : Form
         catch (Exception error)
         {
             if (IsDisposed) return;
+            SetCustomCaption(false);
             view.Visible = false;
             Controls.Add(new Label {
                 Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
@@ -145,10 +146,11 @@ internal sealed class DesktopWindow : Form
         consoleOrigin = LocalOrigin(url);
     }
 
-    public void ShowStatus()
+    public void ShowStatus(bool nativeCaption = false)
     {
         consoleOrigin = null;
         showingStatus = true;
+        SetCustomCaption(!nativeCaption);
         if (initialized) view.CoreWebView2.Navigate(statusUrl);
     }
 
@@ -254,6 +256,7 @@ internal sealed class DesktopWindow : Form
     {
         if (customCaption == enabled) return;
         customCaption = enabled;
+        if (!IsHandleCreated) return;
         if (!SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, FrameChanged | NoSize | NoMove | NoZOrder | NoActivate))
             throw new Win32Exception();
     }

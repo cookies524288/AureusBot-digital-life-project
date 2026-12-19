@@ -112,7 +112,7 @@
   --mat-progress-track: var(--surface-2);
   --mat-progress-track-shadow: var(--shadow-inset);
   --mat-progress-fill: var(--gold);
-  --mat-row-hover-bg: rgb(88 110 117 / 8%);
+  --mat-row-hover-bg: rgb(88 110 117 / 7%);
 
   --mat-nav-bg: var(--console-frame);
   --mat-nav-blur: var(--ui-backdrop-filter);
@@ -130,14 +130,14 @@
   --mat-organ-cable-relay: #6c71c4;
   --mat-organ-tile-text: var(--text);
   --mat-organ-tile-muted: var(--text-2);
-  --mat-organ-tile-shadow: rgb(7 54 66 / 16%);
-  --mat-overview-ring-color: #e2dac2;
+  --mat-organ-tile-shadow: rgb(56 71 77 / 14%);
+  --mat-overview-ring-color: #e6dec8;
   --mat-overview-star-color: #b58900;
   --mat-overview-wave-color: var(--mat-overview-star-color);
   --mat-overview-tile-text: var(--mat-organ-tile-text);
   --mat-overview-tile-muted: var(--mat-organ-tile-muted);
-  --mat-overview-tile-rule: #cbc4ac;
-  --mat-overview-tile-shadow: rgb(7 54 66 / 18%);
+  --mat-overview-tile-rule: #d5ccb5;
+  --mat-overview-tile-shadow: rgb(56 71 77 / 15%);
   --mat-overview-signal: var(--gold);
   --mat-overview-star-glint: #ffe295;
   --mat-overview-star-edge: #796023;
@@ -155,44 +155,44 @@
   --mat-terminal-bg: var(--bg);
   --mat-terminal-text: var(--text);
   --mat-terminal-border: var(--rule);
-  --mat-terminal-bar-bg: #262626;
-  --mat-terminal-bar-text: #d4d4d4;
-  --mat-terminal-bar-muted: #9e9e9e;
+  --mat-terminal-bar-bg: #262a2c;
+  --mat-terminal-bar-text: #d8dcd8;
+  --mat-terminal-bar-muted: #98a1a3;
   --mat-terminal-bar-hover: rgb(255 255 255 / 10%);
   --mat-terminal-tab-divider: rgb(255 255 255 / 16%);
   --mat-terminal-tab-active-bg: var(--mat-terminal-bg);
-  --mat-terminal-tab-active-text: #1f292e;
-  --mat-terminal-tab-active-icon: #268bd2;
+  --mat-terminal-tab-active-text: var(--text);
+  --mat-terminal-tab-active-icon: var(--event-blue);
 }
 
 :root[data-theme='dark'],
 [data-ui-preview-theme='dark'] {
-  --mat-organ-cable-color: #d3b65e;
+  --mat-organ-cable-color: #d8b65c;
   --mat-organ-cable-return: #86b8a8;
-  --mat-organ-cable-relay: #ad9ac6;
+  --mat-organ-cable-relay: #a996c7;
   --mat-organ-tile-text: #293430;
   --mat-organ-tile-muted: #414e45;
   --mat-organ-tile-shadow: rgb(0 0 0 / 40%);
   --mat-overview-ring-color: var(--surface-2);
-  --mat-overview-star-color: #d4a13a;
+  --mat-overview-star-color: #dfb048;
   --mat-overview-tile-text: var(--text);
   --mat-overview-tile-muted: var(--text-2);
   --mat-overview-tile-rule: var(--rule);
   --mat-overview-tile-shadow: rgb(9 14 13 / 42%);
   --mat-overview-signal: var(--gold);
-  --mat-overview-star-glint: #ffedaa;
-  --mat-overview-star-edge: #765216;
-  --mat-overview-star-paused: #8b703a;
-  --mat-overview-star-glint-paused: #c3a467;
-  --mat-overview-star-edge-paused: #624c27;
-  --mat-row-hover-bg: rgb(237 212 0 / 8%);
+  --mat-overview-star-glint: #ffedae;
+  --mat-overview-star-edge: #7a5518;
+  --mat-overview-star-paused: #8d723e;
+  --mat-overview-star-glint-paused: #c7a96f;
+  --mat-overview-star-edge-paused: #644e29;
+  --mat-row-hover-bg: rgb(230 191 77 / 8%);
 
   --mat-terminal-bg: #202426;
   --mat-terminal-text: var(--text);
   --mat-terminal-border: var(--rule);
-  --mat-terminal-bar-bg: #15181a;
-  --mat-terminal-bar-text: #c9cdc6;
-  --mat-terminal-bar-muted: #8b918c;
+  --mat-terminal-bar-bg: #171a1c;
+  --mat-terminal-bar-text: #d0cec7;
+  --mat-terminal-bar-muted: #8f948f;
   --mat-terminal-bar-hover: rgb(255 255 255 / 9%);
   --mat-terminal-tab-divider: rgb(255 255 255 / 12%);
   --mat-terminal-tab-active-bg: var(--mat-terminal-bg);

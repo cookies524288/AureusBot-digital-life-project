@@ -4,10 +4,8 @@ using System.Net;
 internal static class LauncherPage
 {
     private const string Styles = @"
-:root{color-scheme:light dark;--paper:#fdf6e3;--ink:#354e55;--muted:#54696f;--gold:#866400;
-  --edge:#c4bca3;--surface:#fef8ea;--alert:#a33320;--track:#e5ddc3}
-@media(prefers-color-scheme:dark){:root{--paper:#20292d;--ink:#f0ede2;--muted:#b6c4c6;
-  --gold:#e4bd62;--edge:#657174;--surface:#293438;--alert:#ffb598;--track:#475253}}
+:root{color-scheme:light;--paper:#fbf6e8;--ink:#47585e;--muted:#5b6b70;--gold:#866400;
+  --edge:#c9bfa6;--surface:#fefbf3;--alert:#bd2d2a;--track:#dfd7c3}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;
   padding:32px 20px;background:var(--paper);color:var(--ink);font:16px/1.65 'Segoe UI','Microsoft YaHei',sans-serif}
 main{width:min(100%,480px);overflow-wrap:anywhere}.scene{display:block;width:52px;height:52px;margin:0 0 32px;

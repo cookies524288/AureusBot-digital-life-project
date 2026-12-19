@@ -7,9 +7,9 @@
     }
     #startup-shell {
       --startup-progress: 15;
-      --startup-paper: var(--bg, #fdf6e3);
-      --startup-ink: var(--text, #4a5f66);
-      --startup-track: var(--rule, #d6cfb8);
+      --startup-paper: var(--bg, #fbf6e8);
+      --startup-ink: var(--text, #47585e);
+      --startup-track: var(--rule, #dfd7c3);
       --startup-accent: var(--gold, #866400);
       --startup-notch: clamp(8px, 1.2vw, 18px);
       --startup-joint: 0 calc(50% + var(--startup-notch)), 17% calc(50% + var(--startup-notch)),
@@ -22,20 +22,14 @@
       overflow: hidden;
       isolation: isolate;
       color: var(--startup-ink);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) #startup-shell {
-        --startup-paper: var(--bg, #292e30);
-        --startup-ink: var(--text, #eeeeec);
-        --startup-track: var(--rule, #4f5452);
-        --startup-accent: var(--gold, #edd400);
-      }
+      -webkit-app-region: drag;
+      app-region: drag;
     }
     :root[data-theme="dark"] #startup-shell {
-      --startup-paper: var(--bg, #292e30);
-      --startup-ink: var(--text, #eeeeec);
-      --startup-track: var(--rule, #4f5452);
-      --startup-accent: var(--gold, #edd400);
+      --startup-paper: var(--bg, #282d2f);
+      --startup-ink: var(--text, #f0ede6);
+      --startup-track: var(--rule, #4c5356);
+      --startup-accent: var(--gold, #e6bf4d);
     }
     #startup-shell .startup-upper, #startup-shell .startup-lower,
     #startup-shell .startup-upper::before, #startup-shell .startup-upper::after {

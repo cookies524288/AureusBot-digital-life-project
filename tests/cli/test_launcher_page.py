@@ -60,6 +60,7 @@ def test_status_markup(pages: dict[str, str], mode: str) -> None:
         assert tags.count("svg") == 1
         assert "script" not in tags
     assert not {"iframe", "object"}.intersection(tags)
+    assert "prefers-color-scheme" not in pages[mode]
     refresh = [
         attrs["content"] for _, attrs in page.elements if attrs.get("http-equiv") == "refresh"
     ]
@@ -82,6 +83,7 @@ def test_supervisor_status_markup(pages: dict[str, str], mode: str) -> None:
     assert ("main", {"class": mode}) in page.elements
     assert tags.count("svg") == 1
     assert not {"script", "img", "iframe", "object"}.intersection(tags)
+    assert "prefers-color-scheme" not in pages[mode]
     links = [link for tag, attrs in page.elements if tag == "a" and (link := attrs.get("href"))]
     assert len(links) == 2
     assert all(link.startswith("http://127.0.0.1:9/action/") for link in links)

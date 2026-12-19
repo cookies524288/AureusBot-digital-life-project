@@ -161,13 +161,27 @@ internal static class DesktopWindowFixture
         }
     }
 
+    private static async Task WaitForAsync(Func<Task<bool>> condition, string description)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!await condition())
+        {
+            Require(clock.Elapsed.TotalSeconds < 15, description);
+            await Task.Delay(20);
+        }
+    }
+
     private static async Task CheckWindow(Form form, object launcher, string url)
     {
         const int style = -16, caption = 0x00C00000, thickFrame = 0x00040000;
         const string firstEntry = "!navigation.canGoBack && !navigation.canGoForward && navigation.entries().length === 1";
         var type = launcher.GetType();
         var view = (WebView2)form.Controls["consoleView"];
-        await WaitFor(() => view.PointToScreen(Point.Empty).Y == form.Top, "ready / custom caption");
+        Require(view.PointToScreen(Point.Empty).Y == VisibleFrame(form).Top, "startup custom caption");
+        await WaitFor(() => view.CoreWebView2 != null && view.CoreWebView2.Source.StartsWith(url, StringComparison.Ordinal), "startup navigation");
+        await WaitForAsync(
+            async () => await view.ExecuteScriptAsync("typeof states !== 'undefined' && states.length > 0") == "true",
+            "ready");
         CheckGeometry(form, view);
         Require((GetWindowLong(form.Handle, style) & (caption | thickFrame)) == (caption | thickFrame),
             "native caption and resize styles");
@@ -224,9 +238,15 @@ internal static class DesktopWindowFixture
         Require(form.WindowState == FormWindowState.Maximized, "system maximize");
         CheckGeometry(form, view);
         type.GetMethod("Starting").Invoke(launcher, null);
-        await WaitFor(() => view.PointToScreen(Point.Empty).Y > VisibleFrame(form).Top, "restart status caption");
+        await WaitFor(() => !view.CoreWebView2.Source.StartsWith(url, StringComparison.Ordinal), "restart loading navigation");
+        Require(view.PointToScreen(Point.Empty).Y == VisibleFrame(form).Top, "restart loading preserves custom caption");
+        type.GetMethod("ShowWaiting").Invoke(launcher, new object[] { "synthetic crash", 5, false });
+        await WaitFor(() => view.PointToScreen(Point.Empty).Y > VisibleFrame(form).Top, "waiting status restores native caption");
         type.GetMethod("Ready").Invoke(launcher, new object[] { url });
-        await WaitFor(() => view.PointToScreen(Point.Empty).Y == VisibleFrame(form).Top, "restart ready");
+        await WaitFor(() => view.CoreWebView2.Source.StartsWith(url, StringComparison.Ordinal) && view.PointToScreen(Point.Empty).Y == VisibleFrame(form).Top, "restart ready");
+        await WaitForAsync(
+            async () => await view.ExecuteScriptAsync("typeof states !== 'undefined' && states.length > 0") == "true",
+            "restart ready script");
         Require(form.WindowState == FormWindowState.Maximized, "restart preserves maximize");
         CheckGeometry(form, view);
         Require(await view.ExecuteScriptAsync(firstEntry) == "true", "restart history boundary");

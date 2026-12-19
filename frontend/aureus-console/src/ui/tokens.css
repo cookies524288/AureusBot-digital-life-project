@@ -32,51 +32,51 @@
 :root,
 [data-ui-preview-theme='light'] {
   color-scheme: light;
-  /* Solarized Light：底色取 base3/base2，文字取 base01 一带的青灰；强调色沿用 Solarized 同色相并压深到 WCAG AA。 */
-  --bg: #fdf6e3;
-  --text: #4a5f66;
-  --surface: #fef8ea;
-  --surface-2: #f4eedb;
-  --rule: #d6cfb8;
-  --text-2: #54696f;
+  /* Unified warm-cream paper surfaces paired with Windows Solarized Light slate-gray ink and original dark ochre-brown accents (WCAG AA >= 4.5:1, D289/D321). */
+  --bg: #fbf6e8;
+  --text: #47585e;
+  --surface: #fefbf3;
+  --surface-2: #f1ead8;
+  --rule: #dfd7c3;
+  --text-2: #5b6b70;
   --gold: #866400;
   --gold-hover: #6b5000;
   --gold-soft: #f8f0d4;
-  --danger: #b62927;
-  --danger-soft: #f9decd;
-  --ok: #5f6e00;
-  --ok-soft: #efebc8;
-  --warn: #b23d0e;
-  --warn-soft: #f7e2ca;
-  --info: #3d6b62;
-  --info-soft: #e4ecda;
+  --danger: #bd2d2a;
+  --danger-soft: #f9dfdc;
+  --ok: #3d702a;
+  --ok-soft: #e4efe0;
+  --warn: #b34313;
+  --warn-soft: #f8e4d3;
+  --info: #21716b;
+  --info-soft: #e0efec;
   --event-blue: #268bd2;
   --event-orange: #cb4b16;
   --event-green: #859900;
   --gold-strong: #b58900;
   --on-accent: #002b36;
-  --backdrop: rgb(7 54 66 / 42%);
+  --backdrop: rgb(32 45 50 / 38%);
   --ping-rgb: 133 153 0;
-  --console-frame: #fff9ee;
+  --console-frame: #f5efe1;
   /* 低对比织纹背景，恢复 3.178 的轻微纸纹格感。 */
-  --shell-warp: rgb(116 89 53 / 3%); --shell-weft: rgb(116 89 53 / 2%); --shell-glint: rgb(255 255 255 / 18%);
+  --shell-warp: rgb(116 89 53 / 3%); --shell-weft: rgb(116 89 53 / 2%); --shell-glint: rgb(255 255 255 / 22%);
   /* 立体边缘与受光（D321）：底边取更深的同色系，凸面顶部一道高光，凹面顶部一道暗影。 */
-  --edge-strong: #c4bca3;
+  --edge-strong: #c9bfa6;
   --gold-edge: #5e4700;
-  --danger-edge: #8a1d1b;
-  --highlight: rgb(255 255 255 / 72%);
-  --shade: rgb(88 110 117 / 12%);
-  --shade-strong: rgb(88 110 117 / 26%);
+  --danger-edge: #8f1f1d;
+  --highlight: rgb(255 255 255 / 78%);
+  --shade: rgb(72 88 94 / 10%);
+  --shade-strong: rgb(56 71 77 / 22%);
   --ring-soft: rgb(134 100 0 / 24%);
-  --ui-btn-highlight: rgb(255 255 255 / 78%);
-  --ui-btn-highlight-strong: rgb(255 255 255 / 30%);
+  --ui-btn-highlight: rgb(255 255 255 / 82%);
+  --ui-btn-highlight-strong: rgb(255 255 255 / 28%);
   /* 随主题变化的投影必须写在主题块里，预览容器才会取到同一套深浅值。 */
   --shadow-inset: inset 0 1px 2px var(--shade);
   --shadow-press-active: inset 0 2px 3px var(--shade-strong);
   --shadow-offset-sm: 2px 2px 0 var(--rule);
   --shadow-offset: 4px 4px 0 var(--rule);
-  --shadow-tooltip: 0 4px 12px rgb(7 54 66 / 18%);
-  --shadow-workbench: 0 10px 28px rgb(7 54 66 / 14%);
+  --shadow-tooltip: 0 4px 12px rgb(38 52 57 / 14%);
+  --shadow-workbench: 0 10px 28px rgb(38 52 57 / 12%);
   --shadow-status-pulse-start: 0 0 0 0 rgb(var(--ping-rgb) / 45%);
   --shadow-status-pulse-end: 0 0 0 7px rgb(var(--ping-rgb) / 0%);
   --shadow-composer-halo: 0 0 0 1px var(--gold), 0 0 16px var(--ring-soft), 0 4px 14px rgb(134 100 0 / 12%);
@@ -204,40 +204,40 @@
 :root[data-theme='dark'],
 [data-ui-preview-theme='dark'] {
   color-scheme: dark;
-  --bg: #292e30;
-  --text: #eeeeec;
-  --surface: #363c3f;
-  --surface-2: #41484b;
-  --rule: #4f5452;
-  --text-2: #b9bdb6;
-  --gold: #edd400;
-  --gold-hover: #fff09a;
-  --gold-soft: #48421f;
-  --danger: #f7a0a0;
-  --danger-soft: #4d2828;
-  --ok: #8ae234;
-  --ok-soft: #303f23;
-  --warn: #fcaf3e;
-  --warn-soft: #493521;
-  --info: #8bd5c8;
-  --info-soft: #293a37;
+  --bg: #282d2f;
+  --text: #f0ede6;
+  --surface: #343a3d;
+  --surface-2: #3f4649;
+  --rule: #4c5356;
+  --text-2: #b6bab4;
+  --gold: #e6bf4d;
+  --gold-hover: #f3d678;
+  --gold-soft: #433a22;
+  --danger: #f39792;
+  --danger-soft: #4b2a29;
+  --ok: #8ecf5a;
+  --ok-soft: #2f3f26;
+  --warn: #f2ac4e;
+  --warn-soft: #493621;
+  --info: #82cdc3;
+  --info-soft: #283b39;
   --event-blue: #6fb8e8;
-  --event-orange: #fcaf3e;
-  --event-green: #b8d84a;
+  --event-orange: #f2ac4e;
+  --event-green: #aad462;
   --gold-strong: var(--gold-hover);
-  --on-accent: #2e3436;
+  --on-accent: #262b2d;
   --backdrop: rgb(0 0 0 / 60%);
-  --ping-rgb: 138 226 52;
+  --ping-rgb: 142 207 90;
   --console-frame: #1f2325;
   --shell-warp: rgb(211 215 207 / 2%); --shell-weft: rgb(0 0 0 / 4%); --shell-glint: rgb(211 215 207 / 2%);
   /* 暗夜不是浅色的简单反转：底边压到接近黑，高光只留一层薄边。 */
   --edge-strong: #15181a;
-  --gold-edge: #a89200;
-  --danger-edge: #b56565;
+  --gold-edge: #a68422;
+  --danger-edge: #b55f5a;
   --highlight: rgb(255 255 255 / 7%);
   --shade: rgb(0 0 0 / 30%);
   --shade-strong: rgb(0 0 0 / 45%);
-  --ring-soft: rgb(237 212 0 / 28%);
+  --ring-soft: rgb(230 191 77 / 26%);
   --ui-btn-highlight: rgb(255 255 255 / 9%);
   --ui-btn-highlight-strong: rgb(255 255 255 / 34%);
   --shadow-inset: inset 0 1px 2px var(--shade);
@@ -248,15 +248,15 @@
   --shadow-workbench: 0 10px 30px rgb(0 0 0 / 45%);
   --shadow-status-pulse-start: 0 0 0 0 rgb(var(--ping-rgb) / 45%);
   --shadow-status-pulse-end: 0 0 0 7px rgb(var(--ping-rgb) / 0%);
-  --shadow-composer-halo: 0 0 0 1px var(--gold), 0 0 20px var(--ring-soft), 0 4px 18px rgb(237 212 0 / 16%);
+  --shadow-composer-halo: 0 0 0 1px var(--gold), 0 0 20px var(--ring-soft), 0 4px 18px rgb(230 191 77 / 16%);
 }
 
 /* 卡片与浮层共用每套主题的投影，保留原来外壳的深浅差。 */
 :root,
 [data-ui-preview-theme='light'] {
-  --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(88 110 117 / 9%), 0 6px 18px rgb(88 110 117 / 9%);
-  --shadow-elevated: 8px 0 30px rgb(7 54 66 / 22%);
-  --shadow-overlay: 0 2px 6px rgb(7 54 66 / 16%), 0 18px 44px rgb(7 54 66 / 22%);
+  --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(64 78 82 / 7%), 0 6px 18px rgb(64 78 82 / 7%);
+  --shadow-elevated: 8px 0 28px rgb(38 52 57 / 16%);
+  --shadow-overlay: 0 2px 6px rgb(38 52 57 / 12%), 0 18px 42px rgb(38 52 57 / 18%);
   --shell-accent: #b58900; --shell-active: #755800;
 }
 :root[data-theme='dark'],
@@ -264,7 +264,7 @@
   --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(0 0 0 / 45%), 0 8px 22px rgb(0 0 0 / 38%);
   --shadow-elevated: 8px 0 30px rgb(0 0 0 / 52%);
   --shadow-overlay: 0 2px 6px rgb(0 0 0 / 50%), 0 18px 48px rgb(0 0 0 / 55%);
-  --shell-accent: #edd400; --shell-active: #edd400;
+  --shell-accent: #e6bf4d; --shell-active: #e6bf4d;
 }
 
 :root,

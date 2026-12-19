@@ -179,7 +179,7 @@ def test_persona_lock_switch_source_css_geometry(tmp_path: Path) -> None:
             "track": [42, 24],
             "thumb": "18px",
             "opacity": "0",
-            "off": "rgb(244, 238, 219)",
+            "off": "rgb(241, 234, 216)",
             "duration": "0.2s, 0.2s",
         }
         _set_motion_preference(browser, reduced=True)
