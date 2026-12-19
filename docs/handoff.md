@@ -8,12 +8,13 @@
 
 ## Core audit and next steps
 
-Start with the [repair tracker](core-audit-tracker.md) and [round 1 report](core-audit.md) at `54e423ab42b6`. The audit was static. No repair or runtime verification has been completed. The maintainer assigns R1–R6, covering 15 findings. M05 awaits DQ01. Keep DQ01–DQ05 separate from approved scope.
+See the [repair tracker](core-audit-tracker.md#revision-instructions) and [round 1 report](core-audit.md). R3 passed D77 and reached local main at `d9234e20` with 202 focused passes. R1 and R2 need changes on their original branches. Read `git show 9f1966cc:docs/tasks/R1.md` for the QQ empathy timing case and D436 context, and `git show e367b38b:docs/tasks/R2.md` for stale authority during delivery. Neither implementation is on main.
 
-Each implementation session records its revision and per-check evidence in its own packet. The main review session maintains the tracker, reviews the combined behavior and records integration and maintainer acceptance separately. Check current files before acting on any assignment.
+R4–R6 may return together from separate worktrees based on current local main. Each session updates only its own packet with revision, checks and shared-file risks. The main reviewer maintains the tracker and integrates serially. Repeat the cross-packet checks on approved revisions. M05 awaits DQ01. Keep DQ01–DQ05 separate from approved scope.
 
 ## Pending acceptance
 
+- R3 awaits maintainer observation of bound group scheduling under fatigue, disabled ordinary browsing and recovery. The isolated combined candidate passed 323 focused checks but failed two additional timing probes. Seven adjacent failures matched the baseline. See the [review evidence](core-audit-tracker.md#review-evidence).
 - 3.269 still has optional live observations of `prefix_tag`, `tools_tag` and `cached_tokens` across speakers, proactive replies, veto rewrites and the non-owner notice. No live hit rate was measured. Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251 and 3.252.
 
 ## Deferred work and pitfalls
