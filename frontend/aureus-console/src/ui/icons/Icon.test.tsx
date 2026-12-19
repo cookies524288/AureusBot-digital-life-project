@@ -8,7 +8,7 @@ import { getIconOverride, ICON_NAMES, setIconOverrides, subscribeIcons } from '.
 afterEach(() => setIconOverrides({}))
 
 test('每个注册名称都有像素材质，默认是装饰图标', () => {
-  expect(ICON_NAMES).toHaveLength(46)
+  expect(ICON_NAMES).toHaveLength(50)
   for (const name of ICON_NAMES) {
     const markup = renderToStaticMarkup(<Icon name={name} />)
     expect(markup).toContain('aria-hidden="true"')

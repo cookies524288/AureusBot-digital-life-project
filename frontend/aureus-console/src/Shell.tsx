@@ -5,6 +5,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternal
 import { logout, refreshAuth, shutdown, useAuth } from './lib/auth'
 import { openTerminal, restartConsole } from './lib/console-actions'
 import { ConsoleLiveContext, createConsoleLive, type ConsoleLive } from './lib/console-live'
+import { desktopBridge } from './lib/desktop'
 import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
 import { openStartupShell } from './lib/startup'
@@ -189,9 +190,9 @@ export function ConsoleShell() {
           </Fragment>)}
         </div>
         <div className="shell-foot">
-          <button className="ui-nav-item shell-item" type="button" title="源码与许可" aria-label="源码与许可" aria-haspopup="dialog" onClick={() => setShowLicense(true)}>
+          {!desktopBridge && <button className="ui-nav-item shell-item" type="button" title="源码与许可" aria-label="源码与许可" aria-haspopup="dialog" onClick={() => setShowLicense(true)}>
             <Icon className="shell-icon" name="info" /><span className="shell-label">源码与许可</span>
-          </button>
+          </button>}
           {auth.mode === 'ready' && auth.canOpenTerminal && <button className="ui-nav-item shell-item" type="button" disabled={pending} title="打开终端" aria-label="打开终端" onClick={() => void perform(openTerminal)}>
             <Icon className="shell-icon" name="terminal" /><span className="shell-label">打开终端</span>
           </button>}

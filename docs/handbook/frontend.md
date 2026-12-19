@@ -4,6 +4,10 @@
 
 ## Pages and Routing
 
+The desktop window and direct browser visits use one [Vite entry](../../frontend/aureus-console/src/main.tsx) and the same host URL. Change a page once and rebuild the console for both. The [desktop adapter](../../frontend/aureus-console/src/lib/desktop.ts) exposes `DesktopBridge` only when both the host marker and WebView2 transport exist. Keep platform-specific communication here. [DesktopTitleBar](../../frontend/aureus-console/src/DesktopTitleBar.tsx) sits above the router, including on the login page. [Shell styles](../../frontend/aureus-console/src/shell.css) reserve its height and let the native window handle dragging and double-clicks on blank space.
+
+The title bar uses the [pixel registry](../../frontend/aureus-console/src/ui/icons/registry.ts) names `folder`, `info`, `minimize`, `maximize`, `restore` and `close`. The desktop and browser open the same [SourceLicenseDialog](../../frontend/aureus-console/src/SourceLicenseDialog.tsx) from the title bar and sidebar respectively. Window state comes from the [native host](backend.md#web-and-observability). Check both entry points with [the source and license browser tests](../../tests/web/test_console_source_license.py).
+
 The main console uses React, TanStack Router, and TanStack Query. `main.tsx` initializes the theme, authentication state, query client, and routes. `ConsoleShell` provides navigation, page layout, notifications, and the authenticated live connection. Pages load on demand through `lazyRouteComponent`. [Startup](../../frontend/aureus-console/src/main.tsx) 路 [Shell](../../frontend/aureus-console/src/Shell.tsx) 路 [Route tree](../../frontend/aureus-console/src/router.tsx)
 
 | Path | Function and reusable entry points |
@@ -108,6 +112,8 @@ Import shared components from `src/ui/index.ts`; props use the corresponding `鈥
 Panel slots must match mounted locations: `plugins` renders for each plugin on the plugin-management page; the read-only development example slot `overview.cards` currently has no consumer. Registered commands are shown centrally on the management page, and settings appear in `/config`. An Iframe host type exists, but the runtime explicitly reports that it is unsupported; it must not be treated as a working isolated host.[Actual mounts](../../frontend/aureus-console/src/routes/plugins/index.tsx) 路 [Settings mount](../../frontend/aureus-console/src/routes/config/index.tsx) 路 [Example plugin](../../frontend/aureus-console/src/plugins/example-readonly.tsx)
 
 ## Verification and Release
+
+For Windows host changes, compile with [`powershell -NoProfile -File scripts/build-launcher.ps1 -OutputPath build/desktop/Aureus.exe`](../../scripts/build-launcher.ps1). The build verifies the pinned [WebView2 SDK files](../../THIRD_PARTY.md#windows-desktop-console) and places them in `scripts/webview2/` relative to the executable. Keep this folder when packaging. Compilation requires the x64 .NET Framework compiler, and the desktop requires the Microsoft Edge WebView2 Runtime. Deploy to the root only after the maintainer exits the existing launcher. UI-only changes use the normal console build below.
 
 The [Vite build](../../frontend/aureus-console/vite.config.ts) lists the HTML entry first in `manualChunks` so its existing dependencies stay in the startup script. The remaining shared [UI controls](../../frontend/aureus-console/src/ui/index.ts) travel together when a route needs them. This reduces separate requests for small components. Standalone fixture pages use their own HTML inputs and retain the default bundling. Keep [route imports](../../frontend/aureus-console/src/router.tsx) lazy. When changing the grouping, compare the files and compressed sizes needed by the shell, login and affected routes. Verify the generated build twice and check cold navigation in a fresh browser profile.
 

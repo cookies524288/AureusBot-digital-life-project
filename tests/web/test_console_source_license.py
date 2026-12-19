@@ -45,6 +45,7 @@ window.fetch = async (input, init) => {
             browser,
             """
 await wait(() => heading('总览') && !document.getElementById('startup-shell'), '总览就绪');
+if (document.querySelector('.desktop-titlebar')) throw Error('Desktop controls in web mode');
 const trigger = await wait(() => document.querySelector('nav button[aria-label="源码与许可"]'),
   '源码入口');
 const bounds = trigger.getBoundingClientRect();
@@ -100,5 +101,75 @@ for (const state of ['未附带配套源码', '无法检查配套源码']) {
   await wait(() => !document.querySelector('dialog[open]'), '关闭源码与许可');
 }
 if (sourceRequests.join(',') !== 'HEAD,HEAD,HEAD') throw Error('检查次数或方法错误');
+""",
+        )
+
+
+@pytest.mark.parametrize("width", [760, 1280])
+def test_desktop_controls_and_source_entry(tmp_path: Path, built_console: None, width: int) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True) as service,
+        _console_browser(tmp_path / "chrome", service.origin, width, 800) as browser,
+    ):
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+window.__AUREUS_DESKTOP__ = true;
+window.commands = [];
+window.chrome.webview = new EventTarget();
+chrome.webview.postMessage = command => commands.push(command);
+""",
+        )
+        _navigate(browser, "/auth")
+        _evaluate(
+            browser,
+            """
+await wait(() => document.querySelector('form input[name=password]'), 'login');
+await wait(() => commands.join() === 'ready', 'desktop handshake');
+const bar = document.querySelector('.desktop-titlebar');
+if (!bar || bar.querySelectorAll('button').length !== 5 ||
+    document.documentElement.scrollHeight > innerHeight) throw Error('Login title bar layout');
+""",
+        )
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            """
+await wait(() => heading('总览') && !document.getElementById('startup-shell'), 'overview');
+const bar = document.querySelector('.desktop-titlebar');
+const action = label => bar.querySelector('button[aria-label="' + label + '"]');
+const layout = document.querySelector('.console-layout').getBoundingClientRect();
+if (layout.top !== bar.getBoundingClientRect().bottom || layout.bottom !== innerHeight ||
+    document.documentElement.scrollHeight > innerHeight ||
+    document.querySelector('nav').getBoundingClientRect().bottom > innerHeight) {
+  throw Error('The title bar must reserve space for the console and navigation');
+}
+if (document.querySelector('nav [aria-label="源码与许可"]') || bar.innerText.trim()) {
+  throw Error('Expected one icon-only license action');
+}
+const source = action('源码与许可');
+source.focus();
+await wait(() => getComputedStyle(source, '::after').visibility === 'visible', 'license tooltip');
+if (!getComputedStyle(source, '::after').content.includes('源码与许可') ||
+    !getComputedStyle(source, '::after').fontFamily.includes('Ark Pixel')) {
+  throw Error('Missing pixel tooltip');
+}
+source.click();
+const dialog = await wait(() => document.querySelector('dialog[open]'), 'source dialog');
+if (!dialog.querySelector('a[href="/console/notices.txt"][download]')) throw Error('Notices');
+dialog.querySelector('.ui-dialog-actions button').click();
+await wait(() => !document.querySelector('dialog[open]'), 'close dialog');
+action('打开根目录').click();
+action('最小化').click();
+action('最大化').click();
+chrome.webview.dispatchEvent(new MessageEvent('message', { data: 'maximized' }));
+await wait(() => action('还原窗口'), 'restore icon');
+action('还原窗口').click();
+chrome.webview.dispatchEvent(new MessageEvent('message', { data: 'restored' }));
+await wait(() => action('最大化'), 'maximize icon');
+action('关闭到托盘').click();
+if (commands.join() !== 'ready,open-root,minimize,toggle-maximize,toggle-maximize,hide') {
+  throw Error(commands.join());
+}
 """,
         )

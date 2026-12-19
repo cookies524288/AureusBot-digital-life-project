@@ -1,4 +1,8 @@
 const shellPaths = {
+  folder: 'M1 3h6v1h1v1h7v9H1zM3 5v2h10V6H6V5zM3 8v4h10V8z',
+  minimize: 'M2 8h12v2H2z',
+  maximize: 'M2 2h12v12H2zM4 4v8h8V4z',
+  restore: 'M5 2h9v9h-2V4H5zM2 5h9v9H2zM4 7v5h5V7z',
   close: 'M2 3h2v1h-2zM12 3h2v1h-2zM3 4h2v1h-2zM11 4h2v1h-2zM4 5h2v1h-2zM10 5h2v1h-2zM5 6h2v1h-2zM9 6h2v1h-2zM6 7h4v2h-4zM5 9h2v1h-2zM9 9h2v1h-2zM4 10h2v1h-2zM10 10h2v1h-2zM3 11h2v1h-2zM11 11h2v1h-2zM2 12h2v1h-2zM12 12h2v1h-2z',
   plus: 'M7 2h2v12h-2zM2 7h5v2h-5zM9 7h5v2h-5z',
   zap: 'M9 2h4v1h-4zM8 3h4v1h-4zM7 4h4v1h-4zM6 5h4v1h-4zM5 6h4v1h-4zM4 7h4v2h-4zM3 8h1v1h-1zM8 8h5v1h-5zM9 9h4v1h-4zM8 10h4v1h-4zM7 11h4v1h-4zM6 12h4v1h-4zM5 13h4v1h-4z',

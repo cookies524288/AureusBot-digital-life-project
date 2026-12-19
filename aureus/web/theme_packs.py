@@ -50,6 +50,10 @@ _MOTION_PRESETS = {
 }
 _ICON_NAMES = frozenset(
     [
+        "folder",
+        "minimize",
+        "maximize",
+        "restore",
         "close",
         "plus",
         "zap",

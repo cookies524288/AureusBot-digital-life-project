@@ -2,10 +2,12 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
 
+import { DesktopTitleBar } from './DesktopTitleBar'
 import { initializeTheme } from './Shell'
 import { refreshAuth, showShutdown } from './lib/auth'
 import { prepareEntryLocation } from './lib/bookmarks'
 import { initializeDensity } from './lib/density'
+import { desktopBridge } from './lib/desktop'
 import { initializeFont } from './lib/font'
 import { claimLauncherReceipt, watchLauncherExit } from './lib/launcher'
 import { queryClient } from './lib/query'
@@ -24,6 +26,7 @@ if (prepareEntryLocation()) {
   if (receipt) watchLauncherExit(receipt, showShutdown)
   void initializeThemePack().then(() => createRoot(host).render(
     <QueryClientProvider client={queryClient}>
+      {desktopBridge && <DesktopTitleBar bridge={desktopBridge} />}
       <RouterProvider router={createConsoleRouter()} />
     </QueryClientProvider>,
   ))

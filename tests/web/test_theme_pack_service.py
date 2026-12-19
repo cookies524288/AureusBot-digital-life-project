@@ -57,7 +57,17 @@ def test_template_roundtrip_and_builtin(tmp_path: Path) -> None:
 
 def test_manual_changes_use_a_new_validated_snapshot(tmp_path: Path) -> None:
     service = ThemePackService(tmp_path)
-    names = ("home", "rename", "send", "settings", "restart")
+    names = (
+        "home",
+        "rename",
+        "send",
+        "settings",
+        "restart",
+        "folder",
+        "minimize",
+        "maximize",
+        "restore",
+    )
     files = _files(icons={name: {"src": "icons/home.svg"} for name in names})
     files["tokens.css"] = b":root { --gold: #f0bf00; }"
     files["motion.css"] = b"@keyframes sample { from { opacity: .8 } to { opacity: 1 } }"

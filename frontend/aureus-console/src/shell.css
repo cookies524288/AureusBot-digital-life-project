@@ -4,9 +4,32 @@
   --shell-brand: .46s cubic-bezier(.3,.72,.2,1);
   --shell-logo-slide: .47s;
 }
-.console-layout { position:relative; display:grid; grid-template-columns:var(--shell-rail) minmax(0,1fr); height:calc(100dvh - env(safe-area-inset-top)); min-height:0; background:var(--console-frame); }
+#root:has(> .desktop-titlebar) { --titlebar-height:36px; }
+.desktop-titlebar {
+  display:flex; height:var(--titlebar-height); position:relative; z-index:var(--layer-skip);
+  background:var(--mat-nav-bg); border-bottom:1px solid var(--mat-nav-border); user-select:none;
+}
+.desktop-drag { flex:1; -webkit-app-region:drag; app-region:drag; }
+.desktop-titlebar .ui-btn {
+  --ui-motion-press-hover:none; --ui-motion-press-active:none; --ui-btn-shadow:none;
+  position:relative; min-height:0; min-width:0; width:46px; border:0; border-radius:0;
+  font-family:var(--font-pixel); outline-offset:-2px; -webkit-app-region:no-drag; app-region:no-drag;
+}
+.desktop-titlebar .ui-btn:last-child {
+  --ui-btn-bg-hover:var(--mat-btn-danger-bg-hover); --ui-btn-text-hover:var(--mat-btn-danger-text-hover);
+}
+/* Use the same pixel type and accessible name for mouse and keyboard hints. */
+.desktop-titlebar .ui-btn::after {
+  content:attr(aria-label); pointer-events:none; position:absolute; top:calc(100% + var(--space-2xs));
+  left:var(--space-2xs); padding:var(--space-2xs) var(--space-xs-plus); white-space:nowrap;
+  background:var(--surface); color:var(--text); border:1px solid var(--rule); border-radius:var(--radius-xs);
+  box-shadow:var(--shadow-tooltip); visibility:hidden;
+}
+.desktop-titlebar .desktop-drag ~ .ui-btn::after { left:auto; right:var(--space-2xs); }
+.desktop-titlebar .ui-btn:is(:hover,:focus-visible)::after { visibility:visible; transition:visibility 0s var(--motion-slow); }
+.console-layout { position:relative; display:grid; grid-template-columns:var(--shell-rail) minmax(0,1fr); height:calc(100dvh - env(safe-area-inset-top) - var(--titlebar-height,0px)); min-height:0; background:var(--console-frame); }
 #root .console-layout { grid-template-rows:minmax(0,1fr); }
-.console-nav { position:relative; z-index:var(--layer-nav); grid-column:1; grid-row:1; width:var(--shell-rail); height:100dvh; display:flex; flex-direction:column; gap:2px; padding:var(--space-sm) var(--space-xs-plus); background:var(--mat-nav-bg); border-right:1px solid var(--mat-nav-border); border-image:var(--mat-nav-border-image); overflow:hidden; }
+.console-nav { position:relative; z-index:var(--layer-nav); grid-column:1; grid-row:1; width:var(--shell-rail); height:100%; display:flex; flex-direction:column; gap:2px; padding:var(--space-sm) var(--space-xs-plus); background:var(--mat-nav-bg); border-right:1px solid var(--mat-nav-border); border-image:var(--mat-nav-border-image); overflow:hidden; }
 .shell-backdrop { display:none; }
 .shell-brand { position:relative; height:48px; flex:none; margin-bottom:var(--space-xs); margin-inline:calc(-1 * var(--space-2xs)); font-weight:700; font-size:var(--text-h3); letter-spacing:.3px; white-space:nowrap; }
 .shell-brand-link { position:absolute; inset-block:0; left:50%; width:48px; display:flex; align-items:center; padding:0; border:0; background:transparent; transform:translateX(-50%); color:inherit; font:inherit; text-decoration:none; cursor:pointer; }
@@ -77,7 +100,7 @@
 .console-route-skeleton-cards > span { height:clamp(48px,12dvh,100px); }
 .console-route-skeleton-panel { height:clamp(120px,26dvh,260px); margin-top:var(--layout-stack-gap); }
 .console-route[data-page='people'] { font-size:var(--text-body); line-height:1.55; }
-.console-auth { min-height:calc(100dvh - env(safe-area-inset-top)); display:grid; place-content:center; justify-items:center; grid-template-columns:minmax(0,1fr); padding:var(--space-lg); background-color:var(--console-frame); }
+.console-auth { min-height:calc(100dvh - env(safe-area-inset-top) - var(--titlebar-height,0px)); display:grid; place-content:center; justify-items:center; grid-template-columns:minmax(0,1fr); padding:var(--space-lg); background-color:var(--console-frame); }
 .console-auth [hidden],.console-main [hidden] { display:none!important; }
 @media(width > 820px) {
   /* 收起时只留图标轨道；鼠标进入、键盘聚焦或菜单展开时拉出并显示遮罩，移出即收起。 */
