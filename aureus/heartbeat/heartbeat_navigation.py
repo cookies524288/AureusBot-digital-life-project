@@ -54,6 +54,7 @@ from aureus.heartbeat.pseudo_cli_context import model_context_text
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.social_observer import social_scope
+from aureus.heartbeat.tool_result_store import HistoryToolText
 from aureus.organs import OrganRequest
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
@@ -348,13 +349,15 @@ class PlannerNavigation:
             rows = self._render_platform_directory(request, directory)
             snapshot = self.host.pseudo_cli_snapshot()
             assert snapshot is not None
-            return json.dumps(
-                {
-                    "conversations": rows,
-                    "notices": directory.notices,
-                    "screen": snapshot.full_screen_text,
-                },
-                ensure_ascii=False,
+            return HistoryToolText(
+                json.dumps(
+                    {
+                        "conversations": rows,
+                        "notices": directory.notices,
+                        "screen": snapshot.full_screen_text,
+                    },
+                    ensure_ascii=False,
+                )
             )
         if self.hops >= self.host._config.planner_max_lobby_hops:
             return "已达到连续换房上限，请在当前窗口选择其他操作。"
@@ -449,7 +452,7 @@ class PlannerNavigation:
     async def scroll(self, direction: str) -> str:
         """翻页后直接将新的屏幕交还给同一轮 Planner。"""
         result = await self.navigate_page(direction)
-        return result if isinstance(result, str) else result[1].full_screen_text
+        return result if isinstance(result, str) else HistoryToolText(result[1].full_screen_text)
 
     async def navigate_page(self, direction: str) -> tuple[ViewportPage, PseudoCliSnapshot] | str:
         """为当前 Planner 轮翻页并发布一次新屏幕。"""

@@ -601,7 +601,14 @@ async def dispatch_planner_tools[Recall](
                             record_tool_status(
                                 name, finish_tool, "completed", "已返回会话目录或验证结果"
                             )
-                            await _record_tool("completed", navigation)
+                            detail = navigation
+                            if isinstance(navigation, HistoryToolText):
+                                detail = (
+                                    "已查看会话目录"
+                                    if isinstance(result, ListPlatformConversations)
+                                    else "已查看会话页面"
+                                )
+                            await _record_tool("completed", detail)
                             query_calls.append(call)
                             query_results.append(ToolResult(call.call_id, navigation))
                             continue

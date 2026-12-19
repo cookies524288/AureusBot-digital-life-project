@@ -901,7 +901,7 @@ class ConversationPlanning:
                     if job.viewport is not None:
                         job.viewport.snapshot = viewport_snapshot
                         job.viewport.page = page
-                    return viewport_snapshot.full_screen_text
+                    return HistoryToolText(viewport_snapshot.full_screen_text)
                 if job.navigation_call is None:
                     raise RuntimeError("当前规划器没有导航入口")
                 return await job.navigation_call(request)
