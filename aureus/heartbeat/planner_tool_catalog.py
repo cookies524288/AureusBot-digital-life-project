@@ -858,26 +858,26 @@ def planner_tools(
             and (tool.name != "qq_plus_one" or options.qq_plus_one)
         )
     if slimming and (not options.subagent or any(tool.deferred for tool in tools)):
-        tools.extend(
-            (
-                PlannerTool(
-                    "tool_search",
-                    "按名称或用途找到低频工具，接着可以使用匹配的工具。",
-                    _ToolSearchArguments,
-                    lambda args: SearchPlannerTools(**args.model_dump(exclude={"monologue"})),
-                    category="memory",
-                ),
-                PlannerTool(
-                    "read_tool_result",
-                    "按从零开始的字符偏移读取本轮大工具结果的指定片段。",
-                    _ReadToolResultArguments,
-                    lambda args: ReadToolResult(**args.model_dump(exclude={"monologue"})),
-                    category="memory",
-                ),
+        tools.append(
+            PlannerTool(
+                "tool_search",
+                "按名称或用途找到低频工具，接着可以使用匹配的工具。",
+                _ToolSearchArguments,
+                lambda args: SearchPlannerTools(**args.model_dump(exclude={"monologue"})),
+                category="memory",
             )
         )
-        if options.subagent:
-            tools.pop()  # 主规划器直接收到限长摘要，不需要分页读取子代理原件。
+    # Direct recall and task status can page the parent's own results under D297 and D339.
+    if slimming and (not options.subagent or options.recall or options.subagent_async):
+        tools.append(
+            PlannerTool(
+                "read_tool_result",
+                "按从零开始的字符偏移读取本轮大工具结果的指定片段。",
+                _ReadToolResultArguments,
+                lambda args: ReadToolResult(**args.model_dump(exclude={"monologue"})),
+                category="memory",
+            )
+        )
     return tuple(tools)
 
 
