@@ -24,7 +24,7 @@ from aureus.heartbeat.planner_arguments import (
     normalize_tool_arguments,
     validation_reason,
 )
-from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_continuation import PlannerContinuation, _SummaryRecallChangedError
 from aureus.heartbeat.planner_navigation import (
     EnterConversation,
     LeaveConversation,
@@ -761,7 +761,7 @@ async def dispatch_planner_tools[Recall](
                                 if authorized and subagent.status == "completed":
                                     recalled_results.extend(subagent.recalled)
                                 status: ToolStatus = (
-                                    "completed" if subagent.status == "completed" else "failed"
+                                    "failed" if subagent.status == "timeout" else subagent.status
                                 )
                                 reason = f"子代理状态 {subagent.status}"
                                 finish_tool(status, reason)
@@ -773,7 +773,12 @@ async def dispatch_planner_tools[Recall](
                                         duration_ms=tool_entry.duration_ms if tool_entry else None,
                                     )
                                 )
-                                await _record_tool(status, f"{reason}：{subagent.summary}")
+                                detail = (
+                                    reason
+                                    if isinstance(subagent.summary, HistoryToolText)
+                                    else f"{reason}：{subagent.summary}"
+                                )
+                                await _record_tool(status, detail)
                                 if not authorized:
                                     stop_after_queries = True
                                     break
@@ -850,6 +855,11 @@ async def dispatch_planner_tools[Recall](
                     except CallRejectedError as error:
                         record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")
                         await _record_tool("rejected", str(error) or "安全网关拒绝查询")
+                        raise
+                    except _SummaryRecallChangedError:
+                        reason = "记忆来源已变化，已停止查询"
+                        record_tool_status(name, finish_tool, "rejected", reason)
+                        await _record_tool("rejected", reason)
                         raise
                     except Exception as error:
                         record_tool_status(name, finish_tool, "failed", "查询失败")

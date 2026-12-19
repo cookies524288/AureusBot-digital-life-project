@@ -51,6 +51,7 @@ from aureus.heartbeat.planner_tools import (
     SubagentDispatch,
     SubagentManagement,
     SubagentRequest,
+    SubagentToolResult,
     dispatch_planner_tools,
     planner_tools,
 )
@@ -63,6 +64,7 @@ from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.subagent_manager import SubagentManager, current_task_results
 from aureus.heartbeat.subagent_tools import subagent_guidance
+from aureus.heartbeat.tool_result_store import HistoryToolText
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolDefinition, join_prompt
 from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType, VisibilityScope
@@ -71,6 +73,22 @@ logger = logging.getLogger(__name__)
 
 
 _TASK_SUMMARY_CHARS = 120
+
+
+def _delegated_result(
+    result: SubagentToolResult[_Recall],
+    previous: PlannerContinuation | None,
+    current: _RoundRecall | None = None,
+) -> SubagentToolResult[_Recall]:
+    """Keep a sourced conclusion usable by the Planner without creating a persistent copy."""
+    if result.status == "completed" and (
+        result.used_history
+        or any(hits for _, hits in result.recalled)
+        or (previous and (previous.recall or previous.jargon))
+        or (current and (current.seen or current.retained or current.jargon))
+    ):
+        return replace(result, summary=HistoryToolText(result.summary))
+    return result
 
 
 class ConversationPlanning:
@@ -262,8 +280,8 @@ class ConversationPlanning:
                 metadata={"tool": tool_name, "status": status, "scope": "大厅"},
             )
 
-        async def delegate(task: SubagentRequest):
-            return await self._subagent.run(
+        async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
+            result = await self._subagent.run(
                 task,
                 request,
                 (),
@@ -272,6 +290,7 @@ class ConversationPlanning:
                 open_loop_operation=open_loop_operation if open_loops_enabled else None,
                 check_recall=partial(self._recall.require_continuation, continuation),
             )
+            return _delegated_result(result, continuation)
 
         continuation = continuation or PlannerContinuation()
 
@@ -754,8 +773,8 @@ class ConversationPlanning:
                 assert loop_operation is not None
                 return await loop_operation(operation, synchronous_authorized)
 
-            async def delegate(task: SubagentRequest):
-                return await self._subagent.run(
+            async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
+                result = await self._subagent.run(
                     task,
                     request,
                     planner_tools(
@@ -773,6 +792,7 @@ class ConversationPlanning:
                     open_loop_operation=synchronous_loop if loop_operation is not None else None,
                     check_recall=partial(self._recall._require_current_recall, job, recall),
                 )
+                return _delegated_result(result, carry, recall)
 
             def spawn(task: SubagentRequest) -> str:
                 manager = self._subagent_manager
@@ -798,16 +818,21 @@ class ConversationPlanning:
                     chat_lookup=chat_lookup if child_options.chat_operations else None,
                     session_note=notes.bind(delegate_authorized) if notes is not None else None,
                 )
-                work = partial(
-                    self._subagent.run,
-                    task,
-                    request,
-                    planner_tools(child_options, slimming=True),
-                    execute,
-                    delegate_authorized,
-                    open_loop_operation=background_loop if loop_operation is not None else None,
-                    check_recall=partial(self._recall._require_current_recall, job, child_recall),
-                )
+
+                async def work() -> SubagentToolResult[_Recall]:
+                    result = await self._subagent.run(
+                        task,
+                        request,
+                        planner_tools(child_options, slimming=True),
+                        execute,
+                        delegate_authorized,
+                        open_loop_operation=background_loop if loop_operation is not None else None,
+                        check_recall=partial(
+                            self._recall._require_current_recall, job, child_recall
+                        ),
+                    )
+                    return _delegated_result(result, carry, child_recall)
+
                 try:
                     record = manager.spawn(
                         scope.parameters(),
@@ -835,10 +860,14 @@ class ConversationPlanning:
                         scope, operation.task_id, operation.reason
                     )
                     return "已取消该任务。" if cancelled else "该任务当前未在运行。"
-                records = await current_task_results(records, self._recall.require_continuation)
+                # A stale single read must stop before its status is logged or another tool runs.
+                if len(records) == 1 and records[0].sources is not None:
+                    await self._recall.require_continuation(records[0].sources)
+                else:
+                    records = await current_task_results(records, self._recall.require_continuation)
                 for record in records:
                     recall.include(record.sources)
-                return json.dumps(
+                content = json.dumps(
                     [
                         {
                             "task_id": item.task_id,
@@ -850,6 +879,9 @@ class ConversationPlanning:
                     ],
                     ensure_ascii=False,
                 )
+                if any(isinstance(record.result_summary, HistoryToolText) for record in records):
+                    return HistoryToolText(content)
+                return content
 
             async def record_activity(tool_name: str, status: str, summary: str) -> None:
                 memory = self._context._focus_memory

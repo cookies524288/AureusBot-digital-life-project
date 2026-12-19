@@ -12,7 +12,12 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock, MemoryConfig
 from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perception, TrustLevel
-from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE, EVENT_MESSAGE, EVENT_REPLY_REFERENCE
+from aureus.heartbeat.events import (
+    EVENT_INNER_MONOLOGUE,
+    EVENT_MESSAGE,
+    EVENT_REPLY_REFERENCE,
+    EVENT_TOOL_CALLED,
+)
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
@@ -599,6 +604,14 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         assert all(
             "旧文只给工具" not in str(record.metadata) + record.content for record in diagnostics
         )
+        if action == "read_via_subagent":
+            [activity] = [
+                record
+                for record in diagnostics
+                if record.event_type == EVENT_TOOL_CALLED and record.metadata["tool"] == "subagent"
+            ]
+            assert activity.metadata["status"] == "completed"
+            assert "核对历史记录" in activity.content and "已查到对应记录" not in activity.content
         assert bool(delivered) == replying
         assert heart.history_retention is not None
         assert (heart.history_retention.pending(KEY) is not None) == (action == "cleanup")

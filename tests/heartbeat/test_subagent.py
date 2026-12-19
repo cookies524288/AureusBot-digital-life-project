@@ -10,7 +10,9 @@ import pytest
 
 from aureus.actions.search import SearchResult
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
+    PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
     SubagentRequest,
@@ -37,7 +39,7 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
 
     async def lookup(words: tuple[str, ...], limit: int | None):
         assert words == ("草稿",)
-        return "只在子代理可见的原始材料", "记忆编号"
+        return "只在子代理可见的原始材料" + "x" * 1400, "记忆编号"
 
     async def child(request: OrganRequest) -> OrganResponse:
         child_requests.append(request)
@@ -50,6 +52,7 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
                 tool_calls=(ToolCall("query_memory", "query", {"keywords": ["草稿"]}),),
             )
         assert "只在子代理可见的原始材料" in request.tool_history[0].results[0].content
+        assert "result-1" in request.tool_history[0].results[0].content
         if len(request.tool_history) == 1:
             return OrganResponse(
                 "summarizer", "", tool_calls=(ToolCall("web_search", "web", {"query": "公开资料"}),)
@@ -68,6 +71,7 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
             "stop",
             "query_memory",
             "subagent",
+            "read_tool_result",
         }
         if not request.tool_history:
             return OrganResponse(
@@ -78,6 +82,10 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
         assert "精简结论" in exchange.results[0].content
         assert "只在子代理可见的原始材料" not in exchange.results[0].content
         assert "原始网页摘要" not in exchange.results[0].content
+        if len(request.tool_history) == 1:
+            page = ToolCall("read_tool_result", "page", {"result_id": "result-1"})
+            return OrganResponse("planner", "", tool_calls=(page,))
+        assert "找不到本轮工具结果句柄" in request.tool_history[-1].results[0].content
         return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "stop", {}),))
 
     runner = SubagentRunner[str](
@@ -107,10 +115,12 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
         lookup,
         subagent_dispatch=SubagentDispatch(run=run_subagent),
         with_monologue=False,
+        loop_config=PlannerToolLoopConfig(),
+        slimming=PlannerSlimmingConfig(),
     )
     assert plan is not None and not plan.should_reply
     assert recalled == ("记忆编号",)
-    assert len(main_requests) == 2
+    assert len(main_requests) == 3
     assert len(child_requests) == 3
     assert child_requests[0].preceding_messages == ()
     assert child_requests[0].prompt != parent.prompt
