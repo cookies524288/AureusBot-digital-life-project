@@ -723,6 +723,17 @@ class PlannerNavigation:
         self.activity_at = self.host._clock.now()
         self.host._open_loop_runtime.selected = None
 
+    def _thought_owns_current(self) -> bool:
+        """Return whether the active thought slot actually owns the foreground window."""
+        thought = self.host._thought
+        if thought is None or self._current is None:
+            return False
+        if thought.navigation_opened:
+            return True
+        if not thought.replying_to:
+            return False
+        return social_scope(thought.replying_to[-1].perception) == self._current.key
+
     def leave_idle_conversation(
         self,
         *,
@@ -744,7 +755,7 @@ class PlannerNavigation:
             return
         if window_generation is not None and self._window_generation != window_generation:
             return
-        if self.host._thought is not None:
+        if self._thought_owns_current():
             return
         self._current = None
         self._reset_page()

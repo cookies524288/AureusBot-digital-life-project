@@ -2,29 +2,34 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from aureus.body import Body
-from aureus.common import BodyConfig, BudgetCalendar, HeartbeatConfig, ManualClock
+from aureus.common import BodyConfig, BudgetCalendar, DiaryConfig, HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.chat_plugins import ChatPluginTools
+from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
-from aureus.heartbeat.perception import MessageRoute
+from aureus.heartbeat.perception import MessageRoute, OutgoingMessage
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.platform_history import PlatformHistory
+from aureus.memory import DiaryBook
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
 from aureus.safety import Ledger
 from aureus.timeline import ActorType, VisibilityScope
+from aureus.timeline.platform_history import LegacyPlatformHistory
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
 
 pytestmark = pytest.mark.asyncio
@@ -42,13 +47,27 @@ class _FollowupOrgans(ScriptedOrgans):
         self.followup_seconds = followup_seconds
         self.reply_text = reply_text
         self.lobby_calls = 0
+        self.diary_started = asyncio.Event()
+        self.diary_release = asyncio.Event()
+        self.diary_release.set()
+        self.plan_gate: asyncio.Event | None = None
+        self.plan_entered = asyncio.Event()
+        self.plan_calls = 0
 
     async def call(self, request: OrganRequest) -> OrganResponse:
         task = request.context.get("task")
+        if task == "diary":
+            self.diary_started.set()
+            await self.diary_release.wait()
+            return OrganResponse("summarizer", "合成日记正文。")
         if task == "lobby":
             self.lobby_calls += 1
             return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "idle", {}),))
         if task == "plan":
+            self.plan_calls += 1
+            if self.plan_calls >= 2 and self.plan_gate is not None:
+                self.plan_entered.set()
+                await self.plan_gate.wait()
             if request.tool_history:
                 return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
             return OrganResponse(
@@ -79,7 +98,16 @@ def _make_qq_env(
     fatigue_enabled: bool = False,
     chat_rechecks_enabled: bool = True,
     planner_max_rounds: int = 1,
-) -> tuple[Heartbeat, InboxStore, ChatPluginTools, PeopleDirectory, ManualClock, list, list]:
+    with_diary: bool = False,
+) -> tuple[
+    Heartbeat,
+    InboxStore,
+    ChatPluginTools,
+    PeopleDirectory,
+    ManualClock,
+    list[OutgoingMessage],
+    list[Any],
+]:
     config = HeartbeatConfig(
         chat_rechecks_enabled=chat_rechecks_enabled,
         unified_lobby_wakeup_enabled=True,
@@ -102,13 +130,14 @@ def _make_qq_env(
     people.open()
     people.ensure_user("主人", [("qq", OWNER)])
     heart._people = people
-    closables: list = [people, rig.timeline, rig.ledger]
+    closables: list[Any] = [people, rig.timeline, rig.ledger]
     store = InboxStore(tmp_path / "inbox.db", clock)
+    calendar = BudgetCalendar()
     inbox = InboxAttention(
         store,
-        {("qq", OWNER)},
+        rig.timeline,
         people,
-        (),
+        (("qq", OWNER),),
         enabled=True,
         read_limit=10,
         clock=clock,
@@ -122,7 +151,7 @@ def _make_qq_env(
     def allows(key: ConversationKey) -> bool:
         return key in (OWNER_KEY, OTHER_KEY)
 
-    inbox.allows = allows  # type: ignore[method-assign]
+    inbox.allows = allows
     chat = ChatPluginTools(store, clock, config)
     chat.allows = allows
     chat.is_owner = lambda account: account == OWNER
@@ -131,12 +160,11 @@ def _make_qq_env(
     )
     heart._conversation.chat_plugins = chat
     heart._conversation.planning.chat_plugins = chat
-    history = PlatformHistory(store, allows, clock)
-    history.permits = allows  # type: ignore[method-assign]
+    history = PlatformHistory(store, LegacyPlatformHistory(rig.timeline._db_path), clock)
+    history.allows = allows
     heart._conversation.platform_history = history
     heart._conversation.planning.platform_history = history
     if fatigue_enabled:
-        calendar = BudgetCalendar()
         ledger = Ledger(tmp_path / "fatigue_ledger.db", clock, calendar=calendar)
         ledger.open()
         closables.append(ledger)
@@ -150,6 +178,19 @@ def _make_qq_env(
         )
         heart._body = body
         heart._reading = body.read()
+    if with_diary:
+        heart._available_organs = frozenset({"summarizer", "planner", "replyer"})
+        tracker = DiaryTracker(
+            rig.timeline,
+            calendar,
+            DiaryBook(tmp_path / "diary"),
+            DiaryConfig(enabled=True, write_after_hour=4),
+            people,
+            None,
+            has_organ=True,
+        )
+        heart._diary = tracker
+        heart._nightly._diary = tracker
     heart.attach_channel("qq", rig.sent.append, confirms_delivery=True)
     # Register an allowed QQ account so inbox.allows(OWNER_KEY/OTHER_KEY) succeeds.
     heart._navigation.register_qq(BOT, lambda: _no_names(), lambda: _no_names())
@@ -398,6 +439,136 @@ async def test_h05_3_preserves_scheduled_wait_continuation_and_newer_session(
         assert chat.has_timed_items()
         assert organs.lobby_calls == 0
     finally:
+        await heart.shut_down()
+        for item in closables:
+            item.close()
+
+
+@pytest.mark.parametrize("with_diary", [False, True])
+async def test_h05_1_rejected_delivery_during_diary_releases_window_and_wakes_each_interval(
+    tmp_path: Path, with_diary: bool
+) -> None:
+    organs = _FollowupOrgans(followup_seconds=10, reply_text="单段回复")
+    heart, store, chat, _people, clock, sent, closables = _make_qq_env(
+        tmp_path, organs, with_diary=with_diary
+    )
+    try:
+        if with_diary:
+            organs.diary_release.clear()
+        row = _add_dm(store, "m1")
+        heart.on_inbox_message(row)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(sent) == 1 and sent[0].report_delivery_failure is not None
+        assert heart._navigation.current is not None
+        assert heart._navigation.current.key == OWNER_KEY
+
+        if with_diary:
+            await heart.beat()
+            await asyncio.wait_for(organs.diary_started.wait(), timeout=2)
+            assert heart._thought is not None
+            assert heart._thought.task.get_name() == "aureus-diary"
+
+        sent[0].report_delivery_failure("日记期间投递失败")
+        await heart.beat()
+        assert not chat.has_timed_items()
+        assert heart._navigation.current is None
+
+        if with_diary:
+            organs.diary_release.set()
+            await heart.wait_for_thought()
+            await heart.beat()
+            assert heart._thought is None
+
+        await _drive_natural_wakeup(heart, clock, minutes=1)
+        assert organs.lobby_calls == 1
+        await _drive_natural_wakeup(heart, clock, minutes=1)
+        assert organs.lobby_calls == 2
+    finally:
+        organs.diary_release.set()
+        await heart.shut_down()
+        for item in closables:
+            item.close()
+
+
+async def test_h05_2_rejected_deferred_scheduling_during_diary_releases_window(
+    tmp_path: Path,
+) -> None:
+    organs = _FollowupOrgans(followup_seconds=10, reply_text="好的")
+    heart, store, chat, _people, clock, sent, closables = _make_qq_env(
+        tmp_path, organs, with_diary=True
+    )
+    try:
+        organs.diary_release.clear()
+        row = _add_dm(store, "m1")
+        heart.on_inbox_message(row)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(sent) == 1 and sent[0].confirm_delivery is not None
+
+        await heart.beat()
+        await asyncio.wait_for(organs.diary_started.wait(), timeout=2)
+        assert heart._thought is not None
+        assert heart._thought.task.get_name() == "aureus-diary"
+
+        chat.config = chat.config.model_copy(update={"chat_rechecks_enabled": False})
+        sent[0].confirm_delivery()
+        await heart.beat()
+        assert not chat.has_timed_items()
+        assert heart._navigation.current is None
+
+        organs.diary_release.set()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert heart._thought is None
+
+        await _drive_natural_wakeup(heart, clock, minutes=1)
+        assert organs.lobby_calls == 1
+        await _drive_natural_wakeup(heart, clock, minutes=1)
+        assert organs.lobby_calls == 2
+    finally:
+        organs.diary_release.set()
+        await heart.shut_down()
+        for item in closables:
+            item.close()
+
+
+async def test_h05_3_old_receipt_during_newer_turn_on_same_key_preserves_window(
+    tmp_path: Path,
+) -> None:
+    organs = _FollowupOrgans(followup_seconds=10, reply_text="好的")
+    heart, store, _chat, _people, _clock, sent, closables = _make_qq_env(tmp_path, organs)
+    plan_gate = asyncio.Event()
+    organs.plan_gate = plan_gate
+    try:
+        first = _add_dm(store, "m1")
+        heart.on_inbox_message(first)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(sent) == 1 and sent[0].report_delivery_failure is not None
+        old_gen = heart._navigation.window_generation
+
+        second = _add_dm(store, "m2")
+        heart.on_inbox_message(second)
+        await heart.beat()
+        await asyncio.wait_for(organs.plan_entered.wait(), timeout=2)
+        assert heart._thought is not None
+        assert heart._thought.task.get_name() == "aureus-thought"
+        assert heart._navigation.window_generation > old_gen
+
+        sent[0].report_delivery_failure("旧回合迟到的失败回执")
+        await heart.beat()
+        assert heart._navigation.current is not None
+        assert heart._navigation.current.key == OWNER_KEY
+
+        plan_gate.set()
+        await heart.wait_for_thought()
+        await heart.beat()
+    finally:
+        plan_gate.set()
         await heart.shut_down()
         for item in closables:
             item.close()

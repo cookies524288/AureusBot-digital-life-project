@@ -26,7 +26,7 @@ from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.subagent_callbacks import CALLBACK_TASK
 from aureus.people import PeopleDirectory
 from aureus.safety import Ledger
-from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
+from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_judging_flow import make_rig
 
 pytestmark = pytest.mark.asyncio
@@ -49,7 +49,9 @@ def _make_obs_env(
     broadcast: bool = True,
     with_feedback: bool = False,
     with_samples: bool = False,
-) -> tuple[Any, PeopleDirectory, FeedbackStore | None, BodySampleStore | None, ManualClock, list]:
+) -> tuple[
+    Any, PeopleDirectory, FeedbackStore | None, BodySampleStore | None, ManualClock, list[Any]
+]:
     config = HeartbeatConfig(
         broadcast_cognitive_state=broadcast, unified_lobby_wakeup_enabled=False
     )
@@ -290,6 +292,7 @@ async def test_h08_2_state_samples_diary_and_confidence_no_false_claims(tmp_path
         thought_slot.start(heart, work, name="aureus-diary", strategy=heart._current_strategy())
         try:
             await heart._broadcast_cognitive_state()
+            await heart._broadcast_cognitive_state()
             await heart._record_body_sample()
             state = heart.cognitive_state
             assert state is not None
@@ -311,12 +314,18 @@ async def test_h08_2_state_samples_diary_and_confidence_no_false_claims(tmp_path
             assert latest_sample is not None
             assert latest_sample.focus == "日记"
 
-            events = (
-                heart._timeline.query_by_type(EVENT_COGNITIVE_STATE)
-                if hasattr(heart._timeline, "query_by_type")
-                else []
-            )
-            assert events == [] or all(e.metadata["current_task"] != TASK_REPLYING for e in events)
+            events = heart._timeline.query(TimelineQuery(event_type=EVENT_COGNITIVE_STATE))
+            assert len(events) == 1
+            event = events[0]
+            assert event.visibility is VisibilityScope.PRIVATE
+            assert event.content == "我现在在写日记。"
+            assert event.metadata["current_task"] == "写日记"
+            assert event.metadata["attention_focus"] == "日记"
+            assert event.metadata["planning_depth"] is None
+            assert event.metadata["why_this_decision"] == ""
+            assert event.metadata["planning_confidence"] is None
+            assert event.metadata["confidence_note"] == "没有数据"
+            assert event.metadata["next_likely_action"] is None
 
             material = read_material(
                 heart._timeline,
@@ -369,8 +378,6 @@ async def test_h08_3_broadcast_disabled_keeps_live_observation_without_events(
             latest_sample = samples.latest()
             assert latest_sample is not None and latest_sample.focus == "人设回顾"
             # No new cognitive_state events written; historical row untouched.
-            from aureus.timeline import TimelineQuery
-
             rows = heart._timeline.query(TimelineQuery(event_type=EVENT_COGNITIVE_STATE))
             assert [row.id for row in rows] == [history.id]
             assert rows[0].content == "历史记录不应被改写"
