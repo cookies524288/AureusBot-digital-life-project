@@ -66,6 +66,7 @@ class Env:
         stranger: bool = False,
         empathy: EmpathyConfig | None = None,
         with_affinity: bool = True,
+        people_config: PeopleConfig | None = None,
         config: HeartbeatConfig | None = None,
         organs: ScriptedOrgans | None = None,
     ) -> tuple[Rig, Hormones, AffinityBook | None]:
@@ -81,7 +82,7 @@ class Env:
         affinity = None
         if with_affinity:
             affinity = AffinityBook(
-                db_path, self.clock, PeopleConfig(), CALENDAR, min_confidence=0.3
+                db_path, self.clock, people_config or PeopleConfig(), CALENDAR, min_confidence=0.3
             )
             affinity.open()
             self.closers.append(affinity)
@@ -114,6 +115,7 @@ class Env:
             ),
             judge=JudgeConfig(enabled=True),
             people=people,
+            people_config=people_config,
             hormones=hormones,
             mood=Mood(MoodConfig()),
             affinity=affinity,
@@ -261,6 +263,35 @@ async def test_without_an_affinity_book_empathy_uses_the_stranger_default(env: E
     await env.say(rig, "我今天被裁员了")
     [record] = rig.records(EVENT_EMPATHY)
     assert record.metadata["empathy_affinity"] == PeopleConfig().stranger_affinity
+
+
+@pytest.mark.parametrize("judgment", [SAD, SAD_CAT], ids=["sender", "named"])
+@pytest.mark.parametrize(("score", "rise"), [(60, 0.204), (10, 0.084)])
+async def test_disabled_affinity_uses_configured_stranger_score(
+    env: Env, judgment: str, score: int, rise: float
+) -> None:
+    settings = PeopleConfig(affinity_enabled=False, stranger_affinity=score)
+    rig, _, _ = env.build([judgment], with_affinity=False, people_config=settings)
+    await env.say(rig, "小橘和我都很难过")
+    [event] = rig.records(EVENT_EMPATHY)
+    assert event.metadata["empathy_affinity"] == score
+    assert event.metadata["rise"] == pytest.approx(rise)
+    assert "你对用户的好感" not in next(
+        request.prompt for request in rig.organs.requests if request.organ_id == "replyer"
+    )
+    _, _, reopened = env.build([])
+    assert reopened is not None and reopened.history(1) == []
+
+
+@pytest.mark.parametrize(("judgment", "score"), [(SAD, 80), (SAD_CAT, 60)])
+async def test_enabled_affinity_distinguishes_known_sender_from_named_subject(
+    env: Env, judgment: str, score: int
+) -> None:
+    rig, _, _ = env.build([judgment], people_config=PeopleConfig(stranger_affinity=60))
+    await env.say(rig, "小橘和我都很难过")
+    [event] = rig.records(EVENT_EMPATHY)
+    assert event.metadata["empathy_affinity"] == score
+    assert event.metadata["rise"] == pytest.approx(0.3 * (0.2 + 0.8 * score / 100))
 
 
 async def test_retention_drops_only_the_expired_source_after_decay_and_restart(env: Env) -> None:

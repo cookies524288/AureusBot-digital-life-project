@@ -13,7 +13,6 @@ from aureus.common import (
 )
 from aureus.heartbeat.conversation_deps import ConversationCapabilities
 from aureus.heartbeat.conversation_round import (
-    _DEFAULT_STRANGER_AFFINITY,
     _person_id_of,
     _ReplyJob,
 )
@@ -53,6 +52,7 @@ class ConversationFeedback:
         self,
         *,
         affinity: AffinityBook | None,
+        stranger_affinity: float,
         clock: Clock,
         config: HeartbeatConfig,
         empathy: EmpathyConfig | None,
@@ -63,6 +63,7 @@ class ConversationFeedback:
         focus_memory: FocusMemory | None = None,
     ) -> None:
         self._affinity = affinity
+        self._stranger_affinity = stranger_affinity
         self._clock = clock
         self._config = config
         self._empathy = empathy
@@ -326,7 +327,7 @@ class ConversationFeedback:
         发消息的人取他的好感；消息里提到的人或动物没有档案，好感账关着时，都按陌生人默认值。
         """
         if self._affinity is None:
-            return _DEFAULT_STRANGER_AFFINITY
+            return self._stranger_affinity
         if subject == SENDER_SUBJECT:
             return self._affinity.current(sender_id)
         return self._affinity.config.stranger_affinity
