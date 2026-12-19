@@ -92,6 +92,7 @@ class ChatPluginTools:
         self.groups: GroupReader | None = None
         self.assets: AssetNames | None = None
         self._timed_lock = asyncio.Lock()
+        self._last_dropped_target: ConversationKey | None = None
         self._meme_wiki = MemeWiki(inbox.database_path)
         self._meme_catalog = MemeCatalog(inbox.database_path)
         with write_transaction(inbox.database_path, operation="chat_plugins.open") as database:
@@ -114,6 +115,23 @@ class ChatPluginTools:
     def has_timed_items(self) -> bool:
         """是否有待定时项，或定时项正在写入。"""
         return self._next_due != float("inf") or self._timed_lock.locked()
+
+    def has_pending_recheck(self, target: ConversationKey) -> bool:
+        """Return whether a wait or followup row remains pending for this conversation."""
+        with closing(open_connection(self.inbox.database_path, read_only=True)) as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM chat_pending WHERE kind IN ('wait','followup') "
+                    "AND target=? LIMIT 1",
+                    (target.language_scope_key(),),
+                ).fetchone()
+                is not None
+            )
+
+    def consume_dropped_target(self) -> ConversationKey | None:
+        """Return and clear the target whose due recheck was discarded as invalid."""
+        target, self._last_dropped_target = self._last_dropped_target, None
+        return target
 
     def permitted(self, source: Perception) -> bool:
         """核对渠道、权限、发送者与仍可读的入站原件。"""
@@ -432,11 +450,15 @@ class ChatPluginTools:
                 db.execute("SELECT min(due) FROM chat_pending WHERE kind <> 'nudge'").fetchone()
             )
         if not row:
+            self._last_dropped_target = None
             return None, next_due
         item = PendingChat.from_row(row)
+        dropped_target = item.target if item.kind in ("wait", "followup") else None
         if not self._still_valid(item):
+            self._last_dropped_target = dropped_target
             return None, next_due
         if item.kind == "reminder" and not self.config.chat_reminders_enabled:
+            self._last_dropped_target = None
             return None, next_due
         anchor = self.inbox.last_incoming(item.target, read_only=True)
         if item.kind != "reminder":
@@ -447,9 +469,11 @@ class ChatPluginTools:
                 or not latest.perception.route
                 or latest.perception.route.message_id != item.message
             ):
+                self._last_dropped_target = dropped_target
                 return None, next_due
             anchor = latest if latest.status == "read" else None
         result = (item, anchor) if anchor and self.permitted(anchor.perception) else None
+        self._last_dropped_target = dropped_target if result is None else None
         return result, next_due
 
     def _still_valid(self, item: PendingChat) -> bool:

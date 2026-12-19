@@ -694,13 +694,24 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         or not self._permissions.check(ACTION_CALL_ORGAN).allowed
     ):
         return
+
+    async def release_if_unowned(
+        target_key: ConversationKey, *, generation: int | None = None
+    ) -> None:
+        if not await asyncio.to_thread(chat.has_pending_recheck, target_key):
+            self._navigation.leave_idle_conversation(key=target_key, window_generation=generation)
+
     due = await chat.take_due()
     if due is None:
+        if (dropped := chat.consume_dropped_target()) is not None:
+            await release_if_unowned(dropped)
         return
     item, anchor = due
     if self._reading and self._reading.fatigue.high:
+        await release_if_unowned(item.target)
         return
     if item.target.platform not in self._sinks:
+        await release_if_unowned(item.target)
         return
     person = await self._identify(anchor.perception, anchor.bot_sender_name)
     record = inbox_message_to_record(anchor, person=person)
@@ -721,6 +732,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         started_at=self._clock.now(),
         inbox_record_ids=(heard.record.id,),
     )
+    recheck_generation = self._navigation.window_generation
     with timing.phase("context_ms"):
         job = replace(await self._reply_job((heard,)), round_trace=trace, media_sources=())
     if (
@@ -729,6 +741,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         or not self._permissions.check(ACTION_CALL_ORGAN).allowed
         or not chat.current(item, heard.perception)
     ):
+        await release_if_unowned(item.target, generation=recheck_generation)
         return
     thought_slot.start(
         self,

@@ -37,7 +37,7 @@ class TestCognitiveState:
         statement = cognitive.self_awareness_statement()
         assert "我现在在思考" in statement
         assert "保持常态" in statement
-        assert "没有明显障碍" in statement
+        assert "没有明显障碍" not in statement
 
     def test_self_awareness_statement_with_obstacles(self):
         """测试带障碍的自我意识陈述"""
@@ -154,28 +154,33 @@ class TestCognitiveObserver:
             (EnergyTier.OVERDRAFT, "透支保护"),
         ],
     )
-    def test_tight_budget_shows_up_as_reason_and_obstacle(self, tier, fragment):
+    def test_tight_budget_shows_up_as_obstacle_without_fabricated_reason(self, tier, fragment):
         observer = CognitiveObserver(ManualClock(datetime(2024, 1, 1, 12, 0, tzinfo=UTC)))
         cognitive = observer.observe({}, reading(tier, 0.1))
-        assert fragment in cognitive.why_this_decision
+        assert cognitive.why_this_decision == ""
         assert any(fragment in item for item in cognitive.obstacles)
 
     def test_normal_budget_has_no_obstacle(self):
         observer = CognitiveObserver(ManualClock(datetime(2024, 1, 1, 12, 0, tzinfo=UTC)))
         cognitive = observer.observe({}, reading(EnergyTier.NORMAL, 0.9))
         assert cognitive.obstacles == []
-        assert cognitive.why_this_decision == "保持常态"
+        assert cognitive.why_this_decision == ""
+        assert cognitive.planning_depth is None
 
-    def test_next_action_prediction(self):
+    def test_next_action_prediction_is_not_fabricated(self):
         observer = CognitiveObserver(ManualClock(datetime(2024, 1, 1, 12, 0, tzinfo=UTC)))
         low = observer.observe({"task_name": "待机"}, reading(EnergyTier.LOW, 0.1))
-        assert low.next_likely_action == "只回应用户，其余的事留到明天"
+        assert low.next_likely_action is None
         saving = observer.observe({"task_name": "待机"}, reading(EnergyTier.SAVING, 0.3))
-        assert saving.next_likely_action == "继续待机"
+        assert saving.next_likely_action is None
         normal = observer.observe({"task_name": "待机"}, reading(EnergyTier.NORMAL, 0.9))
-        assert normal.next_likely_action == "寻找新任务"
-        busy = observer.observe({"task_name": "回复用户"}, reading(EnergyTier.NORMAL, 0.9))
-        assert busy.next_likely_action is None
+        assert normal.next_likely_action is None
+        explicit = observer.observe(
+            {"task_name": "待机", "reason": "显式理由", "next_likely_action": "显式下一步"},
+            reading(EnergyTier.NORMAL, 0.9),
+        )
+        assert explicit.why_this_decision == "显式理由"
+        assert explicit.next_likely_action == "显式下一步"
 
     def test_self_awareness_statement_is_a_full_sentence(self):
         observer = CognitiveObserver(ManualClock(datetime(2024, 1, 1, 12, 0, tzinfo=UTC)))
