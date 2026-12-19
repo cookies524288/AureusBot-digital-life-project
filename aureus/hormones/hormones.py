@@ -200,6 +200,8 @@ def make_triggers_from_judgment(
         if rule is None or item.confidence < config.min_confidence:
             continue
         kind, reason = rule
+        if not kind_enabled(kind, config):
+            continue
         # 第 n 次（n 从 1 数）乘以 repeat_decay 的 n−1 次方：已有 k 次，这次乘 decay 的 k 次方。
         decay = config.repeat_decay ** earlier_counts[kind]
         rise = min(

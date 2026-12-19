@@ -199,6 +199,8 @@ def _finish_wake(self: Heartbeat, now: datetime, downtime: Downtime) -> Downtime
         self._people_attention.restore()
     self._nightly.restore(now)
     self._downtime = downtime
+    # D57 applies to recent experiences and rolling summaries as well as the wake notice.
+    self._conversation.chat_history.include_downtime = self._downtime_for_context() is not None
     self._phase = _Phase.RUNNING
     logger.info("心跳醒来：%s", downtime.describe(self._timezone))
     return downtime
