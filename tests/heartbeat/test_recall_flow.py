@@ -40,6 +40,7 @@ from aureus.memory import (
 )
 from aureus.organs import (
     CallPurpose,
+    ModelPreference,
     OrganCallError,
     OrganRequest,
     OrganResponse,
@@ -540,6 +541,21 @@ async def test_imported_summary_reaches_planner_and_replyer(env: MemoryEnv, expl
     assert len(env.index.searches) == (2 if explicit else 1)
 
 
+def _assert_query_material(
+    env: MemoryEnv, *, shown: Sequence[str] = (), absent: Sequence[str] = ()
+) -> None:
+    first, continued, reply = env.organs.requests[-3:]
+    assert [r.context["task"] for r in (first, continued, reply)] == ["plan", "plan", "reply"]
+    [exchange] = continued.tool_history
+    assert exchange.calls[0].name == "query_memory"
+    [result] = exchange.results
+    # Automatic recall is off. A previous query must not prime the next request.
+    for text in (*shown, *absent):
+        assert text not in dialogue_text(first) and text not in dialogue_text(continued)
+        assert (text in result.content) is (text in shown)
+        assert (text in dialogue_text(reply)) is (text in shown)
+
+
 @pytest.mark.asyncio
 async def test_installed_bundle_knowledge_uses_local_derived_vectors(
     env: MemoryEnv,
@@ -564,7 +580,7 @@ async def test_installed_bundle_knowledge_uses_local_derived_vectors(
 
     env.organs.call = call
     env.organs.keywords = ["冰川"]
-    env.timeline.append("diary_written", "去冰川边散步", ActorType.ME)
+    local = env.timeline.append("diary_written", "去冰川边散步", ActorType.ME)
     env.index_more()
     installed = env.index.install_bundle(_make_bundle("rerank", _png()), "merge")
     [member] = [
@@ -592,6 +608,10 @@ async def test_installed_bundle_knowledge_uses_local_derived_vectors(
     assert embedding_inputs[-1] == ("冰川",)
     text = dialogue_text(env.organs.requests[-1])
     assert text.index(BUNDLE_TEXT) < text.index("去冰川边散步")
+    _assert_query_material(env, shown=(BUNDLE_TEXT, local.content))
+    before = env.records("message")[-1].metadata
+    [bundle_key] = before["recall_source_keys"]
+    assert set(before["recall_feedback_refs"]) == {f"timeline:{local.id}", f"source:{bundle_key}"}
 
     assert env.index.set_bundle_installed(installed["installation_id"], False)
     await rig.wait_for_thought()
@@ -605,7 +625,11 @@ async def test_installed_bundle_knowledge_uses_local_derived_vectors(
     assert len(reply_requests) == prior_reply_count + 1
     text = dialogue_text(reply_requests[-1])
     assert "冰川还记得吗？" in text
-    assert "去冰川边散步" in text and BUNDLE_TEXT not in text
+    _assert_query_material(env, shown=(local.content,), absent=(BUNDLE_TEXT,))
+    after = env.records("message")[-1].metadata
+    assert after["recall_record_ids"] == [local.id]
+    assert "recall_source_keys" not in after
+    assert after["recall_feedback_refs"] == [f"timeline:{local.id}"]
 
 
 @pytest.mark.asyncio
@@ -744,9 +768,10 @@ async def test_batch_removal_suppresses_real_recall_without_changing_original_st
         assert recycle["total"] == 4
         assert all(not item["is_recallable"] for item in recycle["items"])
         await env.exchange(rig)
-        prompt = dialogue_text(env.organs.requests[-1])
-        assert "本地木卫二相片" not in prompt
-        assert "迁入木卫二照片" not in prompt
+        _assert_query_material(env, absent=selected)
+        metadata = env.records("message")[-1].metadata
+        assert metadata["recall_record_ids"] == []
+        assert "recall_source_keys" not in metadata and "recall_feedback_refs" not in metadata
         assert env.timeline.get(local.id) == local and env.index.get_history(source) is not None
         restored = {**body, "removed": False}
         assert client.patch(endpoint + "/batch", json=restored, headers=headers).json() == {
@@ -754,9 +779,40 @@ async def test_batch_removal_suppresses_real_recall_without_changing_original_st
         }
         assert client.get(endpoint, params={**params, "removed": True}).json()["total"] == 0
     await env.exchange(rig)
-    prompt = dialogue_text(env.organs.requests[-1])
-    assert "本地木卫二相片" in prompt and "迁入木卫二照片" in prompt
-    assert "停用木卫二文字" not in prompt and "过期木卫二说明" not in prompt
+    _assert_query_material(env, shown=selected[:2], absent=selected[2:])
+    assert set(env.records("message")[-1].metadata["recall_feedback_refs"]) == {
+        f"timeline:{local.id}",
+        f"source:{source.encode()}",
+    }
+
+
+@pytest.mark.asyncio
+async def test_removed_query_does_not_enter_compaction_after_restart(env: MemoryEnv) -> None:
+    local = env.timeline.append("diary_written", "木卫二观测手册", ActorType.ME)
+    env.index_more()
+    rig = env.build()
+    await env.exchange(rig)
+    _assert_query_material(env, shown=(local.content,))
+    await rig.shut_down()
+    assert env.index.set_resources_removed([("live", local.id)], True)
+    env.timeline.close()
+    env.timeline.open()
+    reopened = env.build()
+
+    async def summarize(request: OrganRequest) -> OrganResponse:
+        activity = json.loads(request.prompt)["自我轨迹"]
+        assert 'query_memory(keywords=["木卫二"])' in activity
+        assert local.content not in request.prompt
+        return OrganResponse(request.organ_id, "曾经查询过记忆")
+
+    packed = await reopened._focus_memory.compact(
+        2, 1, env.clock.now(), summarize, ModelPreference.PREFERRED
+    )
+    assert len(packed) == 1
+    await env.exchange(reopened)
+    _assert_query_material(env, absent=(local.content,))
+    assert "曾经查询过记忆" in dialogue_text(env.organs.requests[-1])
+    assert env.timeline.get(local.id) == local
 
 
 @pytest.mark.asyncio
