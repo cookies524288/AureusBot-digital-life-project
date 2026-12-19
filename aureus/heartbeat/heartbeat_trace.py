@@ -240,14 +240,27 @@ def _record_interrupted_round(
         return
     self._invalidate_judgments(round_trace=trace)
     target = thought.replying_to[-1].perception
+    metadata = self._round_metadata(thought)
+    actions = [action.to_metadata() for action in trace.actions]
+    # Maintenance and bounded shutdown can snapshot the interruption before cancellation
+    # unwinds. Only the snapshot belongs to us. The dispatcher still owns the live trace.
+    tools = metadata.get("planner_tools")
+    if (
+        not thought.task.done()
+        and thought.task.cancelling()
+        and tools
+        and tools[-1]["status"] == "requested"
+    ):
+        tools[-1]["status"] = "cancelled"
+        actions.append({"action": tools[-1]["action"], "status": "cancelled"})
     self._defer_timeline(
         EVENT_PLANNING_INTERRUPTED,
         reason,
         visibility=target.visibility,
         metadata={
-            **self._round_metadata(thought),
+            **metadata,
             "channel": target.channel,
-            "actions": [action.to_metadata() for action in trace.actions],
+            "actions": actions,
             **trace.attention_metadata(),
             **({"reason": reason_code} if reason_code is not None else {}),
         },

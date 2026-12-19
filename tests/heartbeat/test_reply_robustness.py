@@ -95,6 +95,58 @@ async def test_active_residence_batch_respects_working_memory_capacity(tmp_path:
         assert not list(heart._unanswered)
 
 
+@pytest.mark.parametrize("resident", [False, True])
+@pytest.mark.parametrize("completed", [False, True])
+async def test_maintenance_captures_only_the_unfinished_tool_as_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident: bool, completed: bool
+) -> None:
+    async with running_heart(tmp_path, immediate_config(), Organs()) as (heart, store, _, sent):
+        if resident:
+            heart.on_inbox_message(save(store, "group", "入场", mentioned=True))
+            await finish_round(heart)
+            sent.clear()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(*args: object, **_kwargs: object) -> None:
+            if completed and args[0] != "tool":
+                return
+            entered.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                await release.wait()
+                raise
+
+        if completed:
+            monkeypatch.setattr(heart._focus_memory, "record_activity", hold)
+        else:
+            monkeypatch.setattr(heart._conversation.feedback, "_record_monologue", hold)
+        heart.on_inbox_message(save(store, "group", "问题", mentioned=not resident))
+        await heart.beat()
+        await asyncio.wait_for(entered.wait(), timeout=3)
+        thought = heart._thought
+        assert thought is not None and thought.round_trace is not None
+        expected = "completed" if completed else "cancelled"
+        try:
+            heart.set_maintenance_paused(True)
+            await heart.flush_channel_records()
+            assert heart._maintenance_task is thought.task and not thought.task.done()
+            assert thought.task.cancelling() == 1
+            assert len(heart._unanswered) == int(not resident)
+            query = TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED)
+            [interrupted] = heart._timeline.query(query)
+            [tool] = interrupted.metadata["planner_tools"]
+            assert (tool["action"], tool["status"]) == ("reply", expected)
+            assert [a["status"] for a in interrupted.metadata["actions"]] == ["requested", expected]
+        finally:
+            release.set()
+            await asyncio.wait_for(asyncio.wait({thought.task}), timeout=3)
+        await heart.beat()
+        assert heart._timeline.query(query) == [interrupted]
+        assert [a.status for a in thought.round_trace.actions] == ["requested", expected]
+        assert not sent
+
+
 async def test_budget_expires_while_recording_a_completed_reply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
