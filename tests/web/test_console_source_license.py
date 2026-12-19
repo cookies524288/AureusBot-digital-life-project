@@ -127,8 +127,10 @@ chrome.webview.postMessage = command => commands.push(command);
 await wait(() => document.querySelector('form input[name=password]'), 'login');
 await wait(() => commands.join() === 'ready', 'desktop handshake');
 const bar = document.querySelector('.desktop-titlebar');
-if (!bar || bar.querySelectorAll('button').length !== 5 ||
+if (!bar || bar.querySelectorAll('button').length !== 7 ||
     document.documentElement.scrollHeight > innerHeight) throw Error('Login title bar layout');
+if (!bar.querySelector('[aria-label="后退"]').disabled ||
+    !bar.querySelector('[aria-label="前进"]').disabled) throw Error('Unexpected login history');
 """,
         )
         _form(browser, GOOD)
@@ -159,6 +161,20 @@ const dialog = await wait(() => document.querySelector('dialog[open]'), 'source 
 if (!dialog.querySelector('a[href="/console/notices.txt"][download]')) throw Error('Notices');
 dialog.querySelector('.ui-dialog-actions button').click();
 await wait(() => !document.querySelector('dialog[open]'), 'close dialog');
+const back = action('后退');
+const forward = action('前进');
+const atEnd = path => location.pathname === path && !back.disabled && forward.disabled;
+const atOverview = () => location.pathname === '/overview' && !forward.disabled && heading('总览');
+link('/timeline').click();
+await wait(() => atEnd('/timeline'), 'timeline');
+back.click();
+await wait(atOverview, 'back');
+forward.click();
+await wait(() => atEnd('/timeline'), 'forward');
+back.click();
+await wait(atOverview, 'back');
+link('/people').click();
+await wait(() => atEnd('/people'), 'branch');
 action('打开根目录').click();
 action('最小化').click();
 action('最大化').click();

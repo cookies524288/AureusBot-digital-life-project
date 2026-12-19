@@ -10,6 +10,7 @@
   background:var(--mat-nav-bg); border-bottom:1px solid var(--mat-nav-border); user-select:none;
 }
 .desktop-drag { flex:1; -webkit-app-region:drag; app-region:drag; }
+.desktop-back .ui-icon { transform:scaleX(-1); }
 .desktop-titlebar .ui-btn {
   --ui-motion-press-hover:none; --ui-motion-press-active:none; --ui-btn-shadow:none;
   position:relative; min-height:0; min-width:0; width:46px; border:0; border-radius:0;
