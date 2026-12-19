@@ -38,3 +38,4 @@ class MessageDeliveryOptions:
     reply_segment: int | None = None
     can_deliver: Callable[[], bool] | None = None
     check_qq_source: Callable[[], Awaitable[bool]] | None = None
+    capture_confirmation: Callable[[], None] | None = None

@@ -13,6 +13,7 @@ from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import TrustLevel
+from aureus.heartbeat.reply_records import DeliveryStamp
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -50,13 +51,16 @@ class DialogueFeedback:
         person_account: str,
         visibility: VisibilityScope,
         temporary_group_id: str | None = None,
+        stamp: DeliveryStamp | None = None,
     ) -> None:
         """登记实际对外送达的行动、对方和完整平台路由。"""
         if self._store.dialogue_window_seconds is None or category not in DIALOGUE_CATEGORIES:
             return
-        water = None
         if channel == "qq" and self._inbox is not None:
-            water = await asyncio.to_thread(self._inbox.message_high_water)
+            if stamp is None:
+                stamp = DeliveryStamp(self._clock.now(), self._inbox.committed_message_id())
+        else:
+            stamp = None
         anchor = await self._timeline.async_append(
             "dialogue_feedback_delivered",
             "对话反馈观察开始",
@@ -70,7 +74,8 @@ class DialogueFeedback:
                     "message_type": conversation_kind,
                     "temporary_group_id": temporary_group_id,
                 },
-                "inbox_water": water,
+                "inbox_water": stamp.inbox_water if stamp else None,
+                **({"confirmed_at": stamp.at.isoformat()} if stamp else {}),
                 "recipient": person_account,
                 "visibility": visibility.value,
             },
@@ -92,7 +97,9 @@ class DialogueFeedback:
             anchor = self._timeline.get(item.source_id) if item.source_id is not None else None
             if anchor is None:
                 continue
-            until = anchor.timestamp + timedelta(seconds=seconds)
+            confirmed_at = anchor.metadata.get("confirmed_at")
+            delivered = datetime.fromisoformat(confirmed_at) if confirmed_at else anchor.timestamp
+            until = delivered + timedelta(seconds=seconds)
             route = anchor.metadata["route"]
             if route["channel"] == "qq" and self._inbox is not None:
                 found = self._inbox.has_dialogue_response(
@@ -106,7 +113,7 @@ class DialogueFeedback:
                     anchor.metadata["recipient"],
                     VisibilityScope(anchor.metadata["visibility"]),
                     after_id=anchor.metadata.get("inbox_water"),
-                    delivered=anchor.timestamp,
+                    delivered=delivered,
                     until=min(until, now),
                 )
             else:

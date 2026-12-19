@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from sqlite3 import Connection
 from sqlite3 import Row as Row
+from threading import Lock
 
 from aureus.common import Clock
 from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
@@ -107,6 +108,19 @@ class InboxStore(InboxQueries):
         with write_transaction(path, operation="inbox.schema") as database:
             initialize_inbox_schema(database)
             self.exclusions = ExclusionWatermark(database)
+        self._water_lock = Lock()
+        self._water = self.message_high_water()
+
+    def committed_message_id(self) -> int:
+        """Snapshot the inbox sequence without opening SQLite in a delivery callback."""
+        with self._water_lock:
+            return self._water
+
+    def _message_committed(self, message: InboxMessage | None) -> None:
+        if message is not None:
+            # Writers without the shared queue can return out of commit order.
+            with self._water_lock:
+                self._water = max(self._water, message.id)
 
     def add(
         self, perception: Perception, *, sender_name: str = "", conversation_name: str = ""
@@ -301,9 +315,13 @@ class InboxStore(InboxQueries):
             return _message(row)
 
         if self._write_queue is not None:
-            return self._write_queue.submit("inbox.add", WritePriority.FOREGROUND, insert).result()
+            return self._write_queue.submit(
+                "inbox.add", WritePriority.FOREGROUND, insert, after_commit=self._message_committed
+            ).result()
         with write_transaction(self._path, operation="inbox.add") as database:
-            return insert(database)
+            result = insert(database)
+        self._message_committed(result)
+        return result
 
     def rename(
         self, conversation: ConversationKey, name: str, *, current: Callable[[], bool] | None = None

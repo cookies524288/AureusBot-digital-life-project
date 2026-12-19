@@ -64,6 +64,7 @@ from aureus.heartbeat.reply_outbox import (
 )
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
+    DeliveryStamp,
     delivery_callbacks,
     record_planned_emoji_adoption,
 )
@@ -279,11 +280,23 @@ def _send_reply_part(
         else None
     )
 
+    stamp: DeliveryStamp | None = None
+
+    def capture_confirmation() -> None:
+        nonlocal stamp
+        if stamp is None:
+            inbox = self._platform_inbox if key is not None else None
+            stamp = DeliveryStamp(
+                self._clock.now(), inbox.store.committed_message_id() if inbox else None
+            )
+
     async def confirmed() -> None:
+        assert stamp is not None
         if isinstance(part, EmojiReplyPart) and self._dialogue_feedback is not None:
             route = target.route
             await self._dialogue_feedback.delivered(
                 STICKER_FOLLOWUP,
+                stamp=stamp,
                 channel=target.channel,
                 account_id=route.account_id if route else None,
                 recipient=route.recipient_id if route else None,
@@ -302,7 +315,7 @@ def _send_reply_part(
         if on_receipt is not None:
             tail = on_receipt(segment, True)
             if tail is not None:
-                await tail()
+                await tail(stamp)
 
     def failed() -> None:
         if on_receipt is not None:
@@ -369,6 +382,7 @@ def _send_reply_part(
         if reserved_quote is not None:
             self._quote_receipts.settle(reserved_quote, delivered=True)
             reserved_quote = None
+        capture_confirmation()
         confirm(platform_message_id)
         if on_platform_receipt is not None and segment is not None and platform_message_id:
             on_platform_receipt(segment, platform_message_id)
@@ -394,6 +408,7 @@ def _send_reply_part(
             confirm_delivery=complete,
             confirm_platform_delivery=complete,
             confirm_after_archive=on_platform_receipt is not None,
+            capture_confirmation=capture_confirmation if on_platform_receipt is not None else None,
             report_delivery_failure=reject,
             reply_segment=segment,
             can_deliver=can_deliver,
@@ -509,7 +524,7 @@ async def _deliver_typo_correction(
 
         def recalled(_segment: int | None, accepted: bool) -> ReceiptTail | None:
             if accepted:
-                return lambda: send(plan.original)
+                return lambda _stamp: send(plan.original)
             return None
 
         await send(
@@ -538,12 +553,13 @@ def _after_reply_delivery(
     if (self._stop_requested or plan is None) and ledger is None and feedback is None:
         return None
 
-    async def finish() -> None:
+    async def finish(stamp: DeliveryStamp) -> None:
         if feedback is not None:
             target = heard.perception
             route = target.route
             await feedback.delivered(
                 SELF_TALK_CONTINUATION,
+                stamp=stamp,
                 channel=target.channel,
                 account_id=route.account_id if route else None,
                 recipient=route.recipient_id if route else None,
@@ -810,6 +826,7 @@ def _deliver(
         confirm_delivery=options.confirm_delivery,
         confirm_platform_delivery=options.confirm_platform_delivery,
         confirm_after_archive=options.confirm_after_archive,
+        capture_confirmation=options.capture_confirmation,
         can_deliver=options.can_deliver,
         visibility=target.visibility,
         report_delivery_failure=options.report_delivery_failure,

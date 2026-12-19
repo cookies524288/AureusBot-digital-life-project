@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -118,6 +119,14 @@ def reconcile_incomplete_replies(timeline: TimelineDatabase, cutoff: datetime) -
                     "missing_nontext": None in missing,
                 },
             )
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryStamp:
+    """Evidence captured at confirmation, before deferred receipt writes."""
+
+    at: datetime
+    inbox_water: int | None
 
 
 class DeliveryConfirm(Protocol):
