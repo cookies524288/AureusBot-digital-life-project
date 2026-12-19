@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.web.browser_harness import Browser
 from tests.web.test_console_browser import (
     _console_browser,
     _console_service,
@@ -15,6 +16,40 @@ from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
+
+
+def _check_console_frame(browser: Browser) -> None:
+    _evaluate(
+        browser,
+        """
+await wait(() => heading('总览') && !document.getElementById('startup-shell'), 'overview');
+const root = document.documentElement;
+const frame = getComputedStyle(document.querySelector('.console-layout'));
+const nav = getComputedStyle(document.querySelector('.console-nav'));
+const bar = document.querySelector('.desktop-titlebar');
+const surfaces = [nav, frame];
+if (bar) surfaces.push(getComputedStyle(bar));
+if (surfaces.some(style => style.backgroundColor !== 'rgb(249, 245, 235)') ||
+    nav.borderRightWidth !== '0px' || nav.borderTopWidth !== '0px' ||
+    (bar && getComputedStyle(bar).borderBottomWidth !== '0px')) throw Error('Light frame seams');
+if (innerWidth > 820) {
+  const panel = getComputedStyle(document.querySelector('.console-main'));
+  const foot = getComputedStyle(document.querySelector('.shell-foot'));
+  if (panel.borderTopWidth !== '1px' || foot.borderTopStyle !== 'dashed') {
+    throw Error('Missing panel or group separator');
+  }
+}
+root.dataset.theme = 'dark';
+if (surfaces.some(style => style.backgroundColor !== 'rgb(31, 35, 37)')) throw Error('Dark frame');
+root.dataset.theme = 'light';
+root.style.setProperty('--mat-nav-bg', 'rgb(12, 34, 56)');
+if (nav.backgroundColor !== 'rgb(12, 34, 56)' ||
+    (bar && getComputedStyle(bar).backgroundColor !== nav.backgroundColor)) {
+  throw Error('Navigation material override');
+}
+root.style.removeProperty('--mat-nav-bg');
+""",
+    )
 
 
 @pytest.mark.parametrize("width", [320, 1280])
@@ -41,10 +76,10 @@ window.fetch = async (input, init) => {
         )
         _navigate(browser, "/auth")
         _form(browser, GOOD)
+        _check_console_frame(browser)
         _evaluate(
             browser,
             """
-await wait(() => heading('总览') && !document.getElementById('startup-shell'), '总览就绪');
 if (document.querySelector('.desktop-titlebar')) throw Error('Desktop controls in web mode');
 const trigger = await wait(() => document.querySelector('nav button[aria-label="源码与许可"]'),
   '源码入口');
@@ -134,10 +169,10 @@ if (!bar.querySelector('[aria-label="后退"]').disabled ||
 """,
         )
         _form(browser, GOOD)
+        _check_console_frame(browser)
         _evaluate(
             browser,
             """
-await wait(() => heading('总览') && !document.getElementById('startup-shell'), 'overview');
 const bar = document.querySelector('.desktop-titlebar');
 const action = label => bar.querySelector('button[aria-label="' + label + '"]');
 const layout = document.querySelector('.console-layout').getBoundingClientRect();
