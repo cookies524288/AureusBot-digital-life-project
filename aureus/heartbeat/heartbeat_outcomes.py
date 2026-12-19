@@ -24,7 +24,7 @@ from aureus.heartbeat.conversation import (
     _Thought,
     _ThoughtOutcome,
 )
-from aureus.heartbeat.conversation_round import _RoundTrace
+from aureus.heartbeat.conversation_round import _RoundTrace, _SummaryRecallChangedError
 from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.events import (
@@ -93,7 +93,34 @@ logger = logging.getLogger(__name__)
 
 async def _collect_finished_thought(self: Heartbeat) -> None:
     """对结果：想法有结果了，把它说的话记进时间线、发回通道；失败就发系统通知。"""
-    thought = thought_slot.take_finished(self, self._thought)
+    expected = self._thought
+    if expected is None or not expected.task.done():
+        return
+    # Clear, inbox revocation and maintenance must still own a finished task during this read.
+    task = expected.task
+    if (
+        expected.replying_to
+        and expected.initiative is None
+        and expected.inbox_discard_reason is None
+        and not task.cancelled()
+        and task.exception() is None
+        and isinstance(outcome := task.result(), _ThoughtOutcome)
+        and outcome.selected_recall is not None
+    ):
+        try:
+            await self._conversation.recall.require_continuation(None, outcome.selected_recall)
+        except _SummaryRecallChangedError:
+            self._discard_inbox_thought(expected, "记忆来源已变化，本轮未投递。")
+        except Exception:
+            # A failed read must release this draft exactly once and surface the original error.
+            self._discard_inbox_thought(expected, "记忆来源核验失败，本轮未投递。")
+            await _take_and_collect(self, expected)
+            raise
+    await _take_and_collect(self, expected)
+
+
+async def _take_and_collect(self: Heartbeat, expected: _Thought) -> None:
+    thought = thought_slot.take_finished(self, expected)
     if thought is None:
         return
     try:

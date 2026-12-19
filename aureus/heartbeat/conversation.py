@@ -575,6 +575,7 @@ class ConversationFlow:
             outcome,
             reference_plan=outcome.reference_plan or plan,
             effects=outcome.effects or job.effects,
+            selected_recall=recall.for_adoption(job),
         )
 
     async def _reply_with_review(
