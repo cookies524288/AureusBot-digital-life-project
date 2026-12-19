@@ -134,6 +134,29 @@ class ConversationPlanning:
         self._recall = recall
         self._capabilities = capabilities
         self._last_tool_summary = ""
+        self._tool_activity_closed = False
+
+    def close_tool_activity(self) -> None:
+        """Prevent an abandoned planner from starting writes after the shutdown wait."""
+        self._tool_activity_closed = True
+
+    async def _record_tool_activity(
+        self, scope: str, tool_name: str, status: str, summary: str
+    ) -> None:
+        if self._tool_activity_closed:
+            return
+        memory = self._context._focus_memory
+        if memory is not None and self._config.focus_working_memory_enabled:
+            await memory.record_activity("tool", summary, scope_label=scope, now=self._clock.now())
+            if self._tool_activity_closed:
+                return
+        await self._timeline.async_append(
+            event_type=EVENT_TOOL_CALLED,
+            content=summary,
+            actor_type=ActorType.ME,
+            visibility=VisibilityScope.PRIVATE,
+            metadata={"tool": tool_name, "status": status, "scope": scope},
+        )
 
     def planner_tool_options(
         self,
@@ -266,20 +289,6 @@ class ConversationPlanning:
         async def no_memory(_words: tuple[str, ...], _limit: int | None) -> None:
             return None
 
-        async def record_activity(tool_name: str, status: str, summary: str) -> None:
-            memory = self._context._focus_memory
-            if memory is not None and self._config.focus_working_memory_enabled:
-                await memory.record_activity(
-                    "tool", summary, scope_label="大厅", now=self._clock.now()
-                )
-            await self._timeline.async_append(
-                event_type=EVENT_TOOL_CALLED,
-                content=summary,
-                actor_type=ActorType.ME,
-                visibility=VisibilityScope.PRIVATE,
-                metadata={"tool": tool_name, "status": status, "scope": "大厅"},
-            )
-
         async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
             result = await self._subagent.run(
                 task,
@@ -318,7 +327,7 @@ class ConversationPlanning:
                         continuation=continuation,
                         screen=screen,
                         run=delegate if self._config.planner_subagent_enabled else None,
-                        record_activity=record_activity,
+                        record_activity=partial(self._record_tool_activity, "大厅"),
                     ),
                     loop_config=PlannerToolLoopConfig(
                         budget_seconds=self._config.planner_tool_budget_seconds,
@@ -883,23 +892,6 @@ class ConversationPlanning:
                     return HistoryToolText(content)
                 return content
 
-            async def record_activity(tool_name: str, status: str, summary: str) -> None:
-                memory = self._context._focus_memory
-                if memory is not None and self._config.focus_working_memory_enabled:
-                    await memory.record_activity(
-                        "tool",
-                        summary,
-                        scope_label=job.session_scope,
-                        now=self._clock.now(),
-                    )
-                await self._timeline.async_append(
-                    event_type=EVENT_TOOL_CALLED,
-                    content=summary,
-                    actor_type=ActorType.ME,
-                    visibility=VisibilityScope.PRIVATE,
-                    metadata={"tool": tool_name, "status": status, "scope": job.session_scope},
-                )
-
             async def navigate(request: NavigationRequest) -> str | Plan:
                 if isinstance(request, ScrollPage) and job.viewport_navigate is not None:
                     result = await job.viewport_navigate(request.direction)
@@ -936,7 +928,7 @@ class ConversationPlanning:
                     spawn=spawn if options.subagent_async else None,
                     manage=manage if options.subagent_async else None,
                     history_used=mark_history_used,
-                    record_activity=record_activity,
+                    record_activity=partial(self._record_tool_activity, job.session_scope),
                 ),
                 with_monologue=with_monologue,
                 slimming=PlannerSlimmingConfig(

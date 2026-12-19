@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -18,7 +19,11 @@ from aureus.heartbeat import (
     thought_slot,
 )
 from aureus.heartbeat.conversation import _Thought
-from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_REPLY_DELIVERED
+from aureus.heartbeat.events import (
+    EVENT_PLANNING_INTERRUPTED,
+    EVENT_REPLY_DELIVERED,
+    EVENT_TOOL_CALLED,
+)
 from aureus.organs import OrganRequest, OrganResponse
 from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans, said
 
@@ -125,6 +130,126 @@ async def test_provider_timeout_is_not_the_round_deadline(factory: Factory) -> N
     await harness.exchange("服务商自己的超时")
     assert harness.records(EVENT_PLANNING_INTERRUPTED) == []
     assert harness.records(EVENT_REPLY_DELIVERED) == []
+
+
+@pytest.mark.asyncio
+async def test_tool_activity_can_finish_during_shutdown_grace(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = factory.make(shutdown_grace_seconds=5)
+    heart = harness.heartbeat
+    heart.wake_up()
+    entered, release = asyncio.Event(), asyncio.Event()
+    settle = heart._settle_thought_before_shutdown
+
+    async def wait_for_grace(*_args: object) -> None:
+        entered.set()
+        await release.wait()
+
+    async def release_on_shutdown() -> None:
+        release.set()
+        await settle()
+
+    monkeypatch.setattr(heart._conversation.feedback, "_record_monologue", wait_for_grace)
+    monkeypatch.setattr(heart, "_settle_thought_before_shutdown", release_on_shutdown)
+    assert heart.submit(said("关机前的回复"))
+    await heart.beat()
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    await asyncio.wait_for(heart.shut_down(), timeout=2)
+    [event] = harness.records(EVENT_TOOL_CALLED)
+    [shutdown] = harness.records(EVENT_SHUT_DOWN)
+    assert event.id < shutdown.id and event.metadata["status"] == "completed"
+    assert heart.focus_memory_store is not None
+    [activity] = heart.focus_memory_store.activities()
+    assert activity["summary"] == event.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("maintenance", [False, True])
+@pytest.mark.parametrize("finalize", [False, True])
+async def test_late_tool_cancellation_cannot_write_after_shutdown_wait(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch, maintenance: bool, finalize: bool
+) -> None:
+    harness = factory.make(shutdown_grace_seconds=0)
+    heart = harness.heartbeat
+    heart.wake_up()
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def delay_cancellation(*_args: object) -> None:
+        entered.set()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            await release.wait()
+            raise
+
+    monkeypatch.setattr(heartbeat_lifecycle, "_CANCEL_WAIT_SECONDS", 0)
+    monkeypatch.setattr(heart._conversation.feedback, "_record_monologue", delay_cancellation)
+    assert heart.submit(said("超过取消等待的操作"))
+    await heart.beat()
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    thought = heart._thought
+    assert thought is not None
+    try:
+        if maintenance:
+            heart.set_maintenance_paused(True)
+        await asyncio.wait_for(heart.shut_down(finalize=finalize), timeout=2)
+        assert not thought.task.done() and thought.task.cancelling() == 1
+        assert len(harness.records(EVENT_SHUT_DOWN)) == int(finalize)
+    finally:
+        release.set()
+        await asyncio.wait_for(asyncio.wait({thought.task}), timeout=2)
+    assert thought.task.cancelled()
+    assert heart.focus_memory_store is not None
+    assert not heart.focus_memory_store.activities()
+    assert not harness.records(EVENT_TOOL_CALLED)
+    await heart.finalize_shutdown()
+    [interrupted] = harness.records(EVENT_PLANNING_INTERRUPTED)
+    [shutdown] = harness.records(EVENT_SHUT_DOWN)
+    assert interrupted.id < shutdown.id
+    assert interrupted.metadata["planner_tools"][-1]["status"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_interrupted_activity_does_not_start_a_second_write_after_shutdown(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = factory.make(shutdown_grace_seconds=0)
+    heart = harness.heartbeat
+    heart.wake_up()
+    entered, saved, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    write = heart._focus_memory.record_activity
+
+    async def block_monologue(*_args: object) -> None:
+        entered.set()
+        await asyncio.Future()
+
+    async def hold_after_write(*args: Any, **kwargs: Any) -> None:
+        await write(*args, **kwargs)
+        saved.set()
+        await release.wait()
+
+    monkeypatch.setattr(heartbeat_lifecycle, "_CANCEL_WAIT_SECONDS", 0)
+    monkeypatch.setattr(heart._conversation.feedback, "_record_monologue", block_monologue)
+    monkeypatch.setattr(heart._focus_memory, "record_activity", hold_after_write)
+    assert heart.submit(said("保存轨迹时关机"))
+    await heart.beat()
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    thought = heart._thought
+    assert thought is not None
+    try:
+        heart.set_maintenance_paused(True)
+        await asyncio.wait_for(saved.wait(), timeout=2)
+        await asyncio.wait_for(heart.shut_down(), timeout=2)
+        assert not thought.task.done() and harness.records(EVENT_SHUT_DOWN)
+    finally:
+        release.set()
+        await asyncio.wait_for(asyncio.wait({thought.task}), timeout=2)
+    assert thought.task.cancelled()
+    assert heart.focus_memory_store is not None
+    [activity] = heart.focus_memory_store.activities()
+    assert activity["kind"] == "tool" and "已取消" in activity["summary"]
+    assert not harness.records(EVENT_TOOL_CALLED)
 
 
 @pytest.mark.asyncio
