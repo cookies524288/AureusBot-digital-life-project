@@ -473,7 +473,8 @@ async def dispatch_planner_tools[Recall](
                 mark_not_run(call, "会话已被抢占或失去读取权限")
                 stop_after_queries = True
                 break
-            evidence.append(PlannerAction(name, "requested"))
+            requested = PlannerAction(name, "requested")
+            evidence.append(requested)
             tool_entry = tool_timing.begin_tool(name) if tool_timing is not None else None
             finish_tool = partial(finish_entry, tool_entry)
 
@@ -837,11 +838,6 @@ async def dispatch_planner_tools[Recall](
                         else:
                             assert isinstance(result, _MemoryQuery)
                             fetched = await retrieve(result.keywords, result.limit)
-                    except asyncio.CancelledError:
-                        if tool_timeout is None or not tool_timeout.expired():
-                            finish_tool("cancelled")
-                            await _record_tool("cancelled", "工具执行被取消")
-                        raise
                     except CallRejectedError as error:
                         record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")
                         await _record_tool("rejected", str(error) or "安全网关拒绝查询")
@@ -850,9 +846,20 @@ async def dispatch_planner_tools[Recall](
                         record_tool_status(name, finish_tool, "failed", "查询失败")
                         await _record_tool("failed", str(error) or type(error).__name__)
                         raise
+            except asyncio.CancelledError:
+                # The timeout context converts its own cancellation to TimeoutError. A tool
+                # interrupted while writing its activity already has a terminal action.
+                if evidence[-1] is requested:
+                    record_tool_status(name, finish_tool, "cancelled", "")
+                    await _record_tool("cancelled", "工具执行被取消")
+                raise
             except TimeoutError:
                 if tool_timeout is None or not tool_timeout.expired():
                     raise
+                if evidence[-1] is not requested:
+                    # Do not repeat a settled action when recording it exhausted the budget.
+                    evidence.append(PlannerAction("planner", "failed", "记录工具结果时预算已用完"))
+                    return None, None
                 record_tool_status(name, finish_tool, "failed", "工具时间预算已用完")
                 await _record_tool("failed", "工具时间预算已用完")
                 break

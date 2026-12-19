@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from aureus.heartbeat.conversation import _ThoughtOutcome
+from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_TOOL_CALLED
 from aureus.heartbeat.perception import MessageRoute, Perception, QQChatAction, TrustLevel
 from aureus.heartbeat.planning import Commitment, Plan
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
@@ -24,6 +25,42 @@ from tests.heartbeat.test_residence import (
 )
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_incoming_message_records_the_cancelled_tool_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = immediate_config(planner_message_steering=True, planner_steering_max_interrupts=1)
+    async with running_heart(tmp_path, config, Organs()) as (heart, store, _, sent):
+        entered = asyncio.Event()
+
+        async def hold_first_monologue(*_args: object) -> None:
+            if not entered.is_set():
+                entered.set()
+                await asyncio.Future()
+
+        monkeypatch.setattr(heart._conversation.feedback, "_record_monologue", hold_first_monologue)
+        heart.on_inbox_message(save(store, "group", "问题", mentioned=True))
+        await heart.beat()
+        async with asyncio.timeout(3):
+            await entered.wait()
+            heart.on_inbox_message(save(store, "group", "补充"))
+            await finish_round(heart)
+
+        [interrupted] = heart._timeline.query(TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED))
+        [tool] = interrupted.metadata["planner_tools"]
+        assert (tool["action"], tool["status"]) == ("reply", "cancelled")
+        assert interrupted.metadata["actions"] == [
+            {"action": "reply", "status": "requested"},
+            {"action": "reply", "status": "cancelled"},
+        ]
+        [event] = heart._timeline.query(
+            TimelineQuery(event_type=EVENT_TOOL_CALLED, metadata={"status": "cancelled"})
+        )
+        assert event.metadata["tool"] == "reply" and event.id < interrupted.id
+        assert event.visibility is VisibilityScope.PRIVATE
+        await finish_round(heart)
+        assert len(sent) == 1
 
 
 async def test_active_residence_batch_respects_working_memory_capacity(tmp_path: Path) -> None:
@@ -56,6 +93,48 @@ async def test_active_residence_batch_respects_working_memory_capacity(tmp_path:
             source_ids[content] for content in messages[-config.working_memory_capacity :]
         ]
         assert not list(heart._unanswered)
+
+
+async def test_budget_expires_while_recording_a_completed_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organs = Organs()
+    organs.stay = None
+    config = immediate_config(planner_tool_budget_seconds=15.5)
+    async with running_heart(tmp_path, config, organs) as (heart, store, _, sent):
+        budget: asyncio.Timeout | None = None
+        timeout = asyncio.timeout
+
+        def track_budget(seconds: float | None) -> asyncio.Timeout:
+            nonlocal budget
+            timer = timeout(seconds)
+            if seconds == config.planner_tool_budget_seconds:
+                budget = timer
+            return timer
+
+        async def expire_during_activity(kind: str, *_args: object, **_kwargs: object) -> None:
+            if kind == "tool" and budget is not None and not budget.expired():
+                budget.reschedule(asyncio.get_running_loop().time())
+                await asyncio.Future()
+
+        monkeypatch.setattr(asyncio, "timeout", track_budget)
+        monkeypatch.setattr(heart._focus_memory, "record_activity", expire_during_activity)
+        heart.on_inbox_message(save(store, "group", "问题", mentioned=True))
+        await heart.beat()
+        thought = heart._thought
+        assert thought is not None and thought.round_trace is not None
+        trace = thought.round_trace
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(organs.plans) == 1 and not sent
+        assert [(item.action, item.status) for item in trace.actions] == [
+            ("reply", "requested"),
+            ("reply", "completed"),
+            ("planner", "failed"),
+        ]
+        assert trace.timing is not None
+        [tool] = trace.timing.tools_snapshot()
+        assert tool["status"] == "completed"
 
 
 @pytest.mark.parametrize(
