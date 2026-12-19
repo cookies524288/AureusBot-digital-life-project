@@ -1,10 +1,13 @@
 """以已送达的行动和真实后续互动结算对话反馈。"""
 
 import asyncio
-from datetime import timedelta
+import logging
+import sqlite3
+from datetime import datetime, timedelta
 
 from aureus.common import Clock
-from aureus.feedback import PRIOR_CONFIDENCE, FeedbackRecord, FeedbackStore, Outcome
+from aureus.common.sqlite import WriteGateTimeoutError
+from aureus.feedback import PRIOR_CONFIDENCE, FeedbackError, FeedbackRecord, FeedbackStore, Outcome
 from aureus.feedback.store import DIALOGUE_CATEGORIES
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
@@ -14,8 +17,11 @@ from aureus.timeline import (
     ActorType,
     TimelineDatabase,
     TimelineQuery,
+    TimelineRecord,
     VisibilityScope,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class DialogueFeedback:
@@ -71,7 +77,10 @@ class DialogueFeedback:
         )
         reading = await asyncio.to_thread(self._store.confidence, category)
         expected = reading.value if reading.value is not None else PRIOR_CONFIDENCE
-        await asyncio.to_thread(self._store.record_expectation, category, expected, anchor.id)
+        try:
+            await asyncio.to_thread(self._store.record_expectation, category, expected, anchor.id)
+        except (FeedbackError, sqlite3.Error, WriteGateTimeoutError):
+            logger.exception("对话反馈预期写入失败 category=%s anchor_id=%s", category, anchor.id)
 
     def _settle(self) -> list[FeedbackRecord]:
         seconds = self._store.dialogue_window_seconds
@@ -100,45 +109,50 @@ class DialogueFeedback:
                     delivered=anchor.timestamp,
                     until=min(until, now),
                 )
-                if found or now >= until:
-                    outcome = Outcome.SUCCESS if found else Outcome.FAILURE
-                    settled.append(self._store.record_outcome(item.id, outcome))
-                continue
-            since = anchor.id
-            found = False
-            while True:
-                records = self._timeline.query(
-                    TimelineQuery(
-                        event_type=EVENT_MESSAGE,
-                        since_id=since,
-                        visibility=VisibilityScope(anchor.metadata["visibility"]),
-                        metadata={
-                            key: value
-                            for key, value in anchor.metadata["route"].items()
-                            if value is not None
-                        },
-                    )
-                )
-                if not records:
-                    break
-                found = any(
-                    record.actor_type in (ActorType.USER, ActorType.PERSON)
-                    and record.actor_id == anchor.metadata["recipient"]
-                    and record.metadata.get("trust")
-                    in (
-                        TrustLevel.VERIFIED_USER.value,
-                        TrustLevel.VERIFIED_CONTACT.value,
-                    )
-                    and anchor.timestamp <= record.timestamp <= min(until, now)
-                    for record in records
-                )
-                if found or records[-1].timestamp > until:
-                    break
-                since = records[-1].id
+            else:
+                found = self._has_local_response(anchor, until, now)
             if found or now >= until:
                 outcome = Outcome.SUCCESS if found else Outcome.FAILURE
-                settled.append(self._store.record_outcome(item.id, outcome))
+                try:
+                    settled.append(self._store.record_outcome(item.id, outcome))
+                except (FeedbackError, sqlite3.Error, WriteGateTimeoutError):
+                    # D67: only committed outcomes reach the hormone consumer.
+                    logger.exception(
+                        "对话反馈结果写入失败 category=%s feedback_id=%s", item.category, item.id
+                    )
         return settled
+
+    def _has_local_response(self, anchor: TimelineRecord, until: datetime, now: datetime) -> bool:
+        since = anchor.id
+        while True:
+            records = self._timeline.query(
+                TimelineQuery(
+                    event_type=EVENT_MESSAGE,
+                    since_id=since,
+                    visibility=VisibilityScope(anchor.metadata["visibility"]),
+                    metadata={
+                        key: value
+                        for key, value in anchor.metadata["route"].items()
+                        if value is not None
+                    },
+                )
+            )
+            if not records:
+                return False
+            found = any(
+                record.actor_type in (ActorType.USER, ActorType.PERSON)
+                and record.actor_id == anchor.metadata["recipient"]
+                and record.metadata.get("trust")
+                in (
+                    TrustLevel.VERIFIED_USER.value,
+                    TrustLevel.VERIFIED_CONTACT.value,
+                )
+                and anchor.timestamp <= record.timestamp <= min(until, now)
+                for record in records
+            )
+            if found or records[-1].timestamp > until:
+                return found
+            since = records[-1].id
 
     async def settle(self) -> None:
         """在后台观察线程结算，避免同步扫描阻塞心跳。"""
