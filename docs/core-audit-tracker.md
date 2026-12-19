@@ -59,7 +59,7 @@ The follow-up started from `c18ecac4`. The 13 failures documented in [3.269](tas
 | [R12](tasks/R12.md) | Scroll pages and directory previews in the active exchange, clear, reopen and compaction | `8b213c21` | `ece53929` | Approved |
 | [R13](tasks/R13.md) | Cleared QQ originals in background tools, queued callbacks, status and later delegation | `c9367ae1`, `b80efade` | `9dc41197` | Approved |
 | [R14](tasks/R14.md) | Recheck selected evidence between generation and adoption of a conversation draft | `4486d6f9`, `cd28ca71`, `d7ed7068` | `ab3ecca0` | Approved |
-| [R15](tasks/R15.md) | Active contact and roleplay when a previous idle association still owns the task slot | — | — | In progress |
+| [R15](tasks/R15.md) | Proactive contact and roleplay when a previous idle association still owns the task slot. Test changes only | `3050dbe0` | `4aebd15b` | Approved |
 
 ## Decisions
 
@@ -117,6 +117,8 @@ D436 establishes empathy source eligibility. DQ01–DQ05 are the original open q
 The first combined run at `ab3ecca0` covered all 36 changed test files and adjacent callers. Of 118 files, only the proactive contact runtime test failed. The run passed 1,735 cases, skipped one optional reference comparison and excluded two live QQ integrations. An independent delivery selection passed 65 cases and excluded eight live QQ integrations. [R15](tasks/R15.md) traces the remaining failure to collection timing. The final selection includes both groups and 11 related files. Counts from earlier checks overlap and must not be added to the final result.
 
 Independent replays with both local and imported evidence suppressed all eight obsolete replies during automatic planning, explicit planning, reply generation or the interval before draft adoption. Each unmodified control delivered once. A second set of six synchronous delegation replays distinguished valid current conclusions from later copies. A gated background task completed once without a clear and produced no stale callback after either clear or withdrawal. Both Web read paths retained authorized output in the active exchange and omitted it from new activity, private events and later requests after both clear commands.
+
+For the same four selected hits, the independent SQLite replay measured 599 virtual machine steps with 32 imported records and 599 with 4,096. The synthetic dataset contained one selected local entry and three selected imported entries. Removing the local entry left all three imports valid. This checks the lookup shape on those two datasets only.
 
 <details>
 <summary>Reproduce the integrated selection in PowerShell</summary>
