@@ -231,7 +231,7 @@ Per D96, accept [rolling summaries, recent focus, and timeline boundaries](https
 [Segmentation and delivery acceptance](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.12.md) covers fast-model cut points, protected segments, immediate context, and per-segment delivery.
 
 ### 3.13 · Resource Pages and Desktop Entry (In Progress)
-[Focused acceptance](tasks/3.13.md) covers migrated data, memory events, model configuration, default browser, and small icons.
+[Focused acceptance](tasks/3.13.md) covers migrated data, memory events, model configuration, browser access, and small icons. [3.270](tasks/3.270.md) changes the Windows startup destination.
 
 ### 3.14 · Emoji Library, Collection, and Sending (In Progress)
 [Focused acceptance](tasks/3.14.md) covers legacy emoji-library registration, MaiBot collection rules, Emoji Text Selector, and actual QQ sending path.
@@ -348,6 +348,7 @@ Per maintainer decision (D293–D300), uphold “no decoration” and “digital
 | 3.243, 3.244 | D378, D379 | [High-priority cross-session preemption and recovery](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.243-priority-session-stack.md), [model retry from configuration](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.244-model-retry.md) | User acceptance passed |
 | 3.245 | D380 | [Conversation fatigue](https://github.com/cookies524288/AureusBot-digital-life-project/blob/fbd800ca7a7d380bfb6674767acf7981a95feb28/docs/tasks/3.245-chat-fatigue.md) | Offline acceptance passed; awaiting in-product acceptance |
 | 3.246 | D381–D392, D403–D405 | [Architecture governance and commercial-delivery readiness](tasks/3.246-governance.md) | A–E passed offline. F/G resumed. On one million messages, both serial list trials passed on `f6db5809`. One of two concurrent runs exceeded the 250 ms hold limit at 265.69 ms. The fresh 24-hour trial has a write overrun. Windows recovery and strict reports passed on both candidates, with browser failures under review. See the task for Windows checks, recovery, durability, license review and maintainer acceptance. |
+| 3.270 | D435 | [Shared Windows desktop console](tasks/3.270.md) | In progress. Verify one desktop window, tray restore, title bar and browser access to the same build |
 | 3.269 | D434 | [Prompt-cache hit-rate optimization](tasks/3.269.md) | Complete. Maintainer-authorized automated acceptance passed on 2026-12-19 |
 | 3.268 | D433 | [Reusable maintainer chat commands](tasks/3.268.md) | Accepted by maintainer on 2026-12-19 |
 | 3.267 | D432 | [Self-behavior timeline redesign and no cross-session memory isolation](tasks/3.267.md) | Accepted by maintainer on 2026-12-19 |
