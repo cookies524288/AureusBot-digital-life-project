@@ -32,7 +32,12 @@ async def enter(
     arrivals = host._bound_arrivals
 
     def allowed() -> bool:
-        return navigation.allows(key) and navigation._can_act() and arrivals == host._bound_arrivals
+        return (
+            navigation.allows(key)
+            and navigation._can_act()
+            and navigation._can_browse(key.platform)
+            and arrivals == host._bound_arrivals
+        )
 
     if not allowed():
         navigation.rest()
@@ -58,6 +63,8 @@ async def enter(
             key, entry.read_count, now=host._clock.now(), allowed=allowed, on_enter=accept
         )
         if not allowed() or inbox.active_conversation != key:
+            if not navigation._can_browse(key.platform):
+                navigation.rest()
             return
         if messages:
             await _record_read(navigation)
@@ -71,11 +78,6 @@ async def enter(
             if host._thought is None:
                 navigation.rest()
             return
-    if host._reading and host._reading.fatigue.high:
-        if inbox and inbox.active_conversation == key:
-            inbox.leave()
-        navigation.rest()
-        return
     if not allowed():
         navigation.rest()
         return

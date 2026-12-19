@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
 
-from aureus.attention import SummaryOutcome
+from aureus.attention import Priority, SummaryOutcome
 from aureus.heartbeat import exploration_runner
 from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.chat_plugins import PendingChat
@@ -268,7 +268,7 @@ class _Heard:
     residence: InboxResidence | None = None
     queued_at: float = field(default_factory=timing_now)
     received_wait_seconds: float = 0.0
-    priority_contact: bool = False
+    priority: Priority = Priority.CONTACT
 
     def recall_key(self) -> PrefetchKey:
         target = self.perception

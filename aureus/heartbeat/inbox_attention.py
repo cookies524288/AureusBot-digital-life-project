@@ -451,7 +451,7 @@ class InboxAttention:
         """
         key = selection.conversation
         if (
-            (not self._enabled and not allow_empty)
+            not self._enabled
             or self.active_conversation is not None
             or key is None
             or type(selection.count) is not int

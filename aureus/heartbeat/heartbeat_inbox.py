@@ -384,7 +384,7 @@ async def _maybe_select_inbox(
             and not self._pending
             and self.allows_emoji_delivery()
             and not self._residence_waiting_for_delivery()
-            and (reading is None or not reading.sleep.night)
+            and (reading is None or not (reading.sleep.night or reading.fatigue.high))
             and self._permissions.check(ACTION_CALL_ORGAN).allowed
         )
 
@@ -540,7 +540,7 @@ async def _take_in_perceptions(
             record,
             person is not None and person.is_user and perception.trust is TrustLevel.VERIFIED_USER,
             message_residence,
-            priority_contact=priority is Priority.MENTION,
+            priority=priority,
             received_wait_seconds=_received_wait_seconds(
                 received_at,
                 self._clock.now(),
@@ -589,6 +589,9 @@ def _enqueue_reply(self: Heartbeat, heard: _Heard, priority: Priority) -> None:
         for source in thought.replying_to
     ):
         return
+    # A restarted Planner may requeue this message under a different priority.
+    if heard.priority is not priority:
+        heard = replace(heard, priority=priority)
     key = _reply_route(heard.perception)
     inbox = self._platform_inbox
     group_by_route = key is not None and (

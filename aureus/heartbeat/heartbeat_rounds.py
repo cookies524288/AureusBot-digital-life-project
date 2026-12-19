@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from aureus.agenda.open_loops import OpenLoopStore
+from aureus.attention import Priority
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat import heartbeat_flow, subagent_callbacks, thought_slot
 from aureus.heartbeat.conversation import (
@@ -223,7 +224,9 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
             route
             and route.kind == "group"
             and not any(
-                heard.is_user or heard.perception.mentioned or heard.priority_contact
+                heard.is_user
+                or heard.perception.mentioned
+                or heard.priority is not Priority.CONTACT
                 for heard in batch
             )
         ):
@@ -382,7 +385,9 @@ async def _batch_wait_remaining(self: Heartbeat) -> float:
     if reading is None or self._body is None or not reading.fatigue.high:
         return 0.0
     if self._body.config.fatigue_batch_user_override and any(
-        item.is_user for item in self._unanswered
+        # D352: bound QQ group speakers keep contact trust. Local input still needs a user profile.
+        item.is_user or (item.perception.route is not None and item.priority is Priority.USER)
+        for item in self._unanswered
     ):
         return 0.0
     if await self._surprised():

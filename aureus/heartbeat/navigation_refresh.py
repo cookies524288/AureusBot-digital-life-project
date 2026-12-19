@@ -52,7 +52,7 @@ def note_new_messages(navigation: PlannerNavigation, key: ConversationKey, count
     async def refresh() -> None:
         if entry is not None:
             await refresh_latest_page(navigation, key)
-        elif directory is not None:
+        elif directory is not None and navigation._can_browse(directory.platform):
             rows = await navigation.directory.list_platform_conversations(
                 directory.platform, read_roster=False
             )
@@ -148,6 +148,12 @@ async def natural_lobby_wakeup(navigation: PlannerNavigation) -> None:
     ):
         return
     if interval > 0 and now - navigation.activity_at < timedelta(minutes=interval):
+        return
+    if not navigation._can_browse():
+        # Do not consume the zero-interval unread fingerprint during fatigue.
+        if minutes > 0:
+            navigation.activity_at = now
+            navigation.open_lobby("空闲自然醒来，看看大厅里有没有想做的事。")
         return
     entries = await navigation.directory.local_entries()
     unread = frozenset(
