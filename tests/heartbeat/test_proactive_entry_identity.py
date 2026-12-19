@@ -22,6 +22,7 @@ from aureus.common import (
 )
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.heartbeat import Heartbeat, navigation_enter
+from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
@@ -579,9 +580,7 @@ async def test_h02_3_cancelled_delivery_during_typing_delay_records_nothing(
             "这是第二段因失权而不应再被发出的回复内容。"
         ),
     )
-    env = _make_env(
-        tmp_path, organs=organs, split_reply_enabled=True, typing_delay_enabled=True
-    )
+    env = _make_env(tmp_path, organs=organs, split_reply_enabled=True, typing_delay_enabled=True)
     env.heartbeat._platform_route_allowed = lambda _key: state["allow"]
     if env.heartbeat._conversation.platform_history is not None:
         env.heartbeat._conversation.platform_history.allows = lambda _key: state["allow"]
@@ -657,6 +656,215 @@ async def test_h02_4_negative_controls_do_not_invent_person_or_inbound(
             assert "in_reply_to_inbox_ids" not in record.metadata
         if key == FRIEND_KEY:
             assert env.social.interaction(env.friend_id).unanswered_outbound_streak == 0
+    finally:
+        await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+def _delivered_records(env: ProactiveEnv):
+    return env.timeline.query(
+        TimelineQuery(event_type=EVENT_REPLY_DELIVERED, latest=True, limit=20)
+    )
+
+
+def _rebind_account(env: ProactiveEnv, platform: str, account_id: str, new_person_id: int) -> None:
+    with sqlite3.connect(env.db_path) as conn:
+        conn.execute(
+            "UPDATE accounts SET person_id = ? WHERE platform = ? AND account_id = ?",
+            (new_person_id, platform, account_id),
+        )
+        conn.commit()
+
+
+async def test_h02_3_inflight_owner_rebind_preserves_delivery_and_blocks_settlement(
+    tmp_path: Path,
+) -> None:
+    organs = ProactiveOrgans(
+        on_plan=_reply_and_stop(commit_what="在途改绑不应写入", interest_text="在途改绑不应改兴趣")
+    )
+    env = _make_env(tmp_path, organs=organs)
+    try:
+        before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await env.heartbeat.wait_for_thought()
+        await env.heartbeat.beat()
+        [out] = env.sent
+        can_deliver = getattr(out, "can_deliver", None)
+        confirm = getattr(out, "confirm_delivery", None)
+        assert can_deliver is not None and can_deliver()
+        assert confirm is not None
+        new_contact = env.people.meet("qq", "300003", "新绑定者")
+        _rebind_account(env, "qq", OWNER_QQ, new_contact.id)
+        assert not can_deliver()
+        confirm()
+        await env.heartbeat.beat()
+        assert _delivered_records(env)
+        assert env.social.interaction(env.owner_id).unanswered_outbound_streak == before_streak
+        assert env.social.interaction(new_contact.id).unanswered_outbound_streak == 0
+        assert all(
+            item.content != "在途改绑不应写入" for item in env.agenda.open_items(env.owner_id)
+        )
+        assert all(
+            item.content != "在途改绑不应写入" for item in env.agenda.open_items(new_contact.id)
+        )
+        assert env.interests.active() == []
+    finally:
+        await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+@pytest.mark.parametrize("mode", ["route_revoked", "inbox_revoked", "session_disabled"])
+async def test_h02_3_inflight_permission_loss_preserves_delivery_and_blocks_settlement(
+    tmp_path: Path,
+    mode: str,
+) -> None:
+    state = {"allow": True}
+    organs = ProactiveOrgans(
+        on_plan=_reply_and_stop(commit_what="在途失权不应写入", interest_text="在途失权不应改兴趣")
+    )
+    env = _make_env(tmp_path, organs=organs)
+    if mode == "route_revoked":
+        env.heartbeat._platform_route_allowed = lambda _key: state["allow"]
+        if env.heartbeat._conversation.platform_history is not None:
+            env.heartbeat._conversation.platform_history.allows = lambda _key: state["allow"]
+    elif mode == "inbox_revoked":
+        assert env.heartbeat._platform_inbox is not None
+        env.heartbeat._platform_inbox.allows = lambda _key: state["allow"]
+    else:
+        env.heartbeat._session_enabled = lambda key: state["allow"]
+    try:
+        before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await env.heartbeat.wait_for_thought()
+        await env.heartbeat.beat()
+        [out] = env.sent
+        can_deliver = getattr(out, "can_deliver", None)
+        confirm = getattr(out, "confirm_delivery", None)
+        assert can_deliver is not None and can_deliver()
+        assert confirm is not None
+        state["allow"] = False
+        if mode != "inbox_revoked":
+            assert not can_deliver()
+        confirm()
+        await env.heartbeat.beat()
+        assert _delivered_records(env)
+        assert env.social.interaction(env.owner_id).unanswered_outbound_streak == before_streak
+        assert all(
+            item.content != "在途失权不应写入" for item in env.agenda.open_items(env.owner_id)
+        )
+        assert env.interests.active() == []
+    finally:
+        await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+async def test_h02_3_deferred_settlement_rechecks_after_confirm_before_flush(
+    tmp_path: Path,
+) -> None:
+    organs = ProactiveOrgans(
+        on_plan=_reply_and_stop(
+            commit_what="延迟结算改绑不应写入", interest_text="延迟结算改绑不应改兴趣"
+        )
+    )
+    env = _make_env(tmp_path, organs=organs)
+    try:
+        before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await env.heartbeat.wait_for_thought()
+        await env.heartbeat.beat()
+        [out] = env.sent
+        can_deliver = getattr(out, "can_deliver", None)
+        confirm = getattr(out, "confirm_delivery", None)
+        assert can_deliver is not None and can_deliver()
+        assert confirm is not None
+        confirm()
+        new_contact = env.people.meet("qq", "300004", "回执后改绑者")
+        _rebind_account(env, "qq", OWNER_QQ, new_contact.id)
+        await env.heartbeat.beat()
+        assert _delivered_records(env)
+        assert env.social.interaction(env.owner_id).unanswered_outbound_streak == before_streak
+        assert env.social.interaction(new_contact.id).unanswered_outbound_streak == 0
+        assert all(
+            item.content != "延迟结算改绑不应写入" for item in env.agenda.open_items(env.owner_id)
+        )
+        assert all(
+            item.content != "延迟结算改绑不应写入" for item in env.agenda.open_items(new_contact.id)
+        )
+        assert env.interests.active() == []
+    finally:
+        await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+async def test_h02_3_mid_settlement_rebind_blocks_remaining_writes(tmp_path: Path) -> None:
+    organs = ProactiveOrgans(
+        on_plan=_reply_and_stop(
+            commit_what="结算途中改绑不应写入", interest_text="结算途中改绑不应改兴趣"
+        )
+    )
+    env = _make_env(tmp_path, organs=organs)
+    new_contact = env.people.meet("qq", "300005", "中途改绑者")
+    original_note = env.social.note_interaction
+
+    async def note_then_rebind(person_id: int, *, outbound: bool) -> None:
+        await original_note(person_id, outbound=outbound)
+        _rebind_account(env, "qq", OWNER_QQ, new_contact.id)
+
+    env.social.note_interaction = note_then_rebind  # type: ignore[method-assign]
+    try:
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await env.heartbeat.wait_for_thought()
+        await env.heartbeat.beat()
+        [out] = env.sent
+        confirm = getattr(out, "confirm_delivery", None)
+        assert confirm is not None
+        confirm()
+        await env.heartbeat.beat()
+        assert _delivered_records(env)
+        assert all(
+            item.content != "结算途中改绑不应写入" for item in env.agenda.open_items(env.owner_id)
+        )
+        assert all(
+            item.content != "结算途中改绑不应写入" for item in env.agenda.open_items(new_contact.id)
+        )
+        assert env.interests.active() == []
+    finally:
+        await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+async def test_h02_3_inflight_friend_rebind_preserves_delivery_and_blocks_settlement(
+    tmp_path: Path,
+) -> None:
+    organs = ProactiveOrgans(
+        on_plan=_reply_and_stop(commit_what="好友改绑不应写入", interest_text="禁止写入")
+    )
+    env = _make_env(tmp_path, organs=organs)
+    try:
+        before_streak = env.social.interaction(env.friend_id).unanswered_outbound_streak
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(FRIEND_KEY, "小红"))
+        await env.heartbeat.wait_for_thought()
+        await env.heartbeat.beat()
+        [out] = env.sent
+        can_deliver = getattr(out, "can_deliver", None)
+        confirm = getattr(out, "confirm_delivery", None)
+        assert can_deliver is not None and can_deliver()
+        assert confirm is not None
+        new_contact = env.people.meet("qq", "300006", "好友新绑定者")
+        _rebind_account(env, "qq", FRIEND_QQ, new_contact.id)
+        assert not can_deliver()
+        confirm()
+        await env.heartbeat.beat()
+        assert _delivered_records(env)
+        assert env.social.interaction(env.friend_id).unanswered_outbound_streak == before_streak
+        assert env.social.interaction(new_contact.id).unanswered_outbound_streak == 0
+        assert all(
+            item.content != "好友改绑不应写入" for item in env.agenda.open_items(env.friend_id)
+        )
+        assert all(
+            item.content != "好友改绑不应写入" for item in env.agenda.open_items(new_contact.id)
+        )
+        assert env.interests.active() == []
     finally:
         await env.heartbeat.shut_down()
         env.close_sync()

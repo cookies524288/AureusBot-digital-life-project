@@ -251,14 +251,8 @@ def _profile_proactive_target(
     if route.recipient_id != account:
         return False
     if person.is_user:
-        return (
-            trust == TrustLevel.VERIFIED_USER
-            and record.visibility is VisibilityScope.USER_ONLY
-        )
-    return (
-        trust == TrustLevel.VERIFIED_CONTACT
-        and record.visibility is VisibilityScope.PRIVATE
-    )
+        return trust == TrustLevel.VERIFIED_USER and record.visibility is VisibilityScope.USER_ONLY
+    return trust == TrustLevel.VERIFIED_CONTACT and record.visibility is VisibilityScope.PRIVATE
 
 
 def _person_id_of(record: TimelineRecord) -> int | None:

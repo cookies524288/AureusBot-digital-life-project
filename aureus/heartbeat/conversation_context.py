@@ -214,8 +214,7 @@ class ConversationContext:
                 matches = (
                     _profile_proactive_target(record, job.history_route, person)
                     if person is not None and _is_proactive_entry(record)
-                    else person is not None
-                    and _profile_speaker(record, job.history_route, person)
+                    else person is not None and _profile_speaker(record, job.history_route, person)
                 )
                 if person is None or person.id != job.person_id or not matches:
                     return None
@@ -678,6 +677,8 @@ class ConversationContext:
     def _proactive_source_available(self, heard: _Heard) -> bool:
         """Recheck route permissions and person binding for synthetic proactive entry records."""
         perception = heard.perception
+        if heard.is_user != (perception.trust is TrustLevel.VERIFIED_USER):
+            return False
         route = perception.route
         recorded_person_id = _person_id_of(heard.record)
         if route is not None:
@@ -690,13 +691,13 @@ class ConversationContext:
                 return False
             if key.kind != "private" or key.temporary_group_id is not None:
                 return (
-                    recorded_person_id is None
-                    and perception.trust is not TrustLevel.VERIFIED_USER
+                    recorded_person_id is None and perception.trust is not TrustLevel.VERIFIED_USER
                 )
+            if perception.sender_id != key.recipient_id:
+                return False
             if self._people is None:
                 return (
-                    recorded_person_id is None
-                    and perception.trust is not TrustLevel.VERIFIED_USER
+                    recorded_person_id is None and perception.trust is not TrustLevel.VERIFIED_USER
                 )
             person = self._people.find(key.platform, perception.sender_id)
             if (person.id if person is not None else None) != recorded_person_id:

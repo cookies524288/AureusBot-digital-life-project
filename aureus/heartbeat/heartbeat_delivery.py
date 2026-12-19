@@ -22,6 +22,7 @@ from aureus.heartbeat.conversation import (
     _Thought,
     _ThoughtOutcome,
 )
+from aureus.heartbeat.conversation_round import _is_proactive_entry, _person_id_of
 from aureus.heartbeat.delivery_options import MessageDeliveryOptions, ReplyDeliveryOptions
 from aureus.heartbeat.emoji_followups import (
     FollowupContext,
@@ -519,6 +520,24 @@ async def _deliver_typo_correction(
         await send(plan.correction, quote=plan.mode == "quote")
 
 
+def _proactive_settlement_authorized(self: Heartbeat, heard: _Heard, person_id: int) -> bool:
+    """Revalidate live permissions and person binding before proactive settlement writes."""
+    if not _is_proactive_entry(heard.record):
+        return True
+    if _person_id_of(heard.record) != person_id:
+        return False
+    target = heard.perception
+    key = social_scope(target)
+    if not self._session_enabled(key):
+        return False
+    if target.route is not None:
+        if not self._platform_route_allowed(key):
+            return False
+        if self._platform_inbox is not None and not self._platform_inbox.allows(key):
+            return False
+    return self._conversation.source_available(heard)
+
+
 def _after_reply_delivery(
     self: Heartbeat,
     heard: _Heard,
@@ -533,6 +552,12 @@ def _after_reply_delivery(
         self._flow.observe(key, expression(self, key).affect, incoming=False)
     feedback = self._dialogue_feedback if is_timed_followup else None
     if person_id is None and feedback is None:
+        return None
+    if (
+        feedback is None
+        and person_id is not None
+        and not _proactive_settlement_authorized(self, heard, person_id)
+    ):
         return None
     ledger = self._social_ledger
     if (self._stop_requested or plan is None) and ledger is None and feedback is None:
@@ -554,13 +579,19 @@ def _after_reply_delivery(
             )
         if person_id is None:
             return
+        if not _proactive_settlement_authorized(self, heard, person_id):
+            return
         if ledger is not None:
             await ledger.note_interaction(person_id, outbound=True)
         if self._stop_requested or plan is None:
             return
+        if not _proactive_settlement_authorized(self, heard, person_id):
+            return
         # 收尾开始后由原回执项等待；仅数据库操作离开事件循环。
         await self._agenda_hooks._apply_agenda(plan, person_id, reply_record)
         if plan.interest is not None and heard.is_user:
+            if not _proactive_settlement_authorized(self, heard, person_id):
+                return
             interest_source = heard.record if heard.record.id > 0 else reply_record
             await interest_changes.apply_interest(
                 self._interests,
