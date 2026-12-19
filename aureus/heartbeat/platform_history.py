@@ -63,7 +63,18 @@ def _encode(rows: list[dict[str, object]], before: HistoryBoundary | None) -> st
     )
 
 
-def _result(rows: list[_HistoryRow], limit: int, more: HistoryBoundary | None) -> str:
+def _result(
+    rows: list[_HistoryRow],
+    limit: int,
+    more: HistoryBoundary | None,
+    inbox_ids: set[int] | None,
+) -> str:
+    def page(shown: list[dict[str, object]], boundary: HistoryBoundary | None) -> str:
+        # The lookahead row and legacy IDs must never invalidate a result on a chat clear.
+        if inbox_ids is not None:
+            inbox_ids.update(row.id for row in rows[: len(shown)] if row.source == "inbox")
+        return _encode(shown, boundary)
+
     messages: list[dict[str, object]] = []
     for index, row in enumerate(rows[:limit]):
         before = HistoryBoundary(row.source, row.id) if index + 1 < len(rows) or more else None
@@ -77,10 +88,10 @@ def _result(rows: list[_HistoryRow], limit: int, more: HistoryBoundary | None) -
         if len(result) > MAX_RECALL_CHARS:
             if messages:
                 previous = rows[index - 1]
-                return _encode(messages, HistoryBoundary(previous.source, previous.id))
+                return page(messages, HistoryBoundary(previous.source, previous.id))
             detail["content"] = ""
             if len(_encode([detail], before)) > MAX_RECALL_CHARS:
-                return _encode([], HistoryBoundary(row.source, row.id))
+                return page([], HistoryBoundary(row.source, row.id))
             lower, upper = 0, min(len(row.content), MAX_RECALL_CHARS)
             while lower < upper:
                 middle = (lower + upper + 1) // 2
@@ -90,11 +101,11 @@ def _result(rows: list[_HistoryRow], limit: int, more: HistoryBoundary | None) -
                 else:
                     upper = middle - 1
             detail["content"] = row.content[:lower] + "…" if lower else ""
-            return _encode([detail], before)
+            return page([detail], before)
         messages.append(detail)
     if messages and len(rows) > limit:
-        return _encode(messages, HistoryBoundary(rows[limit - 1].source, rows[limit - 1].id))
-    return _encode(messages, more)
+        return page(messages, HistoryBoundary(rows[limit - 1].source, rows[limit - 1].id))
+    return page(messages, more)
 
 
 class PlatformHistory:
@@ -109,8 +120,15 @@ class PlatformHistory:
         """每次都复验当前通道的账号及会话范围。"""
         return key.platform == "qq" and self.allows is not None and self.allows(key)
 
-    def read(self, key: ConversationKey, visibility: VisibilityScope, query: HistoryQuery) -> str:
-        """读取一页并生成有界工具结果；视图新旧来源之间不漏去重。"""
+    def read(
+        self,
+        key: ConversationKey,
+        visibility: VisibilityScope,
+        query: HistoryQuery,
+        *,
+        inbox_ids: set[int] | None = None,
+    ) -> str:
+        """Return one bounded page and optionally collect its exact inbox source IDs."""
         rows: list[_HistoryRow] = []
         limit = min(query.limit, MAX_HISTORY_ROWS)
         before = query.before
@@ -139,7 +157,7 @@ class PlatformHistory:
                     )
                 )
         if len(rows) > limit:
-            return _result(rows, limit, None)
+            return _result(rows, limit, None, inbox_ids)
         legacy_before = before.id if before and before.source == "timeline" else None
         old = self.legacy.page(
             (key.platform, key.account_id, key.kind, key.recipient_id, key.temporary_group_id),
@@ -176,4 +194,4 @@ class PlatformHistory:
                 )
             )
         more = HistoryBoundary("timeline", old[-1].id) if len(old) == _LEGACY_SCAN_SIZE else None
-        return _result(rows, limit, more)
+        return _result(rows, limit, more, inbox_ids)

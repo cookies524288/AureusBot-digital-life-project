@@ -84,8 +84,8 @@ def _delegated_result(
     if result.status == "completed" and (
         result.used_history
         or any(hits for _, hits in result.recalled)
-        or (previous and (previous.recall or previous.jargon))
-        or (current and (current.seen or current.retained or current.jargon))
+        or (previous and (previous.recall or previous.jargon or previous.history_ids))
+        or (current and (current.seen or current.retained or current.jargon or current.history_ids))
     ):
         return replace(result, summary=HistoryToolText(result.summary))
     return result
@@ -736,9 +736,14 @@ class ConversationPlanning:
 
         visibility = job.history_visibility
 
-        async def read_scoped_history(query: HistoryQuery) -> str:
+        async def read_scoped_history(query: HistoryQuery, *, target: _RoundRecall = recall) -> str:
             assert history is not None and key is not None
-            return await asyncio.to_thread(history.read, key, visibility, query)
+            inbox_ids: set[int] = set()
+            page = await asyncio.to_thread(
+                history.read, key, visibility, query, inbox_ids=inbox_ids
+            )
+            target.history_ids.update(inbox_ids)
+            return page
 
         async def chat_lookup(query: ChatRequest) -> str:
             assert chat and source
@@ -823,7 +828,9 @@ class ConversationPlanning:
                 execute = partial(
                     dispatch_planner_tools,
                     retrieve=partial(retrieve, target=child_recall, direct=False),
-                    read_history=read_scoped_history if child_options.platform_history else None,
+                    read_history=partial(read_scoped_history, target=child_recall)
+                    if child_options.platform_history
+                    else None,
                     chat_lookup=chat_lookup if child_options.chat_operations else None,
                     session_note=notes.bind(delegate_authorized) if notes is not None else None,
                 )
