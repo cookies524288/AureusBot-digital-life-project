@@ -5,10 +5,11 @@ import base64
 import json
 import sys
 import wave
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from hashlib import blake2s
 from io import BytesIO
 from secrets import token_bytes
+from string import Template
 from typing import Any, Self
 
 import httpx
@@ -71,7 +72,9 @@ EMPTY_SYSTEM_MESSAGE = PromptTemplate(
 )
 
 
-def _render_system_parts(request: OrganRequest, overrides: Any) -> tuple[str, str]:
+def _render_system_parts(
+    request: OrganRequest, overrides: Mapping[str, Template]
+) -> tuple[str, str]:
     """Render static and suffix system sections from a single template snapshot (D90, D434)."""
     static = render_prompt(request.system_context, overrides).strip()
     suffix = render_prompt(request.system_suffix, overrides).strip()
@@ -80,24 +83,30 @@ def _render_system_parts(request: OrganRequest, overrides: Any) -> tuple[str, st
     return static, suffix
 
 
-def assemble_messages(
-    request: OrganRequest, prompts: PromptStore | None = None
-) -> list[dict[str, str]]:
-    """预览与实际发送共用消息顺序、角色和模板快照（D90）。"""
+def _render_messages(
+    request: OrganRequest, prompts: PromptStore | None
+) -> tuple[list[dict[str, str]], str, str]:
+    """Render dialogue and its cache boundaries from one template snapshot (D90, D434)."""
     overrides = prompts.snapshot() if prompts is not None else {}
     static, suffix = _render_system_parts(request, overrides)
     system = "\n\n".join(part for part in (static, suffix) if part)
-    return [
-        {
-            "role": "system",
-            "content": system,
-        },
+    messages = [
+        {"role": "system", "content": system},
         *(
             {"role": role, "content": render_prompt(content, overrides)}
             for role, content in request.preceding_messages
         ),
         {"role": "user", "content": render_prompt(request.prompt, overrides)},
     ]
+    return messages, static, suffix
+
+
+def assemble_messages(
+    request: OrganRequest, prompts: PromptStore | None = None
+) -> list[dict[str, str]]:
+    """预览与实际发送共用消息顺序、角色和模板快照（D90）。"""
+    messages, _, _ = _render_messages(request, prompts)
+    return messages
 
 
 def assemble_image_messages(
@@ -260,17 +269,7 @@ class LLMOrgan:
             not media or media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp")
         ):
             raise OrganCallError(self.organ_id, ["没有可识别的图片"])
-        overrides = self._prompts.snapshot() if self._prompts is not None else {}
-        static_system, system_suffix = _render_system_parts(request, overrides)
-        system = "\n\n".join(part for part in (static_system, system_suffix) if part)
-        messages = [
-            {"role": "system", "content": system},
-            *(
-                {"role": role, "content": render_prompt(content, overrides)}
-                for role, content in request.preceding_messages
-            ),
-            {"role": "user", "content": render_prompt(request.prompt, overrides)},
-        ]
+        messages, static_system, system_suffix = _render_messages(request, self._prompts)
         failures: list[str] = []
         attempts: list[CallAttempt] = []
         skipped = 0
@@ -348,8 +347,8 @@ class LLMOrgan:
         attempts: list[CallAttempt],
         request: OrganRequest,
         *,
-        static_system: str = "",
-        system_suffix: str = "",
+        static_system: str,
+        system_suffix: str,
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt, int]:
         """对一条路线按服务商配置重试，熔断只看最终结果（D379）。
 
@@ -502,8 +501,8 @@ class LLMOrgan:
         tool_names: set[str],
         free_thought: bool = False,
         *,
-        static_system: str = "",
-        tools_tag: str = "-",
+        static_system: str,
+        tools_tag: str,
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
         tools = ToolCallCollector(tool_names) if tool_names else None
         reasoning_only = False
@@ -568,7 +567,7 @@ class LLMOrgan:
         if not usage.known:
             usage = self._estimate_usage(route, messages, 1, extra_bytes)
         if self.organ_id != "voice":
-            prefix = (static_system or messages[0]["content"]).encode("utf-8")
+            prefix = static_system.encode("utf-8")
             logger.debug(
                 "model_prompt_measurement provider={} model={} organ={} prefix_bytes={} "
                 "prefix_tag={} tools_tag={} prompt_tokens={} cached_tokens={}",

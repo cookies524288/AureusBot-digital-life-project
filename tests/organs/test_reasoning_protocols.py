@@ -275,6 +275,43 @@ async def _invoke_organ(
 
 
 @pytest.mark.parametrize(
+    ("protocol", "endpoint"), [("openai", "/chat/completions"), ("openai_responses", "/responses")]
+)
+@pytest.mark.parametrize(
+    ("base_url", "override", "expected"),
+    [
+        (None, None, "aureus:replyer"),
+        ("https://api.openai.com/v1", "explicit", "explicit"),
+        ("https://fixture.invalid/v1", None, None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_wire_openai_prompt_cache_key(
+    protocol: ProviderProtocol,
+    endpoint: str,
+    base_url: str | None,
+    override: str | None,
+    expected: str | None,
+    tmp_path: Path,
+    captured_requests: list[httpx.Request],
+) -> None:
+    await _invoke_organ(
+        protocol,
+        "gpt-4o",
+        tmp_path,
+        extra={"prompt_cache_key": override} if override else {},
+        base_url=base_url,
+    )
+    (request,) = captured_requests
+    assert request.url.path == "/v1" + endpoint
+    body = json.loads(request.content)
+    if expected is None:
+        assert "prompt_cache_key" not in body
+    else:
+        assert body["prompt_cache_key"] == expected
+
+
+@pytest.mark.parametrize(
     ("protocol", "identifier", "base_url"),
     [
         ("openai", "o3", None),

@@ -141,7 +141,7 @@ class OrganRequest:
     system_context: str = ""
     # Speaker-specific or volatile system text appended inside the system message,
     # kept outside Anthropic's static cache_control block (D434).
-    system_suffix: str = ""
+    system_suffix: str = field(default="", kw_only=True)
     # 为什么调用；调用方知道是回应用户时必须明确写 USER_REPLY。
     purpose: CallPurpose = CallPurpose.OPTIONAL
     # 从模型列表哪里开始用；调用方按精力档位选（D59）。不调用模型的器官忽略它。

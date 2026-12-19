@@ -14,7 +14,14 @@ from loguru import logger
 
 from aureus.organs.api_keys import KeyResolver
 from aureus.organs.http_transport import _chat_kwargs, _is_official_openai_endpoint
-from aureus.organs.interface import OrganRequest, ToolCall, ToolDefinition, ToolExchange, ToolResult
+from aureus.organs.interface import (
+    CallPurpose,
+    OrganRequest,
+    ToolCall,
+    ToolDefinition,
+    ToolExchange,
+    ToolResult,
+)
 from aureus.organs.llm_organ import LLMOrgan, assemble_messages
 from aureus.organs.llm_tools import encode_tool_history
 from aureus.organs.llm_usage import extract_usage
@@ -127,8 +134,9 @@ async def test_anthropic_wire_request_marks_static_system_tools_and_tool_history
         )
     )
 
-    assert len(captured) == 2
-    round1, round2 = captured
+    await organ.process(OrganRequest("planner", "hello", system_suffix="speaker only"))
+    round1, round2, suffix_only = captured
+    assert suffix_only["system"] == [{"type": "text", "text": "speaker only"}]
 
     assert round1["system"] == [
         {
@@ -264,15 +272,21 @@ def test_assemble_messages_joins_system_context_and_suffix() -> None:
     request = OrganRequest(
         "planner",
         "hi",
-        system_context="static block",
+        {},
+        "static block",
+        CallPurpose.USER_REPLY,
         system_suffix="dynamic contact",
     )
+    assert request.purpose is CallPurpose.USER_REPLY
     messages = assemble_messages(request)
     assert messages[0] == {"role": "system", "content": "static block\n\ndynamic contact"}
 
 
 @pytest.mark.asyncio
-async def test_prompt_measurement_tags_stay_stable_across_system_suffix_changes() -> None:
+@pytest.mark.parametrize("static", ["shared static prefix", ""])
+async def test_prompt_measurement_tags_stay_stable_across_system_suffix_changes(
+    static: str,
+) -> None:
     config = _make_config("openai", "gpt-4o")
     route = config.routes_for("planner")[0]
 
@@ -300,7 +314,7 @@ async def test_prompt_measurement_tags_stay_stable_across_system_suffix_changes(
                 OrganRequest(
                     "planner",
                     "hello",
-                    system_context="shared static prefix",
+                    system_context=static,
                     system_suffix=suffix,
                     tools=tools,
                 )
@@ -313,7 +327,7 @@ async def test_prompt_measurement_tags_stay_stable_across_system_suffix_changes(
     assert fields[0]["prefix_tag"] == fields[1]["prefix_tag"]
     assert fields[0]["tools_tag"] == fields[1]["tools_tag"]
     assert fields[0]["tools_tag"] != "-"
-    assert fields[0]["prefix_bytes"] == str(len(b"shared static prefix"))
+    assert fields[0]["prefix_bytes"] == str(len(static.encode()))
     assert fields[0]["cached_tokens"] == fields[1]["cached_tokens"] == "80"
 
 

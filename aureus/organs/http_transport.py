@@ -411,25 +411,12 @@ def _apply_anthropic_cache_control(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
     """Attach ephemeral cache breakpoints for Anthropic requests without mutating inputs (D434)."""
     updated_messages = list(messages)
-    if updated_messages and updated_messages[0].get("role") == "system":
-        if static_system:
-            blocks: list[dict[str, Any]] = [
-                {
-                    "type": "text",
-                    "text": static_system,
-                    "cache_control": {"type": "ephemeral"},
-                }
-            ]
-            if system_suffix:
-                blocks.append({"type": "text", "text": system_suffix})
-        else:
-            blocks = [
-                {
-                    "type": "text",
-                    "text": updated_messages[0]["content"],
-                    "cache_control": {"type": "ephemeral"},
-                }
-            ]
+    if static_system and updated_messages and updated_messages[0].get("role") == "system":
+        blocks: list[dict[str, Any]] = [
+            {"type": "text", "text": static_system, "cache_control": {"type": "ephemeral"}}
+        ]
+        if system_suffix:
+            blocks.append({"type": "text", "text": system_suffix})
         updated_messages[0] = {**updated_messages[0], "content": blocks}
     updated_tools = list(tools) if tools is not None else None
     if updated_tools:
