@@ -23,7 +23,11 @@ _PERSONA_KEYS = frozenset(
 def model_context_text(request: OrganRequest, prompts: PromptStore | None = None) -> str:
     """保留实际请求正文与系统状态，去除身份事实和人格层。"""
     overrides = prompts.snapshot() if prompts is not None else {}
-    system = render_prompt(_without_persona(request.system_context), overrides).strip()
+    system_parts = (
+        render_prompt(_without_persona(request.system_context), overrides).strip(),
+        render_prompt(_without_persona(request.system_suffix), overrides).strip(),
+    )
+    system = "\n\n".join(part for part in system_parts if part)
     preceding = [render_prompt(text, overrides) for _, text in request.preceding_messages]
     history = [
         message["content"]

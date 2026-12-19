@@ -111,9 +111,10 @@ class PromptScene:
         keys = prompt_template_keys(
             self.request.prompt,
             self.request.system_context,
+            self.request.system_suffix,
             *(content for _, content in self.request.preceding_messages),
         )
-        if not self.request.system_context:
+        if not self.request.system_context and not self.request.system_suffix:
             keys.add(EMPTY_SYSTEM_MESSAGE.key)
         return keys
 

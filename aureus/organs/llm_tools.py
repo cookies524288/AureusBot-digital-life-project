@@ -34,7 +34,12 @@ def encode_tool_history(history: tuple[ToolExchange, ...]) -> list[dict[str, Any
                     {
                         "id": call.call_id,
                         "type": "function",
-                        "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
+                        "function": {
+                            "name": call.name,
+                            "arguments": json.dumps(
+                                call.arguments, ensure_ascii=False, sort_keys=True
+                            ),
+                        },
                     }
                     for call in exchange.calls
                 ],

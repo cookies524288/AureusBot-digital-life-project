@@ -64,6 +64,9 @@ def extract_usage(response: Any) -> TokenUsage:
         return TokenUsage(known=False)
     details = getattr(usage, "prompt_tokens_details", None)
     cached = _as_count(getattr(details, "cached_tokens", None))
+    if cached is None:
+        # Anthropic reports cached prompt tokens via cache_read_input_tokens (D434).
+        cached = _as_count(getattr(usage, "cache_read_input_tokens", None))
     # 命中缓存的部分不可能比整个输入还多，多了就是数据有问题，按输入的总数封顶。
     return TokenUsage(
         prompt,

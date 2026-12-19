@@ -27,6 +27,7 @@ from aureus.organs.http_transport import (
     CompletionFunction,
     SleepFunction,
     TokenCounter,
+    _apply_anthropic_cache_control,
     _byte_length,
     _chat_kwargs,
     _failure_reason,
@@ -70,16 +71,28 @@ EMPTY_SYSTEM_MESSAGE = PromptTemplate(
 )
 
 
+def _render_system_parts(
+    request: OrganRequest, overrides: Any
+) -> tuple[str, str]:
+    """Render static and suffix system sections from a single template snapshot (D90, D434)."""
+    static = render_prompt(request.system_context, overrides).strip()
+    suffix = render_prompt(request.system_suffix, overrides).strip()
+    if not static and not suffix:
+        static = render_prompt(EMPTY_SYSTEM_MESSAGE.fill(), overrides).strip()
+    return static, suffix
+
+
 def assemble_messages(
     request: OrganRequest, prompts: PromptStore | None = None
 ) -> list[dict[str, str]]:
     """预览与实际发送共用消息顺序、角色和模板快照（D90）。"""
     overrides = prompts.snapshot() if prompts is not None else {}
-    system = render_prompt(request.system_context, overrides).strip()
+    static, suffix = _render_system_parts(request, overrides)
+    system = "\n\n".join(part for part in (static, suffix) if part)
     return [
         {
             "role": "system",
-            "content": system or render_prompt(EMPTY_SYSTEM_MESSAGE.fill(), overrides),
+            "content": system,
         },
         *(
             {"role": role, "content": render_prompt(content, overrides)}
@@ -249,7 +262,17 @@ class LLMOrgan:
             not media or media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp")
         ):
             raise OrganCallError(self.organ_id, ["没有可识别的图片"])
-        messages = assemble_messages(request, self._prompts)
+        overrides = self._prompts.snapshot() if self._prompts is not None else {}
+        static_system, system_suffix = _render_system_parts(request, overrides)
+        system = "\n\n".join(part for part in (static_system, system_suffix) if part)
+        messages = [
+            {"role": "system", "content": system},
+            *(
+                {"role": role, "content": render_prompt(content, overrides)}
+                for role, content in request.preceding_messages
+            ),
+            {"role": "user", "content": render_prompt(request.prompt, overrides)},
+        ]
         failures: list[str] = []
         attempts: list[CallAttempt] = []
         skipped = 0
@@ -257,7 +280,12 @@ class LLMOrgan:
             attempts_before_route = len(attempts)
             try:
                 text, tool_calls, attempt, images_sent = await self._call(
-                    route, messages, attempts, request
+                    route,
+                    messages,
+                    attempts,
+                    request,
+                    static_system=static_system,
+                    system_suffix=system_suffix,
                 )
             except asyncio.CancelledError:
                 if attempts:
@@ -321,6 +349,9 @@ class LLMOrgan:
         messages: list[dict[str, str]],
         attempts: list[CallAttempt],
         request: OrganRequest,
+        *,
+        static_system: str = "",
+        system_suffix: str = "",
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt, int]:
         """对一条路线按服务商配置重试，熔断只看最终结果（D379）。
 
@@ -333,6 +364,8 @@ class LLMOrgan:
             messages: 发出去的消息。
             attempts: 失败的请求记在这里；成功的那次由返回值带出。
             request: 本轮的附件、工具和流式设置。
+            static_system: Static system prefix eligible for caching (D434).
+            system_suffix: Speaker-specific or volatile system suffix (D434).
 
         Returns:
             回复文字、已解析的工具调用，以及成功的那次请求。
@@ -347,6 +380,7 @@ class LLMOrgan:
         messages_for_call: list[dict[str, Any]] = messages
         tools: list[dict[str, Any]] | None = None
         tool_names: set[str] = set()
+        tools_tag = "-"
         extra_bytes = len(media or b"")
         images_sent = 0
         kwargs: dict[str, Any]
@@ -383,10 +417,23 @@ class LLMOrgan:
                 messages_for_call = assemble_image_messages(messages, *parts)
             if request.tools:
                 tools = encode_tools(request.tools)
+                tools_tag = blake2s(
+                    json.dumps(tools, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+                    key=_PREFIX_FINGERPRINT_KEY,
+                    digest_size=12,
+                ).hexdigest()
                 history = encode_tool_history(request.tool_history)
                 messages_for_call = [*messages_for_call, *history]
                 tool_names = {tool.name for tool in request.tools}
                 extra_bytes += len(json.dumps((tools, history), ensure_ascii=False).encode("utf-8"))
+            if route.provider.protocol == "anthropic":
+                messages_for_call, tools = _apply_anthropic_cache_control(
+                    messages_for_call,
+                    tools,
+                    static_system=static_system,
+                    system_suffix=system_suffix,
+                    has_tool_history=bool(request.tool_history),
+                )
             kwargs = _chat_kwargs(
                 route,
                 params,
@@ -396,6 +443,7 @@ class LLMOrgan:
                 temperature=route.temperature,
                 max_tokens=route.max_tokens,
                 reasoning_effort=route.reasoning_effort,
+                prompt_cache_key=f"aureus:{self.organ_id}",
             )
         retries = 0
         empty_reason: str | None = None
@@ -413,6 +461,8 @@ class LLMOrgan:
                         extra_bytes,
                         tool_names,
                         request.free_thought,
+                        static_system=static_system,
+                        tools_tag=tools_tag,
                     )
                 except _RouteFailureError as failure:
                     if permit.probing:
@@ -453,6 +503,9 @@ class LLMOrgan:
         extra_bytes: int,
         tool_names: set[str],
         free_thought: bool = False,
+        *,
+        static_system: str = "",
+        tools_tag: str = "-",
     ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt]:
         tools = ToolCallCollector(tool_names) if tool_names else None
         reasoning_only = False
@@ -517,15 +570,16 @@ class LLMOrgan:
         if not usage.known:
             usage = self._estimate_usage(route, messages, 1, extra_bytes)
         if self.organ_id != "voice":
-            prefix = messages[0]["content"].encode("utf-8")
+            prefix = (static_system or messages[0]["content"]).encode("utf-8")
             logger.debug(
                 "model_prompt_measurement provider={} model={} organ={} prefix_bytes={} "
-                "prefix_tag={} prompt_tokens={} cached_tokens={}",
+                "prefix_tag={} tools_tag={} prompt_tokens={} cached_tokens={}",
                 route.provider.name,
                 route.model.name,
                 self.organ_id,
                 len(prefix),
                 blake2s(prefix, key=_PREFIX_FINGERPRINT_KEY, digest_size=12).hexdigest(),
+                tools_tag,
                 usage.prompt_tokens if usage.known else None,
                 usage.cached_tokens if usage.cache_reported else None,
             )

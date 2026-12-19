@@ -139,6 +139,9 @@ class OrganRequest:
     context: dict[str, Any] = field(default_factory=dict)  # 额外上下文
     # 调用方给的背景（身份、人设、现在几点、醒来信息），器官放在系统提示词最前面（D41 第 8 条）。
     system_context: str = ""
+    # Speaker-specific or volatile system text appended inside the system message,
+    # kept outside Anthropic's static cache_control block (D434).
+    system_suffix: str = ""
     # 为什么调用；调用方知道是回应用户时必须明确写 USER_REPLY。
     purpose: CallPurpose = CallPurpose.OPTIONAL
     # 从模型列表哪里开始用；调用方按精力档位选（D59）。不调用模型的器官忽略它。

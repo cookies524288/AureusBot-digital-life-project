@@ -1,0 +1,349 @@
+"""Tests for provider prompt-cache markers, usage extraction, and prefix tags (D434)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from loguru import logger
+
+from aureus.organs.api_keys import KeyResolver
+from aureus.organs.http_transport import _chat_kwargs, _is_official_openai_endpoint
+from aureus.organs.interface import OrganRequest, ToolCall, ToolDefinition, ToolExchange, ToolResult
+from aureus.organs.llm_organ import LLMOrgan, assemble_messages
+from aureus.organs.llm_tools import encode_tool_history
+from aureus.organs.llm_usage import extract_usage
+from aureus.organs.model_config import ModelsConfig, ProviderProtocol
+
+
+def _make_config(
+    protocol: ProviderProtocol,
+    identifier: str,
+    *,
+    base_url: str | None = None,
+    extra_params: dict[str, Any] | None = None,
+) -> ModelsConfig:
+    provider: dict[str, Any] = {
+        "name": "test-provider",
+        "protocol": protocol,
+        "api_key_env": "AUREUS_KEY_TEST",
+        "max_retry": 0,
+    }
+    if base_url is not None:
+        provider["base_url"] = base_url
+    model: dict[str, Any] = {
+        "name": "test-model",
+        "provider": "test-provider",
+        "identifier": identifier,
+        "kind": "llm",
+    }
+    if extra_params is not None:
+        model["extra_params"] = extra_params
+    return ModelsConfig.model_validate(
+        {
+            "providers": [provider],
+            "models": [model],
+            "organs": {"planner": {"models": ["test-model"]}},
+        }
+    )
+
+
+def _keys() -> KeyResolver:
+    return KeyResolver(Path("nonexistent.env"), environ={"AUREUS_KEY_TEST": "synthetic-key"})
+
+
+def _json_response(body: dict[str, Any], request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json=body, request=request)
+
+
+@pytest.mark.asyncio
+async def test_anthropic_wire_request_marks_static_system_tools_and_tool_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[dict[str, Any]] = []
+
+    async def fake_send(
+        self: httpx.AsyncClient, request: httpx.Request, *args: Any, **kwargs: Any
+    ) -> httpx.Response:
+        captured.append(json.loads(request.content))
+        return _json_response(
+            {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-4-20250514",
+                "content": [{"type": "text", "text": "ok"}],
+                "stop_reason": "end_turn",
+                "usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 10,
+                    "cache_read_input_tokens": 60,
+                },
+            },
+            request,
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)
+    config = _make_config(
+        "anthropic",
+        "claude-sonnet-4-20250514",
+        base_url="https://fixture.invalid",
+    )
+    organ = LLMOrgan("planner", config.routes_for("planner"), _keys())
+    tools = (
+        ToolDefinition("first", "first tool", {"type": "object", "properties": {}}),
+        ToolDefinition("second", "second tool", {"type": "object", "properties": {}}),
+    )
+
+    # Round 1: no tool history yet.
+    await organ.process(
+        OrganRequest(
+            "planner",
+            "hello",
+            system_context="static persona and rules",
+            system_suffix="speaker is qq:12345",
+            tools=tools,
+        )
+    )
+    # Round 2: multi-round tool loop with tool history.
+    await organ.process(
+        OrganRequest(
+            "planner",
+            "hello",
+            system_context="static persona and rules",
+            system_suffix="speaker is qq:12345",
+            tools=tools,
+            tool_history=(
+                ToolExchange(
+                    calls=(ToolCall("first", "call_1", {"b": 2, "a": 1}),),
+                    results=(ToolResult("call_1", "tool output"),),
+                ),
+            ),
+        )
+    )
+
+    assert len(captured) == 2
+    round1, round2 = captured
+
+    assert round1["system"] == [
+        {
+            "type": "text",
+            "text": "static persona and rules",
+            "cache_control": {"type": "ephemeral"},
+        },
+        {"type": "text", "text": "speaker is qq:12345"},
+    ]
+    assert "cache_control" not in round1["tools"][0]
+    assert round1["tools"][1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in round1["messages"][-1]
+    assert "cache_control" not in round1["messages"][-1]["content"][0]
+
+    # Round 2 attaches a breakpoint to the trailing tool_result block.
+    trailing_user = round2["messages"][-1]
+    assert trailing_user["role"] == "user"
+    assert trailing_user["content"][-1]["type"] == "tool_result"
+    assert trailing_user["content"][-1]["cache_control"] == {"type": "ephemeral"}
+
+
+@pytest.mark.parametrize(
+    ("protocol", "base_url", "expected"),
+    [
+        ("openai", None, True),
+        ("openai", "https://api.openai.com/v1", True),
+        ("openai_responses", None, True),
+        ("openai_responses", "https://api.openai.com/v1", True),
+        ("openai", "https://proxy.invalid/v1", False),
+        ("openai", "http://127.0.0.1:8080/v1", False),
+        ("openai", "http://api.openai.com/v1", False),
+        ("anthropic", None, False),
+        ("gemini", None, False),
+    ],
+)
+def test_official_openai_endpoint_detection(
+    protocol: ProviderProtocol, base_url: str | None, expected: bool
+) -> None:
+    assert _is_official_openai_endpoint(protocol, base_url) is expected
+
+
+def test_chat_kwargs_sets_prompt_cache_key_only_on_official_openai_and_respects_override() -> None:
+    official = _make_config("openai", "gpt-4o", base_url="https://api.openai.com/v1")
+    route = official.routes_for("planner")[0]
+    kwargs = _chat_kwargs(
+        route,
+        {},
+        [{"role": "user", "content": "hi"}],
+        prompt_cache_key="aureus:planner",
+    )
+    assert kwargs["prompt_cache_key"] == "aureus:planner"
+
+    custom = _make_config(
+        "openai",
+        "gpt-4o",
+        base_url="https://api.openai.com/v1",
+        extra_params={"prompt_cache_key": "custom:key"},
+    )
+    custom_kwargs = _chat_kwargs(
+        custom.routes_for("planner")[0],
+        {},
+        [{"role": "user", "content": "hi"}],
+        prompt_cache_key="aureus:planner",
+    )
+    assert custom_kwargs["prompt_cache_key"] == "custom:key"
+
+    proxy = _make_config("openai", "gpt-4o", base_url="https://proxy.invalid/v1")
+    proxy_kwargs = _chat_kwargs(
+        proxy.routes_for("planner")[0],
+        {},
+        [{"role": "user", "content": "hi"}],
+        prompt_cache_key="aureus:planner",
+    )
+    assert "prompt_cache_key" not in proxy_kwargs
+
+    loopback = _make_config("openai", "gpt-4o", base_url="http://127.0.0.1:8080/v1")
+    loopback_kwargs = _chat_kwargs(
+        loopback.routes_for("planner")[0],
+        {},
+        [{"role": "user", "content": "hi"}],
+        prompt_cache_key="aureus:planner",
+    )
+    assert "prompt_cache_key" not in loopback_kwargs
+
+
+def test_extract_usage_reads_anthropic_cache_read_input_tokens_fallback() -> None:
+    response = SimpleNamespace(
+        usage=SimpleNamespace(
+            prompt_tokens=200,
+            completion_tokens=20,
+            prompt_tokens_details=None,
+            cache_read_input_tokens=150,
+        )
+    )
+    usage = extract_usage(response)
+    assert usage.known is True
+    assert usage.cache_reported is True
+    assert usage.cached_tokens == 150
+
+    capped = SimpleNamespace(
+        usage=SimpleNamespace(
+            prompt_tokens=100,
+            completion_tokens=10,
+            prompt_tokens_details=None,
+            cache_read_input_tokens=500,
+        )
+    )
+    assert extract_usage(capped).cached_tokens == 100
+
+
+def test_encode_tool_history_is_deterministic() -> None:
+    first = encode_tool_history(
+        (
+            ToolExchange(
+                calls=(ToolCall("search", "c1", {"z": "中文", "a": 1}),),
+                results=(ToolResult("c1", "ok"),),
+            ),
+        )
+    )
+    second = encode_tool_history(
+        (
+            ToolExchange(
+                calls=(ToolCall("search", "c1", {"a": 1, "z": "中文"}),),
+                results=(ToolResult("c1", "ok"),),
+            ),
+        )
+    )
+    assert first == second
+    assert first[0]["tool_calls"][0]["function"]["arguments"] == '{"a": 1, "z": "中文"}'
+
+
+def test_assemble_messages_joins_system_context_and_suffix() -> None:
+    request = OrganRequest(
+        "planner",
+        "hi",
+        system_context="static block",
+        system_suffix="dynamic contact",
+    )
+    messages = assemble_messages(request)
+    assert messages[0] == {"role": "system", "content": "static block\n\ndynamic contact"}
+
+
+@pytest.mark.asyncio
+async def test_prompt_measurement_tags_stay_stable_across_system_suffix_changes() -> None:
+    config = _make_config("openai", "gpt-4o")
+    route = config.routes_for("planner")[0]
+
+    async def fake_completion(**kwargs: Any) -> Any:
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+            usage=SimpleNamespace(
+                prompt_tokens=100,
+                completion_tokens=10,
+                prompt_tokens_details=SimpleNamespace(cached_tokens=80),
+            ),
+        )
+
+    organ = LLMOrgan("planner", (route,), _keys(), fake_completion)
+    tools = (ToolDefinition("stop", "stop turn", {"type": "object", "properties": {}}),)
+    rows: list[str] = []
+    sink = logger.add(
+        lambda message: rows.append(message.record["message"]),
+        level="DEBUG",
+        filter=lambda record: record["message"].startswith("model_prompt_measurement "),
+    )
+    try:
+        for suffix in ("speaker qq:111", "speaker qq:222"):
+            await organ.process(
+                OrganRequest(
+                    "planner",
+                    "hello",
+                    system_context="shared static prefix",
+                    system_suffix=suffix,
+                    tools=tools,
+                )
+            )
+    finally:
+        logger.remove(sink)
+
+    assert len(rows) == 2
+    fields = [dict(item.split("=", 1) for item in row.split()[1:]) for row in rows]
+    assert fields[0]["prefix_tag"] == fields[1]["prefix_tag"]
+    assert fields[0]["tools_tag"] == fields[1]["tools_tag"]
+    assert fields[0]["tools_tag"] != "-"
+    assert fields[0]["prefix_bytes"] == str(len(b"shared static prefix"))
+    assert fields[0]["cached_tokens"] == fields[1]["cached_tokens"] == "80"
+
+
+@pytest.mark.asyncio
+async def test_anthropic_stream_does_not_mutate_caller_tools_or_messages() -> None:
+    config = _make_config("anthropic", "claude-sonnet-4-20250514", base_url="https://fixture.invalid")
+    route = config.routes_for("planner")[0]
+    seen: list[dict[str, Any]] = []
+
+    async def fake_completion(**kwargs: Any) -> AsyncIterator[Any]:
+        seen.append(kwargs)
+
+        async def _stream() -> AsyncIterator[Any]:
+            yield SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content="ok"), finish_reason="stop")],
+                usage=None,
+            )
+
+        return _stream()
+
+    organ = LLMOrgan("planner", (route,), _keys(), fake_completion)
+    request = OrganRequest(
+        "planner",
+        "hi",
+        system_context="static",
+        system_suffix="suffix",
+        tools=(ToolDefinition("stop", "stop", {"type": "object", "properties": {}}),),
+        stream=True,
+    )
+    await organ.process(request)
+    assert len(seen) == 1
+    assert seen[0]["tools"][0]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in request.tools[0].parameters

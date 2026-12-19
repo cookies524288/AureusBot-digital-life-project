@@ -11,6 +11,7 @@ from ipaddress import ip_address
 from threading import Lock
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from loguru import logger
@@ -390,6 +391,61 @@ def _merge_extra_params(
         kwargs[key] = value
 
 
+def _is_official_openai_endpoint(protocol: ProviderProtocol, base_url: str | None) -> bool:
+    """Return True only for OpenAI protocols targeting api.openai.com or the default URL."""
+    if protocol not in ("openai", "openai_responses"):
+        return False
+    if base_url is None:
+        return True
+    endpoint = urlsplit(base_url)
+    return endpoint.scheme == "https" and endpoint.netloc == "api.openai.com"
+
+
+def _apply_anthropic_cache_control(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    *,
+    static_system: str,
+    system_suffix: str,
+    has_tool_history: bool,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
+    """Attach ephemeral cache breakpoints for Anthropic requests without mutating inputs (D434)."""
+    updated_messages = list(messages)
+    if updated_messages and updated_messages[0].get("role") == "system":
+        if static_system:
+            blocks: list[dict[str, Any]] = [
+                {
+                    "type": "text",
+                    "text": static_system,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ]
+            if system_suffix:
+                blocks.append({"type": "text", "text": system_suffix})
+        else:
+            blocks = [
+                {
+                    "type": "text",
+                    "text": updated_messages[0]["content"],
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ]
+        updated_messages[0] = {**updated_messages[0], "content": blocks}
+    updated_tools = list(tools) if tools is not None else None
+    if updated_tools:
+        updated_tools[-1] = {**updated_tools[-1], "cache_control": {"type": "ephemeral"}}
+    if (
+        has_tool_history
+        and updated_messages
+        and updated_messages[-1].get("role") == "tool"
+    ):
+        updated_messages[-1] = {
+            **updated_messages[-1],
+            "cache_control": {"type": "ephemeral"},
+        }
+    return updated_messages, updated_tools
+
+
 def _chat_kwargs(
     route: ModelRoute,
     params: dict[str, Any],
@@ -400,6 +456,7 @@ def _chat_kwargs(
     temperature: float | None = None,
     max_tokens: int | None = None,
     reasoning_effort: str | None = None,
+    prompt_cache_key: str | None = None,
 ) -> dict[str, Any]:
     """组装一次对话请求的参数，模型测试与普通调用共用（D132）。
 
@@ -412,6 +469,7 @@ def _chat_kwargs(
         temperature: 采样温度；None 表示不传。
         max_tokens: 输出上限；None 表示不传。
         reasoning_effort: 器官或测速指定的等级；None 表示继承模型配置。
+        prompt_cache_key: Stable cache routing key sent only to official OpenAI endpoints (D434).
 
     Returns:
         litellm 风格的请求参数；直连时由 `_send_chat` 从中取出请求体。
@@ -458,6 +516,12 @@ def _chat_kwargs(
             _warn_web_search_ignored(route)
     if tools is not None:
         kwargs["tools"] = tools
+    if (
+        prompt_cache_key
+        and _is_official_openai_endpoint(route.provider.protocol, route.provider.base_url)
+        and "prompt_cache_key" not in extra_params
+    ):
+        kwargs["prompt_cache_key"] = prompt_cache_key
     _merge_extra_params(kwargs, route.model, extra_params)
     return kwargs
 
