@@ -298,6 +298,13 @@ class ReplyOutbox:
             for reply in queue.replies:
                 self._discard(reply)
 
+    def clear_conversation(self, target: Perception) -> None:
+        """Retire queued drafts for the cleared conversation without affecting other routes."""
+        queue = self._conversations.pop(_address(target), None)
+        if queue is not None:
+            for reply in queue.replies:
+                self._discard(reply)
+
     def _discard(self, reply: _Reply) -> None:
         text_parts = reply.text_parts
         for part, _ in reply.parts:

@@ -18,6 +18,7 @@ from aureus.timeline import (
     TimelineQuery,
     TimelineRecord,
 )
+from aureus.timeline.database import PrivateEvent
 
 logger = logging.getLogger(__name__)
 ORGAN = "utils"
@@ -209,6 +210,47 @@ class WorkingMemory:
     def is_ready(self) -> bool:
         """检查点已恢复或建立后，工作记忆才可作为对话材料来源。"""
         return self._checkpoint is not None
+
+    def clear_baseline(self) -> _Checkpoint | None:
+        """Keep the normalized text and first-restore revision of legacy checkpoints."""
+        return self._checkpoint.model_copy() if self._checkpoint is not None else None
+
+    @staticmethod
+    def clear_checkpoint(
+        connection: sqlite3.Connection,
+        *,
+        hard: bool,
+        local_ids: frozenset[int] | None,
+        previous: _Checkpoint | None,
+    ) -> PrivateEvent:
+        """Advance past the entire current window in the same transaction as the clear."""
+        through = connection.execute("SELECT COALESCE(MAX(id), 0) FROM timeline").fetchone()[0]
+        checkpoint = _Checkpoint(through=through)
+        if not hard and previous is None:
+            # Working memory can be disabled while chat commands are still available.
+            row = connection.execute(
+                "SELECT metadata FROM timeline WHERE event_type=? ORDER BY id DESC LIMIT 1",
+                (CHECKPOINT,),
+            ).fetchone()
+            if row:
+                previous = _Checkpoint.model_validate_json(row[0])
+        if not hard and previous is not None:
+            checkpoint.summaries = previous.summaries
+            checkpoint.revision = previous.revision
+            # D414 must never recover a summary from the just-cleared window.
+            checkpoint.batch_after = through
+        metadata = checkpoint.model_dump()
+        if local_ids is not None:
+            metadata["cleared_chat_ids"] = sorted(local_ids)
+        return PrivateEvent(CHECKPOINT, "清除当前工作记忆", ActorType.USER, metadata)
+
+    def apply_clear(self, event: PrivateEvent) -> None:
+        """Adopt a committed clear without rereading the database on the heartbeat loop."""
+        self._checkpoint = _Checkpoint.model_validate(event.metadata)
+        self._focus = ()
+        self._seen_id = None
+        self._empty_recovery = None
+        self._retry_at = None
 
     def _save(self, checkpoint: _Checkpoint) -> None:
         self.timeline.append(

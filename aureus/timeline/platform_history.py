@@ -40,6 +40,15 @@ WITH candidates AS ({_BASE}), routed AS (
 
 type LegacyRoute = tuple[str, str, str, str, str | None]
 
+# A clear can only refer to older records. Recent pages therefore need only the
+# checkpoint index range after the first record on the page (D433).
+CLEARED_CHAT_IDS = """
+    SELECT hidden.value FROM timeline AS checkpoint,
+        json_each(checkpoint.metadata, '$.cleared_chat_ids') AS hidden
+    WHERE checkpoint.event_type = 'working_memory_checkpoint'
+        AND checkpoint.id > :after AND hidden.type = 'integer'
+"""
+
 _WEB_PRIVATE = """
 WITH records AS NOT MATERIALIZED (
     SELECT id, timestamp, actor_type, actor_id, event_type, content, visibility,
@@ -138,8 +147,11 @@ class LegacyPlatformHistory:
         if connection is None:
             with closing(open_connection(self._path, read_only=True)) as database:
                 return self.web_private_window(after_id, limit, connection=database)
+        # Revalidate pending windows without revoking evidence for completed memories.
         rows = connection.execute(
-            _WEB_PRIVATE + " AND record.id > :after ORDER BY record.id LIMIT :limit",
+            _WEB_PRIVATE
+            + f" AND record.id > :after AND record.id NOT IN ({CLEARED_CHAT_IDS})"
+            + " ORDER BY record.id LIMIT :limit",
             {
                 "channel": WEB_CHANNEL_NAME,
                 "account": WEB_USER_ID,

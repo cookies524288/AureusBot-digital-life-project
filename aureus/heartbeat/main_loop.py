@@ -274,6 +274,7 @@ class Heartbeat:
         self._social_ledger = social_ledger
         self.session_settings = session_settings
         self._platform_route_allowed: Callable[[ConversationKey], bool] = lambda _: True
+        self._is_qq_owner: Callable[[str], bool] = lambda _: False
         self._social_observer = (
             SocialObserver(social_ledger, clock, self._call_organ, inbox=inbox_store, people=people)
             if social_ledger is not None

@@ -17,8 +17,7 @@ from aureus.heartbeat import (
     language_runner,
     thought_slot,
 )
-from aureus.heartbeat.chat_plugins import AssetNames, ChatPluginTools, GroupReader
-from aureus.heartbeat.delivery_options import MessageDeliveryOptions
+from aureus.heartbeat.chat_plugins import AssetNames, GroupReader
 from aureus.heartbeat.heartbeat_lifecycle import (
     _Phase,
 )
@@ -32,12 +31,12 @@ from aureus.heartbeat.live import (
     TOPIC_INBOX,
     LiveEvent,
 )
+from aureus.heartbeat.maintainer_commands import answer_qq_plugin, local_maintainer, match_command
 from aureus.heartbeat.memory_consolidation import (
     ORGAN as MEMORY_CONSOLIDATION_ORGAN,
 )
 from aureus.heartbeat.perception import (
     InboundQueueFullError,
-    MessageKind,
     MessageRoute,
     MessageSink,
     Perception,
@@ -259,9 +258,15 @@ def submit(self: Heartbeat, perception: Perception) -> bool:
     if self._stop_requested or self._maintenance_paused or self._phase is _Phase.STOPPED:
         logger.info("心跳正在关闭，没有收下来自 %s 的消息", perception.channel)
         return False
+    command = match_command(perception)
+    if command is not None and (command.qq_plugin_enabled or not local_maintainer(perception)):
+        return True
     if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
         raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
     self._pending.append((perception, None))
+    if command is not None:
+        self._wake.set()
+        return True
     if self._config.typing_hurry_on_new_message:
         self._reply_outbox.hurry_for(perception)
     self._cancel_language_maintenance()
@@ -324,6 +329,7 @@ def set_chat_group_reader(
     self: Heartbeat, reader: GroupReader, *, is_owner: Callable[[str], bool]
 ) -> None:
     """绑定通道的当前群名单与热更新后的真实主人身份。"""
+    self._is_qq_owner = is_owner
     if chat := self._conversation.chat_plugins:
         chat.groups, chat.is_owner = reader, is_owner
 
@@ -363,36 +369,6 @@ async def _mark_muted_inbox_read(
         logger.exception("静音会话标记已读失败，消息已保存在收件箱中")
 
 
-def is_meme_command(self: Heartbeat, perception: Perception) -> bool:
-    """让 QQ 通道把启用的梗百科命令归档为原件，避开普通回复流程。"""
-    chat = self._conversation.chat_plugins
-    return chat is not None and chat.meme_command(perception) is not None
-
-
-async def _answer_meme_command(
-    self: Heartbeat, message: InboxMessage, chat: ChatPluginTools, query: str
-) -> None:
-    source = message.perception
-
-    def allowed() -> bool:
-        return (
-            self.allows_emoji_delivery()
-            and self._session_enabled(message.conversation)
-            and chat.meme_command(source) is not None
-            and chat.permitted(source, archived_command=True)
-        )
-
-    if allowed():
-        answer = await chat.meme_result(query) if query else "用法：/梗 词语"
-        if allowed():
-            self._deliver(
-                source,
-                answer,
-                MessageKind.REPLY,
-                options=MessageDeliveryOptions(can_deliver=allowed),
-            )
-
-
 def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] | None:
     """来信已保存，重要来信立即叫醒心跳；提及只唤醒，不抢占（D94、D137）。
 
@@ -414,10 +390,13 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
         if (
             allowed
             and message.direction == "archived"
-            and (chat := self._conversation.chat_plugins)
-            and (query := chat.meme_command(message.perception)) is not None
+            and (command := match_command(message.perception))
         ):
-            return _answer_meme_command(self, message, chat, query)
+            if command.qq_plugin_enabled is not None:
+                return answer_qq_plugin(self, command, message)
+            self._pending.append((message.perception, message))
+            self._wake.set()
+            return None
         if (
             not self._session_enabled(message.conversation)
             and self._platform_route_allowed(message.conversation)

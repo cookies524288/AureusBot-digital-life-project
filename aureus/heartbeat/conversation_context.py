@@ -261,11 +261,9 @@ class ConversationContext:
                     metadata=route_fields,
                 )
             )
-            for record in reversed(page):
-                if (projected := await self.chat_history.project(record)) is not None:
-                    visible.append(projected)
-                    if len(visible) == limit:
-                        break
+            projected = await self.chat_history.project_many(page)
+            remaining = limit - len(visible)
+            visible.extend(reversed(projected[-remaining:]))
             if len(page) < limit:
                 break
             before_id = page[0].id
@@ -553,9 +551,7 @@ class ConversationContext:
                     limit=3,
                 )
             )
-            monologues = [
-                row for row in monologues if not row.metadata.get("internal_only")
-            ]
+            monologues = [row for row in monologues if not row.metadata.get("internal_only")]
             if monologues:
                 tails = "\n".join(record.content for record in monologues)
                 job = replace(

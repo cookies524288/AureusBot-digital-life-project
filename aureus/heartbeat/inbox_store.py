@@ -118,6 +118,23 @@ class InboxStore(InboxQueries):
         """保存平台已确认的外发消息，不增加未读数。"""
         return self._add(perception, sender_name, "", "outgoing")
 
+    @staticmethod
+    def archive_chat_window(
+        connection: Connection, conversation: ConversationKey, before_id: int, limit: int
+    ) -> frozenset[int]:
+        """Archive bot-visible originals without withdrawing them from local history (D433)."""
+        rows = connection.execute(
+            f"""UPDATE inbox_messages SET direction = 'archived'
+                WHERE id IN (
+                    SELECT id FROM inbox_messages
+                    WHERE conversation_id = (SELECT id FROM inbox_conversations WHERE {_KEY})
+                        AND id < ? AND direction IN ('incoming', 'outgoing')
+                    ORDER BY id DESC LIMIT ?
+                ) RETURNING id""",
+            (*conversation.parameters(), before_id, limit),
+        )
+        return frozenset(row[0] for row in rows)
+
     def nearby_before(self, message: InboxMessage, limit: int) -> list[InboxMessage]:
         """只读同会话同可见性的近期相邻入站原件；这些旁白不再排入回复队列。"""
         at = (message.received_at or message.timestamp).timestamp()
@@ -358,7 +375,8 @@ class InboxStore(InboxQueries):
             else ""
         )
         preview_projection = (
-            f""", CASE WHEN m.direction = 'recalled' THEN '[消息已撤回]'
+            f""", CASE WHEN m.direction = 'archived' AND {int(not visible_to_user)} THEN ''
+                WHEN m.direction = 'recalled' THEN '[消息已撤回]'
                 WHEN c.kind = 'group' AND m.direction IN ('incoming', 'archived')
                      AND m.sender_name != ''
                 THEN substr(m.sender_name || '：' || m.content, 1, {_PREVIEW_LENGTH + 1})

@@ -20,6 +20,7 @@ from aureus.heartbeat import (
     TrustLevel,
     VisibilityScope,
 )
+from aureus.heartbeat.maintainer_commands import command_help, match_command_text
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +41,7 @@ HELP_TEXT = (
     f"  {COMMAND_STATE}  看{{pronoun}}此刻的状态\n"
     f"  {COMMAND_HALT} [原因]  急停：{{pronoun}}不再调用模型、不再回复，消息照常记录\n"
     f"  {COMMAND_RESUME}  解除急停\n"
-    f"  {COMMAND_QUIT}   关闭 Aureus\n"
-    f"  {COMMAND_HELP}   显示这段说明"
+    f"  {COMMAND_QUIT}   关闭 Aureus\n" + command_help()
 )
 STOP_SHORTCUTS = "\n  Ctrl+C 或结束输入  关闭 Aureus"
 WINDOW_SHORTCUTS = "\n  Ctrl+C 或关闭窗口  只关闭 CLI 窗口"
@@ -142,7 +142,7 @@ class TerminalChannel:
                 self._restart()
         elif command in QUIT_COMMANDS:
             self._request_stop("正在关闭……")
-        elif command.startswith("/"):
+        elif command.startswith("/") and match_command_text(text) is None:
             self._write_line(f"不认识命令 {text}。输入 {COMMAND_HELP} 看有哪些命令。")
         else:
             accepted = self._heartbeat.submit(

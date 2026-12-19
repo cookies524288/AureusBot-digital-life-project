@@ -20,6 +20,10 @@ class PageToolText(str):
     """Display a viewed page in full before it becomes eligible for history compaction."""
 
 
+class HistoryToolText(str):
+    """Keep retrieved originals in the current tool exchange, including paged reads (D433)."""
+
+
 class MemoryToolText(str):
     """随工具结果在进程内流转的正文来源；模型仍只收到字符串。"""
 
@@ -104,4 +108,6 @@ class ToolResultStore:
         )
         if isinstance(source, MemoryToolText):
             return source.visible(page, request.offset, end)
+        if isinstance(source, HistoryToolText):
+            return HistoryToolText(page)
         return page

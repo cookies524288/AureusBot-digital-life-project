@@ -140,3 +140,10 @@ def mark_inbox_discarded(
         current, inbox_discard_reason=reason, preserve_inbox_batch=preserve_batch
     )
     return True
+
+
+def cancel_requeue(host: Heartbeat, expected: _Thought) -> None:
+    """A later clear can retire a batch previously preserved for a handoff."""
+    current = _matching(host, expected)
+    if current is not None and current.preserve_inbox_batch:
+        host._thought = replace(current, preserve_inbox_batch=False)

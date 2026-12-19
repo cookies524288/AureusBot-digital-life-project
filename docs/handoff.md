@@ -8,10 +8,13 @@ On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424
 
 The maintainer accepted [3.267](tasks/3.267.md) (`90c5577e`, D432) on 2026-12-19. Keep the self-behavior timeline and working memory shared across sessions with the non-disclosure reminder.
 
-[3.268](tasks/3.268.md) (D433) is in progress. Verify exact maintainer commands, active group gating and persistent context clearing with fabricated messages.
+[3.268](tasks/3.268.md) (D433) implements a maintainer-only registry for `/help`, `/clear_soft`, `/clear_hard` and the existing QQ `/梗` command. 427 focused checks passed with a final seven-case command and QQ replay. Preserve the arrival-time group check and full route. Soft clear retains the rolling summary. Both clear commands preserve local history and self-behavior records.
+
+Separate pre-existing regressions on both 90c5577e and the current tree concern D432's 10-entry default (two cases in test_recall_integrity.py) and subagent task arguments visible in self-behavior (six cases in test_delegated_recall.py). See the task review.
 
 ## Pending observations
 
+- 3.268 awaits maintainer restart of the root `Aureus.exe`. Check help, quiet non-owner and unattended-group behavior, original-chat acknowledgements with the actual count, local history retention, and the different summary outcomes after a restart. The dictionary requires both plugin switches.
 - Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252.
 
 ## Previous 3.246 round closure

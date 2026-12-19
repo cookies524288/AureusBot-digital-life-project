@@ -65,7 +65,7 @@ from aureus.heartbeat.subagent_tools import (
     SubagentWebRequest,
     _ToolArguments,
 )
-from aureus.heartbeat.tool_result_store import ReadToolResult, ToolResultStore
+from aureus.heartbeat.tool_result_store import HistoryToolText, ReadToolResult, ToolResultStore
 from aureus.organs import OrganRequest, OrganResponse, ToolCall, ToolExchange, ToolResult
 from aureus.safety import CallRejectedError
 
@@ -825,7 +825,11 @@ async def dispatch_planner_tools[Recall](
                         elif isinstance(result, ChatRequest):
                             fetched = (await chat_lookup(result), None) if chat_lookup else None
                         elif isinstance(result, HistoryQuery):
-                            fetched = (await read_history(result), None) if read_history else None
+                            fetched = (
+                                (HistoryToolText(await read_history(result)), None)
+                                if read_history
+                                else None
+                            )
                         elif isinstance(result, date):
                             fetched = (
                                 (await preview_cleanup(result), None) if preview_cleanup else None
@@ -867,11 +871,12 @@ async def dispatch_planner_tools[Recall](
                 stop_after_queries = True
                 break
             finish_tool("completed")
+            outcome_text = "已查询，结果已交给规划器"
             evidence.append(
                 PlannerAction(
                     name,
                     "completed",
-                    "已查询，结果已交给规划器",
+                    outcome_text,
                     duration_ms=tool_entry.duration_ms if tool_entry else None,
                 )
             )
@@ -880,7 +885,9 @@ async def dispatch_planner_tools[Recall](
                 if subagent_dispatch.history_used is not None:
                     subagent_dispatch.history_used()
             content, recall_result = fetched
-            await _record_tool("completed", content)
+            # Chat originals must never become a second copy in shared self-behavior history.
+            detail = outcome_text if isinstance(content, HistoryToolText) else content
+            await _record_tool("completed", detail)
             if recall_result is not None:
                 recalled_results.append(recall_result)
             query_calls.append(call)

@@ -76,6 +76,7 @@ class FocusMemoryStore:
 
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
+        self.generation = 0
 
     def open(self) -> None:
         """创建独立精选记忆表。"""
@@ -135,9 +136,13 @@ class FocusMemoryStore:
         scope_label: str,
         now: datetime,
         seen_ids: Sequence[FocusItemKey | int] | None = None,
+        generation: int | None = None,
     ) -> None:
         """按原始编号幂等写入精选消息与审阅状态。"""
         with write_transaction(self.database_path, operation="focus_memory.items") as connection:
+            # A cancelled page review can still be waiting for the SQLite writer (D433).
+            if generation is not None and generation != self.generation:
+                return
             timestamp = now.isoformat()
             connection.executemany(
                 "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?, ?)",
@@ -145,6 +150,16 @@ class FocusMemoryStore:
             )
             if seen_ids:
                 self._mark_seen(connection, [_key(key) for key in seen_ids], timestamp)
+
+    @staticmethod
+    def clear_active(connection: sqlite3.Connection) -> None:
+        """Drop pending selections, preserving seen markers and summary evidence."""
+        connection.execute(
+            """DELETE FROM working_memory_focus_items AS item WHERE NOT EXISTS (
+                SELECT 1 FROM working_memory_focus_archive AS archive
+                WHERE archive.source_kind = item.source_kind AND archive.record_id = item.record_id
+            )"""
+        )
 
     def add_activity(
         self,

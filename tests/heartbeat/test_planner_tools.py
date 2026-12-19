@@ -19,6 +19,7 @@ from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
 from aureus.heartbeat.planning import ReplyLength
+from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.heartbeat.tool_result_store import PageToolText, ReadToolResult, ToolResultStore
@@ -846,6 +847,52 @@ async def test_qq_native_aborts_round_when_scope_revoked(revoke_before_execution
     assert actions[-1].action == "qq_send_face"
     assert actions[-1].status == "rejected"
     assert "会话已被抢占" in actions[-1].reason
+
+
+@pytest.mark.asyncio
+async def test_platform_history_and_its_pages_stay_in_the_tool_exchange() -> None:
+    text = "已读原文" * 400
+    calls = iter(
+        (
+            ToolCall("tool_search", "find", {"query": "旧消息"}),
+            ToolCall("read_platform_history", "history", {"limit": 5}),
+            ToolCall("read_tool_result", "page", {"result_id": "result-1", "offset": 1000}),
+            ToolCall("stop", "done", {}),
+        )
+    )
+    recorded: dict[str, str] = {}
+
+    async def planner(request: OrganRequest) -> OrganResponse:
+        call = next(calls)
+        if call.name == "stop":
+            assert json.loads(request.tool_history[-1].results[0].content)["content"] == text[1000:]
+        return OrganResponse("planner", "", tool_calls=(call,))
+
+    async def read_history(_query: HistoryQuery) -> str:
+        return text
+
+    async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
+        pytest.fail("Unexpected memory query")
+
+    async def record_activity(name: str, status: str, summary: str) -> None:
+        assert status == "completed"
+        recorded[name] = summary
+
+    await dispatch_planner_tools(
+        OrganRequest("planner", "查询历史"),
+        planner_tools(PlannerToolOptions(platform_history=True), slimming=True),
+        planner,
+        retrieve,
+        read_history=read_history,
+        subagent_dispatch=SubagentDispatch(record_activity=record_activity),
+        loop_config=PlannerToolLoopConfig(),
+        slimming=PlannerSlimmingConfig(),
+    )
+    assert "limit=5" in recorded["read_platform_history"]
+    assert "offset=1000" in recorded["read_tool_result"]
+    for name in ("read_platform_history", "read_tool_result"):
+        assert "成功：已查询，结果已交给规划器" in recorded[name]
+        assert "已读原文" not in recorded[name]
 
 
 @pytest.mark.asyncio

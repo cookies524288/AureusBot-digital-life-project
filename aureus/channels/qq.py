@@ -31,6 +31,7 @@ from aureus.heartbeat import (
     mentions_bot,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.maintainer_commands import match_command
 
 from .gif_normalize import AnimatedMediaCache, normalize_animated_for_qq
 from .onebot import (
@@ -244,14 +245,14 @@ class QQChannel:
             perception = replace(perception, mentioned=True)
         # 临时来源可能没有有效群号；解码为普通回址前的原始标志也要核对。
         if (
-            self._config.allowed_group_id is not None
-            and route.kind == "private"
+            route.kind == "private"
             and route.temporary_group_id is None
             and (
                 (not notice and payload.get("sub_type") not in (None, "friend", "normal"))
                 or payload.get("temp_source") not in (None, -1)
                 or payload.get("group_id") is not None
             )
+            and (self._config.allowed_group_id is not None or match_command(perception) is not None)
         ):
             return
         if not self._allows_route(route):
@@ -949,9 +950,7 @@ class QQChannel:
                     target_role = await self.desktop.member_role(
                         socket, key, target, require_other=True
                     )
-                    if target_role == "owner" or (
-                        target_role == "admin" and bot_role != "owner"
-                    ):
+                    if target_role == "owner" or (target_role == "admin" and bot_role != "owner"):
                         raise OneBotError("没有权限对群主或管理员执行此操作。")
                     if action.kind == "group_ban":
                         if not 0 <= action.duration_seconds <= 2_592_000:

@@ -46,6 +46,7 @@ from aureus.heartbeat.inbox_projection import (
 )
 from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.maintainer_commands import execute_command, match_command
 from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
@@ -406,8 +407,16 @@ async def _take_in_perceptions(
     remember_heard = (self._diary is not None and self._diary.config.enabled) or (
         self._persona_growth is not None and self._persona_growth.config.enabled
     )
+    cleared_inbox: set[int] = set()
     for _ in range(len(self._pending)):
         perception, inbox_message = self._pending[0]
+        if inbox_message is not None and inbox_message.id in cleared_inbox:
+            self._pending.popleft()
+            continue
+        if command := match_command(perception):
+            self._pending.popleft()
+            cleared_inbox.update(await execute_command(self, command, perception, inbox_message))
+            continue
         message_residence = (
             residence
             if residence is not None
@@ -555,7 +564,9 @@ async def _take_in_perceptions(
                 self._last_user_contact_at = record.timestamp
             await self._initiative.note_user_message_async(record.timestamp, original=inbox_message)
     if heard_ids and inbox is not None:
-        await inbox.store.async_note_heard(heard_ids)
+        await inbox.store.async_note_heard(
+            [item for item in heard_ids if item not in cleared_inbox]
+        )
     if received_for_residence and inbox is not None and inbox.residence is residence:
         inbox.renew(self._clock.now())
 

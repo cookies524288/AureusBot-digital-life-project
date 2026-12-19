@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -51,6 +52,7 @@ from aureus.heartbeat.pseudo_cli import (
 )
 from aureus.heartbeat.pseudo_cli_context import model_context_text
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.social_observer import social_scope
 from aureus.organs import OrganRequest
 from aureus.organs.topology import resolve_task_organ
@@ -114,6 +116,30 @@ class PlannerNavigation:
         self.page_index = self.page_hops = self.pending_newer_count = 0
         self.page_anchor = None
         self.last_scroll_note = None
+
+    async def refresh_after_clear(self, key: ConversationKey) -> None:
+        """Invalidate frozen prompts and reproject only the cleared foreground chat."""
+        self.continuation = None
+        snapshot = self.host.pseudo_cli_snapshot()
+        if self.current is not None and self.current.key == key:
+            self._reset_page()
+            self._platform_anchors.clear()
+            try:
+                page = await self.conversation_page(key)
+            except sqlite3.Error:
+                # The reset already committed. Intake still needs its IDs to retire queued rows.
+                logger.exception("工作记忆已清除，刷新当前会话视野失败")
+                self.host.set_pseudo_cli_snapshot(None)
+                return
+            self.render_page(page, self._page_title, self._page_tools, reset_context=True)
+            return
+        if snapshot is not None:
+            snapshot = (
+                None
+                if self.current is None and snapshot.mode == "in_conversation"
+                else replace(snapshot, model_context_text="")
+            )
+        self.host.set_pseudo_cli_snapshot(snapshot)
 
     def begin_round(self) -> None:
         """重置当前会话在新 Planner 轮次内的翻页计数。"""
@@ -214,11 +240,12 @@ class PlannerNavigation:
             TimelineQuery(
                 event_type=EVENT_MESSAGE,
                 metadata={"channel": WEB_CHANNEL_NAME},
+                without_metadata=(INTERNAL_REPLY_RECORD,),
                 latest=True,
                 limit=1,
             )
         )
-        last = records[-1] if records else None
+        last = await host._conversation.chat_history.project(records[-1]) if records else None
         return PlatformConversationEntry(
             WEB_KEY,
             host._identity.user.name,
@@ -458,11 +485,11 @@ class PlannerNavigation:
                     before_id=before,
                 )
             )
-            for row in reversed(records):
-                if record_route(row) is not None:
-                    continue
-                projected = await self.host._conversation.chat_history.project(row)
-                if projected is not None and projected.event_type == EVENT_MESSAGE:
+            page = await self.host._conversation.chat_history.project_many(
+                [row for row in records if record_route(row) is None]
+            )
+            for projected in reversed(page):
+                if projected.event_type == EVENT_MESSAGE:
                     newest.append(projected)
                     if len(newest) > limit:
                         break
@@ -485,7 +512,12 @@ class PlannerNavigation:
         )
 
     def render_page(
-        self, page: ViewportPage, title: str, tools: tuple[PlannerTool, ...]
+        self,
+        page: ViewportPage,
+        title: str,
+        tools: tuple[PlannerTool, ...],
+        *,
+        reset_context: bool = False,
     ) -> PseudoCliSnapshot:
         """使用本次真实工具目录发布模型窗口。"""
         self._page_title = title
@@ -500,7 +532,7 @@ class PlannerNavigation:
             timezone=self.host._timezone,
         )
         previous = self.host.pseudo_cli_snapshot()
-        if previous is not None:
+        if not reset_context and previous is not None:
             snapshot = replace(snapshot, model_context_text=previous.model_context_text)
         self.host.set_pseudo_cli_snapshot(snapshot)
         return snapshot

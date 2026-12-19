@@ -131,6 +131,17 @@ class FakeOneBot:
             if request["action"] == "get_group_info":
                 await self.send(remote, **response, data={"group_name": "合成群"})
                 continue
+            if request["action"] == "get_group_member_info":
+                params = request["params"]
+                group = params["group_id"]
+                assert group.isdecimal() and int(group) > 0
+                assert params == {"group_id": group, "user_id": str(ACCOUNT), "no_cache": True}
+                await self.send(
+                    remote,
+                    **response,
+                    data={"group_id": group, "user_id": ACCOUNT, "role": "member"},
+                )
+                continue
             if request["action"] == "get_group_list":
                 await self.send(
                     remote,

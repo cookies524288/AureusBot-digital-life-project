@@ -143,6 +143,13 @@ class FocusMemory:
         self._compact_lock = asyncio.Lock()
         self._nightly_reflection = ""
 
+    def invalidate_pending(self) -> None:
+        """Prevent work started before a maintainer clear from refilling the pool."""
+        self.store.generation += 1
+        self._checked_revision = None
+        self._compact_retry_at = None
+        self._selection_retry_at = None
+
     async def compact(
         self,
         capacity: int,
@@ -157,6 +164,7 @@ class FocusMemory:
         """Compact pending originals first, or rebuild the last invalidated batch (D414)."""
         if capacity <= retain:
             return ()
+        generation = self.store.generation
         async with self._compact_lock:
             if self._compact_retry_at is not None and now < self._compact_retry_at:
                 return ()
@@ -216,7 +224,10 @@ class FocusMemory:
                 if not content.strip():
                     self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
                     return ()
-                if await self._revision() != outcome.revision:
+                if (
+                    await self._revision() != outcome.revision
+                    or generation != self.store.generation
+                ):
                     if archive_id is not None:
                         self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
                     return ()
@@ -260,6 +271,7 @@ class FocusMemory:
         """并行筛选当前页未审消息，只保存页内存在的编号。"""
         if self._selection_retry_at is not None and now < self._selection_retry_at:
             return
+        generation = self.store.generation
         keys = [focus_record_key(record) for record in records]
         unseen = set(await asyncio.to_thread(self.store.unseen, keys))
         pending = [record for record in records if focus_record_key(record) in unseen]
@@ -295,6 +307,7 @@ class FocusMemory:
             scope_label=scope_label,
             now=now,
             seen_ids=list(unseen),
+            generation=generation,
         )
 
     async def record_rule_items(
@@ -315,6 +328,7 @@ class FocusMemory:
             scope_label=scope_label,
             now=now,
             seen_ids=[focus_record_key(record) for record in records],
+            generation=self.store.generation,
         )
 
     async def record_activity(
@@ -346,6 +360,8 @@ class FocusMemory:
             return "", None
         latest = summaries[-1]
         metadata = json.loads(latest["metadata"])
+        if metadata.get("cleared"):
+            return "", None
         current = (
             metadata["revision"] == revision if "revision" in metadata else revision in (None, 0)
         )

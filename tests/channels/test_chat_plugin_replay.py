@@ -15,6 +15,7 @@ from aureus.feedback import Outcome
 from aureus.feedback.store import SELF_TALK_CONTINUATION
 from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.memory.meme_catalog import MemeCatalog
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import TimelineQuery, VisibilityScope
@@ -172,6 +173,21 @@ async def test_explicit_meme_command_uses_original_chat_without_model(
         catalog = MemeCatalog(replay.core.paths.database_file)
         catalog.configure(True, False)
         catalog.refresh(clock, transport=release(upstream("月亮扳手"), []))
+        host = replay.core.heartbeat
+        channel = replay.core.qq
+        owner = replay.core.people.find("web", "local")
+        inbox = replay.core.inbox_store
+        assert owner is not None and channel is not None and inbox is not None
+        replay.core.people.bind_verified_account(owner, "qq", "2503", None)
+        key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
+        missed = event(5258, 2503, "/梗 月亮扳手", group=GROUP)
+        await channel._receive(missed)
+        host._navigation.current = PlatformConversationEntry(key, "当前群")
+        await channel._receive(event(5257, 2503, "/梗 /aureus-link synthetic", group=GROUP))
+        await channel._receive(missed)
+        await channel._receive(event(5259, 2504, "/梗 月亮扳手", group=GROUP))
+        await channel._receive(event(5260, 2504, "/梗 月亮扳手"))
+        assert not inbox.list_conversations() and not host._pending
         command = event(5261, 2503, "/梗 月亮扳手", group=GROUP)
         await replay.fake.send(replay.remote, **command)
         sent = await asyncio.wait_for(replay.fake.messages.get(), 3)
@@ -186,8 +202,9 @@ async def test_explicit_meme_command_uses_original_chat_without_model(
         assert replay.accepted.empty() and replay.fake.messages.empty()
         assert not replay.planner.calls and not replay.replyer.calls
         catalog.configure(False, False)
-        await replay.receive(event(5263, 2503, "/梗 月亮扳手", group=GROUP))
-        assert replay.fake.messages.empty()
+        await channel._receive(event(5263, 2503, "/梗 月亮扳手", group=GROUP))
+        assert not channel._sending and not host._pending
+        assert replay.accepted.empty() and replay.fake.messages.empty()
 
 
 @pytest.fixture

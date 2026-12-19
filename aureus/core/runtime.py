@@ -79,7 +79,6 @@ from aureus.heartbeat.deps import (
     HeartbeatSocialDeps,
 )
 from aureus.heartbeat.diary_runner import DiaryTracker
-from aureus.heartbeat.heartbeat_channels import is_meme_command
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import InboxStore
@@ -88,6 +87,7 @@ from aureus.heartbeat.language_runner import (
     learning_evidence_current,
     previous_language_scope,
 )
+from aureus.heartbeat.maintainer_commands import accept_qq_command, match_command
 from aureus.heartbeat.platform_directory import DirectoryUnavailableError
 from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
@@ -636,15 +636,20 @@ def open_core(
                 person = people.find(QQ_CHANNEL_NAME, account)
                 return person is not None and person.is_user
 
-            def consume_qq_link(perception: Perception) -> bool:
+            def consume_qq_command(perception: Perception) -> bool:
                 assert perception.route is not None
-                return link.receive(
+                # Consume even embedded link challenges before parsing dictionary arguments.
+                if link.receive(
                     perception.sender_id,
                     perception.content,
                     is_direct=(
                         perception.route.kind == "private"
                         and perception.route.temporary_group_id is None
                     ),
+                ):
+                    return True
+                return match_command(perception) is not None and not accept_qq_command(
+                    heartbeat, perception
                 )
 
             qq = QQChannel(
@@ -652,7 +657,7 @@ def open_core(
                 token,
                 heartbeat,
                 is_qq_owner,
-                consume_qq_link,
+                consume_qq_command,
                 test_group=qq_test_group,
                 inbox_store=inbox_store,
                 on_inbox_message=heartbeat.on_inbox_message,
@@ -664,7 +669,7 @@ def open_core(
                 allows_emoji_delivery=heartbeat.allows_emoji_delivery,
                 bot_names=heartbeat.bot_names,
             )
-            qq.archive_command = partial(is_meme_command, heartbeat)
+            qq.archive_command = lambda source: match_command(source) is not None
             if runtime.qq.inbox_media_enabled:
                 qq.attachments.archive = InboxMediaArchive(
                     paths.database_file,

@@ -115,7 +115,7 @@ class ChatPluginTools:
         """是否有待定时项，或定时项正在写入。"""
         return self._next_due != float("inf") or self._timed_lock.locked()
 
-    def permitted(self, source: Perception, *, archived_command: bool = False) -> bool:
+    def permitted(self, source: Perception) -> bool:
         """核对渠道、权限、发送者与仍可读的入站原件。"""
         route = source.route
         if (
@@ -129,12 +129,10 @@ class ChatPluginTools:
         key = ConversationKey.from_perception(source)
         if not self.allows(key):
             return False
-        original = self.inbox.find_platform_message(
-            key, route.message_id, archived_command=archived_command
-        )
+        original = self.inbox.find_platform_message(key, route.message_id)
         return (
             original is not None
-            and original.direction == ("archived" if archived_command else "incoming")
+            and original.direction == "incoming"
             and original.perception.sender_id == source.sender_id
             and original.perception.trust is source.trust
             and original.perception.visibility is source.visibility
@@ -183,22 +181,9 @@ class ChatPluginTools:
             names.append("owner_nudge")
         return tuple(names)
 
-    def meme_command(self, source: Perception) -> str | None:
-        """只识别启用插件收到的独立文本命令，分享和引用内的正文不触发。"""
-        parts = source.content.split(maxsplit=1)
-        if (
-            not parts
-            or parts[0] != "/梗"
-            or source.route is None
-            or source.route.temporary_group_id
-            or source.attachments
-            or source.quoted_message_id
-            or any(item.kind != "text" for item in source.components)
-            or not self.config.chat_meme_lookup_enabled
-            or not self._meme_catalog.status().enabled
-        ):
-            return None
-        return parts[1].strip() if len(parts) == 2 else ""
+    def meme_command_enabled(self) -> bool:
+        """Keep the explicit dictionary command behind both plugin switches."""
+        return self.config.chat_meme_lookup_enabled and self._meme_catalog.status().enabled
 
     async def meme_result(self, query: str) -> str:
         """共用维护者配置、本地词库和已启用的公共镜像。"""

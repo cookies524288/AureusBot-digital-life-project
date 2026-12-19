@@ -26,7 +26,7 @@ from aureus.common.sqlite import enable_wal, open_connection, write_connection, 
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.timeline.events import EVENT_REPLY_DELIVERED
 from aureus.timeline.models import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
-from aureus.timeline.platform_history import LegacyPlatformHistory
+from aureus.timeline.platform_history import CLEARED_CHAT_IDS, LegacyPlatformHistory
 
 logger = logging.getLogger(__name__)
 
@@ -684,6 +684,33 @@ class TimelineDatabase:
             (json.dumps(list(identifiers)),),
         )
         return [self._record_from_row(row) for row in rows]
+
+    @staticmethod
+    def local_chat_window(
+        connection: sqlite3.Connection, channel: str, limit: int
+    ) -> frozenset[int]:
+        """Select the most recent visible local messages in the clear transaction."""
+        rows = connection.execute(
+            f"""SELECT id FROM timeline
+                WHERE event_type IN ('message', :receipt) AND visibility = :scope
+                  AND json_valid(metadata) AND json_extract(metadata, '$.channel') = :channel
+                  AND json_type(metadata, '$.outbox_internal') IS NULL
+                  AND id NOT IN ({CLEARED_CHAT_IDS})
+                ORDER BY id DESC LIMIT :limit""",
+            {
+                "receipt": EVENT_REPLY_DELIVERED,
+                "scope": VisibilityScope.USER_ONLY,
+                "channel": channel,
+                "after": 0,
+                "limit": limit,
+            },
+        )
+        return frozenset(row[0] for row in rows)
+
+    def cleared_chat_ids(self, first_id: int) -> frozenset[int]:
+        """Read local chat exclusions relevant to a bot-facing page, leaving history intact."""
+        rows = self._connection().execute(CLEARED_CHAT_IDS, {"after": first_id})
+        return frozenset(row[0] for row in rows)
 
     def find_inbox_message(self, inbox_message_id: int) -> TimelineRecord | None:
         """按收件箱序号取已写入的时间线消息；只读，走表达式索引。"""

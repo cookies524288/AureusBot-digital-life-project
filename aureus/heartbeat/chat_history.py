@@ -2,8 +2,10 @@
 
 import json
 from collections.abc import Callable, Sequence
+from sqlite3 import Connection
 
 from aureus.common.qq_names import qq_sender_label
+from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,
     EVENT_MESSAGE,
@@ -17,7 +19,7 @@ from aureus.heartbeat.inbox_queries import (
     legacy_attachment_placeholders,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
-from aureus.heartbeat.perception import TrustLevel
+from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
     RECONCILED_REPLY,
@@ -38,6 +40,20 @@ CHAT_EVENTS = (EVENT_MESSAGE, *REPLY_DELIVERY_EVENTS)
 # Per-record attachment positions, never inferred from human-authored text.
 RENDERED_ATTACHMENTS = "rendered_attachment_positions"
 type _Originals = dict[tuple[ConversationKey, str], InboxMessage]
+_LOCAL_CHANNELS = (WEB_CHANNEL_NAME, "terminal")
+
+
+def clear_chat_window(
+    connection: Connection, source: Perception, *, before_id: int | None, limit: int
+) -> frozenset[int]:
+    """Return the hidden originals for the checkpoint in the same write transaction."""
+    if source.channel == "qq" and before_id is not None:
+        return InboxStore.archive_chat_window(
+            connection, ConversationKey.from_perception(source), before_id, limit
+        )
+    if source.channel in _LOCAL_CHANNELS and before_id is None:
+        return TimelineDatabase.local_chat_window(connection, source.channel, limit)
+    raise ValueError("无效的聊天记录清除来源或边界")
 
 
 def record_route(record: TimelineRecord) -> ConversationKey | None:
@@ -228,9 +244,24 @@ class ChatHistory:
 
     async def project_many(self, records: Sequence[TimelineRecord]) -> list[TimelineRecord]:
         """在读线程一次取齐允许的原件，回到核心循环按输入顺序复核权限。"""
+        first_local = min(
+            (
+                row.id
+                for row in records
+                if row.event_type in CHAT_EVENTS and row.metadata.get("channel") in _LOCAL_CHANNELS
+            ),
+            default=None,
+        )
+        hidden = (
+            await self.timeline.async_read(self.timeline.cleared_chat_ids, first_local)
+            if first_local is not None
+            else frozenset()
+        )
         requests: list[tuple[ConversationKey, str]] = []
         candidates: list[tuple[TimelineRecord, ConversationKey | None]] = []
         for record in records:
+            if record.id in hidden and record.metadata.get("channel") in _LOCAL_CHANNELS:
+                continue
             key = record_route(record) if record.event_type in CHAT_EVENTS else None
             if key is not None:
                 reaction = record.metadata.get("qq_social_notice") == "reaction"
