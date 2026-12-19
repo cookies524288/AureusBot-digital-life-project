@@ -1,0 +1,222 @@
+"""Check the actual platform originals behind a delegate after D433 clears."""
+
+import asyncio
+import json
+import sqlite3
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat import Heartbeat
+from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.memory_clear import clear_working_memory
+from aureus.identity import Identity
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.safety import EmergencyStop, PermissionChecker
+from aureus.timeline import TimelineDatabase
+from tests.heartbeat.test_platform_history_tools import KEY, NOW, perception, record_legacy
+from tests.heartbeat.test_recall_continuation import _STOP, _history
+from tests.prompt_assertions import dialogue_text
+
+_ORIGINAL = "selected private source"
+_SUMMARY = f"child conclusion about {_ORIGINAL}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("change", "queued", "working", "usable"),
+    [
+        ("soft", False, True, False),
+        ("hard", False, True, False),
+        ("soft", True, True, False),
+        ("hard", True, True, False),
+        ("soft", False, False, False),
+        ("hard", True, False, False),
+        ("outgoing", False, True, False),
+        ("recall", False, True, False),
+        ("none", False, True, True),
+        ("other_chat", False, True, True),
+        ("other_ids", True, True, True),
+        ("newer", False, True, True),
+        ("empty", True, True, True),
+        ("rollback", False, True, True),
+        ("legacy", False, True, True),
+    ],
+)
+async def test_delegated_history_checks_only_returned_inbox_originals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+    queued: bool,
+    working: bool,
+    usable: bool,
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "history.db"
+    store = InboxStore(path, clock)
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    stop = EmergencyStop(tmp_path / "stop", clock)
+    started, release = asyncio.Event(), asyncio.Event()
+    parents: list[OrganRequest] = []
+    phase = "dispatch"
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "subagent":
+                if not request.tool_history:
+                    read = ToolCall("read_platform_history", "read", {"keyword": "selected"})
+                    return OrganResponse(request.organ_id, "", tool_calls=(read,))
+                [row] = json.loads(_history(request))["messages"]
+                assert row["source"] == ("timeline" if change == "legacy" else "inbox")
+                assert row["content"] == _ORIGINAL
+                started.set()
+                await release.wait()
+                return OrganResponse(request.organ_id, _SUMMARY)
+            parents.append(request)
+            if phase == "dispatch" and not request.tool_history:
+                action = ToolCall("subagent", "delegate", {"task": "inspect the earlier exchange"})
+            elif phase == "status" and not request.tool_history:
+                action = ToolCall("subagent_status", "check", {"task_id": "sa-1"})
+                if not usable:
+                    later = ToolCall("subagent", "later", {"task": "must never start"})
+                    return OrganResponse(request.organ_id, "", tool_calls=(action, later))
+            else:
+                action = _STOP
+            return OrganResponse(request.organ_id, "", tool_calls=(action,))
+
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=Identity.model_validate(
+            {
+                "facts": {"name": "test", "birthday": "2026-11-24"},
+                "user": {"name": "test user", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "persona": {"immutable": "synthetic"},
+            }
+        ),
+        config=HeartbeatConfig(
+            message_debounce_mode="off",
+            planner_message_steering=False,
+            planner_subagent_enabled=True,
+            planner_subagent_async_enabled=True,
+            working_memory_enabled=working,
+            working_memory_capacity=2,
+            working_memory_retain=1,
+        ),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _message: None)
+    heart.set_inbox_route_filter(lambda key: key == KEY)
+    try:
+        key = replace(KEY, recipient_id="other") if change == "other_chat" else KEY
+
+        def archive_command() -> int:
+            command = store.archive(
+                command_source, sender_name="", conversation_name="", notice=False
+            )
+            assert command is not None
+            return command.id
+
+        command_source = perception(
+            key, "clear", "/clear_hard" if change == "hard" else "/clear_soft"
+        )
+        if change == "newer":
+            assert store.add(perception(KEY, "before", "earlier")) is not None
+        boundary = archive_command() if change in {"newer", "empty"} else None
+        if change == "legacy":
+            record_legacy(timeline, KEY, "legacy", _ORIGINAL)
+        text = "unrelated inbox row" if change == "legacy" else _ORIGINAL
+        original = perception(KEY, "source", text)
+        if change == "outgoing":
+            item = store.add_delivered(replace(original, sender_id="bot"), sender_name="bot")
+        else:
+            item = store.add(original)
+        assert item is not None
+        store.mark_read([item.id])
+        if change == "legacy":
+            legacy = timeline.get(item.id)
+            assert legacy is not None and legacy.content == _ORIGINAL
+        if change == "other_ids":
+            for i in range(2):
+                extra = store.add(perception(KEY, f"later-{i}", "later"))
+                assert extra is not None
+                store.mark_read([extra.id])
+        if key != KEY:
+            assert store.add(perception(key, "other", "elsewhere")) is not None
+        if boundary is None:
+            boundary = archive_command()
+        heart.wake_up()
+        heart.submit(perception(KEY, "now", "look up the history"))
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(parents) == 2
+        await asyncio.wait_for(started.wait(), timeout=3)
+        manager = heart._subagent_manager
+        assert manager is not None
+        [pending] = manager._tasks.values()
+        if queued:
+            release.set()
+            await asyncio.wait_for(pending, timeout=3)
+            assert len(heart._subagent_callbacks) == 1
+
+        before = store.global_history_revision()
+        if change == "recall":
+            store.mark_recalled(KEY, "source")
+        elif change == "rollback":
+
+            def fail(_connection: sqlite3.Connection) -> None:
+                raise sqlite3.OperationalError("synthetic rollback")
+
+            monkeypatch.setattr(heart.focus_memory_store, "clear_active", fail)
+            with pytest.raises(sqlite3.OperationalError, match="synthetic rollback"):
+                await clear_working_memory(heart, command_source, before_id=boundary, hard=True)
+            assert store.get_message_by_id(item.id) is not None
+        elif change != "none":
+            ids = await clear_working_memory(
+                heart,
+                command_source,
+                before_id=boundary,
+                hard=change == "hard",
+            )
+            assert (item.id in ids) == (not usable or change == "legacy")
+            assert bool(ids) == (change != "empty")
+            assert store.global_history_revision() == before
+            assert (item.id in store.get_messages_by_ids([item.id])) == (item.id not in ids)
+            assert item.id in {m.id for m in store.list_messages(KEY, visible_to_user=True)}
+
+        parents.clear()
+        phase = "callback"
+        release.set()
+        await asyncio.wait_for(pending, timeout=3)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert not heart._subagent_callbacks
+        assert len(parents) == int(usable)
+        if usable:
+            assert _SUMMARY in dialogue_text(parents[0])
+        snapshot = manager.snapshot()
+        [record] = snapshot["recent"]
+        assert record["status"] == ("completed" if queued or usable else "cancelled")
+        assert _ORIGINAL not in str(snapshot)
+        parents.clear()
+        phase = "status"
+        heart.submit(perception(KEY, "later", "check the task"))
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(parents) == (2 if usable else 1)
+        assert len(manager.snapshot()["recent"]) == 1
+        assert any(_SUMMARY in _history(request) for request in parents) == usable
+        assert all(_SUMMARY not in dialogue_text(request) for request in parents)
+    finally:
+        release.set()
+        await heart.shut_down()
+        timeline.close()

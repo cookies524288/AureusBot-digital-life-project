@@ -106,6 +106,7 @@ class _DelegatedRecall:
     inherited: tuple[RecallEvidence, ...] = field(repr=False)
     jargon: tuple[LanguageEntry, ...] = field(repr=False)
     working_revision: int | None = None
+    history_ids: set[int] = field(default_factory=set, repr=False)
 
     @property
     def recall(self) -> tuple[RecallEvidence, ...]:
@@ -126,6 +127,7 @@ class _RoundRecall:
     expressions: list[LanguageEntry] = field(default_factory=list, repr=False)
     retained: tuple[RecallEvidence, ...] = field(default=(), repr=False)
     remembered: set[str] = field(default_factory=set)
+    history_ids: set[int] = field(default_factory=set, repr=False)
 
     def track(self, hits: Sequence[MemoryHit]) -> None:
         """Keep each selected source version once, including across tool calls."""
@@ -140,9 +142,14 @@ class _RoundRecall:
     def delegate(self, job: "_ReplyJob") -> tuple["_RoundRecall", _DelegatedRecall]:
         """Track the child's own queries without retaining the parent prompt or job."""
         child = _RoundRecall(
-            seen=self.seen.copy(), jargon=self.jargon.copy(), retained=self.retained
+            seen=self.seen.copy(),
+            jargon=self.jargon.copy(),
+            retained=self.retained,
+            history_ids=self.history_ids.copy(),
         )
         previous = job.planner_continuation
+        if previous is not None:
+            child.history_ids.update(previous.history_ids)
         return child, _DelegatedRecall(
             job.session_scope,
             job.summary_scope,
@@ -150,6 +157,7 @@ class _RoundRecall:
             (*previous.recall, *self.retained) if previous else self.retained,
             (*previous.jargon, *self.jargon) if previous else tuple(self.jargon),
             job.original_revision(),
+            child.history_ids,
         )
 
     def include(self, source: _DelegatedRecall | None) -> None:
@@ -159,6 +167,7 @@ class _RoundRecall:
                 if batch not in self.retained:
                     self.retained = (*self.retained, batch)
             self.jargon.extend(entry for entry in source.jargon if entry not in self.jargon)
+            self.history_ids.update(source.history_ids)
 
     def for_adoption(self, job: "_ReplyJob") -> "_RoundRecall | None":
         """Keep only the sources selected for the draft, without the job or tool history."""
@@ -192,13 +201,16 @@ def _carry_recall(
             batch = RecallEvidence(job.session_scope, job.summary_scope, tuple(queries.seen))
             evidence = (*evidence, batch)
     jargon = previous.jargon if previous else ()
+    history_ids = previous.history_ids if previous else frozenset()
     if recall is not None:
         evidence = (*evidence, *recall.retained)
         jargon = tuple(dict.fromkeys((*jargon, *recall.jargon)))
+        history_ids = history_ids.union(recall.history_ids)
     continuation = replace(
         plan.continuation,
         recall=evidence,
         jargon=jargon,
+        history_ids=history_ids,
         working_revision=job.original_revision()
         if job
         else (previous.working_revision if previous else None),

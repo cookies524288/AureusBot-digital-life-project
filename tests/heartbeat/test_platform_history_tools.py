@@ -345,6 +345,38 @@ def test_history_uses_scoped_read_watermark_and_separate_legacy_cursor(tmp_path:
         timeline.close()
 
 
+def test_history_ids_match_the_bounded_page(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    database = tmp_path / "history.db"
+    store, timeline = InboxStore(database, clock), TimelineDatabase(database, clock)
+    timeline.open()
+    try:
+        history = PlatformHistory(store, timeline.platform_history, clock)
+        record_legacy(timeline, KEY, "legacy", "legacy result")
+        rows = []
+        for label, text in (("old", "old"), ("long", "x" * MAX_RECALL_CHARS), ("new", "new")):
+            row = store.add(perception(KEY, label, text))
+            assert row is not None
+            rows.append(row.id)
+        store.mark_read(rows)
+        old, long, new = rows
+        for query, expected in (
+            (HistoryQuery(1, None, None), {new}),
+            (HistoryQuery(20, None, None), {new}),
+            (HistoryQuery(20, None, HistoryBoundary("inbox", new)), {long}),
+            (HistoryQuery(20, None, HistoryBoundary("inbox", long)), {old}),
+            (HistoryQuery(20, "legacy", None), set()),
+            (HistoryQuery(20, "absent", None), set()),
+        ):
+            ids: set[int] = set()
+            page = history.read(KEY, VISIBILITY, query, inbox_ids=ids)
+            assert page == history.read(KEY, VISIBILITY, query)
+            shown = json.loads(page)["messages"]
+            assert ids == {row["id"] for row in shown if row["source"] == "inbox"} == expected
+    finally:
+        timeline.close()
+
+
 def test_history_days_filters_both_sources_before_paging(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     database = tmp_path / "history.db"

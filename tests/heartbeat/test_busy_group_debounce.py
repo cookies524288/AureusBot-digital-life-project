@@ -1114,9 +1114,11 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
         key: ConversationKey,
         visibility: VisibilityScope,
         query: HistoryQuery,
+        *,
+        inbox_ids: set[int] | None = None,
     ) -> str:
         queries.append(query.keyword)
-        return read(history, key, visibility, query)
+        return read(history, key, visibility, query, inbox_ids=inbox_ids)
 
     monkeypatch.setattr(PlatformHistory, "read", observe_read)
 
