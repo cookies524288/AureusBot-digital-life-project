@@ -24,7 +24,7 @@ from aureus.heartbeat.initiative import USER_TARGET, InitiativeDecision, Initiat
 from aureus.heartbeat.initiative_history import InitiativeHistory, read_initiative_histories
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planning import InitiativePlan
-from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, DeliveryStamp
 from aureus.organs import OrganResponse
 from aureus.timeline import (
     ActorType,
@@ -35,6 +35,10 @@ from aureus.timeline import (
 )
 
 logger = logging.getLogger(__name__)
+
+InitiativeSend = Callable[
+    [Perception, TimelineRecord, Callable[[DeliveryStamp | None], None], Callable[[], None]], None
+]
 
 
 class InitiativeTracker:
@@ -187,16 +191,20 @@ class InitiativeTracker:
             },
         )
 
-    def _note_recorded(self, message: TimelineRecord) -> None:
-        """消息已落盘就占次数并等待，发送失败也占用（D78）。"""
-        key = target_key(message.metadata)
-        self._messages.setdefault(key, {})[message.id] = message
+    def _note_recorded(self, message: TimelineRecord, *, wait_for_receipt: bool = False) -> None:
+        """Charge the attempt at append time even if delivery later fails (D78)."""
         count = self.state.contacts_today
         day = self._calendar.day_of(message.timestamp)
         if self._day != day:
             count = 0
             self._day = day
         self.state = replace(self.state, contacts_today=count + 1)
+        if not wait_for_receipt:
+            self._wait_for_answer(message)
+
+    def _wait_for_answer(self, message: TimelineRecord) -> None:
+        key = target_key(message.metadata)
+        self._messages.setdefault(key, {})[message.id] = message
         self._update_target(key, pending_since=message.timestamp)
 
     async def _record_expectation(self, message: TimelineRecord) -> int | None:
@@ -256,7 +264,7 @@ class InitiativeTracker:
         response: OrganResponse | None,
         target: Perception | None,
         parts: tuple[str, ...],
-        send: Callable[[Perception, TimelineRecord, Callable[[], None], Callable[[], None]], None],
+        send: InitiativeSend,
         failure: str,
         defer: Callable[[Callable[[], Awaitable[None]]], None],
     ) -> int | None:
@@ -297,21 +305,22 @@ class InitiativeTracker:
                     },
                 )
                 metadata["message_id"] = message.id
-                self._note_recorded(message)
+                wait_for_receipt = target.channel == "qq"
+                self._note_recorded(message, wait_for_receipt=wait_for_receipt)
 
                 immediate: bool | None = None
                 sending = True
 
-                def finish(*, sent: bool) -> None:
+                def finish(*, sent: bool, stamp: DeliveryStamp | None = None) -> None:
                     nonlocal immediate
                     if sending:
                         immediate = sent
-                    elif sent:
+                    elif sent or wait_for_receipt:
 
                         async def write_result() -> None:
                             task = asyncio.create_task(
-                                self._write_delivery_result(message, metadata, True),
-                                name="aureus-initiative-sent",
+                                self._write_delivery_result(message, metadata, sent, stamp),
+                                name="aureus-initiative-delivery",
                             )
                             await wait_for_cleanup(task)
 
@@ -319,7 +328,12 @@ class InitiativeTracker:
                     else:
                         self._record_considered_sync(self._delivery_details(metadata, False, None))
 
-                send(target, message, lambda: finish(sent=True), lambda: finish(sent=False))
+                send(
+                    target,
+                    message,
+                    lambda stamp: finish(sent=True, stamp=stamp),
+                    lambda: finish(sent=False),
+                )
                 sending = False
             except Exception:
                 self.failed = True
@@ -342,10 +356,26 @@ class InitiativeTracker:
         return None
 
     async def _write_delivery_result(
-        self, message: TimelineRecord, metadata: dict[str, Any], sent: bool
+        self,
+        message: TimelineRecord,
+        metadata: dict[str, Any],
+        sent: bool,
+        stamp: DeliveryStamp | None = None,
     ) -> None:
         if sent:
-            now = self._clock.now() if self._clock is not None else message.timestamp
+            if stamp is not None:
+                # This is only the live window. Keep the persisted attempt unchanged.
+                now = stamp.at
+                self._wait_for_answer(
+                    message.model_copy(
+                        update={
+                            "timestamp": now,
+                            "metadata": {**message.metadata, "inbox_water": stamp.inbox_water},
+                        }
+                    )
+                )
+            else:
+                now = self._clock.now() if self._clock is not None else message.timestamp
             self._last_send = now
             self._update_target(target_key(metadata), last_sent_at=now)
         feedback_id = await self._record_expectation(message) if sent else None
@@ -415,7 +445,9 @@ class InitiativeTracker:
                 and record_route(message) != original.conversation
             ):
                 continue
-            answer_at = _answer_time(now, message.timestamp, original)
+            answer_at = _answer_time(
+                now, message.timestamp, original, message.metadata.get("inbox_water")
+            )
             if answer_at is not None:
                 await self._settle(key, message, answer_at)
 
@@ -529,12 +561,16 @@ class InitiativeTracker:
 
 
 def _answer_time(
-    now: datetime, since: datetime | None, original: InboxMessage | None
+    now: datetime,
+    since: datetime | None,
+    original: InboxMessage | None,
+    after_id: int | None = None,
 ) -> datetime | None:
     if since is None:
         return now
     if original is not None:
-        if (original.received_at or original.timestamp) <= since:
+        arrived = original.received_at or original.timestamp
+        if arrived < since or (arrived == since if after_id is None else original.id <= after_id):
             return None
         if original.perception.source_timestamp == int(since.timestamp()):
             return max(now, since)

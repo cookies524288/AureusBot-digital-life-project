@@ -69,6 +69,7 @@ class InitiativeContacts:
                 trust,
                 now,
                 since=message.timestamp if message else None,
+                after_id=message.metadata.get("inbox_water") if message else None,
                 latest=latest,
             )
             if row:
