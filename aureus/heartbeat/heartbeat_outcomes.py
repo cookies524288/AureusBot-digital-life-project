@@ -109,13 +109,13 @@ async def _collect_finished_thought(self: Heartbeat) -> None:
     ):
         try:
             await self._conversation.recall.require_continuation(None, outcome.selected_recall)
-        except _SummaryRecallChangedError:
+        except Exception as error:
+            # Language checks chain read failures through the same source-change signal.
+            if not isinstance(error, _SummaryRecallChangedError) or error.__cause__ is not None:
+                self._discard_inbox_thought(expected, "记忆来源核验失败，本轮未投递。")
+                await _take_and_collect(self, expected)
+                raise
             self._discard_inbox_thought(expected, "记忆来源已变化，本轮未投递。")
-        except Exception:
-            # A failed read must release this draft exactly once and surface the original error.
-            self._discard_inbox_thought(expected, "记忆来源核验失败，本轮未投递。")
-            await _take_and_collect(self, expected)
-            raise
     await _take_and_collect(self, expected)
 
 

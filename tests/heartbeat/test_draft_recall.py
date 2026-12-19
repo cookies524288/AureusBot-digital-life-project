@@ -11,7 +11,7 @@ import pytest
 
 from aureus.common import HeartbeatConfig, MemoryConfig
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
-from aureus.heartbeat.conversation_round import _PendingJudgment
+from aureus.heartbeat.conversation_round import _PendingJudgment, _SummaryRecallChangedError
 from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_REPLY_REFERENCE
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.memory_clear import clear_working_memory
@@ -165,6 +165,33 @@ async def test_learned_language_stays_current_until_adoption(
         await rig.beat()
         assert len(env.sent) == int(not withdraw)
         assert len(env.records(EVENT_PLANNING_INTERRUPTED)) == int(withdraw)
+    finally:
+        replay.timeline.close()
+
+
+async def test_language_read_failure_preserves_cause_and_releases_draft(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replay = LearningReplay(env.database)
+    try:
+        await replay.learn(4)
+        env.organs.keywords = None
+        rig = env.build()
+        _enable(rig, replay)
+        await _finish_draft(rig, "GG")
+        failure = sqlite3.OperationalError("synthetic language read error")
+
+        def fail(entries: object) -> bool:
+            raise failure
+
+        monkeypatch.setattr(replay.store, "jargon_current", fail)
+        with pytest.raises(_SummaryRecallChangedError) as caught:
+            await rig._collect_finished_thought()
+        assert caught.value.__cause__ is failure
+        assert not env.sent and not rig.is_thinking
+        await rig._flush_deferred_records()
+        [interruption] = env.records(EVENT_PLANNING_INTERRUPTED)
+        assert "核验失败" in interruption.content
     finally:
         replay.timeline.close()
 
