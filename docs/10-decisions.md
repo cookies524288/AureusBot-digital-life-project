@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Maintainer chat commands and context clearing | D433 | [3.268](tasks/3.268.md) |
 | Self-behavior timeline and no memory isolation | D432 | [3.267](tasks/3.267.md) |
 | QQ group admin moderation tools | D431 | [3.266](tasks/3.266.md) |
 | Rolling-summary capacity, shutdown grace and label | D429 | [3.264](tasks/3.264.md) |
@@ -213,3 +214,7 @@ OneBot v11 / SnowLuma supports `get_group_member_info(group_id, user_id=self_id,
 ### D432 · Self-behavior timeline for consistency, no cross-session memory isolation (2026-12-19)
 
 Repurpose the bot-facing self-behavior timeline (`working_memory_activity_log` plus `tool_called` and `inner_monologue` events on `/timeline`) to keep bot behavior consistent like a human remembering recent actions, while keeping the underlying `timeline.db` intact for system recovery and audit. Remove `state` entries from `working_memory_activity_log` and filter out historical `kind='state'` rows; exclude `cognitive_state`, `hormone_triggered`, `boredom_triggered`, and `boredom_relieved` from default `/timeline` queries (still available via explicit `types=`). Record tool calls after execution with tool name, key arguments (excluding `monologue` / `judgment`), status, and one-line result with no single-entry length truncation, and interleave non-internal inner monologues chronologically into the same self-behavior timeline. Drop duplicate `navigation` activity entries for tool-driven navigation. Default bot context retention (`heartbeat.focus_activity_retain`) is `10` entries while the frontend `/timeline` remains paginated and monitor snapshots retain up to `max(50, focus_activity_retain)`. **Standing rule:** do not implement cross-session memory isolation (remove `target_scope` monologue filtering in `GlobalMonologueBuffer` and fallback queries); instead include a non-disclosure prompt reminder ("do not leak private information to other sessions"), document this rule in `AGENTS.md`, and warn users in `README.md`. See [3.267](tasks/3.267.md).
+
+### D433 · Maintainer chat commands and context clearing (2026-12-19)
+
+Handle standalone /help, /clear_soft and /clear_hard outside model planning. Require the authenticated maintainer. In admitted QQ groups check the bound sender separately from normal contact trust and only accept commands while viewing that group at arrival. Never replay missed commands. Keep ordinary private QQ and trusted local channels available. Soft clear drops shared active working items and hides the last heartbeat.working_memory_capacity incoming and delivered messages of the source conversation from bot chat reads. Hard clear also resets the rolling summary. Retain local history, the append-only timeline, long-term memory, nightly reflection and D432 self-behavior records. This lets the maintainer reset a conversation without deleting evidence or granting general group privileges. See [3.268](tasks/3.268.md).

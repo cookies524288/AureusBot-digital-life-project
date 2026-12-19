@@ -8,6 +8,8 @@ On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424
 
 The maintainer accepted [3.267](tasks/3.267.md) (`90c5577e`, D432) on 2026-12-19. Keep the self-behavior timeline and working memory shared across sessions with the non-disclosure reminder.
 
+[3.268](tasks/3.268.md) (D433) is in progress. Verify exact maintainer commands, active group gating and persistent context clearing with fabricated messages.
+
 ## Pending observations
 
 - Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252.
