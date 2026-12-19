@@ -171,6 +171,35 @@ async def test_navigation_revalidates_paged_memory_before_read(
         assert counts == expected
 
 
+async def _check_background_result(
+    heart: Heartbeat,
+    requests: list[OrganRequest],
+    *,
+    background: bool,
+    withdraw: bool,
+    conclusion: str,
+) -> None:
+    manager = heart._subagent_manager
+    assert (manager is not None) is background
+    if manager is None:
+        return
+    async with asyncio.timeout(3):
+        await asyncio.gather(*manager._tasks.values())
+        # A fast child may already have triggered its callback on the last exchange beat.
+        if heart._subagent_callbacks:
+            await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+    [finished] = manager.snapshot()["recent"]
+    assert finished["status"] == ("cancelled" if withdraw else "completed")
+    assert not heart._subagent_callbacks
+    # Revoking inherited jargon may also cancel the original Planner continuation.
+    callbacks = [request for request in requests[1:] if not request.tool_history]
+    assert len(callbacks) == int(not withdraw)
+    if not withdraw:
+        assert conclusion in callbacks[0].prompt
+
+
 @pytest.mark.parametrize("background", [False, True])
 @pytest.mark.parametrize("withdraw", [False, True])
 async def test_delegated_queries_revalidate_before_repeating_results(
@@ -182,6 +211,8 @@ async def test_delegated_queries_revalidate_before_repeating_results(
     profiles = [_PROFILE]
     _provide(env, heart, monkeypatch, profiles)
     child_calls: list[OrganRequest] = []
+    parent_calls: list[OrganRequest] = []
+    conclusion = "合成结论"
 
     async def call(request: OrganRequest) -> OrganResponse:
         if request.context.get("task") == "subagent":
@@ -193,21 +224,21 @@ async def test_delegated_queries_revalidate_before_repeating_results(
                     profiles.clear()
                 action = ToolCall("tool_search", "search", {"query": "memory"})
             else:
-                return OrganResponse(request.organ_id, "合成结论")
-        elif not request.tool_history:
-            action = ToolCall("subagent", "delegate", {"task": "检索记忆"})
+                return OrganResponse(request.organ_id, conclusion)
         else:
-            action = _STOP
+            parent_calls.append(request)
+            action = (
+                ToolCall("subagent", "delegate", {"task": "检索记忆"})
+                if len(parent_calls) == 1
+                else _STOP
+            )
         return OrganResponse(request.organ_id, "", tool_calls=(action,))
 
     monkeypatch.setattr(env.organs, "call", call)
     await env.exchange(heart, content="请查询资料")
-    manager = heart._subagent_manager
-    assert (manager is not None) is background
-    if manager is not None:
-        async with asyncio.timeout(3):
-            while manager.snapshot()["active_count"]:
-                await asyncio.sleep(0)
+    await _check_background_result(
+        heart, parent_calls, background=background, withdraw=withdraw, conclusion=conclusion
+    )
     assert len(child_calls) == (2 if withdraw else 3)
     assert _PROFILE.text in _history(child_calls[1])
     if not withdraw:

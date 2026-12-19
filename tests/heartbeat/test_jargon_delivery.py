@@ -1,6 +1,5 @@
 """Revalidate displayed jargon before reusing a plan or a reply."""
 
-import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
@@ -22,7 +21,7 @@ from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_jargon_evidence import GROUP, LearningReplay
-from tests.heartbeat.test_recall_continuation import _ENTER, _LEAVE, _STOP
+from tests.heartbeat.test_recall_continuation import _ENTER, _LEAVE, _STOP, _check_background_result
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
 from tests.heartbeat.test_recall_integrity import _enable_vectors
@@ -153,30 +152,31 @@ async def test_delegated_task_cannot_reuse_stale_jargon(
     )
     _enable(heart, learned)
     children: list[OrganRequest] = []
+    parents: list[OrganRequest] = []
+    conclusion = "synthetic conclusion"
 
     async def call(request: OrganRequest) -> OrganResponse:
         if request.context.get("task") == "subagent":
             children.append(request)
             if len(children) > 1:
-                return OrganResponse(request.organ_id, "synthetic conclusion")
+                return OrganResponse(request.organ_id, conclusion)
             if withdraw:
                 learned.inbox.mark_recalled(GROUP, "1")
             action = ToolCall("query_memory", "query", {"keywords": ["GG"]})
-        elif not request.tool_history:
-            assert learned.meaning in dialogue_text(request)
-            action = ToolCall("subagent", "delegate", {"task": learned.meaning})
         else:
-            action = ToolCall("stop", "finish", {})
+            parents.append(request)
+            if len(parents) == 1:
+                assert learned.meaning in dialogue_text(request)
+                action = ToolCall("subagent", "delegate", {"task": learned.meaning})
+            else:
+                action = _STOP
         return OrganResponse(request.organ_id, "", tool_calls=(action,))
 
     monkeypatch.setattr(env.organs, "call", call)
     await env.exchange(heart, content="GG")
-    manager = heart._subagent_manager
-    assert (manager is not None) is background
-    if manager is not None:
-        async with asyncio.timeout(3):
-            while manager.snapshot()["active_count"]:
-                await asyncio.sleep(0)
+    await _check_background_result(
+        heart, parents, background=background, withdraw=withdraw, conclusion=conclusion
+    )
     assert len(children) == (1 if withdraw else 2)
     assert all(learned.meaning in dialogue_text(child) for child in children)
 
