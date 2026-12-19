@@ -48,7 +48,9 @@ async def _dispatch(calls, *, options, settings=None, result="结果"):
 
 
 @pytest.mark.asyncio
-async def test_large_tool_output_spills_to_store_and_reads_via_handle():
+@pytest.mark.parametrize("subagent", [False, True])
+async def test_large_tool_output_spills_to_store_and_reads_via_handle(subagent: bool) -> None:
+    options = PlannerToolOptions(recall=True, subagent=subagent)
     content = "短文" * 700
     requests = await _dispatch(
         [
@@ -57,7 +59,7 @@ async def test_large_tool_output_spills_to_store_and_reads_via_handle():
             ("read_tool_result", "invalid", {"result_id": "result-1", "offset": 1800}),
             ("stop", "stop", {}),
         ],
-        options=PlannerToolOptions(recall=True),
+        options=options,
         result=content,
     )
     [preview] = requests[1].tool_history[0].results
@@ -71,9 +73,21 @@ async def test_large_tool_output_spills_to_store_and_reads_via_handle():
             ("read_tool_result", "invalid", {"result_id": "result-1"}),
             ("stop", "stop", {}),
         ],
-        options=PlannerToolOptions(),
+        options=options,
     )
     assert "找不到本轮工具结果句柄" in next_round[1].tool_history[0].results[0].content
+
+
+@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize("recall", [False, True])
+def test_delegate_catalog_exposes_paging_only_for_parent_queries(
+    background: bool, recall: bool
+) -> None:
+    options = PlannerToolOptions(subagent=True, subagent_async=background, recall=recall)
+    names = {tool.name for tool in planner_tools(options, slimming=True)}
+    assert ("read_tool_result" in names) is (background or recall)
+    assert "tool_search" not in names
+    assert "read_tool_result" not in {tool.name for tool in planner_tools(options)}
 
 
 @pytest.mark.asyncio

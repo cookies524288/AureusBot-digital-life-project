@@ -9,6 +9,7 @@ import pytest
 from aureus.common import HeartbeatConfig
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat import Heartbeat
+from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
 from aureus.memory import MemoryHit, MemorySource, SummaryScope
@@ -243,3 +244,8 @@ async def test_delegated_queries_revalidate_before_repeating_results(
     assert _PROFILE.text in _history(child_calls[1])
     if not withdraw:
         assert _PROFILE.text in _history(child_calls[2])
+    if not background:
+        [event] = [
+            row for row in env.records(EVENT_TOOL_CALLED) if row.metadata["tool"] == "subagent"
+        ]
+        assert event.metadata["status"] == ("cancelled" if withdraw else "completed")

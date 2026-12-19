@@ -9,6 +9,10 @@ from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import ToolExchange
 
 
+class _SummaryRecallChangedError(Exception):
+    """Abort planning when an already used source is no longer current."""
+
+
 @dataclass(frozen=True)
 class RecallEvidence:
     """Keep selected sources with the conversation in which they were shown."""

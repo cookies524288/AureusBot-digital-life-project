@@ -1,12 +1,15 @@
 """Check late withdrawals after asynchronous memory work has already finished."""
 
 import asyncio
+import json
 
 import pytest
 
 from aureus.common import HeartbeatConfig
+from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.subagent_tools import SubagentToolResult
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_jargon_delivery import _enable
 from tests.heartbeat.test_jargon_delivery import learned as learned
 from tests.heartbeat.test_jargon_evidence import GROUP, LearningReplay
@@ -19,7 +22,9 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest.mark.parametrize("source", ["jargon", "profile"])
-@pytest.mark.parametrize("stage", ["valid", "queued", "callback", "status", "history", "mixed"])
+@pytest.mark.parametrize(
+    "stage", ["valid", "queued", "callback", "status", "history", "mixed", "both"]
+)
 async def test_completed_task_keeps_its_sources(
     env: MemoryEnv,
     learned: LearningReplay,
@@ -37,6 +42,7 @@ async def test_completed_task_keeps_its_sources(
     evidence = learned.meaning if source == "jargon" else _PROFILE.text
     conclusion = f"delegated conclusion from {evidence}"
     independent = "independent result"
+    multiple = stage in {"mixed", "both"}
     task = "explain the term" if source == "jargon" else "find the profile"
     arguments = {"task": task}
     if source == "jargon":
@@ -65,9 +71,10 @@ async def test_completed_task_keeps_its_sources(
                 assert evidence in dialogue_text(request)
             action = ToolCall("subagent", "work", arguments)
         elif phase == "status" and not request.tool_history:
-            action = ToolCall(
-                "subagent_status", "status", {} if stage == "mixed" else {"task_id": "sa-1"}
-            )
+            action = ToolCall("subagent_status", "status", {} if multiple else {"task_id": "sa-1"})
+            if stage == "status":
+                later = ToolCall("subagent", "later", {"task": "must never start"})
+                return OrganResponse(request.organ_id, "", tool_calls=(action, later))
         elif (phase == "callback" and stage == "callback") or (
             phase == "status" and stage == "history"
         ):
@@ -104,7 +111,7 @@ async def test_completed_task_keeps_its_sources(
     [finished] = overview["recent"]
     assert finished["task_id"] == callback.task_id and finished["status"] == "completed"
     assert all(text not in str(overview) for text in (task, evidence, conclusion))
-    if stage == "mixed":
+    if multiple:
 
         async def other_task() -> SubagentToolResult[None]:
             return SubagentToolResult("completed", independent, 0, 1, 10)
@@ -133,8 +140,8 @@ async def test_completed_task_keeps_its_sources(
         assert len(requests) == 1 and conclusion not in dialogue_text(requests[0])
         return
     assert len(requests) == 1
-    if stage == "mixed":
-        assert conclusion not in dialogue_text(requests[0])
+    if multiple:
+        assert (conclusion in dialogue_text(requests[0])) == (stage == "both")
         assert independent in dialogue_text(requests[0])
     else:
         assert conclusion in dialogue_text(requests[0])
@@ -146,8 +153,137 @@ async def test_completed_task_keeps_its_sources(
     phase = "status"
     await env.exchange(heart, content="check task status")
     assert len(requests) == (1 if stage == "status" else 2)
-    if stage == "mixed":
+    if multiple:
         assert independent in _history(requests[-1])
-        assert conclusion not in _history(requests[-1])
+        assert (conclusion in _history(requests[-1])) == (stage == "both")
     elif stage != "status":
         assert conclusion in _history(requests[-1])
+    else:
+        assert len(manager.snapshot()["recent"]) == 1
+
+    [status] = [
+        row for row in env.records(EVENT_TOOL_CALLED) if row.metadata["tool"] == "subagent_status"
+    ]
+    assert status.visibility == VisibilityScope.PRIVATE
+    assert status.metadata["status"] == ("rejected" if stage == "status" else "completed")
+    assert conclusion not in status.content
+    if stage == "mixed":
+        assert independent in status.content
+    elif not multiple:
+        assert "task_id=sa-1" in status.content
+    if stage in {"valid", "both"}:
+        withdraw()
+    phase = "other"
+    requests.clear()
+    await env.exchange(heart, content="a new unrelated question")
+    [fresh] = requests
+    assert not fresh.tool_history and conclusion not in dialogue_text(fresh)
+    assert json.dumps(status.content, ensure_ascii=False) in dialogue_text(fresh)
+
+
+@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize("source", ["profile", "jargon", "empty", "plain"])
+async def test_delegated_activity_retains_only_independent_results(
+    env: MemoryEnv,
+    learned: LearningReplay,
+    monkeypatch: pytest.MonkeyPatch,
+    background: bool,
+    source: str,
+) -> None:
+    heart = env.build(
+        heartbeat=HeartbeatConfig(
+            planner_subagent_async_enabled=background,
+            tool_result_preview_chars=300,
+            recent_message_limit=1,
+        ),
+        subagent=True,
+    )
+    _enable(heart, learned)
+    profiles = [_PROFILE] if source == "profile" else []
+    _provide(env, heart, monkeypatch, profiles)
+    sourced = source in {"profile", "jargon"}
+    start, end = "result beginning", "result ending"
+    conclusion = start + "x" * 360 + end
+    phase = "dispatch"
+    parents: list[OrganRequest] = []
+    release = asyncio.Event()
+    if not background:
+        release.set()
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "subagent":
+            if source in {"profile", "empty"}:
+                if not request.tool_history:
+                    return OrganResponse(request.organ_id, "", tool_calls=(_QUERY,))
+                assert (_PROFILE.text in _history(request)) == (source == "profile")
+            if source == "jargon":
+                assert learned.meaning in dialogue_text(request)
+            await release.wait()
+            return OrganResponse(request.organ_id, conclusion)
+        parents.append(request)
+        if phase == "dispatch" and not request.tool_history:
+            args = {"task": "investigate"}
+            if source == "jargon":
+                assert learned.meaning in dialogue_text(request)
+                args["context_hint"] = learned.meaning
+            action = ToolCall("subagent", "delegate", args)
+        elif phase == "status" and not request.tool_history:
+            action = ToolCall("subagent_status", "check", {"task_id": "sa-1"})
+        elif phase == "status" and len(request.tool_history) == 1:
+            preview = json.loads(_history(request))
+            assert start in preview["preview"] and end not in preview["preview"]
+            action = ToolCall(
+                "read_tool_result",
+                "page",
+                {"result_id": preview["result_id"], "offset": 300, "limit": 500},
+            )
+        else:
+            action = _STOP
+        return OrganResponse(request.organ_id, "", tool_calls=(action,))
+
+    monkeypatch.setattr(env.organs, "call", call)
+    await env.exchange(heart, content="GG" if source == "jargon" else "please investigate")
+    assert len(parents) == 2
+    if background:
+        manager = heart._subagent_manager
+        assert manager is not None
+        [pending] = manager._tasks.values()
+        release.set()
+        await asyncio.wait_for(pending, timeout=3)
+        phase = "callback"
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert conclusion in dialogue_text(parents[-1])
+        parents.clear()
+        phase = "status"
+        await env.exchange(heart, content="check the task")
+        assert len(parents) == 3
+        assert end in parents[-1].tool_history[-1].results[0].content
+    else:
+        assert conclusion in _history(parents[-1])
+    if source == "jargon":
+        learned.inbox.mark_recalled(GROUP, "1")
+    profiles.clear()
+    phase = "fresh"
+    parents.clear()
+    await env.exchange(heart, content="new topic")
+    [fresh] = parents
+    assert not fresh.tool_history
+    active = dialogue_text(fresh)
+    assert "subagent(task=investigate" in active
+    assert "请勿将私聊" in active
+    assert (start in active) == (end in active) == (not sourced)
+    store = heart.focus_memory_store
+    assert store is not None
+    activity = [row["summary"] for row in store.activities()]
+    tools = ("subagent_status", "read_tool_result") if background else ("subagent",)
+    for tool in tools:
+        [event] = [row for row in env.records(EVENT_TOOL_CALLED) if row.metadata["tool"] == tool]
+        assert (
+            event.visibility == VisibilityScope.PRIVATE and event.metadata["status"] == "completed"
+        )
+        assert event.content in activity
+        assert (end in event.content) == (not sourced)
+        if sourced:
+            assert start not in event.content
