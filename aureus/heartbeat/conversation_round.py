@@ -44,6 +44,9 @@ from aureus.heartbeat.perception import (
 )
 from aureus.heartbeat.persona_growth_runner import PersonaReviewOutcome
 from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
+from aureus.heartbeat.planner_continuation import (
+    _SummaryRecallChangedError as _SummaryRecallChangedError,
+)
 from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_tool_catalog import PlannerTool
 from aureus.heartbeat.planner_tools import (
@@ -91,10 +94,6 @@ _MAX_REVIEW_REASON_CHARS = 500
 _PREFETCH_PROFILE_LIMIT = 2
 type _Recall = tuple[tuple[str, ...], Sequence[MemoryHit]]
 type _Recalled = tuple[_Recall, ...]
-
-
-class _SummaryRecallChangedError(Exception):
-    """本轮器官已接触的派生事实不再可用。"""
 
 
 @dataclass(frozen=True)
