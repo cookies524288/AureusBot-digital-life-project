@@ -266,17 +266,23 @@ class FeedbackStore:
         if outcome is Outcome.UNKNOWN:
             raise FeedbackError("结果不明就不要补写：它本来就是未知，不臆测成功")
         self._require_open()
-        try:
-            with write_transaction(self._db_path, operation="feedback.outcome") as conn:
-                rows = conn.execute(
-                    "UPDATE feedback_records SET outcome = ?, outcome_at = ? WHERE id = ?"
-                    " RETURNING *",
-                    (outcome.value, _format_timestamp(self._clock.now()), record_id),
-                ).fetchall()
-        except sqlite3.IntegrityError:
-            raise FeedbackError(f"第 {record_id} 条反馈已经有结果了，结果只能补写一次") from None
-        if not rows:
-            raise FeedbackError(f"没有第 {record_id} 条反馈记录")
+        with write_transaction(self._db_path, operation="feedback.outcome") as conn:
+            rows = conn.execute(
+                "UPDATE feedback_records SET outcome = ?, outcome_at = ? WHERE id = ?"
+                " AND outcome = ? RETURNING *",
+                (
+                    outcome.value,
+                    _format_timestamp(self._clock.now()),
+                    record_id,
+                    Outcome.UNKNOWN.value,
+                ),
+            ).fetchall()
+            if not rows:
+                if conn.execute(
+                    "SELECT 1 FROM feedback_records WHERE id = ?", (record_id,)
+                ).fetchone():
+                    raise FeedbackError(f"第 {record_id} 条反馈已经有结果了，结果只能补写一次")
+                raise FeedbackError(f"没有第 {record_id} 条反馈记录")
         return _record_of(rows[0])
 
     def latest_outcome_category(self) -> str | None:

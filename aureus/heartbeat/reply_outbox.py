@@ -11,14 +11,14 @@ from aureus.common import Clock, HeartbeatConfig
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import Perception, QQChatAction
 from aureus.heartbeat.quote_distance import QuoteMode
-from aureus.heartbeat.reply_records import PLANNED_REPLY_EMOJI
+from aureus.heartbeat.reply_records import PLANNED_REPLY_EMOJI, DeliveryStamp
 from aureus.heartbeat.round_timing import RoundTiming
 from aureus.timeline import TimelineRecord
 
 type _Address = ConversationKey | tuple[str, str]
 type _Part = str | EmojiReplyPart | QQChatAction | AtReplyPart
 type _DeliveryGuard = Callable[[], bool]
-type ReceiptTail = Callable[[], Awaitable[None]]
+type ReceiptTail = Callable[[DeliveryStamp], Awaitable[None]]
 type PlatformPartReceipt = Callable[[int, str], None]
 type PartReceipt = Callable[[int | None, bool], ReceiptTail | None]
 type _Send = Callable[

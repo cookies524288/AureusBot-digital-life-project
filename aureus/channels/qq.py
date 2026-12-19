@@ -1015,6 +1015,8 @@ class QQChannel:
         if method == "send_poke" and action is not None:
             self._record_poke(self._sent_pokes, (key, action.target_id))
         if identifier is not None and message.confirm_after_archive:
+            if message.capture_confirmation is not None:
+                message.capture_confirmation()
             try:
                 await self._save_delivered(message, route, identifier, params["message"])
             finally:

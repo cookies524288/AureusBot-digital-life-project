@@ -24,7 +24,7 @@ from aureus.heartbeat.conversation_round import (
 )
 from aureus.heartbeat.cortisol import CortisolTiming
 from aureus.heartbeat.initiative import InitiativeDecision, decide, next_interval
-from aureus.heartbeat.initiative_runner import InitiativeTracker
+from aureus.heartbeat.initiative_runner import InitiativeSend, InitiativeTracker
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planning import InitiativePlan, parse_initiative_plan
 from aureus.heartbeat.proactive_candidates import ProactiveCandidate
@@ -37,10 +37,6 @@ from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
 logger = logging.getLogger(__name__)
-
-InitiativeSend = Callable[
-    [Perception, TimelineRecord, Callable[[], None], Callable[[], None]], None
-]
 
 
 class ProactiveCoordinator:

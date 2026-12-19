@@ -481,6 +481,7 @@ class InboxQueries:
         now: datetime,
         *,
         since: datetime | None = None,
+        after_id: int | None = None,
         latest: bool = False,
     ) -> InboxMessage | None:
         """Read one authenticated original on this route, ordered by source time."""
@@ -488,7 +489,7 @@ class InboxQueries:
         cutoff = since.isoformat() if since else None
         with read_only_connection(self._path) as database:
             # Sort only source times and IDs within the indexed route. QQ timestamps have
-            # second precision, so use receipt time to disambiguate the send second.
+            # second precision. A live watermark also orders ties in receipt time.
             row = database.execute(
                 f"""{_MESSAGES} WHERE {_KEY} AND m.id = (
                     SELECT i.id FROM inbox_messages i WHERE i.conversation_id = c.id
@@ -497,7 +498,8 @@ class InboxQueries:
                     AND (c.kind = 'group' OR i.sender_id = c.recipient_id)
                     AND i.timestamp <= ? AND COALESCE(i.received_at, i.timestamp) <= ?
                     AND (? IS NULL OR ((i.timestamp >= ? OR i.source_timestamp = ?)
-                         AND COALESCE(i.received_at, i.timestamp) > ?))
+                         AND ((? IS NULL AND COALESCE(i.received_at, i.timestamp) > ?)
+                              OR (i.id > ? AND COALESCE(i.received_at, i.timestamp) >= ?))))
                     AND (instr(i.components, '"reaction"') = 0 OR NOT EXISTS (
                          SELECT 1 FROM json_each(i.components)
                          WHERE json_extract(value, '$.kind') = 'reaction'))
@@ -510,6 +512,9 @@ class InboxQueries:
                     cutoff,
                     cutoff,
                     int(since.timestamp()) if since else None,
+                    after_id,
+                    cutoff,
+                    after_id,
                     cutoff,
                 ),
             ).fetchone()
