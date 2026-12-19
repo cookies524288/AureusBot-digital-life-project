@@ -8,6 +8,7 @@ import pytest
 
 from aureus.attention.focus_memory import FocusMemory
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common.sqlite import write_transaction
 from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
@@ -160,18 +161,29 @@ async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
         assert await focus.summary() == "滚动摘要 2"
         inbox.mark_recalled(conversation, "p1")
         assert await focus.summary() == ""
+        await focus.record_activity("tool", "保留轨迹", scope_label=None, now=clock.now())
+        # D432 stopped writing state entries, but an older database can still contain them.
+        with write_transaction(path, operation="test.legacy_state") as conn:
+            conn.execute(
+                "INSERT INTO working_memory_activity_log(timestamp, kind, summary) "
+                "VALUES (?, 'state', '历史状态')",
+                (clock.now().isoformat(),),
+            )
         timeline.close()
         timeline.open()
         focus = FocusMemory(FocusMemoryStore(path), timeline, InboxStore(path, clock))
         focus.set_nightly_reflection("保留沉淀")
-        await focus.record_activity("state", "保留轨迹", scope_label=None, now=clock.now())
         summary, context = await focus.context()
         assert summary == "【夜间沉淀】\n保留沉淀"
-        assert "保留轨迹" in context
+        [activity] = json.loads(context)["自我轨迹"]
+        assert (activity["kind"], activity["summary"]) == ("tool", "保留轨迹")
         assert store.summaries() == summaries
         packed = await focus.compact(2, 1, clock.now(), summarize, ModelPreference.PREFERRED)
         assert packed == (messages[3],)
         assert prompts[-1]["旧摘要"] == ""
+        assert [item["content"] for item in prompts[-1]["经历"]] == [messages[3].content]
+        assert "保留轨迹" in prompts[-1]["自我轨迹"]
+        assert "历史状态" not in prompts[-1]["自我轨迹"]
         assert await focus.summary() == "【夜间沉淀】\n保留沉淀\n\n滚动摘要 3"
     finally:
         timeline.close()
