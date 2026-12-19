@@ -8,20 +8,23 @@ from pathlib import Path
 
 import pytest
 
+from aureus.attention import WorkingMemory
 from aureus.body import Body
 from aureus.common import (
     BodyConfig,
+    EmpathyConfig,
     HeartbeatConfig,
     HormonesConfig,
     JudgeConfig,
     ManualClock,
     MoodConfig,
 )
+from aureus.feedback import FeedbackStore
 from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
 from aureus.hormones import HormoneKind, Hormones
 from aureus.identity import Identity
 from aureus.mood import Mood
-from aureus.people import PeopleDirectory
+from aureus.people import AffinityBook, PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.heartbeat import test_judging_flow
@@ -59,6 +62,9 @@ class Env:
         hormone_config: HormonesConfig | None = None,
         body_config: BodyConfig | None = None,
         with_mood: bool = False,
+        affinity: AffinityBook | None = None,
+        empathy: EmpathyConfig | None = None,
+        feedback: FeedbackStore | None = None,
         roleplay: bool = False,
         organs: ScriptedOrgans | None = None,
     ) -> tuple[Rig, Hormones | None]:
@@ -72,6 +78,7 @@ class Env:
         stop = EmergencyStop(self.tmp_path / "halt.json", self.clock)
         organs = organs or ScriptedOrgans(judge)
         hormones = Hormones(hormone_config or HormonesConfig()) if enabled else None
+        config = HeartbeatConfig(roleplay_mode=roleplay)
         beating = Heartbeat(
             clock=self.clock,
             timeline=timeline,
@@ -83,7 +90,7 @@ class Env:
                     "persona": {"immutable": "温和。", "behavior_style": "少打断。"},
                 }
             ),
-            config=HeartbeatConfig(roleplay_mode=roleplay),
+            config=config,
             permissions=PermissionChecker(stop),
             emergency_stop=stop,
             timezone=UTC,
@@ -99,6 +106,10 @@ class Env:
             people=people,
             hormones=hormones,
             mood=Mood(MoodConfig()) if with_mood else None,
+            affinity=affinity,
+            empathy=empathy,
+            working_memory=WorkingMemory(timeline, config) if empathy is not None else None,
+            feedback=feedback,
         )
         rig = Rig(ledger, timeline, organs, beating)
         beating.attach_channel(CHANNEL, rig.sent.append)
@@ -175,8 +186,8 @@ async def test_judgment_affects_only_the_next_round(
 
     planner, replyer = rig.organs.requests
     assert (planner.organ_id, replyer.organ_id) == ("planner", "replyer")
-    assert ("自身状态仅供参考" in planner.prompt) is state_enabled
-    assert ("不参考自身状态" in planner.prompt) is not state_enabled
+    assert ("自身状态仅供参考" in planner.system_context) is state_enabled
+    assert ("不参考自身状态" in planner.system_context) is not state_enabled
     assert "【判断前的自身状态】" not in planner.system_context
     assert "toward_me" not in replyer.prompt
     for request in (planner, replyer):
@@ -285,7 +296,7 @@ async def test_judge_does_not_reuse_private_or_other_group_evidence(env: Env) ->
 
     _, _, _, group_plan = [item for item in rig.organs.requests if item.organ_id == "planner"]
     assert group_plan.prompt.count("本群当前消息") == 1
-    assert "仅可参考同一会话" in group_plan.prompt
+    assert "仅可参考同一会话" in group_plan.system_context
     latest = rig.records("judgment")[-1]
     assert "failure" in latest.metadata
     assert rig.records(EVENT_HORMONE_TRIGGERED) == []
@@ -299,7 +310,7 @@ async def test_roleplay_disallows_state_guidance_for_judgment(env: Env) -> None:
     rig, _ = env.build([GOOD_JUDGMENT], roleplay=True, with_mood=True)
     await rig.exchange("你好吗")
     [planner] = [request for request in rig.organs.requests if request.organ_id == "planner"]
-    assert "不参考自身状态" in planner.prompt
+    assert "不参考自身状态" in planner.system_context
     assert "【判断前的自身状态】" not in planner.prompt + planner.system_context
 
 
