@@ -36,7 +36,10 @@ from aureus.heartbeat.conversation_deps import (
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_round import (
     _Heard,
+    _is_proactive_entry,
     _person_id_of,
+    _profile_account_of,
+    _profile_proactive_target,
     _profile_speaker,
     _ReplyJob,
     _RoundTrace,
@@ -204,14 +207,17 @@ class ConversationContext:
             try:
                 record = job.messages[-1]
                 channel = record.metadata.get("channel")
-                if not isinstance(channel, str) or not record.actor_id:
+                account = _profile_account_of(record)
+                if not isinstance(channel, str) or not account:
                     return None
-                person = await asyncio.to_thread(self._people.find, channel, record.actor_id)
-                if (
-                    person is None
-                    or person.id != job.person_id
-                    or not _profile_speaker(record, job.history_route, person)
-                ):
+                person = await asyncio.to_thread(self._people.find, channel, account)
+                matches = (
+                    _profile_proactive_target(record, job.history_route, person)
+                    if person is not None and _is_proactive_entry(record)
+                    else person is not None
+                    and _profile_speaker(record, job.history_route, person)
+                )
+                if person is None or person.id != job.person_id or not matches:
                     return None
                 people_history = await asyncio.to_thread(
                     self._people.recall_group,
@@ -669,8 +675,56 @@ class ConversationContext:
             round_trace=job.round_trace,
         )
 
+    def _proactive_source_available(self, heard: _Heard) -> bool:
+        """Recheck route permissions and person binding for synthetic proactive entry records."""
+        perception = heard.perception
+        route = perception.route
+        recorded_person_id = _person_id_of(heard.record)
+        if route is not None:
+            key = ConversationKey.from_perception(perception)
+            if (
+                self.platform_history is not None
+                and self.platform_history.allows is not None
+                and not self.platform_history.permits(key)
+            ):
+                return False
+            if key.kind != "private" or key.temporary_group_id is not None:
+                return (
+                    recorded_person_id is None
+                    and perception.trust is not TrustLevel.VERIFIED_USER
+                )
+            if self._people is None:
+                return (
+                    recorded_person_id is None
+                    and perception.trust is not TrustLevel.VERIFIED_USER
+                )
+            person = self._people.find(key.platform, perception.sender_id)
+            if (person.id if person is not None else None) != recorded_person_id:
+                return False
+            if perception.trust is TrustLevel.VERIFIED_USER:
+                return (
+                    person is not None
+                    and person.is_user
+                    and perception.visibility is VisibilityScope.USER_ONLY
+                )
+            return not (person is not None and person.is_user)
+        if recorded_person_id is None:
+            return True
+        if self._people is None:
+            return False
+        person = self._people.find(perception.channel, perception.sender_id)
+        return (
+            person is not None
+            and person.id == recorded_person_id
+            and person.is_user
+            and perception.trust is TrustLevel.VERIFIED_USER
+            and perception.visibility is VisibilityScope.USER_ONLY
+        )
+
     def source_available(self, heard: _Heard) -> bool:
         """原件被撤回、被清理或路由失权后，不再交付本轮建议。"""
+        if _is_proactive_entry(heard.record):
+            return self._proactive_source_available(heard)
         if heard.record.metadata.get("qq_social_notice") == "reaction":
             return self.chat_history.reaction_target(heard.record) is not None
         route = heard.perception.route

@@ -561,12 +561,13 @@ def _after_reply_delivery(
         # 收尾开始后由原回执项等待；仅数据库操作离开事件循环。
         await self._agenda_hooks._apply_agenda(plan, person_id, reply_record)
         if plan.interest is not None and heard.is_user:
+            interest_source = heard.record if heard.record.id > 0 else reply_record
             await interest_changes.apply_interest(
                 self._interests,
                 self._timeline,
                 self._exploration.calendar,
                 plan.interest,
-                heard.record,
+                interest_source,
                 self._clock.now(),
             )
 
