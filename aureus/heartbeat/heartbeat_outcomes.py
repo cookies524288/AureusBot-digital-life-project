@@ -218,6 +218,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     if isinstance(outcome, InboxSelection):
         if (
             inbox is not None
+            and self._navigation._can_browse()
             and outcome.conversation is not None
             and outcome.conversation.platform in self._sinks
             and not self._unanswered
@@ -229,6 +230,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 now=self._clock.now(),
                 can_enter=lambda: (
                     self._bound_arrivals == bound_arrivals
+                    and self._navigation._can_browse()
                     and self.allows_emoji_delivery()
                     and self._permissions.check(ACTION_CALL_ORGAN).allowed
                 ),

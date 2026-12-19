@@ -384,7 +384,7 @@ async def _maybe_select_inbox(
             and not self._pending
             and self.allows_emoji_delivery()
             and not self._residence_waiting_for_delivery()
-            and (reading is None or not reading.sleep.night)
+            and (reading is None or not (reading.sleep.night or reading.fatigue.high))
             and self._permissions.check(ACTION_CALL_ORGAN).allowed
         )
 

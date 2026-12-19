@@ -1,7 +1,9 @@
 """Autonomous inbox entry through the unified lobby."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -9,8 +11,10 @@ import pytest
 
 from aureus.body import Body
 from aureus.common import BodyConfig, BudgetCalendar, HeartbeatConfig, ManualClock
-from aureus.heartbeat import Heartbeat, Perception, TrustLevel
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat import Heartbeat, Perception, TrustLevel, thought_slot
+from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
+from aureus.heartbeat.inbox_attention import InboxSelection
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planner_navigation import (
     EnterConversation,
@@ -18,10 +22,10 @@ from aureus.heartbeat.planner_navigation import (
     LobbyAction,
 )
 from aureus.heartbeat.planning import Plan
-from aureus.heartbeat.platform_directory import PlatformConversationEntry
+from aureus.heartbeat.platform_directory import ConversationKind, PlatformConversationEntry
 from aureus.identity import Identity
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
-from aureus.timeline import TimelineDatabase, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_inbox_attention import Organs, _no_names
 
 pytestmark = pytest.mark.asyncio
@@ -29,7 +33,7 @@ pytestmark = pytest.mark.asyncio
 
 @asynccontextmanager
 async def lobby(
-    tmp_path: Path, *, enabled: bool = True
+    tmp_path: Path, *, enabled: bool = True, minutes: int = 1
 ) -> AsyncIterator[tuple[Heartbeat, InboxStore, Organs, ManualClock, EmergencyStop]]:
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
@@ -55,7 +59,8 @@ async def lobby(
         config=HeartbeatConfig(
             inbox_attention_enabled=enabled,
             unified_lobby_wakeup_enabled=True,
-            lobby_idle_wakeup_minutes=1,
+            lobby_idle_wakeup_minutes=minutes,
+            inbox_idle_before_reading_seconds=30,
             message_debounce_mode="off",
         ),
         permissions=PermissionChecker(stop),
@@ -132,3 +137,166 @@ async def test_lobby_entry_rechecks_authorization(
             assert store.latest_unread(message.conversation, 1) == [message]
             assert inbox.active_conversation is None
             assert not heart.is_thinking and not heart._unanswered and not organs.requests
+
+
+async def fatigue(heart: Heartbeat) -> None:
+    for _ in range(4):
+        heart._timeline.append(EVENT_REPLY_DELIVERED, "synthetic delivery", ActorType.ME)
+    await heart._read_body()
+    assert heart._reading is not None and heart._reading.fatigue.high
+
+
+@pytest.mark.parametrize("path", ["patrol", "natural", "zero"])
+async def test_fatigue_defers_autonomous_scan_until_recovery(
+    tmp_path: Path, path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with lobby(tmp_path, minutes=0 if path == "zero" else 1) as (
+        heart,
+        store,
+        organs,
+        clock,
+        _,
+    ):
+        nav = heart._navigation
+        inbox = heart._platform_inbox
+        assert inbox is not None
+        await nav.natural_lobby_wakeup()
+        await heart._maybe_select_inbox(inbox, had_thought=False)
+        clock.advance(timedelta(minutes=1))
+        message = store.add(GROUP)
+        assert message is not None
+        await fatigue(heart)
+        with monkeypatch.context() as guard:
+            guard.setattr(store, "list_unread_conversations", lambda: pytest.fail("idle scan"))
+            guard.setattr(nav.directory, "local_entries", lambda **_: pytest.fail("lobby scan"))
+            if path == "patrol":
+                await heart._maybe_select_inbox(inbox, had_thought=False)
+            else:
+                await nav.natural_lobby_wakeup()
+                if path == "zero":
+                    assert nav.pending_lobby is None
+                else:
+                    assert nav.pending_lobby is not None
+                    snapshot = await nav.render_lobby()
+                    assert "未读 0 条" not in snapshot.body_text
+                    action = await nav.tool(LobbyAction("exploration", topic="stars"))
+                    assert isinstance(action, Plan) and action.lobby_action is not None
+                    assert isinstance(
+                        await nav.tool(
+                            EnterConversation(platform="qq", kind="group", recipient_id="room")
+                        ),
+                        str,
+                    )
+                    nav.rest()
+        assert store.latest_unread(message.conversation, 1) == [message]
+        clock.advance(timedelta(minutes=2))
+        await heart._read_body()
+        assert heart._reading is not None and not heart._reading.fatigue.high
+        await nav.natural_lobby_wakeup()
+        assert nav.pending_lobby is not None
+        plan = await nav.tool(EnterConversation(platform="qq", kind="group", recipient_id="room"))
+        assert isinstance(plan, Plan) and isinstance(plan.navigation, EnterPlatformConversation)
+        await nav.apply(plan.navigation)
+        await nav.start()
+        await heart.wait_for_thought()
+        assert not store.list_unread_conversations()
+        assert any(request.context["task"] == "plan" for request in organs.requests)
+
+
+@pytest.mark.parametrize("kind", ["group", "private"])
+async def test_fatigue_after_selection_preserves_unread(
+    tmp_path: Path, kind: ConversationKind
+) -> None:
+    async with lobby(tmp_path) as (heart, store, organs, clock, _):
+        nav = heart._navigation
+        source = (
+            GROUP
+            if kind == "group"
+            else replace(
+                GROUP,
+                visibility=VisibilityScope.PRIVATE,
+                route=MessageRoute("bot", "private", "visitor", "1"),
+            )
+        )
+        message = store.add(source)
+        assert message is not None
+        plan = await nav.tool(
+            EnterConversation(
+                platform="qq",
+                kind=kind,
+                recipient_id=message.conversation.recipient_id,
+            )
+        )
+        assert isinstance(plan, Plan) and isinstance(plan.navigation, EnterPlatformConversation)
+        await nav.apply(plan.navigation)
+        await fatigue(heart)
+        await nav.start()
+        assert store.latest_unread(message.conversation, 1) == [message]
+        assert not heart.is_thinking and not organs.requests
+        assert heart._platform_inbox is not None and heart._platform_inbox.residence is None
+        if kind == "private":
+            store.add_delivered(
+                replace(
+                    source,
+                    sender_id="bot",
+                    route=MessageRoute("bot", "private", "visitor", "original"),
+                ),
+                sender_name="bot",
+            )
+            reply = store.add(
+                replace(
+                    source,
+                    route=MessageRoute("bot", "private", "visitor", "reply"),
+                    quoted_message_id="original",
+                )
+            )
+            assert reply is not None
+            heart.on_inbox_message(reply)
+            await heart.beat()
+            assert not store.list_unread_conversations()
+            assert heart._unanswered and not heart.is_thinking
+            assert heart._body is not None
+            clock.advance(timedelta(seconds=heart._body.config.fatigue_batch_seconds))
+            await heart.beat()
+            await heart.wait_for_thought()
+            assert any(request.context["task"] == "plan" for request in organs.requests)
+
+
+@pytest.mark.parametrize("path", ["navigation", "legacy"])
+async def test_fatigue_during_snapshot_prevents_confirmation(
+    tmp_path: Path, path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with lobby(tmp_path) as (heart, store, organs, _, _):
+        message = store.add(GROUP)
+        assert message is not None
+        key = message.conversation
+        await heart._read_body()
+        normal = heart._reading
+        await fatigue(heart)
+        high = heart._reading
+        heart._reading = normal
+        loop = asyncio.get_running_loop()
+        latest = store.latest_unread
+
+        def snapshot(conversation: ConversationKey, limit: int) -> list[InboxMessage]:
+            rows = latest(conversation, limit)
+            loop.call_soon_threadsafe(setattr, heart, "_reading", high)
+            return rows
+
+        monkeypatch.setattr(store, "latest_unread", snapshot)
+        if path == "navigation":
+            nav = heart._navigation
+            await nav.apply(EnterPlatformConversation(PlatformConversationEntry(key, "room"), 1))
+            await nav.start()
+        else:
+
+            async def selected() -> InboxSelection:
+                return InboxSelection(key, 1)
+
+            thought_slot.start(heart, selected(), name="inbox", strategy=heart._current_strategy())
+            await heart.wait_for_thought()
+            await heart._collect_finished_thought()
+        assert heart._reading is high
+        assert latest(key, 1) == [message]
+        assert heart._platform_inbox is not None and heart._platform_inbox.residence is None
+        assert not heart._unanswered and not organs.requests

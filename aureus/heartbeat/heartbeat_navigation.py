@@ -194,6 +194,13 @@ class PlannerNavigation:
                 name = record.metadata.get("person_name") or key.recipient_id
             self.current = PlatformConversationEntry(key, name)
 
+    def _can_browse(self, platform: str | None = None) -> bool:
+        """D94 leaves local Web navigation independent of the platform inbox switch."""
+        reading = self.host._reading
+        return (platform == WEB_CHANNEL_NAME or self.host._config.inbox_attention_enabled) and (
+            reading is None or not reading.fatigue.high
+        )
+
     def _can_act(self) -> bool:
         host = self.host
         return (
@@ -316,8 +323,8 @@ class PlannerNavigation:
             return Plan(False, "", None, "离开会话", navigation=request)
         if request.platform not in self.platforms() or not self._can_act():
             return "该平台当前不可用。"
-        if request.platform != WEB_CHANNEL_NAME and not self.host._config.inbox_attention_enabled:
-            return "当前未启用自主翻阅收件箱。"
+        if not self._can_browse(request.platform):
+            return "当前不能自主翻阅收件箱。"
         directory = await self.directory.list_platform_conversations(request.platform)
         if isinstance(request, ListPlatformConversations):
             rows = self._render_platform_directory(request, directory)
@@ -712,21 +719,28 @@ class PlannerNavigation:
     async def render_lobby(self, *, background: bool = False) -> PseudoCliSnapshot:
         """用本地收件箱聚合生成大厅画面，查看平台时再读取实时名单。"""
         host = self.host
-        overview = {row.platform: row for row in await self.directory.unread_overview()}
+        browsing = self._can_browse()
+        overview = (
+            {row.platform: row for row in await self.directory.unread_overview()}
+            if browsing
+            else {}
+        )
         if background and (self.current is not None or self._lobby_directory is not None):
             snapshot = host.pseudo_cli_snapshot()
             assert snapshot is not None
             return snapshot
         platforms = self.platforms()
         rows = ["【收件箱】"]
-        for platform in platforms:
+        if not browsing:
+            rows.append("当前暂停自主翻阅收件箱。")
+        for platform in platforms if browsing else ():
             row = overview.get(platform)
             count = row.unread_total if row is not None else 0
             priority = "、".join(row.priority) if row is not None else ""
             rows.append(
                 f"{platform} 未读 {count} 条" + (f" · 优先提醒：{priority}" if priority else "")
             )
-        if "qq" in platforms and host._config.conversation_affinity_enabled:
+        if browsing and "qq" in platforms and host._config.conversation_affinity_enabled:
             rows.append(
                 "想主动聊天时可用 qq_list_conversations 查看会话亲和度。"
                 "条件相近时优先考虑亲和度高的会话，也可以不打扰。"
