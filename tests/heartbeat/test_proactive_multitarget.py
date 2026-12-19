@@ -12,6 +12,7 @@ from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.hormones import HormoneKind, HormoneTrigger
 from aureus.mood import Mood
+from aureus.organs import assemble_messages
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, env, finish
 
@@ -90,11 +91,16 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
     interaction.note_interaction.assert_not_awaited()
     [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]
     assert sent.route is not None and sent.route.recipient_id == "allowed"
-    [reply] = [
+    plan, reply = [
         request
         for request in env.organs.requests
-        if request.context.get("task") == "initiative_reply"
+        if request.context.get("task") in {"initiative_plan", "initiative_reply"}
     ]
+    for request in (plan, reply):
+        system, prompt = assemble_messages(request)
+        assert "不要向对方透露" in request.system_suffix
+        assert system["content"].endswith(request.system_suffix)
+        assert "不要向对方透露" not in prompt["content"]
     assert "群聊" in reply.prompt
     assert reason in "\n".join(
         request.system_context + "\n" + str(request.prompt) for request in env.organs.requests

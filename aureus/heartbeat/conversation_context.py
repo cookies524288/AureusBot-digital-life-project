@@ -469,6 +469,7 @@ class ConversationContext:
             with_interests=bool(interests_state),
             history_ids=frozen_history.history_ids if frozen_history is not None else history_ids,
             working_context=working_context,
+            activity_context=frozen_history.activity_context if frozen_history is not None else "",
             social_context=social_context,
             inbox_attention=inbox_attention,
             can_quote=can_quote,

@@ -11,7 +11,7 @@ from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.people_context import PEOPLE_CONTEXT_TEMPLATE, format_people_context
 from aureus.heartbeat.recall import MAX_RECALL_CHARS
-from aureus.organs import KeyResolver, OrganBus, OrganRequest
+from aureus.organs import KeyResolver, OrganBus, OrganRequest, assemble_messages
 from aureus.people import HistoricalEntry, HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
 from aureus.timeline import VisibilityScope
@@ -198,8 +198,10 @@ async def test_replyer_reads_history_after_restart(
             await core.heartbeat.wait_for_thought()
             await core.heartbeat.beat()
             reply = next(request for request in requests if request.context["task"] == "reply")
-            assert "不是你的用户" in reply.system_context
+            system = assemble_messages(reply)[0]["content"]
+            assert "不是你的用户" in system and f"qq:{sender}" in system
             text = dialogue_text(reply)
+            assert "不是你的用户" not in text
             assert ("喜欢银杏" in text) is (enabled and sender == "100")
             assert ("喜欢松树" in text) is (enabled and sender == "200")
             assert ("一起准备展览" in text) is (enabled and sender in {"100", "200"})

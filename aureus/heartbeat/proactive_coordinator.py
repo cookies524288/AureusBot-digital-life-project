@@ -270,6 +270,7 @@ class ProactiveCoordinator:
     async def run(self, job: _InitiativeJob) -> _ThoughtOutcome:
         """后台只问器官，不写状态；任何失败都朝不打扰的方向倒。"""
         conversation = job.conversation
+        shared = (conversation.social_context, conversation.session_context)
         plan: InitiativePlan | None = None
         try:
             response = await self._call_organ(
@@ -283,9 +284,8 @@ class ProactiveCoordinator:
                         job.reasons,
                         self._timezone,
                     ),
-                    system_context=conversation.full_context
-                    + conversation.social_context
-                    + conversation.session_context,
+                    system_context=join_prompt([conversation.full_context, *shared], ""),
+                    system_suffix=conversation.contact_context,
                     purpose=CallPurpose.OPTIONAL,
                 )
             )
@@ -313,11 +313,10 @@ class ProactiveCoordinator:
                         ]
                     ),
                     system_context=replyer_system_context(
-                        conversation.replyer_context
-                        + conversation.social_context
-                        + conversation.session_context,
+                        join_prompt([conversation.replyer_context, *shared], ""),
                         self._attention_drift,
                     ),
+                    system_suffix=conversation.contact_context,
                     purpose=CallPurpose.OPTIONAL,
                 )
             )

@@ -11,7 +11,7 @@ from aureus.attention import SummaryOutcome
 from aureus.common import ManualClock
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import HistoricalMemory, MemorySource
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganRequest, OrganResponse, assemble_messages
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, VisibilityScope
 from tests.channels.test_qq_behavior_replay import START, open_replay
@@ -86,10 +86,10 @@ async def test_selected_person_and_self_recall_follow_a_revised_target(
 
         async def respond(request: OrganRequest) -> OrganResponse:
             prompts.append(dialogue_text(request))
-            assert (
-                "你还不认识对方" not in request.system_context
-                and "不是你的用户" in request.system_context
-            )
+            system = assemble_messages(request)[0]["content"]
+            assert "你还不认识对方" not in system
+            assert "不是你的用户" in system and "不是你的用户" not in prompts[-1]
+            assert f"qq:{2211 if len(prompts) == 1 else 2212}" in system
             if review and len(prompts) == 1:
                 match = re.search(r"reply_review_[a-z0-9]+", dialogue_text(request))
                 assert match is not None

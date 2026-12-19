@@ -24,7 +24,14 @@ from aureus.heartbeat import (
     TrustLevel,
     VisibilityScope,
 )
-from aureus.organs import CallAttempt, FakeReplyer, ModelPreference, OrganRequest, OrganResponse
+from aureus.organs import (
+    CallAttempt,
+    FakeReplyer,
+    ModelPreference,
+    OrganRequest,
+    OrganResponse,
+    assemble_messages,
+)
 from aureus.timeline import TimelineQuery
 
 pytestmark = pytest.mark.asyncio
@@ -150,9 +157,10 @@ async def test_4_a_stranger_is_not_the_user_and_the_user_goes_first(
         await settle(core)
     recipients = [m.recipient_id for m in replies(sent)]
     assert recipients == [TERMINAL_USER_ID, STRANGER]
-    stranger_request = requests[-1]
-    assert "不是你的用户" in stranger_request.system_context
-    assert "称呼对方“测试用户”" not in stranger_request.system_context
+    system, *dialogue = assemble_messages(requests[-1])
+    assert "不是你的用户" in system["content"]
+    assert "称呼对方“测试用户”" not in system["content"]
+    assert all("不是你的用户" not in message["content"] for message in dialogue)
 
 
 async def test_4_an_unverified_account_is_only_recorded(

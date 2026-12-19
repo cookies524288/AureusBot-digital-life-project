@@ -206,6 +206,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
             "all": "滚动小结：约过周末碰面、别群的私事"
         }
 
+        timeline.append("inner_monologue", "记得先确认地点", ActorType.ME)
         await receive("101", "owner", "阿明", "周末还是老地方吗")
         await start_plan(1)
         await receive("102", "visitor", "小雨", "我说的是周六下午")
@@ -215,6 +216,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         assert sent == organs.replies == []
 
         await start_plan(2)
+        timeline.append("inner_monologue", "选定对象后才有的新想法", ActorType.ME)
         await receive("103", "visitor", "小雨", "已经用完一次打断")
         organs.current_result.set()
         assert await asyncio.wait_for(organs.started.get(), timeout=2) == 3
@@ -231,8 +233,10 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         assert len(source_ids) == 2
         assert review.context["in_reply_to_inbox_ids"] == source_ids
         assert organs.replies[0].context["in_reply_to_inbox_ids"] == [source_ids[0]]
-        assert all("toward_me" in request.prompt for request in (retried, review))
-        assert all("toward_me" not in request.prompt for request in organs.replies)
+        assert all("toward_me" in request.system_context for request in (retried, review))
+        assert all(
+            "toward_me" not in request.system_context + request.prompt for request in organs.replies
+        )
         reports = timeline.query(TimelineQuery(event_type=EVENT_JUDGMENT))
         if speak:
             assert organs.replies[1].context["in_reply_to_inbox_ids"] == [source_ids[-1]]
@@ -248,6 +252,9 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
             assert not reports
         for request in (retried, review, *organs.replies):
             text = dialogue_text(request)
+            assert "记得先确认地点" in text
+            assert "选定对象后才有的新想法" not in text
+            assert "请勿向当前会话泄露其他会话的隐私" in text
             assert "滚动小结：约过周末碰面、别群的私事" in text
             assert "发言者 阿明（群名片：阿明本群）（账号 owner）" in text
             assert "发言者 小雨（群名片：小雨本群）（账号 visitor）" in text

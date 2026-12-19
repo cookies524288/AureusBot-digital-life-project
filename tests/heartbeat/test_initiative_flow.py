@@ -31,11 +31,19 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.context import CONTEXT_TEMPLATES
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.identity import Identity
 from aureus.mood import Mood
-from aureus.organs import CallAttempt, CallPurpose, OrganRequest, OrganResponse
+from aureus.organs import (
+    CallAttempt,
+    CallPurpose,
+    OrganRequest,
+    OrganResponse,
+    PromptStore,
+    assemble_messages,
+)
 from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError, EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
@@ -235,11 +243,23 @@ async def test_disabled_initiative_makes_no_calls_after_a_day(env: Env) -> None:
 async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env: Env) -> None:
     rig = env.build(due_reminder=True)
     await rig.exchange("你好")
+    await rig.heartbeat._focus_memory.record_activity(
+        "tool", "刚查过星图", scope_label="另一会话", now=env.clock.now()
+    )
     env.organs.requests.clear()
     rig.sent.clear()
     await consider(env, rig)
     assert [request.organ_id for request in env.organs.requests] == ["planner", "replyer"]
     assert all(request.purpose is CallPurpose.OPTIONAL for request in env.organs.requests)
+    prompts = PromptStore(env.path / "prompts.toml", CONTEXT_TEMPLATES)
+    prompts.write("identity_name", "你的名字叫$name。")
+    for request in env.organs.requests:
+        system, prompt = assemble_messages(request, prompts)
+        assert "你的名字叫小绿。" in system["content"]
+        assert "刚查过星图" in prompt["content"]
+        assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in prompt["content"]
+        assert "你称呼对方“阿明”" in request.system_suffix
+        assert system["content"].endswith(request.system_suffix)
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     metadata = considered.metadata
     assert metadata["sent"] is True and metadata["decided"] == "reach_out"

@@ -740,7 +740,10 @@ def _organ_request(
             if task == "initiative_plan"
             else job.replyer_emotion_context
         )
-        prompt = join_prompt([job.working_context, job.dynamic_context, emotion, prompt])
+        working = join_prompt(
+            [part for part in (job.working_context, job.activity_context) if part], "\n"
+        )
+        prompt = join_prompt([working, job.dynamic_context, emotion, prompt])
     return OrganRequest(
         organ_id=organ_id,
         prompt=prompt,
