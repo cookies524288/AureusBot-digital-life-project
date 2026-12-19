@@ -566,6 +566,9 @@ class ConversationPlanning:
             )
             if part
         ]
+        if judgment and job.viewport_page is not None:
+            identifiers = "、".join(str(row.id) for row in job.messages)
+            volatile_sections.append(f"本轮来信记录序号：{identifiers}。")
         if mention_prompt := _mention_pull_prompt(job):
             volatile_sections.append(mention_prompt)
             if trace is not None:

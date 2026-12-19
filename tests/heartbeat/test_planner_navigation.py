@@ -23,7 +23,7 @@ from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.pseudo_cli import ViewportPage, render_conversation_cli
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
@@ -459,10 +459,13 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
         request = next(request for request in rig.organs.requests if request.organ_id == "replyer")
         assert "旧页样本0" in request.prompt
         assert "[11-17 12:00] 阿明" in request.prompt
-        assert "本轮表达提示" in request.prompt and "本轮表达提示" not in request.system_context
-        assert request.prompt.index("本轮表达提示") < request.prompt.index(
-            "第一条消息///第二条消息"
-        )
+        system, *dialogue = assemble_messages(request)
+        assert system["role"] == "system" and "第一条消息///第二条消息" in system["content"]
+        assert all("第一条消息///第二条消息" not in message["content"] for message in dialogue)
+        assert "本轮表达提示" not in system["content"]
+        assert dialogue[-1]["role"] == "user"
+        prompt = dialogue[-1]["content"]
+        assert prompt.index("本轮表达提示") < prompt.index("旧页样本0")
         snapshot = heart.pseudo_cli_snapshot()
         assert snapshot is not None
         assert "当前页面消息见下方伪 CLI 窗口" in snapshot.model_context_text

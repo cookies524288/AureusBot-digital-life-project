@@ -43,7 +43,9 @@ from aureus.organs import (
     PromptStore,
     ToolCall,
     assemble_messages,
+    prompt_template_keys,
 )
+from aureus.organs.llm_tools import encode_tools
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot, event, mention_bot
@@ -591,6 +593,7 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
             assert request.context["in_reply_to_inbox_ids"] == [question.id]
             assert "Preserve this personality." in request.system_context
             text = dialogue_text(request)
+            assert "本轮来信记录序号：" not in text
             assert text.index("2100") < text.index("2200") < text.index("2300")
             assert "消息 101" in text
             assert "引用消息 101" in text
@@ -599,6 +602,44 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
         assert text.count("我想确认东门") == 1
         assert f"[person_info #{profile.id}]" in text
         assert "喜欢银杏" in text
+
+
+async def test_group_replay_keeps_judgment_prefix_stable_across_speakers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(START)
+    senders = (2100, 2200, 2300)
+    async with open_replay(tmp_path, monkeypatch, clock, judge_enabled=True) as replay:
+        replay.planner.plan = {"reply": True, "intent": "确认消息", "quote_source": False}
+        replay.fake.receipt_ids[:] = [8101, 8102, 8103]
+        for i, sender in enumerate(senders):
+            await replay.receive(event(505 + i, sender, f"下一站去哪里 {i}", group=GROUP))
+            await replay.step()
+            await replay.assert_sent()
+            await replay.wait_for_archived()
+            clock.advance(timedelta(seconds=20))
+
+        for organ in (replay.planner, replay.replyer):
+            requests = [request for _, request, _ in organ.calls]
+            assert len(requests) == len(senders)
+            assert len({request.system_context for request in requests}) == 1
+            tool_payloads = {
+                json.dumps(encode_tools(request.tools), ensure_ascii=False) for request in requests
+            }
+            assert len(tool_payloads) == 1
+            for i, request in enumerate(requests):
+                system = assemble_messages(request)[0]["content"]
+                assert f"qq:{senders[i]}" in request.system_suffix
+                assert system.endswith(request.system_suffix)
+                assert "本轮来信记录序号：" not in system
+                text = dialogue_text(request)
+                if organ is replay.planner:
+                    assert "plan_judgment" in prompt_template_keys(request.system_context)
+                    record = replay.incoming(str(505 + i))
+                    assert text.count("本轮来信记录序号：") == 1
+                    assert f"本轮来信记录序号：{record.id}。" in text
+                else:
+                    assert "本轮来信记录序号：" not in text
 
 
 @pytest.mark.parametrize("cortisol", [False, True])

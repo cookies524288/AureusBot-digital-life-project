@@ -367,9 +367,6 @@ class ConversationFlow:
                 judge.state_context_enabled and not self._config.roleplay_mode,
                 multiple_senders=job.target_builder is not None,
             )
-            if job.viewport_page is not None:
-                identifiers = "、".join(str(row.id) for row in job.messages)
-                instruction += f"本轮来信记录序号：{identifiers}。"
             job = replace(job, judgment_instruction=instruction)
         else:
             register_judgment = None
