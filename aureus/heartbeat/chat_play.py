@@ -1,9 +1,12 @@
 """群聊复读只认不同群友确实重复的短消息；关键词行为参照公开插件，见 THIRD_PARTY.md。"""
 
+from dataclasses import dataclass
 from datetime import timedelta
+from typing import Literal
 
-from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MediaReference, Perception, TrustLevel
+from aureus.timeline import VisibilityScope
 
 _REACTION_KEYWORDS = (
     "哈哈",
@@ -88,7 +91,21 @@ def followup_emotion(text: str) -> str:
     return ""
 
 
-def repeat_signature(source: Perception) -> tuple[str, str] | None:
+_PLUS_ONE_WINDOW = timedelta(seconds=300)
+_PLUS_ONE_SCAN_LIMIT = 10
+
+
+@dataclass(frozen=True)
+class PlusOneTarget:
+    """Active streak of 2+ identical incoming QQ messages eligible for +1 repeat."""
+
+    message: InboxMessage
+    kind: Literal["text", "face", "image"]
+    value: str
+    count: int
+
+
+def repeat_signature(source: Perception) -> tuple[Literal["text", "face", "image"], str] | None:
     """只比较单张原图、原生表情或简短纯文字，不复读指令或混合消息。"""
     parts = source.components
     if source.attachments:
@@ -107,6 +124,46 @@ def repeat_signature(source: Perception) -> tuple[str, str] | None:
     ):
         return "text", text
     return None
+
+
+def plus_one_target(
+    store: InboxStore, key: ConversationKey, visibility: VisibilityScope
+) -> PlusOneTarget | None:
+    """Detect 2+ consecutive identical incoming QQ messages from the same or different users."""
+    if key.platform != "qq" or key.kind not in ("group", "private"):
+        return None
+    recent = store.recent_non_notice(key, visibility, _PLUS_ONE_SCAN_LIMIT)
+    if len(recent) < 2:
+        return None
+    latest = recent[0]
+    if (
+        latest.direction != "incoming"
+        or latest.perception.sender_id == key.account_id
+        or latest.perception.trust is TrustLevel.UNVERIFIED
+        or latest.perception.route is None
+        or not latest.perception.route.message_id
+    ):
+        return None
+    signature = repeat_signature(latest.perception)
+    if signature is None:
+        return None
+    count = 1
+    prev_time = latest.received_at or latest.timestamp
+    for row in recent[1:]:
+        row_time = row.received_at or row.timestamp
+        if (
+            row.direction != "incoming"
+            or row.perception.sender_id == key.account_id
+            or row.perception.trust is TrustLevel.UNVERIFIED
+            or prev_time - row_time > _PLUS_ONE_WINDOW
+            or repeat_signature(row.perception) != signature
+        ):
+            break
+        count += 1
+        prev_time = row_time
+    if count < 2:
+        return None
+    return PlusOneTarget(latest, signature[0], signature[1], count)
 
 
 def group_repeat(store: InboxStore, source: InboxMessage) -> tuple[str, str] | None:

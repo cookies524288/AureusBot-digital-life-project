@@ -157,6 +157,7 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
             "qq_send_face",
             "qq_send_asset",
             "qq_resend_image",
+            "qq_plus_one",
         }
         assert "qq_send_like" not in {tool["name"] for tool in groups["subagent"]}
         assert rig.client.put(path, json={}).status_code == 405

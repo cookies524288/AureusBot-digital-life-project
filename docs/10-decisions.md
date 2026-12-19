@@ -9,6 +9,7 @@
 | Topic | Key decisions | Location |
 |---|---|---|
 | Rolling-summary capacity, shutdown grace and label | D429 | [3.264](tasks/3.264.md) |
+| QQ native +1 repeat button tool | D430 | [3.265](tasks/3.265.md) |
 | Call details card, cancelled calls and standalone reranking | D427 | [3.262](tasks/3.262.md) |
 | Web responsiveness, SQLite pooling and read snapshots | D424–D426 | [3.259](tasks/3.259.md), [3.260](tasks/3.260.md), [3.261](tasks/3.261.md) |
 | Long-term memory navigation, reading, filtering and panel motion | D422, D423 | [3.258](tasks/3.258.md) |
@@ -198,3 +199,7 @@ Ensure Planner reliably sees attached ordinary images and distinguishes emojis f
 ### D429 · Configurable rolling-summary capacity, shutdown grace, and timeline label (2026-12-19)
 
 Double the default rolling-summary budget from 500 target / 800 max characters to 1000 target / 1600 max characters, and expose `heartbeat.working_memory_summary_max_chars` (range `400–4000`, target scaled as `round(max_chars * 5 / 8)` with a floor of 100) so cross-session summaries are less prone to `too_long` rejection and hold more useful context. Keep immediate SQLite persistence for summaries, uncompacted focus items, seen markers, and activity logs; during normal shutdown with `shutdown_grace_seconds > 0`, give in-flight focus tasks up to `min(shutdown_grace_seconds, _CANCEL_WAIT_SECONDS)` to finish persisting before cancelling. Add the Chinese timeline label `工作记忆滚动摘要` for `working_memory_summary`. See [3.264](tasks/3.264.md).
+
+### D430 · Expose QQ native +1 repeat button tool on consecutive identical messages (2026-12-19)
+
+Replicate the native QQ client `+1` repeat button as a `qq_plus_one` tool in `QQ_NATIVE_TOOLS`, available in both group and private QQ sessions whenever the current conversation has 2 or more consecutive identical incoming verified messages (same or different senders) within 300 seconds, with no intervening non-notice message (including outgoing or recalled). Reuse `repeat_signature()` for short plain text, native QQ faces, and single images, and re-verify the streak before sending. Text repeats use `QQChatAction("plus_one", target_id=...)` with per-target deduplication; face and image repeats reuse existing `face` and `resend_image` actions. Surface the prompt `(调用后按下复读，这个按钮让人有种想按下去的冲动)` in both the tool description and `QQNativeConversation.target_guide()`. See [3.265](tasks/3.265.md).

@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from aureus.heartbeat.chat_play import PlusOneTarget, plus_one_target
 from aureus.heartbeat.dialogue_format import qq_record_author
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
@@ -18,6 +19,7 @@ from aureus.heartbeat.qq_native_tools import (
     QQMemberArguments,
     QQNativeRequest,
     QQOpenPrivateArguments,
+    QQPlusOneArguments,
     QQReactionArguments,
     QQRecallArguments,
 )
@@ -63,7 +65,11 @@ class QQNativeConversation:
     authorized: Callable[[], bool]
     sender_name: str
 
-    def target_guide(self) -> str:
+    def plus_one_target(self) -> PlusOneTarget | None:
+        """Return the current streak eligible for the QQ +1 repeat button, if any."""
+        return plus_one_target(self.store, self.key, self.visibility)
+
+    def target_guide(self, *, plus_one: PlusOneTarget | None = None) -> str:
         """显示当前窗口的 QQ 动作候选编号。"""
         lines = [
             f"{record.id}　"
@@ -72,7 +78,15 @@ class QQNativeConversation:
             for record in self.window_records()
             if self._identifier(record)
         ]
-        return "【QQ 动作可选消息记录编号】\n" + "\n".join(lines) if lines else ""
+        parts = []
+        if lines:
+            parts.append("【QQ 动作可选消息记录编号】\n" + "\n".join(lines))
+        if plus_one is not None:
+            parts.append(
+                f"【QQ 复读按钮 +1】当前有 {plus_one.count} 条连续相同消息，"
+                "已出现 +1 按钮(调用后按下复读，这个按钮让人有种想按下去的冲动)。"
+            )
+        return "\n".join(parts)
 
     def _identifier(self, record: TimelineRecord) -> str:
         metadata = record.metadata
@@ -98,6 +112,8 @@ class QQNativeConversation:
                 return await self._open_private(args)
             if request.name == "qq_send_like" and isinstance(args, QQLikeArguments):
                 return await self._like(args)
+            if request.name == "qq_plus_one" and isinstance(args, QQPlusOneArguments):
+                return await self._plus_one()
             action = await self._action(request)
             if not self.authorized():
                 return QQNativeResult("rejected", "当前会话已失去 QQ 动作权限。")
@@ -209,6 +225,40 @@ class QQNativeConversation:
         )
         result = self.platform.open_private(route, name, args.read_count)
         return QQNativeResult("rejected", result) if isinstance(result, str) else result
+
+    async def _plus_one(self) -> QQNativeResult:
+        target = await asyncio.to_thread(self.plus_one_target)
+        if target is None or target.message.perception.route is None:
+            raise QQNativeRefusedError("当前会话没有可复读的连续相同消息。")
+        msg_id = target.message.perception.route.message_id
+        if not msg_id:
+            raise QQNativeRefusedError("当前会话没有可复读的连续相同消息。")
+        if target.kind == "text":
+            content = target.value
+            action = QQChatAction("plus_one", target_id=msg_id)
+        elif target.kind == "face":
+            content = ""
+            action = QQChatAction("face", emoji_id=target.value, source_message_id=msg_id)
+        else:
+            content = ""
+            action = QQChatAction("resend_image", target_id=msg_id, attachment_index=0)
+        if not self.authorized():
+            return QQNativeResult("rejected", "当前会话已失去 QQ 动作权限。")
+        receipt = await self.platform.send(
+            OutgoingMessage(
+                "qq",
+                self.key.recipient_id,
+                content,
+                MessageKind.REPLY,
+                self.sender_name,
+                route=self.source,
+                visibility=self.visibility,
+                can_deliver=self.authorized,
+                qq_action=action,
+            )
+        )
+        detail = f"已按下 +1 复读，消息号 {receipt}。" if receipt else "已按下 +1 复读。"
+        return QQNativeResult("completed", detail)
 
     async def _like(self, args: QQLikeArguments) -> QQNativeResult:
         if self.platform.like is None:

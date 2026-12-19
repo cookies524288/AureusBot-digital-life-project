@@ -268,6 +268,7 @@ def _send_reply_part(
         "recall": "已撤回指定的己方消息。",
         "resend_image": "[重发原图]",
         "send_asset": "[已发送受托素材]",
+        "plus_one": "[+1复读]",
     }
     content = text or (descriptions.get(action.kind, "") if action else "发送了表情。")
     key = (

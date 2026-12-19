@@ -1047,3 +1047,24 @@ async def test_forward_images_reach_vision_with_original_authors(
                 assert picture.getpixel((0, 0)) == (number, 0, 0)
         lookups = [params for method, params in peer.requests if method == "get_forward_msg"]
         assert lookups == ([] if form == "inline" else [{"id": "card-8"}])
+
+
+async def test_plus_one_end_to_end_replay_and_dedup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer
+) -> None:
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        await replay.receive(event(7701, SENDER, "好耶", group=GROUP))
+        await replay.receive(event(7702, "20002", "好耶", group=GROUP))
+        detail = await native_step(replay, "qq_plus_one", "completed")
+        assert detail == "已按下 +1 复读，消息号 -6001。"
+        assert [params["message"] for _, params in peer.writes] == [
+            [{"type": "text", "data": {"text": "好耶"}}]
+        ]
+        # Our outgoing message broke the streak, so +1 is no longer available
+        store = replay.core.inbox_store
+        assert store is not None
+        from aureus.heartbeat.chat_play import plus_one_target
+        from aureus.timeline import VisibilityScope
+
+        assert plus_one_target(store, KEY, VisibilityScope.GROUP) is None
+        assert len(peer.writes) == 1

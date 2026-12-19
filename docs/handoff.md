@@ -4,23 +4,16 @@
 
 The maintainer accepted [3.257](tasks/3.257.md) on 2026-12-18 after the offline review at b6bcd928. [3.258](tasks/3.258.md) passed maintainer-authorized automated acceptance on 2026-12-18 under D422 and D423.
 
-On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424), [3.260](tasks/3.260.md) (`dd7c6576`, D425), [3.261](tasks/3.261.md) (`47f48355`, D426), and [3.262](tasks/3.262.md) (D427); `main` through `3c3d44ce` is pushed to `origin`.
+On 2026-12-19, the maintainer accepted [3.259](tasks/3.259.md) (`bd341295`, D424), [3.260](tasks/3.260.md) (`dd7c6576`, D425), [3.261](tasks/3.261.md) (`47f48355`, D426), [3.262](tasks/3.262.md) (D427), [3.263](tasks/3.263.md) (`f5911217`, D428), and [3.264](tasks/3.264.md) (`32f316bc`, D429).
 
-[3.263](tasks/3.263.md) (D428) is implemented on the working tree and awaiting maintainer acceptance:
-- Live chat/viewport projections omit `没有已取得的说明` via `InboxMessage.live_media_notes()`; `read_platform_history` keeps `media_notes`.
-- Emojis are tagged `【表情包】` at intake, projection, and recall (including registered emoji tags without `vlm`); ordinary images use `[图片]` / `[图片：<caption]`.
-- `vision_selection` compares immutable source fields, appends ` · 来信 m<id>` to `source_label`, runs concurrently with `enrich()`, and `navigation_enter` populates `image_history`.
-- Earlier ordinary images beyond `vision.max_images_per_request` recall saved VLM captions via `InboxImageIndex.recall_similar_caption()` (exact digest then single-space vector similarity, visibility-isolated) before falling back to parallel background `ImageDescriptionWorker`.
-
-[3.264](tasks/3.264.md) (D429) is implemented on the working tree and awaiting maintainer acceptance:
-- Raised default rolling-summary budget from 500 target / 800 max characters to 1000 target / 1600 max characters, and added `heartbeat.working_memory_summary_max_chars` (range `400–4000`, target scales as `round(max_chars * 5 / 8)`).
-- Updated `Heartbeat._stop_focus_tasks()` to wait up to `min(shutdown_grace_seconds, _CANCEL_WAIT_SECONDS)` on shutdown before cancelling in-flight focus tasks.
-- Added the Chinese Timeline label `工作记忆滚动摘要` for `working_memory_summary`.
+[3.265](tasks/3.265.md) (D430) is implemented on `main` and awaiting maintainer acceptance:
+- Added `InboxStore.recent_non_notice()` and `plus_one_target()` to detect 2+ consecutive identical verified incoming QQ messages (same or different senders, within 300 seconds) for short plain text, native QQ faces, and single images.
+- Added `qq_plus_one` to `QQ_NATIVE_TOOLS` and `QQChatAction.kind`, dynamically exposed in both group and private QQ sessions only when a streak is active, with the prompt `(调用后按下复读，这个按钮让人有种想按下去的冲动)` in both the tool description and `target_guide()`.
+- `QQNativeConversation._plus_one()` re-verifies the streak before sending (`plus_one` for text with per-target deduplication, reusing `face` and `resend_image` for faces and single images).
 
 ## Pending observations
 
-- [3.264](tasks/3.264.md) (D429): restart root `Aureus.exe` and verify the Timeline page displays `工作记忆滚动摘要`, richer rolling summaries up to 1600 characters (configurable via `heartbeat.working_memory_summary_max_chars`), and preserved summaries after restart.
-- [3.263](tasks/3.263.md) (D428): restart root `Aureus.exe` and verify Planner sees ordinary images, sees `【表情包】` tags with recalled semantics for emojis, and recalls similar saved image captions for earlier pictures (with background VLM fallback).
+- [3.265](tasks/3.265.md) (D430): restart root `Aureus.exe` and verify that when 2+ identical messages are sent in a QQ group or private chat (by the same or different users), Planner sees `qq_plus_one` with the `(调用后按下复读，这个按钮让人有种想按下去的冲动)` hint and repeats the message cleanly, breaking the streak afterward.
 - Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252.
 
 ## Previous 3.246 round closure

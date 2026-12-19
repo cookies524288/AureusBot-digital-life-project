@@ -407,6 +407,10 @@ def encode_message(
                 **({"sub_type": 1} if message.emoji_digest else {}),
             },
         }
+    elif action is not None and action.kind == "plus_one":
+        if not message.content.strip():
+            raise ValueError("复读动作没有可发送的正文")
+        part = {"type": "text", "data": {"text": message.content}}
     elif action is None and message.content.strip():
         part = {"type": "text", "data": {"text": message.content}}
     else:

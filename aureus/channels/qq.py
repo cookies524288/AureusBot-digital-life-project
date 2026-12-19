@@ -626,7 +626,7 @@ class QQChannel:
         if (action := message.qq_action) is not None:
             original_id = (
                 action.target_id
-                if action.kind in {"react", "recall", "resend_image"}
+                if action.kind in {"react", "recall", "resend_image", "plus_one"}
                 else action.source_message_id or route.message_id
             )
             action_key = conversation, original_id, action
@@ -917,6 +917,8 @@ class QQChannel:
                     else:
                         await self.desktop.upload_file(key, name, data, authorize_send)
                         method = "uploaded"
+                elif action.kind == "plus_one":
+                    await asyncio.to_thread(original, action.target_id)
             if method == "send_msg":
                 params = encode_message(message, route, image=image)
             if method != "uploaded":

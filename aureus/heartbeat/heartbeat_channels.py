@@ -169,6 +169,7 @@ def planner_tool_definitions(
             replace(
                 options,
                 qq_conversation="group" if group else "private",
+                qq_plus_one=True,
                 qq_profile_like=bool(platform and platform.qq.profile_like_enabled),
             )
         )

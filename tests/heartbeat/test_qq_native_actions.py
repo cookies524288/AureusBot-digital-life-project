@@ -1,13 +1,26 @@
 """会话内原生工具使用完整地址和平台回执。"""
 
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from aureus.channels.onebot import encode_message
 from aureus.common import ManualClock
+from aureus.heartbeat.chat_play import plus_one_target
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
-from aureus.heartbeat.perception import MessageRoute, OutgoingMessage
+from aureus.heartbeat.perception import (
+    MediaReference,
+    MessageComponent,
+    MessageKind,
+    MessageRoute,
+    OutgoingMessage,
+    Perception,
+    QQChatAction,
+    TrustLevel,
+)
+from aureus.heartbeat.planner_tool_catalog import PlannerToolOptions, planner_tools
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.qq_native_actions import (
     QQNativeConversation,
@@ -18,6 +31,7 @@ from aureus.heartbeat.qq_native_tools import (
     QQFaceArguments,
     QQNativeRequest,
     QQOpenPrivateArguments,
+    QQPlusOneArguments,
 )
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_judging_flow import NOW
@@ -116,3 +130,250 @@ async def test_native_returns_confirmed_or_failed_result(tmp_path: Path):
     assert failed == QQNativeResult("failed", "平台未确认发送")
     rejected = await replace(service, authorized=lambda: False).run(request)
     assert isinstance(rejected, QQNativeResult) and rejected.status == "rejected"
+
+
+def _qq_text(
+    key: ConversationKey,
+    visibility: VisibilityScope,
+    sender_id: str,
+    message_id: str,
+    text: str,
+    *,
+    trust: TrustLevel = TrustLevel.VERIFIED_CONTACT,
+) -> Perception:
+    return Perception(
+        "qq",
+        sender_id,
+        text,
+        visibility,
+        trust,
+        route=MessageRoute(key.account_id, key.kind, key.recipient_id, message_id),
+        components=(MessageComponent("text", 0, text=text),),
+    )
+
+
+@pytest.mark.parametrize(
+    "kind,visibility",
+    [("group", VisibilityScope.GROUP), ("private", VisibilityScope.PRIVATE)],
+)
+@pytest.mark.parametrize("same_sender", [False, True])
+def test_plus_one_target_detects_streak_for_same_or_different_senders(
+    tmp_path: Path, kind: str, visibility: VisibilityScope, same_sender: bool
+) -> None:
+    clock = ManualClock(NOW)
+    store = InboxStore(tmp_path / "test.db", clock)
+    key = ConversationKey("qq", "9000", "group" if kind == "group" else "private", "8000")
+    first = "2100"
+    second = "2100" if same_sender else "2200"
+
+    store.add(_qq_text(key, visibility, first, "101", "草"))
+    assert plus_one_target(store, key, visibility) is None
+
+    clock.advance(timedelta(seconds=5))
+    store.add(_qq_text(key, visibility, second, "102", "草"))
+    target = plus_one_target(store, key, visibility)
+    assert target is not None
+    assert target.kind == "text"
+    assert target.value == "草"
+    assert target.count == 2
+    assert target.message.perception.route is not None
+    assert target.message.perception.route.message_id == "102"
+
+
+def test_plus_one_target_supports_face_and_image_and_rejects_broken_streaks(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    store = InboxStore(tmp_path / "test.db", clock)
+    key = ConversationKey("qq", "9000", "group", "8000")
+    vis = VisibilityScope.GROUP
+
+    # Face streak
+    for mid, sender in (("201", "2100"), ("202", "2100")):
+        store.add(
+            Perception(
+                "qq",
+                sender,
+                "[表情]",
+                vis,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("9000", "group", "8000", mid),
+                components=(MessageComponent("face", 0, emoji_id="14"),),
+            )
+        )
+    target = plus_one_target(store, key, vis)
+    assert (
+        target is not None
+        and target.kind == "face"
+        and target.value == "14"
+        and target.count == 2
+    )
+
+    # Image streak
+    img = MediaReference("image", "file-abc")
+    for mid, sender in (("203", "2100"), ("204", "2200")):
+        store.add(
+            Perception(
+                "qq",
+                sender,
+                "[图片]",
+                vis,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("9000", "group", "8000", mid),
+                attachments=(img,),
+                components=(MessageComponent("image", 0, attachment_indices=(0,)),),
+            )
+        )
+    target = plus_one_target(store, key, vis)
+    assert target is not None and target.kind == "image" and target.value == "file-abc"
+
+    # Non-identical breaks streak
+    store.add(_qq_text(key, vis, "2100", "205", "好耶"))
+    assert plus_one_target(store, key, vis) is None
+
+    # >300s gap breaks streak
+    clock.advance(timedelta(seconds=301))
+    store.add(_qq_text(key, vis, "2200", "206", "好耶"))
+    assert plus_one_target(store, key, vis) is None
+
+    # Recalled breaks streak
+    clock.advance(timedelta(seconds=5))
+    store.add(_qq_text(key, vis, "2100", "207", "好耶"))
+    assert plus_one_target(store, key, vis) is not None
+    store.mark_recalled(key, "207")
+    assert plus_one_target(store, key, vis) is None
+
+    # Outgoing bot message breaks streak
+    store.add(_qq_text(key, vis, "2100", "208", "复读"))
+    store.add_delivered(_qq_text(key, vis, "9000", "209", "复读"), sender_name="Aureus")
+    store.add(_qq_text(key, vis, "2200", "210", "复读"))
+    assert plus_one_target(store, key, vis) is None
+
+    # Unverified sender breaks streak
+    store.add(_qq_text(key, vis, "2100", "211", "未验证"))
+    store.add(_qq_text(key, vis, "2200", "212", "未验证", trust=TrustLevel.UNVERIFIED))
+    assert plus_one_target(store, key, vis) is None
+
+
+def test_planner_tools_exposes_qq_plus_one_only_when_enabled() -> None:
+    hint = "(调用后按下复读，这个按钮让人有种想按下去的冲动)"
+    without = {
+        tool.name: tool
+        for tool in planner_tools(PlannerToolOptions(qq_conversation="group", qq_plus_one=False))
+    }
+    assert "qq_plus_one" not in without
+
+    with_tool = {
+        tool.name: tool
+        for tool in planner_tools(PlannerToolOptions(qq_conversation="group", qq_plus_one=True))
+    }
+    assert "qq_plus_one" in with_tool
+    assert hint in with_tool["qq_plus_one"].description
+
+
+@pytest.mark.asyncio
+async def test_native_plus_one_sends_and_guides(tmp_path: Path) -> None:
+    sent: list[OutgoingMessage] = []
+
+    async def send(message: OutgoingMessage) -> str:
+        sent.append(message)
+        return "7001"
+
+    async def noop_member(_key: ConversationKey, _user_id: str) -> str:
+        return ""
+
+    async def noop_friend(_user_id: str) -> bool:
+        return False
+
+    def noop_open(_key: ConversationKey, _name: str, _count: int) -> str:
+        return ""
+
+    clock = ManualClock(NOW)
+    store = InboxStore(tmp_path / "test.db", clock)
+    key = ConversationKey("qq", "9000", "group", "8000")
+    service = QQNativeConversation(
+        QQNativePlatform(send, noop_member, noop_friend, noop_open, ()),
+        store,
+        key,
+        VisibilityScope.GROUP,
+        MessageRoute("9000", "group", "8000", ""),
+        lambda: (),
+        lambda: True,
+        "Aureus",
+    )
+
+    # No streak -> rejected
+    empty_res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
+    assert isinstance(empty_res, QQNativeResult) and empty_res.status == "rejected"
+
+    # Text streak
+    store.add(_qq_text(key, VisibilityScope.GROUP, "2100", "301", "呜呜"))
+    store.add(_qq_text(key, VisibilityScope.GROUP, "2200", "302", "呜呜"))
+    target = service.plus_one_target()
+    assert target is not None
+    guide = service.target_guide(plus_one=target)
+    assert "(调用后按下复读，这个按钮让人有种想按下去的冲动)" in guide
+
+    res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
+    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。")
+    assert sent[-1].content == "呜呜"
+    assert sent[-1].qq_action == QQChatAction("plus_one", target_id="302")
+
+    # Face streak
+    for mid in ("303", "304"):
+        store.add(
+            Perception(
+                "qq",
+                "2100",
+                "[表情]",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("9000", "group", "8000", mid),
+                components=(MessageComponent("face", 0, emoji_id="66"),),
+            )
+        )
+    res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
+    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。")
+    assert sent[-1].qq_action == QQChatAction("face", emoji_id="66", source_message_id="304")
+
+    # Image streak
+    img = MediaReference("image", "img-1")
+    for mid in ("305", "306"):
+        store.add(
+            Perception(
+                "qq",
+                "2100",
+                "[图片]",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("9000", "group", "8000", mid),
+                attachments=(img,),
+                components=(MessageComponent("image", 0, attachment_indices=(0,)),),
+            )
+        )
+    res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
+    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。")
+    assert sent[-1].qq_action == QQChatAction("resend_image", target_id="306", attachment_index=0)
+
+    # Unauthorized -> rejected
+    unauth = await replace(service, authorized=lambda: False).run(
+        QQNativeRequest("qq_plus_one", QQPlusOneArguments())
+    )
+    assert isinstance(unauth, QQNativeResult) and unauth.status == "rejected"
+
+
+def test_encode_message_plus_one() -> None:
+    route = MessageRoute("9000", "group", "8000", "302")
+    msg = OutgoingMessage(
+        "qq",
+        "8000",
+        "草",
+        MessageKind.REPLY,
+        "Aureus",
+        route=route,
+        visibility=VisibilityScope.GROUP,
+        qq_action=QQChatAction("plus_one", target_id="302"),
+    )
+    params = encode_message(msg, route)
+    assert params["message"] == [{"type": "text", "data": {"text": "草"}}]
+
+    with pytest.raises(ValueError):
+        encode_message(replace(msg, content="   "), route)

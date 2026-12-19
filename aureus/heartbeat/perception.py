@@ -177,7 +177,7 @@ class MessageKind(StrEnum):
 class QQChatAction:
     """已按会话解析的动作。成员、原件、素材由通道在实际发送前重新核对。"""
 
-    kind: Literal["face", "at", "react", "poke", "recall", "resend_image", "send_asset"]
+    kind: Literal["face", "at", "react", "poke", "recall", "resend_image", "send_asset", "plus_one"]
     target_id: str = ""
     emoji_id: str = ""
     attachment_index: int = 0

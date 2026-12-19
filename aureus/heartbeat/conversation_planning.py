@@ -446,6 +446,7 @@ class ConversationPlanning:
                 ),
                 job.qq_sender_name,
             )
+        plus_one = await asyncio.to_thread(native.plus_one_target) if native is not None else None
         platform = self._capabilities.qzone
         options = replace(
             options,
@@ -455,6 +456,7 @@ class ConversationPlanning:
             qq_conversation=(
                 key.kind if native and key and key.kind in ("group", "private") else None
             ),
+            qq_plus_one=plus_one is not None,
             qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
             session_notes=bool(
                 self._session_settings is not None
@@ -555,7 +557,7 @@ class ConversationPlanning:
             social_context,
             job.session_context,
             job.subagent_callback_text,
-            native.target_guide() if native is not None else "",
+            native.target_guide(plus_one=plus_one) if native is not None else "",
         ]
         if mention_prompt := _mention_pull_prompt(job):
             additions.append(mention_prompt)

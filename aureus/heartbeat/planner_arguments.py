@@ -112,6 +112,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "qq_resend_image": frozenset({"target_record_id", "image_number", "monologue"}),
     "qq_send_like": frozenset({"target_record_id", "user_id", "times", "monologue"}),
     "qq_open_private_chat": frozenset({"target_record_id", "user_id", "read_count", "monologue"}),
+    "qq_plus_one": frozenset({"monologue"}),
     "qzone_browse_feeds": frozenset({"limit", "page", "include_read", "monologue"}),
     "qzone_like": frozenset({"feed_id", "unlike", "monologue"}),
     "qzone_post": frozenset({"source_id", "intent", "image_asset_ids", "monologue"}),

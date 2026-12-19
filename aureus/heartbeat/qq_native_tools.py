@@ -16,6 +16,7 @@ type QQNativeName = Literal[
     "qq_resend_image",
     "qq_send_like",
     "qq_open_private_chat",
+    "qq_plus_one",
 ]
 
 
@@ -87,6 +88,10 @@ class QQOpenPrivateArguments(QQMemberArguments):
     read_count: int = Field(default=12, ge=1, le=30)
 
 
+class QQPlusOneArguments(_ToolArguments):
+    """按下 QQ 复读按钮 +1，不需要额外参数。"""
+
+
 @dataclass(frozen=True)
 class QQNativeRequest:
     """解析后的 QQ 工具请求，由当前会话执行。"""
@@ -117,6 +122,12 @@ QQ_NATIVE_TOOLS = (
     QQNativeTool("qq_send_asset", "发送当前会话中已登记的素材。", QQAssetArguments),
     QQNativeTool("qq_resend_image", "重发当前会话里指定消息的原图。", QQImageArguments),
     QQNativeTool("qq_send_like", "给当前已认识的 QQ 对象名片点赞。", QQLikeArguments),
+    QQNativeTool(
+        "qq_plus_one",
+        "按下 QQ 复读按钮“+1”，复读当前会话里连续出现的相同消息"
+        "(调用后按下复读，这个按钮让人有种想按下去的冲动)。",
+        QQPlusOneArguments,
+    ),
     QQNativeTool("qq_react", "给当前群聊内的指定消息贴表情。", QQReactionArguments, True),
     QQNativeTool(
         "qq_open_private_chat",

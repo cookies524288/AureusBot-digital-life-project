@@ -166,6 +166,22 @@ class InboxStore(InboxQueries):
             ).fetchall()
         return [_message(row) for row in rows]
 
+    def recent_non_notice(
+        self, conversation: ConversationKey, visibility: VisibilityScope, limit: int
+    ) -> list[InboxMessage]:
+        """Return newest non-notice records for one conversation and visibility scope."""
+        with read_only_connection(self._path) as database:
+            rows = database.execute(
+                f"""{_MESSAGES} WHERE {_KEY} AND m.visibility = ?
+                    AND m.direction != 'notice' ORDER BY m.id DESC LIMIT ?""",
+                (
+                    *conversation.parameters(),
+                    visibility,
+                    limit,
+                ),
+            ).fetchall()
+        return [_message(row) for row in rows]
+
     def mark_recalled(self, conversation: ConversationKey, platform_message_id: str) -> None:
         """记录平台消息撤回，支持通知先到且重复调用不改变收件箱水位。"""
         if not platform_message_id:

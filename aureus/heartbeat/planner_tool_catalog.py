@@ -342,6 +342,7 @@ class PlannerToolOptions:
     conversation_wait: bool = False
     group_play: bool = False
     qq_conversation: Literal["group", "private"] | None = None
+    qq_plus_one: bool = False
     session_notes: bool = False
     qq_profile_like: bool = False
     qzone_browse: bool = False
@@ -846,6 +847,7 @@ def planner_tools(
             for tool in QQ_NATIVE_TOOLS
             if (not tool.group_only or options.qq_conversation == "group")
             and (tool.name != "qq_send_like" or options.qq_profile_like)
+            and (tool.name != "qq_plus_one" or options.qq_plus_one)
         )
     if slimming and (not options.subagent or any(tool.deferred for tool in tools)):
         tools.extend(
