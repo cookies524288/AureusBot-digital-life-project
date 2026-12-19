@@ -202,6 +202,55 @@ def recent_dialogue(
     )
 
 
+PROACTIVE_ENTRY_EVENTS = frozenset({"conversation_opened", "conversation_recheck"})
+
+
+def _is_proactive_entry(record: TimelineRecord) -> bool:
+    """Return True for synthetic id=0 proactive entry markers (never inbound events)."""
+    return (
+        record.id == 0
+        and record.actor_type is ActorType.SYSTEM
+        and record.event_type in PROACTIVE_ENTRY_EVENTS
+    )
+
+
+def _profile_account_of(record: TimelineRecord) -> str | None:
+    """Return the verified account key for profile lookup on inbound or proactive entry records."""
+    if _is_proactive_entry(record):
+        account = record.metadata.get("destination_account_id")
+        return account if isinstance(account, str) and account else None
+    return record.actor_id or None
+
+
+def _profile_proactive_target(
+    record: TimelineRecord, route: ConversationKey | None, person: Person
+) -> bool:
+    """Match an authorized private proactive destination without treating it as an inbound event."""
+    if not _is_proactive_entry(record) or person.id != _person_id_of(record):
+        return False
+    account = _profile_account_of(record)
+    if account is None:
+        return False
+    trust = record.metadata.get("trust")
+    if route is None or route.kind == "local":
+        return (
+            person.is_user
+            and trust == TrustLevel.VERIFIED_USER
+            and record.visibility is VisibilityScope.USER_ONLY
+            and record.metadata.get("channel") == "web"
+            and account == "local"
+        )
+    if record_route(record) != route:
+        return False
+    if route.kind != "private" or route.temporary_group_id is not None:
+        return False
+    if route.recipient_id != account:
+        return False
+    if person.is_user:
+        return trust == TrustLevel.VERIFIED_USER and record.visibility is VisibilityScope.USER_ONLY
+    return trust == TrustLevel.VERIFIED_CONTACT and record.visibility is VisibilityScope.PRIVATE
+
+
 def _person_id_of(record: TimelineRecord) -> int | None:
     """这条消息是哪个人发的（人物 ID）；认不出是谁时是 None。"""
     person_id = record.metadata.get("person_id")

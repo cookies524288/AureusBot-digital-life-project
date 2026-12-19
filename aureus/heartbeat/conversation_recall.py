@@ -16,7 +16,10 @@ from aureus.heartbeat.conversation_round import (
     _PREFETCH_PROFILE_LIMIT,
     _DelegatedRecall,
     _Heard,
+    _is_proactive_entry,
     _person_id_of,
+    _profile_account_of,
+    _profile_proactive_target,
     _profile_speaker,
     _ReplyJob,
     _RoundRecall,
@@ -296,9 +299,11 @@ class ConversationRecall:
             )
         for record in records:
             person_id = _person_id_of(record)
+            proactive = _is_proactive_entry(record)
+            account_id = _profile_account_of(record)
             if (
-                record.actor_type not in (ActorType.PERSON, ActorType.USER)
-                or not record.actor_id
+                (not proactive and record.actor_type not in (ActorType.PERSON, ActorType.USER))
+                or not account_id
                 or record.visibility is not key[1]
                 or person_id is None
                 or person_id in seen
@@ -306,17 +311,24 @@ class ConversationRecall:
             ):
                 continue
             try:
-                result = self._profile_group_for_account(key[0], record.actor_id)
+                result = self._profile_group_for_account(key[0], account_id)
             except Exception as error:
                 logger.warning("启发式画像读取失败，原因类型：%s", type(error).__name__)
                 continue
-            if result is None or not _profile_speaker(record, route, result[0]):
+            if result is None:
+                continue
+            matches = (
+                _profile_proactive_target(record, route, result[0])
+                if proactive
+                else _profile_speaker(record, route, result[0])
+            )
+            if not matches:
                 continue
             person, group = result
             name = " ".join(person.name.split()).replace("【", "［").replace("】", "］")[:48]
             summary = PersonProfileSummary(
                 person_id,
-                record.actor_id,
+                account_id,
                 name or "联系人",
                 group.platforms,
                 group.common.get("relationship_state", ""),

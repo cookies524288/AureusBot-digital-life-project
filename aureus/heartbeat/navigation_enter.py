@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat import thought_slot
@@ -14,6 +14,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.round_timing import RoundTiming
+from aureus.people import Person
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
 if TYPE_CHECKING:
@@ -86,11 +87,26 @@ async def enter(
     navigation.page_anchor = None
     navigation.activity_at = host._clock.now()
     target = navigation._destination(key)
+    person = _destination_person(navigation, key, target)
     if stale_age is not None:
         age_minutes = int(stale_age // 60)
         target = replace(target, content=f"浏览旧未读，最近一条距今约 {age_minutes} 分钟。")
     if timed:
         target = replace(target, content="之前决定等待，现在到点回看。")
+    metadata: dict[str, Any] = {
+        "channel": target.channel,
+        "trust": target.trust.value,
+    }
+    if target.route is not None:
+        metadata.update(
+            account_id=target.route.account_id,
+            recipient_id=target.route.recipient_id,
+            message_type=target.route.kind,
+            temporary_group_id=target.route.temporary_group_id,
+        )
+    if person is not None:
+        metadata["person_id"] = person.id
+        metadata["destination_account_id"] = key.recipient_id
     record = TimelineRecord(
         id=0,
         timestamp=host._clock.now(),
@@ -98,6 +114,7 @@ async def enter(
         event_type="conversation_recheck" if timed else "conversation_opened",
         content=target.content,
         visibility=target.visibility,
+        metadata=metadata,
     )
     heard = _Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)
     trace = _RoundTrace(
@@ -122,7 +139,7 @@ async def enter(
             history=page.messages,
             image_history=job.image_history or page.messages,
         )
-    if not allowed():
+    if not allowed() or not host._conversation.source_available(heard):
         navigation.current = None
         navigation.rest()
         return
@@ -150,6 +167,26 @@ async def _record_read(navigation: PlannerNavigation) -> None:
     if host._boredom_drive.action is EffectiveActivity.READ_INBOX:
         host._boredom_drive.record_inbox_read(host._clock.now(), host._body.config)
         navigation.boredom = False
+
+
+def _destination_person(
+    navigation: PlannerNavigation, key: ConversationKey, target: Perception
+) -> Person | None:
+    """Resolve an existing person for an authorized private proactive destination only."""
+    people = navigation.host._people
+    if people is None:
+        return None
+    if key == WEB_KEY:
+        if target.trust is not TrustLevel.VERIFIED_USER:
+            return None
+        person = people.find(key.platform, key.recipient_id)
+        return person if person is not None and person.is_user else None
+    if key.kind != "private" or key.temporary_group_id is not None or not key.recipient_id:
+        return None
+    person = people.find(key.platform, key.recipient_id)
+    if person is None or person.is_user != (target.trust is TrustLevel.VERIFIED_USER):
+        return None
+    return person
 
 
 def destination(navigation: PlannerNavigation, key: ConversationKey) -> Perception:
