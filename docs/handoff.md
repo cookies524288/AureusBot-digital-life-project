@@ -10,13 +10,13 @@ The maintainer accepted [3.267](tasks/3.267.md) (`90c5577e`, D432) on 2026-12-19
 
 The maintainer accepted [3.268](tasks/3.268.md) (`3c42e118`, D433) on 2026-12-19. Preserve the arrival-time group check, full route, soft-clear rolling summary, and local history and self-behavior records across both clear commands.
 
-[3.269](tasks/3.269.md) (D434) is implemented and reviewed offline across `e0f3a4c0`, `585f2ec7`, and `55e4a797`. All 124 tests in the updated/new prompt-cache, replay, and preview suites passed with zero ruff, pyright, import-linter, or handbook errors. Preserve `OrganRequest.system_suffix`, static Planner schemas, split `reply_review_sentinel`, Anthropic `cache_control` breakpoints, official OpenAI `prompt_cache_key`, frozen Round-1 `brief_profiles`, and slow-to-fast `FocusMemory.tiered_context` ordering.
+[3.269](tasks/3.269.md) (D434) passed maintainer-authorized automated acceptance on 2026-12-19 at `e6ab6c70`. Keep per-speaker notices in `system_suffix` for both regular and proactive turns. Keep viewport record IDs out of the static judgment template and preserve the original activity snapshot when choosing a reply target.
 
-Separate pre-existing regressions on both 90c5577e and the current tree concern D432's 10-entry default (two cases in test_recall_integrity.py) and subagent task arguments visible in self-behavior (six cases in test_delegated_recall.py). See the task review.
+The final selection had 1,142 passes and 13 failures reproduced on `2c66bf44`. See the task review for the existing cancellation, recall, self-behavior and expression cases.
 
 ## Pending observations
 
-- 3.269 awaits maintainer restart of the root `Aureus.exe`. Check `cached_tokens` hit rate and `prefix_tag` / `tools_tag` stability in debug logs across consecutive QQ group turns with different speakers and multi-round tool calls, inspect Console Prompt Preview for `planner` and `replyer`, and verify normal replies, `+1` streaks, veto rewrites, and cross-speaker non-disclosure notices.
+- After the next maintainer restart of the root `Aureus.exe`, compare `prefix_tag`, `tools_tag` and `cached_tokens` for consecutive QQ speakers with unchanged capabilities in one process. Check normal and proactive replies, veto rewrites and the non-owner notice in Prompt Preview. No live hit rate was measured during acceptance.
 - Keep separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251, and 3.252.
 
 ## Previous 3.246 round closure
