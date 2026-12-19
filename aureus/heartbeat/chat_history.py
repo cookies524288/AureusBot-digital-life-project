@@ -12,6 +12,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERY_FAILED,
     EVENT_SESSION_NOTE_CHANGED,
+    EVENT_WOKE_UP,
 )
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, sender_fields
 from aureus.heartbeat.inbox_queries import (
@@ -105,6 +106,7 @@ class ChatHistory:
     ) -> None:
         self.timeline, self.store, self.allows = timeline, store, allows
         self.people = people
+        self.include_downtime = True
 
     def global_revision(self) -> int | None:
         """返回所有会话的原件版本，无原件库时没有版本。"""
@@ -285,6 +287,8 @@ class ChatHistory:
         self, record: TimelineRecord, key: ConversationKey | None, originals: _Originals
     ) -> TimelineRecord | None:
         if record.event_type in (EVENT_INNER_MONOLOGUE, EVENT_SESSION_NOTE_CHANGED):
+            return None
+        if record.event_type == EVENT_WOKE_UP and not self.include_downtime:
             return None
         if record.event_type not in CHAT_EVENTS:
             return record

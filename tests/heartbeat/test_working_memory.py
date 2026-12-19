@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 
 from aureus.attention import WorkingMemory, summarize
+from aureus.body import Body
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.chat_history import ChatHistory
@@ -259,7 +260,7 @@ async def test_working_memory_summary_respects_configured_max_chars(tmp_path: Pa
         assert await memory.summaries() == {}
         clock.advance(timedelta(minutes=5))
         retry_batch = await memory.prepare(clock.now(), ModelPreference.PREFERRED)
-        assert retry_batch == batch
+        assert retry_batch is not None and retry_batch == batch
         await memory.finish(await summarize(retry_batch, at_limit), clock.now())
         assert await memory.summaries() == {"all": "合" * 1200}
     finally:
@@ -375,6 +376,8 @@ def _heartbeat(
     config: HeartbeatConfig,
     organs: _Organs,
     inbox_store: InboxStore | None = None,
+    *,
+    body: Body | None = None,
 ) -> Heartbeat:
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     heart = Heartbeat(
@@ -383,6 +386,7 @@ def _heartbeat(
         organs=organs,
         config=config,
         inbox_store=inbox_store,
+        body=body,
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         identity=Identity.model_validate(
