@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -11,7 +12,11 @@ using Microsoft.Web.WebView2.WinForms;
 /// <summary>Windows adapter for the shared console. Only the launcher can change the trusted origin.</summary>
 internal sealed class DesktopWindow : Form
 {
-    private const int CaptionStyle = 0x00C00000; // WS_CAPTION, retaining WS_THICKFRAME for native resizing.
+    private const int WmNcCalcSize = 0x0083;
+    private const int WmNcHitTest = 0x0084;
+    private const int HitClient = 1, HitTop = 12;
+    private const uint FrameChanged = 0x0020;
+    private const uint NoSize = 0x0001, NoMove = 0x0002, NoZOrder = 0x0004, NoActivate = 0x0010;
     private readonly WebView2 view = new WebView2 { Name = "consoleView", Dock = DockStyle.Fill };
     private readonly string statusOrigin;
     private readonly string statusUrl;
@@ -213,13 +218,35 @@ internal sealed class DesktopWindow : Form
         }
     }
 
-    protected override CreateParams CreateParams
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr window);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    protected override void WndProc(ref Message message)
     {
-        get
+        if (customCaption && message.Msg == WmNcCalcSize)
         {
-            CreateParams parameters = base.CreateParams;
-            if (customCaption) parameters.Style &= ~CaptionStyle;
-            return parameters;
+            // The first RECT is the proposed window before default processing, then the client.
+            // Keep WS_CAPTION so Windows maximizes to the monitor's work area. Only replace the top.
+            int left = Marshal.ReadInt32(message.LParam);
+            int top = Marshal.ReadInt32(message.LParam, sizeof(int));
+            base.WndProc(ref message);
+            int frame = Marshal.ReadInt32(message.LParam) - left;
+            Marshal.WriteInt32(message.LParam, sizeof(int), IsZoomed(Handle) ? top + frame : top);
+            message.Result = IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref message);
+        if (customCaption && message.Msg == WmNcHitTest && message.Result == (IntPtr)HitClient && !IsZoomed(Handle))
+        {
+            // The top frame now belongs to the client. Claim just its resize edge before
+            // Windows dispatches to the child WebView, leaving the native corners alone.
+            int y = (short)(message.LParam.ToInt64() >> 16);
+            int frame = PointToScreen(Point.Empty).X - Left;
+            if (y < Top + frame)
+                message.Result = (IntPtr)HitTop;
         }
     }
 
@@ -227,7 +254,8 @@ internal sealed class DesktopWindow : Form
     {
         if (customCaption == enabled) return;
         customCaption = enabled;
-        UpdateStyles();
+        if (!SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, FrameChanged | NoSize | NoMove | NoZOrder | NoActivate))
+            throw new Win32Exception();
     }
 
     private void PublishState()
@@ -239,6 +267,10 @@ internal sealed class DesktopWindow : Form
     protected override void OnResize(EventArgs args)
     {
         base.OnResize(args);
+        // While maximized or minimized, Size sets the outer dimensions to restore.
+        // Otherwise WinForms adds a full native caption to the saved client height.
+        if (customCaption && WindowState != FormWindowState.Normal)
+            Size = RestoreBounds.Size;
         if (WindowState == FormWindowState.Minimized || restoreState == WindowState) return;
         restoreState = WindowState;
         PublishState();

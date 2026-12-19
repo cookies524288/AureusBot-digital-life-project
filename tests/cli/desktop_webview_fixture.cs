@@ -15,6 +15,59 @@ internal static class DesktopWindowFixture
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr window, int index);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value, int size);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, int msg, IntPtr wParam, IntPtr lParam);
+
+    private static int Hit(Form form, int x, int y)
+    {
+        const int wmNcHitTest = 0x0084;
+        return SendMessage(form.Handle, wmNcHitTest, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xffff))).ToInt32();
+    }
+
+    private static Rectangle VisibleFrame(Form form)
+    {
+        const int extendedFrameBounds = 9;
+        Rect frame;
+        Marshal.ThrowExceptionForHR(DwmGetWindowAttribute(
+            form.Handle, extendedFrameBounds, out frame, Marshal.SizeOf(typeof(Rect))));
+        return Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom);
+    }
+
+    private static void CheckGeometry(Form form, WebView2 view)
+    {
+        const int client = 1, left = 10, right = 11, top = 12, topLeft = 13, topRight = 14, bottom = 15;
+        Rectangle visible = VisibleFrame(form);
+        Rectangle web = view.RectangleToScreen(view.ClientRectangle);
+        int middle = web.Left + web.Width / 2;
+        if (form.WindowState == FormWindowState.Maximized)
+        {
+            Rectangle area = Screen.FromHandle(form.Handle).WorkingArea;
+            Require(web == area && visible == area,
+                "maximize: work area " + area + ", window " + visible + ", web " + web);
+            Require(Hit(form, middle, web.Top) == client, "maximize disables top resize");
+            return;
+        }
+        // DWM hides part of the side frame but none of the top frame. Comparing their
+        // insets relative to the outer HWND would miss the white strip above the title bar.
+        Require(web.Top == visible.Top, "normal: visible frame " + visible + ", web " + web);
+        Require(Hit(form, middle, web.Top) == top, "top resize over the WebView");
+        Require(Hit(form, form.Left + 1, web.Top) == topLeft, "top left resize");
+        Require(Hit(form, form.Right - 2, web.Top) == topRight, "top right resize");
+        Require(Hit(form, form.Left + 1, web.Top + web.Height / 2) == left, "left resize");
+        Require(Hit(form, form.Right - 2, web.Top + web.Height / 2) == right, "right resize");
+        Require(Hit(form, middle, form.Bottom - 2) == bottom, "bottom resize");
+        Require(Hit(form, middle, web.Top + web.Left - form.Left) == client, "title bar is interactive");
+    }
+
     private static void Require(bool condition, string description)
     {
         if (!condition) throw new InvalidOperationException(description);
@@ -114,21 +167,50 @@ internal static class DesktopWindowFixture
         const string firstEntry = "!navigation.canGoBack && !navigation.canGoForward && navigation.entries().length === 1";
         var type = launcher.GetType();
         var view = (WebView2)form.Controls["consoleView"];
-        await WaitFor(() => (GetWindowLong(form.Handle, style) & caption) == 0, "ready / custom caption");
-        Require((GetWindowLong(form.Handle, style) & thickFrame) != 0, "resize border");
-        Point inset = view.PointToScreen(Point.Empty) - new Size(form.Location);
-        Require(inset.Y <= inset.X + 1, "unexpected title band: " + inset);
+        await WaitFor(() => view.PointToScreen(Point.Empty).Y == form.Top, "ready / custom caption");
+        CheckGeometry(form, view);
+        Require((GetWindowLong(form.Handle, style) & (caption | thickFrame)) == (caption | thickFrame),
+            "native caption and resize styles");
         Require(view.CoreWebView2.Settings.IsNonClientRegionSupportEnabled, "native title drag");
         Require(!view.CoreWebView2.Settings.AreHostObjectsAllowed, "host object boundary");
         Require(await view.ExecuteScriptAsync(firstEntry) == "true", "startup history boundary");
+        Rectangle normalBounds = form.Bounds;
+        Rectangle normalWeb = view.RectangleToScreen(view.ClientRectangle);
+        Action checkRestored = delegate
+        {
+            Rectangle web = view.RectangleToScreen(view.ClientRectangle);
+            Require(form.Bounds == normalBounds && web == normalWeb,
+                String.Format("Initial {0}/{1} restored {2}/{3}", normalBounds, normalWeb, form.Bounds, web));
+        };
+        for (int cycle = 0; cycle < 2; cycle++)
+        {
+            await view.ExecuteScriptAsync("chrome.webview.postMessage('toggle-maximize')");
+            await WaitFor(() => form.WindowState == FormWindowState.Maximized, "maximize normal");
+            CheckGeometry(form, view);
+            await view.ExecuteScriptAsync("chrome.webview.postMessage('toggle-maximize')");
+            await WaitFor(() => form.WindowState == FormWindowState.Normal, "restore normal");
+            checkRestored();
+        }
+        // Resizing a normal window must replace the previous restore dimensions.
+        form.Size = new Size((form.Width + form.MinimumSize.Width) / 2,
+            (form.Height + form.MinimumSize.Height) / 2);
+        normalBounds = form.Bounds;
+        normalWeb = view.RectangleToScreen(view.ClientRectangle);
+        await view.ExecuteScriptAsync("chrome.webview.postMessage('minimize')");
+        await WaitFor(() => form.WindowState == FormWindowState.Minimized, "minimize normal");
+        type.GetMethod("Open").Invoke(launcher, null);
+        checkRestored();
         await view.ExecuteScriptAsync("chrome.webview.postMessage('toggle-maximize')");
         await WaitFor(() => form.WindowState == FormWindowState.Maximized, "maximize");
+        CheckGeometry(form, view);
         await view.ExecuteScriptAsync("chrome.webview.postMessage('minimize')");
         await WaitFor(() => form.WindowState == FormWindowState.Minimized, "minimize");
         type.GetMethod("Open").Invoke(launcher, null);
         Require(form.WindowState == FormWindowState.Maximized, "restore maximized");
+        CheckGeometry(form, view);
         await view.ExecuteScriptAsync("chrome.webview.postMessage('toggle-maximize')");
         await WaitFor(() => form.WindowState == FormWindowState.Normal, "restore normal");
+        checkRestored();
         await view.ExecuteScriptAsync("window.keep = 42; chrome.webview.postMessage('hide')");
         await WaitFor(() => !form.Visible, "close to tray");
         type.GetMethod("Open").Invoke(launcher, null);
@@ -137,11 +219,21 @@ internal static class DesktopWindowFixture
             == "true", "window state notifications");
         await view.ExecuteScriptAsync("history.pushState({}, '', '/second')");
         Require(await view.ExecuteScriptAsync("navigation.canGoBack") == "true", "console history");
+        const int wmSysCommand = 0x0112, maximize = 0xf030, wmNcDoubleClick = 0x00a3, captionHit = 2;
+        SendMessage(form.Handle, wmSysCommand, (IntPtr)maximize, IntPtr.Zero);
+        Require(form.WindowState == FormWindowState.Maximized, "system maximize");
+        CheckGeometry(form, view);
         type.GetMethod("Starting").Invoke(launcher, null);
-        await WaitFor(() => (GetWindowLong(form.Handle, style) & caption) != 0, "restart status page");
+        await WaitFor(() => view.PointToScreen(Point.Empty).Y > VisibleFrame(form).Top, "restart status caption");
         type.GetMethod("Ready").Invoke(launcher, new object[] { url });
-        await WaitFor(() => (GetWindowLong(form.Handle, style) & caption) == 0, "restart ready");
+        await WaitFor(() => view.PointToScreen(Point.Empty).Y == VisibleFrame(form).Top, "restart ready");
+        Require(form.WindowState == FormWindowState.Maximized, "restart preserves maximize");
+        CheckGeometry(form, view);
         Require(await view.ExecuteScriptAsync(firstEntry) == "true", "restart history boundary");
+        SendMessage(form.Handle, wmNcDoubleClick, (IntPtr)captionHit, IntPtr.Zero);
+        await WaitFor(() => form.WindowState == FormWindowState.Normal, "title double-click restores");
+        CheckGeometry(form, view);
+        checkRestored();
         form.Close();
         Require(!form.Visible && !form.IsDisposed, "Alt+F4 hides without disposing");
     }
