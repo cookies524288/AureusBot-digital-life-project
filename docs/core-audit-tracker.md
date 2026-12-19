@@ -114,9 +114,11 @@ D436 establishes empathy source eligibility. DQ01–DQ05 are the original open q
 
 ### Integrated follow-up review
 
-The final selection at `4aebd15b` passed **1,942 cases across 133 files** with no failures. It included all 37 changed Python test files. One optional fixed public-source comparison was skipped and 10 live QQ integrations were deselected. Pytest reported 374 warnings. All 84 Python files changed since `54e423ab` passed Ruff lint, format and Pyright. All 11 import contracts, the handbook export, core document hygiene and whitespace checks passed. No live model, private data or platform session was used.
+**All 1,992 cases in 135 files passed in one run at `018f6904`.** No cases in the selection failed, skipped or were deselected. Pytest reported 445 warnings. The application and tests were identical to `4aebd15b`. All 37 changed Python test files were included. All 84 Python files changed since `54e423ab` passed Ruff lint, format and Pyright. All 11 import contracts, the handbook export, core document hygiene and whitespace checks passed.
 
-The first combined run at `ab3ecca0` covered all 36 changed test files and adjacent callers. Of 118 files, only the proactive contact runtime test failed. The run passed 1,735 cases, skipped one optional reference comparison and excluded two live QQ integrations. An independent delivery selection passed 65 cases and excluded eight live QQ integrations. [R15](tasks/R15.md) traces the remaining failure to collection timing. The final selection includes both groups and 11 related files. Counts from earlier checks overlap and must not be added to the final result.
+The earlier 133-file selection passed 1,942 cases and excluded ten `qq_integration` cases. Those ten cases and 39 additional channel checks passed using a synthetic OneBot service on `127.0.0.1`. The previously skipped public-source comparison also passed for bidirectional v1 and v2 bundles. The final run included all of these cases with the pinned service file and external connections blocked. No real QQ account, model or private data was involved.
+
+The first combined run at `ab3ecca0` covered all 36 changed test files and adjacent callers. Of 118 files, only the proactive contact runtime test failed. The run passed 1,735 cases, skipped one optional reference comparison and excluded two synthetic OneBot integrations. An independent delivery selection passed 65 cases and excluded eight synthetic OneBot integrations. [R15](tasks/R15.md) traces the remaining failure to collection timing. The final selection includes both groups and 11 related files. Counts from earlier checks overlap and must not be added to the final result.
 
 Independent replays with both local and imported evidence suppressed all eight obsolete replies during automatic planning, explicit planning, reply generation or the interval before draft adoption. Each unmodified control delivered once. A second set of six synchronous delegation replays distinguished valid current conclusions from later copies. A gated background task completed once without a clear and produced no stale callback after either clear or withdrawal. Both Web read paths retained authorized output in the active exchange and omitted it from new activity, private events and later requests after both clear commands.
 
@@ -125,12 +127,14 @@ For the same four selected hits, the independent SQLite replay measured 599 virt
 <details>
 <summary>Reproduce the integrated selection in PowerShell</summary>
 
-Run from a clean project checkout with its prepared Python environment. The optional bundle interoperability case uses a separately supplied fixed public reference. No reference was supplied for this review.
+Run from a clean checkout with its prepared Python environment. The ten marked OneBot cases use a local loopback service. To include the interoperability case, point `AUREUS_FIXED_BUNDLE_SOURCE` to a temporary copy of the [public service file](https://github.com/Mai-with-u/MaiBot/blob/062d45cf8bd4272ac57d7ec03fcf405e5a458211/src/A_memorix/core/runtime/services/bundle_admin_service.py) pinned in [THIRD_PARTY.md](../THIRD_PARTY.md). The file used here had SHA-256 `2a0f4453c1c2b2900fda84defd4457773bdc27c052b32a3f8981470e07709d71`. Without that variable the comparison is skipped. The test uses synthetic knowledge and image data. It does not require a local MaiBot installation.
 
 ```powershell
 $cases = @(
     'tests/body/test_global_boredom.py'
+    'tests/channels/test_qq_behavior_replay.py'
     'tests/channels/test_qq_directory.py'
+    'tests/channels/test_qq_people_history.py'
     'tests/core/test_cognitive_layer.py'
     'tests/core/test_runtime_feedback.py'
     'tests/feedback/test_dialogue_feedback.py'
@@ -178,7 +182,7 @@ $cases = @(
         'prompt_http_integration', 'recall_feedback_api'
     ) | ForEach-Object { "tests/web/test_$_.py" }
 )
-uv run --offline --no-sync python -m pytest -q --disable-warnings --tb=short -m "not qq_integration" -rs --show-capture=no @cases
+uv run --offline --no-sync python -m pytest -q --disable-warnings --tb=short -rs --show-capture=no @cases
 ```
 
 </details>
