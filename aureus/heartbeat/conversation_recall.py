@@ -867,9 +867,18 @@ class ConversationRecall:
         """Validate retained tool results even on screens without a current chat."""
         batches = continuation.recall if continuation else ()
         jargon = continuation.jargon if continuation else ()
+        history_ids = set(continuation.history_ids) if continuation else set()
         if current is not None:
             batches = (*batches, *current.retained)
             jargon = (*jargon, *current.jargon)
+            history_ids.update(current.history_ids)
+        if history_ids:
+            # D433 archives individual inbox rows without advancing the global revision.
+            inbox = self._context.inbox_store
+            if inbox is None or len(
+                await asyncio.to_thread(inbox.get_messages_by_ids, history_ids)
+            ) != len(history_ids):
+                raise _SummaryRecallChangedError
         for batch in batches:
             await self._require_sources(batch.session, batch.scope, batch.hits)
             if batch.briefs:
