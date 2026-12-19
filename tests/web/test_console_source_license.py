@@ -29,7 +29,7 @@ const nav = getComputedStyle(document.querySelector('.console-nav'));
 const bar = document.querySelector('.desktop-titlebar');
 const surfaces = [nav, frame];
 if (bar) surfaces.push(getComputedStyle(bar));
-if (surfaces.some(style => style.backgroundColor !== 'rgb(252, 244, 225)') ||
+if (surfaces.some(style => style.backgroundColor !== 'rgb(255, 249, 238)') ||
     nav.borderRightWidth !== '0px' || nav.borderTopWidth !== '0px' ||
     (bar && getComputedStyle(bar).borderBottomWidth !== '0px')) throw Error('Light frame seams');
 if (innerWidth > 820) {
