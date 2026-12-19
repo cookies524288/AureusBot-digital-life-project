@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Empathy source eligibility and recovery | D436 | [R1](tasks/R1.md) |
 | Shared Windows desktop console | D435 | [3.270](tasks/3.270.md) |
 | Prompt-cache prefix stability and provider cache markers | D434 | [3.269](tasks/3.269.md) |
 | Maintainer chat commands and context clearing | D433 | [3.268](tasks/3.268.md) |
@@ -228,3 +229,9 @@ Eliminate preventable LLM prompt-cache prefix invalidations across all six layer
 ### D435 · Shared Windows desktop console (2026-12-19)
 
 The Windows launcher opens one WebView2 window at the existing local console URL. This replaces automatic browser opening for the root launcher. Reuse its WinForms process, tray and supervision to avoid a second launcher or UI build. Both clients load the same React console. Only the desktop adds a compact pixel title bar with installation folder, back, forward, source and license, minimize, maximize or restore, and hide to tray. Use same-origin console history for back and forward. Exclude the separate startup page and previous host runs. Keep source access in the web sidebar and ordinary browser access by URL. Restrict native commands to the announced local console and fixed actions. See [3.270](tasks/3.270.md).
+
+### D436 · Empathy source eligibility and recovery (2026-12-19)
+
+The maintainer confirmed both [R1](tasks/R1.md) rules. Restore temporary empathy only from evidence with an explicit store and a retained, readable original. Preserve untagged events unchanged in history. A number alone cannot distinguish an inbox message from a timeline entry, even if only one is still present.
+
+QQ empathy requires curated working memory because ordinary WorkingMemory retains only timeline experiences. Turning off curation stops new and restored QQ contributions while local messages keep their existing retention window. Disabling working memory stops both. These rules leave direct stimuli and the current reply snapshot unchanged.

@@ -96,17 +96,52 @@ async def test_retained_inbox_source_restores_and_recall_removes_effect(env: Env
 
 
 async def test_legacy_evidence_round_trip_does_not_guess_store(env: Env) -> None:
-    rig, _, _ = env.build([SAD])
-    await env.say(rig, "我好难过")
-    [event] = rig.records(EVENT_EMPATHY)
-    metadata = dict(event.metadata)
+    store = InboxStore(env.tmp_path / "aureus.db", env.clock)
+    rig, _, _ = env.build([], inbox_store=store)
+    local = rig.timeline.append(EVENT_MESSAGE, "难过", ActorType.USER, metadata={"person_id": 1})
+    inbox = _incoming(store, rig, local.id)
+    assert inbox.id == local.id
+    await _retain(rig, inbox)
+    [pending] = await rig.heartbeat._conversation.judgment_triggers(_sad_judgment(), (inbox,), 1)
+    metadata = pending.to_metadata()
     del metadata["source_kind"]
     legacy = rig.timeline.append(EVENT_EMPATHY, "archive", ActorType.ME, metadata=metadata)
     restored = HormoneTrigger.from_metadata(legacy.metadata)
     assert restored is not None and restored.source_kind is None
     assert restored.to_metadata() == metadata
     assert HormoneTrigger.from_metadata({**metadata, "source_kind": "invalid"}) is None
-    assert rig.records(EVENT_EMPATHY) == [event, legacy]
+    restarted, _, _ = env.build([], inbox_store=store)
+    focus = restarted.heartbeat._empathy_focus
+    assert set(await focus.sources()) == {("timeline", local.id), ("inbox", inbox.id)}
+    assert not focus.active_sync()
+    assert not await focus.active()
+    assert restarted.records(EVENT_EMPATHY) == [legacy]
+
+
+async def test_curation_off_excludes_old_and_new_inbox_but_keeps_local_empathy(env: Env) -> None:
+    store = InboxStore(env.tmp_path / "aureus.db", env.clock)
+    rig, _, _ = env.build([], inbox_store=store)
+    original = _incoming(store, rig, 1)
+    await _retain(rig, original)
+    await _adopt(rig, original)
+    [event] = rig.records(EVENT_EMPATHY)
+    assert await rig.heartbeat._empathy_focus.active()
+
+    config = HeartbeatConfig(focus_working_memory_enabled=False)
+    restarted, _, _ = env.build([SAD], inbox_store=store, config=config)
+    focus = restarted.heartbeat._empathy_focus
+    assert not focus.active_sync()
+    assert not await focus.active()
+    another = _incoming(store, restarted, 2)
+    assert another.id != original.id
+    await _retain(restarted, another)
+    await _adopt(restarted, another)
+    assert restarted.records(EVENT_EMPATHY) == [event]
+    assert not await focus.active()
+    await env.say(restarted, "我很难过")
+    [local] = await focus.active()
+    assert local.source_kind == "timeline" and local.rise > 0
+    assert focus.active_sync() == (local,)
 
 
 async def test_ambiguous_batch_and_eviction_before_recording(env: Env) -> None:
