@@ -67,11 +67,11 @@ D436 establishes empathy source eligibility. DQ01–DQ05 are the original open q
 
 | ID | Decision needed | Related work | Status | Decision / owner / next action |
 |---|---|---|---|---|
-| [DQ01](core-audit.md#dq01) | Which limits apply to autonomous speech from the unified lobby? | M05, R3, R4 | Awaiting maintainer | — |
-| [DQ02](core-audit.md#dq02) | Should a completed diary guarantee an opportunity for reflection that night? | Nightly scheduling | Awaiting maintainer | — |
-| [DQ03](core-audit.md#dq03) | Can diary material alone support a persona change? | Persona evidence | Awaiting maintainer | — |
-| [DQ04](core-audit.md#dq04) | What should happen to old mood contributions after a switch change or restart? | R5, historical recovery | Awaiting maintainer | — |
-| [DQ05](core-audit.md#dq05) | Should confidence directly change action selection? | R4, calibration | Awaiting maintainer | — |
+| [DQ01](core-audit.md#dq01) | Which limits apply to autonomous speech from the unified lobby? | M05, R3, R4 | Awaiting maintainer | Separate browsing, unsolicited speech and replies. Decide whether legacy group outreach should have a genuine trigger or be retired. |
+| [DQ02](core-audit.md#dq02) | Should a completed diary guarantee an opportunity for reflection that night? | Nightly scheduling | Awaiting maintainer | Choose the diary date across the 04:00 budget boundary and whether a diary completed at 22:00 should become eligible when night begins. |
+| [DQ03](core-audit.md#dq03) | Can diary material alone support a persona change? | Persona evidence | Awaiting maintainer | Decide whether a diary supplies context or independent evidence and how mixed sources qualify. Keep identity and invariant persona under user control. |
+| [DQ04](core-audit.md#dq04) | What should happen to old mood contributions after a switch change or restart? | R5, historical recovery | Awaiting maintainer | Decide whether old contributions continue decaying or stop contributing while disabled. Specify restart behavior for more than 1,000 recent records. |
+| [DQ05](core-audit.md#dq05) | Should confidence directly change action selection? | R4, calibration | Awaiting maintainer | Keep the current effect through expectations and mood or define an additional effect on actions. Distinguish sparse evidence from low confidence. |
 | DQ06 | How should active prompts display older activity or summaries that already contain copied results with no source markers? | [R9](tasks/R9.md#open-design-questions), R10, R12 | Awaiting maintainer | Choose between retaining the existing display and excluding unverified historical material from future prompts. Preserve the archive in either case. |
 | DQ07 | Should a task or an expression constraint that quotes a source remain visible as a historical argument under D432? | [R8](tasks/R8.md#open-design-questions), R10, R13 | Awaiting maintainer | Keep the current argument display or define which fields need source tracking or reduced display. A matching phrase alone does not establish its origin. |
 | DQ08 | What should happen if selected evidence changes after a reply is adopted and queued? | [R14 replay](tasks/R14.md#acceptance-review), R4, R6 | Awaiting maintainer | Part two still sent after source removal following confirmation of part one. Decide separately for a queued first part and remaining parts after partial delivery. Preserve confirmed receipts. |
@@ -113,6 +113,8 @@ D436 establishes empathy source eligibility. DQ01–DQ05 are the original open q
 ## Review evidence
 
 ### Integrated follow-up review
+
+The final selection at `4aebd15b` passed **1,942 cases across 133 files** with no failures. It included all 37 changed Python test files. One optional fixed public-source comparison was skipped and 10 live QQ integrations were deselected. Pytest reported 374 warnings. All 84 Python files changed since `54e423ab` passed Ruff lint, format and Pyright. All 11 import contracts, the handbook export, core document hygiene and whitespace checks passed. No live model, private data or platform session was used.
 
 The first combined run at `ab3ecca0` covered all 36 changed test files and adjacent callers. Of 118 files, only the proactive contact runtime test failed. The run passed 1,735 cases, skipped one optional reference comparison and excluded two live QQ integrations. An independent delivery selection passed 65 cases and excluded eight live QQ integrations. [R15](tasks/R15.md) traces the remaining failure to collection timing. The final selection includes both groups and 11 related files. Counts from earlier checks overlap and must not be added to the final result.
 
