@@ -20,9 +20,11 @@ from aureus.memory import HistoricalMemory, MemoryHit, MemorySource
 from aureus.memory.edits import MemoryKind
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
+from tests.heartbeat.test_chat_window_clear import _clear
 from tests.heartbeat.test_expression_delivery import _extract
 from tests.heartbeat.test_jargon_delivery import _enable
 from tests.heartbeat.test_jargon_evidence import GROUP, LearningReplay
+from tests.heartbeat.test_platform_history_tools import KEY, perception
 from tests.heartbeat.test_recall_continuation import _ENTER, _LEAVE, _QUERY, _STOP, _history
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
@@ -358,3 +360,84 @@ async def test_entered_draft_rechecks_results_shown_in_previous_window(
     assert len(env.sent) == int(not withdraw)
     if withdraw:
         assert rig._navigation.current is None
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+@pytest.mark.parametrize("hide_selected", [False, True])
+async def test_draft_uses_only_selected_history_rows_before_adoption(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, delegated: bool, hide_selected: bool
+) -> None:
+    store = InboxStore(env.database, env.clock)
+    rig = env.build(
+        heartbeat=HeartbeatConfig(
+            message_debounce_mode="off",
+            working_memory_enabled=False,
+            planner_subagent_async_enabled=True,
+        ),
+        subagent=delegated,
+        inbox_store=store,
+    )
+    rig.attach_channel("qq", env.sent.append)
+    rig.set_inbox_route_filter(lambda key: key == KEY)
+    selected = store.add(perception(KEY, "source", "Cobalt original"))
+    unrelated = store.add(perception(KEY, "other", "unrelated row"))
+    assert selected is not None and unrelated is not None
+    store.mark_read([selected.id, unrelated.id])
+    incoming = store.add(
+        replace(
+            perception(KEY, "now", "查阅之前的消息"),
+            trust=TrustLevel.VERIFIED_CONTACT,
+            mentioned=True,
+        )
+    )
+    assert incoming is not None
+    read = ToolCall("read_platform_history", "read", {"keyword": "Cobalt"})
+    actions = iter(
+        [
+            *(
+                [ToolCall("subagent", "delegate", {"task": "inspect the earlier exchange"}), _STOP]
+                if delegated
+                else [read]
+            ),
+            ToolCall("reply", "report", {"monologue": "回答"}),
+        ]
+    )
+    release = asyncio.Event()
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.context["task"] == "subagent":
+            if not request.tool_history:
+                return OrganResponse(request.organ_id, "", tool_calls=(read,))
+            assert "Cobalt original" in _history(request)
+            await release.wait()
+            return OrganResponse(request.organ_id, "Synthetic conclusion")
+        env.organs.requests.append(request)
+        if request.context["task"] == "reply":
+            return OrganResponse(request.organ_id, "完成。")
+        return OrganResponse(request.organ_id, "", tool_calls=(next(actions),))
+
+    monkeypatch.setattr(env.organs, "call", call)
+    rig.on_inbox_message(incoming)
+    await rig.beat()
+    await rig.wait_for_thought()
+    if delegated:
+        await rig.beat()
+        manager = rig._subagent_manager
+        assert manager is not None
+        [pending] = manager._tasks.values()
+        release.set()
+        await asyncio.wait_for(pending, timeout=3)
+        await rig.beat()
+        await rig.wait_for_thought()
+        assert "Synthetic conclusion" in dialogue_text(env.organs.requests[-2])
+    else:
+        assert "Cobalt original" in _history(env.organs.requests[-2])
+    assert rig._thought is not None and rig._thought.task.done() and not env.sent
+    # Exercise the committed archive independently of the clear command's slot cancellation.
+    row = selected if hide_selected else unrelated
+    revision = store.global_history_revision()
+    assert await _clear(env.timeline, row.perception, 1, row.id + 1) == {row.id}
+    assert store.global_history_revision() == revision
+    assert rig._thought.inbox_discard_reason is None
+    await rig.beat()
+    assert len(env.sent) == int(not hide_selected)

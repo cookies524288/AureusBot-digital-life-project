@@ -177,9 +177,17 @@ class _RoundRecall:
             shown = RecallEvidence(job.session_scope, job.summary_scope, tuple(self.seen))
             retained = (*retained, shown)
         jargon = [*previous.jargon, *self.jargon] if previous else self.jargon.copy()
-        if not (retained or jargon or self.expressions):
+        history_ids = self.history_ids.copy()
+        if previous:
+            history_ids.update(previous.history_ids)
+        if not (retained or jargon or self.expressions or history_ids):
             return None
-        return _RoundRecall(retained=retained, jargon=jargon, expressions=self.expressions.copy())
+        return _RoundRecall(
+            retained=retained,
+            jargon=jargon,
+            expressions=self.expressions.copy(),
+            history_ids=history_ids,
+        )
 
 
 def _carry_recall(
