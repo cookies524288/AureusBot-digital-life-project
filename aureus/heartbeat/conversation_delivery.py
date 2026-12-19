@@ -666,7 +666,7 @@ class ConversationDelivery:
                 ),
             ),
             context={"task": "reply", **reply_sources(job.messages)},
-            purpose=CallPurpose.USER_REPLY,
+            purpose=job.call_purpose,
             model_preference=job.strategy.model_preference,
         )
         request = replace(

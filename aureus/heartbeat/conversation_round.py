@@ -393,6 +393,15 @@ class _ReplyJob:
     ) = None
     expression: ExpressionReading = field(default_factory=ExpressionReading)
 
+    @property
+    def call_purpose(self) -> CallPurpose:
+        """A timed recheck reuses an old message. Navigation can also bring fresh input."""
+        if self.round_trace and self.round_trace.is_timed_recheck:
+            return CallPurpose.OPTIONAL
+        if self.navigation_opened and not self.has_inbound_source:
+            return CallPurpose.OPTIONAL
+        return CallPurpose.USER_REPLY
+
     def original_revision(self) -> int | None:
         """The oldest exclusion cursor covers all retained screens and task results."""
         revisions = [self.working_revision, *(s.working_revision for s in self.subagent_sources)]
@@ -731,7 +740,7 @@ def _organ_request(
     prompt: str,
     system_context: str,
     system_suffix: str = "",
-    purpose: CallPurpose = CallPurpose.USER_REPLY,
+    purpose: CallPurpose | None = None,
 ) -> OrganRequest:
     """规划和回复共用的请求格式；主动联系显式传 OPTIONAL（D76）。"""
     if task in {"initiative_plan", "initiative_reply"}:
@@ -748,11 +757,7 @@ def _organ_request(
         organ_id=organ_id,
         prompt=prompt,
         context={"task": task, **reply_sources(job.messages)},
-        purpose=(
-            CallPurpose.OPTIONAL
-            if job.round_trace and job.round_trace.is_timed_recheck
-            else purpose
-        ),
+        purpose=purpose or job.call_purpose,
         system_context=system_context,
         system_suffix=system_suffix,
         model_preference=job.strategy.model_preference,
