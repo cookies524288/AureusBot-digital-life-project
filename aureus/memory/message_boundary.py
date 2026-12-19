@@ -10,6 +10,7 @@ NON_INDEXED_EVENT_TYPES = (
     "boredom_relieved",
 )
 MESSAGE_SOURCE_TABLES = ("mai_messages", "messages")
+KNOWLEDGE_SOURCE_TABLES = ("paragraphs", "episodes", "fact_claims")
 
 
 def is_message_source(source_key: str) -> str:
@@ -33,7 +34,8 @@ def is_message_excerpt(candidate: str, original: str) -> bool:
 
 def is_knowledge_source(source_key: str) -> str:
     """文字知识以来源表区分，关系、图节点和证据仍可由各自子系统读取。"""
-    return f"json_extract({source_key}, '$[2]') IN ('paragraphs', 'episodes', 'fact_claims')"
+    tables = ", ".join(f"'{table}'" for table in KNOWLEDGE_SOURCE_TABLES)
+    return f"json_extract({source_key}, '$[2]') IN ({tables})"
 
 
 def has_knowledge_text(text: str) -> bool:

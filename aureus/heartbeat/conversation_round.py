@@ -128,10 +128,12 @@ class _RoundRecall:
     remembered: set[str] = field(default_factory=set)
 
     def track(self, hits: Sequence[MemoryHit]) -> None:
-        """Keep each displayed summary or profile version once."""
+        """Keep each selected source version once, including across tool calls."""
         for hit in hits:
             if (
-                hit.requires_summary_recheck or hit.requires_profile_recheck
+                hit.requires_summary_recheck
+                or hit.requires_profile_recheck
+                or hit.requires_resource_recheck
             ) and hit not in self.seen:
                 self.seen.append(hit)
 

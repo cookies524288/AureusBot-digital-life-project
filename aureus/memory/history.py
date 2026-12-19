@@ -269,10 +269,14 @@ def active_history_knowledge(
     *,
     start_id: int = 0,
     limit: int = -1,
-    source: MemorySource | None = None,
+    source: MemorySource | Sequence[MemorySource] | None = None,
 ) -> Iterator[HistoricalMemory]:
     """读取仍可召回的迁入知识，取材、复核和知识向量共用维护后的正文。"""
-    source_filter = " AND h.source_key = :source" if source is not None else ""
+    if isinstance(source, MemorySource):
+        source = (source,)
+    source_filter = (
+        " AND h.source_key IN (SELECT value FROM json_each(:sources))" if source is not None else ""
+    )
     rows = conn.execute(
         f"""SELECT h.*, coalesce(edit.edited_content, h.content) AS effective_content
         FROM memory_history h LEFT JOIN memory_edits edit
@@ -287,7 +291,9 @@ def active_history_knowledge(
             "now": now.timestamp(),
             "start": start_id,
             "limit": limit,
-            "source": source.encode() if source is not None else None,
+            "sources": json.dumps([item.encode() for item in source])
+            if source is not None
+            else None,
         },
     )
     for row in rows:

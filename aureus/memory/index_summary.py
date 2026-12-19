@@ -272,24 +272,7 @@ class MemorySummaryIndex(MemoryIndexStore):
                 summaries=summaries,
                 summary_kinds=summary_kinds,
             )
-        return [
-            MemoryHit(
-                None,
-                item.recorded_at,
-                item.actor_label,
-                item.text[:MAX_HIT_CHARS],
-                item.source,
-                item.time_precision,
-                item.evidence,
-                score,
-                _source_fingerprint=(
-                    _clipped_fingerprint(item.text)
-                    if item.source.table in ("profile_summary", "summary_facts", "summary_deltas")
-                    else None
-                ),
-            )
-            for item, score in matches
-        ]
+        return [MemoryHit.from_knowledge(item, score) for item, score in matches]
 
     @staticmethod
     def summary_cursor(connection: sqlite3.Connection, scope: SummaryScope) -> int:

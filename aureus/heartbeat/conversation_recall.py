@@ -844,6 +844,11 @@ class ConversationRecall:
     async def _verified_memory(
         self, scope: tuple[str, str] | None, hits: Sequence[MemoryHit]
     ) -> Sequence[MemoryHit]:
+        if any(hit.requires_resource_recheck for hit in hits):
+            if self._memory is None:
+                hits = [hit for hit in hits if not hit.requires_resource_recheck]
+            else:
+                hits = await asyncio.to_thread(self._memory.recheck_resource_hits, hits)
         if any(hit.requires_summary_recheck for hit in hits):
             if self._memory is None:
                 hits = [hit for hit in hits if not hit.requires_summary_recheck]
