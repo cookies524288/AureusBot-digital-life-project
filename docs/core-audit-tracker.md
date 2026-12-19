@@ -6,7 +6,7 @@ Audit baseline `54e423ab42b6a5c8cdfb1b02b20df445eab29bff`. The linked report is 
 
 ## Dispatch
 
-All six packets passed D77 and are on local main through `3c3dd201`. All 15 assigned findings are approved. M05 remains held for DQ01. Live observations remain separate. P0/P1 indicate packet priority, independent of individual H/M/L severity.
+All six original packets passed D77 through `3c3dd201`. All 15 assigned findings are approved. M05 remains held for DQ01. The [follow-up ledger](#follow-up-ledger) covers the prior regression list and additional defects exposed during verification. Live observations remain separate. P0/P1 indicate packet priority, independent of individual H/M/L severity.
 
 | Packet | Priority | Wave | Scope | IDs | Session / branch | Status |
 |---|---|---:|---|---|---|---|
@@ -45,9 +45,24 @@ Each link opens the original evidence and acceptance criteria. A dash means no e
 | [M05](core-audit.md#m05) | [Design](#decisions) | M05.1–2 | — | Held for DQ01 | — | — |
 | [M06](core-audit.md#m06) | [R4](tasks/R4.md) | M06.1–3 | `2e569f29` | Approved | `8ff4fc28` | Pending |
 
+## Follow-up ledger
+
+The follow-up started from `c18ecac4`. The 13 failures documented in [3.269](tasks/3.269.md) comprise one cancelled tool and two activity counts in R7, six delegated argument checks in R8, and two removed-memory and two expression cases in R9. R7 also covers the separate compaction failure. The packet links include the source paths, before-and-after evidence, controls, checks and D77 reviews. Counts in individual reviews overlap.
+
+| Packet | Scope and outcome | Implementation or test commits | Integrated revision | D77 |
+|---|---|---|---|---|
+| [R7](tasks/R7.md) | Ten-entry window, valid compaction after withdrawal, terminal tool status, maintenance and shutdown | `c8e80cec`, `46f24e10`, `a91b0c9e`, `f674c505` | `617f8b51` | Approved |
+| [R8](tasks/R8.md) | Distinct task arguments and conclusions, deterministic callback replay. Test changes only | `46d5c663`, `86bde0ab` | `886f0eb8` | Approved |
+| [R9](tasks/R9.md) | Query and paged results, removal, restoration, compaction after restart and actual expression choices | `5d9c4782`, `624c63bb`, `a8174596` | `238fb540` | Approved |
+| [R10](tasks/R10.md) | Current-turn result handles, delegated conclusions and status reads before and after withdrawal | `d1e17f09`, `684afb5a` | `4ba352f7` | Approved |
+| [R11](tasks/R11.md) | Selected live and imported evidence during planning, generation and continuation | `3aeae54e` | `5ee68555` | Approved |
+| [R12](tasks/R12.md) | Scroll pages and directory previews in the active exchange, clear, reopen and compaction | `8b213c21` | `ece53929` | Approved |
+| [R13](tasks/R13.md) | Cleared QQ originals in background tools, queued callbacks, status and later delegation | `c9367ae1`, `b80efade` | `9dc41197` | Approved |
+| [R14](tasks/R14.md) | Recheck selected evidence between generation and adoption of a conversation draft | — | — | In progress |
+
 ## Decisions
 
-D436 is now on local main with R1. It establishes empathy source eligibility and leaves the five independent design questions below open.
+D436 establishes empathy source eligibility. DQ01–DQ05 are the original open questions. DQ06–DQ08 arose during follow-up. None blocks the independent repairs.
 
 | ID | Decision needed | Related work | Status | Decision / owner / next action |
 |---|---|---|---|---|
@@ -56,6 +71,9 @@ D436 is now on local main with R1. It establishes empathy source eligibility and
 | [DQ03](core-audit.md#dq03) | Can diary material alone support a persona change? | Persona evidence | Awaiting maintainer | — |
 | [DQ04](core-audit.md#dq04) | What should happen to old mood contributions after a switch change or restart? | R5, historical recovery | Awaiting maintainer | — |
 | [DQ05](core-audit.md#dq05) | Should confidence directly change action selection? | R4, calibration | Awaiting maintainer | — |
+| DQ06 | How should active prompts display older activity or summaries that already contain copied results with no source markers? | [R9](tasks/R9.md#open-design-questions), R10, R12 | Awaiting maintainer | Choose between retaining the existing display and excluding unverified historical material from future prompts. Preserve the archive in either case. |
+| DQ07 | Should a task or an expression constraint that quotes a source remain visible as a historical argument under D432? | [R8](tasks/R8.md#open-design-questions), R10, R13 | Awaiting maintainer | Keep the current argument display or define which fields need source tracking or reduced display. A matching phrase alone does not establish its origin. |
+| DQ08 | What should happen if selected evidence changes after a reply is adopted and queued? | [R14](tasks/R14.md), R4, R6 | Awaiting maintainer | Decide separately for a queued first part and remaining parts after partial delivery. Preserve confirmed receipts and prior evidence. |
 
 ## Cross-session procedure
 
@@ -97,7 +115,7 @@ D436 is now on local main with R1. It establishes empathy source eligibility and
 
 On `3c3dd201`, 721 cases across 47 files passed with two QQ integration cases excluded. This selection overlaps previous runs. The original diary overlap now yields two lobby wake-ups in two eligible intervals, matching the control. Split delivery during diary work preserved one success and one failure without stranding the window. Full and partial proactive delivery each settled once. A completely rejected send settled no success effects. The real private event query and both corrected fixture types passed. All nine changed Python files passed Ruff and Pyright and all 11 import contracts held.
 
-All implementation reviews are complete. Record live observations and explicit maintainer acceptance separately in the ledger. M05, DQ01–DQ05 and the previously reproduced compaction assertion remain outside the completed packets.
+The six original implementation reviews are complete. Record live observations and explicit maintainer acceptance separately in the ledger. [R7](tasks/R7.md) subsequently resolved the separate compaction assertion. M05 remains held for DQ01.
 
 ### Second review
 
