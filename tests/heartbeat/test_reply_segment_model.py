@@ -20,7 +20,7 @@ from aureus.heartbeat import (
 )
 from aureus.heartbeat.reply_segments import prepare_reply
 from aureus.identity import Identity
-from aureus.organs import CallAttempt, OrganBus, OrganRequest, OrganResponse
+from aureus.organs import CallAttempt, OrganBus, OrganRequest, OrganResponse, assemble_messages
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 
@@ -121,9 +121,16 @@ async def test_replyer_splits_inline_without_calling_fast_model(
             expected if allow_review else expected[:3]
         )
         assert all(item.organ_id != "fast_model" for item in script.requests)
-        reply_prompt = script.requests[1].prompt
-        assert "///" in reply_prompt
-        assert "<n>" not in reply_prompt and "<!>" not in reply_prompt
+        for request in script.requests[1::2]:
+            # D434 keeps split instructions in the stable Replyer prefix, including on review.
+            system, *dialogue = assemble_messages(request)
+            assert system["role"] == "system"
+            assert system["content"].count("第一条消息///第二条消息") == 1
+            assert all("///" not in row["content"] for row in dialogue)
+            assert all(
+                "<n>" not in row["content"] and "<!>" not in row["content"]
+                for row in (system, *dialogue)
+            )
         assert _REVIEW in script.requests[2].prompt
         assert ledger.tokens_used_in_month(clock.now()) == (44 if allow_review else 33)
         replies = [message.content for message in sent if message.kind is MessageKind.REPLY]
