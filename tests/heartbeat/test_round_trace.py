@@ -157,7 +157,9 @@ async def test_live_snapshot_includes_suggestion_before_reply_finishes(
         assert harness.records(EVENT_REPLY_REFERENCE) == []
         assert harness.sent == []
         if cancel:
+            assert heartbeat.cognitive_state and heartbeat.cognitive_state.current_task
             heartbeat.set_maintenance_paused(True)
+            assert not heartbeat.cognitive_state.current_task
         else:
             allow_reply.set()
             await heartbeat.wait_for_thought()
@@ -177,6 +179,7 @@ async def test_live_snapshot_includes_suggestion_before_reply_finishes(
         allow_planning.clear()
         if cancel:
             heartbeat.set_maintenance_paused(False)
+            assert heartbeat.cognitive_state and not heartbeat.cognitive_state.current_task
         assert heartbeat.submit(said("下一轮合成来信"))
         await heartbeat.beat()
         await asyncio.wait_for(planner_started.wait(), 2)

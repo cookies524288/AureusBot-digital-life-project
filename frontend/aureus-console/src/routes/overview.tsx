@@ -308,7 +308,7 @@ export default function Overview() {
   }, [client, traceActive]);
   const records = timeline?.records;
   const signal = visible?.maintenance_paused ? 'paused' : visible?.thinking === true ? 'thinking' : visible?.thinking === false ? 'idle' : 'unknown';
-  const state = { paused: '已关机', thinking: '正在想', idle: '空闲', unknown: '状态未知' }[signal];
+  const state = { paused: '维护暂停中', thinking: '正在想', idle: '空闲', unknown: '状态未知' }[signal];
   const stateLines = visible?.state_text.split('\n').map(line => line.trim()).filter(Boolean) ?? [];
   const percent = visible?.energy_level === null ? null : visible?.energy_level === undefined ? undefined : Math.round(visible.energy_level * 100);
   const refreshSnapshot = () => void runActiveRequest(() => snapshot.refetch());

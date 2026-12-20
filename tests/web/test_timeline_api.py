@@ -726,7 +726,11 @@ def test_power_requires_ready_and_same_origin_and_keeps_web_available(rig: Rig) 
     rig.log_in()
     assert rig.client.post("/api/power/stop").status_code == 403
     assert rig.client.post("/api/power/stop", headers=origin).json() == {"maintenance_paused": True}
-    assert rig.client.get("/api/overview").json()["maintenance_paused"] is True
+    rig.heartbeat.cognitive_state = CognitiveState(current_task="cancelled task")
+    rig.heartbeat.is_thinking = True
+    paused = rig.client.get("/api/overview").json()
+    assert paused["maintenance_paused"] is True
+    assert not paused["current_task"] and not paused["thinking"]
     assert rig.client.get("/api/timeline").status_code == 200
     assert rig.client.post("/api/power/start", headers=origin).json() == {
         "maintenance_paused": False

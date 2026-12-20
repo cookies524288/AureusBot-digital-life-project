@@ -412,9 +412,11 @@ def _overview_live_fields(
 ) -> tuple[ConversationKey | None, bool, dict[str, Any]]:
     fields = {
         **cached_fields,
-        "current_task": state.current_task if state else "",
+        "current_task": state.current_task if state and not paused else "",
         "vital_signs": VitalSignsSnapshot.model_validate(signs).model_dump() if signs else None,
     }
+    if paused:
+        fields["thinking"] = False
     if "energy_level" not in cached_fields:
         fields.update(
             energy_level=state.energy_level if state else None,

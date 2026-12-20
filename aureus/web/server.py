@@ -874,9 +874,9 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             action: str, request: Request, _token: Annotated[str, Depends(require_ready)]
         ) -> dict[str, bool]:
             if not _same_http_origin(request):
-                raise HTTPException(403, detail="请在当前网页上操作开关机。")
+                raise HTTPException(403, detail="请在当前网页上暂停或恢复运行。")
             if action not in ("start", "stop"):
-                raise HTTPException(404, detail="未知的开关机操作。")
+                raise HTTPException(404, detail="未知的维护操作。")
             await bridge.run(
                 lambda: set_maintenance_paused(action == "stop"),
                 name="heartbeat.set_maintenance_paused",
