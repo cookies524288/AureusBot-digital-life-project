@@ -412,11 +412,8 @@ async def seconds_until_next_beat(self: Heartbeat) -> float:
         interval = min(interval, self._navigation.remaining())
         inbox = self._platform_inbox
         active = inbox.active_conversation if inbox is not None else None
-        if (
-            inbox is not None
-            and (deadline := inbox.deadline) is not None
-            and not self._residence_waiting_for_delivery()
-        ):
+        awaiting_delivery = self._residence_waiting_for_delivery()
+        if inbox is not None and (deadline := inbox.deadline) is not None and not awaiting_delivery:
             interval = min(interval, max(0.0, (deadline - self._clock.now()).total_seconds()))
         if (
             not self._unanswered
@@ -424,6 +421,7 @@ async def seconds_until_next_beat(self: Heartbeat) -> float:
             and not self._halt_status.halted
             and not self._stop_requested
             and not self._maintenance_paused
+            and not awaiting_delivery
             and (chat := self._conversation.chat_plugins)
             and self._permissions.check(ACTION_CALL_ORGAN).allowed
         ):
@@ -497,6 +495,8 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         self._navigation.begin_round()
         job = replace(
             job,
+            # Capture the turn acquired by observe before yielding to another owner.
+            window_generation=self._navigation.window_generation,
             navigation_title=await self._navigation.title(target),
             navigation_call=self._navigation.tool,
             qq_native=self._navigation.qq_native,
