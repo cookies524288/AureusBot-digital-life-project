@@ -447,7 +447,7 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
                 chat_write = self._schedule_chat_write(self._cancel_chat_rechecks(chat, message))
             # 命令、通知和机器人自己不会走到这里；它们由通道直接归档（D142）。
             self._observe_debounce(message)
-        if allowed and inbox.is_priority(message.perception):
+        if allowed and message.direction == "incoming" and inbox.is_priority(message.perception):
             if inbox.preempts(message.perception):
                 self._preempt_inbox()
             elif (
