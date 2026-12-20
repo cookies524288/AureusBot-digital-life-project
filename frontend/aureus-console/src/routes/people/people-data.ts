@@ -34,7 +34,7 @@ type ProfileVersion = { id: number; summary: string; recorded_at: string }
 export type ProfileReviewAction = 'adopt' | 'ignore' | 'rollback'
 
 export interface PersonDetail extends PersonCard {
-  profile_refresh?: { current?: ProfileVersion & { can_rollback: boolean }; draft?: ProfileVersion } | null
+  profile_refresh?: { pending?: boolean; current?: ProfileVersion & { can_rollback: boolean }; draft?: ProfileVersion } | null
   profile_sections: string[]
   profile_platforms?: { platform: string; summary: string }[]
   clues: string[]

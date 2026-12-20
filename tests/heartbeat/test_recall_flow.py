@@ -1166,8 +1166,9 @@ async def test_query_tool_respects_explicit_limit(env: MemoryEnv, limit: int) ->
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("self_recall", [False, True])
+@pytest.mark.parametrize("unlink", [False, True])
 async def test_group_explicit_recall_sees_outside_people_unless_self_recall(
-    env: MemoryEnv, self_recall: bool
+    env: MemoryEnv, self_recall: bool, unlink: bool
 ) -> None:
     alice = env.people.meet("qq", "alice", "小青")
     linked = env.people.meet("wechat", "other-account", "小青")
@@ -1200,7 +1201,10 @@ async def test_group_explicit_recall_sees_outside_people_unless_self_recall(
     )
     await rig.beat()
     await rig.wait_for_thought()
+    if unlink:
+        assert env.people.unlink_person_account(alice.id, "wechat", "other-account")
     await rig.beat()
+    assert bool(env.sent) is not (self_recall and unlink)
     planner, continued, replyer = env.organs.requests
     assert (unrelated in dialogue_text(planner)) is (not self_recall)
     for prompt in (continued.tool_history[0].results[0].content, dialogue_text(replyer)):
@@ -1669,3 +1673,60 @@ async def test_query_preview_only_reinforces_visible_memory(
         assert dict(conn.execute("SELECT item_key, reinforce_count FROM memory_reinforcement")) == {
             key: 1 for key in expected
         }
+
+
+@pytest.mark.asyncio
+async def test_vector_first_person_unlink_before_adoption(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
+    migration = _alembic_config()
+    command.stamp(migration, "0003_expression_runtime_versions")
+    command.upgrade(migration, "0004_hybrid_memory")
+    alice = env.people.meet("qq", "a")
+    bob = env.people.meet("qq", "b")
+    assert env.people.link_person_account(alice.id, "qq", "b")
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("test", "memory", "paragraphs", (bob.id,)),
+                "参加游泳比赛",
+                person_key=f"aureus:{bob.id}",
+            )
+        ]
+    )
+    space = "vector-unlink"
+    [item] = env.index.knowledge_missing(space)
+    await env.index.publish_knowledge_vectors(space, [item], [(1.0, 0.0)])
+    answer = env.organs.call
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.organ_id == "text_embedding":
+            return OrganResponse(
+                "text_embedding", "", metadata={"embedding_space": space}, embeddings=((1.0, 0.0),)
+            )
+        return await answer(request)
+
+    monkeypatch.setattr(env.organs, "call", call)
+    rig = env.build()
+    rig.update_available_organs(
+        frozenset({"planner", "replyer", "text_embedding"}), text_spaces=((0, space),)
+    )
+    rig.attach_channel("qq", env.sent.append)
+    rig.submit(
+        Perception(
+            "qq",
+            "a",
+            "你记得我喜欢什么吗？",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "incoming"),
+            mentioned=True,
+        )
+    )
+    await rig.beat()
+    await rig.wait_for_thought()
+    assert "参加游泳比赛" in dialogue_text(env.organs.requests[-1])
+    assert env.people.unlink_person_account(alice.id, "qq", "b")
+    await rig.beat()
+    assert not env.sent and env.records("planning_interrupted")

@@ -672,6 +672,10 @@ class ConversationRecall:
                     person_keys,
                 ),
             )
+            if person_keys is not None and person_id is not None:
+                # Carry the identity constraint across fusion, prefetch and navigation.
+                for pool in (sparse, vector, graph):
+                    pool[:] = [replace(hit, first_person=(person_id, person_keys)) for hit in pool]
             if names:
                 sparse.extend(await asyncio.to_thread(self._named_profiles, names))
             rerank = (
@@ -844,6 +848,12 @@ class ConversationRecall:
     async def _verified_memory(
         self, scope: tuple[str, str] | None, hits: Sequence[MemoryHit]
     ) -> Sequence[MemoryHit]:
+        for owner in {hit.first_person for hit in hits if hit.first_person is not None}:
+            person_id, keys = owner
+            if self._people is None or not set(keys).issubset(
+                await asyncio.to_thread(self._people.memory_person_keys, person_id)
+            ):
+                hits = [hit for hit in hits if hit.first_person != owner]
         if any(hit.requires_resource_recheck for hit in hits):
             if self._memory is None:
                 hits = [hit for hit in hits if not hit.requires_resource_recheck]
@@ -877,6 +887,12 @@ class ConversationRecall:
             batches = (*batches, *current.retained)
             jargon = (*jargon, *current.jargon)
             history_ids.update(current.history_ids)
+            if current.reply_profile is not None:
+                profile = current.reply_profile
+                if profile.rendered != await self._context.reply_people_history(
+                    profile.record, profile.person_id, profile.route, profile.limit
+                ):
+                    raise _SummaryRecallChangedError
         if history_ids:
             # D433 archives individual inbox rows without advancing the global revision.
             inbox = self._context.inbox_store

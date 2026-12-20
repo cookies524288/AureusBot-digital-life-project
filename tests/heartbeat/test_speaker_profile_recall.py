@@ -19,7 +19,7 @@ from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.memory import HistoricalMemory, MemorySource, parse_delta
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.people import HistoricalKind, HistoricalRecord
-from aureus.timeline import ActorType, VisibilityScope
+from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from aureus.web.people_api import register_people_routes
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
@@ -523,3 +523,67 @@ async def test_recent_personal_query_is_limited_to_the_asker(env: MemoryEnv) -> 
     _, continued, reply = env.organs.requests
     for text in (continued.tool_history[0].results[0].content, dialogue_text(reply)):
         assert "钢琴练习曲" in text and "钢琴协奏曲" not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before", "during", "adoption", "other", "after"])
+async def test_reply_only_profile_until_adoption(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    env.organs.keywords = None
+    env.people.meet("qq", "elsewhere")
+
+    def publish(key: str, *, other: bool = False) -> None:
+        account = ("qq", "elsewhere") if other else ("terminal", "local")
+        env.people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="profile",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=key,
+                    subject_key=account[1],
+                    account=account,
+                    impression=key,
+                )
+            ]
+        )
+
+    publish("仅回复可见")
+    rig = env.build(MemoryConfig(heuristic_profile_max_results=0, knowledge_vector_enabled=False))
+    old_call = env.organs.call
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        response = await old_call(request)
+        if request.context.get("task") == "reply" and when == "during":
+            publish("新画像")
+        return response
+
+    monkeypatch.setattr(env.organs, "call", call)
+    context = rig._conversation.recall._context
+    read = context.reply_people_history
+
+    async def load(
+        record: TimelineRecord, person_id: int, route: ConversationKey | None, limit: int
+    ) -> str:
+        text = await read(record, person_id, route, limit)
+        if when == "before" and "仅回复可见" in text:
+            publish("新画像")
+        return text
+
+    monkeypatch.setattr(context, "reply_people_history", load)
+    assert rig.submit(
+        Perception("terminal", "local", "早啊", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER)
+    )
+    await rig.beat()
+    await rig.wait_for_thought()
+    assert "仅回复可见" not in dialogue_text(env.organs.requests[0])
+    if when == "before":
+        assert len(env.organs.requests) == 1
+    else:
+        assert "仅回复可见" in dialogue_text(env.organs.requests[-1])
+    if when in {"adoption", "other"}:
+        publish("新画像", other=when == "other")
+    await rig.beat()
+    if when == "after":
+        publish("新画像")
+    assert bool(env.sent) is (when in {"after", "other"})

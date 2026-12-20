@@ -99,8 +99,11 @@ export function PersonEditor({ person, editing, pending, save }: {
     <section className="ui-panel"><h3>首次记录</h3><p>{firstSeen(person)}</p></section>
     <section className="ui-panel"><h3>好感</h3><p>{person.affinity_text}</p></section>
     <section className="ui-panel"><h3>画像</h3>
+      {person.profile_refresh?.pending && <p>画像依据已更新，自动画像等待重新生成。</p>}
       {currentProfile ? <>
-        <p>{currentProfile.summary}</p>
+        <p>{person.profile_summary || currentProfile.summary}</p>
+        {person.profile_summary && person.profile_summary !== currentProfile.summary &&
+          <p>本账号自动画像：{currentProfile.summary}</p>}
         {currentProfile.can_rollback && <Button type="button" disabled={pending}
           onClick={() => setReview({ version: currentProfile.id, action: 'rollback' })}>回退自动画像</Button>}
         {!!profiles.length && <Disclosure summary="原始画像">{profiles.map((profile, index) => <p key={index}>{profile}</p>)}</Disclosure>}

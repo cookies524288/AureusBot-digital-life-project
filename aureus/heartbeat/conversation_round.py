@@ -116,10 +116,22 @@ class _DelegatedRecall:
         return (*self.inherited, RecallEvidence(self.session, self.scope, tuple(self.seen)))
 
 
+@dataclass(frozen=True)
+class _ReplyProfile:
+    """Only material displayed in a bounded Replyer profile is a dependency."""
+
+    record: TimelineRecord
+    person_id: int
+    route: ConversationKey | None
+    limit: int
+    rendered: str
+
+
 @dataclass
 class _RoundRecall:
     """Track sources that need revalidation throughout the conversation turn."""
 
+    reply_profile: _ReplyProfile | None = field(default=None, repr=False)
     automatic: _Recall | None = None
     heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
@@ -133,10 +145,11 @@ class _RoundRecall:
         """Keep each selected source version once, including across tool calls."""
         for hit in hits:
             if (
-                hit.requires_summary_recheck
+                hit.first_person is not None
+                or hit.requires_summary_recheck
                 or hit.requires_profile_recheck
                 or hit.requires_resource_recheck
-            ) and hit not in self.seen:
+            ) and not any(old == hit and old.first_person == hit.first_person for old in self.seen):
                 self.seen.append(hit)
 
     def delegate(self, job: "_ReplyJob") -> tuple["_RoundRecall", _DelegatedRecall]:
@@ -180,9 +193,10 @@ class _RoundRecall:
         history_ids = self.history_ids.copy()
         if previous:
             history_ids.update(previous.history_ids)
-        if not (retained or jargon or self.expressions or history_ids):
+        if not (retained or jargon or self.expressions or history_ids or self.reply_profile):
             return None
         return _RoundRecall(
+            reply_profile=self.reply_profile,
             retained=retained,
             jargon=jargon,
             expressions=self.expressions.copy(),

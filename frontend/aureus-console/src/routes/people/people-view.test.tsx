@@ -74,6 +74,8 @@ test('已验证机器人登记沿用 qq 默认值、既有字段长度和键盘�
 test('自动画像与待确认草稿分别提供回退和审核操作', () => {
   const draft = { id: 2, summary: '合成草稿', recorded_at: '2026-12-05T00:00:00Z' }
   const current = { ...draft, id: 1, summary: '已发布画像', can_rollback: true }
+  const updating = renderEditor({ ...person, profile_refresh: { pending: true } })
+  expect(updating).toContain('自动画像等待重新生成')
   const pending = renderEditor({ ...person, profile_refresh: { draft } })
   expect(pending).toContain('qq：最新画像')
   expect(pending).toContain('待审核的自动画像草稿')

@@ -120,7 +120,9 @@ class ProfileRefresh:
                     return _Material(person_id, _marks(conn, person_id), facts)
             return None if self._retry_mark else self._renewal(conn)
 
-    def _withdrawn(self, conn: Connection, person_id: int, event: int) -> bool:
+    def _needs_renewal(
+        self, conn: Connection, person_id: int, event: int, *, include_withdrawal: bool = True
+    ) -> bool:
         latest = conn.execute(
             """SELECT id,version_id,action FROM people_profile_refresh_events
                WHERE person_id=? ORDER BY id DESC LIMIT 1""",
@@ -133,9 +135,14 @@ class ProfileRefresh:
         ):
             return False
         version = profiles.version(conn, person_id, latest["version_id"])
-        return version is not None and self.memory.profile_source_withdrawn(
-            conn, tuple(key for key, _ in json.loads(version["facts"]))
-        )
+        if version is None:
+            return False
+        stored = dict(json.loads(version["facts"]))
+        if include_withdrawal and self.memory.profile_source_withdrawn(conn, tuple(stored)):
+            return True
+        # A text edit changes the selected version even if no higher fact ID appears.
+        facts = self.memory.profile_refresh_facts(conn, person_id, lambda _: True, tuple(stored))
+        return any(sha256(text.encode()).hexdigest() != stored[key] for key, text in facts)
 
     def _renewal(self, conn: Connection) -> _Material | None:
         """Rotate through a bounded page. Original withdrawals need not add any new fact."""
@@ -146,7 +153,7 @@ class ProfileRefresh:
         ).fetchall()
         for row in rows:
             person_id, event = row["person_id"], row["id"]
-            if not self._withdrawn(conn, person_id, event) or _marks(conn, person_id):
+            if not self._needs_renewal(conn, person_id, event) or _marks(conn, person_id):
                 continue
             facts = self.memory.profile_refresh_facts(conn, person_id, lambda _: True)
             if facts:
@@ -162,7 +169,7 @@ class ProfileRefresh:
             _marks(conn, person_id) != material.marks
             or (
                 material.renewal_event is not None
-                and not self._withdrawn(conn, person_id, material.renewal_event)
+                and not self._needs_renewal(conn, person_id, material.renewal_event)
             )
             or self.memory.profile_refresh_facts(conn, person_id, lambda _scope: True)
             != material.facts
@@ -288,9 +295,20 @@ class ProfileRefresh:
         allows: Callable[[SummaryScope], bool] = lambda _: True,
     ) -> bool:
         """消费自动画像前，复核人工正文版本、原始来源权限与证据。"""
-        return row["manual_version"] == profiles.manual_version(
-            conn, row["person_id"], self.clock.now()
-        ) and self._visible(conn, row, allows, historical=True)
+        person_id = row["person_id"]
+        if row["manual_version"] != profiles.manual_version(conn, person_id, self.clock.now()):
+            return False
+        if self._visible(conn, row, allows):
+            return True
+        # Only an explicit maintainer rollback can deliberately reinstate historical facts.
+        live, _ = profiles.state(conn, person_id)
+        return (
+            live is not None
+            and live["action"] == "rollback"
+            and live["previous_id"] == row["id"]
+            and not _marks(conn, person_id)
+            and self._visible(conn, row, allows, historical=True)
+        )
 
     def details(
         self, person_id: int, allows: Callable[[SummaryScope], bool]
@@ -315,6 +333,20 @@ class ProfileRefresh:
                         or profiles.version(conn, person_id, live["previous_id"]) is not None
                     ),
                 }
+            elif (
+                current is not None
+                and (
+                    _marks(conn, person_id)
+                    or (
+                        live is not None
+                        and self._needs_renewal(
+                            conn, person_id, live["id"], include_withdrawal=False
+                        )
+                    )
+                )
+                and self.memory.profile_refresh_facts(conn, person_id, allows)
+            ):
+                result["pending"] = True
             if (
                 suggestion is not None
                 and not _marks(conn, person_id)
