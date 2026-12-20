@@ -6,6 +6,7 @@ from aureus.heartbeat import EVENT_SHUT_DOWN, assess_downtime
 from aureus.heartbeat.context import (
     _dialogue_line,
     age_on,
+    build_initiative_reply_prompt,
     build_judgment_instruction,
     build_plan_prompt,
     build_reply_request,
@@ -257,3 +258,42 @@ def test_judgment_reuses_candidate_and_note_references() -> None:
             target_record_ids=() if labels else (2,),
         )
         assert expected in prompt and "记录序号 2" not in prompt
+
+
+def test_reply_splits_prompt_is_situational_not_default() -> None:
+    new = [message(2, ActorType.USER, "早上好", 1)]
+    with_splits = build_reply_request(
+        "replyer",
+        [],
+        new,
+        "阿明",
+        CHINA,
+        system_context="",
+        with_splits=True,
+    ).system_context
+    assert "///" in with_splits
+    assert "是否分段视情况而定" in with_splits
+    assert "日常对话建议分几段发送" not in with_splits
+
+    without_splits = build_reply_request(
+        "replyer",
+        [],
+        new,
+        "阿明",
+        CHINA,
+        system_context="",
+        with_splits=False,
+    ).system_context
+    assert "///" not in without_splits
+    assert "是否分段视情况而定" not in without_splits
+
+    initiative = build_initiative_reply_prompt(
+        [],
+        "阿明",
+        CHINA,
+        "打个招呼",
+        with_splits=True,
+    )
+    assert "///" in initiative
+    assert "是否分段视情况而定" in initiative
+    assert "日常对话建议分几段发送" not in initiative
