@@ -185,19 +185,23 @@ const memoryInspectionRoute = createRoute({
   staticData: wideLayout,
   component: () => <Navigate to={TEXT_MEMORY_PATH} replace />,
 })
-// 监控主视图与日志子路由共用同一懒加载组件引用，避免切换时重复挂载或拆分 chunk。
-const monitorComponent = lazyRouteComponent(() => import('./routes/monitor'))
-const monitorRoute = createRoute({
+// Monitor status and logs share a persistent workbench shell and single lazy chunk.
+const monitorWorkbenchRoute = createRoute({
   getParentRoute: () => protectedRoute,
+  id: 'monitor-workbench',
+  component: lazyRouteComponent(() => import('./routes/monitor')),
+})
+const monitorRoute = createRoute({
+  getParentRoute: () => monitorWorkbenchRoute,
   path: MONITOR_STATUS_PATH,
   staticData: wideLayout,
-  component: monitorComponent,
+  component: lazyRouteComponent(() => import('./routes/monitor'), 'StatusPanel'),
 })
 const monitorLogsRoute = createRoute({
-  getParentRoute: () => protectedRoute,
+  getParentRoute: () => monitorWorkbenchRoute,
   path: MONITOR_LOGS_PATH,
   staticData: wideLayout,
-  component: monitorComponent,
+  component: lazyRouteComponent(() => import('./routes/monitor'), 'LogsPanel'),
 })
 const inboxRoute = createRoute({
   getParentRoute: () => protectedRoute,
@@ -271,7 +275,7 @@ export function createConsoleRouter(history?: RouterHistory) {
         profilesRoute, memoryHomeRoute, picturesRoute, memoryTextRoute, memoryGraphRoute, memoryTransferRoute, memoryFlowRoute,
       ]),
       memoryOperationsRoute, memoryInspectionRoute,
-      monitorRoute, monitorLogsRoute, inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute, pluginExtensionRoute,
+      monitorWorkbenchRoute.addChildren([monitorRoute, monitorLogsRoute]), inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute, pluginExtensionRoute,
     ])]),
     history,
     parseSearch: parseConsoleSearch,

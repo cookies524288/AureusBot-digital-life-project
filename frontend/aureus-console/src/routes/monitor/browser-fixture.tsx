@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 
 import { refreshAuth, useAuth } from '../../lib/auth'
 import { queryClient } from '../../lib/query'
-import MonitorPage from './index'
+import MonitorPage, { LogsPanel, StatusPanel } from './index'
 import { monitorDestination, MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from './paths'
 import '../../styles.css'
 
@@ -23,9 +23,10 @@ function Fixture() {
 const destination = monitorDestination(location.pathname, location.hash)
 if (destination) history.replaceState(history.state, '', destination)
 const rootRoute = createRootRoute({ component: Fixture })
-const statusRoute = createRoute({ getParentRoute: () => rootRoute, path: MONITOR_STATUS_PATH, component: MonitorPage })
-const logsRoute = createRoute({ getParentRoute: () => rootRoute, path: MONITOR_LOGS_PATH, component: MonitorPage })
-const router = createRouter({ routeTree: rootRoute.addChildren([statusRoute, logsRoute]) })
+const monitorLayoutRoute = createRoute({ getParentRoute: () => rootRoute, id: 'monitor-workbench', component: MonitorPage })
+const statusRoute = createRoute({ getParentRoute: () => monitorLayoutRoute, path: MONITOR_STATUS_PATH, component: StatusPanel })
+const logsRoute = createRoute({ getParentRoute: () => monitorLayoutRoute, path: MONITOR_LOGS_PATH, component: LogsPanel })
+const router = createRouter({ routeTree: rootRoute.addChildren([monitorLayoutRoute.addChildren([statusRoute, logsRoute])]) })
 
 void refreshAuth()
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={queryClient}>

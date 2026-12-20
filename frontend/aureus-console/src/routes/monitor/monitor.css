@@ -1,5 +1,7 @@
 .monitor-page { min-width: 0; display: grid; gap: var(--space-md); }
 .monitor-page > .ui-page-header { margin-bottom: 0; }
+.monitor-page > .ui-page-header h1 { min-height: var(--ui-touch); display: flex; align-items: center; }
+.monitor-page > .monitor-tabs { margin-bottom: 0; }
 #monitor-status-panel { display: grid; gap: var(--layout-card-gap); min-width: 0; }
 .monitor-terminal {
   min-width: 0;
@@ -169,7 +171,7 @@
 .monitor-page h1, .monitor-page h2, .monitor-page p { margin: 0; }
 .monitor-page h1 { font-size: var(--text-h1); }
 .monitor-page h2 { font-size: var(--text-body); }
-.monitor-tabs, .monitor-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs-plus); }
+.monitor-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs-plus); }
 .monitor-filters label { display: grid; gap: var(--space-2xs); }
 .monitor-card { min-width: 0; border: 1px solid hsl(var(--border)); border-radius: var(--radius-panel); padding: var(--space-md); background: hsl(var(--card)); overflow-wrap: anywhere; }
 .monitor-card { display: grid; gap: var(--layout-inline-gap); }

@@ -1,6 +1,6 @@
-import { Button, IconButton, PageHeader, Select } from '../../ui'
+import { Button, IconButton, PageHeader, Select, useTabIndicator } from '../../ui'
 import { useIsFetching, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import { useLocation, useRouter } from '@tanstack/react-router'
+import { Outlet, useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
@@ -33,10 +33,10 @@ function FeedPanel({ feed }: { feed: StatusFeed }) {
   return <FeedCard feed={feed} data={data} notice={notice} />
 }
 
-function StatusPanel() {
+export function StatusPanel() {
   const overview = useMonitorQuery(monitorKeys.status, readMonitorOverview, '运行状态')
   const pseudo = useMonitorQuery(monitorKeys.pseudoCli, readPseudoCli, '伪 CLI 视野')
-  return <div id="monitor-status-panel" role="tabpanel" aria-labelledby="monitor-status-tab">
+  return <div id="monitor-status-panel" className="ui-anim-tab-switch" role="tabpanel" aria-labelledby="monitor-status-tab">
     {pseudo.notice}
     {pseudo.data && <PseudoCliPanel snapshot={pseudo.data} />}
     {overview.notice}
@@ -47,7 +47,7 @@ function StatusPanel() {
   </div>
 }
 
-function LogsPanel() {
+export function LogsPanel() {
   const client = useQueryClient()
   const { data: filter } = useQuery({ queryKey: monitorKeys.filter, queryFn: () => initialIssueFilter,
     enabled: false, initialData: initialIssueFilter, gcTime: Infinity })
@@ -57,7 +57,7 @@ function LogsPanel() {
     if (permissionDenied(error)) client.removeQueries({ queryKey: monitorKeys.issues, type: 'inactive' })
   }, [client, error])
   const update = (patch: Partial<IssueFilter>) => client.setQueryData(monitorKeys.filter, { ...filter, ...patch })
-  return <div id="monitor-logs-panel" role="tabpanel" aria-labelledby="monitor-logs-tab">
+  return <div id="monitor-logs-panel" className="ui-anim-tab-switch" role="tabpanel" aria-labelledby="monitor-logs-tab">
     <div className="monitor-filters">
       <label>时间范围<Select size="sm" value={filter.hours} onChange={event => update({ hours: Number(event.target.value) as IssueFilter['hours'] })}>
         <option value={1}>1 小时</option><option value={24}>24 小时</option><option value={168}>7 天</option>
@@ -76,14 +76,18 @@ function LogsPanel() {
   </div>
 }
 
+const monitorTabs = [['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]] as const
+
 export default function MonitorPage() {
   const client = useQueryClient()
   const pathname = useLocation({ select: location => location.pathname })
   const router = useRouter()
   const logs = pathname === MONITOR_LOGS_PATH
+  const view = logs ? 'logs' : 'status'
+  const indicator = useTabIndicator<HTMLDivElement>(view, monitorTabs.length)
   const statusFetching = useIsFetching({ queryKey: monitorKeys.status }) > 0
   const pseudoCliFetching = useIsFetching({ queryKey: monitorKeys.pseudoCli }) > 0
-  return <section className="monitor-page" data-view={logs ? 'logs' : 'status'} aria-labelledby="monitor-heading">
+  return <section className="monitor-page" data-view={view} aria-labelledby="monitor-heading">
     <PageHeader title="观察" headingId="monitor-heading" actions={!logs && <IconButton icon="refresh" label="刷新状态" disabled={statusFetching || pseudoCliFetching}
         onClick={() => void runActiveRequest(async () => {
           await Promise.all([
@@ -91,11 +95,30 @@ export default function MonitorPage() {
             client.refetchQueries({ queryKey: monitorKeys.pseudoCli }),
           ])
         })} />} />
-    <div className="monitor-tabs" role="tablist" aria-label="观察视图">
-      {[['status', '状态', MONITOR_STATUS_PATH], ['logs', '日志', MONITOR_LOGS_PATH]].map(([id, title, path]) =>
-        <button className="ui-tab" key={id} id={`monitor-${id}-tab`} role="tab" type="button" aria-controls={`monitor-${id}-panel`}
-          aria-selected={logs === (id === 'logs')} onClick={() => void router.navigate({ href: path })}>{title}</button>)}
+    <div {...indicator} className="monitor-tabs ui-tab-list" role="tablist" aria-label="观察视图">
+      <span className="ui-tab-indicator" aria-hidden="true" />
+      {monitorTabs.map(([id, title, path]) =>
+        <button
+          className="ui-tab"
+          key={id}
+          id={`monitor-${id}-tab`}
+          role="tab"
+          type="button"
+          aria-controls={`monitor-${id}-panel`}
+          aria-selected={view === id}
+          tabIndex={view === id ? 0 : -1}
+          onClick={() => void router.navigate({ href: path })}
+          onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const targetId = event.key === 'Home' ? 'status' : event.key === 'End' ? 'logs' : (view === 'status' ? 'logs' : 'status')
+            const target = monitorTabs.find(([tabId]) => tabId === targetId)
+            if (!target) return
+            event.currentTarget.ownerDocument.getElementById(`monitor-${target[0]}-tab`)?.focus()
+            void router.navigate({ href: target[2] })
+          }}
+        >{title}</button>)}
     </div>
-    {logs ? <LogsPanel /> : <StatusPanel />}
+    <Outlet />
   </section>
 }

@@ -86,9 +86,11 @@ function LiveConnectionBridge({ liveSession }: { liveSession: ReturnType<typeof 
 // Bound route-reveal waiting so slow secondary queries never freeze the shell behind inert.
 const ROUTE_REVEAL_MAX_WAIT_MS = 450
 
-// The memory workbench owns tab motion below its persistent header.
+// The memory and monitor workbenches own tab motion below their persistent headers.
 function entrancePath(pathname: string | undefined) {
-  return pathname?.startsWith(`${MEMORY_HOME_PATH}/`) ? MEMORY_HOME_PATH : pathname
+  if (pathname?.startsWith(`${MEMORY_HOME_PATH}/`)) return MEMORY_HOME_PATH
+  if (pathname?.startsWith(`${MONITOR_STATUS_PATH}/`)) return MONITOR_STATUS_PATH
+  return pathname
 }
 
 export function ConsoleShell() {
@@ -101,6 +103,8 @@ export function ConsoleShell() {
   const [confirmShutdown, setConfirmShutdown] = useState(false)
   const pathname = useRouterState({ select: state => state.location.pathname })
   const resolvedPathname = useRouterState({ select: state => state.resolvedLocation?.pathname })
+  const resolvedPathnameRef = useRef(resolvedPathname)
+  resolvedPathnameRef.current = resolvedPathname
   const entrance = entrancePath(pathname)
   const resolvedEntrance = entrancePath(resolvedPathname)
   const pageLayout = useRouterState({ select: state => state.matches.at(-1)?.staticData.layout })
@@ -142,7 +146,7 @@ export function ConsoleShell() {
     if (entrance !== resolvedEntrance) return
     collapseNav()
     page.scrollTo({ top: 0, behavior: 'instant' })
-    if (entrance === '/overview' || entrance === MONITOR_STATUS_PATH) {
+    if (resolvedPathnameRef.current === '/overview' || resolvedPathnameRef.current === MONITOR_STATUS_PATH) {
       return revealReadyRoute({ page, skeleton }, () => true, () => () => {}, openStartupShell)
     }
     return revealReadyRoute({ page, skeleton }, () => !hasInitialReads() && queries.isFetching({

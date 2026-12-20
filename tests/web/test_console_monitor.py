@@ -287,3 +287,93 @@ if (new URLSearchParams(location.search).get('next') !== '/monitor') {
 await wait(() => location.pathname === '/monitor' && text('合成观察任务'), '重新登录直回状态');
 """,
         )
+
+
+def test_monitor_tab_switch_preserves_header_and_slides_indicator(
+    tmp_path: Path, built_monitor_console: None
+) -> None:
+    with (
+        _monitor_service(tmp_path) as (origin, rig, _control),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command("Emulation.setEmulatedMedia", features=[
+            {"name": "prefers-reduced-motion", "value": "no-preference"}
+        ])
+        _navigate(browser, "/monitor")
+        _evaluate(
+            browser,
+            """
+const route = await wait(() => location.pathname === '/monitor' &&
+  text('合成观察任务') && document.querySelector('#monitor-status-tab') &&
+  document.querySelector('.console-route:not([inert])'), '观察状态页就绪');
+await document.fonts.ready;
+const title = route.querySelector('h1');
+const tabs = route.querySelector('.monitor-tabs');
+const indicator = tabs.querySelector('.ui-tab-indicator');
+const top = tabs.getBoundingClientRect().top;
+const aligned = id => {
+  const selected = tabs.querySelector(`#${id}[aria-selected="true"]`);
+  if (!selected) return false;
+  const a = selected.getBoundingClientRect(), b = indicator.getBoundingClientRect();
+  return b.width > 0 && ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) < 1);
+};
+await wait(() => aligned('monitor-status-tab'), '初始指示器对齐');
+let interrupted = false, moved = false, revealed = false;
+const observer = new MutationObserver(() => { interrupted = true; });
+observer.observe(route, { attributeFilter: ['inert', 'data-route-waiting'] });
+indicator.addEventListener('transitionrun', event => {
+  if (event.propertyName === 'transform') moved = true;
+});
+route.addEventListener('animationstart', event => {
+  if (event.animationName === 'motion-panel-reveal' &&
+      (event.target.id === 'monitor-logs-panel' || event.target.id === 'monitor-status-panel')) {
+    revealed = true;
+  }
+});
+tabs.querySelector('#monitor-logs-tab').click();
+await wait(() => location.pathname === '/monitor/logs' &&
+  document.querySelector('#monitor-logs-panel') && text('回复投递失败') &&
+  moved && revealed && aligned('monitor-logs-tab'), '日志切入与滑块移动');
+if (interrupted || ![title, tabs, indicator].every(node => route.contains(node)) ||
+    Math.abs(tabs.getBoundingClientRect().top - top) > 1 ||
+    getComputedStyle(title).visibility !== 'visible') {
+  throw Error('切换日志中断了页头或页签');
+}
+revealed = false;
+history.back();
+await wait(() => location.pathname === '/monitor' &&
+  document.querySelector('#monitor-status-panel') && text('合成观察任务') &&
+  revealed && aligned('monitor-status-tab'), '后退切回状态');
+observer.disconnect();
+if (interrupted || ![title, tabs, indicator].every(node => route.contains(node)) ||
+    Math.abs(tabs.getBoundingClientRect().top - top) > 1) {
+  throw Error('后退切换中断了页头或页签');
+}
+""",
+        )
+        browser.command("Emulation.setEmulatedMedia", features=[
+            {"name": "prefers-reduced-motion", "value": "reduce"}
+        ])
+        _evaluate(
+            browser,
+            """
+const indicator = document.querySelector('.monitor-tabs .ui-tab-indicator');
+document.querySelector('#monitor-logs-tab').click();
+await wait(() => location.pathname === '/monitor/logs' &&
+  document.querySelector('#monitor-logs-panel'), '减少动态效果切日志');
+await new Promise(requestAnimationFrame);
+const panel = document.querySelector('#monitor-logs-panel');
+if (!indicator.isConnected || indicator.getAnimations().length ||
+    panel.getAnimations().some(a => a.animationName === 'motion-panel-reveal')) {
+  throw Error('减少动态效果时应立即切换指示器和子页');
+}
+""",
+        )
