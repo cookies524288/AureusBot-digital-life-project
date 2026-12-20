@@ -7,17 +7,75 @@ from unittest.mock import AsyncMock
 import pytest
 
 from aureus.common import BodyConfig, HeartbeatConfig, InitiativeConfig
+from aureus.common.config import SpeechRule, SpeechRuleGroup, SpeechRulesConfig
 from aureus.heartbeat import Perception, TrustLevel
+from aureus.heartbeat.conversation_round import _InitiativeJob, _RoundRecall
 from aureus.heartbeat.inbox_attention import InboxAttention
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute
+from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.speech_rules import FACT_BOUNDARY
+from aureus.organs import CallPurpose
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, env, finish
 
 __all__ = ["env"]
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.mark.parametrize("mode", ["global", "override", "disabled"])
+async def test_cl24_lifecycle(env: Env, mode: str) -> None:
+    rig = env.build(heartbeat=HeartbeatConfig(fact_boundary_guard_enabled=mode != "disabled"))
+    heart = rig.heartbeat
+    target = Perception(
+        "qq",
+        "friend",
+        "你好",
+        VisibilityScope.PRIVATE,
+        TrustLevel.VERIFIED_CONTACT,
+        MessageRoute("bot", "private", "friend", "1"),
+    )
+    person = env.people.meet("qq", "friend", "好友")
+    session = ConversationKey.from_perception(target).language_scope_key()
+    delivery = heart._conversation.delivery
+    delivery._speech_rules = SpeechRulesConfig(
+        groups=(
+            SpeechRuleGroup(name="默认", rules=(SpeechRule(text="全局简短发言"),)),
+            SpeechRuleGroup(
+                name="好友", rules=(SpeechRule(text="好友专属短句", enabled=mode != "disabled"),)
+            ),
+        ),
+        active="默认",
+        bindings={} if mode == "global" else {session: "好友"},
+    )
+    row = TimelineRecord(
+        id=1,
+        timestamp=env.clock.now(),
+        actor_type=ActorType.PERSON,
+        event_type="message",
+        visibility=target.visibility,
+        content=target.content,
+    )
+    normal = await heart._conversation_job(target, (row,), person.id, viewer_is_user=False)
+    result = await delivery._reply(normal, Plan(True, "回应", None, ""), _RoundRecall(), None)
+    assert result.response
+    proactive = await heart._conversation_job(target, (), person.id, viewer_is_user=False)
+    outcome = await heart._proactive.run(
+        _InitiativeJob(proactive, ("想问近况",), (), destination=target, target_kind="friend")
+    )
+    assert outcome.response
+    reply, planner, opening = env.organs.requests
+    assert planner.context["task"] == "initiative_plan"
+    assert opening.context == {"task": "initiative_reply"}
+    assert opening.purpose == planner.purpose == CallPurpose.OPTIONAL
+    assert "不要把好友当成绑定用户" in opening.prompt
+    assert opening.system_suffix == reply.system_suffix and "qq:friend" in opening.system_suffix
+    for request in (reply, opening):
+        assert request.system_context.count(FACT_BOUNDARY) == int(mode != "disabled")
+        assert request.system_context.count("全局简短发言") == int(mode == "global")
+        assert request.system_context.count("好友专属短句") == int(mode == "override")
 
 
 @pytest.mark.parametrize("hard", [False, True])
