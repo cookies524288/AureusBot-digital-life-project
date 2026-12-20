@@ -250,12 +250,18 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         and outcome.declined
         and thought.round_trace is not None
         and not thought.round_trace.planner_dispatched
-        and len(thought.replying_to) > 1
+        and thought.replying_to
+        and thought.replying_to[-1].record.event_type == EVENT_MESSAGE
+        and not callback
+        and not thought.round_trace.is_timed_recheck
         and not self._halt_status.halted
     ):
         # A withdrawal raced preparation. Only the untouched survivors may be planned.
         remaining = await self._conversation.context.available_candidates(thought.replying_to)
-        if len(remaining) < len(thought.replying_to):
+        # A withdrawn background row also invalidates a page before dispatch.
+        if len(remaining) < len(thought.replying_to) or not self._conversation.history_current(
+            thought.round_trace
+        ):
             rest_navigation()
             self._record_interrupted_round(thought, "规划前部分来信已失效。")
             if remaining:

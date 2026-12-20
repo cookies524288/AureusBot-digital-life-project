@@ -86,8 +86,20 @@ def _delegated_result(
     if result.status == "completed" and (
         result.used_history
         or any(hits for _, hits in result.recalled)
-        or (previous and (previous.recall or previous.jargon or previous.history_ids))
-        or (current and (current.seen or current.retained or current.jargon or current.history_ids))
+        or (
+            previous
+            and (previous.recall or previous.jargon or previous.history_ids or previous.local_ids)
+        )
+        or (
+            current
+            and (
+                current.seen
+                or current.retained
+                or current.jargon
+                or current.history_ids
+                or current.local_ids
+            )
+        )
     ):
         return replace(result, summary=HistoryToolText(result.summary))
     return result
@@ -964,6 +976,7 @@ class ConversationPlanning:
                     if isinstance(result, str):
                         return result
                     page, viewport_snapshot = result
+                    recall.track_messages(page.messages)
                     if job.viewport is not None:
                         job.viewport.snapshot = viewport_snapshot
                         job.viewport.page = page

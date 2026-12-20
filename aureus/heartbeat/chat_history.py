@@ -144,6 +144,7 @@ class ChatHistory:
                         "metadata": {
                             **record.metadata,
                             "chat_references": [reference],
+                            "chat_reference_ids": [target.id],
                         }
                     }
                 )
@@ -166,6 +167,7 @@ class ChatHistory:
             return record
         quote = source.perception.quoted_message_id
         references = []
+        reference_ids = []
         original = store.find_platform_message(key, quote) if quote else None
         if (
             original is not None
@@ -173,20 +175,26 @@ class ChatHistory:
             and original.perception.trust is not TrustLevel.UNVERIFIED
         ):
             references.append("引用原件（并非本条发言者）：" + self._excerpt(original))
+            reference_ids.append(original.id)
         if source.perception.mentioned or (
             original is not None
             and original.direction == "outgoing"
             and original.perception.sender_id == key.account_id
         ):
-            references.extend(
-                "此前邻句（仅作背景，不是回复候选）：" + self._excerpt(row)
-                for row in store.nearby_before(source, 3)
-                if row.id not in known and row != original
-            )
+            for row in store.nearby_before(source, 3):
+                if row.id not in known and row != original:
+                    references.append("此前邻句（仅作背景，不是回复候选）：" + self._excerpt(row))
+                    reference_ids.append(row.id)
         if not references:
             return record
         return record.model_copy(
-            update={"metadata": {**record.metadata, "chat_references": references}}
+            update={
+                "metadata": {
+                    **record.metadata,
+                    "chat_references": references,
+                    "chat_reference_ids": reference_ids,
+                }
+            }
         )
 
     def inbox_page(

@@ -44,6 +44,7 @@ class PlannerContinuation:
     working_revision: int | None = None
     history_ids: frozenset[int] = field(default=frozenset(), repr=False)
     tool_seconds: float = 0.0
+    local_ids: frozenset[int] = field(default=frozenset(), repr=False)
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:
         """判断已执行动作后是否还有下一次决策的额度。"""
