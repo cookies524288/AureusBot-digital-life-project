@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from enum import Enum, auto
 from typing import TYPE_CHECKING
@@ -21,6 +22,7 @@ from aureus.heartbeat.downtime import Downtime, assess_downtime
 from aureus.heartbeat.events import (
     EVENT_HORMONE_TRIGGERED,
     EVENT_IDENTITY_CHANGED,
+    EVENT_MOOD_CAUTION_CHANGED,
     EVENT_ORGAN_CALL_ABANDONED,
     EVENT_SHUT_DOWN,
     EVENT_WOKE_UP,
@@ -67,8 +69,7 @@ SHUTDOWN_AFTER_ERROR = "心跳出错后关闭"
 _CANCEL_WAIT_SECONDS = 5.0
 
 
-# 重启时最多读多少条激素触发记录；超过半衰期 8 倍的会被 Hormones 丢掉，这里只防读得太多。
-_HORMONE_RESTORE_LIMIT = 1000
+type _HormoneHistory = tuple[list[Mapping[str, object]], bool]
 
 
 class _Phase(Enum):
@@ -85,7 +86,8 @@ async def run(self: Heartbeat, *, finalize: bool = True) -> None:
     await wait_for_cleanup(
         asyncio.create_task(asyncio.to_thread(reconcile_incomplete_replies, self._timeline, cutoff))
     )
-    contacts = _restore_state(self, now)
+    history = await self._timeline.async_read(_read_hormone_history, self, now)
+    contacts = _restore_state(self, now, history)
     if contacts is not None:
         self._last_user_contact, self._last_user_contact_at = await self._timeline.async_read(
             restore_last_user_contact, self._timeline, contacts, now
@@ -150,7 +152,7 @@ def wake_up(self: Heartbeat) -> Downtime:
     reconcile_incomplete_replies(
         self._timeline, now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
     )
-    contacts = _restore_state(self, now)
+    contacts = _restore_state(self, now, _read_hormone_history(self, now))
     if contacts is not None:
         self._last_user_contact, self._last_user_contact_at = restore_last_user_contact(
             self._timeline, contacts, now
@@ -178,9 +180,11 @@ def _begin_wake(self: Heartbeat) -> tuple[datetime, Downtime]:
     return now, downtime
 
 
-def _restore_state(self: Heartbeat, now: datetime) -> InitiativeContacts | None:
+def _restore_state(
+    self: Heartbeat, now: datetime, history: _HormoneHistory
+) -> InitiativeContacts | None:
     self._record_identity_changes()
-    self._restore_hormones(now)
+    self._restore_hormones(now, history)
     self._conversation.restore_monologue(now)
     self._boredom_stimulation.restore()
     if self._people is not None:
@@ -206,21 +210,39 @@ def _finish_wake(self: Heartbeat, now: datetime, downtime: Downtime) -> Downtime
     return downtime
 
 
-def _restore_hormones(self: Heartbeat, now: datetime) -> None:
-    """醒来时从时间线上的触发记录还原激素浓度；停机的时间照样算作消退（D69 第 5 条）。"""
-    if self._hormones is None and self._mood is None:
-        return
+def _read_hormone_history(self: Heartbeat, now: datetime) -> _HormoneHistory:
+    """Read the union of the active recovery windows, in append order (D439)."""
+    windows = [state.lookback() for state in (self._hormones, self._mood) if state is not None]
+    if not windows:
+        return [], False
     records = self._timeline.query(
-        TimelineQuery(event_type=EVENT_HORMONE_TRIGGERED, limit=_HORMONE_RESTORE_LIMIT, latest=True)
+        TimelineQuery(event_type=EVENT_HORMONE_TRIGGERED, since_time=now - max(windows), limit=-1)
     )
-    metadata = [record.metadata for record in records]
+    cautious = False
+    if self._mood is not None:
+        latest = self._timeline.query(
+            TimelineQuery(
+                event_type=EVENT_MOOD_CAUTION_CHANGED,
+                actor_type=ActorType.ME,
+                visibility=VisibilityScope.PRIVATE,
+                latest=True,
+                limit=1,
+            )
+        )
+        cautious = bool(latest) and latest[0].metadata.get("cautious") is True
+    return [record.metadata for record in records], cautious
+
+
+def _restore_hormones(self: Heartbeat, now: datetime, history: _HormoneHistory) -> None:
+    """Apply the historical evidence on the heartbeat thread."""
+    metadata, cautious = history
     if self._hormones is not None:
         restored = self._hormones.restore(metadata, now)
         if restored:
             logger.info("还原了 %s 条还没消退的激素触发", restored)
     if self._mood is not None:
         # 心情的半衰期比激素长得多，同一批记录里激素已经消退的，心情还记着（D73 第 3 条）。
-        self._mood.restore(metadata, now)
+        self._mood.restore(metadata, now, cautious=cautious)
 
 
 def _record_identity_changes(self: Heartbeat) -> None:

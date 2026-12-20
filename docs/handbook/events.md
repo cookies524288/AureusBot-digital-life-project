@@ -29,6 +29,7 @@ This page is generated from declarations. Run `uv run python scripts/export_hand
 | `interest_changed` | `EVENT_INTEREST_CHANGED` |
 | `judgment` | `EVENT_JUDGMENT` |
 | `message` | `EVENT_MESSAGE` |
+| `mood_caution_changed` | `EVENT_MOOD_CAUTION_CHANGED` |
 | `nightly_reflection` | `EVENT_NIGHTLY_REFLECTION` |
 | `organ_call_abandoned` | `EVENT_ORGAN_CALL_ABANDONED` |
 | `persona_changed` | `EVENT_PERSONA_CHANGED` |

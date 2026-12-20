@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from aureus.common import MoodConfig
 from aureus.hormones import HormoneTrigger
 from aureus.mood.mood import (
+    HALF_LIVES_TO_FORGET,
     FeedbackOutcome,
     MoodContribution,
     MoodReading,
@@ -20,9 +21,6 @@ from aureus.mood.mood import (
 )
 
 logger = logging.getLogger(__name__)
-
-# 过了这么多个半衰期，剩下不到 1/256，当作回落完了。
-_HALF_LIVES_TO_FORGET = 8
 
 
 class Mood:
@@ -40,7 +38,7 @@ class Mood:
 
     def lookback(self) -> timedelta:
         """重启时要读多久以内的记录：半衰期的 8 倍。"""
-        return timedelta(seconds=self._config.half_life_seconds * _HALF_LIVES_TO_FORGET)
+        return timedelta(seconds=self._config.half_life_seconds * HALF_LIVES_TO_FORGET)
 
     def add_triggers(self, triggers: Iterable[HormoneTrigger], now: datetime) -> None:
         """记下新的激素触发，顺手丢掉已经回落完的。"""
@@ -48,7 +46,9 @@ class Mood:
         horizon = now - self.lookback()
         self._contributions = [item for item in self._contributions if item.at >= horizon]
 
-    def restore(self, records: Iterable[Mapping[str, object]], now: datetime) -> int:
+    def restore(
+        self, records: Iterable[Mapping[str, object]], now: datetime, *, cautious: bool = False
+    ) -> int:
         """启动时从 hormone_triggered 记录的 metadata 还原；看不懂的跳过并记警告。
 
         Returns:
@@ -62,6 +62,8 @@ class Mood:
                 continue
             if not trigger.is_empathy:
                 triggers.append(trigger)
+        # D439 preserves the previous baseline inside the hysteresis band.
+        self._cautious = cautious
         self._contributions = []
         self.add_triggers(triggers, now)
         return len(self._contributions)
@@ -103,12 +105,14 @@ class Mood:
         stress_level: float,
         person_id: int | None,
         viewer_is_user: bool,
+        update_caution: bool = True,
     ) -> Callable[[datetime, Sequence[HormoneTrigger]], MoodReading]:
         """更新基线的谨慎状态，然后返回不写状态的读数快照。"""
         contributions = [*self._contributions, *from_outcomes(outcomes, self._config)]
         valence = valence_at(contributions, now, self._config, stress_level)
-        self._cautious = self._is_cautious(valence, self._cautious)
-        baseline_cautious = self._cautious
+        baseline_cautious = self._is_cautious(valence, self._cautious)
+        if update_caution:
+            self._cautious = baseline_cautious
 
         def render(at: datetime, extra: Sequence[HormoneTrigger]) -> MoodReading:
             effective = [*contributions, *from_triggers(extra, self._config)]

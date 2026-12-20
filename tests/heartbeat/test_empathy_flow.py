@@ -309,6 +309,9 @@ async def test_retention_drops_only_the_expired_source_after_decay_and_restart(e
     [baseline] = rig.records(EVENT_HORMONE_TRIGGERED)
     assert "empathy_for" not in baseline.metadata
     assert "低落 0.73" in rig.heartbeat.describe_state()
+    temporary = await rig.heartbeat._async_read_mood(None, viewer_is_user=True)
+    assert temporary is not None and temporary.cautious
+    assert not rig.records("mood_caution_changed")
 
     env.clock.advance(timedelta(seconds=hormones.config.hurt_half_life_seconds))
     assert "低落 0.37" in rig.heartbeat.describe_state()
@@ -320,6 +323,9 @@ async def test_retention_drops_only_the_expired_source_after_decay_and_restart(e
     recovered.timeline.append("agenda_added", "另一条经历", ActorType.ME)
     recovered.timeline.append("agenda_added", "再一条经历", ActorType.ME)
     assert "低落 0.20" in recovered.heartbeat.describe_state()
+    baseline_reading = await recovered.heartbeat._async_read_mood(None, viewer_is_user=True)
+    assert baseline_reading is not None and not baseline_reading.cautious
+    assert not recovered.records("mood_caution_changed")
     assert len(recovered.records(EVENT_EMPATHY)) == 2
 
 

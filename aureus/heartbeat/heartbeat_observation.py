@@ -271,6 +271,7 @@ def describe_state(self: Heartbeat) -> str:
             None,
             viewer_is_user=True,
             outcomes=self._mood_outcomes(self._clock.now() - self._mood.lookback()),
+            update_caution=False,
         )
         if self._mood is not None
         else None
@@ -283,7 +284,7 @@ async def async_describe_state(self: Heartbeat) -> str:
     """为网页组装同一份状态说明；只把数据库读操作交给线程。"""
     empathy = await self._empathy_focus.active()
     agenda_line = await self._timeline.async_read(self._describe_agenda_counts)
-    read = await self._async_prepare_mood(None, viewer_is_user=True)
+    read = await self._async_prepare_mood(None, viewer_is_user=True, update_caution=False)
     mood = read(self._clock.now(), empathy) if read is not None else None
     return self._describe_state(empathy, agenda_line, mood)
 

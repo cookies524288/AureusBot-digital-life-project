@@ -50,6 +50,7 @@ MAX_LIMIT = 300
 _TIMELINE_DEFAULT_EXCLUDED_TYPES = (
     "cognitive_state",
     "hormone_triggered",
+    "mood_caution_changed",
     "boredom_triggered",
     "boredom_relieved",
 )
