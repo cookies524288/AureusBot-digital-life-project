@@ -312,6 +312,8 @@ class MemoryConsolidator:
 
     async def prepare(self) -> PreparedBatch | ConsolidationOutcome:
         """An empty scan must leave the thought slot available to other idle work."""
+        if not self.config.consolidation_enabled:
+            return ConsolidationOutcome(reason="idle")
         source = self.source
         size = self.config.consolidation_batch
         quiet_until = None
@@ -345,6 +347,10 @@ class MemoryConsolidator:
         if isinstance(material, ConsolidationOutcome):
             return material
         batch, quiet_until = material
+        if not self.config.consolidation_enabled or (
+            isinstance(batch, SummaryWindow) and not self.config.consolidation_extract_enabled
+        ):
+            return ConsolidationOutcome(reason="idle")
         scope = batch.scope if isinstance(batch, SummaryWindow) else None
         try:
             _check_idle(available)

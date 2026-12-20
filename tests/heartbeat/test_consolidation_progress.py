@@ -11,7 +11,7 @@ from aureus.common import MemoryConfig
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
-from aureus.memory import LifecycleAction, parse_delta
+from aureus.memory import LifecycleAction, MemorySource, parse_delta
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE, Rig, _answer
@@ -153,6 +153,178 @@ def _seed_fact(rig: Rig, index: int, sender: str = "200") -> None:
     window = rig.window()
     delta = parse_delta(_answer(place, place, message=message, sender=sender), window)
     assert rig.index.commit_summary(window, delta, rig.source.check_window)
+
+
+@pytest.mark.parametrize("same_window", [True, False])
+def test_shared_claim_identity(rig: Rig, same_window: bool) -> None:
+    def batch(*projects: str, place: str = "海桐馆", replaces: int | None = None) -> int:
+        start = rig.index.summary_reference(rig.scope)[0]
+        facts, relations = [], []
+        for n, project in enumerate(projects):
+            key = f"venue{start + n}"
+            excerpt = f"{project}演练{'改为' if replaces else '定在'}{place}"
+            rig.add(key, excerpt + "。")
+            facts.append(
+                {
+                    "fact_id": key,
+                    "text": f"{project}的演练地点是{place}。",
+                    "predicate": "演练地点",
+                    "value": place,
+                    "shared": True,
+                    "replaces": replaces,
+                    "source": {"message_id": key, "sender_id": "200", "excerpt": excerpt},
+                    "image_evidence": [],
+                }
+            )
+            relations.append({"subject": project, "predicate": "演练地点", "object": place})
+        if len(projects) == 1:
+            rig.add(f"filler{start}", "OK.")
+        window = rig.window()
+        delta = parse_delta(
+            json.dumps(
+                {
+                    "facts": facts,
+                    "relations": relations,
+                    "entities": [*projects, place],
+                    "summary": f"{'和'.join(projects)}的演练场地已确定为{place}。",
+                }
+            ),
+            window,
+        )
+        with closing(sqlite3.connect(rig.path)) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            result = rig.index.commit_summary_in_transaction(
+                conn, window, delta, rig.source.check_window
+            )
+        assert result is not None
+        assert rig.index.summary_reference(rig.scope)[0] == start + 2
+        return result
+
+    if same_window:
+        assert batch("星舟项目", "云山项目") == 2
+    else:
+        assert batch("星舟项目") == batch("云山项目") == 1
+    assert batch("云山项目") == 0
+    assert len(rig.index.search(["海桐馆"], (), 5, summary_scope=rig.scope, fact_only=True)) == 2
+    assert len(rig.index.search_graph_recall(("海桐馆",), 5, summary_scope=rig.scope)) == 2
+    assert batch("星舟项目", place="日光厅", replaces=1) == 1
+    rig.index.close()
+    rig.index.open()
+    for project, venue in (("星舟项目", "日光厅"), ("云山项目", "海桐馆")):
+        [hit] = rig.index.search_graph_recall((project,), 5, summary_scope=rig.scope)
+        assert venue in hit.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.parametrize("position", [16, 17])
+async def test_correction_beyond_window(rig: Rig, position: int) -> None:
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    rig.index.summary_person_for_claim = lambda _conn, _scope, account: int(account)
+    _seed_fact(rig, 0)
+    for n in range(1, position):
+        _seed_fact(rig, n, sender="201")
+    old = MemorySource("aureus", "memory", "summary_facts", (1,))
+    await rig.index.reinforce_recall([old.encode()])
+    rig.add("change", "我搬到NewTown。")
+    rig.add("ack", "OK.")
+    window = rig.window()
+    assert len(window.previous_facts) == 16
+    shown = any(f.identifier == 1 for f in window.previous_facts)
+    assert shown == (position == 16)
+    delta = parse_delta(
+        _answer("NewTown", "NewTown", message="change", replaces=1 if shown else None), window
+    )
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    assert not rig.index.search(["City00"], (), 5, summary_scope=rig.scope)
+    assert rig.index.search(["City01"], (), 5, summary_scope=rig.scope)
+    with rig.index.read_connection() as conn:
+        [(_, text)] = rig.index.profile_refresh_facts(conn, 200, rig.source.allows_scope)
+        assert "NewTown" in text
+        assert conn.execute(
+            "SELECT 1 FROM memory_stale_marks WHERE target_kind='profile' AND target_key='200'"
+        ).fetchone()
+        operation = conn.execute("SELECT operation_id FROM memory_correction_audits").fetchone()[0]
+    assert await rig.index.rollback_memory_correction(operation)
+    assert rig.index.search(["City00"], (), 5, summary_scope=rig.scope)
+    assert not rig.index.search(["NewTown"], (), 5, summary_scope=rig.scope)
+
+
+def test_ambiguous_old_correction_preserves_active_values(rig: Rig) -> None:
+    for n in range(18):
+        _seed_fact(rig, n, sender="200" if n < 2 else "201")
+    rig.add("change", "我搬到NewTown。")
+    rig.add("ack", "OK.")
+    window = rig.window()
+    delta = parse_delta(_answer("NewTown", "NewTown", message="change"), window)
+    assert not rig.index.commit_summary(window, delta, rig.source.check_window)
+    assert rig.index.summary_reference(rig.scope)[0] == window.start
+    for place in ("City00", "City01"):
+        assert rig.index.search([place], (), 5, summary_scope=rig.scope)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["edit", "disable", "withdraw", "during", "unrelated"])
+async def test_summary_context_revision(rig: Rig, change: str) -> None:
+    _seed_fact(rig, 0)
+    rig.add("next", "More news.")
+    rig.add("ack", "OK.")
+    prepared = await rig.runner.prepare()
+    assert not isinstance(prepared, ConsolidationOutcome)
+    if change == "withdraw":
+        rig.inbox.mark_recalled(rig.key, "m0")
+    elif change == "unrelated":
+        rig.add("other", "Other room.", recipient="301")
+    elif change != "during":
+        allows = rig.source.allows_scope
+        rig.index.summary_scope_allowed = allows
+        source = MemorySource(
+            "aureus", "memory", "summary_deltas" if change == "edit" else "summary_facts", (1,)
+        )
+        plan = rig.index.preview_lifecycle(
+            source,
+            "correct" if change == "edit" else "disable",
+            "New summary." if change == "edit" else None,
+            allows,
+            lambda: True,
+        )
+        assert plan and rig.index.apply_lifecycle(
+            str(plan["plan_id"]), allows, lambda: True, undo=False
+        )
+    calls = 0
+
+    async def summarize(request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        if change == "during":
+            rig.inbox.mark_recalled(rig.key, "m0")
+        return OrganResponse(request.organ_id, _EMPTY)
+
+    result = await rig.runner.run(summarize, _PREFERENCE, prepared=prepared, daytime=True)
+    assert calls == int(change in ("unrelated", "during"))
+    assert result.completed == (change == "unrelated")
+    assert rig.index.summary_reference(rig.scope)[0] == (4 if result.completed else 2)
+    assert bool(rig.runner.daytime_gate(rig.clock.now())) == result.completed
+    if not result.completed:
+        assert rig.window().previous_summaries == (("New summary.",) if change == "edit" else ())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("switch", ["consolidation_enabled", "consolidation_extract_enabled"])
+async def test_disabled_producer_stops_prepared_work(rig: Rig, switch: str) -> None:
+    _seed_fact(rig, 0)
+    rig.add("next", "More news.")
+    rig.add("ack", "OK.")
+    prepared = await rig.runner.prepare()
+    assert not isinstance(prepared, ConsolidationOutcome)
+    rig.runner.config = rig.runner.config.model_copy(update={switch: False})
+
+    async def forbidden(request: OrganRequest) -> OrganResponse:
+        raise AssertionError("disabled producer was called")
+
+    assert not (await rig.runner.run(forbidden, _PREFERENCE, prepared=prepared)).completed
+    assert rig.index.summary_reference(rig.scope)[0] == 2
+    assert rig.index.search(["City00"], (), 5, summary_scope=rig.scope)
 
 
 @pytest.mark.asyncio
