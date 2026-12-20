@@ -56,10 +56,21 @@ class InitiativeConfig(BaseModel):
     answer_window_hours: Annotated[
         float,
         meta_field(
-            "回应等待时间（小时）",
-            "主动联系后，多久以内的回复算作这次联系的回应。",
+            "私聊回应时限（小时）",
+            "主动私聊首次确认送达后，时限内收到的首条有效来信算作回应。"
+            "恰好到期算超时，重启后新设置只用于新发出的联系。",
             "initiative",
             order=203,
+        ),
+    ] = Field(default=6.0, gt=0)
+    group_answer_window_hours: Annotated[
+        float,
+        meta_field(
+            "群聊回应时限（小时）",
+            "主动群聊首次确认送达后，时限内收到的首条有效群消息算作回应。"
+            "恰好到期算超时。重启后新设置只用于新发言，不改变群聊联系间隔。",
+            "initiative",
+            order=213,
         ),
     ] = Field(default=6.0, gt=0)
     # 连续几次没回应后停止，等用户先开口。

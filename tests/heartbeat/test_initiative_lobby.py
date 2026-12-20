@@ -102,7 +102,10 @@ async def test_contact_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: ConversationKey, gate: str, allowed: bool
 ) -> None:
     config = InitiativeConfig(
-        enabled=True, allow_friends=gate != "friends-off", allow_groups=gate != "group-off"
+        enabled=True,
+        allow_friends=gate != "friends-off",
+        allow_groups=gate != "group-off",
+        group_answer_window_hours=1.0,
     )
     env = _make_env(tmp_path, organs=ProactiveOrgans(on_plan=_reply_and_stop()), initiative=config)
     tracker = env.heartbeat._initiative

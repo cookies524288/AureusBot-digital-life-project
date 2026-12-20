@@ -35,6 +35,26 @@ def rig(tmp_path: Path) -> Iterator[ConfigRig]:
     made.close()
 
 
+def test_initiative_windows_apply_independently_after_restart(rig: ConfigRig) -> None:
+    path = rig.paths.runtime_config_file
+    path.write_text("[initiative]\nanswer_window_hours = 1.0\n", encoding="utf-8")
+    view = rig.client.get("/api/config").json()
+    assert view["config"]["initiative"]["group_answer_window_hours"] == 6.0
+    before = path.read_bytes()
+    invalid = {"initiative": {"answer_window_hours": 2.0, "group_answer_window_hours": 0.0}}
+    assert rig.client.put("/api/config", json={"changes": invalid}).status_code == 422
+    assert path.read_bytes() == before
+    changes = {"initiative": {"group_answer_window_hours": 2.5}}
+    result = rig.client.put("/api/config", json={"changes": changes})
+    assert result.json()["restart_required"]
+    assert rig.service.runtime.initiative.group_answer_window_hours == 6.0
+    saved = rig.client.get("/api/config").json()["config"]["initiative"]
+    cold = load_runtime_config(rig.paths).initiative
+    assert cold.answer_window_hours == saved["answer_window_hours"] == 1.0
+    assert cold.group_answer_window_hours == saved["group_answer_window_hours"] == 2.5
+    assert cold.group_cooldown_hours == 6.0
+
+
 def save_original(rig: ConfigRig) -> None:
     rig.paths.runtime_config_file.write_bytes(ORIGINAL.encode("utf-8"))
 

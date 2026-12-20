@@ -585,10 +585,11 @@ Declared by [InitiativeConfig](../../aureus/common/config_social.py).
 |---|---|---|---|---|---|
 | `initiative.allow_friends` | `boolean` | `true` | — | Editable / Restart | Proactive DMs to Friends Allow contact with high-affinity friends who have enabled auto-reply. |
 | `initiative.allow_groups` | `boolean` | `true` | — | Editable / Restart | Proactive Group-Chat Messages Allow the lobby to post in opted-in groups after silence and cooldown checks. |
-| `initiative.answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Response Window (Hours) How long after proactive contact a reply counts as a response. |
+| `initiative.answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Private Response Window (Hours) Count the first eligible private reply strictly before expiry from first confirmed delivery. Changes apply to new contacts after restart. |
 | `initiative.enabled` | `boolean` | `false` | — | Editable / Restart | Proactive Contact Allow unsolicited lobby and background messages. Browsing and replies remain available. |
 | `initiative.friend_min_affinity` | `number` | `55.0` | minimum=0.0, maximum=100.0 | Editable / Restart | Minimum Friend Affinity Affinity required for proactive DMs to friends. |
 | `initiative.give_up_after` | `integer` | `3` | minimum=1 | Editable / Restart | Maximum Unanswered Contacts Stop trying after this many consecutive contacts receive no response. |
+| `initiative.group_answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Group Response Window (Hours) Count the first eligible group message strictly before expiry from first confirmed delivery. Changes apply to new contacts after restart and leave the group cooldown intact. |
 | `initiative.group_cooldown_hours` | `number` | `6.0` | minimum=0.5, maximum=72.0 | Editable / Restart | Group-Contact Interval (Hours) Minimum interval between proactive messages in the same group. |
 | `initiative.group_silent_minutes` | `number` | `90.0` | minimum=5.0, maximum=1440.0 | Editable / Restart | Group Quiet Period (Minutes) Consider proactive posting only after a group has been quiet this long. |
 | `initiative.max_interval_hours` | `number` | `48.0` | exclusiveMinimum=0 | Editable / Restart | Maximum Contact Interval (Hours) Maximum interval when adjusting contact frequency. |

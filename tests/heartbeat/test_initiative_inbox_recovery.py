@@ -14,6 +14,7 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MessageComponent, MessageRoute
 from aureus.heartbeat.proactive_candidates import group_target
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, DeliveryStamp, delivery_callbacks
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, consider, env
 from tests.heartbeat.test_judging_flow import CHANNEL, Rig
@@ -64,8 +65,11 @@ async def test_lobby_settles_expired_contact_after_receiving_queued_original(
     sent = rig.timeline.append(
         EVENT_MESSAGE, "question", ActorType.ME, metadata={"initiative": True, "to_user": True}
     )
+    heart._initiative.config = heart._initiative.config.model_copy(
+        update={"answer_window_hours": 1.0}
+    )
     heart.wake_up()
-    env.clock.advance(timedelta(hours=6))
+    env.clock.advance(timedelta(hours=1))
     if seconds_before is not None:
         source = int(env.clock.now().timestamp()) - seconds_before
         original = store.add(replace(_incoming("owner", "reply"), source_timestamp=source))
@@ -88,7 +92,10 @@ async def test_group_windows_are_independent_across_restarts(
 ) -> None:
     rig, store = _setup(env)
     tracker = rig.heartbeat._initiative
-    tracker.config = tracker.config.model_copy(update={"group_cooldown_hours": 0.5})
+    # Legacy groups keep the six-hour window even with a new one-hour setting.
+    tracker.config = tracker.config.model_copy(
+        update={"group_cooldown_hours": 0.5, "group_answer_window_hours": 1.0}
+    )
     reply = _incoming("member", "answer", group=True)
     route = ConversationKey.from_perception(reply)
     key = group_target(route)
@@ -141,6 +148,103 @@ async def test_group_windows_are_independent_across_restarts(
         assert feedback and feedback.outcome is (Outcome.SUCCESS if answered else Outcome.FAILURE)
     assert tracker.target_state(key, env.clock.now()).pending_since is None
     assert tracker.target_state(key, env.clock.now()).unanswered_streak == 0
+
+
+@pytest.mark.parametrize("mode", ["live", "unread", "sync", "async"])
+@pytest.mark.parametrize(("private_hours", "group_hours"), [(1, 6), (6, 1)])
+@pytest.mark.parametrize("group", [False, True])
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+async def test_j09_first_response_uses_confirmed_window_once(
+    env: Env, mode: str, group: bool, private_hours: int, group_hours: int, offset: int
+) -> None:
+    rig, store = _setup(env)
+    heart = rig.heartbeat
+    tracker = heart._initiative
+    hours = group_hours if group else private_hours
+    tracker.config = tracker.config.model_copy(
+        update={"answer_window_hours": private_hours, "group_answer_window_hours": group_hours}
+    )
+    heart.wake_up()
+    who = "member" if group else "owner"
+    answer = _incoming(who, "first", group=group)
+    route = ConversationKey.from_perception(answer)
+    key = group_target(route) if group else "user"
+    details = {"initiative_target": key, "reasons": ["contact"]}
+    sent = await tracker.record_message(
+        "contact",
+        answer.visibility,
+        {
+            **details,
+            INTERNAL_REPLY_RECORD: True,
+            "channel": "qq",
+            "account_id": route.account_id,
+            "recipient_id": route.recipient_id,
+            "message_type": route.kind,
+        },
+    )
+    assert sent.metadata["initiative_answer_window_hours"] == hours
+    env.clock.advance(timedelta(minutes=5))
+    stamp = DeliveryStamp(env.clock.now(), store.committed_message_id())
+    notify = tracker.delivery_receipts(sent, details, 1, heart._defer_record)
+
+    async def first_delivery() -> None:
+        confirmed = notify(1, True)
+        assert confirmed is not None
+        await confirmed(stamp)
+
+    confirm, _ = delivery_callbacks(
+        rig.timeline,
+        sent,
+        sent.content,
+        1,
+        confirmation=lambda: stamp,
+        on_confirm=first_delivery,
+        defer=heart._defer_record,
+    )
+    confirm()
+    await heart.flush_channel_records()
+    assert tracker.target_state(key, env.clock.now()).pending_since == stamp.at
+    assert tracker.state.contacts_today == 1
+    env.clock.advance(timedelta(hours=hours, seconds=-1))
+    await tracker.settle_timeout(env.clock.now())
+    assert not rig.records(EVENT_INITIATIVE_RESULT)
+    env.clock.advance(timedelta(seconds=offset + 1))
+    first = store.add(answer)
+    assert first is not None
+    env.clock.advance(timedelta(hours=7))
+    store.add(_incoming(who, "late", group=group))
+    if mode == "live":
+        heart._submit_inbox([first])
+        await heart._take_in_perceptions()
+    if mode in {"sync", "async"}:
+        await heart.shut_down()
+        rig, _ = _setup(env)
+        heart = rig.heartbeat
+        tracker = heart._initiative
+        tracker.config = tracker.config.model_copy(
+            update={"answer_window_hours": group_hours, "group_answer_window_hours": private_hours}
+        )
+        if mode == "sync":
+            heart.wake_up()
+        else:
+            heart.request_stop()
+            await heart.run()
+    if mode != "unread":
+        assert len(rig.records(EVENT_INITIATIVE_RESULT)) == 1
+    await tracker.settle_timeout(env.clock.now())
+    await tracker.settle_timeout(env.clock.now())
+    [result] = rig.records(EVENT_INITIATIVE_RESULT)
+    assert result.metadata["message_id"] == sent.id
+    assert result.metadata["answered"] is (offset < 0)
+    feedback = env.feedback.find_by_source(PROACTIVE_CONTACT, sent.id)
+    assert feedback and feedback.outcome is (Outcome.SUCCESS if offset < 0 else Outcome.FAILURE)
+    assert env.feedback.confidence(PROACTIVE_CONTACT).samples == 1
+    assert tracker.target_state(key, env.clock.now()).pending_since is None
+    await heart.shut_down()
+    restarted, _ = _setup(env)
+    restarted.heartbeat.wake_up()
+    assert len(restarted.records(EVENT_INITIATIVE_RESULT)) == 1
+    assert env.feedback.confidence(PROACTIVE_CONTACT).samples == 1
 
 
 async def test_cortisol_reads_feedback_off_the_heartbeat(

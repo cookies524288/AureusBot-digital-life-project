@@ -1757,7 +1757,8 @@ def test_initiative_defaults_follow_d76(tmp_path: Path) -> None:
         initiative.min_interval_hours,
         initiative.max_interval_hours,
         initiative.answer_window_hours,
-    ) == (1.0, 48.0, 6.0)
+        initiative.group_answer_window_hours,
+    ) == (1.0, 48.0, 6.0, 6.0)
 
 
 def test_initiative_example_values_equal_the_defaults(tmp_path: Path) -> None:
@@ -1801,6 +1802,8 @@ def test_initiative_values_from_file_are_used(tmp_path: Path) -> None:
         ("min_interval_hours", "0"),
         ("max_interval_hours", "-1"),
         ("answer_window_hours", "0"),
+        ("group_answer_window_hours", "0"),
+        ("group_answer_window_hours", "-1"),
         ("give_up_after", "0"),
     ],
 )
