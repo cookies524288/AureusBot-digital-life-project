@@ -73,7 +73,16 @@ def _retire_drafts(host: Heartbeat, source: Perception, ids: frozenset[int]) -> 
     if host._background_image_scope and host._background_image_scope[0] == key:
         host._cancel_background_images()
     thought = host._thought
-    if thought is not None and (thought.replying_to or thought.task.get_name() == LOBBY_TASK):
+    initiative = thought.initiative if thought else None
+    if thought is not None and (
+        thought.replying_to
+        or thought.task.get_name() == LOBBY_TASK
+        or (
+            initiative is not None
+            and initiative.destination is not None
+            and social_scope(initiative.destination) == key
+        )
+    ):
         preserve = bool(
             thought.replying_to
             and thought.replying_to[-1].record.id > 0

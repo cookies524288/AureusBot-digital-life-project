@@ -169,6 +169,7 @@ async def authorize_contact(
     key = social_scope(target)
     config = tracker.config
     generation = self._initiative_handoff_generation
+    uncleared = self._reply_outbox.until_clear(target)
     now = self._clock.now()
     if (
         not tracker.can_consider
@@ -244,6 +245,7 @@ async def authorize_contact(
         if (
             tracker.config != config
             or self._initiative_handoff_generation != generation
+            or not uncleared()
             or not initiative_route_allowed(self, key)
         ):
             return False

@@ -183,6 +183,7 @@ class ReplyOutbox:
         self._conversation_pace = conversation_pace
         self._conversations: dict[_Address, _ConversationOutbox] = {}
         self._awaiting_receipt = _PendingReceipts(wake)
+        self._clear_generations: dict[_Address, int] = {}
 
     def _typing_delay(self, text: str, pace_multiplier: float) -> float:
         config = self._config
@@ -317,9 +318,17 @@ class ReplyOutbox:
             for reply in queue.replies:
                 self._discard(reply)
 
+    def until_clear(self, target: Perception) -> _DeliveryGuard:
+        """Keep handoffs invalidated even after they leave the segment queue."""
+        address = _address(target)
+        generation = self._clear_generations.get(address, 0)
+        return lambda: self._clear_generations.get(address, 0) == generation
+
     def clear_conversation(self, target: Perception) -> None:
         """Retire queued drafts for the cleared conversation without affecting other routes."""
-        queue = self._conversations.pop(_address(target), None)
+        address = _address(target)
+        self._clear_generations[address] = self._clear_generations.get(address, 0) + 1
+        queue = self._conversations.pop(address, None)
         if queue is not None:
             for reply in queue.replies:
                 self._discard(reply)

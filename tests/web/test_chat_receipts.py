@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -12,6 +13,76 @@ from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.web.chat_socket import _ChatOutbox, _LiveOutbox, _push
 from aureus.web.core_bridge import SameLoopBridge
 from tests.channels.test_web import FakeHeartbeat, make_message
+from tests.heartbeat.test_main_loop import Factory, ScriptedOrgans, said
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", ["/clear_soft", "/clear_hard"])
+@pytest.mark.parametrize("already_confirmed", [False, True])
+async def test_clear_retires_web_reply_after_subscriber_handoff(
+    tmp_path: Path, command: str, already_confirmed: bool
+) -> None:
+    factory = Factory(tmp_path / "chat.db")
+    rig = factory.make(organs=ScriptedOrgans("旧草稿", "新回复"), planner_max_rounds=1)
+    host = rig.heartbeat
+    channel = WebChannel(host)
+    bridge = SameLoopBridge()
+    queue: asyncio.Queue[OutgoingMessage | LiveEvent] = asyncio.Queue()
+    page = _ChatOutbox(queue, bridge, asyncio.get_running_loop())
+    channel.subscribe(page.enqueue)
+    other: list[OutgoingMessage] = []
+    channel.subscribe(other.append)
+    host.attach_channel("web", channel.show, confirms_delivery=True)
+    host.wake_up()
+    try:
+        assert channel.send_from_user("旧来信")
+        await host.beat()
+        await host.wait_for_thought()
+        await host.beat()
+        [old] = other
+        assert old.confirm_delivery and old.report_delivery_failure and old.can_deliver
+        assert old.content == "旧草稿" and old.can_deliver()
+        assert host.submit(said(command))
+        await host.beat()
+        assert old.can_deliver()
+        if already_confirmed:
+            old.confirm_delivery()
+            await host.flush_channel_records()
+        assert channel.send_from_user(command)
+        await host.beat()
+        assert not old.can_deliver()
+        if not already_confirmed:
+            old.report_delivery_failure("撤销")
+        assert channel.send_from_user("新来信")
+        await host.beat()
+        await host.wait_for_thought()
+        await host.beat()
+        socket, sessions = AsyncMock(), AsyncMock()
+        sessions.touch.side_effect = [True, True, True, False]
+        queue.put_nowait(LiveEvent("round"))
+        await _push(
+            socket,
+            queue,
+            page,
+            sessions,
+            "synthetic",
+            LiveEventHub(),
+            None,
+            _LiveOutbox(queue, 8, 1),
+            False,
+            bridge,
+        )
+        await page.finish()
+        await host.flush_channel_records()
+        command_ack, fresh = [call.args[0]["content"] for call in socket.send_json.await_args_list]
+        assert "已清除" in command_ack and fresh == "新回复"
+        assert len(rig.records("reply_delivery_failed")) == int(not already_confirmed)
+        assert len(rig.records("reply_delivered")) == 1 + int(already_confirmed)
+        assert not host._reply_outbox.pending
+    finally:
+        await page.finish()
+        await host.shut_down()
+        factory.close()
 
 
 @pytest.mark.asyncio
