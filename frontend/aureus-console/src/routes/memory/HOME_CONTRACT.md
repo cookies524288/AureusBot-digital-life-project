@@ -26,8 +26,8 @@ For the recovery scope only, also send `recoverable_only=true`. Older clients us
 - `/memory` and `/memory/text` reuse the text-directory query and cache. The directory shows only paragraphs, episodic memories, and facts. Each card offers editing, a reversible recall switch and permanent removal. Disable retains text and edits. Migration 0029 disables previously removed text. Legacy clients can still use reversible removal and restoration. Permanent removal uses a separate request with explicit intent, exact count and selected versions. Check the single or batch selection before confirming. Removing a summary fact also removes its containing paragraph. Keep independent facts.
 - Legacy `/memory/inspection` and `/memory/operations` redirect to the text page. Remove both navigation items from the home page.
 - Changes to individual facts and episodic memories still pass source and version checks before calling the existing lifecycle-application API. Ordinary paragraphs retain the existing edit API. If the server returns failure, show the explicit error.
-- `/memory/transfer` expands corpus import/export and integrity preview on demand, reusing `CorpusMaintenance`; write only after confirmation of the preflight.
-- `/memory/flow` expands correction records and corpus reports on demand, reusing existing correction rollback and curation-report components. Do not mount query components while the section is collapsed.
+- D472 keeps `/memory/transfer` focused on text archives, wiki and bundle operations. It omits the learning corpus panel and its requests.
+- `/memory/flow` displays filtered events, paging and event detail. It no longer mounts correction records or curation reports. Both changes leave stored data and backend endpoints intact.
 - Images, people profiles, relationship graph, memory flow, and import/export continue to use the authenticated shell. A background 403 clears the directory and drafts; a 401 returns to login and preserves the destination.
 
 ## Verification

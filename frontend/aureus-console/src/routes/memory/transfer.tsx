@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button, IconButton, Disclosure, Field, FilePicker, Input, Select } from '../../ui'
+import { Button, IconButton, Field, FilePicker, Input, Select } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryClient, queryKeys } from '../../lib/query'
 import { beginActiveRequest } from '../../lib/wait'
@@ -12,7 +12,6 @@ import {
   previewBundleExport, setBundleInstalled, transferCategoryLabels,
   type BundleExportPreview, type BundleExportSelection, type BundleInstallation,
 } from './transfer-data'
-import { CorpusMaintenance } from './corpus'
 import './audit.css'
 import { transferError, useTransferUpload } from './transfer-upload'
 import { MemoryPanel } from './memory-page'
@@ -337,7 +336,6 @@ function BundleExportCard() {
 }
 
 export default function MemoryTransferView() {
-  const [corpusOpen, setCorpusOpen] = useState(false)
   return <MemoryPanel className="console-memory-home console-transfer-page" title="导入导出">
     <section className="console-transfer" aria-label="归档管理">
       <p className="console-transfer-heading">记忆包适用于全部会话。导入前请核对预检结果，确认后才会写入。</p>
@@ -358,10 +356,6 @@ export default function MemoryTransferView() {
           <BundleImportCard />
         </section>
       </div>
-      <Disclosure summary="学习语料导入导出与完整性预览" open={corpusOpen}
-        onToggle={event => setCorpusOpen(event.currentTarget.open)}>
-        {corpusOpen && <CorpusMaintenance />}
-      </Disclosure>
     </section>
   </MemoryPanel>
 }

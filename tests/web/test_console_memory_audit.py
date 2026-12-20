@@ -6,7 +6,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from aureus.common.sqlite import write_transaction
 from aureus.memory import HistoricalMemory, MemoryEvent, MemorySource
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import _console_browser, _evaluate, _form, _navigate
@@ -111,7 +110,7 @@ if (new URLSearchParams(location.search).get('next') !== '/memory/flow') throw E
         _evaluate(browser, "await wait(() => heading('记忆流') && text('合成事件 00'), '重登');")
 
 
-def test_console_memory_flow_loads_reports_only_when_expanded(
+def test_console_memory_flow_keeps_filters_without_report_panels(
     tmp_path: Path, built_console: None
 ) -> None:
     with (
@@ -119,11 +118,6 @@ def test_console_memory_flow_loads_reports_only_when_expanded(
         _console_browser(tmp_path / "chrome", service.origin, 1280, 844) as browser,
         httpx.Client(base_url=service.origin, trust_env=False) as client,
     ):
-        with write_transaction(tmp_path / "pictures.sqlite", operation="test.curation") as conn:
-            conn.execute("""CREATE TABLE curation_runs (
-                run_id TEXT, mode TEXT, kind TEXT, scanned INTEGER, merged INTEGER,
-                disabled INTEGER, enriched INTEGER, reverified INTEGER, items TEXT, recorded_at TEXT
-            )""")
         assert client.post("/api/login", json={"password": GOOD}).is_success
         browser.command(
             "Network.setCookie",
@@ -135,10 +129,12 @@ def test_console_memory_flow_loads_reports_only_when_expanded(
             "Page.addScriptToEvaluateOnNewDocument",
             source="""
 window.reportReads = [];
+window.flowReads = 0;
 const reportFetch = window.fetch;
 window.fetch = (input, options) => {
   const path = new URL(input instanceof Request ? input.url : input, location.origin).pathname;
   if (/corrections|curation-reports/.test(path)) reportReads.push(path);
+  if (path.endsWith('/memory/flow')) flowReads++;
   return reportFetch(input, options);
 };
 """,
@@ -147,14 +143,13 @@ window.fetch = (input, options) => {
         _evaluate(
             browser,
             """
-await wait(() => heading('记忆流') && document.querySelector('summary.ui-disclosure-summary'),
-  '折叠报告');
-if (reportReads.length) throw Error('折叠状态抢跑查询');
-document.querySelector('summary.ui-disclosure-summary').click();
-await wait(() => text('没有可见的纠错记录') && text('没有策展报告。'), '真实报告回执');
-if (reportReads.length !== 2) throw Error('报告读取次数');
-document.querySelector('summary.ui-disclosure-summary').click();
-await wait(() => !document.querySelector('#corrections-title, #curation-reports-title'),
-  '收起卸载');
+await wait(() => heading('记忆流') && text('没有符合条件的记忆事件'), '记忆流首页');
+const before = flowReads;
+button('筛选').click();
+await wait(() => flowReads > before && text('没有符合条件的记忆事件'), '手动筛选可用');
+if (text('纠错记录与语料报告') ||
+    document.querySelector('#corrections-title, #curation-reports-title'))
+  throw Error('记忆流仍有纠错或策展报告入口');
+if (reportReads.length) throw Error('记忆流不应请求独立报告');
 """,
         )
