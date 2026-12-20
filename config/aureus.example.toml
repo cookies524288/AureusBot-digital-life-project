@@ -402,7 +402,9 @@ config_version = 1
 # enabled = false
 # endpoint = ""
 # account_id = ""  # SnowLuma 登录的机器人 QQ 号，保留引号。
-# 允许的 QQ 群（可选）。不写 = 所有群和私聊（默认，D136）；填写后只允许该群和本人普通私聊。
+# Omit to leave group and private chats unrestricted by this setting (D136).
+# When set, allow only that group, temporary chats from it and ordinary private chats
+# with the owner. Account and test group restrictions still apply.
 # allowed_group_id = "123456789"
 # token_key = "AUREUS_KEY_QQ_ONEBOT"  # 通过 aureus keys set 写入令牌。
 # action_timeout_seconds = 10.0
@@ -617,8 +619,10 @@ config_version = 1
 # 两次实际主动联系至少隔几小时；单个目标连续没回应时退避。
 # min_interval_hours = 1.0
 # max_interval_hours = 48.0
-# 发出后等回应几小时。
-# answer_window_hours = 6.0
+# Positive hours from first confirmed delivery. Only an eligible message strictly
+# before expiry counts. Changes after restart apply to new contacts.
+# answer_window_hours = 6.0  # Private contacts, including friends
+# group_answer_window_hours = 6.0  # Group contacts, independent of group_cooldown_hours
 # 同一私聊连续几次没回应后停止，直到对方先开口。
 # give_up_after = 3
 # 只向开启自动回复的好友和群聊考虑主动发言。

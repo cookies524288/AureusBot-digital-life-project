@@ -11,6 +11,7 @@ from websockets.asyncio.server import serve
 from aureus.channels.onebot import decode_poke_notice, read_message_segments
 from aureus.channels.qq import QQChannel
 from aureus.channels.qq_inbox import describe_poke
+from aureus.channels.qq_native import allows_route
 from aureus.channels.qq_rich import forward_summary
 from aureus.common import ManualClock, QQConfig
 from aureus.heartbeat import MessageKind, MessageRoute, OutgoingMessage, VisibilityScope
@@ -145,6 +146,21 @@ def test_qq_scope_defaults_to_all_conversations_and_optional_group_limits() -> N
         ConversationKey("qq", account, "private", str(OWNER), str(GROUP + 1)),
     ):
         assert not restricted.allows_inbox_conversation(conversation)
+
+
+@pytest.mark.parametrize("allowed_group", [None, str(GROUP)])
+def test_qq_test_group_still_limits_the_owner_and_temporary_chats(
+    allowed_group: str | None,
+) -> None:
+    account, group, owner = str(ACCOUNT), str(GROUP), str(OWNER)
+
+    def allowed(route: ConversationKey) -> bool:
+        return allows_route(route, account, group, allowed_group, lambda sender: sender == owner)
+
+    assert allowed(ConversationKey("qq", account, "group", group))
+    assert allowed(ConversationKey("qq", account, "private", str(FRIEND), group))
+    assert not allowed(ConversationKey("qq", account, "private", owner))
+    assert not allowed(ConversationKey("qq", account, "private", owner, str(GROUP + 1)))
 
 
 def test_qq_route_for_another_account_is_rejected_without_a_group_limit() -> None:

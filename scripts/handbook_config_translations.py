@@ -424,8 +424,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "qq.allowed_group_id.title": "Allowed QQ Group ID (Optional)",
     "qq.allowed_group_id.hint": (
-        "Set to allow one group and direct messages; leave empty to allow only direct messages "
-        "from the bound user."
+        "Omit to leave group and private chats unrestricted by this setting. When set, allow "
+        "only the specified group, temporary chats from that group and ordinary private chats "
+        "with the owner. Account and test group restrictions still apply."
     ),
     "qq.allowed_group_id.readonly_reason": (
         "This setting can only be changed in the local configuration file."
@@ -706,9 +707,15 @@ TRANSLATIONS: dict[str, str] = {
     "initiative.allow_groups.hint": (
         "Allow the lobby to post in opted-in groups after silence and cooldown checks."
     ),
-    "initiative.answer_window_hours.title": "Response Window (Hours)",
+    "initiative.answer_window_hours.title": "Private Response Window (Hours)",
     "initiative.answer_window_hours.hint": (
-        "How long after proactive contact a reply counts as a response."
+        "Count the first eligible private reply strictly before expiry from first confirmed "
+        "delivery. Changes apply to new contacts after restart."
+    ),
+    "initiative.group_answer_window_hours.title": "Group Response Window (Hours)",
+    "initiative.group_answer_window_hours.hint": (
+        "Count the first eligible group message strictly before expiry from first confirmed "
+        "delivery. Changes apply to new contacts after restart and leave the group cooldown intact."
     ),
     "initiative.friend_min_affinity.title": "Minimum Friend Affinity",
     "initiative.friend_min_affinity.hint": "Affinity required for proactive DMs to friends.",

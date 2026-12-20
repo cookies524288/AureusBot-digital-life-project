@@ -381,7 +381,7 @@ Declared by [QQConfig](../../aureus/common/config_platform.py).
 |---|---|---|---|---|---|
 | `qq.account_id` | `string` | `""` | pattern=^(?:[1-9][0-9]{0,19})?$ | Read-only / Restart | QQ Bot Account ID Ensure the account logged in to the gateway matches this QQ number. This setting can only be changed in the local configuration file. |
 | `qq.action_timeout_seconds` | `number` | `10.0` | maximum=120, exclusiveMinimum=0 | Read-only / Restart | QQ Action Timeout (Seconds) Maximum wait for a response from the QQ gateway after an action request. This setting can only be changed in the local configuration file. |
-| `qq.allowed_group_id` | `string / null` | `null` | string(pattern=^[1-9][0-9]{0,19}$) | Read-only / Restart | Allowed QQ Group ID (Optional) Set to allow one group and direct messages; leave empty to allow only direct messages from the bound user. This setting can only be changed in the local configuration file. |
+| `qq.allowed_group_id` | `string / null` | `null` | string(pattern=^[1-9][0-9]{0,19}$) | Read-only / Restart | Allowed QQ Group ID (Optional) Omit to leave group and private chats unrestricted by this setting. When set, allow only the specified group, temporary chats from that group and ordinary private chats with the owner. Account and test group restrictions still apply. This setting can only be changed in the local configuration file. |
 | `qq.avatar_cache_hours` | `integer` | `24` | minimum=1, maximum=8760 | Hidden / Restart | — |
 | `qq.avatar_negative_seconds` | `integer` | `300` | minimum=1, maximum=86400 | Hidden / Restart | — |
 | `qq.chat_actions_enabled` | `boolean` | `true` | — | Editable / Restart | QQ Native Chat Actions Allow native actions in eligible sessions, such as stickers, images, pokes, or recall. The platform may not confirm success. |
@@ -583,10 +583,11 @@ Declared by [InitiativeConfig](../../aureus/common/config_social.py).
 |---|---|---|---|---|---|
 | `initiative.allow_friends` | `boolean` | `true` | — | Editable / Restart | Proactive DMs to Friends Allow contact with high-affinity friends who have enabled auto-reply. |
 | `initiative.allow_groups` | `boolean` | `true` | — | Editable / Restart | Proactive Group-Chat Messages Allow the lobby to post in opted-in groups after silence and cooldown checks. |
-| `initiative.answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Response Window (Hours) How long after proactive contact a reply counts as a response. |
+| `initiative.answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Private Response Window (Hours) Count the first eligible private reply strictly before expiry from first confirmed delivery. Changes apply to new contacts after restart. |
 | `initiative.enabled` | `boolean` | `false` | — | Editable / Restart | Proactive Contact Allow unsolicited lobby and background messages. Browsing and replies remain available. |
 | `initiative.friend_min_affinity` | `number` | `55.0` | minimum=0.0, maximum=100.0 | Editable / Restart | Minimum Friend Affinity Affinity required for proactive DMs to friends. |
 | `initiative.give_up_after` | `integer` | `3` | minimum=1 | Editable / Restart | Maximum Unanswered Contacts Stop trying after this many consecutive contacts receive no response. |
+| `initiative.group_answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Group Response Window (Hours) Count the first eligible group message strictly before expiry from first confirmed delivery. Changes apply to new contacts after restart and leave the group cooldown intact. |
 | `initiative.group_cooldown_hours` | `number` | `6.0` | minimum=0.5, maximum=72.0 | Editable / Restart | Group-Contact Interval (Hours) Minimum interval between proactive messages in the same group. |
 | `initiative.group_silent_minutes` | `number` | `90.0` | minimum=5.0, maximum=1440.0 | Editable / Restart | Group Quiet Period (Minutes) Consider proactive posting only after a group has been quiet this long. |
 | `initiative.max_interval_hours` | `number` | `48.0` | exclusiveMinimum=0 | Editable / Restart | Maximum Contact Interval (Hours) Maximum interval when adjusting contact frequency. |

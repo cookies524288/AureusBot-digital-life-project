@@ -109,8 +109,7 @@ class InitiativeTracker:
                     if item.answer_at is not None:
                         self._finish(
                             item.message,
-                            answered=item.answer_at - item.message.timestamp
-                            < self._answer_window(key),
+                            answered=self._within_answer_window(item.message, item.answer_at),
                             key=key,
                         )
                         self._update_target(key, unanswered_streak=0)
@@ -189,6 +188,11 @@ class InitiativeTracker:
             metadata={
                 **metadata,
                 "initiative": True,
+                "initiative_answer_window_hours": (
+                    self.config.group_answer_window_hours
+                    if target_key(metadata).startswith("group:")
+                    else self.config.answer_window_hours
+                ),
                 "initiative_expected": confidence if confidence is not None else PRIOR_CONFIDENCE,
             },
         )
@@ -375,7 +379,7 @@ class InitiativeTracker:
         for message in tuple(self._messages.get(USER_TARGET, {}).values()):
             self._finish(
                 message,
-                answered=now - message.timestamp < self._answer_window(USER_TARGET),
+                answered=self._within_answer_window(message, now),
                 key=USER_TARGET,
             )
         self.state = replace(self.state, unanswered_streak=0)
@@ -384,7 +388,7 @@ class InitiativeTracker:
         """Expire each contact once, including groups that nobody browsed this beat."""
         for key, messages in tuple(self._messages.items()):
             for message in tuple(messages.values()):
-                if now - message.timestamp < self._answer_window(key):
+                if self._within_answer_window(message, now):
                     continue
                 reply = None
                 if self._contacts is not None and self._contacts.inbox is not None:
@@ -429,9 +433,7 @@ class InitiativeTracker:
 
     async def _settle(self, key: str, message: TimelineRecord, answer_at: datetime | None) -> None:
         async def finish() -> None:
-            answered = (
-                answer_at is not None and answer_at - message.timestamp < self._answer_window(key)
-            )
+            answered = answer_at is not None and self._within_answer_window(message, answer_at)
             await self._finish_async(message, answered=answered, key=key)
             if answer_at is not None:
                 self._update_target(key, unanswered_streak=0)
@@ -532,8 +534,17 @@ class InitiativeTracker:
             logger.exception("主动联系的回应结果没写进去，不补记")
         self._clear_pending(key, message, answered)
 
-    def _answer_window(self, key: str) -> timedelta:
-        return timedelta(hours=6 if key.startswith("group:") else self.config.answer_window_hours)
+    def _within_answer_window(self, message: TimelineRecord, at: datetime) -> bool:
+        """D460 uses the first confirmed delivery time and the original response window."""
+        hours = message.metadata.get("initiative_answer_window_hours")
+        if hours is None:
+            # Earlier releases used a fixed six hours for groups and the private setting elsewhere.
+            hours = (
+                6.0
+                if target_key(message.metadata).startswith("group:")
+                else self.config.answer_window_hours
+            )
+        return (at - message.timestamp) / timedelta(hours=1) < hours
 
 
 def _answer_time(
