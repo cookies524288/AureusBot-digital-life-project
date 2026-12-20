@@ -336,8 +336,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "入站表情库匹配",
-            "QQ 标为表情的图片先在唯一主图片向量空间中查找已登记表情；命中后复用已有说明，"
-            "不调用看图器官。关闭后按原流程识别。",
+            "收到 QQ 表情时，命中已登记图片就复用说明，跳过看图。开启自动索引且只有一个"
+            "可用图片向量空间时，即使关闭回复选图也会在后台补建相似匹配索引。关闭后按原流程识别。",
             "emoji",
             group="emoji",
             order=302,
@@ -366,8 +366,10 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     qq_emoji_cooldown_seconds: Annotated[
         float,
         meta_field(
-            "表情冷却（秒）",
-            "自动或补发表情之间的最短间隔；0 关闭冷却，范围 0–86400 秒。",
+            "同图重复降权时间（秒）",
+            "表情发送成功后，跨会话降低向量选图再次选中同一张图的概率，随时间恢复。"
+            "只有一张合适时仍可选中。范围 0–86400 秒，0 仅关闭按时间降权，"
+            "仍会尽量避开近期用图。补发和斗图间隔单独设置。",
             "emoji",
             group="emoji",
             order=305,

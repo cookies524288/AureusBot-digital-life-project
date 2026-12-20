@@ -118,7 +118,9 @@ async def test_index_shutdown_observes_failure_during_cancellation() -> None:
     assert lifecycle.current is None
 
 
-@pytest.mark.parametrize("kind", ["expression", "emoji_cache", "images"])
+@pytest.mark.parametrize(
+    "kind", ["expression", "emoji_cache", "emoji_images", "images", "knowledge"]
+)
 async def test_index_restarts_three_times_then_raises_the_original_failure(
     kind: IndexKind, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

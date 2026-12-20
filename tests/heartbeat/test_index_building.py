@@ -51,6 +51,7 @@ from aureus.safety import (
     PermissionDeniedError,
 )
 from aureus.timeline import TimelineDatabase
+from tests.heartbeat.test_emoji_selection import synthetic_emoji
 
 START = datetime(2026, 11, 25, tzinfo=UTC)
 SPACE = "synthetic-expression-space"
@@ -155,6 +156,7 @@ class Harness:
         emoji: int = 0,
         inbox: bool = False,
         indexing: IndexingConfig | None = None,
+        config: HeartbeatConfig | None = None,
         wake: bool = True,
     ) -> None:
         self.clock = ManualClock(START)
@@ -179,7 +181,7 @@ class Harness:
             self.emoji_store.open()
             for number in range(emoji):
                 self.emoji_store.collect(
-                    PNG + bytes([number]), description=f"表情{number:02}", register=True
+                    synthetic_emoji(f"#{number:06x}"), description=f"表情{number:02}", register=True
                 )
         self.inbox = InboxStore(self.database, self.clock) if inbox else None
         self.stop = EmergencyStop(tmp_path / "halt.json", self.clock)
@@ -188,7 +190,8 @@ class Harness:
             timeline=self.timeline,
             organs=self.call,
             identity=make_identity(),
-            config=HeartbeatConfig(qq_emoji_maintenance_enabled=False, split_reply_enabled=False),
+            config=config
+            or HeartbeatConfig(qq_emoji_maintenance_enabled=False, split_reply_enabled=False),
             indexing=indexing or IndexingConfig(batch_size=2, interval_seconds=0),
             permissions=PermissionChecker(self.stop),
             emergency_stop=self.stop,

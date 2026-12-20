@@ -187,14 +187,15 @@ config_version = 1
 # qq_emoji_candidate_limit = 50
 # 斗图/相似图路径只用图片向量；无 image_embedding 时明确关闭此路径。
 # qq_emoji_image_similarity_enabled = true
-# 入站 QQ 表情先匹配已登记表情的图片向量；命中后复用描述，不调用看图器官。
+# 入站 QQ 表情命中已登记图片就复用描述。开启自动索引且图片空间唯一时，关闭回复选图也会补建图片向量。
 # qq_emoji_inbound_match_enabled = true
 # 入站匹配最高相似度阈值 0.50～0.99。
 # qq_emoji_inbound_match_threshold = 0.90
 # 入站匹配第一名领先第二名的最小差距 0～0.20。
 # qq_emoji_inbound_match_margin = 0.03
 # 入站匹配只使用运行时明确选定且可验证存在的唯一主图片空间；未选定时回退原识别流程。
-# 同一会话自动或补发表情间隔；0 表示关闭冷却，范围 0–86400 秒。
+# 同图成功发送后跨会话降低向量选中概率，随时间恢复，只有一张合适时仍可选中。
+# 0 仅关闭按时间降权，仍避开近期用图。补发和斗图间隔单独设置。范围 0–86400 秒。
 # qq_emoji_cooldown_seconds = 180.0
 # 手动请求替换建议才调用表情器官，该调用可能收费；默认关闭。
 # qq_emoji_replacement_suggestion_enabled = false
@@ -285,9 +286,9 @@ config_version = 1
 [indexing]
 # 总开关。关掉后只在回复后按需补建表达、选中表情时建描述缓存、收到图片时建图片索引。
 # auto_build_enabled = true
-# 每批最多处理多少条，范围 1–200。越小越不占带宽和预算，但建完得更久。
+# 每批最多处理 1–200 个向量目标，表情标签和图片分批处理，知识索引还受自身上限约束。
 # batch_size = 32
-# 两批之间等多少秒，范围 0–3600；0 表示让出一拍就继续。
+# 每批处理后等 0–3600 秒，切换索引类型也要等待。0 表示让出执行机会后继续。
 # interval_seconds = 5.0
 
 # 身体信号（设计见 docs/04-body-signals.md、docs/10-decisions.md 的 D56、D57）。

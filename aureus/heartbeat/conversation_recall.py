@@ -779,13 +779,15 @@ class ConversationRecall:
             raise ValueError("知识嵌入返回的空间或数量不符")
         return response.embeddings
 
-    async def build_knowledge_batch(self) -> tuple[bool, bool]:
+    async def build_knowledge_batch(self, limit: int | None = None) -> tuple[bool, bool]:
         """在后台为当前嵌入空间补建一批资料。"""
         index, space = self._memory, self._capabilities.knowledge_space
         if index is None or space is None:
             return False, False
         missing = await asyncio.to_thread(index.knowledge_missing, space)
         size = self._memory_config.knowledge_vector_backfill_batch
+        if limit is not None:
+            size = min(size, limit)
         batch = missing[:size]
         if not batch:
             return False, False

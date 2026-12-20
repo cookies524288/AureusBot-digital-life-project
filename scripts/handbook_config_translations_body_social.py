@@ -906,9 +906,10 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_inbound_match_enabled.title": "Match incoming images against emoji library",
     "heartbeat.qq_emoji_inbound_match_enabled.hint": (
-        "For images QQ marks as emojis, first search registered emojis in the single "
-        "primary-image vector space; reuse an existing description on a match without calling the "
-        "vision organ. When disabled, use the original recognition flow."
+        "Reuse registered descriptions for matching QQ stickers without a vision call. "
+        "With one image space, automatic indexing builds image vectors in the background "
+        "even when outgoing selection is off. Disabling incoming matching keeps the "
+        "original recognition flow."
     ),
     "heartbeat.qq_emoji_inbound_match_threshold.title": "Incoming emoji-match threshold",
     "heartbeat.qq_emoji_inbound_match_threshold.hint": (
@@ -920,10 +921,12 @@ TRANSLATIONS: dict[str, str] = {
         "A match requires the top result to exceed the second result by at least this margin. "
         "Range: 0–0.20; helps distinguish similar candidates."
     ),
-    "heartbeat.qq_emoji_cooldown_seconds.title": "Emoji cooldown (seconds)",
+    "heartbeat.qq_emoji_cooldown_seconds.title": "Same-image weight recovery (seconds)",
     "heartbeat.qq_emoji_cooldown_seconds.hint": (
-        "Minimum interval between automatic and follow-up emojis; 0 disables the cooldown. Range: "
-        "0–86400 seconds."
+        "After a successful send, vector selection gradually restores the weight of the "
+        "same image across chats. A sole suitable image can still win. Range 0–86400 seconds. "
+        "Zero removes only the timed penalty. Recent-use diversity and separate follow-up "
+        "and duel intervals still apply."
     ),
     "heartbeat.qq_emoji_replacement_suggestion_enabled.title": "Emoji replacement suggestions",
     "heartbeat.qq_emoji_replacement_suggestion_enabled.hint": (

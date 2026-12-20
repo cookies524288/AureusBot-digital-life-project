@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
+from asyncio import sleep
+from functools import partial
 from typing import TYPE_CHECKING
 
 from aureus.heartbeat import (
@@ -40,16 +41,11 @@ _INDEX_BUILD_MAX_STALLED_ROUNDS = 3
 _INDEXING_REJECTED_PAUSE_SECONDS = 300.0
 
 
-# 构建器按这三种索引轮转，与器官面板的统计种类同名。
 _INDEX_EXPRESSION: IndexKind = "expression"
-
-
+# Tag and image batches share one resource but take separate turns.
 _INDEX_EMOJI: IndexKind = "emoji_cache"
-
-
+_INDEX_EMOJI_IMAGES: IndexKind = "emoji_images"
 _INDEX_IMAGES: IndexKind = "images"
-
-
 _INDEX_KNOWLEDGE: IndexKind = "knowledge"
 
 
@@ -57,6 +53,7 @@ _INDEX_KNOWLEDGE: IndexKind = "knowledge"
 _RESOURCE_BY_INDEX = {
     _INDEX_EXPRESSION: RESOURCE_EXPRESSION,
     _INDEX_EMOJI: RESOURCE_EMOJI,
+    _INDEX_EMOJI_IMAGES: RESOURCE_EMOJI,
     _INDEX_IMAGES: RESOURCE_IMAGES,
 }
 
@@ -126,12 +123,34 @@ def _index_builders(self: Heartbeat) -> list[tuple[IndexKind, IndexBatch]]:
     if recall is not None and recall.space is not None:
         builders.append((_INDEX_EXPRESSION, self._build_expression_batch))
     selector = self._conversation.emoji_selector
-    if selector is not None and (self._text_spaces or self._image_spaces):
-        builders.append((_INDEX_EMOJI, self._build_emoji_batch))
+    if selector is not None and self._conversation.has_text_embedding and self._text_spaces:
+        builders.append(
+            (
+                _INDEX_EMOJI,
+                partial(selector.prebuild_cache, self._text_spaces, self._indexing.batch_size),
+            )
+        )
+    cache = self._conversation.emoji_image_cache
+    if (
+        cache is not None
+        and "image_embedding" in self._available_organs
+        and cache.supports_images(self._image_spaces)
+    ):
+        builders.append(
+            (
+                _INDEX_EMOJI_IMAGES,
+                partial(cache.prebuild_image_cache, self._image_spaces, self._indexing.batch_size),
+            )
+        )
     if self._image_backfill_available():
         builders.append((_INDEX_IMAGES, self._build_image_batch))
     if self._conversation.knowledge_space and self._memory.config.knowledge_vector_enabled:
-        builders.append((_INDEX_KNOWLEDGE, self._conversation.build_knowledge_batch))
+        builders.append(
+            (
+                _INDEX_KNOWLEDGE,
+                partial(self._conversation.build_knowledge_batch, self._indexing.batch_size),
+            )
+        )
     return builders
 
 
@@ -149,23 +168,6 @@ async def _build_expression_batch(self: Heartbeat) -> tuple[bool, bool]:
     if recall is None or recall.space is None:
         return False, False
     return await recall.build_authorized_batch(self._indexing.batch_size)
-
-
-async def _build_emoji_batch(self: Heartbeat) -> tuple[bool, bool]:
-    selector = self._conversation.emoji_selector
-    if selector is None:
-        return False, False
-    text_more, text_did = (
-        await selector.prebuild_cache(self._text_spaces, self._indexing.batch_size)
-        if self._conversation.has_text_embedding
-        else (False, False)
-    )
-    image_more, image_did = (
-        await selector.prebuild_image_cache(self._image_spaces, self._indexing.batch_size)
-        if "image_embedding" in self._available_organs
-        else (False, False)
-    )
-    return text_more or image_more, text_did or image_did
 
 
 async def _build_image_batch(self: Heartbeat) -> tuple[bool, bool]:
@@ -186,13 +188,16 @@ async def _build_indexes(self: Heartbeat) -> None:
     completed: set[IndexKind] = set()
     supervisor = IndexSupervisor()
     stalled = 0
+    cursor = 0
     try:
         while self._indexing_allowed():
             builders = self._index_builders()
             if not builders:
                 break
             progressed = False
-            for kind, build in builders:
+            for offset in range(len(builders)):
+                index = (cursor + offset) % len(builders)
+                kind, build = builders[index]
                 if kind in completed:
                     continue
                 more, did = await supervisor.run_batch(kind, build)
@@ -202,19 +207,21 @@ async def _build_indexes(self: Heartbeat) -> None:
                         self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": resource}))
                 if not more:
                     completed.add(kind)
-                    continue
                 if did:
                     progressed = True
-                    await asyncio.sleep(self._indexing.interval_seconds)
+                    cursor = index + 1
                     break
             if all(kind in completed for kind, _build in builders):
                 break
-            if not progressed:
+            if progressed:
+                stalled = 0
+            else:
                 stalled += 1
                 if stalled >= _INDEX_BUILD_MAX_STALLED_ROUNDS:
                     logger.warning("索引构建连续 %s 轮没有进展，暂停到下一轮", stalled)
                     break
-                await asyncio.sleep(self._indexing.interval_seconds)
+            # A final productive batch also consumes its slot before the next kind.
+            await sleep(self._indexing.interval_seconds)
     except (BudgetExceededError, EnergyDepletedError, RunawayBlockedError) as error:
         self._index_lifecycle.defer(
             max(self._indexing.interval_seconds, _INDEXING_REJECTED_PAUSE_SECONDS)

@@ -10,7 +10,7 @@ from typing import Any, Literal
 from aureus.common import Clock
 from aureus.organs import OrganCallError
 
-type IndexKind = Literal["expression", "emoji_cache", "images", "knowledge"]
+type IndexKind = Literal["expression", "emoji_cache", "emoji_images", "images", "knowledge"]
 type IndexBatch = Callable[[], Awaitable[tuple[bool, bool]]]
 _BACKOFF_SECONDS = (1.0, 5.0, 30.0)
 logger = logging.getLogger(__name__)

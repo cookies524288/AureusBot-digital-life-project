@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from aureus.common import HeartbeatConfig, MemoryConfig
+from aureus.common import HeartbeatConfig, IndexingConfig, MemoryConfig
 from aureus.memory import HistoricalMemory, MemoryEntry, MemoryEvidence, MemorySource
 from aureus.memory.edits import MemoryKind
 from aureus.memory.index import MAX_HIT_CHARS
@@ -273,3 +273,37 @@ async def test_republished_import_uses_current_attribution_and_eligibility(env: 
     ):
         env.index.publish([changed])
         assert env.index.recheck_resource_hits([hit]) == []
+
+
+@pytest.mark.parametrize(("global_cap", "knowledge_cap"), [(2, 5), (5, 2)])
+async def test_automatic_knowledge_batches_respect_both_caps(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, global_cap: int, knowledge_cap: int
+) -> None:
+    _enable_vectors(env, monkeypatch)
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("fixture", "memory", "paragraphs", (n,)), f"Test text {n}"
+            )
+            for n in range(5)
+        ]
+    )
+    rig = env.build(MemoryConfig(knowledge_vector_backfill_batch=knowledge_cap))
+    rig._indexing = IndexingConfig(batch_size=global_cap, interval_seconds=0)
+    rig.update_available_organs(frozenset({"text_embedding"}), text_spaces=((0, "space"),))
+    calls: list[int] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        assert request.organ_id == "text_embedding" and request.embedding_space == "space"
+        calls.append(len(request.embedding_inputs))
+        return OrganResponse(
+            request.organ_id,
+            "",
+            metadata={"embedding_space": "space"},
+            embeddings=((1.0,),) * calls[-1],
+        )
+
+    monkeypatch.setattr(env.organs, "call", call)
+    await rig._build_indexes()
+    assert calls == [2, 2, 1]
+    assert env.index.knowledge_missing("space") == []
