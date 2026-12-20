@@ -225,7 +225,9 @@ class ConversationDelivery:
         if heard is None or not self._context.source_available(heard) or job.history_route is None:
             return quiet
         key, perception = job.history_route, heard.perception
-        if perception.sender_id == key.account_id or self.emoji_selector is None:
+        if perception.sender_id == key.account_id or (
+            self.emoji_selector is None and plan.reply_mode != "repeat"
+        ):
             return quiet
         if plan.reply_mode in ("repeat", "sticker_duel"):
             if (
@@ -259,7 +261,13 @@ class ConversationDelivery:
                 if repeat is None:
                     return quiet
                 kind, value = repeat
+                if kind == "text" and not self._config.qq_repeat_text_enabled:
+                    return quiet
+                if kind != "text" and self.emoji_selector is None:
+                    return quiet
                 if kind == "face":
+                    if not self._capabilities.qq_actions_enabled:
+                        return quiet
                     return _ThoughtOutcome(
                         plan=plan, qq_action=QQChatAction("face", emoji_id=value)
                     )

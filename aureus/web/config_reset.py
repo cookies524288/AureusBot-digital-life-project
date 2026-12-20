@@ -14,6 +14,7 @@ DUEL_COOLDOWN = "qq_emoji_duel_cooldown_seconds"
 RETIRED_OVERRIDES = {
     "heartbeat.planner_steering_max_interrupts": "inbox_debounce_max_restarts",
     "heartbeat.priority_handoff_enabled": "idle_priority_handoff_enabled",
+    "style_guard.intercept_model_errors": "block_upstream_policy_errors",
     "memory.heuristic_max_results": "heuristic_fact_max_results",
 }
 
@@ -126,7 +127,7 @@ def protected_reset(key: str) -> bool:
             "language.cleanup_interval_hours",
             "people.profile_alias_maintenance_in_reply_enabled",
             "people.profile_content_maintenance_in_reply_enabled",
-            "style_guard.block_upstream_policy_errors",
+            "style_guard.intercept_model_errors",
             "style_guard.enabled",
         }
     )
@@ -184,6 +185,22 @@ def normalize_debounce(table: MutableMapping[str, Any], keys: set[str]) -> None:
         table.setdefault("planner_message_steering", False)
 
 
+_OUTPUT_GATES = {
+    "style_guard": ("enabled", "intercept_model_errors"),
+    "heartbeat": ("qq_emoji_selection_enabled", "qq_repeat_text_enabled"),
+}
+
+
+def preserve_output_gates(table: MutableMapping[str, Any], section: str, keys: set[str]) -> None:
+    """Pin the effective value before editing the old parent switch (D466, D468)."""
+    if section not in _OUTPUT_GATES:
+        return
+    parent, independent = _OUTPUT_GATES[section]
+    if f"{section}.{parent}" in keys and independent not in table:
+        old = table.pop("block_upstream_policy_errors", True) if section == "style_guard" else True
+        table[independent] = table.get(parent, True) and old
+
+
 def remove_overrides(document: TOMLDocument, keys: set[str]) -> list[str]:
     """Remove only selected overrides, retaining the semantics of legacy pairs."""
     changed: list[str] = []
@@ -192,11 +209,28 @@ def remove_overrides(document: TOMLDocument, keys: set[str]) -> list[str]:
     heartbeat = document.get("heartbeat")
     if isinstance(heartbeat, MutableMapping):
         normalize_debounce(heartbeat, keys)
+    for section, (_, independent) in _OUTPUT_GATES.items():
+        table = document.get(section)
+        if isinstance(table, MutableMapping) and f"{section}.{independent}" not in keys:
+            preserve_output_gates(table, section, keys)
     for key in sorted(keys):
         section, _, field = key.rpartition(".")
         table = document.get(section) if section else document
         if not isinstance(table, MutableMapping):
             continue
+        if section in _OUTPUT_GATES:
+            parent, independent = _OUTPUT_GATES[section]
+            if (
+                field == independent
+                and f"{section}.{parent}" not in keys
+                and table.get(parent) is False
+            ):
+                if table.get(field) is not True:
+                    table[field] = True
+                    changed.append(key)
+                if section == "style_guard":
+                    table.pop("block_upstream_policy_errors", None)
+                continue
         legacy = RETIRED_OVERRIDES.get(key)
         if legacy and legacy in table:
             del table[legacy]

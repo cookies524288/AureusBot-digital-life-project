@@ -63,8 +63,7 @@ def blocked_response(
     """用真实请求类型和结果判定是否应计为风控故障。"""
     if (
         request.context.get("task") in ("reply", "initiative_reply")
-        and config.enabled
-        and config.block_upstream_policy_errors
+        and config.intercept_model_errors
         and policy_error(response.suggestion, config.policy_error_patterns)
     ):
         return _POLICY_FAILURE
@@ -80,7 +79,11 @@ def apply_style_guard(
 ) -> StyleGuardResult:
     """按规则替换并执行纯净化，整句被清空时返回阻断结果。"""
     if not config.enabled:
-        return StyleGuardResult(text)
+        return StyleGuardResult(
+            text,
+            blocked=config.intercept_model_errors
+            and policy_error(text, config.policy_error_patterns),
+        )
     hits: list[str] = []
     output = text
     for rule in config.rules:
@@ -97,7 +100,5 @@ def apply_style_guard(
         output = clean_markdown(output, casual=casual)
     if config.clean_ai_tropes and casual and not _PROTECTED_SEGMENT.search(output):
         output = _SERVICE.sub("", output).strip()
-    blocked = config.block_upstream_policy_errors and policy_error(
-        output, config.policy_error_patterns
-    )
+    blocked = config.intercept_model_errors and policy_error(output, config.policy_error_patterns)
     return StyleGuardResult(output, tuple(hits), blocked or not output.strip())

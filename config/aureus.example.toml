@@ -163,6 +163,8 @@ config_version = 1
 # qq_emoji_had_emoji_window_seconds = 15.0
 # 允许按回复计划在群友斗图或确实复读时接一次；不把普通私聊变成复读。
 # qq_emoji_play_enabled = true
+# Planned text echoes are independent of image selection. Older files inherit its effective gate.
+# qq_repeat_text_enabled = true
 # 不同群友连续发图时有机会接一张，随机斗图独立开关。
 # qq_emoji_duel_enabled = true
 # qq_emoji_duel_threshold = 2
@@ -415,6 +417,8 @@ config_version = 1
 # 队列满载暂停读取时，已到达回执的独立背压等待预算，默认 60 秒。
 # inbound_event_backpressure_timeout_seconds = 60.0
 # QQ 原生表情、@、贴表情、戳、撤回和按授权发送素材走同一出站队列。
+# Moderation also requires a separate per-group grant and a live administrator role.
+# All groups start with moderation off. Refusing re-entry requires explicit kick authorization.
 # chat_actions_enabled = true
 # poke_response_enabled = true
 # poke_cooldown_seconds = 60.0
@@ -766,7 +770,8 @@ recall_enabled = true
 # enabled = true
 # strip_markdown_in_casual_chat = true
 # clean_ai_tropes = true
-# block_upstream_policy_errors = true
+# Independent of style cleanup. Older files use the old combined guard and error switch.
+# intercept_model_errors = true
 # max_replace_per_rule = 3
 # rules = [{name = '示例', pattern = '^收到收到', replacement = '收到', enabled = false}]
 # 识别上游风控报错的正则列表。保留注释时使用程序内置的识别规则。
@@ -802,7 +807,8 @@ recall_enabled = true
 # like_enabled = true
 # Posts and comments require no individual approval. Explicit off switches take precedence.
 # comment_enabled = true
-# Posting also permits deletion of confirmed own posts.
+# Posting also permits deletion of confirmed own posts. Deletion attempts are spaced 60 seconds
+# apart and never consume or refund the posting allowance. Friend filters do not set the audience.
 # post_enabled = true
 # Bot 个人工作目录，填写运行 Aureus 的本机绝对路径。重启后在其中创建 Gallery，留空关闭图库。
 # 放入 Gallery 的图片可用于公开发说说。

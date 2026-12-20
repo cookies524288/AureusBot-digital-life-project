@@ -232,10 +232,37 @@ def _describe_errors(source: str, error: ValidationError) -> str:
 
 def validate_runtime_config(raw: Mapping[str, Any], source: str) -> RuntimeConfig:
     """校验运行配置，来源说明由调用方提供；失败抛 ConfigError，不回显填入的值。"""
+    # Legacy files shared two gates. Only explicit independent values override them.
+    style = raw.get("style_guard")
+    legacy_errors = isinstance(style, Mapping) and "intercept_model_errors" not in style
+    if isinstance(style, Mapping) and "block_upstream_policy_errors" in style:
+        migrated = dict(style)
+        old = migrated.pop("block_upstream_policy_errors")
+        migrated.setdefault("intercept_model_errors", old)
+        raw = {**raw, "style_guard": migrated}
     try:
         config = RuntimeConfig.model_validate(raw)
     except ValidationError as error:
         raise ConfigError(_describe_errors(source, error)) from None
+    if legacy_errors and not config.style_guard.enabled:
+        config = config.model_copy(
+            update={
+                "style_guard": config.style_guard.model_copy(
+                    update={"intercept_model_errors": False}
+                )
+            }
+        )
+    heartbeat = raw.get("heartbeat")
+    if (
+        isinstance(heartbeat, Mapping)
+        and "qq_repeat_text_enabled" not in heartbeat
+        and not config.heartbeat.qq_emoji_selection_enabled
+    ):
+        config = config.model_copy(
+            update={
+                "heartbeat": config.heartbeat.model_copy(update={"qq_repeat_text_enabled": False})
+            }
+        )
     if config.config_version > CONFIG_FORMAT_VERSION:
         raise ConfigError(
             f"{source} 的 config_version 是 {config.config_version}，"

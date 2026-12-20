@@ -297,11 +297,14 @@ async def enter(replay: Replay) -> None:
         ("repeat", "alone"),
     ],
 )
+@pytest.mark.parametrize("selection", [True, False])
 async def test_play_with_other_members_is_bounded_by_actual_delivery(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, kind: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, kind: str, selection: bool
 ) -> None:
     clock = ManualClock(START)
     async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        if not selection:
+            replay.core.heartbeat._conversation.delivery.emoji_selector = None
         store = replay.core.emoji_store
         assert store is not None
         entry = store.collect(MEDIA, description="快乐的合成表情", register=True)
@@ -343,7 +346,9 @@ async def test_play_with_other_members_is_bounded_by_actual_delivery(
             assert replay.fake.messages.empty()
         await notify(replay, 6302, 2293 if kind == "alone" else 2294, [part])
         await replay.step()
-        good = kind in ("sticker", "text", "protected_text", "face", "image")
+        good = kind in ("text", "protected_text") or (
+            selection and kind in ("sticker", "face", "image")
+        )
         if good:
             expected = face if kind == "face" else IMAGE
             if is_text:
@@ -357,8 +362,10 @@ async def test_play_with_other_members_is_bounded_by_actual_delivery(
         await settle(replay)
         assert replay.fake.messages.empty()
         assert len(replay.records("reply_delivered")) == int(good)
-        assert store.browse("", 0, 10)[0].use_count == int(kind in ("sticker", "image"))
-        assert choices == (["emoji"] if kind == "sticker" else [])
+        assert store.browse("", 0, 10)[0].use_count == int(
+            selection and kind in ("sticker", "image")
+        )
+        assert choices == (["emoji"] if selection and kind == "sticker" else [])
 
 
 async def test_refused_repeat_does_not_cool_down_a_future_real_one(

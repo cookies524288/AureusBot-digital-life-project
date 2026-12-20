@@ -41,9 +41,9 @@ Declared by [StyleGuardConfig](../../aureus/common/config_speech.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `style_guard.block_upstream_policy_errors` | `boolean` | `true` | — | Editable / Restart | Block Upstream Policy Errors Count a matched upstream error as a failed call. |
 | `style_guard.clean_ai_tropes` | `boolean` | `true` | — | Editable / Restart | Remove Formulaic Openers and Closers Remove excessive customer-service phrasing from casual conversation. |
 | `style_guard.enabled` | `boolean` | `true` | — | Editable / Restart | Enable Style Guard Use local rules to refine replies. |
+| `style_guard.intercept_model_errors` | `boolean` | `true` | — | Editable / Restart | 拦截模型风控报错 独立检查聊天、主动回复和 QQ 空间正文，命中的上游报错按调用失败处理，发送前再次检查。 |
 | `style_guard.max_replace_per_rule` | `integer` | `3` | minimum=1, maximum=20 | Editable / Restart | Maximum Replacements per Rule Limit how many times each rule can replace text in one reply. |
 | `style_guard.policy_error_patterns` | `array<string>` | `["(?i)\\b(?:i cannot\|i can't\|i am unable to)\\b.*\\b(?:policy\|safety\|request)\\b", "(?i)\\bthis request (?:violates\|is against) (?:our )?(?:policy\|guidelines)\\b"]` | — | Editable / Restart | Policy-Error Detection Patterns Enter a JSON array of regular-expression strings. |
 | `style_guard.rules` | `array<StyleRule>` | `[]` | — | Editable / Restart | Style Replacement Rules Enter a JSON array of rules, each with name, pattern, replacement, and enabled. |
@@ -187,6 +187,7 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.qq_reaction_keyword_probability` | `number` | `0.1` | minimum=0, maximum=1 | Editable / Restart | Keyword-Message Reaction Probability Range 0–1; applies to group messages containing obvious emotion keywords. |
 | `heartbeat.qq_reaction_min_text_length` | `integer` | `2` | minimum=1, maximum=500 | Editable / Restart | Minimum Text Length for a Reaction Do not react to text shorter than this length. |
 | `heartbeat.qq_reaction_probability` | `number` | `0.04` | minimum=0, maximum=1 | Editable / Restart | Ordinary-Message Reaction Probability Range 0–1; applies to group messages without obvious emotion keywords. |
+| `heartbeat.qq_repeat_text_enabled` | `boolean` | `true` | — | Editable / Restart | 跟读群友的纯文字 需开启计划斗图与复读。不同群友连续说相同短句时可跟一句，无需图片选取。QQ 原生 +1 独立控制。 |
 | `heartbeat.quote_auto_enabled` | `boolean` | `true` | — | Editable / Restart | Automatically quote a more distant reply target Affects `auto` only; explicit Planner `always`/`never` takes precedence. Channels without quote support and non-text actions do not quote. |
 | `heartbeat.quote_distance_threshold` | `integer` | `8` | minimum=1, maximum=100 | Editable / Restart | Automatic-quote message distance Quote when this number of ordinary messages in the same session have followed the target; range 1–100, default 8. |
 | `heartbeat.quote_max_age_seconds` | `number` | `120.0` | minimum=0, maximum=86400 | Editable / Restart | Automatic-quote age threshold (seconds) Quote when the target reaches this age; range 0–86400, default 120. Set to 0 to disable only the time condition. |
@@ -197,7 +198,7 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.reflection_lookback_hours` | `integer` | `24` | minimum=1, maximum=168 | Editable / Restart | Reflection lookback (hours) Only consider unused experience from this recent interval. Depends on `heartbeat.nightly_reflection_enabled`. |
 | `heartbeat.reply_review_escalate_at` | `integer` | `2` | minimum=1, maximum=5 | Editable / Restart | Review-escalation threshold Add a convergence prompt after this many reviews. |
 | `heartbeat.reply_review_max_vetoes` | `integer` | `3` | minimum=1, maximum=8 | Editable / Restart | Maximum reviews Disable the review marker for this round after reaching the limit. |
-| `heartbeat.reply_review_window_seconds` | `integer` | `60` | minimum=30, maximum=1800 | Editable / Restart | Review window Unit: seconds. |
+| `heartbeat.reply_review_window_seconds` | `integer` | `60` | minimum=30, maximum=1800 | Editable / Restart | 再审窗口（秒） 回复被驳回后，只在本轮开始后的这段时间内重新判断。时间越长，越有机会重试，也可能更晚回复。 |
 | `heartbeat.roleplay_mode` | `boolean` | `false` | — | Hidden / Restart | — |
 | `heartbeat.saving_message_limit` | `integer` | `10` | minimum=1 | Editable / Restart | Conversation history in conserve tier Number of recent messages available as context when conserving energy. |
 | `heartbeat.session_notes_cooldown_seconds` | `integer` | `600` | minimum=0, maximum=86400 | Hidden / Restart | — |
@@ -303,13 +304,13 @@ Declared by [BodyConfig](../../aureus/common/config_body.py).
 | `body.low_below` | `number` | `0.2` | maximum=1, exclusiveMinimum=0 | Editable / Restart | Low-energy threshold Enter low-energy tier when remaining energy falls below this fraction. |
 | `body.night_end_hour` | `integer` | `7` | minimum=0, maximum=23 | Editable / Restart | Night period end Hour at which nighttime schedule ends each day. |
 | `body.night_start_hour` | `integer` | `1` | minimum=0, maximum=23 | Editable / Restart | Night period start Hour at which nighttime schedule begins each day. |
-| `body.night_tick_interval_seconds` | `number` | `300.0` | minimum=1 | Editable / Restart | Nighttime heartbeat interval (seconds) How often, in seconds, to check to-dos at night. |
+| `body.night_tick_interval_seconds` | `number` | `300.0` | minimum=1 | Editable / Restart | Nighttime heartbeat interval (seconds) 夜间采用此值和普通心跳间隔中较长的一个。新消息仍可唤醒。 |
 | `body.overdraft_below` | `number` | `0.05` | minimum=0, maximum=1 | Editable / Restart | Overdraw-protection threshold Enable overdraw protection when remaining energy falls below this fraction. |
 | `body.sample_enabled` | `boolean` | `true` | — | Editable / Restart | Body sampling Whether to record bodily state periodically. |
 | `body.sample_interval_seconds` | `number` | `60.0` | minimum=1 | Editable / Restart | Sampling interval (seconds) Seconds between bodily-state samples. |
 | `body.sample_retention_days` | `integer` | `30` | minimum=1 | Editable / Restart | Sample retention (days) How many days to retain historical bodily-state readings. |
 | `body.saving_below` | `number` | `0.5` | maximum=1, exclusiveMinimum=0 | Editable / Restart | Conserve-tier threshold Enter conserve tier when remaining energy falls below this fraction. |
-| `body.sleep_enabled` | `boolean` | `true` | — | Editable / Restart | Sleep rhythm Whether to follow a nighttime schedule. |
+| `body.sleep_enabled` | `boolean` | `true` | — | Editable / Restart | Sleep rhythm 夜间放慢检查节奏，不影响预算换日。跨午夜时将开始时间设在结束时间之后。 |
 | `body.state_in_prompt_enabled` | `boolean` | `true` | — | Editable / Restart | Bodily-state context Whether to provide the model with current bodily state before replying. |
 | `body.stress_enabled` | `boolean` | `true` | — | Editable / Restart | Stress regulation Whether to calculate stress from call failures. |
 | `body.stress_high_at` | `number` | `0.6` | maximum=1, exclusiveMinimum=0 | Editable / Restart | High-stress threshold Stress level considered high. |
@@ -570,8 +571,8 @@ Declared by [AgendaConfig](../../aureus/common/config_social.py).
 | `agenda.context_items` | `integer` | `5` | minimum=1 | Editable / Restart | Open items included in reply Maximum number of relevant open items to include in a reply. |
 | `agenda.enabled` | `boolean` | `true` | — | Editable / Restart | Agenda Management Whether to record and follow up on commitments and to-dos. |
 | `agenda.expire_grace_days` | `number` | `3.0` | minimum=0 | Editable / Restart | Overdue grace period (days) Number of days after the due date before an item is marked expired. |
-| `agenda.max_due_days` | `integer` | `90` | minimum=1 | Editable / Restart | Farthest due date (days) Farthest number of days in the future for a new item's deadline. |
-| `agenda.max_open_per_person` | `integer` | `20` | minimum=1 | Editable / Restart | Open-item limit per person Maximum unfinished items retained at once for one person. |
+| `agenda.max_due_days` | `integer` | `90` | minimum=1 | Editable / Restart | Farthest due date (days) 更远的承诺仍会记录，但不保存截止时间。 |
+| `agenda.max_open_per_person` | `integer` | `20` | minimum=1 | Editable / Restart | Open-item limit per person 同一个人的未完成事项达到上限时，新的承诺不会记入日程。 |
 
 ## initiative
 
@@ -605,7 +606,7 @@ Declared by [InterestsConfig](../../aureus/common/config_social.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `interests.enabled` | `boolean` | `false` | — | Editable / Restart | Interest management Whether interests may be recorded and adjusted. |
+| `interests.enabled` | `boolean` | `false` | — | Editable / Restart | Interest management 可以只记录和调整兴趣。开启自主探索前须先开启此项，关闭前请先停止探索。 |
 | `interests.max_active` | `integer` | `10` | minimum=1, maximum=50 | Editable / Restart | Maximum active interests Number of active interests that may be retained at once. |
 | `interests.max_changes_per_day` | `integer` | `3` | minimum=0 | Editable / Restart | Daily interest-change limit Maximum number of times interests may be adjusted autonomously per day. |
 
@@ -617,7 +618,7 @@ Declared by [ExplorationConfig](../../aureus/common/config_social.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `exploration.enabled` | `boolean` | `false` | — | Editable / Restart | Autonomous exploration Whether to proactively search for information about interests. |
+| `exploration.enabled` | `boolean` | `false` | — | Editable / Restart | Autonomous exploration 空闲时可向搜索服务发送兴趣关键词、读取外部网页，并调用总结模型，可能产生费用。 |
 | `exploration.fetch_timeout_seconds` | `number` | `10.0` | maximum=60, exclusiveMinimum=0 | Editable / Restart | Webpage-read timeout (seconds) Maximum seconds to wait for one webpage read. |
 | `exploration.max_page_bytes` | `integer` | `1048576` | minimum=1024, maximum=10485760 | Editable / Restart | Webpage size limit (bytes) Maximum bytes to receive when reading a webpage. |
 | `exploration.max_page_chars` | `integer` | `6000` | minimum=200, maximum=20000 | Editable / Restart | Webpage character limit Maximum number of characters extracted from each webpage as source material. |

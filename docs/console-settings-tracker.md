@@ -23,7 +23,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [R62](tasks/R62.md) | Reply timing, attention, review and tool limits | 0 / 2 / 4 | — | Main review | Authorized | — / — | Pending | Pending |
 | [R63](tasks/R63.md) | Proactive behavior, exploration, agenda and time zones | 0 / 3 / 1 | — | Main review | Authorized | — / — | Pending | Pending |
 | [R64](tasks/R64.md) | Body, mood and usage context | 0 / 1 / 2 | — | Main review | Authorized | — / — | Pending | Pending |
-| [R65](tasks/R65.md) | Speaking rules, typo controls and sticker interactions | 0 / 2 / 1 | [DQ29](console-settings-questions.md#dq29), [DQ31](console-settings-questions.md#dq31) | qq5 | Assigned | — / — | Pending | Pending |
+| [R65](tasks/R65.md) | Speaking rules, typo controls and sticker interactions | 0 / 2 / 1 | [DQ29](console-settings-questions.md#dq29), [DQ31](console-settings-questions.md#dq31) | qq5 | Focused review passed | — / — | Pending | Pending |
 | [R66](tasks/R66.md) | Memory, learning, people and daily review | 0 / 5 / 1 | [DQ30](console-settings-questions.md#dq30), [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | learn5 | Assigned | — / — | Pending | Pending |
 | [R67](tasks/R67.md) | Model assignments, credentials and call disclosures | 0 / 1 / 1 | [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | Main review | Authorized | — / — | Pending | Pending |
 | [R68](tasks/R68.md) | Prompt templates, plugins and integrated review | 0 / 0 / 2 | — | Main review | Authorized | — / — | Pending | Pending |
@@ -66,13 +66,13 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX24](console-settings-audit.md#ux24) | P1 | Energy reservation can have no finite budget | [R64](tasks/R64.md#ux24) | [J11](#j11) | Open | — |
 | [UX25](console-settings-audit.md#ux25) | P1 | Autonomous exploration can be configured but unavailable | [R63](tasks/R63.md#ux25) | [J10](#j10) | Open | — |
 | [UX26](console-settings-audit.md#ux26) | P1 | The unread selection limit also advances read state | [R62](tasks/R62.md#ux26) | [J09](#j09) | Open | — |
-| [UX27](console-settings-audit.md#ux27) | P1 | Speech rules mix formatting with failure handling | [R65](tasks/R65.md#ux27) | [J12](#j12) | Open | — |
+| [UX27](console-settings-audit.md#ux27) | P1 | Speech rules mix formatting with failure handling | [R65](tasks/R65.md#ux27) | [J12](#j12) | Focused review | [Review](tasks/R65.md#acceptance-review) |
 | [UX28](console-settings-audit.md#ux28) | P1 | Lower retention values can permanently prune data | [R55](tasks/R55.md#ux28) | [J02](#j02) | Focused review | [Review](tasks/R55.md#acceptance-review) |
 | [UX29](console-settings-audit.md#ux29) | P1 | Agenda limits have different consequences | [R63](tasks/R63.md#ux29) | [J10](#j10) | Open | — |
 | [UX30](console-settings-audit.md#ux30) | P2 | Mention alerts and scheduling are separate | [R62](tasks/R62.md#ux30) | [J09](#j09) | Open | — |
 | [UX31](console-settings-audit.md#ux31) | P2 | Review controls permit an unreachable escalation | [R62](tasks/R62.md#ux31) | [J09](#j09) | Open | — |
 | [UX32](console-settings-audit.md#ux32) | P2 | Several independent delays appear to control speed | [R62](tasks/R62.md#ux32) | [J09](#j09) | Open | — |
-| [UX33](console-settings-audit.md#ux33) | P2 | Fifteen typo controls obscure character-level behavior | [R65](tasks/R65.md#ux33) | [J12](#j12) | Open | — |
+| [UX33](console-settings-audit.md#ux33) | P2 | Fifteen typo controls obscure character-level behavior | [R65](tasks/R65.md#ux33) | [J12](#j12) | Focused review | [Review](tasks/R65.md#acceptance-review) |
 | [UX34](console-settings-audit.md#ux34) | P2 | Feedback statistics also affect mood | [R64](tasks/R64.md#ux34) | [J11](#j11) | Open | — |
 | [UX35](console-settings-audit.md#ux35) | P2 | Emotional prerequisites are scattered | [R64](tasks/R64.md#ux35) | [J11](#j11) | Open | — |
 | [UX36](console-settings-audit.md#ux36) | P2 | Time zone, night hours and budget rollover are hard to set | [R63](tasks/R63.md#ux36) | [J10](#j10) | Open | — |
@@ -81,7 +81,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX39](console-settings-audit.md#ux39) | P1 | Text extraction calls a model before import confirmation | [R66](tasks/R66.md#ux39) | [J13](#j13) | Open | — |
 | [UX40](console-settings-audit.md#ux40) | P1 | Recoverable removals are labeled like permanent deletion | [R56](tasks/R56.md#ux40) | [J03](#j03) | Focused review | [Review](tasks/R56.md#acceptance-review) |
 | [UX41](console-settings-audit.md#ux41) | P1 | Approval and registration do not guarantee sendability | [R56](tasks/R56.md#ux41) | [J03](#j03) | Focused review | [Review](tasks/R56.md#acceptance-review) |
-| [UX42](console-settings-audit.md#ux42) | P1 | Sticker selection also gates planned text repeats | [R65](tasks/R65.md#ux42) | [J12](#j12) | Open | — |
+| [UX42](console-settings-audit.md#ux42) | P1 | Sticker selection also gates planned text repeats | [R65](tasks/R65.md#ux42) | [J12](#j12) | Focused review | [Review](tasks/R65.md#acceptance-review) |
 | [UX43](console-settings-audit.md#ux43) | P1 | Memory retrieval switches have overlapping effects | [R66](tasks/R66.md#ux43) | [J13](#j13) | Open | — |
 | [UX44](console-settings-audit.md#ux44) | P1 | Diary start time also gates persona growth | [R66](tasks/R66.md#ux44) | [J13](#j13) | Open | — |
 | [UX45](console-settings-audit.md#ux45) | P1 | Robot marking removes special attention | [R66](tasks/R66.md#ux45) | [J13](#j13) | Open | — |
@@ -227,7 +227,7 @@ Status: Not run · Evidence pending.
 
 Compare casual and bound contexts with cleanup disabled, an upstream error and a repeatable group text while sticker selection is disabled. Confirm each outcome follows its own approved gate.
 
-Status: Not run · Evidence pending.
+Focused review · [R65](tasks/R65.md#acceptance-review) · Reviewed both error checks, mixed-content rejection, different planned and native repetition paths and handling of legacy parents on save and reset. J12 covers blocked error text with cleanup disabled and short text with image selection disabled. The main eight-file run passed 607 of 608 initially. The missing heartbeat example for the new key was added, old style and QQ examples were corrected and the failing default check passed on rerun. UI integration follows the shared controls.
 
 ### J13
 

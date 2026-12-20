@@ -95,6 +95,12 @@ With `[judge] enabled`, Planner can assess incoming messages at eligible energy 
 
 When adding a tool, declare `name`, `description`, `arguments`, and `handle` on `PlannerTool`, then select it by capability in `planner_tools`. Use the existing `dispatch_planner_tools` execution callback and `PlannerToolLoopConfig` limits. `PlannerAction.status` values `requested`, `rejected`, `not_run`, `failed`, and `completed` describe tool steps; activity success requires the completion evidence described in the next section.[Declarations](../../aureus/heartbeat/planner_tool_catalog.py) · [Dispatch](../../aureus/heartbeat/planner_tools.py)
 
+### Content paths and style checks
+
+[Planned repetition](../../aureus/heartbeat/conversation_delivery.py) requires group play. A matching short text from different senders uses `heartbeat.qq_repeat_text_enabled` independently of image selection. A planned face still requires both selection and native actions. A planned image must be sendable. Native QQ +1 still requires native chat actions. Its image path also requires selection. Mixed inputs do not qualify. [D466](../tasks/R65.md) preserves the old effective text restriction on installations that disabled selection.
+
+[Style handling](../../aureus/heartbeat/style_guard.py) uses `style_guard.intercept_model_errors` independently of cleanup for matching model errors. New defaults enable both. Old files without the new key use the previous effective conjunction with `block_upstream_policy_errors`. [Web edits and resets](../../aureus/web/config_reset.py) pin the independent value before changing the old parent. To specify independent behavior directly in a legacy file set the new field explicitly.
+
 ## QQ Zone
 
 The [Qzone settings](config.md#qzone) enable all QQ Zone actions by default. Saved restrictions take precedence. The post switch covers publishing and deleting confirmed own posts. The comment switch covers both top-level comments and replies. Comments and replies share a limit and interval. D464 counts successful posts independently. Deleting a confirmed own post requires the same switch but uses a separate 60-second attempt interval. Deletion neither spends nor restores a post. No per-action approval is needed. Emergency stop, budgets, account restrictions and audit still apply.

@@ -70,10 +70,14 @@ class QQNativeConversation:
     window_records: Callable[[], Sequence[TimelineRecord]]
     authorized: Callable[[], bool]
     sender_name: str
+    repeat_images: bool = False
 
     def plus_one_target(self) -> PlusOneTarget | None:
         """Return the current streak eligible for the QQ +1 repeat button, if any."""
-        return plus_one_target(self.store, self.key, self.visibility)
+        target = plus_one_target(self.store, self.key, self.visibility)
+        if target is not None and target.kind == "image" and not self.repeat_images:
+            return None
+        return target
 
     def moderation(self) -> Moderation:
         """Read the grant for this exact account and group."""

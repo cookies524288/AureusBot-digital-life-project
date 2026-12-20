@@ -36,7 +36,13 @@ class StyleGuardConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     enabled: Annotated[
-        bool, meta_field("启用语气守卫", "使用本地规则整理回复。", "style_guard", order=38)
+        bool,
+        meta_field(
+            "整理发送前的语气",
+            "控制替换规则、闲聊格式和客服尾句清理，不影响模型报错拦截。",
+            "style_guard",
+            order=38,
+        ),
     ] = True
     strip_markdown_in_casual_chat: Annotated[
         bool,
@@ -45,9 +51,14 @@ class StyleGuardConfig(BaseModel):
     clean_ai_tropes: Annotated[
         bool, meta_field("移除客服尾句", "清理日常闲聊中多余的客服话术。", "style_guard", order=40)
     ] = True
-    block_upstream_policy_errors: Annotated[
+    intercept_model_errors: Annotated[
         bool,
-        meta_field("拦截模型风控报错", "将命中的上游报错计为调用失败。", "style_guard", order=41),
+        meta_field(
+            "拦截模型风控报错",
+            "独立检查聊天、主动回复和 QQ 空间正文，命中的上游报错按调用失败处理，发送前再次检查。",
+            "style_guard",
+            order=41,
+        ),
     ] = True
     max_replace_per_rule: Annotated[
         int,
@@ -59,7 +70,7 @@ class StyleGuardConfig(BaseModel):
         tuple[StyleRule, ...],
         meta_field(
             "语气替换规则",
-            "填写 JSON 数组，每条规则包含 name、pattern、replacement 和 enabled。",
+            "按顺序使用启用的正则规则替换正文，保留代码和网址。",
             "style_guard",
             order=43,
         ),
@@ -67,7 +78,10 @@ class StyleGuardConfig(BaseModel):
     policy_error_patterns: Annotated[
         tuple[str, ...],
         meta_field(
-            "风控报错识别规则", "填写由正则字符串组成的 JSON 数组。", "style_guard", order=44
+            "风控报错识别规则",
+            "每条匹配式独立判断。清空后不会匹配任何报错。",
+            "style_guard",
+            order=44,
         ),
     ] = (
         r"(?i)\b(?:i cannot|i can't|i am unable to)\b.*\b(?:policy|safety|request)\b",
@@ -113,7 +127,7 @@ class SpeechRulesConfig(BaseModel):
         tuple[SpeechRuleGroup, ...],
         meta_field(
             "发言规则组",
-            "填写 JSON 数组，每组包含 name、rules 和 casual，规则条目为 text 与 enabled。",
+            "启用的要求会交给回复器。闲聊组还允许清理格式与客服尾句。改名或删除前请先检查下方绑定。",
             "speech_rules",
             order=15,
         ),
@@ -124,7 +138,10 @@ class SpeechRulesConfig(BaseModel):
     bindings: Annotated[
         dict[str, str],
         meta_field(
-            "会话绑定", "填写以会话键为属性、规则组名为值的 JSON 对象。", "speech_rules", order=17
+            "会话绑定",
+            "指定会话优先使用绑定，未绑定时使用全局组。QQ 空间可以单独绑定。",
+            "speech_rules",
+            order=17,
         ),
     ] = Field(default_factory=dict)
 
@@ -147,7 +164,8 @@ class TypoConfig(BaseModel):
         bool,
         meta_field(
             "启用中文错别字",
-            "让 QQ 普通文字回复偶尔出现可纠正的中文错字。",
+            "让 QQ 普通文字回复偶尔写错字。可能补发、引用、撤回重发或保留错字；"
+            "可用方式权重全为零时保留错字。",
             "chinese_typo",
             order=22,
         ),
@@ -173,11 +191,18 @@ class TypoConfig(BaseModel):
     ] = Field(default=0.006, ge=0.0, le=0.5)
     correction_max_cjk: Annotated[
         int,
-        meta_field("纠错汉字上限", "最多对含多少个汉字的文本尝试纠错。", "chinese_typo", order=27),
+        meta_field(
+            "纠错汉字上限", "限制后续纠错片段的汉字数，不限制原消息长度。", "chinese_typo", order=27
+        ),
     ] = Field(default=20, ge=1, le=200)
     blacklist: Annotated[
         tuple[str, ...],
-        meta_field("错字黑名单", "填写由受保护字词组成的 JSON 数组。", "chinese_typo", order=28),
+        meta_field(
+            "受保护的汉字",
+            "输入多个字会逐字保护。例如输入“北京”，其他词里的“北”和“京”也会受保护。",
+            "chinese_typo",
+            order=28,
+        ),
     ] = ()
     weight_direct: Annotated[
         float,
@@ -225,7 +250,10 @@ class TypoConfig(BaseModel):
     disable_recall_in_private: Annotated[
         bool,
         meta_field(
-            "私聊禁用撤回纠错", "普通私聊保留其他纠错方式，关闭撤回重发。", "chinese_typo", order=36
+            "私聊禁用撤回纠错",
+            "开启后私聊不会撤回重发。关闭后也需通道支持撤回，其他纠错方式仍可用。",
+            "chinese_typo",
+            order=36,
         ),
     ] = True
 

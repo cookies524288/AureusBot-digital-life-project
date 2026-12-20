@@ -34,7 +34,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "回复表情选择",
-            "回复计划需要表情时，允许从可发送的候选中选取。",
+            "允许从已登记的表情中选图，关闭后停用补图、斗图、图片复读和计划复读原生表情。收集和随机贴表情独立。",
             "emoji",
             group="emoji",
             order=277,
@@ -123,11 +123,23 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             order=284,
         ),
     ] = Field(default=15.0, ge=0, le=120)
+    qq_repeat_text_enabled: Annotated[
+        bool,
+        meta_field(
+            "跟读群友的纯文字",
+            "需开启计划斗图与复读。不同群友连续说相同短句时可跟一句，无需图片选取。"
+            "QQ 原生 +1 独立控制。",
+            "emoji",
+            group="emoji",
+            order=285,
+        ),
+    ] = True
     qq_emoji_play_enabled: Annotated[
         bool,
         meta_field(
             "计划斗图与复读",
-            "允许回复计划在不同群友接连发同类内容时跟一次表情、图片或短句。",
+            "同群两分钟内只跟一次，失败不计。图片和斗图需开启回复表情选择，"
+            "原生表情还需 QQ 原生聊天动作。",
             "emoji",
             group="emoji",
             order=285,
@@ -137,7 +149,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "随机斗图",
-            "不同群友连续发图时，偶尔接一张相近的已登记表情。",
+            "需开启回复表情选择。不同群友连续发图时，偶尔接一张相近的已登记表情。",
             "emoji",
             group="emoji",
             order=286,
@@ -177,7 +189,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "随机贴原生表情",
-            "只对获准群聊里的其他群友原消息贴表情，不发文字。",
+            "需要 QQ 原生聊天动作和非空表情名单。只对获准群聊的其他群友原消息贴表情，不发文字。",
             "qq",
             group="actions",
             order=291,
@@ -558,7 +570,13 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         int, meta_field("再审上限", "达到上限后关闭本轮的再审标记。", "heartbeat", order=19)
     ] = Field(default=3, ge=1, le=8)
     reply_review_window_seconds: Annotated[
-        int, meta_field("再审窗口", "单位秒。", "heartbeat", order=20)
+        int,
+        meta_field(
+            "再审窗口（秒）",
+            "回复被驳回后，只在本轮开始后的这段时间内重新判断。时间越长，越有机会重试，也可能更晚回复。",
+            "heartbeat",
+            order=20,
+        ),
     ] = Field(default=60, ge=30, le=1800)
     inbox_idle_before_reading_seconds: Annotated[
         float,

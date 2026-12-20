@@ -53,6 +53,7 @@ from .config_reset import (
     check_expected,
     field_value,
     normalize_debounce,
+    preserve_output_gates,
     protected_reset,
     remove_overrides,
     reset_snapshot,
@@ -715,6 +716,7 @@ class ConfigService:
                     if not isinstance(document.get(name), Mapping):
                         document[name] = tomlkit.table()
                     table = document[name]
+                    preserve_output_gates(table, name, keys)
                     if name == "heartbeat":
                         normalize_debounce(table, keys)
                     if (

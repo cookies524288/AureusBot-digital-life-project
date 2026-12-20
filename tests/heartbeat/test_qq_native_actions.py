@@ -349,6 +349,10 @@ async def test_native_plus_one_sends_and_guides(tmp_path: Path) -> None:
                 components=(MessageComponent("image", 0, attachment_indices=(0,)),),
             )
         )
+    assert service.plus_one_target() is None
+    denied = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
+    assert isinstance(denied, QQNativeResult) and denied.status == "rejected"
+    service = replace(service, repeat_images=True)
     res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
     assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。")
     assert sent[-1].qq_action == QQChatAction("resend_image", target_id="306", attachment_index=0)

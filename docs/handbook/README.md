@@ -9,6 +9,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Review, ban or recover a learning record | [Recovery and eligibility](frontend.md#learning-records) · [HTTP](http.md) | `Recovery`, `availability`, `registration_limit`, `review_auto_register`, `EmojiStore.update_catalog` |
 | Inspect QQ Zone availability and own deletions | [QQ Zone](behavior.md#qq-zone) · [Settings](config.md#qzone) | `QzonePlatform.write_available`, `qzone_delete`, `deletion_only`, `/api/qzone/status`, `limits`, `checked_at` |
 | Check active time zones and session edit conflicts | [Session settings](backend.md#state-and-source-records) · [HTTP](http.md) | `GET /api/config/timezones`, `expected_content`, `SettingsUpdate`, `SessionConflictError` |
+| Trace repeat permissions and model error handling | [Delivery](behavior.md#planner-tools) · [Runtime settings](config.md#heartbeat) | `qq_repeat_text_enabled`, `repeat_images`, `intercept_model_errors`, `preserve_output_gates` |
 | Trace the last dispatched Planner request | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `DispatchRecorder`, `RequestOrigin`, `request_source`, `request_started_at`, `request_status` |
 | Check maintenance pause and acknowledge an abnormal exit | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `maintenance_paused`, `RecoveryNotice`, `useLastCrash`, `acknowledgeCrash` |
 | Inspect per-reply delivery progress | [Console request handling](frontend.md#requests-and-caching) | `RoundFlow`, `deliverySummaries`, `reply_id`, `segment_total` |

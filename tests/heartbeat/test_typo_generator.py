@@ -404,3 +404,23 @@ def test_whole_word_candidate_uses_word_and_normalized_character_frequency(
     assert generator._candidates("a") == ["A", "B"]
     assert generator._candidates("b") == ["D", "E"]
     assert generator._whole_word("AD", ["a", "b"]) == expected
+
+
+def test_correction_fragment_protection_and_no_eligible_weight() -> None:
+    config = TypoConfig(
+        enabled=True,
+        error_rate=0.5,
+        correction_max_cjk=1,
+        blacklist=("高山",),
+        weight_direct=0,
+        weight_quote=0,
+        weight_recall=1,
+        weight_none=0,
+    )
+    text = "音" + "山" * 30
+    plan = _generator(config).plan(text, quote=False, recall=True, private=False)
+    assert plan.mode == "recall" and plan.correction == "音"
+    private = _generator(config).plan(text, quote=False, recall=False, private=True)
+    assert private.mode == "none" and private.text.startswith("因")
+    protected = _generator(config.model_copy(update={"blacklist": ("音乐", "高山")}))
+    assert protected.plan(text, quote=True, recall=True, private=False).text == text

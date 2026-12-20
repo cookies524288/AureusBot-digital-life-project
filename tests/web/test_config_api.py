@@ -907,3 +907,44 @@ def test_sticker_weight_and_index_settings_reopen_together(rig: ConfigRig) -> No
             assert getattr(getattr(loaded, section), name) == viewed[section][name] == value
     assert loaded.heartbeat.qq_emoji_followup_cooldown_seconds == 60.0
     assert loaded.heartbeat.effective_qq_emoji_duel_cooldown_seconds == 180.0
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_independent_output_settings_survive_parent_edits_and_restore(
+    rig: ConfigRig, legacy: bool
+) -> None:
+    path = rig.paths.runtime_config_file
+    parents = {
+        "style_guard": {"enabled": False},
+        "heartbeat": {"qq_emoji_selection_enabled": False},
+    }
+    if legacy:
+        path.write_text(
+            "[style_guard]\nenabled = false\nblock_upstream_policy_errors = true\n"
+            "[heartbeat]\nqq_emoji_selection_enabled = false\n",
+            encoding="utf-8",
+        )
+        rig.service.write_runtime({"log_level": "DEBUG"})
+    else:
+        rig.service.write_runtime(parents)
+
+    def values() -> tuple[bool, bool]:
+        config = load_runtime_config(rig.paths)
+        return config.style_guard.intercept_model_errors, config.heartbeat.qq_repeat_text_enabled
+
+    assert values() == (not legacy, not legacy)
+    rig.service.write_runtime({"style_guard": {"enabled": True}})
+    assert values() == (not legacy, not legacy)
+    rig.service.write_runtime(parents)
+    assert values() == (not legacy, not legacy)
+    for name in ("heartbeat.qq_repeat_text_enabled", "style_guard.intercept_model_errors"):
+        rig.client.post(
+            "/api/config/restore-default", json=rig.reviewed_field(name)
+        ).raise_for_status()
+    assert values() == (True, True)
+    for name in ("heartbeat.qq_emoji_selection_enabled", "style_guard.enabled"):
+        rig.client.post(
+            "/api/config/restore-default", json=rig.reviewed_field(name)
+        ).raise_for_status()
+    assert values() == (True, True)
+    assert "block_upstream_policy_errors" not in path.read_text(encoding="utf-8")

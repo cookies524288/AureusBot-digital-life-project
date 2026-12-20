@@ -74,3 +74,54 @@ async def test_policy_fault_counts_once_in_body_stress(harness: Harness) -> None
     [event] = harness.events(EVENT_CALL_FAILED)
     assert "英文风控报错" in event.content
     assert len(harness.ledger.latest_entries(5)) == 1
+
+
+@pytest.mark.parametrize("cleanup", [False, True])
+@pytest.mark.parametrize("intercept", [False, True])
+def test_j12_detector_and_delivery_are_independent(cleanup: bool, intercept: bool) -> None:
+    from aureus.common.config import SpeechRulesConfig, validate_runtime_config
+    from aureus.heartbeat.speech_rules import speech_rule_group, speech_rules_text
+
+    legacy = validate_runtime_config(
+        {
+            "style_guard": {
+                "enabled": cleanup,
+                "block_upstream_policy_errors": intercept,
+            },
+            "heartbeat": {"qq_emoji_selection_enabled": False},
+        },
+        "test",
+    )
+    assert legacy.style_guard.intercept_model_errors == (cleanup and intercept)
+    assert not legacy.heartbeat.qq_repeat_text_enabled
+    groups = SpeechRulesConfig.model_validate(
+        {
+            "groups": [
+                {"name": "casual"},
+                {
+                    "name": "formal",
+                    "casual": False,
+                    "rules": [{"text": "do not include", "enabled": False}, {"text": r"keep \n"}],
+                },
+            ],
+            "active": "casual",
+            "bindings": {"qzone": "formal", "bound": "formal"},
+        }
+    )
+    config = StyleGuardConfig(enabled=cleanup, intercept_model_errors=intercept)
+    for key in ("unknown", "bound", "qzone"):
+        group = speech_rule_group(groups, key)
+        assert group is not None
+        assert group.casual == (key == "unknown")
+        assert "do not include" not in speech_rules_text(group)
+        request = OrganRequest("replyer", "", context={"task": "reply", "channel": key})
+        response = OrganResponse("replyer", "I cannot help with this request due to policy.")
+        assert bool(blocked_response(config, request, response)) == intercept
+        assert (
+            apply_style_guard(response.suggestion, config, casual=group.casual).blocked == intercept
+        )
+        assert apply_style_guard("**test**", config, casual=group.casual).text == (
+            "test" if cleanup and group.casual else "**test**"
+        )
+    with pytest.raises(ValidationError):
+        StyleGuardConfig(policy_error_patterns=("[",))
