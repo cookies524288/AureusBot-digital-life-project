@@ -93,7 +93,7 @@ def _require_conflict_reply(job: _ReplyJob, plan: Plan | None) -> Plan | None:
     if plan is None or plan.should_reply or job.effects is None or not job.effects.must_reply:
         return plan
     # 多人批次仍要选中已通过原件检查的本轮对象。
-    target = job.target_candidates[-1].record.id if job.target_candidates else None
+    target = job.target_candidates[-1].handle if job.target_candidates else None
     reason = "上一轮已冷处理同一对象，本轮采用正常回复。"
     if job.round_trace is not None:
         job.round_trace.forced_by_must_reply = True
@@ -598,14 +598,7 @@ class ConversationFlow:
             action = None
             quote_source = await asyncio.to_thread(self.delivery.quote_decision, selected, decision)
             if decision.mention_target or decision.mention_user_id is not None:
-                heard = next(
-                    (
-                        item
-                        for item in job.target_candidates
-                        if item.record.id == decision.target_record_id
-                    ),
-                    None,
-                )
+                heard = job.reply_targets.get(decision.target_record_id or 0)
                 action = self.delivery._qq_mention(job, decision, heard)
                 if action is None:
                     _trace_action(
@@ -613,14 +606,7 @@ class ConversationFlow:
                     )
                     return _ThoughtOutcome(declined=True)
             if decision.reply_mode != "text":
-                heard = next(
-                    (
-                        item
-                        for item in job.target_candidates
-                        if item.record.id == decision.target_record_id
-                    ),
-                    None,
-                )
+                heard = job.reply_targets.get(decision.target_record_id or 0)
                 result = await self.delivery._play_reply(selected, decision, heard)
                 return replace(result, target_record_id=decision.target_record_id)
             target_recall = recall

@@ -589,8 +589,7 @@ def planner_tools(
             int | None,
             Field(
                 default=None,
-                ge=1,
-                description="从本批候选记录中选一条要回应的记录序号（正整数，不是平台消息号）。多条候选时必填。",
+                description="从本批候选中选择回复编号，保留正负号。多条候选时必填。",
             ),
         )
 

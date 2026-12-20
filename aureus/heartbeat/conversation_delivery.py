@@ -52,6 +52,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.perception import (
     QQChatAction,
 )
@@ -184,6 +185,8 @@ class ConversationDelivery:
         if plan.reply_mode != "text" or not job.messages:
             return False
         target = job.messages[-1]
+        if reply_handle(target) < 0:
+            return False
         now = self._clock.now()
         distance = job.quote_distance(target, now=now)
         identifier = target.metadata.get("inbox_message_id")
@@ -583,8 +586,7 @@ class ConversationDelivery:
             plan.target_record_id is not None
             or (
                 job.target_candidates
-                and {record.id for record in job.messages}
-                != {heard.record.id for heard in job.target_candidates}
+                and {reply_handle(record) for record in job.messages} != job.reply_targets.keys()
             )
         ):
             # Refer to captions already displayed on this page. A target scrolled

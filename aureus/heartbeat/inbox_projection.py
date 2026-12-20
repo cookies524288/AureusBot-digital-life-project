@@ -36,6 +36,21 @@ def record_source_kind(record: TimelineRecord) -> Literal["timeline", "inbox"]:
     return "inbox" if record.metadata.get("source_kind") == "inbox" else "timeline"
 
 
+def reply_handle(record: TimelineRecord) -> int:
+    """Separate QQ timeline notices from positive inbox IDs in a single reply batch."""
+    if (
+        record.metadata.get("channel") == "qq"
+        and (
+            record.metadata.get("qq_social_notice") in ("poke", "reaction")
+            or str(record.metadata.get("message_id")).startswith("poke:")
+        )
+        and record_source_kind(record) == "timeline"
+        and record.id > 0
+    ):
+        return -record.id
+    return record.id
+
+
 def sender_fields(perception: Perception, primary: str) -> dict[str, str]:
     """Keep a distinct local card separate from the single name used for evidence."""
     fields = {"sender_name": primary}

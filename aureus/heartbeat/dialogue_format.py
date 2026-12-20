@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime, tzinfo
 
 from aureus.common.qq_names import normalize_qq_name, qq_sender_label
+from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.timeline import ActorType, TimelineRecord
 
 
@@ -138,16 +139,11 @@ def viewport_messages(
     body: str, records: Sequence[TimelineRecord], user_name: str, timezone: tzinfo | None
 ) -> str:
     """只在当前页正文之外补入本轮已核验的 QQ 通知。"""
-    notices = [
-        record
-        for record in records
-        if record.metadata.get("channel") == "qq"
-        and "inbox_message_id" not in record.metadata
-        and (
-            record.metadata.get("qq_social_notice") == "reaction"
-            or str(record.metadata.get("message_id")).startswith("poke:")
-        )
-    ]
+    notices = [record for record in records if reply_handle(record) < 0]
     if not notices:
         return body
-    return f"{body}\n\n[本轮通知]\n{_dialogue_lines(notices, user_name, timezone)}"
+    lines = "\n".join(
+        f"候选记录 {reply_handle(row)} {_dialogue_line(row, user_name, timezone)}"
+        for row in notices
+    )
+    return f"{body}\n\n[本轮通知]\n{lines}"

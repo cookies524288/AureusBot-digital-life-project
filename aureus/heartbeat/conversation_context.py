@@ -51,7 +51,7 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
-from aureus.heartbeat.inbox_projection import record_source_kind
+from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import local_language_scope
 from aureus.heartbeat.memory_summary_source import summary_scope_for
@@ -682,10 +682,7 @@ class ConversationContext:
         """核对原件、发言者和权限，用其自己的身份构造回复上下文。"""
         if not job.target_candidates:
             return job if plan.target_record_id is None else None
-        target = next(
-            (heard for heard in job.target_candidates if heard.record.id == plan.target_record_id),
-            None,
-        )
+        target = job.reply_targets.get(plan.target_record_id or 0)
         if target is None or not self.source_available(target):
             return None
         route = target.perception.route
@@ -714,9 +711,9 @@ class ConversationContext:
                 job,
                 history=(
                     *job.history,
-                    *(row for row in job.messages if row.id != target.record.id),
+                    *(row for row in job.messages if reply_handle(row) != target.handle),
                 ),
-                messages=tuple(row for row in job.messages if row.id == target.record.id),
+                messages=tuple(row for row in job.messages if reply_handle(row) == target.handle),
             )
         rebuilt = await job.target_builder(target, job.messages)
         return replace(
@@ -726,9 +723,9 @@ class ConversationContext:
             viewport_record_context=job.viewport_record_context,
             history=(
                 *rebuilt.history,
-                *(row for row in job.messages if row.id != target.record.id),
+                *(row for row in job.messages if reply_handle(row) != target.handle),
             ),
-            messages=tuple(row for row in job.messages if row.id == target.record.id),
+            messages=tuple(row for row in job.messages if reply_handle(row) == target.handle),
             residence=job.residence,
             mention_pull=job.mention_pull,
             other_mention_count=job.other_mention_count,

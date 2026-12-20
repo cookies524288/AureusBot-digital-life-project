@@ -8,6 +8,7 @@ from typing import Literal
 from aureus.heartbeat.chat_play import PlusOneTarget, plus_one_target
 from aureus.heartbeat.dialogue_format import qq_record_author
 from aureus.heartbeat.events import EVENT_MESSAGE
+from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage, QQChatAction
 from aureus.heartbeat.planning import Plan
@@ -104,6 +105,7 @@ class QQNativeConversation:
         metadata = record.metadata
         if (
             record.event_type != EVENT_MESSAGE
+            or reply_handle(record) < 0
             or record.visibility is not self.visibility
             or metadata.get("account_id") != self.key.account_id
             or metadata.get("recipient_id") != self.key.recipient_id
@@ -230,7 +232,9 @@ class QQNativeConversation:
         return QQChatAction("recall", identifier)
 
     async def _record(self, record_id: int) -> tuple[str, InboxMessage]:
-        record = next((item for item in self.window_records() if item.id == record_id), None)
+        record = next(
+            (item for item in self.window_records() if reply_handle(item) == record_id), None
+        )
         identifier = self._identifier(record) if record is not None else ""
         if not identifier:
             raise QQNativeRefusedError("未找到当前会话内有平台编号的指定消息。")

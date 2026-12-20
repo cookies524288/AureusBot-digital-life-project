@@ -330,7 +330,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     selected = thought.replying_to[-1]
     if outcome.target_record_id is not None:
         candidate = next(
-            (heard for heard in thought.replying_to if heard.record.id == outcome.target_record_id),
+            (heard for heard in thought.replying_to if heard.handle == outcome.target_record_id),
             None,
         )
         if candidate is None:

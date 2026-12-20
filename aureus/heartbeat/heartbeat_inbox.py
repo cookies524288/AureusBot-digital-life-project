@@ -460,6 +460,8 @@ async def _take_in_perceptions(
             metadata["source_message_id"] = perception.source_message_id
         if any(component.kind == "reaction" for component in perception.components):
             metadata["qq_social_notice"] = "reaction"
+        elif inbox_message is None and any(part.kind == "poke" for part in perception.components):
+            metadata["qq_social_notice"] = "poke"
         if inbox_message is not None:
             record = inbox_message_to_record(
                 inbox_message, person=person, browsing=browsing, boredom=self._navigation.boredom
@@ -620,7 +622,7 @@ def _enqueue_reply(self: Heartbeat, heard: _Heard, priority: Priority) -> None:
         heard,
         priority,
         _reply_address(heard.perception, browsed=group_by_route),
-        arrival=heard.record.id,
+        arrival=heard.arrival,
     )
     if (
         not self._stop_requested
