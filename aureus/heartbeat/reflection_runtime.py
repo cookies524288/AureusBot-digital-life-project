@@ -16,6 +16,7 @@ from aureus.common import BudgetCalendar
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.config_heartbeat import MAX_REFLECTION_CALLS
 from aureus.heartbeat import events, thought_slot
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.nightly_material import NightlySources
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK, NightlyReflection, reflect_at_night
 from aureus.heartbeat.reflection_material import Experience, ReflectionMaterial
@@ -129,6 +130,12 @@ class ReflectionTracker:
         limit = self.host._config.reflection_daily_limit
         return f"自主反思：{reason or '等待检查'}，今日已调用 {self._today(now)}/{limit} 次。"
 
+    def _allows_experience(self, key: ConversationKey) -> bool:
+        # D446 mute only controls replies. New language learning keeps its own gate.
+        return key.platform in self.host._sinks and (
+            key.kind == "local" or self.host._platform_route_allowed(key)
+        )
+
     def _material(self) -> ReflectionMaterial:
         host = self.host
         inbox = host._platform_inbox
@@ -138,11 +145,9 @@ class ReflectionTracker:
             host._exploration.findings,
             NightlySources(
                 host._conversation.chat_history,
-                lambda key: (
-                    inbox is not None and inbox.allows(key) and host._navigation.allows(key)
-                ),
+                lambda key: inbox is not None and self._allows_experience(key),
             ),
-            host._navigation.allows,
+            self._allows_experience,
             host._agenda,
         )
 
@@ -297,16 +302,28 @@ class ReflectionTracker:
 
     async def context(self) -> str:
         """Reopen evidence on the actual context read, even between beats."""
-        host = self.host
+        return (await self.snapshot())[1]
+
+    def valid_background(self, record: TimelineRecord) -> bool:
+        """Check the actual immutable note and its mutable evidence, off the event loop."""
+        age = self.host._clock.now() - record.timestamp
+        return timedelta() <= age <= timedelta(
+            hours=self.host._config.reflection_lookback_hours
+        ) and self._current(record)
+
+    async def snapshot(self) -> tuple[int | None, str]:
+        """Bind the rendered text to its own note ID even if another note appears."""
         record = self._latest
-        if record is None:
-            return ""
-        age = host._clock.now() - record.timestamp
-        if timedelta() <= age <= timedelta(
-            hours=host._config.reflection_lookback_hours
-        ) and await self.current(record):
-            stamp = record.timestamp.astimezone(self.calendar.timezone).isoformat(
-                timespec="minutes"
-            )
-            return f"[{stamp}] {record.content}"
-        return ""
+        if record is None or not await asyncio.to_thread(self.valid_background, record):
+            return None, ""
+        stamp = record.timestamp.astimezone(self.calendar.timezone).isoformat(timespec="minutes")
+        return record.id, f"[{stamp}] {record.content}"
+
+    async def snapshot_current(self, identifier: int) -> bool:
+        """Reopen only the selected note and evidence before reply adoption."""
+
+        def check() -> bool:
+            record = self.host._timeline.get(identifier)
+            return record is not None and self.valid_background(record)
+
+        return await asyncio.to_thread(check)

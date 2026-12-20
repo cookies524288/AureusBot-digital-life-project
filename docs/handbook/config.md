@@ -719,6 +719,7 @@ Declared by [PersonaGrowthConfig](../../aureus/common/config_memory.py).
 | `persona_growth.check_immutable_conflict` | `boolean` | `true` | — | Hidden / Restart | — |
 | `persona_growth.enabled` | `boolean` | `false` | — | Editable / Restart | Enable Persona Growth Whether experience may adjust the persona layers that are allowed to grow. |
 | `persona_growth.include_diary` | `boolean` | `false` | — | Hidden / Restart | — |
+| `persona_growth.include_reflection` | `boolean` | `true` | — | Editable / Restart | Use Reflection as Persona Background Only live notes may supply background. Each edit needs independent evidence and review. |
 | `persona_growth.include_whitelisted_friends` | `boolean` | `false` | — | Hidden / Restart | — |
 | `persona_growth.layer_cooldown_days` | `integer` | `7` | minimum=1, maximum=365 | Editable / Restart | Per-Layer Cooldown (Days) Minimum number of days between adjustments to the same persona layer. |
 | `persona_growth.max_chars_from_empty` | `integer` | `200` | minimum=20, maximum=1000 | Editable / Restart | Maximum Initial Text for Empty Layer Maximum characters allowed when first filling an empty persona layer. |

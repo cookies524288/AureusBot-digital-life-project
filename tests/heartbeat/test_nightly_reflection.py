@@ -155,6 +155,10 @@ async def test_consolidation_and_diary_remain_sources_across_midnight_and_restar
             agenda=agenda,
             working_memory=memory,
         )
+        if night_start == 23 and not revoked:
+            # D446 mute and language opt-out still allow admitted derived evidence.
+            monkeypatch.setattr(heartbeat, "_session_enabled", lambda key: key != rig.key)
+            monkeypatch.setattr(heartbeat, "_session_learning_enabled", lambda _: False)
         heartbeat.set_inbox_route_filter(lambda key: key == rig.key)
         heartbeat.update_available_organs(frozenset({"summarizer"}))
         heartbeat.wake_up()

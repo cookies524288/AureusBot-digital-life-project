@@ -935,27 +935,28 @@ class InboxStore(InboxQueries):
         """在线程中推进已读水位，不把连接带出该线程。"""
         await asyncio.to_thread(self.mark_read, tuple(ids))
 
-    async def async_note_heard(self, identifiers: Iterable[int]) -> None:
+    def note_heard(self, identifiers: Iterable[int]) -> None:
         """Record actual intake in order, independently of the read cursor (D421)."""
         ids = tuple(identifiers)
         if not ids:
             return
 
-        def persist() -> None:
-            with write_transaction(self._path, operation="inbox.heard") as database:
-                database.execute(
-                    """INSERT INTO inbox_heard (message_id)
-                    SELECT m.id FROM json_each(?) item
-                    CROSS JOIN inbox_messages m ON m.id = item.value
-                    CROSS JOIN inbox_conversations c ON c.id = m.conversation_id
-                    WHERE c.platform = 'qq' AND m.direction = 'incoming' ORDER BY item.key
-                    ON CONFLICT(message_id) DO NOTHING""",
-                    (json.dumps(ids),),
-                )
-                database.execute(
-                    """DELETE FROM inbox_heard WHERE rowid < (
-                       SELECT rowid FROM inbox_heard ORDER BY rowid DESC LIMIT 1 OFFSET ?)""",
-                    (HEARD_LIMIT - 1,),
-                )
+        with write_transaction(self._path, operation="inbox.heard") as database:
+            database.execute(
+                """INSERT INTO inbox_heard (message_id)
+                SELECT m.id FROM json_each(?) item
+                CROSS JOIN inbox_messages m ON m.id = item.value
+                CROSS JOIN inbox_conversations c ON c.id = m.conversation_id
+                WHERE c.platform = 'qq' AND m.direction = 'incoming' ORDER BY item.key
+                ON CONFLICT(message_id) DO NOTHING""",
+                (json.dumps(ids),),
+            )
+            database.execute(
+                """DELETE FROM inbox_heard WHERE rowid < (
+                   SELECT rowid FROM inbox_heard ORDER BY rowid DESC LIMIT 1 OFFSET ?)""",
+                (HEARD_LIMIT - 1,),
+            )
 
-        await asyncio.to_thread(persist)
+    async def async_note_heard(self, identifiers: Iterable[int]) -> None:
+        """Record a concrete intake without blocking the heartbeat."""
+        await asyncio.to_thread(self.note_heard, tuple(identifiers))

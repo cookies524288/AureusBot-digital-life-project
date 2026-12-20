@@ -507,6 +507,15 @@ class PersonaGrowthConfig(BaseModel):
 
     check_immutable_conflict: Annotated[bool, FILE_ONLY_FIELD] = True
     include_diary: Annotated[bool, FILE_ONLY_FIELD] = False
+    include_reflection: Annotated[
+        bool,
+        meta_field(
+            "人设回顾参考反思",
+            "只将有效的自主反思作为背景。改变仍需独立的原始经历和审查。",
+            "persona_growth",
+            order=249,
+        ),
+    ] = True
     include_whitelisted_friends: Annotated[bool, FILE_ONLY_FIELD] = False
     whitelisted_friend_person_ids: Annotated[tuple[int, ...], FILE_ONLY_FIELD] = ()
     whitelisted_friend_min_affinity: Annotated[float, FILE_ONLY_FIELD] = Field(

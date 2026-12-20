@@ -142,7 +142,7 @@ class PersonaGrowthTracker:
         self.attempted_day = day
         try:
             material = await asyncio.to_thread(self._material, now, sources)
-            evidence = {line.record_id: line.text for line in material if not line.diary}
+            evidence = {line.record_id: line.text for line in material if not line.background}
             if not evidence:
                 await self._record(events.EVENT_PERSONA_UNCHANGED, day, "今天没有和用户的经历")
                 return None

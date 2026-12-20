@@ -376,10 +376,10 @@ class FocusMemory:
             return latest["content"], None
         return "", metadata.get("archive_id", latest["id"])
 
-    async def summary(self) -> str:
+    async def summary(self, *, reflection_text: str | None = None) -> str:
         """读取模型和观察页共用的自主反思及滚动摘要。"""
         rolling, _ = await self._summary_state(await self._revision())
-        reflection = self._nightly_reflection
+        reflection = self._nightly_reflection if reflection_text is None else reflection_text
         if callable(reflection):
             reflection = await reflection()
         if not reflection:
@@ -434,7 +434,9 @@ class FocusMemory:
             ensure_ascii=False,
         )
 
-    async def tiered_context(self, activity_limit: int = 10) -> tuple[str, str, str]:
+    async def tiered_context(
+        self, activity_limit: int = 10, *, reflection_text: str | None = None
+    ) -> tuple[str, str, str]:
         """Split rolling summary, slow curated messages, and volatile self-behavior logs (D434)."""
         focus_rows = await self._focus_rows()
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
@@ -446,7 +448,7 @@ class FocusMemory:
             },
             ensure_ascii=False,
         )
-        return await self.summary(), curated, activity_log
+        return await self.summary(reflection_text=reflection_text), curated, activity_log
 
     async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""

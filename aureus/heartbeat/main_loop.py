@@ -519,6 +519,7 @@ class Heartbeat:
             call=self._call_organ,
         )
         self._reflection = ReflectionTracker(self, calendar)
+        self._conversation.context.reflections = self._reflection
         if self._working_memory is not None:
             self._working_memory.note_nightly_reflection(self._reflection.context)
         if config.focus_working_memory_enabled:

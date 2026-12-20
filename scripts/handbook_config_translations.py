@@ -583,6 +583,10 @@ TRANSLATIONS: dict[str, str] = {
     "persona_growth.enabled.hint": (
         "Whether experience may adjust the persona layers that are allowed to grow."
     ),
+    "persona_growth.include_reflection.title": "Use Reflection as Persona Background",
+    "persona_growth.include_reflection.hint": (
+        "Only live notes may supply background. Each edit needs independent evidence and review."
+    ),
     "persona_growth.max_input_chars.title": "Maximum Input Characters",
     "persona_growth.max_input_chars.hint": (
         "Maximum number of material characters considered before making a proposal."

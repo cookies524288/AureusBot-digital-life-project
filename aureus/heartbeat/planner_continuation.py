@@ -20,6 +20,7 @@ class RecallEvidence:
     session: str
     scope: SummaryScope | None
     hits: tuple[MemoryHit, ...]
+    reflection_id: int | None = field(default=None, kw_only=True)
     briefs: tuple[PrefetchKey, tuple[PersonProfileSummary, ...]] | None = field(
         default=None, repr=False
     )

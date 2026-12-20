@@ -35,7 +35,7 @@ from aureus.memory.index_store import (
 from aureus.memory.index_store import (
     MemoryHit as MemoryHit,
 )
-from aureus.memory.index_store import _clipped_fingerprint
+from aureus.memory.index_store import _clipped_fingerprint, interest_event_text
 from aureus.memory.index_summary import MemorySummaryIndex
 from aureus.memory.knowledge_vectors import (
     vector_available,
@@ -108,6 +108,23 @@ def _search_extracted(
         if len(hits) == limit:
             break
     return list(hits.values())
+
+
+def _live_hit(row: sqlite3.Row) -> MemoryHit:
+    text = row["content"]
+    if row["is_interest_change"]:
+        text = interest_event_text(text, json.loads(row["interest_meta"]))
+    return MemoryHit(
+        int(row["record_id"]),
+        datetime.fromisoformat(row["recorded_at"]),
+        row["actor_label"],
+        text[:MAX_HIT_CHARS],
+        relevance=row["relevance"],
+        sparse_score=row["sparse_score"],
+        requires_resource_recheck=True,
+        _source_fingerprint=_clipped_fingerprint(text),
+        _is_interest_change=bool(row["is_interest_change"]),
+    )
 
 
 def _reinforcement_kind(key: str) -> str:
@@ -355,6 +372,7 @@ class MemoryIndex(MemorySummaryIndex):
                     rank_prefix
                     + "SELECT record_id, recorded_at, actor_label, "
                     + f"{interest} AS is_interest_change, {live_text} AS content, "
+                    + f"CASE WHEN {interest} THEN event.metadata END AS interest_meta, "
                     + relevance_expression(clauses)
                     + f" AS relevance, {score} AS sparse_score "
                     + "FROM memory_index JOIN timeline event ON event.id = memory_index.record_id "
@@ -370,20 +388,7 @@ class MemoryIndex(MemorySummaryIndex):
                 if has_timeline
                 else []
             )
-            hits = [
-                MemoryHit(
-                    int(row["record_id"]),
-                    datetime.fromisoformat(row["recorded_at"]),
-                    row["actor_label"],
-                    row["content"][:MAX_HIT_CHARS],
-                    relevance=row["relevance"],
-                    sparse_score=row["sparse_score"],
-                    requires_resource_recheck=True,
-                    _source_fingerprint=_clipped_fingerprint(row["content"]),
-                    _is_interest_change=bool(row["is_interest_change"]),
-                )
-                for row in rows
-            ]
+            hits = [_live_hit(row) for row in rows]
             if (
                 has_timeline
                 and clauses

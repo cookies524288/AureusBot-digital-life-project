@@ -37,6 +37,8 @@ class NightlySources:
         self.diary_allowed: Callable[[], bool] | None = None
         self._friends: set[int] = set()
         self._uses_diary = False
+        self.reflection_current: Callable[[TimelineRecord], bool] | None = None
+        self._reflections: list[TimelineRecord] = []
         self._local_messages: set[int] = set()
 
     def _owner(self, row: InboxMessage) -> int | None:
@@ -163,6 +165,8 @@ class NightlySources:
                 self._local_messages.add(row.id)
             if row.event_type == events.EVENT_DIARY_WRITTEN:
                 self._uses_diary = True
+            if row.event_type == events.EVENT_NIGHTLY_REFLECTION:
+                self._reflections.append(row)
             if (
                 row.actor_type is ActorType.PERSON
                 and type(pid := row.metadata.get("person_id")) is int
@@ -172,6 +176,11 @@ class NightlySources:
 
     def current(self) -> bool:
         """Recheck selected originals, account assignments, route and friend permissions."""
+        if any(
+            not self.reflection_current or not self.reflection_current(row)
+            for row in self._reflections
+        ):
+            return False
         if self._uses_diary and self.diary_allowed and not self.diary_allowed():
             return False
         if self.friend_allowed and any(not self.friend_allowed(pid) for pid in self._friends):

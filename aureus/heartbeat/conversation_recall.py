@@ -907,6 +907,10 @@ class ConversationRecall:
             ) != len(history_ids):
                 raise _SummaryRecallChangedError
         for batch in batches:
+            if batch.reflection_id is not None:
+                tracker = self._context.reflections
+                if tracker is None or not await tracker.snapshot_current(batch.reflection_id):
+                    raise _SummaryRecallChangedError
             await self._require_sources(batch.session, batch.scope, batch.hits)
             if batch.briefs:
                 key, shown = batch.briefs
@@ -938,6 +942,12 @@ class ConversationRecall:
             raise _SummaryRecallChangedError
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
+        if job.reflection_id is not None:
+            proof = RecallEvidence(
+                job.session_scope, job.summary_scope, (), reflection_id=job.reflection_id
+            )
+            if proof not in recall.retained:
+                recall.retained = (*recall.retained, proof)
         await self._require_sources(job.session_scope, job.summary_scope, recall.seen)
         await self.require_continuation(job.planner_continuation, recall)
         revision = job.original_revision()
