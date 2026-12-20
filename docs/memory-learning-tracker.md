@@ -2,7 +2,7 @@
 
 [Audit and code evidence](memory-learning-audit.md) · [Approved decisions](memory-learning-questions.md) · [Phase 3 roadmap](08-roadmap.md) · [D77 process](tasks/README.md)
 
-Baseline `531f4173` · 2026-12-20 · Implementation assigned. **16/24 repairs accepted**, 9 packets, 48 individual checks, 9 decision checks and 12 joint scenarios. ML01 remains excluded under D444.
+Baseline `531f4173` · 2026-12-20 · Implementation assigned. **17/24 repairs accepted**, 9 packets, 48 individual checks, 9 decision checks and 12 joint scenarios. ML01 remains excluded under D444.
 
 ## Packet assignments
 
@@ -13,7 +13,7 @@ Use this page as the shared status record. The task files carry technical eviden
 | [R23](tasks/R23.md) | Working memory capacity | [ML02](memory-learning-audit.md#ml02) | 0 / 1 / 0 | codex/round2-memory | Complete | `fde08cb4` / `4520ea2a` | Pending |
 | [R24](tasks/R24.md) | Consolidation, duplicates and corrections | [ML03](memory-learning-audit.md#ml03), [ML04](memory-learning-audit.md#ml04), [ML05](memory-learning-audit.md#ml05) | 2 / 1 / 0 | codex/round2-memory | Complete | `7353aa98` / `76ce40b4` | Pending |
 | [R25](tasks/R25.md) | Retrieval paths and evidence validity | [ML06](memory-learning-audit.md#ml06), [ML07](memory-learning-audit.md#ml07), [ML08](memory-learning-audit.md#ml08) | 1 / 2 / 0 | codex/round2-memory | Complete | `ef98aa91` / `4b96eb23` | Pending |
-| [R26](tasks/R26.md) | Recall feedback and reinforcement | [ML09](memory-learning-audit.md#ml09) | 1 / 0 / 0 | codex/round2-memory | In Progress | — | — |
+| [R26](tasks/R26.md) | Recall feedback and reinforcement | [ML09](memory-learning-audit.md#ml09) | 1 / 0 / 0 | codex/round2-memory | Complete | `cadd01d4` / `f0bad652` | Pending |
 | [R27](tasks/R27.md) | Language maintenance schedule and coverage | [ML10](memory-learning-audit.md#ml10), [ML11](memory-learning-audit.md#ml11) | 0 / 2 / 0 | codex/round2-language | Complete | `ebad3189` / `890ee8da` | Pending |
 | [R28](tasks/R28.md) | Expression selection and jargon evidence | [ML12](memory-learning-audit.md#ml12), [ML13](memory-learning-audit.md#ml13), [ML14](memory-learning-audit.md#ml14), [ML15](memory-learning-audit.md#ml15), [ML16](memory-learning-audit.md#ml16) | 1 / 3 / 1 | codex/round2-language | In Progress | — | — |
 | [R29](tasks/R29.md) | People, identity links and profile renewal | [ML17](memory-learning-audit.md#ml17), [ML18](memory-learning-audit.md#ml18), [ML19](memory-learning-audit.md#ml19), [ML20](memory-learning-audit.md#ml20) | 3 / 1 / 0 | codex/round2-social | Complete | `ab71cb93` / `e8111807` | Pending |
@@ -39,7 +39,7 @@ Follow each ML link for the trigger and source ranges. The two suffixes refer to
 | [ML06](memory-learning-audit.md#ml06) | High | [R25](tasks/R25.md) | Imported graph and extraction hits escape revalidation | Pass | Pass | `ef98aa91` | Main · D77 approved |
 | [ML07](memory-learning-audit.md#ml07) | Medium | [R25](tasks/R25.md) | QQ inbox IDs suppress unrelated timeline hits | Pass | Pass | `ef98aa91` | Main · D77 approved |
 | [ML08](memory-learning-audit.md#ml08) | Medium | [R25](tasks/R25.md) | Semantic impressions bypass keyword search | Pass | Pass | `ef98aa91` | Main · D77 approved |
-| [ML09](memory-learning-audit.md#ml09) | High | [R26](tasks/R26.md) | Timeline ratings leave an audit event but no ranking weight | — | — | — | Pending |
+| [ML09](memory-learning-audit.md#ml09) | High | [R26](tasks/R26.md) | Timeline ratings leave an audit event but no ranking weight | Pass | Pass | `cadd01d4` | Main · D77 approved |
 | [ML10](memory-learning-audit.md#ml10) | Medium | [R27](tasks/R27.md) | Daily shutdown can prevent language maintenance indefinitely | Pass | Pass | `ebad3189` | Main · D77 approved |
 | [ML11](memory-learning-audit.md#ml11) | Medium | [R27](tasks/R27.md) | Bounded maintenance repeatedly reviews the same entries | Pass | Pass | `ebad3189` | Main · D77 approved |
 | [ML12](memory-learning-audit.md#ml12) | Medium | [R28](tasks/R28.md) | Ordinary expression selection loses the speaker | — | — | — | Pending |
