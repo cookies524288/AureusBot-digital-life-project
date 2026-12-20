@@ -13,7 +13,7 @@ from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
 from aureus.feedback import Outcome
 from aureus.feedback.store import SELF_TALK_CONTINUATION
-from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
+from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE, EVENT_TOOL_CALLED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.memory.meme_catalog import MemeCatalog
@@ -489,13 +489,14 @@ async def test_followup_depends_on_last_confirmed_text_and_can_fall_silent(
 
 
 @pytest.mark.parametrize(
-    "result", ["declined", "rejected", "pending_receipt", "answered", "expired"]
+    "result",
+    ["disabled", "too_recent", "declined", "rejected", "pending_receipt", "answered", "expired"],
 )
 async def test_timed_followup_feedback_requires_confirmed_text_delivery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: str
 ) -> None:
     clock = ManualClock(START)
-    async with open_replay(tmp_path, monkeypatch, clock) as replay:
+    async with open_replay(tmp_path, monkeypatch, clock, initiative=result != "disabled") as replay:
         channel, feedback = replay.core.qq, replay.core.feedback
         assert channel is not None and feedback is not None
         window = feedback.dialogue_window_seconds
@@ -526,7 +527,9 @@ async def test_timed_followup_feedback_requires_confirmed_text_delivery(
             return plan_response(request, {"reply": False})
 
         monkeypatch.setattr(replay.planner, "process", decide)
-        await replay.receive(event(5410, 2506, "还想听后续", group=GROUP))
+        await replay.receive(
+            event(5410, 2506, "还想听后续", group=GROUP, time=int(clock.now().timestamp()))
+        )
         await replay.step()
         await replay.assert_sent()
         await replay.wait_for_archived()
@@ -534,23 +537,34 @@ async def test_timed_followup_feedback_requires_confirmed_text_delivery(
         assert not replay.records("dialogue_feedback_delivered")
 
         previous_thoughts = len(replay.records(EVENT_INNER_MONOLOGUE))
-        clock.advance(timedelta(seconds=11))
+        # D437 applies to unsolicited followups, even with a valid recheck.
+        silence = replay.core.heartbeat._initiative.config.group_silent_minutes
+        clock.advance(
+            timedelta(seconds=11) if result == "too_recent" else timedelta(minutes=silence)
+        )
         await replay.step()
         [recheck] = replay.records("chat_recheck")
         assert recheck.metadata["kind"] == "followup"
-        if result == "declined":
+        if result in {"disabled", "too_recent"}:
+            assert replay.fake.messages.empty()
+            [blocked] = replay.records("reply_delivery_failed")
+            assert "主动联系条件未满足" in blocked.content
+            assert not replay.core.heartbeat._initiative.state.contacts_today
+        elif result == "declined":
             [thought] = replay.records(EVENT_INNER_MONOLOGUE)[previous_thoughts:]
             assert thought.content == monologue and thought.visibility is VisibilityScope.PRIVATE
             assert replay.fake.messages.empty()
         else:
-            await replay.assert_sent()
+            await replay.assert_sent(quoted_target=5410)
             if result != "pending_receipt":
                 await asyncio.gather(*channel._sending)
                 await replay.core.heartbeat.flush_channel_records()
 
-        if result in {"declined", "rejected", "pending_receipt"}:
+        if result in {"disabled", "too_recent", "declined", "rejected", "pending_receipt"}:
             assert len(replay.records("reply_delivered")) == 1
-            assert len(replay.records("reply_delivery_failed")) == int(result == "rejected")
+            assert len(replay.records("reply_delivery_failed")) == int(
+                result in {"disabled", "too_recent", "rejected"}
+            )
             assert not replay.records("dialogue_feedback_delivered")
             assert not feedback.pending_dialogue()
             return
@@ -610,6 +624,9 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
 
         async def decide(request: OrganRequest) -> OrganResponse:
             prompt = dialogue_text(request)
+            if len(seen) == 3:
+                # D440 retains genuine monologues, but never replays free-form tool arguments.
+                assert topic not in prompt.replace(monologue, "")
             seen.append("【主人限时叮嘱·仅供本轮参考】" in prompt and topic in prompt)
             reply = len(seen) in (2, 3)
             return plan_response(
@@ -643,6 +660,10 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             None,
         ]
         recorded_reply_ids = {row.id for row in rounds[1:3]}
+        [audit] = [r for r in replay.records(EVENT_TOOL_CALLED) if topic in r.content]
+        assert audit.visibility is VisibilityScope.PRIVATE
+        assert audit.metadata["tool"] == "chat_lookup"
+        assert f"operation=owner_nudge, text={topic}," in audit.content
         for row in replay.core.timeline.query(TimelineQuery()):
             if row.id in recorded_reply_ids:
                 assert row.visibility == VisibilityScope.GROUP
@@ -651,6 +672,6 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             if row.id in {first.id, second.id}:
                 assert row.visibility is VisibilityScope.PRIVATE
                 assert row.content == monologue
-            else:
+            elif row.id != audit.id:
                 assert topic not in row.content
         assert replay.fake.messages.empty()
