@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from threading import Lock
@@ -87,6 +88,7 @@ def register_plugin_manifest_routes(
             on_change("plugins")
 
     plugin_lock = Lock()
+    state_change = nullcontext if plugin_backends is None else plugin_backends.state_change
     snapshots: dict[str, tuple[str, dict[str, bytes]]] = {}
 
     def snapshot_asset(plugin_id: str, digest: str, asset: str) -> bytes | None:
@@ -163,7 +165,7 @@ def register_plugin_manifest_routes(
         if plugins_dir is None or not re.fullmatch(PLUGIN_ID_PATTERN, plugin_id):
             raise HTTPException(404, "插件不存在。")
 
-        with plugin_lock:
+        with plugin_lock, state_change():
             try:
                 manifest, compatible, digest = inspect_plugin(
                     plugins_dir / plugin_id, Version(__version__)
@@ -250,7 +252,7 @@ def register_plugin_manifest_routes(
         if plugins_dir is None or not re.fullmatch(PLUGIN_ID_PATTERN, plugin_id):
             raise HTTPException(404, "插件不存在。")
 
-        with plugin_lock:
+        with plugin_lock, state_change():
             state_file = PluginStateFile(plugins_dir, clock)
             state = _read_state(state_file, plugin_id)
             if (
