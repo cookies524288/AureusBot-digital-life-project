@@ -6,6 +6,7 @@ import { getAuth } from '../../lib/auth'
 import { runActiveRequest } from '../../lib/wait'
 import { KeyDialog } from '../keys/key-dialog'
 import { keysKey, keysWriteKey, submitKey, type KeyEntry } from '../keys/keys-data'
+import { removalMessage } from './route-impact'
 import { ModelConfirmDialog } from './confirm-dialog'
 import type { EditorProps } from './editor'
 import { ModelDialog } from './model-dialog'
@@ -16,6 +17,7 @@ export function ProviderEditor({ before, data, ...editor }: EditorProps & { befo
   const [source, setSource] = useState(before?.api_key_ref ? `vault:${before.api_key_ref}` : before?.api_key_env ? 'legacy' : '')
   const [entries, setEntries] = useState(data.key_entries.filter(entry => entry.kind === 'api_key'))
   const [keyEditor, setKeyEditor] = useState(false)
+  const [keyReceipt, setKeyReceipt] = useState(false)
   const [keyBusy, setKeyBusy] = useState(false)
   const [keyError, setKeyError] = useState('')
   const [remove, setRemove] = useState(false)
@@ -57,10 +59,12 @@ export function ProviderEditor({ before, data, ...editor }: EditorProps & { befo
       const receipt = await runActiveRequest(() => submitKey({ type: 'create' }, form), 'save')
       if (getAuth() !== session) return
       void client.invalidateQueries({ queryKey: keysKey, refetchType: 'none' })
-      void client.invalidateQueries({ queryKey: modelsKey, refetchType: 'none' })
+      await client.invalidateQueries({ queryKey: modelsKey })
+      if (getAuth() !== session) return
       if (parent.current !== originalParent || !originalParent.isConnected || !originalParent.closest('dialog')?.open) return
       if (!receipt.id) { setKeyError('已收到保存回执，但未返回密钥引用。请在密钥库核对。'); return }
       const entry: KeyEntry = { id: receipt.id, name, kind: 'api_key' }
+      setKeyReceipt(true)
       setEntries(current => [...current, entry])
       setSource(`vault:${entry.id}`)
       setKeyEditor(false)
@@ -106,6 +110,8 @@ export function ProviderEditor({ before, data, ...editor }: EditorProps & { befo
           <div className="models-actions">
             <p role="status">{!source ? '未使用密钥' : missing || (source === 'legacy' && before?.api_key_env && data.key_status[before.api_key_env] === false)
               ? '引用的 API key 未配置或已删除' : selected ? 'API key 已配置' : '环境变量引用'}</p>
+            {keyReceipt && <p role="status">新密钥已单独存入密钥库。厂商引用仍是草稿，取消厂商编辑不会删除密钥。</p>}
+            <p>新增密钥会独立保存。请再保存厂商以应用引用。</p>
             <Button type="button" className="models-model-small" onClick={() => { setKeyError(''); setKeyEditor(true) }}>新增 API 密钥</Button>
           </div>
         </section>
@@ -116,7 +122,7 @@ export function ProviderEditor({ before, data, ...editor }: EditorProps & { befo
         </div>
       </section>}
     </ModelDialog>
-    {remove && before && <ModelConfirmDialog message={`确定要删除厂商「${before.name}」及其模型吗？`}
+    {remove && before && <ModelConfirmDialog message={`确定要删除厂商「${before.name}」及其模型吗？${removalMessage(data, data.config.models.filter(item => item.provider === before.name).map(item => item.name))}`}
       onCancel={() => setRemove(false)}
       onConfirm={() => {
         const target = before

@@ -114,6 +114,14 @@ class IdentityEditor:
                     )
                 except ValidationError as error:
                     raise IdentityValidationError(error) from error
+                if (
+                    edit.restore_lock is not None
+                    and edit.restore_lock.value in _LOCKABLE_LAYERS
+                    and edit.expected_locks is not None
+                    and getattr(previous_locks, edit.restore_lock.value)
+                    != getattr(edit.expected_locks, edit.restore_lock.value)
+                ):
+                    raise IdentityEditError("锁定状态已经变更，请刷新人设后重新核对。")
             if edit.expected_accounts is not None:
                 current = _table(document, "user").get("accounts", [])
                 if (

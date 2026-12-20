@@ -1,16 +1,18 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { useQuery } from '@tanstack/react-query'
+import { configOptions, configSection } from '../config/config-data'
 import { Button, Field, Input, Textarea } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { runActiveRequest } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
 import {
-  changeMaintenance, draftProfileEdit, previewMaintenance, profileTime, profileTitle, readAliases,
-  readableProfile, readMaintenance, writeAliases, type MaintenanceDetails, type ProfileEntry, type ProfilePreview,
+  changeMaintenance, draftProfileEdit, previewMaintenance, profileTime, profileTitle,
+  readableProfile, readMaintenance, type MaintenanceDetails, type ProfileEntry, type ProfilePreview,
 } from './profile-data'
 
-type Mode = 'details' | 'aliases' | 'maintenance'
+type Mode = 'details' | 'maintenance'
 type Profile = Extract<ProfileEntry, { entry_type: 'profile' }>
 type Run = <Value>(operation: (signal: AbortSignal) => Promise<Value>, apply: (value: Value) => void,
   write?: boolean) => void
@@ -65,45 +67,26 @@ function ProfileDetails({ item, choose }: { item: ProfileEntry; choose: (mode: M
     ]} />
     {item.can_edit_aliases && <div className="console-profile-actions">
       <Button type="button" onClick={() => choose('maintenance')}>检修画像</Button>
-      <Button type="button" onClick={() => choose('aliases')}>维护别名</Button>
+      <p>别名、正文与证据在此一起预览、应用和撤销。自动画像草稿请到人际页审核。</p>
     </div>}
   </>
 }
 
-function AliasEditor({ item, run, busy, changed, notify, close }: EditorProps) {
-  const [details, setDetails] = useState<Awaited<ReturnType<typeof readAliases>>>()
-  const [draft, setDraft] = useState('')
-  function display(next: Awaited<ReturnType<typeof readAliases>>) {
-    setDetails(next)
-    setDraft(next.effective_aliases.join('\n'))
-  }
-  useEffect(() => run(signal => readAliases(item.id, signal), display), [item, run])
-  if (!details) return null
-  const write = (aliases: string[] | null) => run(signal => writeAliases(item.id, aliases, signal), next => {
-    display(next)
-    notify(aliases === null ? '已撤销本机别名' : '已保存别名')
-    changed()
-  }, true)
-  return <form className="console-profile-form" onSubmit={event => {
-    event.preventDefault()
-    write(draft.split('\n'))
-  }}>
-    <ProfileValue label="画像来源" value={sourceLabel(item.record)} />
-    <ProfileValue label="原有别名" value={details.original_aliases.join('、') || '无'} />
-    <ProfileValue label="当前别名" value={details.effective_aliases.join('、') || '无'} />
-    <ProfileValue label="本机维护" value={details.local_aliases === null ? '未覆盖' : '已覆盖'} />
-    <Field label="人工别名（每行一个）"><Textarea required rows={4} value={draft} disabled={busy}
-      onChange={event => setDraft(event.currentTarget.value)} /></Field>
-    <p>保存会替换当前别名。撤销只移除本机覆盖，原画像和证据均保留。</p>
-    <div className="console-profile-actions" role="group" aria-label="人物别名维护">
-      <Button type="submit" variant="primary" disabled={busy}>保存别名</Button>
-      <Button type="button" disabled={busy || details.local_aliases === null} onClick={() => write(null)}>撤销本机别名</Button>
-      <Button type="button" disabled={busy} onClick={close}>关闭</Button>
-    </div>
-  </form>
+function ReplyEligibility() {
+  const query = useQuery(configOptions)
+  const data = query.isError ? undefined : query.data
+  if (!data) return <p>{query.isPending ? '读取回复设置…' : '暂时无法确认回复是否使用本地修订。'}</p>
+  const people = configSection(data.config, 'people')
+  const read = (name: string) => data.pending_runtime?.['people.' + name] ?? people[name]
+  const history = read('history_in_reply_enabled')
+  const aliases = read('profile_alias_maintenance_in_reply_enabled')
+  const content = read('profile_content_maintenance_in_reply_enabled')
+  if (history === false) return <p>回复参考人物资料已关闭。本地检修记录仍会保留。</p>
+  if ([history, aliases, content].some(value => typeof value !== 'boolean')) return <p>暂时无法确认回复是否使用本地修订。</p>
+  return <p>当前回复检索{aliases ? '可使用本地别名' : '不使用本地别名'}，{content ? '可参考本地正文和证据' : '不使用本地正文和证据'}。仍需符合对话人物与可见范围。</p>
 }
 
-interface EditorProps { item: Profile; run: Run; busy: boolean; changed: () => void; notify: (text: string) => void; close: () => void }
+interface EditorProps { item: Profile; run: Run; busy: boolean; changed: () => void; notify: (text: string) => void }
 
 function PreviewSnapshot({ label, value, choices }: {
   label: string; value: ProfilePreview['before']; choices: ProfilePreview['choices']
@@ -155,6 +138,7 @@ function MaintenanceEditor({ item, run, busy, changed, notify, preview, setPrevi
       const edit = draftProfileEdit(details, summary, aliases, evidence)
       run(signal => previewMaintenance(item.record, edit, signal), setPreview)
     }}>
+      <ReplyEligibility />
       <ProfileValue label="画像来源" value={sourceLabel(item.record)} />
       <Field label="画像正文（留空使用来源值）"><Textarea rows={6} maxLength={20000} value={summary} disabled={busy}
         onChange={event => setSummary(event.currentTarget.value)} /></Field>
@@ -231,15 +215,14 @@ export function ProfileEditor({ item, close, changed }: { item: ProfileEntry; cl
   }
   let content: ReactNode
   if (!unavailable) {
-    const props = { run, busy, changed, notify: setMessage, close: closeEditor }
-    content = item.entry_type === 'profile' && mode === 'aliases' ? <AliasEditor item={item} {...props} />
-      : item.entry_type === 'profile' && mode === 'maintenance' ? <MaintenanceEditor item={item} {...props} preview={preview} setPreview={setPreview} />
+    const props = { run, busy, changed, notify: setMessage }
+    content = item.entry_type === 'profile' && mode === 'maintenance' ? <MaintenanceEditor item={item} {...props} preview={preview} setPreview={setPreview} />
       : <ProfileDetails item={item} choose={choose} />
   }
   return <dialog className="ui-dialog console-profile-dialog" data-drawer={mode === 'details' || undefined}
     {...{ closedby: busy ? 'closerequest' : 'any' }} aria-labelledby="console-profile-editor-title"
     ref={dialog} onClose={close} onCancel={event => { if (request.current) event.preventDefault() }}>
-    <header className="ui-dialog-head console-profile-dialog-head"><h3 id="console-profile-editor-title">{unavailable ? '画像维护不可用' : mode === 'aliases' ? '维护人物别名'
+    <header className="ui-dialog-head console-profile-dialog-head"><h3 id="console-profile-editor-title">{unavailable ? '画像维护不可用'
       : preview ? '画像检修预览' : mode === 'maintenance' ? '检修人物画像' : item.entry_type === 'person' ? '人物档案' : profileTitle(item)}</h3>
       <Button ref={closeButton} iconOnly aria-label="关闭编辑" type="button" aria-disabled={busy || undefined} onClick={closeEditor}><ShellIcon name="close" /></Button>
     </header>

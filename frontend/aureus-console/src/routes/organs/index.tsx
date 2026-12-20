@@ -9,6 +9,8 @@ import { organLabel } from '../../lib/organ-labels'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { PromptPreview } from '../prompts/prompt-preview'
+import { EDIT_DELAY } from '../config/runtime-draft'
+import { routeParameters } from '../models/route-impact'
 import { bindOrgan, modelsOptions, queueModelsEdit, sameModelsValue, type ModelsView, type Organ } from '../models/models-data'
 import { allowedEfforts, asOrgan, bindingState, chatOrgan, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, reasoningLabels, routeStatus } from './organ-data'
 import { FlowBoard } from './flow-board'
@@ -51,6 +53,14 @@ export default function OrgansPage() {
     if (!data || models.error) return
     setDialog({ name, value: asOrgan(data, name), revision: ++revision.current, pending: false })
   }
+
+  const linked = useRef(false)
+  useEffect(() => {
+    if (!data || linked.current) return
+    linked.current = true
+    const name = new URLSearchParams(location.search).get('organ')
+    if (name && organNames(data).includes(name)) openOrgan(name)
+  }, [data])
 
   async function save(update: (organ: Organ) => Organ) {
     const current = editor.current
@@ -143,15 +153,25 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
 }) {
   const { name, value: organ, pending, failure, revision } = dialog
   const dragIndex = useRef<number>(undefined)
+  const [editingNumbers, setEditingNumbers] = useState(new Set<string>())
+  function editing(key: string, active: boolean) {
+    setEditingNumbers(previous => {
+      const next = new Set(previous)
+      if (active) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }
   const blocked = Boolean(failure)
   const choices = allowedEfforts(view, organ, name)
   const missing = missingBindings(view.config, organ)
   const warning = missing.length > 0 && <p role="alert">此器官仍引用不存在的模型：{missing.join('、')}。模型删除不会自动改选其它模型。</p>
   const move = (from: number, to: number) => change(current => ({ ...current, models: moveBinding(current.models, from, to) }))
-  return <OrganDialog title={organLabel(name)} drawer onClose={close} locked={pending}
+  return <OrganDialog title={organLabel(name)} drawer onClose={close} locked={pending || editingNumbers.size > 0}
     className={embeddingOrgan(name) ? 'organ-embedding-dialog' : ''}>
-    <p>绑定、顺序和选择会自动保存。数值在离开输入框时保存，不会发起模型测试。</p>
-    {undo && <Button type="button" disabled={pending || blocked} onClick={undo}>撤销上次器官修改</Button>}
+    <p>绑定、顺序和选择会自动保存。数值暂停输入或离开输入框时保存，不会发起模型测试。</p>
+    {editingNumbers.size > 0 && <p role="status">数值尚未保存，请等待保存、修正输入或放弃本项修改。</p>}
+    {undo && <Button type="button" disabled={pending || blocked || editingNumbers.size > 0} onClick={undo}>撤销上次器官修改</Button>}
     {pending && <p role="status">正在核对最新器官配置…</p>}
     {failure && <div role="alert"><p>{failure} 未自动重试。</p>
       <Button type="button" disabled={pending} onClick={reread}>放弃草稿并重新读取</Button></div>}
@@ -182,6 +202,17 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
         </li>
       })}</ol> : <EmptyState compact title={name === 'focus'
         ? '未独立绑定模型时，依次使用 fast_model、utils。' : `${organLabel(name)}未配置模型`} />}
+      {organ.models.length > 0 && <section aria-label="路线参数">
+        <h3>路线参数</h3>
+        <p>按当前填写顺序显示。器官指定的参数优先，其次使用模型设置。停用或不匹配的模型会跳过。</p>
+        {organ.models.map((model, index) => {
+          const entry = view.config.models.find(item => item.name === model)
+          return <p key={model}>{index + 1}. <a href={`/models?model=${encodeURIComponent(model)}`}>{model}</a>
+            {' · '}{bindingState(view, name, model) || (entry?.kind === 'llm' ? routeParameters(organ, entry) : '本地可用')}
+          </p>
+        })}
+        {view.applied_vision_organs && chatOrgan(name) && <p>当前运行的器官{view.applied_vision_organs.includes(name) ? '支持' : '不支持'}视觉。</p>}
+      </section>}
       <BindingPicker view={view} name={name} organ={organ} disabled={blocked}
         choose={model => change(current => ({ ...current, models: [...current.models, model] }))} />
       <Button type="button" disabled={blocked || !organ.models.length} onClick={() => change(current => ({ ...current, models: [] }))}>清空模型</Button>
@@ -193,16 +224,10 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
       {organ.reasoning_effort && organ.reasoning_effort !== 'default' && !choices.includes(organ.reasoning_effort) &&
         <option value={organ.reasoning_effort} disabled>旧配置：{reasoningLabels[organ.reasoning_effort] ?? organ.reasoning_effort}（模型不支持）</option>}
     </Select></label>
-    <label>温度<Input key={`temp:${organ.temperature}`} type="number" min="0" step="any" placeholder="留空使用模型自己的值" defaultValue={organ.temperature ?? ''} disabled={blocked}
-      onBlur={event => {
-        const field = event.currentTarget
-        if (field.reportValidity()) change(current => ({ ...current, temperature: field.value === '' ? null : field.valueAsNumber }))
-      }} /></label>
-    <label>单次回复 token 上限<Input key={`tokens:${organ.max_tokens}`} type="number" min="1" step="1" defaultValue={organ.max_tokens ?? ''} disabled={blocked}
-      onBlur={event => {
-        const field = event.currentTarget
-        if (field.reportValidity()) change(current => ({ ...current, max_tokens: field.value === '' ? null : field.valueAsNumber }))
-      }} /></label>
+    <OrganNumber label="温度" value={organ.temperature} minimum={0} blocked={blocked}
+      editing={active => editing('temperature', active)} submit={value => change(current => ({ ...current, temperature: value }))} />
+    <OrganNumber label="单次回复 token 上限" value={organ.max_tokens} minimum={1} blocked={blocked}
+      editing={active => editing('max_tokens', active)} submit={value => change(current => ({ ...current, max_tokens: value }))} />
     </> : (organ.temperature != null || organ.max_tokens != null || organ.reasoning_effort) &&
       <p>已保留旧配置中的生成参数，此器官不使用温度、回复上限和思考等级。</p>}
     <div className="console-page-controls">
@@ -210,4 +235,45 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
       {name === view.planner_organ && <Button type="button" disabled={pending} onClick={tools}>工具列表</Button>}
     </div>{warning}</div></div>
   </OrganDialog>
+}
+
+
+function OrganNumber({ label, value, minimum, blocked, editing, submit }: {
+  label: string; value: number | null; minimum: number; blocked: boolean
+  editing: (active: boolean) => void; submit: (value: number | null) => void
+}) {
+  const field = useRef<HTMLInputElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [dirty, setDirty] = useState(false)
+  const [invalid, setInvalid] = useState(false)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    if (!dirty && field.current) field.current.value = value == null ? '' : String(value)
+  }, [value, dirty])
+  function reset() {
+    clearTimeout(timer.current)
+    setDirty(false)
+    setInvalid(false)
+    editing(false)
+  }
+  function flush() {
+    const input = field.current
+    if (!input?.validity.valid || blocked) return
+    const next = input.value === '' ? null : input.valueAsNumber
+    reset()
+    if (next !== value) submit(next)
+  }
+  return <>
+    <label>{label}<Input ref={field} type="number" min={minimum} step={minimum === 0 ? 'any' : '1'}
+      placeholder="留空使用模型自己的值" defaultValue={value ?? ''} disabled={blocked} aria-invalid={invalid}
+      onChange={event => {
+        clearTimeout(timer.current)
+        setDirty(true)
+        editing(true)
+        setInvalid(!event.currentTarget.validity.valid)
+        if (event.currentTarget.validity.valid) timer.current = setTimeout(flush, EDIT_DELAY)
+      }} onBlur={() => { if (dirty) flush() }} /></label>
+    {invalid && <p role="alert">{minimum ? '回复上限请填正整数或留空。' : '温度不能小于 0，可留空。'}</p>}
+    {dirty && <Button type="button" size="sm" onMouseDown={event => event.preventDefault()} onClick={reset}>放弃{label}修改</Button>}
+  </>
 }

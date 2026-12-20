@@ -1,0 +1,58 @@
+import { expect, test } from 'vitest'
+import type { ModelsView } from '../models/models-data'
+import { memorySelection, memoryStatus, recallMode } from './memory-settings'
+
+const recall = 'memory.recall_enabled'
+const automatic = 'memory.heuristic_recall_enabled'
+const maintenance = 'language.cleanup_enabled'
+const mode = 'language.curation_mode'
+const selector = 'language.expression_selector_enabled'
+const vision = 'vision.enabled'
+const captions = 'vision.background_descriptions'
+const values = (record: Record<string, unknown>) => (key: string) => record[key]
+const runtime = (models: Partial<ModelsView>) => models as ModelsView
+
+test('长期检索预设仅写两项，保留独立画像和自定义状态', () => {
+  for (const choice of ['natural', 'explicit', 'off']) {
+    const updates = Object.fromEntries(memorySelection(recall, choice))
+    expect(Object.keys(updates)).toEqual([recall, automatic])
+    expect(recallMode(values(updates))).toBe(choice)
+  }
+  const custom = { [recall]: false, [automatic]: true, 'memory.enabled': true,
+    'people.history_in_reply_enabled': true, 'memory.heuristic_profile_max_results': 2 }
+  expect(recallMode(values(custom))).toBe('custom')
+  expect(memoryStatus(recall, values(custom))).toContain('可另附')
+  expect(memoryStatus(recall, values({ ...custom, 'memory.heuristic_profile_max_results': 0 }))).toContain('暂不自动附')
+  expect(memoryStatus(recall, values({ ...custom, [recall]: true, 'memory.enabled': false }))).toContain('无法检索')
+})
+
+test('关闭定期整理保留模式，配置文件限制下仅完全重复项可以合并', () => {
+  expect(memorySelection(mode, 'off')).toEqual([[maintenance, false]])
+  for (const choice of ['report', 'exact', 'apply']) {
+    const updates = Object.fromEntries(memorySelection(mode, choice))
+    expect(updates).toEqual({ [maintenance]: true, [mode]: choice })
+    expect(memoryStatus(mode, values(updates), runtime({ language_curation_enabled: false })))
+      .toContain(choice === 'exact' ? '仅合并' : '不执行整理')
+    expect(memoryStatus(mode, values(updates), runtime({ language_curation_enabled: true })))
+      .toContain(choice === 'report' ? '只生成建议' : choice === 'exact' ? '完全相同' : '停用')
+  }
+})
+
+test('终选关闭仍可能调用快速模型，重排序成功时才应用阈值', () => {
+  const read = values({ 'language.recall_enabled': true, [selector]: false })
+  const models = { applied_organs: ['fast_model'], local_expression_embedding: true, expression_rerank_enabled: true }
+  expect(memoryStatus(selector, read, runtime(models))).toContain('仍会尝试调用快速模型')
+  models.applied_organs.push('reranker')
+  expect(memoryStatus(selector, read, runtime(models))).toContain('按最低相关度')
+  expect(memoryStatus(selector, read, runtime({ ...models, local_expression_embedding: false }))).toContain('普通候选')
+})
+
+test('普通图片直传、附图数量和后台说明分别判断', () => {
+  const read = (count: number) => values({ [vision]: true, [captions]: true, 'vision.max_images_per_request': count })
+  const models = runtime({ applied_vision_organs: ['replyer'], applied_organs: ['vlm'] })
+  expect(memoryStatus(vision, read(0), models)).toContain('未启用')
+  expect(memoryStatus(captions, read(0), models)).toContain('额外调用')
+  expect(memoryStatus(vision, read(2), models)).toContain('回复器可接收')
+  expect(memoryStatus(vision, read(2), runtime({ applied_vision_organs: [] }))).toContain('缺少')
+  expect(memoryStatus(captions, read(2), runtime({ applied_organs: [] }))).toContain('缺少')
+})

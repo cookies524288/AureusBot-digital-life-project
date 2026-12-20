@@ -7,13 +7,14 @@ import { getAuth, updateBotPronoun } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { baselineFields, baselineWrite, editBaseline, editField, finishReceipt, growthKeys, growthLayers, personaDraftKey,
-  personaKey, personaWriteKey, readPersona, revokeOwner, writePersona, type BaselineFields, type Drafts, type EditTarget } from './persona-data'
+  personaKey, personaWriteKey, readPersona, revokeOwner, writePersona, type BaselineFields, type Drafts, type EditTarget, type GrowthLayer } from './persona-data'
 import { BaselineEditor, LayerEditor, LockEditor } from './persona-editors'
 import '../console-pages.css'
 import './persona.css'
 
 interface Action {
   confirmation?: string
+  undoLock?: Drafts['lockUndo']
   success: string
   target: EditTarget
   write: () => Promise<void>
@@ -88,7 +89,8 @@ export default function PersonaPage() {
           acknowledged = true
           void client.invalidateQueries({ queryKey: queryKeys.people })
           void client.invalidateQueries({ queryKey: queryKeys.monitor })
-          change(previous => ({ ...previous, receipt: { target: action.target, message: action.success } }))
+          change(previous => ({ ...previous, receipt: { target: action.target, message: action.success },
+            lockUndo: action.target.section === 'locks' ? action.undoLock : previous.lockUndo }))
           setNotice(action.success)
           await client.cancelQueries({ queryKey: personaKey, exact: true })
           if (getAuth() !== session) return
@@ -106,6 +108,22 @@ export default function PersonaPage() {
   function request(action: Action) {
     if (action.confirmation) confirm(action)
     else void run(action)
+  }
+
+  function saveLock(layer: GrowthLayer, checked: boolean, operation: 'save' | 'restore' | 'undo' = 'save') {
+    if (!settings) return
+    const before = settings.locks[layer]
+    change(previous => {
+      const restoreLocks = previous.restoreLocks?.filter(item => item !== layer) ?? []
+      if (operation === 'restore') restoreLocks.push(layer)
+      return { ...previous, locks: { ...previous.locks, [layer]: checked }, restoreLocks }
+    })
+    request({
+      success: operation === 'restore' ? '已恢复默认。' : operation === 'undo' ? '已撤销锁定修改。' : '锁定已保存。',
+      target: { section: 'locks', layer }, undoLock: operation !== 'undo' && checked !== before ? { layer, before } : undefined,
+      write: () => operation === 'restore' ? writePersona('/locks/restore-default', { layer, expected_locks: settings.locks })
+        : writePersona('', { locks: { ...settings.locks, [layer]: checked }, expected_locks: settings.locks }),
+    })
   }
 
   const original = settings && baselineFields(settings)
@@ -135,12 +153,13 @@ export default function PersonaPage() {
             success: `${title}已回退：所选内容存成了一个新版本。`, target: { section: 'text', layer },
             write: () => writePersona('/rollback', { layer, version_id: version.id }) })} />
       })}
-      <LockEditor values={locks} changed={growthKeys.some(layer => locks[layer] !== settings.locks[layer])}
-        onChange={(layer, checked) => change(previous => ({ ...previous, locks: editField(previous.locks, layer, checked, settings.locks) }))}
-        onRestore={layer => request({ success: '已恢复默认。', target: { section: 'locks', layer },
-          write: () => writePersona('/locks/restore-default', { layer }) })}
-        onSave={() => request({ confirmation: '确定要保存人设锁定的修改吗？', success: '锁定已保存。', target: { section: 'locks' },
-          write: () => writePersona('', { locks, expected_locks: settings.locks }) })} />
+      <LockEditor values={locks} drafts={drafts.locks} onChange={saveLock}
+        onRestore={layer => saveLock(layer, false, 'restore')}
+        onRetry={layer => saveLock(layer, locks[layer], drafts.restoreLocks?.includes(layer) ? 'restore' : 'save')}
+        onDiscard={layer => change(previous => ({ ...previous, restoreLocks: previous.restoreLocks?.filter(item => item !== layer),
+          locks: editField(previous.locks, layer, settings.locks[layer], settings.locks) }))}
+        undo={drafts.lockUndo && settings.locks[drafts.lockUndo.layer] !== drafts.lockUndo.before ? drafts.lockUndo : undefined}
+        onUndo={(layer, before) => saveLock(layer, before, 'undo')} />
       {staleAccounts &&
         <Inline><span role="alert">手动账号已在其他页面变更。</span>
           <Button type="button" onClick={() => change(previous => editBaseline(previous, 'accounts', original.accounts, original, settings.layers.facts.user.accounts))}>

@@ -164,7 +164,8 @@ await wait(() => person('合成主人') && groupTab('机器人'), '概览');
 const readDetails = entry => /\\/api\\/people\\/\\d+$/.test(entry.name);
 if (performance.getEntriesByType('resource').some(readDetails)) throw Error('预读了人物详情');
 await open('合成主人');
-if (!dialog().innerText.includes('只能通过验证码绑定') || dialog().querySelector('form')) {
+if (!dialog().innerText.includes('主人账号可手动授权或通过 QQ 私聊验证') ||
+    dialog().querySelector('form')) {
   throw Error('主人权限不对');
 }
 document.querySelector('button[aria-label=关闭人物详情]:enabled').click();
@@ -183,8 +184,8 @@ form.requestSubmit();
 await wait(() => dialog()?.innerText.includes('web:linked-fixture'), '关联回执后重新读取详情');
 await click('拆分');
 await wait(() => dialog() && !dialog().innerText.includes('web:linked-fixture'), '拆分回执');
-await click('验证机器人');
-const verifiedMark = '维护者标记 · 已验证';
+await click('锁定机器人标记');
+const verifiedMark = '维护者标记 · 已锁定';
 await wait(() => !dialog() && cardText('visitor')?.includes(verifiedMark), '验证机器人回执');
 await selectGroup('其他用户');
 await open('friend');
@@ -192,13 +193,17 @@ await click('加入特别关心');
 await wait(() => !dialog() && !person('friend'), '移出其他用户');
 await selectGroup('特别关心');
 await open('friend');
+await click('标记为机器人');
+await wait(() => button('确认标记') && text('手动加回特别关心'), '标记前提示');
+await click('取消');
+await wait(() => !button('确认标记') && button('移出特别关心'), '取消保留特别关心');
 await click('移出特别关心');
 await wait(() => !dialog() && !person('friend'), '移出特别关心回执');
 await selectGroup('其他用户');
 await wait(() => person('friend'), '重新显示在其他用户');
 await click('深色主题');
 await selectGroup('机器人');
-await click('登记已验证机器人');
+await click('登记并锁定机器人');
 const registration = await wait(() => dialog()?.querySelector('form'), '登记表单');
 const [platform, account] = registration.querySelectorAll('input');
 if (platform.value !== 'qq') throw Error('登记平台默认值不符');

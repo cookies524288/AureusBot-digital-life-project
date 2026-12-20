@@ -18,9 +18,9 @@ export interface LearningChat {
   learning_enabled?: boolean
 }
 
-export function saveSessionLearning(scope: string, enabled: boolean) {
+export function saveSessionLearning(scope: string, enabled: boolean, expected?: boolean) {
   return apiData<{ learning_enabled: boolean }>(`/api/sessions/${encodeURIComponent(scope)}/settings`, {
-    ...jsonPost({ learning_enabled: enabled }), method: 'PATCH',
+    ...jsonPost({ learning_enabled: enabled, expected }), method: 'PATCH',
   })
 }
 

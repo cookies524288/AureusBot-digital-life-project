@@ -91,10 +91,12 @@ function PeopleEditor({ selection, editing, close, onReceipt }: {
   }
 
   const retry = () => { void runActiveRequest(() => detail.refetch()) }
-  return <PeopleDialog heading={selection.kind === 'register' ? '登记已验证机器人' : person?.name ?? '人物详情'} close={close}>
+  return <PeopleDialog heading={selection.kind === 'register' ? '登记并锁定机器人' : person?.name ?? '人物详情'} close={close}>
     {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}
-    {selection.kind === 'register' ? editing && <AccountForm label="确认登记" defaultPlatform="qq" disabled={pending}
-      onAddress={address => save({ kind: 'register', address })} /> : <>
+    {selection.kind === 'register' ? editing && <>
+      <p>登记后锁定标记，阻止系统自动取消。已有的特别关心会移除，主动联系会停止，解除标记后须手动加回特别关心。</p>
+      <AccountForm label="确认登记" defaultPlatform="qq" disabled={pending}
+      onAddress={address => save({ kind: 'register', address })} /></> : <>
       {detail.error && <NoticeSurface tone="danger">{errorText(detail.error)}
         <Button onClick={retry}>重试</Button></NoticeSurface>}
       {detail.isPending && <p role="status">正在读取人物详情…</p>}
@@ -149,7 +151,7 @@ export default function PeoplePage() {
         <SearchField className="people-search" aria-label="搜索人物或账号" placeholder="搜索人物或账号"
           value={searchDraft} onChange={event => client.setQueryData(searchKey, event.target.value)} />
         <IconButton icon="refresh" label="刷新人物列表" onClick={refresh} disabled={overview.isFetching} />
-        {editing && <Button type="button" aria-haspopup="dialog" onClick={() => setSelection({ kind: 'register' })}>登记已验证机器人</Button>}
+        {editing && <Button type="button" aria-haspopup="dialog" onClick={() => setSelection({ kind: 'register' })}>登记并锁定机器人</Button>}
       </div>} />
     {receipt && <NoticeSurface tone="ok">{receipt}</NoticeSurface>}
     {overview.error && <NoticeSurface tone="danger">{errorText(overview.error)}</NoticeSurface>}

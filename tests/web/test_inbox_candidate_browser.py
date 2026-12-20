@@ -1147,6 +1147,11 @@ document.querySelector('.session-settings').dispatchEvent(new Event('cancel', {c
 await wait(() => button('继续编辑'), 'dismiss guard');
 button('继续编辑').click();
 if (sessionTest.draft(0) !== '本地未提交') throw Error('cancel erased drafts');
+document.querySelector('.session-settings a[href^="/learning"]').click();
+await wait(() => text('离开会话设置？') && button('继续编辑'), 'navigation guard');
+button('继续编辑').click();
+await wait(() => !text('离开会话设置？') && location.pathname === '/inbox', 'remain in editor');
+if (sessionTest.draft(0) !== '本地未提交') throw Error('navigation erased drafts');
 button('清空草稿').click();
 button('放弃会话设置草稿').click();
 await wait(() => sessionTest.draft(0) === '远程变更', 'draft discarded');

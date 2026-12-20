@@ -8,6 +8,7 @@ import { structuredLabels, type Group } from './structured-values'
 import { modes, numericHint } from './value-modes'
 import { TimeZoneControl } from './time-zone-control'
 import { planningControl, replyExample } from './reply-behavior'
+import { memoryControl, memoryDescription } from './memory-settings'
 import { activityDescription } from './activity-settings'
 
 export const fieldId = (key: string) => `config-setting-${key}`
@@ -71,6 +72,15 @@ export function FieldControl({ field, raw, onChange, error, dependencyReason, gr
 }
 
 const inlineHints: Record<string, string> = {
+  'memory.recall_enabled': '切换模式会同步修改规划前自动召回，后者也影响简略画像。多人同时发言时跳过针对本人的回忆提示。工作记忆、共享范围与后台索引不变。',
+  'memory.heuristic_recall_enabled': '控制自然联想和简略画像。简略画像还需开启回复参考人物资料且画像条数大于零，可独立于长期检索使用。',
+  'language.curation_mode': '仅影响定期整理。扩展检查可能调用模型并产生费用，关闭后保留已选方式。',
+  'language.expression_selector_enabled': '仅控制重排序成功后是否额外调用快速模型。重排序缺失或失败时，即使关闭也会尝试快速模型，可能产生费用。',
+  'language.expression_rerank_min_score': '仅重排序成功且关闭二次终选时使用。全部低于阈值时不注入表达。',
+  'vision.enabled': '允许把普通图片随请求发给支持看图的模型。上限为零时不附图。后台图片说明和图片索引分别控制。',
+  'vision.history_scan_limit': '直传选图与后台说明共用的回看条数，不改变规划器的文字上下文。',
+  'persona_growth.enabled': '独立于日记开关，需要成长证据。人设页可逐层锁定自主修改，你仍可手动编辑。',
+
   'style_guard.rules': '按顺序匹配并替换回复内容。停用单条规则可以保留原文，替换为空会移除匹配内容。',
   'style_guard.policy_error_patterns': '使用 Python 正则表达式识别上游错误。保留原始反斜杠，无需额外转义。',
   'speech_rules.groups': '回复时只加入启用的规则。每组最多 20 条，按显示顺序使用。',
@@ -119,6 +129,7 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
     const hint = inlineHints[field.key] ?? field.hint
     const example = replyExample(field.key, fields, draft.values)
     const activity = data && activityDescription(field.key, data, draft.values, models)
+    const memory = memoryDescription(field.key, fields, draft.values, pending, models)
     const warning = data?.retention_warnings?.[field.key]
     return <div key={field.key} className={`qq-setting-row${full || isQQ ? ' cfg-field' : ''}`}>
       <div className="qq-setting-name">
@@ -132,6 +143,7 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
         <p id={`${id}-hint`}>{hint} {field.readonlyReason} {warning}</p>
         {example && <p>{example}</p>}
         {activity && <p>{activity}</p>}
+        {memory && <p>{memory}</p>}
         {model && <p>{model} <a href="/organs">查看模型分工</a></p>}
         {parentPending && <p>前提有待重启的更改。当前运行仍使用原值。</p>}
         {parents.map(parent => <Button key={parent.key} type="button" size="sm" onClick={() => locate(parent)}>
@@ -145,7 +157,8 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
             <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
           : field.readonly ? <div id={id} tabIndex={-1}>
             <FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
-          : planningControl(field, id, fields, draft.values, models, updateFields) ?? <FieldControl field={field} groups={groups} raw={draft.raw[field.key]} isQQ={isQQ} error={error} dependencyReason={dependencyReason}
+          : memoryControl(field, id, fields, draft.values, updateFields)
+            ?? planningControl(field, id, fields, draft.values, models, updateFields) ?? <FieldControl field={field} groups={groups} raw={draft.raw[field.key]} isQQ={isQQ} error={error} dependencyReason={dependencyReason}
             onChange={raw => updateField(field, raw)} />}
         {active && <details className="config-pending">
           <summary>待重启，查看差异</summary>

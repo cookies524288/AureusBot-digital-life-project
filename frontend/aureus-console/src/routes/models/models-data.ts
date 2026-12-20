@@ -28,7 +28,9 @@ export interface ModelsView {
     reasoning_off: Record<Protocol, { hostname: string; identifiers: string[] }> }
   key_entries: KeyEntry[]; key_status: Record<string, boolean>; warnings: string[]; builtin_organs: string[]
   organ_connections: unknown; planner_organ?: string
-  eligible_models: Record<string, string[]>; applied_organs?: string[]
+  probe_capabilities: Record<string, string[]>
+  eligible_models: Record<string, string[]>; applied_organs?: string[]; applied_vision_organs?: string[]
+  local_expression_embedding?: boolean; language_curation_enabled?: boolean; expression_rerank_enabled?: boolean
 }
 export type Rename = ['providers' | 'models', string, string]
 export type ModelsEdit = (current: ModelsConfig, registered?: Pick<ModelsView, 'builtin_organs' | 'defaults'>) => { config: ModelsConfig; rename?: Rename }

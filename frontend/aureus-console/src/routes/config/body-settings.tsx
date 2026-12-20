@@ -47,21 +47,25 @@ export function EmotionSequence({ values }: { values: Values }) {
   </>
 }
 
-export function BodyTopic({ keys, fields, pending, locate }: {
-  keys: string[]; fields: ConfigField[]; pending: Values; locate: (field: ConfigField) => void
+export function BodyTopic({ keys, fields, pending, roleplay, locate }: {
+  keys: string[]; fields: ConfigField[]; pending: Values; roleplay?: boolean; locate: (field: ConfigField) => void
 }) {
   const values = { ...Object.fromEntries(fields.map(field => [field.key, field.original])), ...pending }
   if (keys.includes('body.energy_enabled')) {
     const monthly = fields.find(field => field.key === monthlyKey)
     return monthly && <>
-      <EnergySummary values={values} />
+      {roleplay
+        ? <p>当前处于扮演模式，身体信号和每日精力预留停用。全站月度限制仍然生效。</p>
+        : <EnergySummary values={values} />}
       <Button size="sm" type="button" onClick={() => locate(monthly)}>查看全站每月 Token 额度</Button>
     </>
   }
   if (keys.includes('feedback.enabled')) return <p>当前运行 · {values['feedback.enabled']
     ? '记录明确的行动结果以估算信心。样本少时估计值向 0.5 靠拢。'
     : '不记录或使用行动结果估算信心。'}
-    {values['feedback.enabled'] && values['mood.enabled'] ? '成功和失败也会影响心情。' : '成功和失败的心情增减量不生效。'}
+    {!roleplay && values['feedback.enabled'] && values['mood.enabled'] ? '成功和失败也会影响心情。' : '成功和失败的心情增减量不生效。'}
     这不会直接设定回复概率。</p>
-  return keys.includes('judge.enabled') && <EmotionSequence values={values} />
+  if (!keys.includes('judge.enabled')) return null
+  if (roleplay) return <p>当前处于扮演模式，来信判断{values['judge.enabled'] ? '已开' : '已关'}。共情反应、激素、心情和情绪表达调节停用。</p>
+  return <EmotionSequence values={values} />
 }

@@ -276,6 +276,7 @@ class RuntimeConfigResponse(BaseModel):
     no_default: list[str]
     chat_meme_glossary_count: int
     biochemical_sources: dict[str, str]
+    roleplay_mode: bool = False
     pending_runtime: dict[str, Any] = Field(default_factory=dict)
     protected_resets: list[str] = Field(default_factory=list)
     retention_warnings: dict[str, str] = Field(default_factory=dict)

@@ -42,6 +42,7 @@ from aureus.organs.model_config import (
     OrganConfig,
     ProviderConfig,
 )
+from aureus.organs.model_probe import model_probe_capabilities
 from aureus.organs.topology import organ_connections
 
 from .config_reset import (
@@ -455,6 +456,9 @@ class ConfigService:
             "key_entries": self.view_keys()["entries"],
             "builtin_organs": list(BUILTIN_ORGANS),
             "eligible_models": config.eligible_models(),
+            "probe_capabilities": {
+                model.name: model_probe_capabilities(model) for model in config.models
+            },
             "organ_connections": organ_connections(
                 config.organs, self._runtime, config.configured_text_organs()
             ),
@@ -620,6 +624,7 @@ class ConfigService:
         return {
             "exists": exists,
             "config": self._compare_runtime(config),
+            "roleplay_mode": self._runtime.heartbeat.roleplay_mode,
             "pending_runtime": self._pending_runtime,
             "chat_meme_glossary_count": len(config.heartbeat.chat_meme_glossary),
             "schema": _runtime_schema(),

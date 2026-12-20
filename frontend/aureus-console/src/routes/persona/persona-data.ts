@@ -37,6 +37,8 @@ export type EditTarget = { section: 'text'; layer: GrowthLayer } | { section: 'l
 export interface Drafts {
   text?: Partial<Record<GrowthLayer, string>>
   locks?: Partial<Locks>
+  restoreLocks?: GrowthLayer[]
+  lockUndo?: { layer: GrowthLayer; before: boolean }
   baseline?: Partial<BaselineFields>
   accountBase?: Account[]
   receipt?: { target: EditTarget; message: string }
@@ -99,6 +101,7 @@ export function finishReceipt(drafts: Drafts): Drafts {
   else if (target.section === 'locks' && target.layer) {
     next.locks = { ...next.locks }
     delete next.locks[target.layer]
+    next.restoreLocks = next.restoreLocks?.filter(layer => layer !== target.layer)
   } else if (target.section === 'text') {
     next.text = { ...next.text }
     delete next.text[target.layer]

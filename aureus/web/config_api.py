@@ -243,10 +243,20 @@ def register_config_routes(
             models = await asyncio.to_thread(service.view_models)
         runtime = model_runtime
         if runtime is not None:
-            models["applied_organs"] = await bridge.run(
-                lambda: sorted(runtime.available_organs),
+            (
+                models["applied_organs"],
+                models["applied_vision_organs"],
+                models["local_expression_embedding"],
+            ) = await bridge.run(
+                lambda: (
+                    sorted(runtime.available_organs),
+                    sorted(runtime.vision_organs),
+                    runtime.embedding_spaces.expression is not None,
+                ),
                 name="model_runtime.available_organs",
             )
+        models["language_curation_enabled"] = service.runtime.language.curation_enabled
+        models["expression_rerank_enabled"] = service.runtime.language.expression_rerank_enabled
         if planner_tool_definitions is not None:
             models["planner_organ"] = service.runtime.heartbeat.plan_organ
         return models
@@ -297,11 +307,17 @@ def register_config_routes(
         if request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}":
             raise HTTPException(403, detail="请从当前网页发起网络测试。")
         with _translate_errors(service):
-            name = (await _body(request)).get("provider")
+            body = await _body(request)
+            name = body.get("provider")
             _, current = await asyncio.to_thread(service.read_models)
             provider = next((item for item in current.providers if item.name == name), None)
             if provider is None:
                 raise HTTPException(404, detail="请先保存API供应商配置。")
+            if "expected_provider" in body and (
+                body["expected_provider"]
+                != models_for_editing(current)["providers"][current.providers.index(provider)]
+            ):
+                raise HTTPException(409, detail="厂商配置已变化，请刷新后再测试。")
             return await probe_provider(provider)
 
     @app.post("/api/models/test")
@@ -319,14 +335,29 @@ def register_config_routes(
         ):
             raise HTTPException(403, detail="当前运行模式不可调用真实模型。")
         with _translate_errors(service):
-            name = (await _body(request)).get("model")
+            body = await _body(request)
+            name = body.get("model")
             _, current = await asyncio.to_thread(service.read_models)
             model = next((item for item in current.models if item.name == name), None)
             if model is None:
                 raise HTTPException(404, detail="请先保存模型配置。")
             provider = next(item for item in current.providers if item.name == model.provider)
+            plan = model_probe_inputs(model)
+            if "capability" in body:
+                # A step cannot follow a renamed or edited target during a paused run.
+                expected = models_for_editing(current)
+                if (
+                    body.get("expected_model") != expected["models"][current.models.index(model)]
+                    or body.get("expected_provider")
+                    != expected["providers"][current.providers.index(provider)]
+                ):
+                    raise HTTPException(409, detail="模型或厂商配置已变化，请刷新后重新测试。")
+                step = body["capability"]
+                if not isinstance(step, str) or step not in plan:
+                    raise HTTPException(422, detail="该模型没有声明这项测试能力。")
+                plan = {step: plan[step]}
             checks: list[dict[str, Any]] = []
-            for capability, inputs in model_probe_inputs(model).items():
+            for capability, inputs in plan.items():
                 row: dict[str, Any] = {
                     "capability": capability,
                     "input": inputs,

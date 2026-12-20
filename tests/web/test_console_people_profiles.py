@@ -479,8 +479,8 @@ def test_profile_resource_frames_refresh_active_page_preserve_draft_and_stop_off
 const card = [...document.querySelectorAll('.console-profile-list article')]
   .find(card => card.innerText.includes('资源帧后的真实画像'));
 card.querySelector('button').click();
-(await wait(() => button('维护别名'), '画像详情操作')).click();
-const field = await wait(() => document.querySelector('textarea'), '别名编辑器');
+(await wait(() => button('检修画像'), '画像详情操作')).click();
+const field = await wait(() => document.querySelectorAll('textarea')[1], '别名编辑器');
 Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')
   .set.call(field, '资源更新时保留的草稿');
 field.dispatchEvent(new Event('input', {bubbles:true}));
@@ -494,11 +494,11 @@ window.readCount = profileReads.length;
             """
 await wait(() => profileReads.length > readCount, '活动页面未后台刷新');
 await sleep(100);
-if (document.querySelector('textarea')?.value !== '资源更新时保留的草稿') {
+if (document.querySelectorAll('textarea')[1]?.value !== '资源更新时保留的草稿') {
   throw Error('资源事件抹掉编辑草稿');
 }
 if (!document.getElementById('console-wait-status').hidden) throw Error('后台刷新触发主动等待');
-(await wait(() => button('关闭'), '关闭编辑器')).click();
+(await wait(() => document.querySelector('[aria-label=关闭编辑]'), '关闭编辑器')).click();
 await wait(() => !document.querySelector('dialog[open]'), '关闭编辑器');
 link('/people').click();
 """

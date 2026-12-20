@@ -25,6 +25,8 @@ from starlette.responses import Response
 
 from aureus.organs.model_catalog import list_provider_models, probe_provider
 from aureus.web import config_api
+from aureus.web import server as web_server
+from aureus.web.console_assets import register_console_assets
 from tests.web.browser_harness import Browser, start_browser_server_thread
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
@@ -92,6 +94,7 @@ class Trace:
     release_probe: Event = field(default_factory=Event)
     probe_failure: str = ""
     probe_passes: bool = False
+    steps: list[str] = field(default_factory=list)
 
 
 @pytest.fixture(scope="module")
@@ -144,6 +147,12 @@ def models_service(
     *,
     console: Path | None = None,
 ) -> Iterator[tuple[str, ConfigRig, Trace]]:
+    if console is not None:
+        monkeypatch.setattr(
+            web_server,
+            "register_console_assets",
+            lambda app, _: register_console_assets(app, console),
+        )
     rig = ConfigRig(tmp_path / "temporary-models")
     app = cast(FastAPI, rig.client.app)
     trace = Trace()
@@ -153,7 +162,7 @@ def models_service(
         assert request.url.host == "fixture.invalid"
         if request.method == "HEAD":
             assert "Authorization" not in request.headers
-            return httpx.Response(404)
+            return httpx.Response(401)
         assert request.url.path == "/v1/models"
         return httpx.Response(200, json={"data": [{"id": "fixture-model"}, {"id": "other-model"}]})
 
@@ -171,41 +180,39 @@ def models_service(
         if path == "/api/models/test":
             assert request.cookies.get("aureus_session")
             _, saved = rig.service.read_models()
-            name = (await request.json())["model"]
+            body = await request.json()
+            name = body["model"]
+            step = body["capability"]
+            trace.steps.append(step)
+            assert body["expected_model"]["name"] == name
+            assert body["expected_provider"]["name"] == body["expected_model"]["provider"]
             selected = next(model for model in saved.models if model.name == name)
             if trace.hold_probe:
                 trace.probing.set()
                 assert await asyncio.to_thread(trace.release_probe.wait, 8)
             if trace.probe_failure:
                 return JSONResponse({"detail": trace.probe_failure}, status_code=422)
+            check = {
+                "capability": step,
+                "input": {"messages": [{"content": "合成发送内容"}]},
+                "sent": True,
+                "reply": "合成测速回复",
+                "latency_ms": 12,
+            }
+            if step == "tools" and not trace.probe_passes:
+                check.update(
+                    input={"tools": [{"function": {"name": "fixture_tool"}}]},
+                    sent=False,
+                    reply="",
+                    error="合成工具失败",
+                )
             return JSONResponse(
                 {
                     "model": selected.name,
                     "provider": selected.provider,
                     "kind": selected.kind,
                     "latency_ms": 12,
-                    "checks": [
-                        {
-                            "capability": "text",
-                            "input": {"messages": [{"content": "合成发送内容"}]},
-                            "sent": True,
-                            "reply": "合成测速回复",
-                            "latency_ms": 12,
-                        },
-                        *(
-                            []
-                            if trace.probe_passes
-                            else [
-                                {
-                                    "capability": "tools",
-                                    "input": {"tools": [{"function": {"name": "fixture_tool"}}]},
-                                    "sent": False,
-                                    "reply": "",
-                                    "error": "合成工具失败",
-                                }
-                            ]
-                        ),
-                    ],
+                    "checks": [check],
                 }
             )
         if path == "/api/models":
@@ -330,7 +337,7 @@ const edit = await wait(() => {
   return control && !control.closest('[inert]') && control;
 }, '模型操作图标可交互');
 edit.scrollIntoView({block:'center'});
-const verbs = ['测速', '编辑', '删除'];
+const verbs = ['测试', '编辑', '删除'];
 for (const verb of verbs) {
   const control = action(verb);
   const rect = control.getBoundingClientRect(), svg = control.firstElementChild;
@@ -342,7 +349,7 @@ for (const verb of verbs) {
   check(iconRect.width === 16 && iconRect.height === 16, '像素图标规格');
 }
 check(action('删除').classList.contains('models-icon-delete'), '危险按钮样式');
-action('测速').focus();
+action('测试').focus();
 const rect = edit.getBoundingClientRect();
 return {x:rect.x + rect.width / 2, y:rect.y + rect.height / 2};
 """,
@@ -509,6 +516,15 @@ await wait(() => document.querySelector('[role=switch]:checked:enabled') &&
 """,
         )
         assert trace.writes == 1 and rig.service.read_models()[1].models[0].enabled
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await press('撤销模型开关修改');
+await wait(() => text('已撤销模型开关修改。'), 'model toggle undo');
+""",
+        )
+        assert trace.writes == 2 and not rig.service.read_models()[1].models[0].enabled
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -552,12 +568,22 @@ await wait(() => document.querySelectorAll('dialog[open]').length === 1, '密钥
 check(field('厂商名称').value === '合成厂商' &&
   field('请求地址').value === 'https://fixture.invalid/v1', '保留外层草稿');
 check(field('密钥来源').selectedOptions[0].text === '合成密钥名称', '成功后选中该密钥');
+check(text('取消厂商编辑不会删除密钥'), '密钥保存回执');
+await press('取消'); await wait(() => !dialog(), '取消厂商草稿');
+await press('添加厂商'); await wait(dialog, '重开空白草稿');
+check(!field('厂商名称').value && !field('密钥来源').value, '没有沿用已取消的引用');
+const existing = [...field('密钥来源').options].find(option => option.text === '合成密钥名称');
+check(!!existing, '取消后已创建的密钥仍然可选');
+change(field('密钥来源'), existing.value);
+change(field('厂商名称'), '合成厂商');
+change(field('请求地址'), 'https://fixture.invalid/v1');
 await press('保存厂商');
 await wait(() => !dialog() && text('厂商已添加。'), '厂商读回');
 await selectProvider('合成厂商');
-await press('网络测速');
-await wait(() => /模型厂商网络测试 · 合成厂商 · [0-9]+ ms/.test(document.body.innerText),
+await press('测试地址');
+await wait(() => /地址可达 · 合成厂商 · [0-9]+ ms/.test(document.body.innerText),
   '厂商网络回执');
+check(text('HTTP 401') && text('未验证密钥或推理能力'), '可达不等于可调用');
 await press('添加模型');
 await wait(dialog, '模型草稿');
 dialog().querySelector('details').open = true;
@@ -574,13 +600,30 @@ check(Math.abs(button('保存模型').getBoundingClientRect().height -
   '保存按钮保持单行横向排版');
 await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '模型读回');
-await invoke('测速');
+check(text('测试约 2 次') && text('可能收费') && text('未绑定器官'), '预览与未绑定');
+""",
+        )
+        assert not trace.steps
+        trace.hold_probe = True
+        _evaluate(browser, CONTROLS + "await invoke('测试'); await press('暂停后续测试');")
+        assert trace.probing.wait(5)
+        assert trace.steps == ["text"]
+        trace.release_probe.set()
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await wait(() => text('已暂停') && text('待测 1'), '暂停');
+await press('继续测试（1 项）');
 await wait(() => text('模型测试 1/2 通过'), '模型探测摘要');
 await pressAria('查看详情');
 await wait(() => text('合成测速回复') && text('合成工具失败'), '模型探测结果');
 check(dialog().innerText.includes('合成发送内容') && dialog().innerText.includes('fixture_tool'),
   '输入详情');
 await press('关闭详情');
+check(text('已发 1') && text('未发 1') && text('失败 1'), '按发送与结果分别统计');
+await press('仅重试失败项（1 项）');
+await wait(() => !action('测试').disabled, '重试失败项');
 await invoke('编辑');
 await wait(dialog, '重开模型');
 change(field('模型名称'), '改名后的模型');
@@ -605,7 +648,10 @@ await wait(() => !dialog() && text('厂商已删除。'), '厂商删除读回');
             "/api/models/provider-test",
             "/api/models/catalog",
             "/api/models/test",
+            "/api/models/test",
+            "/api/models/test",
         ]
+        assert trace.steps == ["text", "tools", "tools"]
         assert trace.transport == [("HEAD", "/v1"), ("GET", "/v1/models")]
         assert not rig.service.read_models()[1].providers
         entries = rig.service.view_keys()["entries"]
@@ -779,11 +825,11 @@ await press('添加模型'); await wait(dialog, '模型');
 change(field('模型名称'), '测速模型'); change(field('模型标识符'), 'fixture-model');
 await press('保存模型'); await wait(() => !dialog(), '模型读回');
 await selectProvider('测速厂商');
-await press('网络测速');
+await press('测试地址');
 window.successfulProviderProbe = await wait(() => [
   ...document.querySelectorAll('.models-probes [role=status]')
-].find(node => /模型厂商网络测试 · 测速厂商 · [0-9]+ ms/.test(node.textContent)), '厂商成功结果');
-await invoke('测速');
+].find(node => /地址可达 · 测速厂商 · [0-9]+ ms/.test(node.textContent)), '厂商成功结果');
+await invoke('测试');
 const success = await wait(() => [...document.querySelectorAll('.models-probes [role=status]')]
   .find(node => node.textContent.includes('模型测试通过')), '模型成功结果');
 check(success.style.getPropertyValue('--notice-duration') === '5000ms'
@@ -797,13 +843,13 @@ window.successfulModelProbe = success;
             browser,
             CONTROLS
             + """
-const probe = await wait(() => action('测速'), '模型测试按钮');
+const probe = await wait(() => action('测试'), '模型测试按钮');
 probe.click(); probe.click();
 await wait(() => probe.disabled && probe.getAttribute('aria-busy') === 'true', '禁用重复请求');
 """,
         )
         assert trace.probing.wait(5)
-        assert trace.probes.count("/api/models/test") == 2
+        assert trace.probes.count("/api/models/test") == 3
         trace.release_probe.set()
         _evaluate(browser, CONTROLS + "await wait(() => text('第一条合成错误'), '第一张错误卡');")
         trace.probe_failure = "第二条合成错误"
@@ -811,7 +857,7 @@ await wait(() => probe.disabled && probe.getAttribute('aria-busy') === 'true', '
             browser,
             CONTROLS
             + """
-await invoke('测速'); await wait(() => text('第二条合成错误'), '第二张错误卡');
+await invoke('测试'); await wait(() => text('第二条合成错误'), '第二张错误卡');
 const results = document.querySelector('[aria-label="测试结果"]');
 await wait(() => !window.successfulModelProbe.isConnected, '模型成功卡自动过期');
 const errors = [...results.querySelectorAll('[role=alert]')];
@@ -826,7 +872,7 @@ await wait(() => !window.successfulProviderProbe.isConnected, '厂商成功卡�
 await wait(() => !document.querySelector('[aria-label="测试结果"]'), '全部手动关闭');
 """,
         )
-        assert trace.probes.count("/api/models/test") == 3
+        assert trace.probes.count("/api/models/test") == 4
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -1058,3 +1104,71 @@ await wait(() => !dialog() && text('模型已保存。'), '保存并读回');
         assert (saved.name, saved.provider, saved.kind) == ("renamed", "chat", "embedding")
         assert (saved.temperature, saved.max_tokens, saved.web_search) == (0.4, 121, True)
         assert trace.writes == 1
+
+
+def test_model_impact_link_and_resolved_organ_parameters(
+    tmp_path: Path,
+    production_console: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with (
+        models_service(tmp_path, None, monkeypatch, console=production_console) as (
+            origin,
+            rig,
+            trace,
+        ),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+    ):
+        rig.paths.models_config_file.write_text(
+            """
+[[providers]]
+name = "synthetic"
+protocol = "openai"
+
+[[models]]
+name = "only"
+provider = "synthetic"
+identifier = "fake"
+temperature = 0.7
+vision = true
+reasoning_levels = ["low", "high"]
+
+[organs.replyer]
+models = ["only", "missing"]
+max_tokens = 384
+""",
+            encoding="utf-8",
+        )
+        _navigate(browser, "/models", location="/auth")
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await wait(() => text('停用或删除后 · 无可用路线') && text('测试约 5 次'), 'impact');
+check(text('思考·低') && text('思考·高') && text('视觉'), 'declared capabilities');
+await invoke('删除');
+await wait(() => dialog()?.innerText.includes('将保留失效引用'), 'delete preview');
+await press('否');
+document.querySelector('a[href="/organs?organ=replyer"]').click();
+""",
+        )
+        _evaluate(
+            browser,
+            """
+await wait(() => document.querySelector('dialog.organ-dialog[open]') &&
+  text('温度 0.7（模型）') && text('回复上限 384（器官）') && text('模型不存在'), 'routes');
+const input = document.querySelector('dialog input[type=number]');
+for (const value of ['0.2', '0']) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+await wait(() => text('温度 0（器官）') && button('撤销上次器官修改'), 'coalesced');
+button('撤销上次器官修改').click();
+await wait(() => text('温度 0.7（模型）') && button('撤销上次器官修改'), 'undo');
+""",
+        )
+        route = rig.service.read_models()[1].organs["replyer"]
+        assert route.models == ("only", "missing")
+        assert route.temperature is None
+        assert trace.writes == 2 and not trace.probes

@@ -32,7 +32,7 @@ def test_model_api_saves_lists_and_probes_reranker(
         ledger,
         rig.timeline,
         rig.clock,
-        SafetyConfig(monthly_token_limit=100),
+        SafetyConfig(monthly_token_limit=100, model_test_calls_per_minute=1),
         PermissionChecker(EmergencyStop(rig.paths.halt_file, rig.clock)),
     )
     payloads = []
@@ -77,14 +77,26 @@ def test_model_api_saves_lists_and_probes_reranker(
             ]
             config["organs"]["reranker"] = {"models": ["test"]}
             assert client.put("/api/models", json={"config": config}).status_code == 200
-            saved = client.get("/api/models").json()["config"]
+            view = client.get("/api/models").json()
+            assert view["probe_capabilities"]["test"] == ["reranker"]
+            assert not payloads
+            saved = view["config"]
             assert saved["models"][0]["kind"] == "reranker"
             assert saved["organs"]["reranker"]["models"] == ["test"]
-            response = client.post(
-                "/api/models/test", headers={"Origin": str(client.base_url)}, json={"model": "test"}
-            )
+            step = {
+                "model": "test",
+                "capability": "reranker",
+                "expected_model": saved["models"][0],
+                "expected_provider": saved["providers"][0],
+            }
+            headers = {"Origin": str(client.base_url)}
+            response = client.post("/api/models/test", headers=headers, json=step)
             assert response.status_code == 200, response.text
             report = response.json()
+            denied = client.post("/api/models/test", headers=headers, json=step)
+            [rejected] = denied.json()["checks"]
+            assert rejected["sent"] is False
+            assert "上限" in rejected["error"]
         assert report["kind"] == "reranker"
         assert report["latency_ms"] >= 0
         [check] = report["checks"]

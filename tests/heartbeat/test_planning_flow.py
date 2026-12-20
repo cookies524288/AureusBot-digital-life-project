@@ -6,7 +6,7 @@
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -329,6 +329,38 @@ async def test_review_reason_returns_only_to_planner_then_sends_rewrite(
     assert delivered.content == "后来呢"
     assert any(action["action"] == "review" for action in planning.metadata["actions"])
     assert REVIEW_REASON not in str(planning.metadata)
+
+
+@pytest.mark.parametrize(("elapsed", "escalate"), [(29.999, 2), (30.0, 2), (30.0, 3), (30.001, 2)])
+async def test_review_clock_and_escalation_at_final_veto(
+    made: list[Rig], tmp_path: Path, elapsed: float, escalate: int
+) -> None:
+    reject = review_reply("<{sentinel}>{reason}</{sentinel}>")
+
+    def delayed_veto(request: OrganRequest) -> str:
+        clock = rig.heartbeat._clock
+        assert isinstance(clock, ManualClock)
+        clock.advance(timedelta(seconds=elapsed))
+        return reject(request)
+
+    rig = make_rig(
+        made,
+        tmp_path,
+        planner=[PLAN, REVISED_PLAN, REVISED_PLAN],
+        replyer=[reject, delayed_veto, "后来呢"],
+        reply_review_window_seconds=30,
+        reply_review_max_vetoes=2,
+        reply_review_escalate_at=escalate,
+    )
+    await rig.exchange("今天面试被拒了")
+    assert rig.organ_ids() == ["planner", "replyer"] * (3 if elapsed <= 30 else 2)
+    if elapsed > 30:
+        assert not rig.sent
+        return
+    final_plan, final_reply = rig.organs.requests[-2:]
+    assert ("最简答复或选择结束" in final_plan.prompt) is (escalate == 2)
+    assert not re.search(r"<reply_review_[0-9a-f]{32}>", final_reply.prompt)
+    assert [item.content for item in rig.sent] == ["后来呢"]
 
 
 async def test_round_keeps_reference_but_no_sent_text_when_channel_refuses(

@@ -1,7 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import {
-  browseProfiles, changeMaintenance, draftProfileEdit, previewMaintenance, readAliases, readMaintenance,
-  writeAliases, type MaintenanceDetails,
+  browseProfiles, changeMaintenance, draftProfileEdit, previewMaintenance, readMaintenance, type MaintenanceDetails,
 } from './profile-data'
 import { PROFILE_MAINTENANCE_PATH } from './paths'
 
@@ -35,16 +34,12 @@ test('保留来源标识、未改覆盖与证据顺序，别名与计划不串�
   await previewMaintenance(source, edit, signal)
   await changeMaintenance('opaque/id', 'apply', signal)
   await changeMaintenance('opaque/id', 'undo', signal)
-  await readAliases(18, signal)
-  await writeAliases(18, ['手工别名'], signal)
-  await writeAliases(18, null, signal)
+  const override = { ...details, edit: { ...edit, aliases: ['来源别名'] } }
+  expect(draftProfileEdit(override, '来源正文', '', [0, 1])).toEqual({ ...edit, aliases: null })
   expect(new URL(fetch.mock.calls[0][0], 'http://example.invalid').searchParams.get('source')).toBe(JSON.stringify(Object.values(source)))
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ source: JSON.stringify(Object.values(source)), edit })
   expect(fetch.mock.calls.slice(2).map(([path, options]) => [path, options.method, options.body && JSON.parse(options.body)])).toEqual([
     ['/api/resources/profiles/maintenance/opaque%2Fid/apply', 'POST', undefined],
     ['/api/resources/profiles/maintenance/opaque%2Fid/undo', 'POST', undefined],
-    ['/api/resources/profiles/18/aliases', undefined, undefined],
-    ['/api/resources/profiles/18/aliases', 'PATCH', { aliases: ['手工别名'] }],
-    ['/api/resources/profiles/18/aliases', 'PATCH', { aliases: null }],
   ])
 })

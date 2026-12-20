@@ -220,10 +220,18 @@ class SessionSettingsStore(SqliteStoreBase):
 
         await self._commit_settings(scope, change)
 
-    async def set_learning_enabled(self, scope: str, enabled: bool) -> None:
+    async def set_learning_enabled(
+        self, scope: str, enabled: bool, *, expected: bool | None = None
+    ) -> None:
         """Update only the opt-in flag, preserving concurrent edits to other fields."""
 
         def change(conn: Connection) -> SessionSettings:
+            if expected is not None:
+                prior = conn.execute(
+                    "SELECT learning_enabled FROM session_settings WHERE scope_key=?", (scope,)
+                ).fetchone()
+                if bool(prior and prior["learning_enabled"]) != expected:
+                    raise SessionConflictError("学习授权已变更，请重新读取会话后再试。")
             row = conn.execute(
                 "INSERT INTO session_settings(scope_key, learning_enabled, updated_at) "
                 "VALUES (?, ?, ?) ON CONFLICT(scope_key) DO UPDATE SET "

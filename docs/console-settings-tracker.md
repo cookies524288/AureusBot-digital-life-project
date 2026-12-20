@@ -24,8 +24,8 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [R63](tasks/R63.md) | Proactive behavior, exploration, agenda and time zones | 0 / 3 / 1 | — | Main review | Focused review passed | — / — | Pending | Pending |
 | [R64](tasks/R64.md) | Body, mood and usage context | 0 / 1 / 2 | — | Main review | Focused review passed | — / — | Pending | Pending |
 | [R65](tasks/R65.md) | Speaking rules, typo controls and sticker interactions | 0 / 2 / 1 | [DQ29](console-settings-questions.md#dq29), [DQ31](console-settings-questions.md#dq31) | qq5 | Focused review passed | — / — | Pending | Pending |
-| [R66](tasks/R66.md) | Memory, learning, people and daily review | 0 / 5 / 1 | [DQ30](console-settings-questions.md#dq30), [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | learn5 | Assigned | — / — | Pending | Pending |
-| [R67](tasks/R67.md) | Model assignments, credentials and call disclosures | 0 / 1 / 1 | [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | Main review | Authorized | — / — | Pending | Pending |
+| [R66](tasks/R66.md) | Memory, learning, people and daily review | 0 / 5 / 1 | [DQ30](console-settings-questions.md#dq30), [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | learn5 | Focused review passed | — / — | Pending | Pending |
+| [R67](tasks/R67.md) | Model assignments, credentials and call disclosures | 0 / 1 / 1 | [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | Main review | Focused review passed | — / — | Pending | Pending |
 | [R68](tasks/R68.md) | Prompt templates, plugins and integrated review | 0 / 0 / 2 | — | Main review | Authorized | — / — | Pending | Pending |
 
 ## Coordination
@@ -77,17 +77,17 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX35](console-settings-audit.md#ux35) | P2 | Emotional prerequisites are scattered | [R64](tasks/R64.md#ux35) | [J11](#j11) | Focused review | [Review](tasks/R64.md#acceptance-review) |
 | [UX36](console-settings-audit.md#ux36) | P2 | Time zone, night hours and budget rollover are hard to set | [R63](tasks/R63.md#ux36) | [J10](#j10) | Focused review | [Review](tasks/R63.md#acceptance-review) |
 | [UX37](console-settings-audit.md#ux37) | P2 | Planner internals require understanding the tool loop | [R62](tasks/R62.md#ux37) | [J09](#j09) | Focused review | [Review](tasks/R62.md#acceptance-review) |
-| [UX38](console-settings-audit.md#ux38) | P1 | Learning source resembles a usage restriction | [R66](tasks/R66.md#ux38) | [J13](#j13) | Open | — |
-| [UX39](console-settings-audit.md#ux39) | P1 | Text extraction calls a model before import confirmation | [R66](tasks/R66.md#ux39) | [J13](#j13) | Open | — |
+| [UX38](console-settings-audit.md#ux38) | P1 | Learning source resembles a usage restriction | [R66](tasks/R66.md#ux38) | [J13](#j13) | Focused review | [Review](tasks/R66.md#acceptance-review) |
+| [UX39](console-settings-audit.md#ux39) | P1 | Text extraction calls a model before import confirmation | [R66](tasks/R66.md#ux39) | [J13](#j13) | Focused review | [Review](tasks/R66.md#acceptance-review) |
 | [UX40](console-settings-audit.md#ux40) | P1 | Recoverable removals are labeled like permanent deletion | [R56](tasks/R56.md#ux40) | [J03](#j03) | Focused review | [Review](tasks/R56.md#acceptance-review) |
 | [UX41](console-settings-audit.md#ux41) | P1 | Approval and registration do not guarantee sendability | [R56](tasks/R56.md#ux41) | [J03](#j03) | Focused review | [Review](tasks/R56.md#acceptance-review) |
 | [UX42](console-settings-audit.md#ux42) | P1 | Sticker selection also gates planned text repeats | [R65](tasks/R65.md#ux42) | [J12](#j12) | Focused review | [Review](tasks/R65.md#acceptance-review) |
-| [UX43](console-settings-audit.md#ux43) | P1 | Memory retrieval switches have overlapping effects | [R66](tasks/R66.md#ux43) | [J13](#j13) | Open | — |
-| [UX44](console-settings-audit.md#ux44) | P1 | Diary start time also gates persona growth | [R66](tasks/R66.md#ux44) | [J13](#j13) | Open | — |
-| [UX45](console-settings-audit.md#ux45) | P1 | Robot marking removes special attention | [R66](tasks/R66.md#ux45) | [J13](#j13) | Open | — |
-| [UX46](console-settings-audit.md#ux46) | P2 | Related learning and memory options are scattered | [R66](tasks/R66.md#ux46) | [J13](#j13) | Open | — |
-| [UX47](console-settings-audit.md#ux47) | P1 | A model speed test can issue multiple billable requests | [R67](tasks/R67.md#ux47) | [J14](#j14) | Open | — |
-| [UX48](console-settings-audit.md#ux48) | P2 | Model availability and parameter precedence are unclear | [R67](tasks/R67.md#ux48) | [J14](#j14) | Open | — |
+| [UX43](console-settings-audit.md#ux43) | P1 | Memory retrieval switches have overlapping effects | [R66](tasks/R66.md#ux43) | [J13](#j13) | Focused review | [Review](tasks/R66.md#acceptance-review) |
+| [UX44](console-settings-audit.md#ux44) | P1 | Diary start time also gates persona growth | [R66](tasks/R66.md#ux44) | [J13](#j13) | Focused review | [Review](tasks/R66.md#acceptance-review) |
+| [UX45](console-settings-audit.md#ux45) | P1 | Robot marking removes special attention | [R66](tasks/R66.md#ux45) | [J13](#j13) | Focused review | [Review](tasks/R66.md#acceptance-review) |
+| [UX46](console-settings-audit.md#ux46) | P2 | Related learning and memory options are scattered | [R66](tasks/R66.md#ux46) | [J13](#j13) | Focused review | [Review](tasks/R66.md#acceptance-review) |
+| [UX47](console-settings-audit.md#ux47) | P1 | A model speed test can issue multiple billable requests | [R67](tasks/R67.md#ux47) | [J14](#j14) | Focused review | [Review](tasks/R67.md#acceptance-review) |
+| [UX48](console-settings-audit.md#ux48) | P2 | Model availability and parameter precedence are unclear | [R67](tasks/R67.md#ux48) | [J14](#j14) | Focused review | [Review](tasks/R67.md#acceptance-review) |
 | [UX49](console-settings-audit.md#ux49) | P2 | Prompt templates look like other instructions | [R68](tasks/R68.md#ux49) | [J15](#j15) | Open | — |
 | [UX50](console-settings-audit.md#ux50) | P2 | Plugin lifecycle and dictionary settings overlap | [R68](tasks/R68.md#ux50) | [J15](#j15) | Open | — |
 
@@ -235,7 +235,7 @@ Focused review · [R65](tasks/R65.md#acceptance-review) · Reviewed both error c
 
 Trace a synthetic attributed candidate from preview to import, cluster display and subsequent use. Check muted learning, a disabled diary with growth enabled and an affected special contact. Record UX46a–g independently.
 
-Status: Not run · Evidence pending.
+Focused review · [R66](tasks/R66.md#acceptance-review) · Checked the paired retrieval and cleanup fields, partial overrides, activity signals, scope checks and lock conflicts. `test_speaker_profile_recall.py` compares actual index reads for ordinary messages, personal cues, mixed senders and disabled lookup. `test_learning_attribution.py` imports approved expression and jargon candidates with and without a source, rejects duplicates and exercises a display grant and revocation while shared recall remains usable. Two initial fixture failures were corrected to use an identified speaker and an approved entry. The main 593-case rerun passed. The implementer passed 427 consumer tests plus the overlapping UX46 selection and 18 final browser cases including lock recovery and learning undo. See the seven rows in the tracker for scope-specific evidence.
 
 ### J14
 
@@ -243,7 +243,7 @@ Status: Not run · Evidence pending.
 
 Compare address reachability, a denied probe and multi-capability fake responses. Disable the last usable route and verify downstream labels, key status and recovery without changing other assignments.
 
-Status: Not run · Evidence pending.
+Focused review · [R67](tasks/R67.md#acceptance-review) · Reviewed the saved target comparison, non-billable display of capability names, usage gate and charge disclosure. `test_models_api.py` and `test_model_reranker_api.py` cover saved and changed targets, full and single-step requests and failed checks. `test_console_models_candidate.py` covers route loss, a reachability-only result, independent key receipts, duplicate suppression, pausing and retry. Returned a stale key list after cancelling a provider edit. The corrected two-width flow keeps the new key available and releases the cancelled reference. The implementer passed 257 backend tests, 17 model browser cases and three final receipt cases. The main 593-case selection passed.
 
 ### J15
 

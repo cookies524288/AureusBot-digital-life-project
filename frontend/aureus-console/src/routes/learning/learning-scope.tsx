@@ -1,6 +1,7 @@
 import { useIsMutating, useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useId, useSyncExternalStore } from 'react'
 
+import { ApiError } from '../../lib/api'
 import { learningResourceKeys, queryKeys } from '../../lib/query'
 import { Badge, Button, Card, Disclosure, Inline, NoticeSurface, ScrollEdge, Switch } from '../../ui'
 import { learningError, saveSessionLearning, type LearningChat } from './api'
@@ -45,19 +46,22 @@ function SessionLearningSwitch({ scope, enabled }: { scope: string; enabled: boo
   const client = useQueryClient()
   const mutationKey = [...queryKeys.sessionSettings, scope, 'learning']
   const busy = useIsMutating({ mutationKey }) > 0
+  const refresh = () => Promise.all([learningResourceKeys.expression, learningResourceKeys.jargon, queryKeys.sessionSettings]
+    .map(queryKey => client.invalidateQueries({ queryKey })))
   const save = useMutation({
     mutationKey,
-    mutationFn: (next: boolean) => saveSessionLearning(scope, next),
-    onSuccess: async () => {
-      await Promise.all([learningResourceKeys.expression, learningResourceKeys.jargon, queryKeys.sessionSettings]
-        .map(queryKey => client.invalidateQueries({ queryKey })))
-    },
+    mutationFn: (next: boolean) => saveSessionLearning(scope, next, enabled),
+    onSuccess: refresh,
+    onError: async error => { if (error instanceof ApiError && error.status === 409) await refresh() },
   })
   return <>
     <Inline gap="sm">
-      <label className="ui-field-label" htmlFor={id}>本会话学习开关</label>
+      <label className="ui-field-label" htmlFor={id}>允许学习表达与黑话</label>
       <Switch id={id} checked={enabled} disabled={busy} onChange={event => save.mutate(event.currentTarget.checked)} />
     </Inline>
+    {save.isSuccess && save.data.learning_enabled === enabled && <Button type="button" size="sm"
+      disabled={busy} onClick={() => save.mutate(!enabled)}>撤销学习授权变更</Button>}
+    <span>关闭只停止从本会话学习新内容，已学条目仍可跨会话使用。</span>
     {save.error && <NoticeSurface tone="danger">{learningError(save.error)}</NoticeSurface>}
   </>
 }
@@ -76,7 +80,7 @@ export function SessionLearning({ chat, directory }: {
       {chat.enable_learning != null && <Badge tone={chat.enable_learning ? 'ok' : chat.learning_enabled ? 'warn' : 'neutral'}>
         {chat.enable_learning ? '学习：开启' : chat.learning_enabled ? '已允许学习，当前来源受限' : '学习：关闭'}
       </Badge>}
-      {chat.use_expression != null && <Badge tone={chat.use_expression ? 'ok' : 'neutral'}>召回：{chat.use_expression ? '开启' : '关闭'}</Badge>}
+      {chat.use_expression != null && <Badge tone={chat.use_expression ? 'ok' : 'neutral'}>全局召回：{chat.use_expression ? '开启' : '关闭'}</Badge>}
     </Inline>
     {chat.settings_scope && typeof chat.learning_enabled === 'boolean' &&
       <SessionLearningSwitch key={chat.settings_scope} scope={chat.settings_scope} enabled={chat.learning_enabled} />}

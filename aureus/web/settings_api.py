@@ -155,6 +155,7 @@ class RestoreLockRequest(_Strict):
     """恢复某一层锁定开关的程序默认值（D91）。"""
 
     layer: IdentityLayer
+    expected_locks: LocksRequest | None = None
 
 
 def _remote_address(request: Request) -> str:
@@ -240,7 +241,16 @@ def register_settings_routes(
     ) -> dict[str, bool]:
         try:
             result = await service.apply(
-                IdentityEdit(restore_lock=body.layer), password=None, remote_addr=""
+                IdentityEdit(
+                    restore_lock=body.layer,
+                    expected_locks=(
+                        PersonaLocks(**body.expected_locks.model_dump())
+                        if body.expected_locks is not None
+                        else None
+                    ),
+                ),
+                password=None,
+                remote_addr="",
             )
         except errors as error:
             raise _http_error(error) from None

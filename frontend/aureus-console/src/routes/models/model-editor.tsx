@@ -11,20 +11,8 @@ import { ExtraParamsEditor, type JsonObject } from './extra-params'
 import { ModelDialog } from './model-dialog'
 import { saveModel, type Model, type ModelKind, type ModelsView, type Provider } from './models-data'
 
-const reasoningKeys = ['reasoning_effort', 'reasoning', 'thinking', 'thinking_config', 'thinkingConfig']
-
-export function withoutReasoning(params: Record<string, unknown>) {
-  const result = { ...params }
-  for (const key of reasoningKeys) delete result[key]
-  for (const [container, keys] of Object.entries({ output_config: ['effort'], generationConfig: ['thinkingConfig'], extra_body: reasoningKeys })) {
-    const source = result[container]
-    if (!source || typeof source !== 'object' || Array.isArray(source) || !keys.some(key => Object.hasOwn(source, key))) continue
-    const rest = Object.fromEntries(Object.entries(source).filter(([key]) => !keys.includes(key)))
-    if (Object.keys(rest).length) result[container] = rest
-    else delete result[container]
-  }
-  return result
-}
+import { withoutReasoning } from './route-impact'
+export { withoutReasoning } from './route-impact'
 
 export function formatModelName(providerName: string, identifier: string) {
   return providerName ? `[${providerName}]${identifier}` : identifier
@@ -187,7 +175,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
         {catalogState && !catalogState.busy && !catalogState.error && !catalogState.models.length && <p role="status">厂商没有返回可选模型。</p>}
       </div></div>
       <div className="models-model-grid"><label><span>模型类型</span><Select value={kind} onChange={event => setKind(event.target.value as ModelKind)}>{data.choices.kinds.map(value => <option key={value} value={value}>{kinds[value]}</option>)}</Select></label></div>
-      {kind === 'llm' && <ModelSwitch title="启用视觉" description="仅语言模型可以开启。" name="vision" defaultChecked={before?.vision ?? false} />}
+      {kind === 'llm' && <ModelSwitch title="启用视觉" description="仅语言模型可开启。关闭后需要视觉的器官将跳过此路线，其他路线能否看图取决于各自模型。" name="vision" defaultChecked={before?.vision ?? false} />}
       </section>
       <section className="models-model-section" aria-label="默认价格"><div className="models-model-section-head"><h3>默认价格</h3><span className="models-model-hint">元 / 百万 token</span></div>
         <div className="models-model-grid three">{priceKeys.map(key => <label key={key}><span>{key === 'price_cache_in' ? '缓存价格' : key === 'price_in' ? '输入价格' : '输出价格'}（¥/M token）</span><Input name={key} type="number" step="any" min="0" placeholder={key === 'price_cache_in' ? '留空按输入价计算' : '留空表示未知'} defaultValue={before?.[key] ?? ''} /></label>)}</div>

@@ -87,6 +87,7 @@ class Faults:
     write_count: int = 0
     read_count: int = 0
     hold_receipt: bool = False
+    revoke_at_logout: bool = False
     receipt_held: Event = field(default_factory=Event)
     release_receipt: Event = field(default_factory=Event)
 
@@ -102,6 +103,8 @@ def _persona_service(
 
     @app.middleware("http")
     async def synthetic_faults(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        if request.url.path == "/api/logout" and faults.revoke_at_logout:
+            rig.sessions.revoke_all()
         if request.url.path.startswith("/api/settings"):
             if request.method == "GET":
                 faults.read_count += 1
@@ -340,7 +343,8 @@ await prepare('保存可变人格'); await press('确认');
         )
         assert faults.receipt_held.wait(timeout=5)
         assert rig.heartbeat.identity.persona.mutable == "真实已保存，旧回执迟到"
-        rig.sessions.revoke_all()
+        # Revoke at logout so a concurrent refresh cannot remove the navigation first.
+        faults.revoke_at_logout = True
         _evaluate(
             browser,
             """
@@ -490,9 +494,7 @@ await press('取消');
 await wait(() => !document.querySelector('dialog[open]'), '取消关闭');
 change('可变人格', '正文草稿');
 change('行为风格', '保留另一层草稿');
-toggle('锁定可变人格');
-await prepare('保存锁定');
-await press('取消');
+if (button('保存锁定')) throw Error('锁定仍需手动保存');
 """,
         )
         assert faults.write_count == initial_count
@@ -501,7 +503,7 @@ await press('取消');
             FIELDS
             + """
 const mutableLayer = document.querySelector('#persona-mutable').closest('.persona-layer');
-await prepare('保存锁定'); await press('确认');
+toggle('锁定可变人格');
 await wait(() => text('锁定已保存') && !field('锁定可变人格').matches(':disabled'), '锁定回读');
 if (!field('锁定可变人格').checked || field('可变人格').value !== '正文草稿') {
   throw Error('锁未保存或覆盖草稿');
@@ -511,15 +513,37 @@ await wait(() => text('可变人格已保存') && !field('可变人格').matches
 if (field('行为风格').value !== '保留另一层草稿' || button('保存可变人格')) {
   throw Error('保存影响其他草稿');
 }
-toggle('锁定可变人格'); await prepare('保存锁定'); await press('确认');
-await wait(() => text('锁定已保存') && !field('锁定可变人格').matches(':disabled'), '解锁回读');
+await press('撤销锁定修改');
+await wait(() => text('已撤销锁定修改') && !field('锁定可变人格').matches(':disabled'), '解锁回读');
 if (field('锁定可变人格').checked) throw Error('未解锁');
-toggle('锁定可变人格'); await prepare('保存锁定'); await press('确认');
+toggle('锁定可变人格');
 await wait(() => text('锁定已保存') && !field('锁定可变人格').matches(':disabled'), '重新锁定');
 toggle('锁定行为风格');
+await wait(() => button('撤销锁定修改')?.closest('.persona-lock-row')
+  .contains(field('锁定行为风格')) &&
+  !field('锁定行为风格').matches(':disabled'), '行为锁定回读');
+""",
+        )
+        faults.writes = 500
+        _evaluate(
+            browser,
+            FIELDS
+            + """
 document.querySelector('[aria-label="锁定可变人格：恢复默认"]').click();
+await wait(() => text('合成请求失败') && button('重试保存'), '恢复失败保留草稿');
+if (field('锁定可变人格').checked) throw Error('未保留默认值草稿');
+""",
+        )
+        assert rig.heartbeat.identity.persona.locks.mutable
+        faults.writes = 200
+        _evaluate(
+            browser,
+            FIELDS
+            + """
+const mutableLayer = document.querySelector('#persona-mutable').closest('.persona-layer');
+await press('重试保存');
 await wait(() => text('已恢复默认') && !field('锁定可变人格').matches(':disabled'), '恢复回读');
-if (field('锁定可变人格').checked || !field('锁定行为风格').checked || !button('保存锁定')) {
+if (field('锁定可变人格').checked || !field('锁定行为风格').checked || !button('撤销锁定修改')) {
   throw Error('恢复影响其他锁');
 }
 const old = [...mutableLayer.querySelectorAll('.persona-version')]
@@ -531,10 +555,10 @@ await press('深色主题');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('人设横向溢出');
 """,
         )
-        assert faults.write_count == initial_count + 6
+        assert faults.write_count == initial_count + 8
         assert rig.heartbeat.identity.persona.mutable.endswith("历史末尾乙")
         assert not rig.heartbeat.identity.persona.locks.mutable
-        assert not rig.heartbeat.identity.persona.locks.behavior_style
+        assert rig.heartbeat.identity.persona.locks.behavior_style
         assert "mutable" not in tomllib.loads(rig.file_text())["persona"]["locks"]
         screenshot = tmp_path / f"persona-{width}.png"
         screenshot.write_bytes(base64.b64decode(browser.command("Page.captureScreenshot")["data"]))

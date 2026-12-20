@@ -182,6 +182,9 @@ def test_restoring_one_lock_deletes_its_override_and_preserves_persona_history(r
     assert rig.client.put("/api/settings", json=edit).status_code == 200
     before = rig.client.get("/api/settings").json()
     assert rig.client.post(path, json={"layer": "immutable"}).status_code == 422
+    stale = {"layer": "mutable", "expected_locks": before["locks"] | {"mutable": False}}
+    assert rig.client.post(path, json=stale).status_code == 422
+    assert rig.client.get("/api/settings").json()["locks"] == before["locks"]
     assert rig.client.post(path, json={"layer": "mutable"}).json() == {"value": False}
     assert rig.client.post(path, json={"layer": "mutable"}).json() == {"value": False}
     edit["locks"].update(mutable=False, behavior_style=False)

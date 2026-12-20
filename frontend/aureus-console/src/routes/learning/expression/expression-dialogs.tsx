@@ -15,8 +15,8 @@ export function ExpressionEditor({ entry, chat = '', close }: { entry?: Expressi
         onClick={() => model.save.mutate()}>保存表达</Button></>}>
     <Stack>
       {entry ? <p>来源：{entry.chat_name || entry.chat_id || '全局共享'} · 创建于 {expressionDate(entry.create_date)}</p>
-        : <FormRow label="来源范围"><Select value={model.scope} onChange={event => model.setScope(event.target.value)}>
-          <option value="">全局共享（所有聊天）</option>
+        : <FormRow label="聊天来源（可选）" description="来源用于管理和去重，可在其他会话使用。"><Select value={model.scope} onChange={event => model.setScope(event.target.value)}>
+          <option value="">不标注来源</option>
           {model.targets.data?.map(target => <option key={target.chat_id} value={target.chat_id}>{chatLabel(target)}</option>)}
         </Select></FormRow>}
       <ExpressionError error={model.targets.error} />
@@ -111,7 +111,7 @@ export function SelectedImportDialog({ chatId, close }: { chatId?: string; close
       onClick={() => { if (model.file) model.write.mutate(model.file) }}>导入所选文件</Button>
   </>}>
     <Stack>
-      <FormRow label="表达列表文件" description={chatId ? '导入到当前所选聊天。' : '导入到全局共享范围。'}>
+      <FormRow label="表达列表文件" description={chatId ? '标注当前聊天为来源，可跨会话使用。' : '不标注来源，可跨会话使用。'}>
         <FilePicker accept=".json,application/json" disabled={model.write.isPending} onChange={event => {
           model.write.reset(); model.setFile(event.target.files?.[0])
         }} />
@@ -134,6 +134,7 @@ export function ClusterGrantDialog({ entry, close }: { entry: Expression; close:
   </>}>
     <Stack>
       <p>{entry.situation} · {entry.style}</p>
+      <p>授权只控制在控制台展示簇详情。撤回后仍可用于回复。按簇召回时，每个相关簇随机选一条可用表达。</p>
       {model.grant.isPending && <NoticeSurface>正在读取展示授权…</NoticeSurface>}
       {grant?.enabled === false && <NoticeSurface>当前未接入表达方式簇展示授权。</NoticeSurface>}
       {grant?.enabled && <NoticeSurface>{grant.granted ? '已允许在表达方式簇中展示。'

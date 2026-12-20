@@ -83,7 +83,7 @@ class IndexingConfig(BaseModel):
     batch_size: Annotated[
         int,
         meta_field(
-            "每批索引条数",
+            "后台向量索引批量条数",
             "每批处理 1–200 个向量目标。表情标签和图片分批处理，知识索引还受自身上限约束。",
             "indexing",
             order=65,
@@ -122,13 +122,16 @@ class MemoryConfig(BaseModel):
         bool, meta_field("记忆索引", "是否为记忆建立可搜索的索引。", "memory", order=218)
     ] = True
     recall_enabled: Annotated[
-        bool, meta_field("回复记忆检索", "回复前是否查找相关旧记忆。", "memory", order=219)
+        bool,
+        meta_field(
+            "回复记忆检索", "回复时是否允许查找长期记忆，包括规划工具查询。", "memory", order=219
+        ),
     ] = True
     heuristic_recall_enabled: Annotated[
         bool,
         meta_field(
             "规划前自动召回",
-            "按当前对话里的回忆提示词预取记忆，并为规划器补充当前批次发送者的简略画像。",
+            "开启自然联想和发送者简略画像。关闭后仍可响应明确的回忆提示或工具请求。",
             "memory",
             order=220,
         ),
@@ -195,7 +198,8 @@ class MemoryConfig(BaseModel):
         ),
     ] = Field(default=4000, ge=100, le=20000)
     index_batch: Annotated[
-        int, meta_field("索引批量条数", "每次最多把多少条记录加入索引。", "memory", order=231)
+        int,
+        meta_field("长期记忆索引批量条数", "每次最多增量写入多少条长期记忆。", "memory", order=231),
     ] = Field(default=200, ge=1, le=5000)
     consolidation_enabled: Annotated[
         bool,
@@ -455,7 +459,13 @@ class DiaryConfig(BaseModel):
     # 固定使用 summarizer 器官（D107）。
     organ: ClassVar[str] = "summarizer"
     write_after_hour: Annotated[
-        int, meta_field("日记起写时间", "每天几点以后可以开始写日记。", "diary", order=240)
+        int,
+        meta_field(
+            "每日回顾最早时间（当地小时）",
+            "日记和人设成长共用此时间。关闭日记后，成长仍需等到此时。开启日记时须先尝试写日记。",
+            "diary",
+            order=240,
+        ),
     ] = Field(default=22, ge=0, le=23)
     max_input_chars: Annotated[
         int, meta_field("经历字数上限", "写日记时最多参考多少字符的经历。", "diary", order=241)

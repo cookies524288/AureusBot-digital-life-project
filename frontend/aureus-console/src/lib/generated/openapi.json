@@ -3318,6 +3318,16 @@
         "additionalProperties": false,
         "description": "恢复某一层锁定开关的程序默认值（D91）。",
         "properties": {
+          "expected_locks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocksRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "layer": {
             "$ref": "#/components/schemas/IdentityLayer"
           }
@@ -3445,6 +3455,11 @@
             },
             "title": "Retention Warnings",
             "type": "object"
+          },
+          "roleplay_mode": {
+            "default": false,
+            "title": "Roleplay Mode",
+            "type": "boolean"
           },
           "schema": {
             "$ref": "#/components/schemas/RuntimeSchemaNode"
@@ -3832,6 +3847,32 @@
           "learning_enabled"
         ],
         "title": "SessionLearningBody",
+        "type": "object"
+      },
+      "SessionLearningUpdate": {
+        "additionalProperties": false,
+        "description": "An optional precondition for independent opt-in changes and undo.",
+        "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "learning_enabled": {
+            "title": "Learning Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "learning_enabled"
+        ],
+        "title": "SessionLearningUpdate",
         "type": "object"
       },
       "SessionStatusResponse": {
@@ -4618,6 +4659,17 @@
       "VitalSignsSnapshot": {
         "description": "状态摘要的活动与心流读数。",
         "properties": {
+          "daily_quota": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Quota"
+          },
           "expression_pace": {
             "anyOf": [
               {
@@ -4671,6 +4723,28 @@
               }
             ],
             "title": "Last Boredom Relief"
+          },
+          "month_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Remaining"
+          },
+          "optional_ceiling": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optional Ceiling"
           }
         },
         "title": "VitalSignsSnapshot",
@@ -12427,7 +12501,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SessionLearningBody"
+                "$ref": "#/components/schemas/SessionLearningUpdate"
               }
             }
           },

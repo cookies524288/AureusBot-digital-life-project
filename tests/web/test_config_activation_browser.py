@@ -77,6 +77,10 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
             browser,
             "await wait(() => text('配置已保存（改了 1 项）') && text('未保存 0 项'), 'zones');",
         )
+        settings_value(browser, "样本保留期（天）", "900")
+        activate(browser, "放弃修改")
+        _evaluate(browser, "await wait(() => text('放弃未保存修改'), 'review'); await sleep(620);")
+        activate(browser, "继续编辑")
         assert fixture.config_writes[-1][1] == {
             "changes": {"time": {"timezone": None}},
             "expected": {"time.timezone": "UTC"},

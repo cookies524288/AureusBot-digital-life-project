@@ -16,7 +16,7 @@ function firstSeen(person: PersonCard) {
 }
 
 function robotStatus(person: PersonCard) {
-  return `${person.robot_source === 'planner' ? '规划器' : '维护者'}标记 · ${person.robot_verified ? '已验证' : '未验证'}`
+  return `${person.robot_source === 'planner' ? '规划器' : '维护者'}标记 · ${person.robot_verified ? '已锁定' : '未锁定'}`
 }
 
 function linkedAccounts(person: PersonCard) {
@@ -80,6 +80,7 @@ export function AccountForm({ label, defaultPlatform = '', disabled, onAddress }
 export function PersonEditor({ person, editing, pending, save }: {
   person: PersonDetail; editing: boolean; pending: boolean; save: (change: PeopleChange) => Promise<boolean>;
 }) {
+  const [confirmMark, setConfirmMark] = useState(false)
   const [review, setReview] = useState<{ version: number; action: ProfileReviewAction }>()
   const currentProfile = person.profile_refresh?.current
   const draft = person.profile_refresh?.draft
@@ -99,6 +100,7 @@ export function PersonEditor({ person, editing, pending, save }: {
     <section className="ui-panel"><h3>首次记录</h3><p>{firstSeen(person)}</p></section>
     <section className="ui-panel"><h3>好感</h3><p>{person.affinity_text}</p></section>
     <section className="ui-panel"><h3>画像</h3>
+      <p>在这里审核自动画像。历史画像的别名、正文和证据请到长期记忆中检修，先预览再应用。</p>
       {person.profile_refresh?.pending && <p>画像依据已更新，自动画像等待重新生成。</p>}
       {currentProfile ? <>
         <p>{person.profile_summary || currentProfile.summary}</p>
@@ -135,14 +137,23 @@ export function PersonEditor({ person, editing, pending, save }: {
         onAddress={address => save({ kind: 'link', personId: person.person_id, address })} />}
     </>}</section>
     {person.clues.length > 0 && <section className="ui-panel"><h3>人物线索</h3>{person.clues.map((clue, index) => <p key={index}>{clue}</p>)}</section>}
+    {permissions.robot && <p>{person.is_robot
+      ? '锁定可防止系统自动取消机器人标记，不会检测身份。手动取消标记后，如有需要请重新加入特别关心。'
+      : '标记后不再主动联系，已有的特别关心也会移除。'}</p>}
+    {confirmMark && permissions.robot && <ConfirmDialog open title="将这位联系人标记为机器人？"
+      message={<p>将移出特别关心并停止主动联系。取消机器人标记后，需要手动加回特别关心。</p>}
+      confirmLabel="确认标记" pending={pending} onCancel={() => setConfirmMark(false)}
+      onConfirm={async () => {
+        if (await save({ kind: 'robot', personId: person.person_id, robot: true, verified: false })) setConfirmMark(false)
+      }} />}
     <div className="people-actions">
       {permissions.special && <Button type="button" disabled={pending}
         onClick={() => void save({ kind: 'special', personId: person.person_id, special: !person.special })}>
         {person.special ? '移出特别关心' : '加入特别关心'}</Button>}
       {permissions.robot && <>
-        {!person.is_robot && <Button type="button" disabled={pending} onClick={() => robot(true, false)}>标记为机器人</Button>}
+        {!person.is_robot && <Button type="button" disabled={pending} onClick={() => person.special ? setConfirmMark(true) : robot(true, false)}>标记为机器人</Button>}
         {person.is_robot && !person.robot_verified &&
-          <Button type="button" disabled={pending} onClick={() => robot(true, true)}>验证机器人</Button>}
+          <Button type="button" disabled={pending} onClick={() => robot(true, true)}>锁定机器人标记</Button>}
         {person.is_robot && <Button type="button" disabled={pending} onClick={() => robot(false, false)}>取消机器人标记</Button>}
       </>}
     </div>

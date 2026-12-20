@@ -41,6 +41,7 @@ window.fetch = async (input, options) => {
     case '/api/webui/learning/text/prepare':
       return Response.json({chunks: ['合成文段甲', '合成文段乙']});
     case '/api/webui/learning/text/extract':
+      if (body.text === '合成文段甲') await new Promise(resolve => window.finishFirst = resolve);
       if (body.text === '合成文段乙' && !calls.some(call => call.retried)) {
         calls.at(-1).retried = true;
         return Response.json({detail: '合成段落错误'}, {status: 502});
@@ -96,12 +97,30 @@ const textarea = await wait(() => [...document.querySelectorAll('textarea')]
 const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
 setValue.call(textarea, '合成长文');
 textarea.dispatchEvent(new Event('input', {bubbles: true}));
-(await wait(() => button('开始学习'), '开始学习')).click();
+(await wait(() => button('预览分段'), '本地预览')).click();
+const start = await wait(() => button('调用模型提取'), '完成预览');
+if (learningCalls.some(call => call.path.endsWith('/extract')) || !text('产生费用'))
+  throw Error('Preview must precede extraction and disclose cost');
+button('更换文段').click();
+(await wait(() => button('预览分段'), '取消后可返回文段')).click();
+(await wait(() => button('调用模型提取'), '再次预览')).click();
+await wait(() => window.finishFirst, '正在提取首段');
+const switchKind = name => document.querySelector('[aria-label="学习类型"]')
+  .querySelectorAll('button')[name === 'expression' ? 0 : 1].click();
+switchKind('expression');
+(await wait(() => button('当前段完成后暂停'), '另一学习类型可控制任务')).click();
+await wait(() => text('即将暂停'), '确认暂停请求');
+window.finishFirst();
+await wait(() => text('已处理 1 / 2 段') && text('已保留进度'), '未启动下一段');
+if (learningCalls.filter(call => call.path.endsWith('/extract')).length !== 1 ||
+    learningCalls.some(call => call.path.endsWith('/import'))) throw Error('未执行的操作发生写入');
+switchKind('jargon');
+(await wait(() => button('继续学习'), '保留进度')).click();
 const retry = await wait(() => button('重试第 2 段'), '失败段可以重试');
 if (!text('合成段落错误')) throw Error('未显示该段的后端错误');
 retry.click();
 await wait(() => text('学习完成') && text('2 / 2 段'), '重试后任务完成');
-button('全局（所有聊天）').click();
+button('不标注来源').click();
 (await wait(() => button('导入所选（1）'), '跨段去重后只导入一条候选')).click();
 await wait(() => text('成功导入 1 条'), '导入候选结果');
 const prepare = learningCalls.find(call => call.path.endsWith('/text/prepare'));

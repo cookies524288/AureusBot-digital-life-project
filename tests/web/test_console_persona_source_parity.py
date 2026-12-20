@@ -63,26 +63,28 @@ if (document.activeElement !== input || getComputedStyle(track).outlineStyle !==
             browser,
             FIELDS
             + """
-await wait(() => field('锁定可变人格').checked, '空格切换');
-for (const label of ['锁定行为风格', '锁定表达风格']) field(label).labels[0].click();
-await prepare('保存锁定'); await press('取消');
-await wait(() => !document.querySelector('dialog[open]'), '取消锁定确认');
+await wait(() => text('锁定已保存') && field('锁定可变人格').checked &&
+  !field('锁定可变人格').matches(':disabled'), '空格切换并回读');
+if (document.querySelector('dialog[open]') || button('保存锁定')) throw Error('锁定未自动保存');
 """,
         )
-        assert faults.write_count == 0
+        assert faults.write_count == 1
         read_count = faults.read_count
         _evaluate(
             browser,
             FIELDS
             + """
-await prepare('保存锁定'); await press('确认');
-await wait(() => text('锁定已保存') && !field('锁定可变人格').matches(':disabled'), '锁定保存回读');
+for (const label of ['锁定行为风格', '锁定表达风格']) {
+  field(label).labels[0].click();
+  await wait(() => button('撤销锁定修改')?.closest('.persona-lock-row').contains(field(label)) &&
+    !field(label).matches(':disabled'), '锁定保存回读');
+}
 if (!['锁定可变人格', '锁定行为风格', '锁定表达风格'].every(label => field(label).checked)) {
   throw Error('三项锁定状态没有从服务端读回');
 }
 """,
         )
-        assert faults.write_count == 1 and faults.read_count == read_count + 1
+        assert faults.write_count == 3 and faults.read_count == read_count + 2
         layers = {
             "锁定可变人格": "mutable",
             "锁定行为风格": "behavior_style",
@@ -90,7 +92,7 @@ if (!['锁定可变人格', '锁定行为风格', '锁定表达风格'].every(la
         }
         expected_locks = dict.fromkeys(layers.values(), True)
         assert rig.heartbeat.identity.persona.locks.model_dump() == expected_locks
-        for write_count, (lock_label, layer) in enumerate(layers.items(), start=2):
+        for write_count, (lock_label, layer) in enumerate(layers.items(), start=4):
             read_count = faults.read_count
             _evaluate(
                 browser,
@@ -126,7 +128,7 @@ await wait(() => !document.querySelector('dialog[open]'), '取消设定确认');
 if (text('设定已保存') || field('名字').matches(':disabled')) throw Error('取消确认仍写入');
 """,
         )
-        assert faults.write_count == 4
+        assert faults.write_count == 6
         read_count = faults.read_count
         _evaluate(
             browser,
@@ -138,5 +140,5 @@ await wait(() => text('设定已保存') && !field('名字').matches(':disabled'
 if (document.querySelector('input[aria-label="当前密码"]').value) throw Error('确认后密码未清空');
 """,
         )
-        assert faults.write_count == 5 and faults.read_count == read_count + 1
+        assert faults.write_count == 7 and faults.read_count == read_count + 1
         assert rig.heartbeat.identity.facts.name == "合成回读名字"

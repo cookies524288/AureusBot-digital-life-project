@@ -129,7 +129,14 @@ def test_model_reasoning_default_roundtrip_and_invalid_put(rig: ConfigRig) -> No
     for invalid in ["other", 12, [], {}]:
         model["extra_params"]["reasoning_effort"] = invalid
         assert rig.client.put("/api/models", json={"config": config}).status_code == 422
-    saved = rig.client.get("/api/models").json()["config"]["models"][0]
+    view = rig.client.get("/api/models").json()
+    saved = view["config"]["models"][0]
+    assert view["probe_capabilities"]["first"] == [
+        "text",
+        "tools",
+        "reasoning/low",
+        "reasoning/high",
+    ]
     assert saved["reasoning_levels"] == ["low", "high"]
     assert saved["extra_params"] == {"reasoning_effort": "high"}
 
@@ -273,6 +280,24 @@ def test_model_probe_distinguishes_ledger_write_failure_from_rejection(
     try:
         with TestClient(app, client=("127.0.0.1", 50000)) as client:
             assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+            config = client.get("/api/models").json()["config"]
+            model = config["models"][0]
+            provider = next(row for row in config["providers"] if row["name"] == model["provider"])
+            step = {
+                "model": model["name"],
+                "capability": "text",
+                "expected_provider": provider,
+                "expected_model": model,
+            }
+            headers = {"Origin": str(client.base_url)}
+            for override, status in (
+                ({"expected_model": {}}, 409),
+                ({"expected_provider": {}}, 409),
+                ({"capability": "unknown"}, 422),
+            ):
+                result = client.post("/api/models/test", headers=headers, json=step | override)
+                assert result.status_code == status
+            assert not requests
             response = client.post(
                 "/api/models/test",
                 headers={"Origin": str(client.base_url)},
@@ -852,12 +877,17 @@ def test_retained_model_capabilities_and_inactive_settings_round_trip(rig: Confi
     initial = rig.client.get("/api/models").json()
     assert initial["eligible_models"]["vlm"] == ["first"]
     assert initial["eligible_models"]["text_embedding"] == []
+    assert initial["language_curation_enabled"] and initial["expression_rerank_enabled"]
+    assert initial["applied_vision_organs"] == ["replyer"]
+    assert initial["probe_capabilities"]["first"][:3] == ["text", "vision", "tools"]
+    assert initial["local_expression_embedding"] is False
     assert "vlm" in initial["applied_organs"] and "text_embedding" not in initial["applied_organs"]
     assert any("text_embedding没有本地可用路线" in w for w in initial["warnings"])
     config = initial["config"]
     config["models"][0]["vision"] = False
     assert rig.client.put("/api/models", json={"config": config}).status_code == 200
     after = rig.client.get("/api/models").json()
+    assert after["applied_vision_organs"] == []
     assert "vlm" not in after["applied_organs"] and after["eligible_models"]["vlm"] == []
     assert after["config"]["organs"] == config["organs"]
     assert after["config"]["models"][-1] == config["models"][-1]

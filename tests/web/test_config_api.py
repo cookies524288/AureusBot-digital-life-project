@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from aureus.common import RuntimeConfig
+from aureus.common import HeartbeatConfig, RuntimeConfig
 from aureus.common.config import CortisolConfig, HormonesConfig, load_runtime_config
 from aureus.web.config_files import HIDDEN_CONFIG, BiochemicalWriteError, ConfigService
 from tests.web.config_rig import ConfigRig
@@ -33,6 +33,21 @@ def rig(tmp_path: Path) -> Iterator[ConfigRig]:
     made.log_in()
     yield made
     made.close()
+
+
+def test_roleplay_status_reports_only_the_active_read_only_flag(tmp_path: Path) -> None:
+    rig = ConfigRig(tmp_path, runtime=RuntimeConfig(heartbeat=HeartbeatConfig(roleplay_mode=True)))
+    try:
+        rig.log_in()
+        view = rig.client.get("/api/config").json()
+        assert view["roleplay_mode"] is True
+        assert "roleplay_mode" not in view["config"]["heartbeat"]
+        assert "heartbeat.roleplay_mode" not in view["pending_runtime"]
+        change = {"changes": {"heartbeat": {"roleplay_mode": False}}}
+        assert rig.client.put("/api/config", json=change).status_code == 403
+        assert rig.service.runtime.heartbeat.roleplay_mode
+    finally:
+        rig.close()
 
 
 def test_initiative_windows_apply_independently_after_restart(rig: ConfigRig) -> None:

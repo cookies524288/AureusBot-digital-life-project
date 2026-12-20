@@ -36,7 +36,6 @@ export type ProfileEntry =
 export interface ProfileSelection { search: string; includeVersions: boolean; page: number }
 interface ProfilePage { enabled: boolean; items: ProfileEntry[]; total: number; next_offset: number | null }
 
-interface AliasDetails { original_aliases: string[]; local_aliases: string[] | null; effective_aliases: string[] }
 export interface ProfileEdit { summary: string | null; aliases: string[] | null; evidence: number[] | null }
 type Effective = { summary: string | null; aliases: string[]; evidence: number[] }
 export interface MaintenanceDetails {
@@ -67,14 +66,6 @@ export function previewMaintenance(record: ProfileRecord, edit: ProfileEdit, sig
 
 export function changeMaintenance(plan: string, operation: 'apply' | 'undo', signal: AbortSignal) {
   return apiData<{ ok: boolean }>(`${maintenance}/${encodeURIComponent(plan)}/${operation}`, { method: 'POST', signal })
-}
-
-export function readAliases(id: number, signal: AbortSignal) {
-  return apiData<AliasDetails>(`${root}/${id}/aliases`, { signal })
-}
-
-export function writeAliases(id: number, aliases: string[] | null, signal: AbortSignal) {
-  return apiData<AliasDetails>(`${root}/${id}/aliases`, { ...jsonPost({ aliases }), method: 'PATCH', signal })
 }
 
 export function draftProfileEdit(details: MaintenanceDetails, summary: string, aliases: string, evidence: number[]): ProfileEdit {

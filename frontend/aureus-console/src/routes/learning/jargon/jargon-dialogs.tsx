@@ -23,7 +23,7 @@ function JargonEditor({ browser, item }: { browser: JargonBrowser; item?: Jargon
     <Field label="含义"><Textarea maxLength={160} rows={3} value={meaning} disabled={browser.busy}
       onChange={event => setMeaning(event.currentTarget.value)} /></Field>
     {!item && <>
-      <Field label="关联聊天"><Select value={source} disabled={browser.busy} onChange={event => setSource(event.currentTarget.value)}>
+      <Field label="聊天来源（可选）" description="来源用于管理和去重，符合条件的黑话可跨会话使用。"><Select value={source} disabled={browser.busy} onChange={event => setSource(event.currentTarget.value)}>
         <option value="">共享资料</option><ChatOptions chats={browser.chats.data?.data ?? []} />
       </Select></Field>
       {browser.chats.error && <NoticeSurface tone="danger">{learningError(browser.chats.error)}</NoticeSurface>}
@@ -31,7 +31,7 @@ function JargonEditor({ browser, item }: { browser: JargonBrowser; item?: Jargon
     {item && <Stack gap="sm">
       <p>来源：{[...new Set([item.chat_name, ...item.chat_names].filter(Boolean))].join('、') || '无来源名称'}</p>
       <Inline><Badge>{item.created_by === 'MANUAL' ? '手动记录' : '学习记录'}</Badge>
-        <span>出现 {item.count} 次</span><span>{item.is_global ? '全局共享' : '限定来源'}</span>
+        <span>出现 {item.count} 次</span><span>{item.is_global ? '不标注来源' : '标注来源'}</span>
         <span>{item.is_enabled ? '已启用' : '已停用'}</span></Inline>
       {item.created_timestamp != null && <p>创建时间：{new Date(item.created_timestamp * 1000).toLocaleString('zh-CN')}</p>}
       {item.updated_timestamp != null && <p>最近活动：{new Date(item.updated_timestamp * 1000).toLocaleString('zh-CN')}</p>}
@@ -76,8 +76,9 @@ function ImportJargons({ browser }: { browser: JargonBrowser }) {
   </>}><Stack>
     <Field label="黑话 JSON 文件"><FilePicker accept=".json,application/json" disabled={busy}
       onChange={event => { setFile(event.currentTarget.files?.[0]); setError('') }} /></Field>
-    <label><Input type="checkbox" checked={global} disabled={busy} onChange={event => setGlobal(event.currentTarget.checked)} />作为共享资料导入</label>
-    {!global && <Field label="关联聊天" description="可选多个聊天。"><Select multiple value={sources} disabled={busy}
+    <label><Input type="checkbox" checked={global} disabled={busy} onChange={event => setGlobal(event.currentTarget.checked)} />不标注来源</label>
+    <p>聊天来源仅用于管理和去重，符合条件的黑话可跨会话使用。</p>
+    {!global && <Field label="来源聊天" description="可选多个聊天。"><Select multiple value={sources} disabled={busy}
       onChange={event => setSources(Array.from(event.currentTarget.selectedOptions, option => option.value))}>
       <ChatOptions chats={browser.chats.data?.data ?? []} />
     </Select></Field>}

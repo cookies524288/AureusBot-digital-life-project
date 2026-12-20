@@ -9,9 +9,9 @@ const values = { 'safety.monthly_token_limit': 3000, 'body.energy_enabled': true
   'mood.enabled': true, 'mood.cautious_below': -0.3, 'mood.recover_above': -0.15, 'feedback.enabled': true,
   'body.emotion_expression_coupling_enabled': true }
 const fields = Object.entries(values).map(([key, original]) => ({ key, original }) as ConfigField)
-function topic(key: string, pending: Record<string, unknown>) {
+function topic(key: string, pending: Record<string, unknown>, roleplay = false) {
   return renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
-    <BodyTopic keys={[key]} fields={fields} pending={pending} locate={() => {}} />
+    <BodyTopic keys={[key]} fields={fields} pending={pending} roleplay={roleplay} locate={() => {}} />
   </QueryClientProvider>)
 }
 
@@ -39,4 +39,10 @@ it.each([['judge.enabled', '缺少来信判断'], ['empathy.enabled', '共情（
   const html = renderToStaticMarkup(<EmotionSequence values={{ ...values, [key]: false }} />)
   expect(html).toContain(expected)
   expect(html).toContain('逐渐减弱')
+})
+
+it('shows effective roleplay restrictions even with saved mechanisms enabled', () => {
+  expect(topic('body.energy_enabled', {}, true)).toContain('每日精力预留停用')
+  expect(topic('judge.enabled', {}, true)).toContain('共情反应、激素、心情和情绪表达调节停用')
+  expect(topic('feedback.enabled', {}, true)).toContain('心情增减量不生效')
 })

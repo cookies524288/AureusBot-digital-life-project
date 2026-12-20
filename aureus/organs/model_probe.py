@@ -142,6 +142,15 @@ def _model_test_tool() -> dict[str, Any]:
     }
 
 
+def model_probe_capabilities(model: ModelConfig) -> tuple[str, ...]:
+    """Return the ordered, distinct checks without building any test payloads."""
+    if model.kind != "llm":
+        return (model.kind,)
+    levels = dict.fromkeys("reasoning/" + level for level in model.reasoning_levels)
+    vision = ("vision",) if model.vision else ()
+    return ("text", *vision, "tools", *levels)
+
+
 def model_probe_inputs(model: ModelConfig) -> dict[str, dict[str, Any]]:
     """列出已声明的每项能力及其实际测试输入（提示词与图片按 MaiBot 移植，3.53）。"""
     if model.kind == "embedding":
@@ -154,30 +163,22 @@ def model_probe_inputs(model: ModelConfig) -> dict[str, dict[str, Any]]:
         return {"transcription": {"file": "一秒静音 WAV"}}
     if model.kind == "reranker":
         return {"reranker": _rerank_inputs(_RERANK_TEST_INPUT)}
-    message = {"role": "user", "content": _model_test_prompt(with_image=False)}
-    probes: dict[str, dict[str, Any]] = {
-        "text": {"messages": [message], "tools": [_model_test_tool()]}
-    }
-    if model.vision:
-        probes["vision"] = {
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": _model_test_prompt(with_image=True)},
-                        {"type": "image_url", "image_url": {"url": _MODEL_TEST_IMAGE_URL}},
-                    ],
-                }
-            ],
-            "tools": [_model_test_tool()],
-        }
-    probes["tools"] = {"messages": [message], "tools": [_model_test_tool()]}
-    for level in model.reasoning_levels:
-        probes["reasoning/" + level] = {
-            "messages": [message],
-            "tools": [_model_test_tool()],
-            "reasoning_effort": level,
-        }
+    message: dict[str, Any] = {"role": "user", "content": _model_test_prompt(with_image=False)}
+    probes = {}
+    for capability in model_probe_capabilities(model):
+        prompt = message
+        if capability == "vision":
+            prompt = {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": _model_test_prompt(with_image=True)},
+                    {"type": "image_url", "image_url": {"url": _MODEL_TEST_IMAGE_URL}},
+                ],
+            }
+        inputs: dict[str, Any] = {"messages": [prompt], "tools": [_model_test_tool()]}
+        if capability.startswith("reasoning/"):
+            inputs["reasoning_effort"] = capability.removeprefix("reasoning/")
+        probes[capability] = inputs
     return probes
 
 

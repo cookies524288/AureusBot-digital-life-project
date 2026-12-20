@@ -137,6 +137,15 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const matches = useMemo(() => searchDestinations(full ? inventory : fields, search, full), [fields, inventory, full, search])
   const count = Object.keys(draft.raw).length
   const editor = runtimeEditor(client, draftKey, fields)
+  const reviewing = Boolean(reviewEdits || discardConfirm || restoreTarget || review || busy)
+  useEffect(() => {
+    if (!reviewing) return
+    editor.pause()
+    return () => {
+      const latest = editor.read()
+      if (latest && Object.keys(latest.raw).length) editor.schedule(latest, false)
+    }
+  }, [reviewing, client, draftKey])
   const changedFields = fields.filter(field => field.key in draft.values)
   const confirmation = data && changedFields.some(field => draft.reviewKeys?.includes(field.key) || requiresReview(field, draft.values[field.key], data))
   const saving = Boolean(draft.pending)
@@ -442,7 +451,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
                     {sections.map(([group, { normal, advanced }]) => <section key={group} className="cfg-topic" aria-label={group}>
                       <h4>{group}</h4>
                       {selected === 'body' && <BodyTopic keys={normal.map(field => field.key)} fields={fields}
-                        pending={data.pending_runtime ?? {}} locate={locate} />}
+                        pending={data.pending_runtime ?? {}} roleplay={data.roleplay_mode} locate={locate} />}
                       {group === '网页登录与保护' && <p>按填写值，每个来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次，锁定 {String(value('web.login_lockout_seconds'))} 秒。成功登录会清空该来源的失败记录。</p>}
                       {group === '器官调用保护' && <p>{value('safety.runaway_guard_enabled')
                         ? `按填写值，每个器官单独限频。连续失败 ${value('safety.max_consecutive_failures')} 次后，该器官暂停 ${value('safety.failure_pause_seconds')} 秒。`

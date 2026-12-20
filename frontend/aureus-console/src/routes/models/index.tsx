@@ -14,7 +14,9 @@ import { ModelAction } from './model-action'
 import { ModelsReadbackError, modelsOptions, queueModelsEdit, removeModelEntry,
   saveModel, type Model, type ModelsEdit, type ModelsView, type Provider } from './models-data'
 import { ProviderEditor } from './provider-editor'
-import { ProbeNotices, useModelProbes } from './probes'
+import { bindingState } from '../organs/organ-data'
+import { affectedRoutes, removalMessage } from './route-impact'
+import { ProbeNotices, ProbePlan, useModelProbes } from './probes'
 import './models.css'
 
 type Draft = { view: ModelsView } & ({ type: 'provider'; before?: Provider } | { type: 'model'; before?: Model })
@@ -52,10 +54,12 @@ export default function ModelsPage() {
   const [readback, setReadback] = useState(false)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('model') ?? '')
   const [kind, setKind] = useState('')
   const compact = useCompactViewport()
-  const { notices, dismiss, probe, isPending } = useModelProbes(Boolean(data))
+  const probes = useModelProbes(Boolean(data))
+  const { notices, dismiss, probe, isPending } = probes
+  const [undo, setUndo] = useState<{ before: Model; saved: ModelsView }>()
   useEffect(() => {
     if (!denied) return
     setDraft(undefined); setRemove(undefined)
@@ -82,7 +86,7 @@ export default function ModelsPage() {
     } catch (failure) { if (getAuth() === session) setError(message(failure)) }
   }
 
-  async function save(view: ModelsView, edit: ModelsEdit, success: string) {
+  async function save(view: ModelsView, edit: ModelsEdit, success: string, undoModel?: Model) {
     const session = getAuth()
     if (submitting.current || readback || denied) return
     submitting.current = true
@@ -92,6 +96,7 @@ export default function ModelsPage() {
       if (getAuth() !== session) return
       setDraft(undefined); setRemove(undefined)
       setSaved(result.reply.changed)
+      setUndo(undoModel ? { before: undoModel, saved: result.data } : undefined)
       void client.invalidateQueries({ queryKey: queryKeys.overview })
       pushToast(result.reply.changed ? success + (result.reply.restart_required ? '重启后生效。' : '已即时生效。') : '模型配置没有变化。', 'ok')
     } catch (failure) {
@@ -105,10 +110,31 @@ export default function ModelsPage() {
     }
   }
 
+  function plan(view: ModelsView, model: Model) {
+    const provider = view.config.providers.find(item => item.name === model.provider)!
+    return <ProbePlan model={model} provider={provider} plan={view.probe_capabilities[model.name]} probes={probes} blocked={saving || readback} />
+  }
+
+  function routeSummary(view: ModelsView, model: Model) {
+    const routes = affectedRoutes(view, [model.name])
+    const provider = view.config.providers.find(item => item.name === model.provider)!
+    const key = provider.api_key_env ?? provider.api_key_ref
+    return <div className="models-impact">
+      <span>{key ? view.key_status[key] ? '已找到密钥' : '缺少密钥' : '未使用密钥'}</span>
+      {!routes.length && <p>未绑定器官</p>}
+      {routes.map(route => <p key={route.name}>
+        <a href={`/organs?organ=${encodeURIComponent(route.name)}`}>{route.label}</a>
+        {' · '}{bindingState(view, route.name, model.name) || '本地可用'}
+        {view.applied_organs && (view.applied_organs.includes(route.name) ? ' · 器官运行中' : ' · 器官未接管')}
+        <br />停用或删除后 · {route.after}
+      </p>)}
+    </div>
+  }
+
   function usageSwitch(view: ModelsView, model: Model) {
     return <Switch aria-label={`启用模型 ${model.name}`} checked={model.enabled} disabled={saving || readback}
       onChange={event => void save(view, saveModel(model, { ...model, enabled: event.target.checked }),
-        event.target.checked ? '模型已启用。' : '模型已停用。')} />
+        event.target.checked ? '模型已启用。' : '模型已停用。', model)} />
   }
 
   return <section className="models-page" aria-labelledby="models-title">
@@ -120,6 +146,13 @@ export default function ModelsPage() {
       <Button type="button" disabled={resource.isFetching || saving} onClick={() => void refresh()}>重新读取模型配置</Button></div>}
     {error && !draft && <p role="alert" className="console-error">{error}</p>}
     {data && <>
+      <Inline>
+        <a href="/organs">按功能查看模型分工</a>
+        <span>本地路线按已保存的顺序、启用状态与能力判断，未验证密钥或服务可用性。</span>
+        {undo && <Button disabled={saving || readback} onClick={() => void save(undo.saved,
+          saveModel(undo.saved.config.models.find(model => model.name === undo.before.name), undo.before),
+          '已撤销模型开关修改。')}>撤销模型开关修改</Button>}
+      </Inline>
       <ProbeNotices notices={notices} dismiss={dismiss} />
       <div className="models-library" aria-label="模型厂商与模型">
         <aside className="ui-card models-vendors" aria-label="模型厂商">
@@ -148,7 +181,7 @@ export default function ModelsPage() {
             </Select>
             <Inline className="models-toolbar-actions">
               <Button type="button" disabled={!provider || saving || readback || isPending('provider', activeFilter)} aria-busy={isPending('provider', activeFilter)}
-                onClick={() => provider && void probe('provider', provider.name)}>网络测速</Button>
+                onClick={() => provider && void probe(provider)}>测试地址</Button>
               <Button type="button" disabled={!provider || saving || readback} onClick={() => provider && open({ type: 'provider', before: provider, view: data })}>编辑厂商</Button>
               <Button type="button" variant="primary" className="models-add-model" disabled={saving || readback || !data.config.providers.length}
                 title={data.config.providers.length ? undefined : '先添加厂商'}
@@ -156,6 +189,8 @@ export default function ModelsPage() {
               {!data.config.providers.length && <span className="models-add-hint">先添加厂商</span>}
             </Inline>
           </div>
+          {provider && <p>测试地址向 {provider.name} 的服务地址发送一次不带密钥的 HEAD 请求。收到 HTTP 响应只表示地址可达。</p>}
+          <p>闪电按钮会向该模型的厂商发送列出的合成测试请求。可能产生费用，计入全站用量。请求数为估计值。可在每项之间暂停。</p>
           {!compact ? <div className="ui-panel models-table-wrap"><table className="models-table" aria-label="模型列表">
             <thead><tr><th>使用</th><th>模型名称</th><th>模型标识符</th><th>模型厂商</th><th>视觉</th><th>默认输入</th><th>默认输出</th><th>操作</th></tr></thead>
             <tbody>{models.map(model => <tr key={model.name}>
@@ -163,14 +198,14 @@ export default function ModelsPage() {
               <td><div className="models-row-name" title={model.name}><span className="models-row-name-text">{model.name}</span>
                 {!model.enabled && <span className="models-disabled">已停用</span>}</div>
                 {model.price_periods.length > 0 && <div className="models-periods">{model.price_periods.length} 个价格时段</div>}</td>
-              <td className="models-identifier" title={model.identifier}>{model.identifier}</td><td className="models-row-provider" title={model.provider}>{model.provider}</td>
+              <td className="models-identifier" title={model.identifier}>{model.identifier}{routeSummary(data, model)}</td><td className="models-row-provider" title={model.provider}>{model.provider}{plan(data, model)}</td>
               <td className="models-center"><span className={`models-vision${model.vision ? ' is-enabled' : ''}`}
                 role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></td>
               <td className="models-price">{model.price_in == null ? '未知' : `¥${model.price_in}/M`}</td>
               <td className="models-price">{model.price_out == null ? '未知' : `¥${model.price_out}/M`}</td>
               <td><Inline className="models-icon-actions" gap="xs" justify="end" wrap={false}>
-                <ModelAction action="测速" model={model.name} disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
-                  onClick={() => void probe('model', model.name)} />
+                <ModelAction action="测试能力" model={model.name} disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
+                  onClick={() => void probe(data.config.providers.find(item => item.name === model.provider)!, { model, plan: data.probe_capabilities[model.name] })} />
                 <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
                 <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
               </Inline></td>
@@ -180,11 +215,13 @@ export default function ModelsPage() {
             <div className="models-model-card-head"><h3>{model.name}</h3>
               <Field label="使用">{usageSwitch(data, model)}</Field></div>
             <p>{model.provider} · {model.identifier}</p><div className="models-model-meta">{kindLabels[model.kind]}<span className="models-vision-status">视觉<span className={`models-vision${model.vision ? ' is-enabled' : ''}`} role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></span>{!model.enabled && <span>已停用</span>}</div>
+            {routeSummary(data, model)}
+            {plan(data, model)}
             <div className="models-model-prices"><span>输入 {model.price_in == null ? '未知' : `¥${model.price_in}/M`}</span>
               <span>输出 {model.price_out == null ? '未知' : `¥${model.price_out}/M`}</span></div>
             <Inline className="models-icon-actions" gap="xs" justify="end" wrap={false}>
-              <ModelAction action="测速" model={model.name} disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
-                onClick={() => void probe('model', model.name)} />
+              <ModelAction action="测试能力" model={model.name} disabled={saving || readback || isPending('model', model.name)} aria-busy={isPending('model', model.name)}
+                onClick={() => void probe(data.config.providers.find(item => item.name === model.provider)!, { model, plan: data.probe_capabilities[model.name] })} />
               <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
               <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
             </Inline>
@@ -201,7 +238,7 @@ export default function ModelsPage() {
         onReread: () => void refresh(), onSave: (edit: ModelsEdit, success: string) => void save(draft.view, edit, success) }
       return draft.type === 'provider' ? <ProviderEditor {...props} before={draft.before} /> : <ModelEditor {...props} before={draft.before} />
     })()}
-    {remove && data && <ModelConfirmDialog message={`确定要删除模型「${remove.model.name}」吗？`}
+    {remove && data && <ModelConfirmDialog message={`确定要删除模型「${remove.model.name}」吗？${removalMessage(remove.view, [remove.model.name])}`}
       onCancel={() => setRemove(undefined)}
       onConfirm={() => {
         const target = remove

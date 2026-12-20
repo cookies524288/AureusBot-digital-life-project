@@ -483,8 +483,9 @@ async def test_unconfirmed_owner_private_message_gets_no_profile(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("legacy_limit", [1, 20])
+@pytest.mark.parametrize("search", [True, False])
 async def test_local_user_brief_respects_profile_switch(
-    env: MemoryEnv, enabled: bool, legacy_limit: int
+    env: MemoryEnv, enabled: bool, legacy_limit: int, search: bool
 ) -> None:
     env.people.publish_history(
         [
@@ -501,7 +502,11 @@ async def test_local_user_brief_respects_profile_switch(
     env.organs.keywords = None
     rig = env.build(
         MemoryConfig.model_validate(
-            {"heuristic_profile_max_results": int(enabled), "max_results": legacy_limit}
+            {
+                "heuristic_profile_max_results": int(enabled),
+                "max_results": legacy_limit,
+                "recall_enabled": search,
+            }
         )
     )
     await env.exchange(rig, content="早啊")
@@ -594,3 +599,48 @@ async def test_reply_only_profile_until_adoption(
     if when == "after":
         publish("新画像")
     assert bool(env.sent) is (when in {"after", "other"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enabled", "recall", "automatic", "personal", "mixed", "expected"),
+    [
+        (True, True, True, False, False, "completed"),
+        (True, True, False, False, False, "skipped"),
+        (True, True, False, True, False, "completed"),
+        (True, True, False, True, True, "skipped"),
+        (True, False, False, True, False, "skipped"),
+        (False, True, True, True, False, "skipped"),
+    ],
+)
+async def test_reply_search_mode_respects_personal_cues_and_mixed_speakers(
+    env: MemoryEnv,
+    enabled: bool,
+    recall: bool,
+    automatic: bool,
+    personal: bool,
+    mixed: bool,
+    expected: str,
+) -> None:
+    rig = env.build(
+        MemoryConfig(enabled=enabled, recall_enabled=recall, heuristic_recall_enabled=automatic)
+    )
+    key = ConversationKey("terminal", "", "local", "local"), VisibilityScope.USER_ONLY
+    owner = env.people.find("terminal", "local")
+    assert owner is not None
+    current = TimelineRecord(
+        id=2,
+        metadata={"person_id": owner.id},
+        timestamp=env.clock.now(),
+        actor_type=ActorType.USER,
+        actor_id="local",
+        event_type="message",
+        content="记得我喜欢什么吗？" if personal else "说说月球。",
+        visibility=VisibilityScope.USER_ONLY,
+    )
+    previous = current.model_copy(update={"id": 1, "actor_id": "other" if mixed else "local"})
+    result = await rig._conversation.recall._load_heuristic(
+        ("月球",), (previous, current), key, (1, 2), None, False
+    )
+    assert result.lookup == expected
+    assert bool(env.index.searches) is (expected == "completed")

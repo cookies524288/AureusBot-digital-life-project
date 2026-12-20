@@ -507,6 +507,7 @@ export interface components {
       "removed": boolean;
     };
     "RestoreLockRequest": {
+      "expected_locks"?: (components["schemas"]["LocksRequest"]) | (null);
       "layer": components["schemas"]["IdentityLayer"];
     };
     "RobotChange": {
@@ -531,6 +532,7 @@ export interface components {
       "protected_resets"?: Array<string>;
       "readonly": Array<string>;
       "retention_warnings"?: Record<string, string>;
+      "roleplay_mode"?: boolean;
       "schema": components["schemas"]["RuntimeSchemaNode"];
     };
     "RuntimeEditResponse": {
@@ -591,6 +593,10 @@ export interface components {
       "scope": string;
     };
     "SessionLearningBody": {
+      "learning_enabled": boolean;
+    };
+    "SessionLearningUpdate": {
+      "expected"?: (boolean) | (null);
       "learning_enabled": boolean;
     };
     "SessionStatusResponse": {
@@ -716,12 +722,15 @@ export interface components {
       "verified": true;
     };
     "VitalSignsSnapshot": {
+      "daily_quota"?: (number) | (null);
       "expression_pace"?: (number) | (null);
       "flow_high"?: boolean;
       "flow_level"?: (number) | (null);
       "global_boredom"?: (number) | (null);
       "global_boredom_high"?: boolean;
       "last_boredom_relief"?: (string) | (null);
+      "month_remaining"?: (number) | (null);
+      "optional_ceiling"?: (number) | (null);
     };
     "_Confirmation": {
       "password": string;
@@ -1907,7 +1916,7 @@ export interface ApiEndpoints {
     path: {
       "scope_key": string;
     };
-    body: components["schemas"]["SessionLearningBody"];
+    body: components["schemas"]["SessionLearningUpdate"];
     bodyContent: "application/json";
     response: components["schemas"]["SessionLearningBody"];
     responseContent: "application/json";

@@ -3,6 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { bindOrgan, ModelsConflict, ModelsReadbackError, modelsKey, queueModelsEdit, removeModelEntry, saveModel, saveProvider,
   type Model, type ModelsConfig, type Provider } from './models-data'
 
+import { affectedRoutes, removalMessage, routeParameters } from './route-impact'
+import { failedChecks } from './probes'
+
 vi.mock('../../lib/auth', () => {
   const session = { mode: 'ready' }
   return { getAuth: () => session }
@@ -113,4 +116,31 @@ test('抽屉打开后页面已刷新，旧绑定或旧温度不能覆盖新值�
   puts[0].reply()
   await save
   client.clear()
+})
+
+
+test('测试按声明的能力逐项进行，重试只包含失败检查', () => {
+  const check = { sent: true, input: {}, reply: 'ok', capability: 'text' }
+  expect(failedChecks({ checks: [check, { ...check, capability: 'tools', sent: false, error: '未发送' },
+    { ...check, capability: 'vision', error: '失败' }] })).toEqual(['tools', 'vision'])
+})
+
+test('多条路线保持顺序，删除最后一条可用路线时明确影响', () => {
+  const config = structuredClone(base)
+  const view = { config, eligible_models: { fixture: ['before', 'second', 'third'] } }
+  config.models[0].vision = true
+  config.models.push({ ...model, name: 'second' }, { ...model, name: 'third' },
+    { ...model, name: 'unused' }, { ...model, name: 'disabled', enabled: false })
+  config.organs.fixture.models = ['before', 'third', 'missing', 'disabled', 'second']
+  expect(affectedRoutes(view, ['before'])[0].after).toBe('third → second（失去视觉）')
+  expect(affectedRoutes(view, ['unused'])).toEqual([])
+  expect(removalMessage(view, ['before', 'third', 'second'])).toContain('无可用路线')
+  expect(config.organs.fixture.models).toEqual(['before', 'third', 'missing', 'disabled', 'second'])
+})
+
+test('器官的零温度和不发送思考参数优先，继承时使用模型值', () => {
+  const chat = { ...model, extra_params: { reasoning_effort: 'high' }, temperature: 0.7, max_tokens: 100 }
+  expect(routeParameters(base.organs.fixture, chat)).toContain('温度 0.7（模型） · 回复上限 100（模型） · 思考 高（模型）')
+  const explicit = { ...base.organs.fixture, temperature: 0, reasoning_effort: 'default' }
+  expect(routeParameters(explicit, chat)).toContain('温度 0（器官） · 回复上限 100（模型） · 思考 不发送（器官指定）')
 })

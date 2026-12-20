@@ -80,8 +80,8 @@ describe('人设数据契约', () => {
 
   it('锁定卡保留三个可访问的原生复选框和对应开关轨道', () => {
     const noop = () => undefined
-    const html = renderToStaticMarkup(<LockEditor values={settings.locks} changed={false}
-      onChange={noop} onRestore={noop} onSave={noop} />)
+    const html = renderToStaticMarkup(<LockEditor values={settings.locks}
+      onChange={noop} onRestore={noop} onRetry={noop} onDiscard={noop} onUndo={noop} />)
     expect(html.match(/<input[^>]+type="checkbox"/g)).toHaveLength(3)
     expect(html).toContain('aria-label="锁定可变人格"')
     expect(html).toContain('aria-label="锁定行为风格"')

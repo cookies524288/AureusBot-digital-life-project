@@ -178,6 +178,10 @@ def test_learning_patch_only_changes_selected_session(
             assert store.snapshot(scope)[0] == expected
             assert not store.enabled(scope)
             assert store.learning_enabled(scope)
+            stale = client.patch(
+                endpoint, headers=origin, json={"learning_enabled": False, "expected": False}
+            )
+            assert stale.status_code == 409 and store.learning_enabled(scope)
 
             for kind in ("expression", "jargon"):
                 rows = client.get(f"/api/webui/{kind}/chats").raise_for_status().json()["data"]

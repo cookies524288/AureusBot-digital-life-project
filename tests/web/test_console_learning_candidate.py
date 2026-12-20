@@ -202,7 +202,7 @@ await wait(() => current(1) && control() &&
 const params = list('expression');
 if (params.get('page') !== '1' || params.get('search') !== 'abc' ||
     params.get('sort_by') !== 'created' || button('取消选择') || control().checked ||
-    !text('本会话学习开关')) throw Error('Expression scope');
+    !text('允许学习表达与黑话')) throw Error('Expression scope');
 f.delay = true;
 control().click();
 await wait(() => f.resume && control().disabled, '写入时禁用开关');
@@ -225,6 +225,11 @@ items()[1].click();
 await wait(() => current(1) && control()?.checked && list('jargon').get('session_id') === f.web &&
   !button('清除选择'), '黑话沿用学习授权');
 f.delay = false;
+control().click();
+await wait(() => !control()?.checked && button('撤销学习授权变更'), '关闭并提供撤销');
+button('撤销学习授权变更').click();
+await wait(() => control()?.checked && !control().disabled && text('当前来源受限'),
+  '撤销恢复授权，不放开来源');
 f.reject = true;
 control().click();
 await wait(() => text('合成保存失败') && control().checked && !control().disabled, '保留原值');
@@ -241,8 +246,8 @@ items()[0].click();
 await wait(() => current(0) && !control() && !list('jargon').has('session_id'), '恢复全部聊天');
 if (f.paths.some(url => /groups|disable-language/.test(url.pathname)))
   throw Error('Obsolete request');
-const expected = [true,false,false].map(value =>
-  ['/api/sessions/' + f.settings + '/settings', 'PATCH', {learning_enabled:value}]);
+const expected = [true,false,true,false,false].map(value =>
+  ['/api/sessions/' + f.settings + '/settings', 'PATCH', {learning_enabled:value,expected:!value}]);
 if (JSON.stringify(f.writes) !== JSON.stringify(expected))
   throw Error('Unexpected permission writes');
 """,

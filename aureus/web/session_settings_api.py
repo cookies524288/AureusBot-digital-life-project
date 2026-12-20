@@ -45,6 +45,12 @@ class SessionLearningBody(BaseModel):
     learning_enabled: bool
 
 
+class SessionLearningUpdate(SessionLearningBody):
+    """An optional precondition for independent opt-in changes and undo."""
+
+    expected: bool | None = None
+
+
 class ModerationBody(BaseModel):
     """Explicit, snapshot-bound authorization for a single QQ group."""
 
@@ -197,7 +203,7 @@ def register_session_settings_routes(
     @app.patch("/api/sessions/{scope_key}/settings")
     async def update_learning(
         scope_key: str,
-        body: SessionLearningBody,
+        body: SessionLearningUpdate,
         request: Request,
         token: Annotated[str, Depends(ready)],
     ) -> SessionLearningBody:
@@ -205,11 +211,16 @@ def register_session_settings_routes(
         key = get_key(scope_key)
 
         async def apply_learning() -> None:
-            await service.set_learning_enabled(scope_key, body.learning_enabled)
+            await service.set_learning_enabled(
+                scope_key, body.learning_enabled, expected=body.expected
+            )
             on_change(key)
 
-        await bridge.call(apply_learning, name="session_settings.update_learning")
-        return body
+        try:
+            await bridge.call(apply_learning, name="session_settings.update_learning")
+        except SessionConflictError as error:
+            raise HTTPException(409, str(error)) from error
+        return SessionLearningBody(learning_enabled=body.learning_enabled)
 
     @app.post("/api/sessions/{scope_key}/notes")
     async def add(

@@ -227,3 +227,14 @@
   .models-extra-row .models-extra-value { grid-column: 1 / -1; }
   .models-extra-row > button:last-child { grid-column: 3; grid-row: 1; justify-self: end; }
 }
+
+.models-impact, .models-probe-plan {
+  margin-block-start: var(--space-xs);
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.5;
+}
+.models-impact p, .models-probe-plan p { margin: var(--space-2xs) 0; }
+.models-probe-plan summary { cursor: pointer; }

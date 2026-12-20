@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { apiData, jsonPost } from '../../lib/api'
 import { runActiveRequest } from '../../lib/wait'
 import { NoticeCard } from '../../notices/NoticeCard'
-import type { ModelKind } from './models-data'
+import { sameModelsValue, type Model, type ModelKind, type Provider } from './models-data'
 
 const capabilities: Record<string, string> = {
   text: '文本', vision: '视觉', tools: '工具调用', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录', reranker: '重排序',
@@ -25,19 +25,38 @@ type Check = { capability: string; input: Input; reply: string; sent: boolean; e
 export type ModelReport = { model: string; provider: string; kind: ModelKind; checks: Check[]; latency_ms?: number | null }
 type Notice = { id: number; probe: ProbeKind; title: string; summary: string; failed: boolean; report?: ModelReport }
 
+const checkLabel = (key: string) => capabilities[key] ?? '思考·' + (reasoningLabels[key.slice(10)] ?? key.slice(10))
+type Run = { provider: Provider; model: Model; checks: Check[]; pending: string[]; paused: boolean; error?: string }
+export function failedChecks(run: Pick<Run, 'checks'>) {
+  return run.checks.filter(item => item.error || !item.sent).map(item => item.capability)
+}
+
 export function useModelProbes(allowed: boolean) {
   const [notices, setNotices] = useState<Notice[]>([])
   const [pending, setPending] = useState<string[]>([])
+  const [runs, setRuns] = useState(new Map<string, Run>())
   const requests = useRef(new Map<string, AbortController>())
+  const pauses = useRef(new Set<string>())
   const sequence = useRef(0)
   const dismiss = useCallback((id: number) => setNotices(current => current.filter(notice => notice.id !== id)), [])
   useEffect(() => {
     const running = requests.current
-    if (!allowed) { setNotices([]); setPending([]) }
+    if (!allowed) { setNotices([]); setPending([]); setRuns(new Map()) }
     return () => { for (const request of running.values()) request.abort(); running.clear() }
   }, [allowed])
 
-  async function probe(kind: ProbeKind, name: string) {
+  function progress(run: Run) {
+    setRuns(current => new Map(current).set(run.model.name, run))
+  }
+  function pause(run: Run) {
+    pauses.current.add(run.model.name)
+    progress({ ...run, paused: true })
+  }
+
+  async function probe(provider: Provider, target?: { model: Model; plan: string[] }, resume?: Run) {
+    const model = target?.model
+    const kind = model ? 'model' : 'provider'
+    const name = model?.name ?? provider.name
     const key = `${kind}:${name}`
     if (!allowed || requests.current.has(key)) return
     const request = new AbortController()
@@ -49,25 +68,46 @@ export function useModelProbes(allowed: boolean) {
       setNotices(current => current.some(notice => notice.title === next.title && notice.summary === next.summary
         && notice.failed === next.failed) ? current : [...current, { id, probe: kind, ...next }])
     }
+    let run: Run | undefined
     try {
-      if (kind === 'provider') {
+      if (!model) {
         const reply = await runActiveRequest(() => apiData<{ latency_ms: number; status: number }>('/api/models/provider-test', {
-          ...jsonPost({ provider: name }), signal: request.signal,
+          ...jsonPost({ provider: name, expected_provider: provider }), signal: request.signal,
         }))
-        publish({ title: '模型厂商网络测试', summary: `${name} · ${reply.latency_ms} ms`, failed: false })
-      } else {
-        const report = await runActiveRequest(() => apiData<ModelReport>('/api/models/test', {
-          ...jsonPost({ model: name }), signal: request.signal,
-        }))
-        const passed = report.checks.filter(check => !check.error).length
-        const failed = passed !== report.checks.length
-        const delay = report.latency_ms == null ? '' : ` · ${latencyLabels[report.kind]} ${report.latency_ms} ms`
-        publish({ title: failed ? `模型测试 ${passed}/${report.checks.length} 通过` : '模型测试通过',
-          summary: `${report.model} · ${report.provider}${delay}`, failed, report })
+        publish({ title: '地址可达', summary: `${name} · ${reply.latency_ms} ms · HTTP ${reply.status}，未验证密钥或推理能力。`, failed: false })
+        return
       }
+      const plan = target.plan
+      pauses.current.delete(name)
+      run = { model, provider, checks: resume?.checks ?? [], paused: false,
+        pending: resume ? resume.pending.length ? resume.pending : failedChecks(resume) : plan }
+      progress(run)
+      while (run.pending.length && !request.signal.aborted) {
+        const capability: string = run.pending[0]
+        const result = await runActiveRequest(() => apiData<ModelReport>('/api/models/test', {
+          ...jsonPost({ model: name, capability, expected_provider: provider, expected_model: model }), signal: request.signal,
+        }))
+        if (request.signal.aborted) return
+        const check = result.checks[0]
+        if (result.checks.length !== 1 || check.capability !== capability) throw new Error('测试回执与请求不符，已停止。')
+        const checks: Check[] = [...run.checks.filter(item => item.capability !== capability), check]
+        run = { ...run, checks, pending: run.pending.slice(1), paused: pauses.current.has(name) }
+        progress(run)
+        if (run.paused && run.pending.length) return
+      }
+      const checks = plan.flatMap(key => run!.checks.filter(item => item.capability === key))
+      const report = { model: name, provider: provider.name, kind: model.kind, checks, latency_ms: checks[0]?.latency_ms }
+      const passed = checks.length - failedChecks(run).length
+      const failed = passed !== checks.length
+      const delay = report.latency_ms == null ? '' : ` · ${latencyLabels[report.kind]} ${report.latency_ms} ms`
+      publish({ title: failed ? `模型测试 ${passed}/${checks.length} 通过` : '模型测试通过',
+        summary: `${name} · ${provider.name}${delay}`, failed, report })
     } catch (failure) {
-      publish({ title: kind === 'provider' ? '模型厂商网络测试失败' : '模型测试失败',
-        summary: `${name} · ${failure instanceof Error ? failure.message : '请求失败。'}`, failed: true })
+      if (request.signal.aborted) return
+      const error = failure instanceof Error ? failure.message : '请求失败。'
+      if (run) progress({ ...run, paused: true, error })
+      publish({ title: kind === 'provider' ? '地址测试失败' : '模型测试失败',
+        summary: `${name} · ${error}`, failed: true })
     } finally {
       if (requests.current.get(key) === request) {
         requests.current.delete(key)
@@ -75,7 +115,30 @@ export function useModelProbes(allowed: boolean) {
       }
     }
   }
-  return { notices, dismiss, probe, isPending: (kind: ProbeKind, name: string) => pending.includes(`${kind}:${name}`) }
+  return { notices, dismiss, probe, pause, runs, isPending: (kind: ProbeKind, name: string) => pending.includes(`${kind}:${name}`) }
+}
+
+export function ProbePlan({ model, provider, probes, blocked, plan }: {
+  model: Model; provider: Provider; plan: string[]; probes: ReturnType<typeof useModelProbes>; blocked: boolean
+}) {
+  const run = probes.runs.get(model.name)
+  const active = probes.isPending('model', model.name)
+  const current = run && sameModelsValue(model, run.model) && sameModelsValue(provider, run.provider)
+  const failed = run ? failedChecks(run) : []
+  return <div className="models-probe-plan">
+    <span>测试约 {plan.length} 次，可能收费。{plan.map(checkLabel).join('、')}</span>
+    {run && !current && <p>目标已变更，旧测试不能续跑。</p>}
+    {run && current && <>
+      <p role="status">{active ? run.paused ? '当前项结束后暂停' : '测试中' : run.pending.length ? '已暂停' : '已结束'} · 已发 {run.checks.filter(check => check.sent).length} · 未发 {run.checks.filter(check => !check.sent).length} · 失败 {failed.length} · 待测 {run.pending.length}</p>
+      {!!run.checks.length && <details><summary>各项结果</summary>
+        {run.checks.map(check => <p key={check.capability}>{checkLabel(check.capability)} · {check.sent ? '已发' : '未发'} · {check.error ?? '通过'}</p>)}
+      </details>}
+      {run.error && <p>未收到本项有效回执，请核对目标和用量。再次请求可能收费。</p>}
+      {active && run.pending.length > 1 && <Button type="button" size="sm" disabled={run.paused} onClick={() => probes.pause(run)}>暂停后续测试</Button>}
+      {!active && (!!run.pending.length || !!failed.length) && <Button type="button" size="sm" disabled={blocked}
+        onClick={() => void probes.probe(provider, { model, plan }, run)}>{run.pending.length ? '继续测试' : '仅重试失败项'}（{run.pending.length || failed.length} 项）</Button>}
+    </>}
+  </div>
 }
 
 function inputLines(input: Input) {
@@ -118,7 +181,7 @@ function ProbeDetails({ report, onClose }: { report: ModelReport; onClose: () =>
   }, [])
   return <dialog closedby="any" className="ui-dialog models-editor" ref={dialog} aria-labelledby={title} onCancel={event => { event.preventDefault(); onClose() }}>
     <div className="ui-dialog-head">
-      <h2 id={title}>测速详情 · {report.model} · {report.provider}</h2>
+      <h2 id={title}>能力测试详情 · {report.model} · {report.provider}</h2>
     </div>
     <div className="ui-dialog-body">
       {report.checks.map(check => <section className="ui-card models-card" key={check.capability}>

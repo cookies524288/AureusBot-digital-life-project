@@ -29,6 +29,7 @@ export interface Draft {
 export const emptyDraft = (): Draft => ({ raw: {}, values: {}, errors: {}, expected: {} })
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 export const EDIT_DELAY = 500
+const timers = new WeakMap<QueryClient, Map<DraftKey, ReturnType<typeof setTimeout>>>()
 
 export function removeFields(draft: Draft, keys: string[]) {
   const next = { ...draft, raw: { ...draft.raw }, values: { ...draft.values },
@@ -101,7 +102,13 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
   const read = () => client.getQueryData<Draft>(draftKey)
   const write = (draft: Draft) => client.setQueryData(draftKey, draft)
   const options = { ...configOptions, staleTime: 0 }
+  function pause() {
+    const scheduled = timers.get(client)
+    clearTimeout(scheduled?.get(draftKey))
+    scheduled?.delete(draftKey)
+  }
   function schedule(next: Draft, immediate: boolean, changed?: string[]) {
+    pause()
     const scheduled = write(next)
     if (next.pending || next.failed) return
     const flush = () => {
@@ -113,12 +120,20 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
       else if (immediate && eligible.length) schedule(next, false)
     }
     if (immediate) flush()
-    else setTimeout(flush, EDIT_DELAY)
+    else {
+      const scheduled = timers.get(client) ?? new Map<DraftKey, ReturnType<typeof setTimeout>>()
+      timers.set(client, scheduled)
+      scheduled.set(draftKey, setTimeout(() => {
+        scheduled.delete(draftKey)
+        flush()
+      }, EDIT_DELAY))
+    }
   }
 
   async function save(keys: string[], password?: string, confirmRetention = false) {
     const draft = read()
     if (!current() || !draft || draft.pending || !keys.length) return
+    pause()
     const sent = Object.fromEntries(keys.map(key => [key, draft.values[key]]))
     const expected = Object.fromEntries(keys.map(key => [key, draft.expected[key]]))
     write({ ...draft, pending: keys, failed: undefined, receipt: undefined })
@@ -160,5 +175,5 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
       write({ ...latest, pending: undefined, failed: prefix + configError(failure) })
     }
   }
-  return { read, write, save, schedule }
+  return { read, write, save, schedule, pause }
 }

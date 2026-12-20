@@ -1,4 +1,5 @@
 import { Button, Grid, Inline, Input, Select, Textarea, Switch } from '../../ui'
+import { useEffect } from 'react'
 import type { FormEvent } from 'react'
 
 import { genders, growthKeys, growthLayers, type Account, type OwnerGrant, type BaselineFields, type GrowthLayer, type PersonaVersion } from './persona-data'
@@ -34,20 +35,27 @@ export function LayerEditor({ layer, value, changed, history, onChange, onSave, 
   </section>
 }
 
-export function LockEditor({ values, changed, onChange, onRestore, onSave }: {
-  values: Record<GrowthLayer, boolean>; changed: boolean
-  onChange: (layer: GrowthLayer, checked: boolean) => void; onRestore: (layer: GrowthLayer) => void; onSave: () => void
+export function LockEditor({ values, drafts, onChange, onRestore, onRetry, onDiscard, undo, onUndo }: {
+  values: Record<GrowthLayer, boolean>; drafts?: Partial<Record<GrowthLayer, boolean>>
+  onChange: (layer: GrowthLayer, checked: boolean) => void; onRestore: (layer: GrowthLayer) => void
+  onRetry: (layer: GrowthLayer) => void; onDiscard: (layer: GrowthLayer) => void; undo?: { layer: GrowthLayer; before: boolean }
+  onUndo: (layer: GrowthLayer, before: boolean) => void
 }) {
   return <section className="console-page-card persona-lock-card">
     <h2>锁定</h2>
+    <p>修改自动保存。锁定只阻止自主成长修改这一层，你仍能手动编辑和回退。恢复默认会解除该层锁定。</p>
     {growthKeys.map(layer => <div className="persona-lock-row" key={layer}>
       <span className="persona-lock-label">锁定{growthLayers[layer]}</span>
-      <Inline className="persona-lock-controls" wrap={false}>
-        <Switch  aria-label={`锁定${growthLayers[layer]}`} checked={values[layer]} onChange={event => onChange(layer, event.target.checked)} />
+      <Inline className="persona-lock-controls">
+        <Switch aria-label={`锁定${growthLayers[layer]}`} checked={values[layer]} onChange={event => onChange(layer, event.target.checked)} />
         <Button type="button" size="sm" aria-label={`锁定${growthLayers[layer]}：恢复默认`} onClick={() => onRestore(layer)}>恢复默认</Button>
+        {drafts?.[layer] !== undefined ? <>
+          <span>等待保存</span>
+          <Button type="button" size="sm" onClick={() => onRetry(layer)}>重试保存</Button>
+          <Button type="button" size="sm" onClick={() => onDiscard(layer)}>放弃修改</Button>
+        </> : undo?.layer === layer && <Button type="button" size="sm" onClick={() => onUndo(layer, undo.before)}>撤销锁定修改</Button>}
       </Inline>
     </div>)}
-    <Inline className="persona-actions" justify="end" align="end"><Button type="button" variant="primary" className="persona-save" disabled={!changed} onClick={onSave}>保存锁定</Button></Inline>
   </section>
 }
 
@@ -56,6 +64,9 @@ const grantLabels = { internal: '本机通道', profile: '手动填写', verifie
 function OwnerAccounts({ grants, changed, onRevoke }: {
   grants: OwnerGrant[]; changed: boolean; onRevoke: (account: Account) => void
 }) {
+  useEffect(() => {
+    if (window.location.hash === '#owner-accounts') document.getElementById('persona-accounts')?.focus()
+  }, [])
   const accounts = new Map<string, Account & { sources: OwnerGrant['source'][] }>()
   for (const { platform, id, source } of grants) {
     const key = JSON.stringify([platform, id])

@@ -36,13 +36,23 @@ export function useTextLearning(kind: LearningKind) {
   const readyToImport = (global || validTargetIds.length > 0) && selectedIndices.length > 0
     && selectedIndices.every(index => edited[index].title.trim() && edited[index].description.trim())
 
+  const preview = useMutation({
+    mutationFn: async () => {
+      const controller = new AbortController()
+      request.current = controller
+      try {
+        const { chunks } = await prepareLearningText(text, controller.signal)
+        if (!controller.signal.aborted) setTask({ chunks, states: chunks.map(() => ({ status: 'pending' })), candidates: [] })
+      } finally { request.current = null }
+    },
+    onError: cause => setError(learningError(cause)),
+  })
   const learning = useMutation({ mutationFn: async (retry?: number[]) => {
     const controller = new AbortController()
     request.current = controller
     try {
-      const parts = task.chunks.length ? task.chunks : (await prepareLearningText(text, controller.signal)).chunks
-      if (controller.signal.aborted) return
-      const states: Chunk[] = task.chunks.length ? [...task.states] : parts.map(() => ({ status: 'pending' }))
+      const parts = task.chunks
+      const states: Chunk[] = [...task.states]
       let candidates = task.candidates
       setTask({ chunks: parts, states: [...states], candidates })
       const queue = retry ?? states.flatMap((chunk, index) => chunk.status === 'pending' ? [index] : [])
@@ -94,9 +104,11 @@ export function useTextLearning(kind: LearningKind) {
   return {
     kind, text, setText, task, failed, succeeded, current, paused, error, selected, available, selectedIndices,
     edited, importedIndices, targets, global, setGlobal, targetIds: validTargetIds, setTargetIds, result, readyToImport,
+    preparing: preview.isPending,
+    preview() { if (!request.current && !preview.isPending) { setError(''); preview.mutate() } },
     running: learning.isPending, importing: importing.isPending,
     learn(retry?: number[]) {
-      if (request.current) return
+      if (request.current || learning.isPending || !task.chunks.length) return
       stop.current = false
       setError('')
       learning.mutate(retry)

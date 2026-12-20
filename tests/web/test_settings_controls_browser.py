@@ -120,3 +120,74 @@ if (await zone() !== null) throw Error('Host choice was not cleared');
 """,
         )
         assert len(fixture.config_writes) == 2
+
+
+def test_recall_and_curation_preserve_custom_settings(tmp_path: Path, built_console: None) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, fixture, _),
+        _console_browser(tmp_path / "browser", origin, 375, 820) as browser,
+    ):
+        assert fixture.service
+        with fixture.service.paths.runtime_config_file.open("a", encoding="utf-8") as file:
+            file.write(
+                "\n[memory]\nrecall_enabled = false\nheuristic_recall_enabled = true\n"
+                "index_batch = 89\n[indexing]\nbatch_size = 43\n"
+                "[language]\ncleanup_enabled = false\ncuration_mode = 'report'\n"
+            )
+        _navigate(browser, "/config")
+        _form(browser, GOOD)
+        _evaluate(browser, "await wait(() => document.querySelector('#cf-search'), 'settings');")
+        path = "/config?focus=memory.recall_enabled"
+        _navigate(browser, path, location="/config")
+        _evaluate(
+            browser,
+            """
+const select = await wait(() => document.getElementById('config-setting-memory.recall_enabled'),
+  'retrieval selector');
+await wait(() => select.closest('.qq-setting-row').innerText.includes('可另附'),
+  'independent brief profile status');
+if (select.value !== 'custom') throw Error('Changed custom state');
+if (document.documentElement.scrollWidth > innerWidth) throw Error('Settings overflow');
+""",
+        )
+        assert not fixture.config_writes
+        _evaluate(
+            browser,
+            """
+const choose = async (key, mode, check) => {
+  const select = await wait(() => document.getElementById('config-setting-' + key), key);
+  select.value = mode;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  for (let i = 0; i < 70; ++i) {
+    const data = (await (await fetch('/api/config')).json()).config;
+    if (check(data)) {
+      if (data.indexing.batch_size !== 43 || data.memory.index_batch !== 89)
+        throw Error('Changed custom sizes');
+      return;
+    }
+    await sleep(50);
+  }
+  throw Error('Not saved: ' + mode);
+};
+await choose('memory.recall_enabled', 'explicit',
+  ({memory:m}) => m.recall_enabled && !m.heuristic_recall_enabled);
+await choose('memory.recall_enabled', 'natural',
+  ({memory:m}) => m.recall_enabled && m.heuristic_recall_enabled);
+await choose('memory.recall_enabled', 'off',
+  ({memory:m}) => !m.recall_enabled && !m.heuristic_recall_enabled && m.enabled);
+await choose('language.curation_mode', 'exact',
+  ({language:l}) => l.cleanup_enabled && l.curation_mode === 'exact');
+await choose('language.curation_mode', 'off',
+  ({language:l}) => !l.cleanup_enabled && l.curation_mode === 'exact');
+""",
+        )
+        assert len(fixture.config_writes) == 5
+        _navigate(browser, path, location="/config")
+        _evaluate(
+            browser,
+            """
+await wait(() => document.getElementById('config-setting-memory.recall_enabled')?.value === 'off'
+  && document.getElementById('config-setting-language.curation_mode')?.value === 'off',
+  'reload persisted modes');
+""",
+        )

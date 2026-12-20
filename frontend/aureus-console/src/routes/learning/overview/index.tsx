@@ -5,7 +5,9 @@ import { learningResourceKeys } from '../../../lib/query'
 import { Button, ButtonGroup, Card, Inline, NoticeSurface, Progress, Stack } from '../../../ui'
 import { learningError, readWorkbenchIds, workbenchIdsKey } from '../api'
 import { useLearningSearchParams } from '../learning-search'
-import { TextLearningPanel } from './text-learning-panel'
+import { TextLearningView } from './text-learning-panel'
+import { useTextLearning } from './use-text-learning'
+import { modelsOptions } from '../../models/models-data'
 import { learningKinds } from './text-learning-data'
 
 const workbenchIdIntervalMs = 1000
@@ -52,7 +54,14 @@ export function WorkbenchIdStatus() {
 
 export default function LearningOverview() {
   const [params, update] = useLearningSearchParams()
+  const expression = useTextLearning('expression')
+  const jargon = useTextLearning('jargon')
+  const models = useQuery({ ...modelsOptions, staleTime: 30_000 })
+  const providers = new Set(models.data?.config.organs.summarizer?.models.map(name =>
+    models.data?.config.models.find(item => item.name === name)?.provider).filter(Boolean))
   const kind = params.get('learningKind') === 'jargon' ? 'jargon' : 'expression'
+  const active = kind === 'expression' ? expression : jargon
+  const other = kind === 'expression' ? jargon : expression
   return <Stack>
     <Card><Stack>
       <Inline gap="sm" justify="between" className="learning-toolbar">
@@ -66,8 +75,16 @@ export default function LearningOverview() {
             onClick={() => update(search => search.set('learningKind', value), true)}>{label}</Button>)}
         </ButtonGroup>
       </Inline>
-      <div hidden={kind !== 'expression'}><TextLearningPanel kind="expression" /></div>
-      <div hidden={kind !== 'jargon'}><TextLearningPanel kind="jargon" /></div>
+      <p>提取和重试会把每段原文发给总结模型（summarizer），可能发送到外部并产生费用。
+        可能的服务商：{providers.size && !models.isError ? [...providers].join('、') : '暂无法确认，请先查看模型分工'}。
+        每段发起一次提取，模型重试可能增加调用。{active.task.chunks.length > 0 &&
+          `未处理 ${active.task.states.filter(item => item.status === 'pending').length} 段，可重试 ${active.failed.length} 段。`}</p>
+      {other.task.chunks.length > 0 && <Inline>
+        <span role="status">{learningKinds[other.kind]} · 已处理 {other.succeeded + other.failed.length} / {other.task.chunks.length} 段
+          {other.running ? other.paused ? ' · 即将暂停' : ' · 正在提取' : ' · 已保留进度'}</span>
+        {other.running && <Button disabled={other.paused} onClick={other.pause}>当前段完成后暂停</Button>}
+      </Inline>}
+      <TextLearningView key={kind} learning={active} />
     </Stack></Card>
     <WorkbenchIdStatus />
   </Stack>

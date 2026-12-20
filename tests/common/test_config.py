@@ -1027,6 +1027,7 @@ def test_web_values_from_file_are_used(tmp_path: Path) -> None:
         ("login_max_failures", "0"),
         ("login_window_seconds", "-1"),
         ("login_lockout_seconds", "0"),
+        ("loop_stall_log_seconds", "0.09"),
         ("inbound_queue_limit", "-1"),
         ("inbound_queue_limit", "9"),
         ("inbound_queue_limit", "5001"),
@@ -1045,6 +1046,13 @@ def test_web_accepts_the_inbound_queue_limit_boundaries(tmp_path: Path, limit: i
     paths = AureusPaths(tmp_path)
     write_runtime_config(paths, f"[web]\ninbound_queue_limit = {limit}\n")
     assert load_runtime_config(paths).web.inbound_queue_limit == limit
+
+
+@pytest.mark.parametrize("duration", [0, 0.1, 10])
+def test_web_accepts_stall_log_boundaries(tmp_path: Path, duration: float) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, f"[web]\nloop_stall_log_seconds = {duration}\n")
+    assert load_runtime_config(paths).web.loop_stall_log_seconds == duration
 
 
 def test_web_unknown_field_is_reported(tmp_path: Path) -> None:

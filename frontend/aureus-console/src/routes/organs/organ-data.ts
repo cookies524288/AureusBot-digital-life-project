@@ -26,7 +26,7 @@ export function missingBindings(config: ModelsConfig, organ: Organ) {
   return organ.models.filter(name => !config.models.some(model => model.name === name))
 }
 
-export function bindingState(view: ModelsView, name: string, model: string) {
+export function bindingState(view: Pick<ModelsView, 'eligible_models' | 'config'>, name: string, model: string) {
   const bound = view.config.models.find(item => item.name === model)
   if (!bound) return '模型不存在'
   if (!bound.enabled) return '已停用'
