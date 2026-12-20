@@ -8,6 +8,16 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| DQ24 · Scenario navigation | D461 | [R57](tasks/R57.md) |
+| DQ25 · Explicit QQ moderation | D462 | [R54](tasks/R54.md) |
+| DQ26 · Protected resets | D463 | [R55](tasks/R55.md) |
+| DQ27 · Independent Qzone deletion pacing | D464 | [R60](tasks/R60.md) |
+| DQ28 · Fast manual sticker review | D465 | [R56](tasks/R56.md) |
+| DQ29 · Content-aware repetition | D466 | [R65](tasks/R65.md) |
+| DQ30 · Long-term retrieval modes | D467 | [R66](tasks/R66.md) |
+| DQ31 · Independent model error detection | D468 | [R65](tasks/R65.md) |
+| DQ32 · Automatic persistence and undo | D469 | [R59](tasks/R59.md) |
+| DQ33 · Inline cost disclosure | D470 | [R67](tasks/R67.md) |
 | DQ18 · Source-specific owner grants | D455 | [R42](tasks/R42.md) |
 | DQ19 · Always-on working memory | D456 | [R47](tasks/R47.md) |
 | DQ20 · Disable or permanently remove selected memories | D457 | [R48](tasks/R48.md) |
@@ -369,3 +379,43 @@ A single suitable image may still win. Describe the existing per-image cross-ses
 ### D460 · DQ23 · Separate private and group response windows (2026-12-20)
 
 Different conversation rhythms need separate tuning. Keep initiative.answer_window_hours for private contacts and add initiative.group_answer_window_hours with the same bounds. Both default to six hours. Preserve private overrides and prior six-hour group behavior. Persist the effective window at send time for new contacts. Recover using original send time and first eligible incoming message, strictly before expiry. Use the prior private setting or group six hours for legacy pending records lacking a snapshot. Never resettle completed contacts. Preserve response eligibility and D437 cooldowns. See [R50](tasks/R50.md).
+
+### D461 · DQ24 · Scenario navigation (2026-12-20)
+
+Use nine destinations for basics, chat and replies, initiative, memory and learning, body and emotions, pictures and stickers, platforms and permissions, models and usage, and advanced settings. Keep one editor per field with old links, search aliases, custom values and accessible help. Reduce everyday choices without imposing the estimated 80–110 field target. See [R57](tasks/R57.md) and [choice B](console-settings-questions.md#dq24).
+
+### D462 · DQ25 · Explicit QQ moderation (2026-12-20)
+
+Ordinary actions never grant moderation. Default all groups including existing groups to off. Explicit per-group levels allow mute and unmute, then also kick. Refusing re-entry requires a separate opt-in with kick. Recheck live roles and group grants during discovery and execution. Confirm owner authority explicitly and preserve D455 sources. See [R54](tasks/R54.md) and [choice B](console-settings-questions.md#dq25).
+
+### D463 · DQ26 · Protected resets (2026-12-20)
+
+A normal reset applies only to ordinary preferences in the selected scope. Preserve permissions, public actions, lists, credentials, quotas and retention protections. Separate local appearance. Remove site reset from QQ. Show actual changes, pending edits and activation before broad resets. Bind sensitive resets to the reviewed snapshot and password. Confirm retention reductions to prevent unintended pruning. See [R55](tasks/R55.md) and [choice B](console-settings-questions.md#dq26).
+
+### D464 · DQ27 · Independent Qzone deletion pacing (2026-12-20)
+
+Share the posting permission with deletion. Only confirmed own posts qualify. Use a separate short deletion interval. Classify historical receipts by action. Post exhaustion and cooldown must leave authorized deletion reachable. A deletion never refunds or consumes a post. Disabling the shared permission stops both. See [R60](tasks/R60.md) and [choice B](console-settings-questions.md#dq27).
+
+### D465 · DQ28 · Fast manual sticker review (2026-12-20)
+
+Keep review, registration and ban independent. Put 通过 and 封禁 directly beside previews for rapid manual decisions. Approval attempts eligible registration. A ban prevents use even after approval and releases the slot, preserving review, description and tags. Approval never unbans. Keep rejection distinct. Show eligibility and blockers including capacity. Restore without eviction. Derive recognition read-only. Align single and bulk behavior. See [R56](tasks/R56.md) and [choice A](console-settings-questions.md#dq28).
+
+### D466 · DQ29 · Content-aware repetition (2026-12-20)
+
+Check planned repeats and QQ native +1 by content. Text repetition works independently of sticker selection. Images, faces and mixed content still require corresponding grants. Preserve native restrictions, timing and receipt accounting. Upgrades must not silently enable previously suppressed output. See [R65](tasks/R65.md) and [choice B](console-settings-questions.md#dq29).
+
+### D467 · DQ30 · Long-term retrieval modes (2026-12-20)
+
+Offer natural association, explicit cues or tools only, and no long-term retrieval during replies. Preserve unmatched combinations as custom. Explain independent profile context, including any conditions for its inclusion. Keep shared memory, working memory and background indexing. Verify each retrieval path rather than hiding controls. See [R66](tasks/R66.md) and [choice B](console-settings-questions.md#dq30).
+
+### D468 · DQ31 · Independent model error detection (2026-12-20)
+
+Separate model error interception from style cleanup at both detection and final pre-delivery checks. Default on for new settings. Migrate the effective conjunction of old guard and block flags, preserving patterns, session bindings and Qzone semantics. Do not broaden the error rules. See [R65](tasks/R65.md) and [choice B](console-settings-questions.md#dq31).
+
+### D469 · DQ32 · Automatic persistence and undo (2026-12-20)
+
+Autosave all eligible settings including session notes and ordering. Submit valid toggles and choices immediately and coalesce text or number edits. Keep invalid or failed input recoverable. Prevent stale writes, isolate scopes, distinguish saved from active and offer undo for reversible changes. Sensitive grants, credential changes, broad resets and irreversible actions still require explicit confirmation. Saving must not initiate paid work. See [R59](tasks/R59.md) and [choice C](console-settings-questions.md#dq32).
+
+### D470 · DQ33 · Inline cost disclosure (2026-12-20)
+
+Keep possible recipients, request scope and charges visible before execution. Clicking runs the operation without fee prompts even for first use, target changes, batches and retries. Preserve budget enforcement. Distinguish connectivity from inference and paid extraction from importing selected results. Show progress, allow pausing between segments and retry only failures. See [R67](tasks/R67.md) and [choice C](console-settings-questions.md#dq33).

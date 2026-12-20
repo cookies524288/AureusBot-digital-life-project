@@ -11,13 +11,18 @@
 - The [follow-up ledger](core-audit-tracker.md#follow-up-ledger) covers R7–R15 through `4aebd15b`. Preserve shared memory, the non-disclosure reminder and original task audit under D432. Both D433 clear commands retain audit originals. Revalidate selected evidence through draft adoption. An approved exchange can still read its result without creating an independent copy in tool activity.
 - At `018f6904`, all **1,992** selected cases passed in one run across 135 files, including synthetic OneBot loopback and the fixed public bundle reference. No skips or exclusions. All 84 changed Python files passed Ruff and Pyright. The 11 import contracts, handbook export and document checks passed. See [reproduction and results](core-audit-tracker.md#integrated-follow-up-review). GitHub automatic checks were skipped by configuration.
 
+## Round 5 · Console settings clarity
+
+- [Static audit](console-settings-audit.md) on `2c10bac7d` covers UX01–UX50. The [tracker](console-settings-tracker.md) assigns R54–R68 and 15 joint checks. No implementation or application tests in this pass. The item labels total 4 P0, 28 P1 and 18 P2.
+- D461–D470 approved for [DQ24–DQ33](console-settings-questions.md). Implement R54–R68 and record D77 independently. [R63](tasks/R63.md#ux36) includes the separately requested time zone dropdown, with no manual zone identifier required.
+- Prioritize QQ authority, site resets, sticker tag loss and owner confirmation. Keep dangerous consequences visible, support touch and keyboard help, preserve advanced values and avoid additional chat latency.
+
 ## Round 4 frontend and backend consistency
 
 - [Round 4](frontend-backend-consistency-tracker.md#integrated-review) passed D77 on 2026-12-20. R42–R53 cover FC01–FC38 and J01–J12 from [the audit](frontend-backend-consistency-audit.md) at `8814e399`. Integrated revision `c4bdc92d6`, console `73bc51184`. Across grouped runs and reruns, all 2,319 selected pytest cases and 436 Vitest cases passed. The independent package comparison matched all 147 files.
 - [D455–D460](frontend-backend-consistency-questions.md) cover source-specific owner grants, always-on working memory, disable/restore versus permanent removal, the retired generic result cap, sticker weighting and separate initiative windows. Migration 0028 preserves verified sources and flags uncertain external links. Migration 0029 preserves legacy reversible text entries as disabled. Keep the full old-client list independent of the narrower recovery filter. Preserve chats, timeline and source exclusions.
 - [Observation after restart](frontend-backend-consistency-tracker.md#maintainer-observation) is pending. Use disposable examples. No launcher, personal data, remote model or live platform was used. Keep D426's 450 ms reveal deadline distinct from the three-second busy indicator.
 - [Timing](frontend-backend-consistency-tracker.md#timing-comparison) found no added organ calls or increased SQL read counts. Group intake p95 varied and repeated group reads remain costly. The repository structural check still reports 20 pre-existing overruns, down from 22. Do not relax limits.
-- **Round 5 first priority** is console settings clarity. Remove unnecessary choices and combine duplicates. Add plain Chinese tooltips explaining effects, scope, timing and reversibility. Keep destructive consequences visible without hover and verify keyboard, pointer and touch use.
 
 ## Round 3 conversation lifecycle
 
