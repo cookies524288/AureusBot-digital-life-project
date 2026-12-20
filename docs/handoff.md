@@ -8,12 +8,19 @@
 - The [follow-up ledger](core-audit-tracker.md#follow-up-ledger) covers R7–R15 through `4aebd15b`. Preserve shared memory, the non-disclosure reminder and original task audit under D432. Both D433 clear commands retain audit originals. Revalidate selected evidence through draft adoption. An approved exchange can still read its result without creating an independent copy in tool activity.
 - At `018f6904`, all **1,992** selected cases passed in one run across 135 files, including synthetic OneBot loopback and the fixed public bundle reference. No skips or exclusions. All 84 changed Python files passed Ruff and Pyright. The 11 import contracts, handbook export and document checks passed. See [reproduction and results](core-audit-tracker.md#integrated-follow-up-review). GitHub automatic checks were skipped by configuration.
 
-## Next decisions and acceptance
+## Implementation and acceptance
 
-- D437–D443 record the nine approved choices. Implement [R16–R22](core-audit-tracker.md#decisions) from the task documents. Review separately and integrate serially. Complete R20 before R21. D440 narrows the historical argument display under D432. D443 preserves post-adoption delivery under D433.
-- R1–R15 passed D77. Record explicit maintainer acceptance separately. After restarting the root `Aureus.exe`, check legitimate recall, interruptions and both clear commands using disposable material. Verify that a previous search, older page or completed delegated task cannot bring hidden text back into a new turn. A valid unrelated task should remain usable.
+- D437–D443 record the nine approved choices. [R16–R20 and R22](core-audit-tracker.md#decisions) passed D77. R21 follows R20 and is in progress. D440 narrows the historical argument display under D432. D443 preserves post-adoption delivery under D433.
+- Record live acceptance independently of D77. After restarting the root `Aureus.exe`, check legitimate recall, interruptions and both clear commands using disposable material. Verify that a previous search, older page or completed delegated task cannot bring hidden text back into a new turn. A valid unrelated task should remain usable.
 - R1–R6 still await in-product observation. Retain the QQ empathy, authority, fatigue, receipt, hormone, energy and wake-context checks. Observe window release after a failed chat during diary work, the next active conversation and the recorded task name. No live model or platform was used for review.
 - Optional 3.269 observations include `prefix_tag`, `tools_tag` and `cached_tokens` across speakers, proactive replies, veto rewrites and the non-owner notice. No live hit rate was measured. Keep the separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251 and 3.252.
+
+## Operational checks for the approved decisions
+
+- Restart the root `Aureus.exe` only at the maintainer's discretion. With proactive contact off, browse and respond to a real incoming message. In a disposable authorized room verify the group silence limit, direct QQ tools, first receipt and a split delivery with proactive contact enabled. A failed send uses no sent allowance.
+- Observe the mood and caution after restart. Pre-D439 histories cannot reconstruct which threshold was crossed last inside the hysteresis band. A diary can provide context only. Evidence support requires the judge even when immutable conflict checks are off.
+- Keep the private audit. Check that later prompts omit quoted search and task text while current authorized tools can still read their results. Already adopted replies may still deliver quoted material after memory edits. Explicit clearing still cancels unsent parts.
+- Check idle daytime consolidation, one hour between successful daytime batches across restart and normal night processing. Incoming messages take priority. Background work may use additional optional model calls.
 
 ## Deferred work and pitfalls
 
