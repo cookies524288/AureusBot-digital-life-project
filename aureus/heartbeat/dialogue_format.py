@@ -142,10 +142,14 @@ def viewport_messages(
     user_name: str,
     timezone: tzinfo | None,
     *,
-    displayed: Sequence[TimelineRecord] = (),
+    displayed: Sequence[TimelineRecord] | None = None,
 ) -> str:
-    """Include admitted local owner messages even when the page is smaller than the batch."""
-    if records and records[-1].metadata.get("channel") == WEB_CHANNEL_NAME:
+    """Supplement the admitted Web batch only on its original page."""
+    if (
+        displayed is not None
+        and records
+        and records[-1].metadata.get("channel") == WEB_CHANNEL_NAME
+    ):
         visible = {row.id for row in displayed}
         missing = [
             _dialogue_line(row, user_name, timezone)
