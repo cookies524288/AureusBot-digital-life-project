@@ -356,7 +356,7 @@ The two switches produced inconsistent public drafts and stalled local learning.
 
 ### D457 · DQ20 · Disable or permanently remove selected memories (2026-12-20)
 
-Replace the ambiguous removal switch with explicit disable, restore and permanent removal actions. Disable retains content without recall. Upgrade old reversible removals to disabled without data loss. Require a distinct, confirmed destructive intent, including batch counts and plain tooltips. Legacy reversible requests must never delete. Delete selected memory content, edits and retrieval copies irreversibly, retaining only necessary exclusion identifiers to prevent the same source rebuilding it. Preserve append-only chat, timeline and audit originals, protected entries and independent unselected records. Recheck stale work. A new independent source remains eligible. See [R48](tasks/R48.md).
+This supersedes D99 only for selected text memories. Keep language learning and bundle management separate. Replace the ambiguous removal switch with explicit disable, restore and permanent removal actions. Disable retains content without recall. Upgrade old reversible removals to disabled without data loss. Require a distinct, confirmed destructive intent, including batch counts and plain tooltips. Legacy reversible requests must never delete. Delete selected memory content, edits and retrieval copies irreversibly, retaining only necessary exclusion identifiers to prevent the same source rebuilding it. Preserve append-only chat, timeline and audit originals, protected entries and independent unselected records. Recheck stale work. A new independent source remains eligible. See [R48](tasks/R48.md).
 
 ### D458 · DQ21 · Retire memory.max_results (2026-12-20)
 

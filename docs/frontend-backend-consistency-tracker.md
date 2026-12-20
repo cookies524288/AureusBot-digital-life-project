@@ -6,13 +6,13 @@ Baseline `8814e399` · Implementation authorized. **0/12 tasks integrated, 0/38 
 
 ## Task register
 
-Each packet owns its listed findings. All packets are unassigned. The waves describe proposed scheduling after authorization. D455–D460 govern the eight affected findings.
+Each packet owns its listed findings. Work is isolated by packet. Reconcile shared generated output after serial integration. D455–D460 govern the eight affected findings.
 
 | Task | Wave | Scope | P0 / P1 / P2 / P3 | Policy | Owner | Status | Implementation / integration | D77 | Live |
 |---|---:|---|---|---|---|---|---|---|---|
-| [R42](tasks/R42.md) | 1 | Owner grants and consistent identity edits | 2 / 0 / 0 / 0 | [DQ18](frontend-backend-consistency-questions.md#dq18) | — | Planned | — / — | Pending | — |
-| [R43](tasks/R43.md) | 1 | Startup compatibility and QQ credential activation | 0 / 2 / 0 / 0 | — | — | Planned | — / — | Pending | — |
-| [R44](tasks/R44.md) | 1 | Plugin startup and disable ordering | 0 / 1 / 0 / 0 | — | — | Planned | — / — | Pending | — |
+| [R42](tasks/R42.md) | 1 | Owner grants and consistent identity edits | 2 / 0 / 0 / 0 | [DQ18](frontend-backend-consistency-questions.md#dq18) | R42 agent | In progress | — / — | Pending | — |
+| [R43](tasks/R43.md) | 1 | Startup compatibility and QQ credential activation | 0 / 2 / 0 / 0 | — | R43 agent | In progress | — / — | Pending | — |
+| [R44](tasks/R44.md) | 1 | Plugin startup and disable ordering | 0 / 1 / 0 / 0 | — | R44 agent | In progress | — / — | Pending | — |
 | [R45](tasks/R45.md) | 1 | Runtime field policy, structured values and defaults | 0 / 3 / 1 / 0 | — | — | Planned | — / — | Pending | — |
 | [R46](tasks/R46.md) | 2 | Settings forms and truthful activation receipts | 0 / 1 / 2 / 0 | — | — | Planned | — / — | Pending | — |
 | [R47](tasks/R47.md) | 2 | Working memory, public drafts and learning intake | 0 / 2 / 0 / 0 | [DQ19](frontend-backend-consistency-questions.md#dq19) | — | Planned | — / — | Pending | — |
