@@ -510,7 +510,14 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
         return await self._conversation_job(*args, **kwargs, live_changes=changes)
 
+    # Capture before any page, image history or per-speaker context is read.
+    store = self._conversation.inbox_store
+    stamp = None
+    if target.route is not None and store is not None:
+        stamp = key, await asyncio.to_thread(store.history_revision, key)
     job = await build_reply_job(batch, build)
+    if stamp is not None:
+        job = replace(job, history_stamp=stamp)
     if self._config.focus_working_memory_enabled:
         rule_records = []
         for heard in batch:

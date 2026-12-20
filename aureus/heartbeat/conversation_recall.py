@@ -892,10 +892,12 @@ class ConversationRecall:
         batches = continuation.recall if continuation else ()
         jargon = continuation.jargon if continuation else ()
         history_ids = set(continuation.history_ids) if continuation else set()
+        local_ids = set(continuation.local_ids) if continuation else set()
         if current is not None:
             batches = (*batches, *current.retained)
             jargon = (*jargon, *current.jargon)
             history_ids.update(current.history_ids)
+            local_ids.update(current.local_ids)
             if current.social_threads or current.social_hint:
                 ledger = self._context._social_ledger
                 if ledger is None or not await asyncio.to_thread(
@@ -908,6 +910,11 @@ class ConversationRecall:
                     profile.record, profile.person_id, profile.route, profile.limit
                 ):
                     raise _SummaryRecallChangedError
+        if local_ids:
+            timeline = self._context.chat_history.timeline
+            hidden = await timeline.async_read(timeline.cleared_chat_ids, min(local_ids))
+            if not local_ids.isdisjoint(hidden):
+                raise _SummaryRecallChangedError
         if history_ids:
             # D433 archives individual inbox rows without advancing the global revision.
             inbox = self._context.inbox_store

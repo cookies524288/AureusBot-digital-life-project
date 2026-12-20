@@ -110,6 +110,7 @@ class _DelegatedRecall:
     jargon: tuple[LanguageEntry, ...] = field(repr=False)
     working_revision: int | None = None
     history_ids: set[int] = field(default_factory=set, repr=False)
+    local_ids: set[int] = field(default_factory=set, repr=False)
 
     @property
     def recall(self) -> tuple[RecallEvidence, ...]:
@@ -145,6 +146,23 @@ class _RoundRecall:
     retained: tuple[RecallEvidence, ...] = field(default=(), repr=False)
     remembered: set[str] = field(default_factory=set)
     history_ids: set[int] = field(default_factory=set, repr=False)
+    local_ids: set[int] = field(default_factory=set, repr=False)
+
+    def track_messages(self, messages: Sequence[TimelineRecord]) -> None:
+        """Keep retained chat sources distinct even when their integer IDs collide."""
+        for row in messages:
+            self.history_ids.update(row.metadata.get("chat_reference_ids", ()))
+            if row.id <= 0:
+                continue
+            if record_source_kind(row) == "inbox":
+                self.history_ids.add(row.id)
+            elif row.metadata.get("channel") in ("web", "terminal"):
+                self.local_ids.add(row.id)
+
+    def track_input(self, job: "_ReplyJob") -> None:
+        """A carried screen may include the initial page and off-page candidates."""
+        self.track_messages(job.messages)
+        self.track_messages(job.viewport_page.messages if job.viewport_page else job.history)
 
     def track(self, hits: Sequence[MemoryHit]) -> None:
         """Keep each selected source version once, including across tool calls."""
@@ -186,6 +204,7 @@ class _RoundRecall:
                     self.retained = (*self.retained, batch)
             self.jargon.extend(entry for entry in source.jargon if entry not in self.jargon)
             self.history_ids.update(source.history_ids)
+            self.local_ids.update(source.local_ids)
 
     def for_adoption(self, job: "_ReplyJob") -> "_RoundRecall | None":
         """Keep only the sources selected for the draft, without the job or tool history."""
@@ -195,14 +214,17 @@ class _RoundRecall:
             shown = RecallEvidence(job.session_scope, job.summary_scope, tuple(self.seen))
             retained = (*retained, shown)
         jargon = [*previous.jargon, *self.jargon] if previous else self.jargon.copy()
+        local_ids = self.local_ids.copy()
         history_ids = self.history_ids.copy()
         if previous:
             history_ids.update(previous.history_ids)
+            local_ids.update(previous.local_ids)
         if not (
             retained
             or jargon
             or self.expressions
             or history_ids
+            or local_ids
             or self.reply_profile
             or self.social_threads
             or self.social_hint
@@ -216,6 +238,7 @@ class _RoundRecall:
             jargon=jargon,
             expressions=self.expressions.copy(),
             history_ids=history_ids,
+            local_ids=local_ids,
         )
 
 
@@ -240,15 +263,25 @@ def _carry_recall(
             evidence = (*evidence, batch)
     jargon = previous.jargon if previous else ()
     history_ids = previous.history_ids if previous else frozenset()
+    local_ids = previous.local_ids if previous else frozenset()
     if recall is not None:
         evidence = (*evidence, *recall.retained)
         jargon = tuple(dict.fromkeys((*jargon, *recall.jargon)))
         history_ids = history_ids.union(recall.history_ids)
+        local_ids = local_ids.union(recall.local_ids)
+    if job is not None:
+        # The live turn already has a route stamp. Only the continuation can
+        # outlive it, so keep its page proof separate from foreground tools.
+        screen = _RoundRecall()
+        screen.track_input(job)
+        history_ids = history_ids.union(screen.history_ids)
+        local_ids = local_ids.union(screen.local_ids)
     continuation = replace(
         plan.continuation,
         recall=evidence,
         jargon=jargon,
         history_ids=history_ids,
+        local_ids=local_ids,
         working_revision=job.original_revision()
         if job
         else (previous.working_revision if previous else None),
@@ -436,6 +469,7 @@ class _ReplyJob:
     effects: HormoneEffects | None = None
     with_interests: bool = False
     history_ids: tuple[int, ...] = ()
+    history_stamp: tuple[ConversationKey, int] | None = None
     working_context: str = ""
     reflection_id: int | None = None
     activity_context: str = ""

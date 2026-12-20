@@ -413,15 +413,9 @@ class ConversationFlow:
             revision = job.original_revision()
             if job.round_trace is not None:
                 job.round_trace.working_revision = revision
+                job.round_trace.history_stamp = job.history_stamp
             if revision is not None and revision != await self.context.working_revision():
                 return _ThoughtOutcome(declined=True)
-            if (
-                job.history_route is not None
-                and self.inbox_store is not None
-                and job.round_trace is not None
-            ):
-                key = job.history_route
-                job.round_trace.history_stamp = key, self.inbox_store.history_revision(key)
             if job.target_candidates:
                 if len(await self.context.available_candidates(job.target_candidates)) != len(
                     job.target_candidates

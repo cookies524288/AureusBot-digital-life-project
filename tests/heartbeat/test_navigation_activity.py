@@ -1,15 +1,25 @@
 """Ensure that authorized screen reads cannot restore cleared chat through self-behavior."""
 
+import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from aureus.channels.web import WebChannel
+from aureus.heartbeat import navigation_enter, thought_slot
+from aureus.heartbeat.conversation_round import _ThoughtOutcome
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
+from aureus.heartbeat.heartbeat_outcomes import _collect_finished_thought
+from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.memory_clear import clear_working_memory
+from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import (
     ListConversations,
     ListPlatformConversations,
+    LobbyAction,
     NavigationRequest,
 )
 from aureus.heartbeat.planner_tool_catalog import navigation_tools
@@ -21,10 +31,14 @@ from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
+from aureus.heartbeat.pseudo_cli import ViewportPage
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
+from tests.heartbeat.test_inbox_attention import _no_names
 from tests.heartbeat.test_main_loop import Factory, Harness, ScriptedOrgans
 from tests.heartbeat.test_main_loop import factory as factory
+from tests.heartbeat.test_proactive_entry_identity import _enter_entry
+from tests.heartbeat.test_recall_continuation import _LEAVE, _history
 from tests.heartbeat.test_residence import (
     Organs,
     finish_round,
@@ -253,3 +267,168 @@ async def test_qq_navigation_preserves_live_results_and_withdrawal(
             result = await navigation.scroll("older")
             assert "已到最早消息" in result
         assert isinstance(result, str) and _MARKER not in result
+
+
+@pytest.mark.parametrize("mode", ["off", "empty", "enabled"])
+@pytest.mark.parametrize("stage", ["before", "entered", "after", "stable"])
+async def test_cl05_lifecycle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, stage: str
+) -> None:
+    config = immediate_config(
+        working_memory_enabled=mode != "off", focus_working_memory_enabled=mode == "enabled"
+    )
+    organs = Organs()
+    async with running_heart(tmp_path, config, organs) as (heart, store, _, sent):
+        nav = heart._navigation
+        nav.register_qq("bot", _no_names, _no_names)
+        old = save(store, "room", _MARKER)
+        store.mark_read([old.id])
+        read = nav.conversation_page
+        captured = False
+
+        async def page(key: ConversationKey) -> ViewportPage:
+            nonlocal captured
+            result = await read(key)
+            if not captured and any(row.content == _MARKER for row in result.messages):
+                captured = True
+                if stage in ("before", "entered"):
+                    await asyncio.to_thread(store.mark_recalled, key, _MARKER)
+            return result
+
+        monkeypatch.setattr(nav, "conversation_page", page)
+        if stage == "entered":
+            await navigation_enter.enter(nav, _enter_entry(old.conversation))
+        else:
+            if stage == "after":
+                organs.wait = asyncio.Event()
+            heart.on_inbox_message(save(store, "room", "fresh", mentioned=True))
+            await heart.beat()
+        if stage == "after":
+            await asyncio.wait_for(organs.entered.wait(), 3)
+            store.mark_recalled(old.conversation, _MARKER)
+            assert organs.wait
+            organs.wait.set()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert captured
+        if stage in ("before", "entered"):
+            if stage == "before":
+                await heart.wait_for_thought()
+                await heart.beat()
+                assert len(organs.plans) == 1 and "fresh" in dialogue_text(organs.plans[0])
+            assert all(_MARKER not in dialogue_text(r) for r in organs.plans)
+        else:
+            assert len(organs.plans) == 1 and _MARKER in dialogue_text(organs.plans[0])
+        assert bool(sent) == (stage in ("before", "stable"))
+
+
+@pytest.mark.parametrize("clear", [None, False, True])
+async def test_cl09_lifecycle(
+    factory: Factory, clear: bool | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organs = NavigationOrgans(_OLDER, _LEAVE, _STOP)
+    rig = factory.make(organs, viewport_page_size=10, working_memory_enabled=False)
+    heart, web = rig.heartbeat, _attach_web(rig)
+    try:
+        rows = [
+            rig.timeline.append(
+                "message",
+                _MARKER if i == 0 else str(i),
+                ActorType.USER,
+                "local",
+                VisibilityScope.USER_ONLY,
+                metadata={"channel": "web"},
+            )
+            for i in range(10)
+        ]
+        assert web.send_from_user("scroll")
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert heart._thought is not None
+        await _collect_finished_thought(heart)
+        nav = heart._navigation
+        carry = nav.continuation
+        assert carry is not None and _MARKER in _history(organs.requests[-1])
+        assert carry.local_ids.issuperset(row.id for row in rows)
+        release = asyncio.Event()
+
+        async def visit() -> _ThoughtOutcome:
+            await release.wait()
+            return _ThoughtOutcome(declined=True)
+
+        async def start() -> None:
+            thought_slot.start(
+                heart, visit(), name="aureus-qzone-visit", strategy=heart._current_strategy()
+            )
+
+        monkeypatch.setattr(
+            heart._conversation,
+            "qzone",
+            SimpleNamespace(config=SimpleNamespace(browse_enabled=True)),
+        )
+        monkeypatch.setattr(heart, "_maybe_visit_qzone", start)
+        await nav.run_lobby_action(LobbyAction("qzone"))
+        monkeypatch.setattr(heart._conversation, "qzone", None)
+        assert heart._thought is not None and heart._thought.lobby_action_continuation is carry
+        if clear is not None:
+            source = Perception(
+                "web", "local", "clear", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+            )
+            ids = await clear_working_memory(heart, source, before_id=None, hard=clear)
+            assert rows[0].id in ids
+        release.set()
+        await heart.wait_for_thought()
+        await _collect_finished_thought(heart)
+        assert nav.continuation is carry
+        organs.requests.clear()
+        organs.actions = [_STOP]
+        await heart.beat()
+        await heart.wait_for_thought()
+        if clear is None:
+            assert len(organs.requests) == 1 and _MARKER in _history(organs.requests[0])
+        else:
+            assert not any(_MARKER in _history(r) for r in organs.requests)
+    finally:
+        await heart.shut_down()
+
+
+@pytest.mark.parametrize("withdraw", ["older", "latest", "none"])
+async def test_cl09_qq_uses_one_batch_for_both_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, withdraw: str
+) -> None:
+    organs = Organs()
+    script = NavigationOrgans(_OLDER, _LEAVE, _STOP)
+    monkeypatch.setattr(organs, "call", script.call)
+    config = immediate_config(working_memory_enabled=False, viewport_page_size=10)
+    async with running_heart(tmp_path, config, organs) as (heart, store, _, _):
+        nav = heart._navigation
+        nav.register_qq("bot", _no_names, _no_names)
+        first = save(store, "room", _MARKER)
+        for i in range(9):
+            save(store, "room", str(i))
+        store.read_latest_and_clear(first.conversation, limit=10)
+        latest = save(store, "room", "latest", mentioned=True)
+        heart.on_inbox_message(latest)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await _collect_finished_thought(heart)
+        assert _MARKER in _history(script.requests[-1])
+        carry = nav.continuation
+        assert carry and carry.history_ids == set(range(first.id, latest.id + 1))
+        if withdraw != "none":
+            store.mark_recalled(first.conversation, _MARKER if withdraw == "older" else "latest")
+        reads = Mock(wraps=store.get_messages_by_ids)
+        monkeypatch.setattr(store, "get_messages_by_ids", reads)
+        script.requests.clear()
+        await heart.beat()
+        await heart.wait_for_thought()
+        batches = [
+            entry.args[0]
+            for entry in reads.call_args_list
+            if entry.args and entry.args[0] == carry.history_ids
+        ]
+        assert len(batches) == (2 if withdraw == "none" else 1)
+        if withdraw == "none":
+            assert len(script.requests) == 1 and _MARKER in _history(script.requests[0])
+        else:
+            assert not script.requests
