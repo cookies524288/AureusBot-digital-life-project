@@ -154,8 +154,8 @@ def test_import_keeps_source_status_and_counts_when_repeated(tmp_path: Path) -> 
     assert latest.use_count == 12
 
 
-@pytest.mark.parametrize("change", ["ban", "remove", "description", "tags"])
-def test_automatic_emoji_registration_preserves_intervening_maintenance(
+@pytest.mark.parametrize("change", ["ban", "reject", "remove", "description", "tags"])
+def test_automatic_emoji_recognition_preserves_intervening_maintenance(
     tmp_path: Path, change: str
 ) -> None:
     store = EmojiStore(
@@ -167,6 +167,8 @@ def test_automatic_emoji_registration_preserves_intervening_maintenance(
     assert entry.digest is not None
     if change == "ban":
         store.set_status(entry.digest, is_registered=False, is_banned=True)
+    elif change == "reject":
+        assert store.review_catalog(entry.digest, "rejected")
     elif change == "remove":
         assert store.set_removed([entry.entry_key], True)
     elif change == "description":

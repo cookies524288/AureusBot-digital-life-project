@@ -775,7 +775,7 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_collection_enabled.title": "Emoji collection",
     "heartbeat.qq_emoji_collection_enabled.hint": (
-        "Allow collecting emojis from received QQ messages and recognizing their content."
+        "Collect and identify incoming QQ stickers. Manual registration enables sending."
     ),
     "heartbeat.qq_emoji_selection_enabled.title": "Emoji selection for replies",
     "heartbeat.qq_emoji_selection_enabled.hint": (
@@ -907,7 +907,7 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_inbound_match_enabled.title": "Match incoming images against emoji library",
     "heartbeat.qq_emoji_inbound_match_enabled.hint": (
-        "Reuse registered descriptions for matching QQ stickers without a vision call. "
+        "Reuse known meanings for identical QQ stickers. Similarity requires registration. "
         "With one image space, automatic indexing builds image vectors in the background "
         "even when outgoing selection is off. Disabling incoming matching keeps the "
         "original recognition flow."

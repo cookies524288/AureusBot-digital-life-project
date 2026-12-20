@@ -610,6 +610,8 @@ class InboxStore(InboxQueries):
         attachment = source.attachments[position]
         if not _note_matches(attachment, note.source):
             return False
+        # Older catalog notes can also be similarity matches and still require registration.
+        kind = "emoji_exact" if note.source == "emoji_catalog" and note.exact_emoji else note.source
         with write_transaction(self._path, operation="inbox.image_note") as database:
             result = database.execute(
                 f"""UPDATE inbox_messages AS m
@@ -620,7 +622,7 @@ class InboxStore(InboxQueries):
                       AND json_extract(attachments, ?) = json(?)""",
                 (
                     f'$."{position}"',
-                    json.dumps((note.source, note.value), ensure_ascii=False),
+                    json.dumps((kind, note.value), ensure_ascii=False),
                     identifier,
                     source.route.message_id,
                     *ConversationKey.from_perception(source).parameters(),

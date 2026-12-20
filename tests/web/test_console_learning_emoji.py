@@ -31,10 +31,15 @@ window.fetch = async (input, options) => {
   const call = { path, params: Object.fromEntries(url.searchParams),
     method: options?.method ?? 'GET' };
   fixture.calls.push(call);
-  if (path.endsWith('/list')) return Response.json({ success: true, data: [row], total: 1 });
+  if (path.endsWith('/list')) {
+    const match = (!call.params.status || call.params.status === row.status)
+      && (!call.params.review || call.params.review === row.review);
+    return Response.json({ success: true, data: match ? [row] : [], total: Number(match) });
+  }
   if (path.endsWith('/stats/summary')) return Response.json({ success: true, data: {
-    total: 1, adopted: 0, known: 1, unknown: 0, discarded: 0,
-    candidate_count: 1, formats: { gif: 1 },
+    total: 1, adopted: 0, known: 0, unknown: 0, discarded: 0, [row.status]: 1,
+    candidate_count: Number(row.is_registered), formats: { gif: 1 },
+    registration_limit: 1, review_auto_register: false,
   } });
   if (path.endsWith('/thumbnail')) {
     if (!url.searchParams.has('original') && ++fixture.thumbnailReads === 1)
@@ -45,6 +50,14 @@ window.fetch = async (input, options) => {
     call.body = JSON.parse(options.body);
     Object.assign(row, { review: call.body.verdict, waiting_registration: true });
     return Response.json({ success: true, data: row, message: '已审核、待登记：登记容量已满。' });
+  }
+  if (path.endsWith('/17/register')) {
+    Object.assign(row, { review: 'approved', status: 'adopted', is_registered: true });
+    return Response.json({ success: true, data: row, message: '表情包已登记。' });
+  }
+  if (path.endsWith('/17/ban')) {
+    Object.assign(row, { is_banned: true, status: 'discarded', is_registered: false });
+    return Response.json({ success: true, data: row, message: '表情包已封禁。' });
   }
   if (path.endsWith('/thumbnail-cache/stats')) return Response.json({ success: true, total_count: 1,
     total_size_mb: 0.02, emoji_count: 1, coverage_percent: 100 });
@@ -86,7 +99,9 @@ def test_learning_emoji_native_approval_thumbnail_and_maintenance(
             value=client.cookies[SESSION_COOKIE],
         )
         browser.command("Page.addScriptToEvaluateOnNewDocument", source=EMOJI_FIXTURE)
-        _navigate(browser, "/learning?tab=emoji&emojiStatus=all", location="/learning")
+        _navigate(
+            browser, "/learning?tab=emoji&emojiStatus=all&emojiFormat=gif", location="/learning"
+        )
         _evaluate(
             browser,
             """
@@ -98,12 +113,38 @@ const image = await wait(() => tile.querySelector('img')?.naturalWidth && tile.q
   '收到 202 后重新加载缩略图');
 if (emojiFixture.thumbnailReads !== 2) throw Error('缩略图请求数量错误');
 if (!image.src.startsWith('blob:')) throw Error('未使用缩略图预览地址');
-card.querySelector('button[aria-label="通过表情包 #17"]:enabled').click();
-await wait(() => text('已审核、待登记：登记容量已满。'), '审批保留登记结果');
-const call = emojiFixture.calls.find(call => call.path.endsWith('/review'));
-if (call?.method !== 'PATCH' || call.body.verdict !== 'approved') throw Error('审批请求错误');
+const status = document.querySelector('.learning-emoji-toolbar select[aria-label="表情包状态"]');
+if (!status?.offsetWidth || text('通过后自动登记') || text('封禁即停用'))
+  throw Error('Expected compact toolbar with visible status');
+const choose = async value => {
+  status.value = value;
+  status.dispatchEvent(new Event('change', {bubbles:true}));
+  await wait(() => emojiFixture.calls.some(call => call.path.endsWith('/list')
+    && call.params.status === value && call.params.format === 'gif' && call.params.page === '1')
+    && new URLSearchParams(location.search).get('emojiStatus') === value, 'Switch status');
+};
+const action = name => document.querySelector(`button[aria-label="${name}表情包 #17"]`);
+await choose('known');
+await wait(() => action('通过')?.disabled === false, 'Recognized sticker');
+for (const name of ['通过', '封禁'])
+  if (action(name).textContent || !action(name).querySelector('svg')) throw Error('Expected icon');
+action('通过').click();
+await wait(() => !action('通过') && text('登记 1 / 1')
+  && status.selectedOptions[0].textContent === '已识别 (0)', 'Register and leave recognized');
+await choose('adopted');
+await wait(() => action('通过')?.disabled && action('封禁')?.disabled === false,
+  'Registered sticker');
+action('封禁').click();
+await wait(() => !action('封禁') && text('登记 0 / 1')
+  && status.selectedOptions[0].textContent === '已登记 (0)', 'Ban and release slot');
+await choose('discarded');
+await wait(() => action('封禁')?.disabled && action('通过')?.disabled, 'No implicit unban');
+const writes = emojiFixture.calls.filter(call => call.method !== 'GET');
+if (writes.map(call => call.method + ' ' + call.path).join(',') !==
+    'POST /api/webui/emoji/17/register,POST /api/webui/emoji/17/ban') throw Error('Wrong actions');
 document.querySelector('button[aria-label="筛选与布局"]').click();
 await wait(() => document.querySelector('dialog[open] select'), '打开表情包筛选');
+if (document.querySelector('dialog[open] option[value="known"]')) throw Error('Duplicate status');
 const select = [...document.querySelectorAll('label')]
   .find(label => label.textContent === '审批').control;
 select.value = 'approved'; select.dispatchEvent(new Event('change', {bubbles:true}));
@@ -239,11 +280,14 @@ cards()[0].querySelector('.learning-emoji-body').click();
 await wait(() => document.querySelector('dialog[open]')?.innerText
   .includes('合成表情说明'.repeat(40)),
   'Full text');
+button('通过').click();
+await wait(() => text('已审核、待登记：登记容量已满。') && text('40 项'), 'Review feedback');
+const call = fixture.calls.find(call => call.path.endsWith('/review'));
+if (call?.method !== 'PATCH' || call.body.verdict !== 'approved') throw Error('Wrong review');
 button('关闭').click();
 await wait(() => !document.querySelector('dialog[open]'), 'Detail closed');
-cards()[0].querySelector('[aria-label="通过表情包 #17"]').click();
 await wait(() => !document.querySelector('[aria-label="表情包 #17"]') &&
-  text('已审核、待登记：登记容量已满。') && text('40 项'), 'Filtered review readback');
+  text('40 项'), 'Filtered review readback');
 button('下一页').click();
 await wait(() => fixture.pages.at(-1).page === 2 && measured(), 'Second page');
 fixture.anchor = cards()[0].getAttribute('aria-label');

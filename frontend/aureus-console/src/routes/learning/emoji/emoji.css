@@ -13,6 +13,7 @@
 .learning-emoji-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr); gap: var(--layout-inline-gap); }
 .learning-emoji-controls { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, auto); gap: var(--space-xs); }
 .learning-emoji-controls .ui-search-field { min-width: 0; }
+.learning-emoji-status { grid-column: 1 / -1; font-size: var(--text-label); }
 .learning-emoji-batch.ui-inline { flex-wrap: nowrap; }
 .learning-emoji-batch > span {
   flex: 1;
@@ -105,7 +106,7 @@
   cursor: inherit;
 }
 
-.learning-emoji-actions { grid-column: 1 / -1; display: grid; grid-template-columns: var(--ui-touch) repeat(2, minmax(0, 1fr)); gap: var(--space-2xs); }
+.learning-emoji-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2xs); }
 .learning-emoji-actions > button { min-width: 0; padding-inline: var(--space-2xs); }
 .learning-emoji-results[data-view=list] { --tile-height: 7rem; grid-template-columns: minmax(0, 1fr); }
 .learning-emoji-results[data-view=list] .learning-emoji-card {

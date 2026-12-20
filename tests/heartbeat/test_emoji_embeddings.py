@@ -283,6 +283,8 @@ async def test_candidate_limit_samples_after_considering_full_catalog(
         ),
         registration_limit=100,
     )
+    for digest in digests:
+        assert store.update_catalog(digest, is_registered=True)
     monkeypatch.setattr(
         "aureus.heartbeat.emoji_selection.random.sample",
         lambda population, count: [max(population)],
@@ -362,8 +364,9 @@ async def test_prebuild_image_cache_skips_oversized_gif_and_backs_off(tmp_path: 
         (synthetic_image(), EmojiTags(content=("静态",))),
     )
     oversized, normal = digests
-    for digest in digests:
-        store.update_catalog(digest, is_registered=True)
+    # Simulate a legacy registration that predates the current size check.
+    store.set_status(oversized, is_registered=True, is_banned=False)
+    store.update_catalog(normal, is_registered=True)
     start = datetime(2026, 11, 23, tzinfo=UTC)
     clock = ManualClock(start)
     requests: list[OrganRequest] = []

@@ -287,8 +287,8 @@ async def test_semantic_selection_refreshes_incrementally_and_falls_back(tmp_pat
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     store = EmojiStore(tmp_path / "test.db", tmp_path, clock)
     store.open()
-    happy = store.collect(PNG + b"happy", register=False)
-    sad = store.collect(PNG + b"sad", register=False)
+    happy = store.collect(synthetic_emoji("orange"), register=False)
+    sad = store.collect(synthetic_emoji("blue"), register=False)
     assert happy.digest is not None and sad.digest is not None
     store.register_recognition(happy.digest, EmojiTags(emotion=("高兴",), content=("笑脸",)))
     store.register_recognition(sad.digest, EmojiTags(emotion=("难过",), content=("哭脸",)))
@@ -342,7 +342,7 @@ async def test_semantic_selection_refreshes_incrementally_and_falls_back(tmp_pat
     await select("困惑")
     assert requests[-1] == ("困惑",)
 
-    added = store.collect(PNG + b"confused", register=False)
+    added = store.collect(synthetic_emoji("purple"), register=False)
     assert added.digest is not None
     store.register_recognition(added.digest, EmojiTags(emotion=("困惑",), content=("问号",)))
     store.update_catalog(added.digest, is_registered=True)
@@ -474,6 +474,7 @@ def make_qq_heartbeat(
     entry = store.collect(synthetic_emoji("red"), register=False)
     assert entry.digest is not None
     store.register_recognition(entry.digest, EmojiTags(emotion=("高兴",), content=("开心",)))
+    assert store.update_catalog(entry.digest, is_registered=True)
     emergency_stop = EmergencyStop(tmp_path / "halt.json", clock)
     beating = Heartbeat(
         clock=clock,

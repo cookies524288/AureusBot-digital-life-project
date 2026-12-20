@@ -103,16 +103,16 @@ async def describe_ordinary_image(
     return (await call(request)).suggestion
 
 
-def exact_emoji_match(catalog: EmojiStore, digest: str) -> EmojiMatch | None:
-    """Resolve a sendable catalog entry by digest without embedding the image."""
+def exact_emoji_match(catalog: EmojiStore, digest: str, *, exact: bool = True) -> EmojiMatch | None:
+    """Resolve incoming meaning by digest independently of permission to send."""
     try:
-        exact = catalog.read_sendable_catalog_match(digest)
+        match = catalog.read_incoming_catalog_match(digest, exact=exact)
     except (sqlite3.Error, ValueError):
         logger.debug("入站表情精确目录读取失败，继续原识别流程", exc_info=True)
         return None
-    if exact is None:
+    if match is None:
         return None
-    description, tags = exact
+    description, tags = match
     return EmojiMatch(digest, description, (*tags.emotion, *tags.content), 1.0, "exact", None)
 
 
@@ -133,7 +133,7 @@ class DeferredImage:
     async def recognize(
         self, current: Callable[[], Awaitable[bool]] | None = None
     ) -> InboxImageNote | None:
-        """Run only in the image worker, checking the original again before registration."""
+        """Run only in the image worker, checking the original again before saving tags."""
         if not self.source.attachments[self.position].is_emoji:
             text = await describe_ordinary_image(self.call, self.data, self.mime, self.preference)
             return InboxImageNote("vlm", text.strip()) if text.strip() else None
@@ -162,7 +162,7 @@ class DeferredImage:
             return InboxImageNote("vlm", "，".join((*tags.emotion, *tags.content)))
         store, digest = self.registration
         if await asyncio.to_thread(store.register_recognition, digest, tags):
-            return InboxImageNote("emoji_catalog", digest)
+            return InboxImageNote("emoji_catalog", digest, exact_emoji=True)
         return None
 
 
@@ -265,7 +265,7 @@ class InboxMedia:
                         else f"[图片：{note.value}]"
                     )
                 elif note.source == "emoji_catalog" and item.is_emoji and self._emoji_store:
-                    match = exact_emoji_match(self._emoji_store, note.value)
+                    match = exact_emoji_match(self._emoji_store, note.value, exact=note.exact_emoji)
                     if match is None:
                         continue
                     text = f"{EMOJI_PLACEHOLDER}{match.text}"
@@ -529,7 +529,9 @@ class InboxMedia:
                         identifier,
                         source,
                         position,
-                        InboxImageNote("emoji_catalog", match.digest),
+                        InboxImageNote(
+                            "emoji_catalog", match.digest, exact_emoji=match.digest == digest
+                        ),
                     )
                     notes.append(f"{EMOJI_PLACEHOLDER}{match.text}")
                     rendered_positions.append(position)
@@ -619,17 +621,19 @@ class InboxMedia:
                 return ""
             if entry.is_banned or entry.is_removed or entry.review == "rejected":
                 return ""
-            if entry.is_registered:
+            if entry.is_registered or entry.description:
                 if existing := (*entry.grouped_tags.emotion, *entry.grouped_tags.content):
                     if entry.digest:
                         await self._save_image_note(
                             item.identifier,
                             item.source,
                             item.position,
-                            InboxImageNote("emoji_catalog", entry.digest),
+                            InboxImageNote("emoji_catalog", entry.digest, exact_emoji=True),
                         )
                     return "，".join(existing)
-            elif entry.description or entry.grouped_tags.emotion or entry.grouped_tags.content:
+                if not entry.is_registered:
+                    return ""
+            elif entry.grouped_tags.emotion or entry.grouped_tags.content:
                 return ""
             elif entry.digest:
                 item = replace(

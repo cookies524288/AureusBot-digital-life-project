@@ -146,7 +146,10 @@ def test_live_inbox_page_omits_missing_description_and_normalizes_legacy_emoji(
 
 
 @pytest.mark.asyncio
-async def test_registered_emoji_recalls_semantic_even_without_vlm(tmp_path: Path) -> None:
+@pytest.mark.parametrize("registered", [True, False])
+async def test_recognized_emoji_recalls_semantic_even_without_vlm(
+    tmp_path: Path, registered: bool
+) -> None:
     clock = ManualClock(NOW)
     db = tmp_path / "app.db"
     catalog = EmojiStore(db, tmp_path / "emojis", clock)
@@ -160,6 +163,8 @@ async def test_registered_emoji_recalls_semantic_even_without_vlm(tmp_path: Path
     assert catalog.register_recognition(
         entry.digest, EmojiTags(emotion=("开心",), content=("点赞",))
     )
+    if registered:
+        assert catalog.update_catalog(entry.digest, is_registered=True)
     perception = Perception(
         "qq",
         "u1",
@@ -173,7 +178,7 @@ async def test_registered_emoji_recalls_semantic_even_without_vlm(tmp_path: Path
     assert row is not None
 
     async def no_call(_req: OrganRequest) -> OrganResponse:
-        pytest.fail("Registered emoji should not call any model")
+        pytest.fail("Recognized emoji should not call any model")
 
     async def read(_src: Perception, _att: MediaReference) -> tuple[bytes, str]:
         return raw, "image/png"
@@ -185,6 +190,7 @@ async def test_registered_emoji_recalls_semantic_even_without_vlm(tmp_path: Path
         [inbox_message_to_record(row)], [perception], ModelPreference.PREFERRED
     )
     assert "【表情包】开心，点赞" in enriched.content
+    assert catalog.allows_send(entry.digest) is registered
 
 
 @pytest.mark.asyncio

@@ -250,6 +250,7 @@ class InboxImageNote:
 
     source: Literal["vlm", "emoji_catalog", "voice", "document", "video"]
     value: str
+    exact_emoji: bool = False
 
 
 def _parse_notes(raw: str) -> dict[str, object]:
@@ -273,9 +274,11 @@ def read_attachment_note(raw: str | dict[str, object], position: int) -> InboxIm
         if (
             isinstance(note, list)
             and len(note) == 2
-            and note[0] in {"vlm", "emoji_catalog", "voice", "document", "video"}
+            and note[0] in {"vlm", "emoji_catalog", "emoji_exact", "voice", "document", "video"}
             and isinstance(note[1], str)
         ):
+            if note[0] == "emoji_exact":
+                return InboxImageNote("emoji_catalog", note[1], exact_emoji=True)
             return InboxImageNote(note[0], note[1])
         raise ValueError("image_notes 条目格式不对")
     except (TypeError, ValueError):

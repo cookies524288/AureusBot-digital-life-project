@@ -811,6 +811,20 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             "description": "编造描述",
             "reason": None,
         }
+        assert emojis.update_catalog(digest, is_registered=False)
+        params = {**GROUP, "view": "description"}
+        assert rig.client.get(f"{endpoint}/2", params=params).json()["reason"] == "failed"
+        assert store.save_image_note(
+            visible.id,
+            visible.perception,
+            2,
+            InboxImageNote("emoji_catalog", digest, exact_emoji=True),
+        )
+        assert rig.client.get(f"{endpoint}/2", params=params).json() == description.json()
+        assert emojis.update_catalog(digest, is_banned=True)
+        assert rig.client.get(f"{endpoint}/2", params=params).json()["reason"] == "failed"
+        assert emojis.update_catalog(digest, is_banned=False)
+        assert emojis.update_catalog(digest, is_registered=True)
         tagged_photo = BytesIO()
         Image.new("RGB", (2, 2), "green").save(tagged_photo, "PNG")
         tags_digest, _ = emojis.upload(

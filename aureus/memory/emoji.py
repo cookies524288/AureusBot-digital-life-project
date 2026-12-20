@@ -160,7 +160,7 @@ class EmojiStore(EmojiVectorStore):
         return cleaned
 
     def register_recognition(self, digest: str, tags: EmojiTags | tuple[str, ...]) -> bool:
-        """登记初次识别；旧平铺标签作为内容，不推断情绪。"""
+        """Save first recognition without granting permission to send (D471)."""
         grouped = tags if isinstance(tags, EmojiTags) else EmojiTags(content=tags)
         grouped = self._clean_grouped_tags(grouped)
         if not grouped.content and not grouped.emotion:
@@ -174,24 +174,23 @@ class EmojiStore(EmojiVectorStore):
         with write_transaction(
             self._database_file, operation="memory.emoji.register_recognition"
         ) as connection:
-            can_register = self._has_slot(connection)
             previous_row = connection.execute(
                 f"SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets WHERE digest = ?",
                 (digest,),
             ).fetchone()
             changed = connection.execute(
                 f"""UPDATE emoji_assets SET description = ?, tags = ?,
-                        emotion_tags = ?, content_tags = ?, is_registered = ?
+                        emotion_tags = ?, content_tags = ?
                    WHERE digest = ? AND NOT is_registered AND NOT is_banned
                      AND {_REVIEW} <> 'rejected'
-                     AND description = '' AND tags = '[]' AND NOT EXISTS (
+                     AND description = '' AND tags = '[]'
+                     AND emotion_tags = '[]' AND content_tags = '[]' AND NOT EXISTS (
                          SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
                 (
                     description,
                     json.dumps(tags, ensure_ascii=False),
                     json.dumps(grouped.emotion, ensure_ascii=False),
                     json.dumps(grouped.content, ensure_ascii=False),
-                    can_register,
                     digest,
                 ),
             ).rowcount
@@ -204,7 +203,7 @@ class EmojiStore(EmojiVectorStore):
                 _invalidate_changed_tag_vectors(
                     connection, self._record(previous_row), self._record(updated_row)
                 )
-            return bool(changed and can_register)
+            return bool(changed)
 
     def iter_missing_emotion(self, limit: int, after: str = "") -> list[EmojiRecord]:
         """按指纹读取可整理目录项；媒体可读性由 read_label_media 单独校验。"""

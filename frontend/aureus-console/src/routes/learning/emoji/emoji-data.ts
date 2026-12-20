@@ -142,7 +142,7 @@ export const refreshEmojis = (client: QueryClient) => client.invalidateQueries({
 export function useEmojiReview(emoji: Emoji, refreshStats: () => void, notify = false) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (verdict: Verdict | 'ban') => setEmojiStatus(emoji.id, verdict),
+    mutationFn: (action: Verdict | 'ban' | 'register') => setEmojiStatus(emoji.id, action),
     onSuccess: result => {
       if (notify && result.message) pushToast(`#${emoji.id} · ${result.message}`, 'ok')
       const next = result.data

@@ -182,7 +182,7 @@ async def test_busy_worker_rechecks_same_chat_images_before_draining(
 
 
 @pytest.mark.asyncio
-async def test_emoji_collection_reuses_first_registration_and_drains_next_round(
+async def test_emoji_collection_reuses_first_recognition_and_drains_next_round(
     tmp_path: Path,
 ) -> None:
     clock = ManualClock(NOW)
@@ -235,7 +235,11 @@ async def test_emoji_collection_reuses_first_registration_and_drains_next_round(
     assert worker.trace and worker.trace.round_id == 2 and worker.trace.status == "completed"
     for record, position, data in ((pair, 0, red), (pair, 1, red), (following, 0, blue)):
         saved = store.get_visible_image(KEY, record.id, position)
-        assert saved and saved[2] == InboxImageNote("emoji_catalog", sha256(data).hexdigest())
+        assert saved and saved[2] == InboxImageNote(
+            "emoji_catalog", sha256(data).hexdigest(), exact_emoji=True
+        )
+    assert catalog.catalog_counts()["known"] == 2
+    assert not catalog.candidates()
     [visible] = await media.cached_descriptions([pair], KEY)
     assert visible.content.count("【表情包】开心，挥手") == 2
     catalog.set_status(sha256(red).hexdigest(), is_registered=True, is_banned=True)

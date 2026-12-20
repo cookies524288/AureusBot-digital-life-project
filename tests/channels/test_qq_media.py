@@ -113,13 +113,14 @@ async def test_qq_collects_marked_emoji_and_preserves_moderation(tmp_path: Path)
 
     rejected = False
     recognized = await recognize_in_background()
-    [entry] = store.candidates()
+    [entry] = store.browse("", 0, 10, "known")
+    assert not store.candidates() and entry.review == "unreviewed"
     assert entry.description == "高兴，打招呼" and entry.collection_count == 2
     assert entry.tags == ("高兴", "打招呼")
     assert entry.grouped_tags.emotion == ("高兴",)
     assert entry.grouped_tags.content == ("打招呼",)
     assert entry.digest is not None
-    assert recognized == InboxImageNote("emoji_catalog", entry.digest)
+    assert recognized == InboxImageNote("emoji_catalog", entry.digest, exact_emoji=True)
     store.set_status(entry.digest, is_registered=False, is_banned=True)
     assert await recognize_in_background() is None
     assert not store.candidates()

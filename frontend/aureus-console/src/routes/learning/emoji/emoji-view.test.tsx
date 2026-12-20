@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { ICON_PATHS } from '../../../ui/icons/registry'
 import type { Emoji } from './emoji-api'
 import type { EmojiCatalog } from './emoji-data'
 import { availability, approvalDisabled, EmojiCoverage, EmojiRows } from './emoji-view'
@@ -36,8 +37,10 @@ test('Gallery cards have a status, selection and three quick actions', () => {
   expect(markup).toContain('待审核')
   expect(markup).toContain('aria-label="选择表情包 #17"')
   expect(markup).toContain('aria-label="审批表情包 #17"')
-  for (const [action, title] of [['编辑', '编辑'], ['封禁', '封禁'], ['通过', '通过']]) {
-    expect(markup).toContain(`title="${title}" aria-label="${action}表情包 #17"`)
+  for (const [action, title, icon] of [['编辑', '编辑', 'edit'], ['封禁', '封禁', 'close'], ['通过', '通过并登记', 'check']] as const) {
+    const content = markup.split(`title="${title}" aria-label="${action}表情包 #17"`)[1]?.split('</button>')[0]
+    expect(content).toContain(`<path d="${ICON_PATHS[icon]}"`)
+    expect(content).not.toContain(`>${action}<`)
   }
   expect(markup).toContain('aria-label="查看表情包 #17"')
   expect(markup).toContain('收集 7 次 · 使用 2 次')
@@ -71,18 +74,27 @@ test('选中卡片带高亮标记，勾选框反映已选状态', () => {
   expect(markup).toMatch(/aria-label="选择表情包 #17"[^>]*checked=""/)
 })
 
-test('没有图片时不能编辑或审批，已是目标状态或提交中时对应按钮不可用', () => {
-  expect(approvalDisabled(emoji, false)).toEqual({ edit: false, reject: false, approve: false })
-  expect(approvalDisabled({ ...emoji, emoji_hash: '' }, false)).toEqual({ edit: true, reject: true, approve: true })
-  expect(approvalDisabled({ ...emoji, review: 'approved' }, false)).toEqual({ edit: false, reject: false, approve: true })
-  expect(approvalDisabled({ ...emoji, review: 'rejected' }, false)).toEqual({ edit: false, reject: true, approve: false })
-  expect(approvalDisabled(emoji, true)).toEqual({ edit: false, reject: true, approve: true })
+test('Detail review still supports distinct approval and rejection', () => {
+  expect(approvalDisabled(emoji, false)).toEqual({ reject: false, approve: false })
+  expect(approvalDisabled({ ...emoji, emoji_hash: '' }, false)).toEqual({ reject: true, approve: true })
+  expect(approvalDisabled({ ...emoji, review: 'approved' }, false)).toEqual({ reject: false, approve: true })
+  expect(approvalDisabled({ ...emoji, review: 'rejected' }, false)).toEqual({ reject: true, approve: false })
+  expect(approvalDisabled(emoji, true)).toEqual({ reject: true, approve: true })
 })
 
-test('已通过的表情包卡片上「通过」不可用，「封禁」仍可点', () => {
-  const markup = renderRows([{ ...emoji, review: 'approved' }])
-  expect(markup).toMatch(/title="通过" aria-label="通过表情包 #17"[^>]*disabled=""/)
-  expect(markup).not.toMatch(/title="封禁" aria-label="封禁表情包 #17"[^>]*disabled=""/)
+test('The card checkmark requires a recognized, eligible sticker with a free slot', () => {
+  const disabled = /aria-label="通过表情包 #17"[^>]*disabled=""/
+  const banDisabled = /aria-label="封禁表情包 #17"[^>]*disabled=""/
+  for (const change of [
+    { status: 'unknown', description: '' }, { emoji_hash: '' }, { review: 'rejected' },
+    { status: 'adopted', is_registered: true }, { status: 'discarded', is_banned: true },
+  ] as const) expect(renderRows([{ ...emoji, ...change }])).toMatch(disabled)
+  const approved = { ...emoji, review: 'approved' as const, waiting_registration: true }
+  const stats = (adopted: number) => ({ data: { data: { adopted, registration_limit: 1, review_auto_register: false } } }) as EmojiCatalog['stats']
+  expect(renderRows([approved], undefined, stats(0))).not.toMatch(disabled)
+  expect(renderRows([approved], undefined, stats(1))).toMatch(disabled)
+  expect(renderRows([{ ...emoji, is_banned: true }])).toMatch(banDisabled)
+  expect(renderRows([{ ...approved, is_registered: true }])).not.toMatch(banDisabled)
 })
 
 test('coverage shows the independent sample and per-route axes and hides stale results', () => {

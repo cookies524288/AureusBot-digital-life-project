@@ -24,7 +24,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "表情收集",
-            "允许从收到的 QQ 消息收集表情，并识别表情内容。",
+            "收集收到的 QQ 表情并识别内容。识别后需手动登记，Aureus 才能发送。",
             "emoji",
             group="emoji",
             order=276,
@@ -348,7 +348,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "入站表情库匹配",
-            "收到 QQ 表情时，命中已登记图片就复用说明，跳过看图。开启自动索引且只有一个"
+            "收到相同表情时可复用已识别的说明，相似匹配只用已登记表情。开启自动索引且只有一个"
             "可用图片向量空间时，即使关闭回复选图也会在后台补建相似匹配索引。关闭后按原流程识别。",
             "emoji",
             group="emoji",

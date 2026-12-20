@@ -1,8 +1,8 @@
 import { Recovery } from '../Recovery'
 import { useState } from 'react'
-import { Button, ButtonGroup, ConfirmDialog, Dialog, IconButton, Inline, NoticeSurface, Pager, SearchField, Stack } from '../../../ui'
+import { Button, ButtonGroup, ConfirmDialog, Dialog, IconButton, Inline, NoticeSurface, Pager, SearchField, Select, Stack } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
-import { reviews, statuses, type Emoji } from './emoji-api'
+import { reviews, statuses, type Emoji, type Status } from './emoji-api'
 import { actionLabels, selectionLimit, useApprovalStatsRefresh, useCatalogMaintenance, useEmojiCatalog } from './emoji-data'
 import { EmojiCache, EmojiIntegrity, EmojiPackageExport, EmojiPackageImport, EmojiReplacement, EmojiUpload } from './emoji-tools'
 import { EmojiCoverage, EmojiDetails, EmojiEditor, EmojiFilters, EmojiRows } from './emoji-view'
@@ -28,8 +28,9 @@ export default function EmojiWorkbench() {
     </NoticeSurface>}
   </>
   const { filters, list, stats } = catalog
-  const summary = [filters.status === 'all' ? '全部状态' : statuses[filters.status],
-    filters.review !== 'all' && reviews[filters.review], filters.format !== 'all' && filters.format.toUpperCase()].filter(Boolean).join(' · ')
+  const counts = stats.data?.data
+  const summary = [filters.review !== 'all' && reviews[filters.review], filters.format !== 'all' && filters.format.toUpperCase(),
+    list.data && `${list.data.total.toLocaleString()} 项`].filter(Boolean).join(' · ')
   return <Stack className="learning-emoji-workspace" data-automatic={catalog.automatic} gap="sm">
     <div className="learning-emoji-toolbar">
       <div className="learning-emoji-controls">
@@ -40,20 +41,24 @@ export default function EmojiWorkbench() {
         <IconButton icon="more" label="表情包工具" aria-haspopup="dialog" onClick={() => setPanel({ kind: 'tools' })} />
       </div>
       <Inline gap="sm" className="learning-emoji-batch" role="group" aria-label="批量操作">
-        <span title={summary}>{summary}{list.data && ` · ${list.data.total.toLocaleString()} 项`}</span>
+        <span title={summary}>{summary}</span>
         <Button size="sm" disabled={!catalog.rows.length || catalog.selected.size + unchecked.length > selectionLimit}
           onClick={() => catalog.select(catalog.rows, !!unchecked.length)}>{unchecked.length ? '选择本页' : '取消本页选择'}</Button>
         <Button size="sm" aria-haspopup="dialog" title="批量操作" disabled={!ids.length} onClick={() => setPanel({ kind: 'batch' })}>
           批量 {ids.length}/{selectionLimit}</Button>
       </Inline>
+      <Inline gap="sm" className="learning-emoji-status">
+        <Select aria-label="表情包状态" value={filters.status}
+          onChange={event => catalog.setFilter('status', event.currentTarget.value as typeof filters.status)}>
+          <option value="all">全部{counts && ` (${counts.total})`}</option>
+          {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}{counts && ` (${counts[key as Status]})`}</option>)}
+        </Select>
+        {counts && <span>登记 {counts.adopted} / {counts.registration_limit}</span>}
+        <Recovery kind="emoji" />
+      </Inline>
     </div>
     {stats.error && <NoticeSurface tone="danger">{stats.error.message}</NoticeSurface>}
     {panel?.kind !== 'detail' && actionResult}
-    <Inline gap="sm">
-      <Recovery kind="emoji" />
-      {stats.data && <span>登记 {stats.data.data.adopted} / {stats.data.data.registration_limit} · 通过后自动登记{stats.data.data.review_auto_register ? '已开' : '已关'}</span>}
-      <span>封禁即停用并释放名额，保留审批和标签。通过不会解封。</span>
-    </Inline>
     <EmojiRows catalog={catalog} open={id => { action.reset(); setPanel({ kind: 'detail', id }) }}
       edit={emoji => setPanel({ kind: 'edit', emoji })} refreshStats={refreshStats} />
     <Pager page={filters.page} totalPages={catalog.pages} jumpLabel="表情包分页" disabled={!list.data}

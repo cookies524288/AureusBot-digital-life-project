@@ -494,8 +494,13 @@ def test_emoji_catalog_upload_and_maintenance_preserve_originals(tmp_path: Path)
             payload = {
                 "description": " 握手 ",
                 "tags": [" 友好 ", "", "友好"],
-                "is_registered": True,
             }
+            assert (
+                client.patch(
+                    edit, json={**payload, "is_registered": True}, headers=origin
+                ).status_code
+                == 422
+            )
             assert client.patch(edit, json=payload, headers=origin).status_code == 200
             assert store.read_sendable(digest) is None
             assert client.patch(edit, json={"is_banned": False}, headers=origin).status_code == 200

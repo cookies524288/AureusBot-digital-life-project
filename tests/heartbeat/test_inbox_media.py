@@ -15,6 +15,7 @@ from aureus.common.sqlite import open_connection
 from aureus.heartbeat.context import _dialogue_line, prompt_speakers
 from aureus.heartbeat.emoji_match import EmojiImageMatcher, EmojiMatch
 from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import trimmed_learning_sample
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
@@ -248,7 +249,9 @@ async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collect
     saved = inbox.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
     assert enriched.content.endswith("【表情包】精确摘要描述")
     assert requests == [] and indexed == [] and deferred == []
-    assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
+    assert saved is not None and saved[2] == InboxImageNote(
+        "emoji_catalog", digest, exact_emoji=True
+    )
     assert emoji_store.candidates()[0].collection_count == before
 
 
@@ -326,10 +329,11 @@ async def test_exact_catalog_read_failure_falls_back_to_vlm(
     incoming = image.getvalue()
     organs: list[str] = []
 
-    def broken_lookup(_digest: str) -> None:
+    def broken_lookup(_digest: str, *, exact: bool) -> None:
+        assert exact
         raise failure
 
-    monkeypatch.setattr(emoji_store, "read_sendable_catalog_match", broken_lookup)
+    monkeypatch.setattr(emoji_store, "read_incoming_catalog_match", broken_lookup)
 
     async def call(request: OrganRequest) -> OrganResponse:
         organs.append(request.organ_id)
@@ -409,6 +413,12 @@ async def test_single_space_vector_hit_embeds_once_and_skips_vlm(tmp_path: Path)
     assert enriched.content.endswith("【表情包】向量命中描述")
     assert request_organs == ["image_embedding"] and indexed == [] and deferred == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
+    original = inbox_message_to_record(message)
+    [before] = await flow.cached_descriptions([original], message.conversation)
+    assert "向量命中描述" in before.content
+    assert emoji_store.update_catalog(digest, is_registered=False)
+    [after] = await flow.cached_descriptions([original], message.conversation)
+    assert "向量命中描述" not in after.content
 
 
 @pytest.mark.asyncio
@@ -460,10 +470,18 @@ async def test_missing_primary_match_falls_back_to_existing_emoji_vlm_flow(
     assert pending is not None and pending[2] is None
     [recognition] = deferred
     result = await recognition.recognize()
-    [registered] = emoji_store.browse("挥手", 0, 1)
+    [recognized] = emoji_store.browse("挥手", 0, 1, "known")
     assert organs == ["vlm"]
-    assert registered.digest is not None and registered.description == "开心，挥手"
-    assert result == InboxImageNote("emoji_catalog", registered.digest)
+    assert recognized.digest is not None and recognized.description == "开心，挥手"
+    assert result == InboxImageNote("emoji_catalog", recognized.digest, exact_emoji=True)
+    assert not emoji_store.allows_send(recognized.digest)
+    deferred.clear()
+    [again] = await flow.enrich(
+        [_record(message.id)], [source], ModelPreference.PREFERRED, deferred=deferred
+    )
+    assert "【表情包】开心，挥手" in again.content
+    assert not deferred and organs == ["vlm"]
+    assert not emoji_store.allows_send(recognized.digest)
 
 
 @pytest.mark.asyncio

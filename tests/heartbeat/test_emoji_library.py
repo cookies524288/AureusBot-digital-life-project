@@ -73,6 +73,45 @@ def test_disabled_auto_registration_preserves_approval(tmp_path: Path) -> None:
     assert not store.candidates()
 
 
+@pytest.mark.parametrize("auto_register", [True, False])
+@pytest.mark.parametrize("full", [True, False])
+def test_first_recognition_preserves_manual_registration_choice(
+    tmp_path: Path, auto_register: bool, full: bool
+) -> None:
+    store = _store(tmp_path, limit=1, auto_register=auto_register)
+    occupant = _upload(store, 0, registered=True) if full else None
+    with Image.new("RGB", (2, 2), "blue") as image, BytesIO() as buffer:
+        image.save(buffer, format="PNG")
+        original = buffer.getvalue()
+    entry = store.collect(original)
+    digest = entry.digest
+    assert digest and store.catalog_counts()["unknown"] == 1
+    tags = EmojiTags(emotion=("惊讶",), content=("蓝色",))
+    assert store.register_recognition(digest, tags)
+    assert not store.register_recognition(digest, ("迟到的结果",))
+    assert store.read_incoming_catalog_match(digest, exact=True) == ("惊讶，蓝色", tags)
+    assert store.read_incoming_catalog_match(digest, exact=False) is None
+    assert not store.collect(original).is_registered
+    store = _store(tmp_path, limit=1, auto_register=auto_register)
+    [known] = store.browse("", 0, 10, "known")
+    assert known.review == "unreviewed" and known.grouped_tags == tags
+    assert store.registration_count() == int(full)
+    assert store.read_sendable(digest) is None
+    if occupant:
+        with pytest.raises(ValueError, match="登记容量已满"):
+            store.update_catalog(digest, is_registered=True)
+        assert store.update_catalog(occupant, is_registered=False)
+    assert store.update_catalog(digest, is_registered=True)
+    [candidate] = store.candidates()
+    assert candidate.digest == digest and candidate.review == "approved"
+    assert store.read_sendable(digest) == original
+    assert store.update_catalog(digest, is_banned=True)
+    assert not store.candidates() and store.read_incoming_catalog_match(digest, exact=True) is None
+    assert store.collect(original).is_banned
+    [banned] = store.browse("", 0, 10, "banned")
+    assert banned.review == "approved" and banned.grouped_tags == tags
+
+
 def test_approval_without_description_remains_waiting_for_description(tmp_path: Path) -> None:
     store = _store(tmp_path)
     with Image.new("RGB", (2, 2), "purple") as image, BytesIO() as buffer:

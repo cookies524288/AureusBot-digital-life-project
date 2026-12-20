@@ -329,7 +329,7 @@ class ImageDescriptionWorker:
                 current = partial(self._current, task, conversation, item)
                 if not await current():
                     continue
-                # An earlier item can have registered these bytes while this turn was queued.
+                # An earlier item may have recognized these bytes while this turn was queued.
                 if item.registration:
                     catalog, digest = item.registration
                     if await asyncio.to_thread(exact_emoji_match, catalog, digest):
@@ -338,7 +338,7 @@ class ImageDescriptionWorker:
                             item.identifier,
                             item.source,
                             item.position,
-                            InboxImageNote("emoji_catalog", digest),
+                            InboxImageNote("emoji_catalog", digest, exact_emoji=True),
                         )
                         if not saved and self._active(task):
                             logger.warning("后台图片说明写入失败，原因类型：说明未保存")

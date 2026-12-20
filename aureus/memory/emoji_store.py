@@ -66,8 +66,9 @@ _SORT_COLUMNS: dict[EmojiSort, str] = {
 }
 _REVIEW = """coalesce((SELECT verdict FROM emoji_reviews
     WHERE emoji_reviews.digest = emoji_assets.digest), 'unreviewed')"""
-_SENDABLE = f"""is_registered AND NOT is_banned AND {_REVIEW} <> 'rejected' AND NOT EXISTS (
+_VISIBLE = f"""NOT is_banned AND {_REVIEW} <> 'rejected' AND NOT EXISTS (
     SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)"""
+_SENDABLE = f"is_registered AND {_VISIBLE}"
 _ACTIVE = """is_registered AND NOT is_banned AND NOT EXISTS (
     SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)"""
 _UNDESIGNATED = "NOT is_registered AND NOT is_banned"
@@ -731,40 +732,16 @@ class EmojiCatalogStore(SqliteStoreBase):
                 if row["digest"] is not None
             }
 
-    def read_catalog_description(self, digest: str) -> str | None:
-        """按内容指纹读取未移除的表情描述；不推断描述作者。"""
-        with closing(open_connection(self._database_file, read_only=True)) as connection:
-            entry = connection.execute(
-                """SELECT description FROM emoji_assets WHERE digest = ? AND NOT EXISTS (
-                    SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
-                (digest,),
-            ).fetchone()
-        return (entry["description"].strip() or None) if entry is not None else None
-
-    def read_catalog_tags(self, digest: str) -> tuple[str, ...]:
-        """读取未移除表情的扁平标签，不改变登记或审核状态。"""
-        with closing(open_connection(self._database_file, read_only=True)) as connection:
-            entry = connection.execute(
-                """SELECT tags, emotion_tags, content_tags FROM emoji_assets
-                   WHERE digest = ? AND NOT EXISTS (
-                       SELECT 1 FROM emoji_removed WHERE entry_key = 'asset:' || digest)""",
-                (digest,),
-            ).fetchone()
-        if entry is None:
-            return ()
-        emotion = tuple(json.loads(entry["emotion_tags"]))
-        content = tuple(json.loads(entry["content_tags"]))
-        if not emotion and not content:
-            content = tuple(json.loads(entry["tags"]))
-        return (*emotion, *content)
-
-    def read_sendable_catalog_match(self, digest: str) -> tuple[str, EmojiTags] | None:
-        """只读返回仍可发送的精确摘要描述和标签。"""
+    def read_incoming_catalog_match(
+        self, digest: str, *, exact: bool
+    ) -> tuple[str, EmojiTags] | None:
+        """Reuse known meaning for identical incoming stickers before manual registration."""
         with closing(open_connection(self._database_file, read_only=True)) as connection:
             entry = connection.execute(
                 f"""SELECT description, tags, emotion_tags, content_tags
-                    FROM emoji_assets WHERE digest = ? AND {_SENDABLE}""",
-                (digest,),
+                    FROM emoji_assets WHERE digest = ? AND {_VISIBLE}
+                    AND (is_registered OR (? AND trim(description) <> ''))""",
+                (digest, exact),
             ).fetchone()
         if entry is None:
             return None

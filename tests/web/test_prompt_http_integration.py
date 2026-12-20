@@ -754,7 +754,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
             for position, data in ((1, image_bytes), (2, gif_bytes)):
                 note = inbox.get_visible_image(saved.conversation, saved.id, position)
                 assert note is not None and note[2] == InboxImageNote(
-                    "emoji_catalog", sha256(data).hexdigest()
+                    "emoji_catalog", sha256(data).hexdigest(), exact_emoji=True
                 )
             for position in (0, 3):
                 note = inbox.get_visible_image(saved.conversation, saved.id, position)
@@ -809,7 +809,8 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
             assert ordinary_mime == "data:image/jpeg;base64"
             with Image.open(BytesIO(b64decode(ordinary_encoded, validate=True))) as sheet:
                 assert sheet.size == (800, 200)
-            entries, total = emoji_store.browse_page("打招呼", 0, 10, "registered")
+            entries, total = emoji_store.browse_page("打招呼", 0, 10, "known")
+            assert not emoji_store.candidates()
             assert total == 2
             assert {entry.digest for entry in entries} == {
                 sha256(image_bytes).hexdigest(),
@@ -827,7 +828,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
             assert emoji_store.read_media(sha256(gif_bytes).hexdigest()) == gif_bytes
             catalog = rig.client.get(
                 "/api/resources/media",
-                params={"q": "打招呼", "status": "registered", "format": "gif"},
+                params={"q": "打招呼", "status": "known", "format": "gif"},
             )
             assert catalog.status_code == 200
             [item] = catalog.json()["items"]
@@ -1502,11 +1503,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                     assert body["stream"] is True and response.suggestion == '{"action":"reply"}'
                 messages = body["messages"]
                 assert messages == _expanded_messages(preview, replacements)
-                prefix = (
-                    f"{opening}\n"
-                    "以下是你的自述：\n"
-                    f"我是{IDENTITY.facts.name}。"
-                )
+                prefix = f"{opening}\n以下是你的自述：\n我是{IDENTITY.facts.name}。"
                 assert messages[0]["content"].startswith(prefix)
                 assert "称呼对方" not in messages[0]["content"]
                 assert ("toward_me" in messages[0]["content"]) is (organ == "planner")
