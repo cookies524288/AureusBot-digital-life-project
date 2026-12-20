@@ -439,7 +439,7 @@ async def test_web_edit_failure_preserves_write_order(
     if failed == "file":
         env.identity_path.rename(env.identity_path.with_suffix(".bak"))
     if failed == "history":
-        monkeypatch.setattr(env.history, "sync_from_file", broken)
+        monkeypatch.setattr(env.history, "stage_file", broken)
     if failed == "timeline":
         monkeypatch.setattr(env.timeline, "async_append", broken_append)
     error_type = IdentityEditError if failed == "file" else sqlite3.OperationalError
@@ -450,7 +450,7 @@ async def test_web_edit_failure_preserves_write_order(
     assert rig.identity.persona.expression_style == (MANUAL if failed == "timeline" else OLD)
     assert (env.history.latest_user_change_id(LAYER) is not None) == (failed == "timeline")
     if failed != "file":
-        assert MANUAL in env.identity_path.read_text(encoding="utf-8")
+        assert (MANUAL in env.identity_path.read_text(encoding="utf-8")) == (failed == "timeline")
     assert not env.records("identity_changed")
 
 

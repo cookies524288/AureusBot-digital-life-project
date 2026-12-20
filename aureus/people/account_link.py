@@ -20,6 +20,7 @@ class _Challenge:
     code: str
     expires_at: datetime
     original_contact: int | None
+    sources: tuple[str, ...]
     verified: bool = False
 
 
@@ -45,12 +46,14 @@ class AccountLink:
         """生成指定 QQ 账号可用的短时验证码"""
         if account_id == self._bot_account_id:
             raise PeopleError("不能绑定机器人自己的账号。")
-        contact = self._directory.imported_contact(self._platform, account_id)
-        if contact is None and self._directory.find(self._platform, account_id) is not None:
+        contact = self._directory.verifiable_contact(self._platform, account_id)
+        sources = self._directory.verification_sources(self._platform, account_id)
+        owner = self._directory.find(self._platform, account_id)
+        if contact is None and owner is not None and (not owner.is_user or "verified" in sources):
             raise PeopleError("这个 QQ 账号已经有档案，无法自动关联。")
         code = secrets.token_urlsafe(16)
         self._pending = _Challenge(
-            session, account_id, code, self._clock.now() + LINK_LIFETIME, contact
+            session, account_id, code, self._clock.now() + LINK_LIFETIME, contact, sources
         )
         return code
 
@@ -87,6 +90,7 @@ class AccountLink:
             self._platform,
             pending.account_id,
             pending.original_contact,
+            expected_sources=pending.sources,
         )
         self._pending = None
         return pending.account_id

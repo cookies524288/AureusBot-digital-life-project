@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Literal
 
 from aureus.common import Clock
+from aureus.common.owner_grants_schema import OWNER_GRANTS_SCHEMA, VERIFIED_OWNER_LINKS
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
+from aureus.common.web_identity import INTERNAL_ACCOUNTS
 from aureus.people import bundle_profiles, history, history_keys, overview_queries, profile_aliases
 from aureus.people.affinity import AffinityBook
 from aureus.people.history import (
@@ -122,6 +124,14 @@ class PeopleDirectory:
             "marked_by TEXT NOT NULL CHECK(marked_by IN ('planner','maintainer')), "
             "verified INTEGER NOT NULL CHECK(verified IN (0,1)), reason TEXT NOT NULL)"
         )
+        if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_grants'"
+        ).fetchone():
+            conn.execute(OWNER_GRANTS_SCHEMA)
+            if conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='timeline'"
+            ).fetchone():
+                conn.execute(VERIFIED_OWNER_LINKS)
         history.init_schema(conn)
         history.open_flow(conn)
         profile_aliases.init_schema(conn)
@@ -154,41 +164,100 @@ class PeopleDirectory:
             first_seen=datetime.fromisoformat(row["first_seen"]),
         )
 
-    def ensure_user(self, name: str, accounts: Sequence[tuple[str, str]]) -> Person:
-        """登记用户和用户的账号（来自 identity.toml）。可以反复调用，已有的不重复建。
-
-        Args:
-            name: 它怎么称呼用户。
-            accounts: 用户的（平台，账号 ID）。
-
-        Raises:
-            PeopleError: 某个账号已经登记在别人名下。不自动改过去：账号是认人的唯一依据，
-                悄悄换主人，别人就可能被当成用户。
-        """
+    def ensure_user(
+        self,
+        name: str,
+        accounts: Sequence[tuple[str, str]],
+        *,
+        internal: Sequence[tuple[str, str]] = (),
+    ) -> Person:
+        """Reconcile the complete profile and retain independent grants."""
         self._require_open()
         with write_transaction(self._db_path, operation="people.ensure_user") as conn:
-            row = conn.execute("SELECT id FROM people WHERE kind = 'user'").fetchone()
-            if row is None:
-                user_id = self._new_person(conn, PersonKind.USER, name)
-            else:
-                user_id = int(row["id"])
-                conn.execute("UPDATE people SET name = ? WHERE id = ?", (name, user_id))
-            for platform, account_id in accounts:
-                owner = conn.execute(
-                    "SELECT person_id FROM accounts WHERE platform = ? AND account_id = ?",
-                    (platform, account_id),
-                ).fetchone()
-                if owner is None:
-                    conn.execute(
-                        "INSERT INTO accounts (platform, account_id, person_id) VALUES (?, ?, ?)",
-                        (platform, account_id, user_id),
-                    )
-                elif int(owner["person_id"]) != user_id:
-                    raise PeopleError(
-                        f"{platform} 平台的账号 {account_id} 已经登记在别人名下，"
-                        "不能同时是用户的账号。"
-                    )
-            return self._load(conn, user_id)
+            return self.sync_user(conn, name, accounts, internal=internal)
+
+    def owner_grants(self) -> list[dict[str, str]]:
+        """Return effective sources and explicitly untrusted legacy rows for review."""
+        return [
+            {"platform": row[0], "id": row[1], "source": row[2]}
+            for row in self._require_open().execute(
+                "SELECT platform, account_id, source FROM owner_grants ORDER BY 1, 2, 3"
+            )
+        ]
+
+    def sync_user(
+        self,
+        conn: sqlite3.Connection,
+        name: str,
+        accounts: Sequence[tuple[str, str]],
+        *,
+        internal: Sequence[tuple[str, str]] = (),
+        revoke: Sequence[tuple[str, str]] = (),
+    ) -> Person:
+        """Change ownership and grants in the same transaction as identity versions."""
+        row = conn.execute("SELECT id FROM people WHERE kind = 'user'").fetchone()
+        if row is None:
+            user_id = self._new_person(conn, PersonKind.USER, name)
+        else:
+            user_id = int(row["id"])
+            conn.execute("UPDATE people SET name = ? WHERE id = ?", (name, user_id))
+
+        current = set(self.accounts_of(user_id, connection=conn))
+        grants: dict[tuple[str, str], set[str]] = {}
+        for platform, account, source in conn.execute(
+            "SELECT platform, account_id, source FROM owner_grants"
+        ):
+            grants.setdefault((platform, account), set()).add(source)
+        # Only previously untracked accounts are uncertain. A known profile removal
+        # must not become a fresh legacy review request on every restart.
+        previous = {key: sources.copy() for key, sources in grants.items()}
+        for key in current - grants.keys():
+            grants[key] = {"legacy"}
+        for sources in grants.values():
+            sources.discard("profile")
+        for key in accounts:
+            grants.setdefault(key, set()).add("profile")
+        for key in set(internal) | (set(accounts) & set(INTERNAL_ACCOUNTS)):
+            grants.setdefault(key, set()).add("internal")
+        for key in revoke:
+            if key in accounts or "internal" in grants.get(key, set()):
+                raise PeopleError("不能撤销本机通道或仍在手动列表中的账号。")
+            grants.pop(key, None)
+
+        effective = set()
+        for key, sources in grants.items():
+            if sources - {"legacy"}:
+                sources.discard("legacy")
+                effective.add(key)
+        for platform, account in sorted(effective - current):
+            if self.find(platform, account, connection=conn) is not None:
+                raise PeopleError(
+                    f"{platform} 平台的账号 {account} 已经登记在别人名下，不能同时是用户的账号。"
+                )
+            conn.execute("INSERT INTO accounts VALUES (?, ?, ?)", (platform, account, user_id))
+        for platform, account in sorted(current - effective):
+            # Dormant links left by a verified import cannot follow a future new contact.
+            targets = conn.execute(
+                "SELECT target_person_id FROM person_account_links "
+                "WHERE platform=? AND account_id=?",
+                (platform, account),
+            ).fetchall()
+            for target in targets:
+                self._remove_person_link(conn, target[0], platform, account, user_id)
+            conn.execute(
+                "DELETE FROM accounts WHERE platform=? AND account_id=? AND person_id=?",
+                (platform, account, user_id),
+            )
+        for key in previous.keys() | grants.keys():
+            old, new = previous.get(key, set()), grants.get(key, set())
+            for source in old - new:
+                conn.execute(
+                    "DELETE FROM owner_grants WHERE platform=? AND account_id=? AND source=?",
+                    (*key, source),
+                )
+            for source in new - old:
+                conn.execute("INSERT INTO owner_grants VALUES (?, ?, ?)", (*key, source))
+        return self._load(conn, user_id)
 
     def imported_memory_person_id(self, instance: str, memory_key: str) -> int | None:
         """按迁入实例及记忆人物键反查已映射的本机人物。"""
@@ -381,9 +450,27 @@ class PeopleDirectory:
         self._audit_person_link(conn, "拆分", target_person_id, owner_person_id)
         return True
 
-    def imported_contact(self, platform: str, account_id: str) -> int | None:
+    def verifiable_contact(
+        self, platform: str, account_id: str, *, connection: sqlite3.Connection | None = None
+    ) -> int | None:
+        """A legacy account may have received mail before the owner reviews it."""
+        conn = connection if connection is not None else self._require_open()
+        row = conn.execute(
+            "SELECT a.person_id FROM accounts a JOIN owner_grants g USING(platform, account_id) "
+            "JOIN people p ON p.id=a.person_id WHERE g.source='legacy' AND a.platform=? "
+            "AND a.account_id=? AND p.kind='contact' "
+            "AND (SELECT count(*) FROM accounts WHERE person_id=p.id)=1",
+            (platform, account_id),
+        ).fetchone()
+        if row:
+            return int(row[0])
+        return self.imported_contact(platform, account_id, connection=conn)
+
+    def imported_contact(
+        self, platform: str, account_id: str, *, connection: sqlite3.Connection | None = None
+    ) -> int | None:
         """只有来源人物键和唯一平台账号同时明确时，允许验证已有联系人。"""
-        conn = self._require_open()
+        conn = connection if connection is not None else self._require_open()
         row = conn.execute(
             "SELECT a.person_id FROM accounts a JOIN people p ON p.id = a.person_id "
             "WHERE a.platform = ? AND a.account_id = ? AND p.kind = 'contact' "
@@ -393,27 +480,65 @@ class PeopleDirectory:
         ).fetchone()
         return int(row[0]) if row else None
 
+    def verification_sources(
+        self, platform: str, account_id: str, *, connection: sqlite3.Connection | None = None
+    ) -> tuple[str, ...]:
+        """Snapshot grants to reject challenges superseded by revocation."""
+        conn = connection if connection is not None else self._require_open()
+        return tuple(
+            row[0]
+            for row in conn.execute(
+                "SELECT source FROM owner_grants WHERE platform=? AND account_id=? ORDER BY source",
+                (platform, account_id),
+            )
+        )
+
     def bind_verified_account(
-        self, user: Person, platform: str, account_id: str, original_contact: int | None
+        self,
+        user: Person,
+        platform: str,
+        account_id: str,
+        original_contact: int | None,
+        *,
+        expected_sources: tuple[str, ...] = (),
     ) -> None:
         """验证完成后原子关联账号与迁入资料，原联系人编号留给既有时间线。"""
         self._require_open()
         with write_transaction(self._db_path, operation="people.bind_account") as conn:
             if not user.is_user:
                 raise PeopleError("绑定目标须为本机用户。")
-            if original_contact is None:
-                if self.find(platform, account_id) is not None:
-                    raise PeopleError("验证期间账号归属已变更。")
-                conn.execute(
-                    "INSERT INTO accounts VALUES (?, ?, ?)", (platform, account_id, user.id)
-                )
-                return
-            if self.imported_contact(platform, account_id) != original_contact:
+            if self.verification_sources(platform, account_id, connection=conn) != expected_sources:
+                raise PeopleError("验证期间账号授权已变更。")
+            if (
+                original_contact is not None
+                and self.verifiable_contact(platform, account_id, connection=conn)
+                != original_contact
+            ):
                 raise PeopleError("验证期间账号归属已变更。")
+            conn.execute(
+                "DELETE FROM owner_grants WHERE platform=? AND account_id=? AND source='legacy'",
+                (platform, account_id),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO owner_grants VALUES (?, ?, 'verified')",
+                (platform, account_id),
+            )
+            if original_contact is None:
+                owner = self.find(platform, account_id, connection=conn)
+                if owner is None:
+                    conn.execute(
+                        "INSERT INTO accounts VALUES (?, ?, ?)", (platform, account_id, user.id)
+                    )
+                elif owner.id != user.id:
+                    raise PeopleError("验证期间账号归属已变更。")
+                return
             conn.execute(
                 "UPDATE accounts SET person_id = ? WHERE platform = ? AND account_id = ?",
                 (user.id, platform, account_id),
             )
+            if "legacy" in expected_sources:
+                # Keep history and imported keys on the original contact.
+                return
             for statement in (
                 "UPDATE historical_person_keys SET person_id = ? WHERE person_id = ?",
                 "UPDATE people_history SET person_id = ? WHERE person_id = ?",

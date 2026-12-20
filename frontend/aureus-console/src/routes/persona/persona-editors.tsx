@@ -1,7 +1,7 @@
 import { Button, Grid, Inline, Input, Select, Textarea, Switch } from '../../ui'
 import type { FormEvent } from 'react'
 
-import { genders, growthKeys, growthLayers, type BaselineFields, type GrowthLayer, type PersonaVersion } from './persona-data'
+import { genders, growthKeys, growthLayers, type Account, type OwnerGrant, type BaselineFields, type GrowthLayer, type PersonaVersion } from './persona-data'
 
 function versionTime(value: string) {
   const date = new Date(value)
@@ -51,7 +51,36 @@ export function LockEditor({ values, changed, onChange, onRestore, onSave }: {
   </section>
 }
 
-export function BaselineEditor({ fields, originalGender, pronoun, password, changed, onChange, onPassword, onSave }: {
+const grantLabels = { internal: '本机通道', profile: '手动填写', verified: '私聊验证', legacy: '旧关联待核实，当前无主人权限' }
+
+function OwnerAccounts({ grants, changed, onRevoke }: {
+  grants: OwnerGrant[]; changed: boolean; onRevoke: (account: Account) => void
+}) {
+  const accounts = new Map<string, Account & { sources: OwnerGrant['source'][] }>()
+  for (const { platform, id, source } of grants) {
+    const key = JSON.stringify([platform, id])
+    const row = accounts.get(key)
+    if (row) row.sources.push(source)
+    else accounts.set(key, { platform, id, sources: [source] })
+  }
+  return <div className="persona-owner-grants">
+    <strong>当前主人授权</strong>
+    <p>手动列表删掉账号后，独立的私聊验证仍然有效。要撤销该账号的全部授权，请先在下方输入当前密码。</p>
+    {changed && <p>请先保存或还原设定草稿，再单独撤销授权。</p>}
+    {grants.some(grant => grant.source === 'legacy') && <p>旧关联缺少验证记录。请到设置页重新验证本人的 QQ，或将自己的账号加入手动列表。已建档的联系人不能手动转移。</p>}
+    {Array.from(accounts, ([key, { platform, id, sources }]) => {
+      const label = sources.includes('legacy') ? '移除旧关联' : '撤销全部授权'
+      return <Inline key={key} justify="between">
+        <span>{platform}:{id} · {sources.map(source => grantLabels[source]).join('、')}</span>
+        {!sources.includes('internal') && <Button type="button" size="sm" variant="danger" disabled={changed}
+          aria-label={label + ' ' + platform + ':' + id} onClick={() => onRevoke({ platform, id })}>{label}</Button>}
+      </Inline>
+    })}
+  </div>
+}
+
+export function BaselineEditor({ grants, onRevoke, fields, originalGender, pronoun, password, changed, onChange, onPassword, onSave }: {
+  grants?: OwnerGrant[]; onRevoke?: (account: Account) => void
   fields: BaselineFields; originalGender: BaselineFields['gender']; pronoun: string; password: string; changed: boolean
   onChange: <Key extends keyof BaselineFields>(key: Key, value: BaselineFields[Key]) => void
   onPassword: (password: string) => void; onSave: (event: FormEvent<HTMLFormElement>) => void
@@ -71,10 +100,11 @@ export function BaselineEditor({ fields, originalGender, pronoun, password, chan
       </Grid>
       <div className="persona-account-field">
         <div className="persona-field-label"><label htmlFor="persona-accounts">你的账号</label>
-          <span id="persona-accounts-hint" className="persona-field-hint">每行一个，格式为 平台:账号（如 qq:10000）</span></div>
+          <span id="persona-accounts-hint" className="persona-field-hint">手动列表，每行一个，格式为 平台:账号（如 qq:10000）</span></div>
         <Textarea id="persona-accounts" rows={3} aria-describedby="persona-accounts-hint" value={fields.accounts}
           onChange={event => onChange('accounts', event.target.value)} />
       </div>
+      {grants && onRevoke && <OwnerAccounts grants={grants} changed={changed} onRevoke={onRevoke} />}
       <div className="persona-immutable-field">
         <div className="persona-field-label">
           <label htmlFor="persona-immutable">不变人格</label>

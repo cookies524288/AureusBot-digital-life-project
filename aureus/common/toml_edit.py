@@ -30,16 +30,21 @@ def apply_toml_edit[T](
     rendered = tomlkit.dumps(document).replace("\r\n", "\n").replace("\n", newline)
     if rendered == text:
         return result
+    replace_bytes(path, rendered.encode("utf-8"))
+    return result
+
+
+def replace_bytes(path: Path, content: bytes) -> None:
+    """Replace a configuration file atomically, preserving exact rollback bytes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
         with os.fdopen(descriptor, "wb") as file:
-            file.write(rendered.encode("utf-8"))
+            file.write(content)
             file.flush()
             os.fsync(file.fileno())
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
-    return result

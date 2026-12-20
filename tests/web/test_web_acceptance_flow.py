@@ -104,7 +104,9 @@ class Rig:
         self.sessions.open()
         auth = WebAuth(passwords, self.sessions, LoginLimiter(config, clock))
         settings = SettingsService(
-            editor=IdentityEditor(core.paths.identity_file, core.identity_history),
+            editor=IdentityEditor(
+                core.paths.identity_file, core.identity_history, people=core.people
+            ),
             history=core.identity_history,
             heartbeat=heartbeat,
             auth=auth,

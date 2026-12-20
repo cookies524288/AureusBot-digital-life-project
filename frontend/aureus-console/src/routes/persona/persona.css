@@ -56,3 +56,6 @@ form.persona-actions { display: flex; flex-wrap: wrap; gap: var(--layout-inline-
   .persona-layer .version-row { flex-wrap:wrap; }
   .persona-layer .persona-version > .version-reading { flex:1 1 100%; }
 }
+
+.persona-owner-grants { display: grid; gap: var(--space-xs-plus); overflow-wrap: anywhere; }
+.persona-owner-grants p { margin: 0; font-size: var(--text-caption); color: var(--text-2); }

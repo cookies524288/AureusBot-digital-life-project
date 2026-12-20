@@ -63,6 +63,8 @@ class SettingsService:
             self._identity_payload, name="heartbeat.identity_view"
         )
         history = await asyncio.to_thread(self._read_history, pronoun)
+        if self.editor.people is not None:
+            payload["owner_grants"] = await asyncio.to_thread(self.editor.people.owner_grants)
         return {**payload, "history": history}
 
     def _identity_payload(self) -> tuple[dict[str, Any], str]:

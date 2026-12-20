@@ -229,6 +229,7 @@ def test_editing_owner_updates_live_people_directory(rig: Rig, tmp_path: Path, m
     people = PeopleDirectory(tmp_path / "aureus.db", runtime.heartbeat._clock)
     people.open()
     runtime.heartbeat._people = people
+    rig.editor.people = people
     monkeypatch.setattr(rig.heartbeat, "apply_identity_edit", runtime.heartbeat.apply_identity_edit)
     try:
         rig.log_in()

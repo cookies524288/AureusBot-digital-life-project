@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { baselineFields, baselineWrite, editField, finishReceipt, type PersonaSettings } from './persona-data'
+import { baselineFields, baselineWrite, editBaseline, editField, finishReceipt, revokeOwner, type PersonaSettings } from './persona-data'
 import { BaselineEditor, LayerEditor, LockEditor } from './persona-editors'
 
 const settings: PersonaSettings = {
@@ -24,6 +24,41 @@ describe('人设数据契约', () => {
       text: { immutable: '合成底线' }, password: syntheticPassword,
     })
     expect(baselineWrite({ ...fields, gender: '女' }, original, 'pw').facts.gender).toBe('女')
+  })
+
+  it('独立验证与手动来源同列，旧关联待核实，本机通道不可撤销', () => {
+    const noop = () => undefined
+    const html = renderToStaticMarkup(<BaselineEditor fields={baselineFields(settings)} originalGender=""
+      grants={[{ platform: 'qq', id: '1', source: 'profile' }, { platform: 'qq', id: '1', source: 'verified' },
+        { platform: 'qq', id: '2', source: 'legacy' }, { platform: 'web', id: 'local', source: 'internal' }]}
+      pronoun="Ta" password="" changed={false} onRevoke={noop} onChange={noop} onPassword={noop} onSave={noop} />)
+    expect(html).toContain('qq:1 · 手动填写、私聊验证')
+    expect(html).toContain('旧关联待核实，当前无主人权限')
+    expect(html).toContain('移除旧关联 qq:2')
+    expect(html).toContain('web:local · 本机通道')
+    expect(html).not.toContain('撤销全部授权 web:local')
+  })
+
+  it('完整撤销必须输入密码，只提交指定账号并保留其他账号与原列表', () => {
+    const first = { platform: 'qq', id: '1' }
+    const second = { platform: 'qq', id: '2' }
+    const user = { name: '测试', accounts: [first, second] }
+    expect(() => revokeOwner(user, second, '')).toThrow('当前密码')
+    expect(revokeOwner(user, second, 'test')).toEqual({
+      password: 'test', user: { name: '测试', accounts: [first] }, expected_accounts: [first, second], revoke_accounts: [second],
+    })
+  })
+
+  it('账号草稿保留开始编辑时的列表，避免其他页面撤销后被覆盖', () => {
+    const original = baselineFields(settings)
+    const initial = settings.layers.facts.user.accounts
+    const draft = editBaseline({}, 'accounts', 'qq:2', original, initial)
+    const refreshed = { ...original, accounts: '' }
+    const next = editBaseline(draft, 'name', '新名称', refreshed, [])
+    expect(next.accountBase).toEqual(initial)
+    const reset = editBaseline(next, 'accounts', '', refreshed, [])
+    expect(reset.accountBase).toBeUndefined()
+    expect(reset.baseline).toEqual({ name: '新名称' })
   })
 
   it('拒绝空平台、空账号及缺密码', () => {

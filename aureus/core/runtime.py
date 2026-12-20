@@ -35,10 +35,8 @@ from aureus.background import (
     ReadModelRegistry,
 )
 from aureus.body import Body, BodySampleStore
-from aureus.channels import CHANNEL_NAME as TERMINAL_CHANNEL
 from aureus.channels import (
     QQ_CHANNEL_NAME,
-    TERMINAL_USER_ID,
     WEB_CHANNEL_NAME,
     WEB_USER_ID,
     QQChannel,
@@ -63,6 +61,7 @@ from aureus.common.sqlite import (
     unregister_read_pool,
 )
 from aureus.common.vault import SecretVault
+from aureus.common.web_identity import INTERNAL_ACCOUNTS
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import ModelRuntime
@@ -174,17 +173,33 @@ def open_people(
     网页要密码登录（D63 第 8 条），所以都默认就是用户。
     账号已经登记在别人名下时报配置错误，不悄悄换主人。
     """
+    people, _ = _open_owner(paths, clock, identity, stack, history=None)
+    return people
+
+
+def _open_owner(
+    paths: AureusPaths,
+    clock: Clock,
+    identity: Identity,
+    stack: ExitStack,
+    *,
+    history: IdentityHistory | None,
+) -> tuple[PeopleDirectory, Identity]:
+    """Commit cold registration and startup identity versions together (D455)."""
     people = PeopleDirectory(paths.database_file, clock)
     people.open()
     stack.callback(people.close)
     accounts = [(account.platform, account.id) for account in identity.user.accounts]
-    accounts.append((TERMINAL_CHANNEL, TERMINAL_USER_ID))
-    accounts.append((WEB_CHANNEL_NAME, WEB_USER_ID))
     try:
-        people.ensure_user(identity.user.name, accounts)
+        if history is None:
+            people.ensure_user(identity.user.name, accounts, internal=INTERNAL_ACCOUNTS)
+        else:
+            with history.edit_transaction() as conn:
+                people.sync_user(conn, identity.user.name, accounts, internal=INTERNAL_ACCOUNTS)
+                identity = history.stage_file(conn, identity, edited=())
     except PeopleError as error:
         raise ConfigError(f"身份配置里用户的账号有问题：{error}") from None
-    return people
+    return people, identity
 
 
 def _build_organ_bus(
@@ -320,7 +335,7 @@ def open_core(
         identity_history = IdentityHistory(paths.database_file, the_clock)
         identity_history.open()
         stack.callback(identity_history.close)
-        identity = identity_history.sync_from_file(from_file)
+        people, identity = _open_owner(paths, the_clock, from_file, stack, history=identity_history)
         runtime = settings.runtime
         calendar = runtime.time.build_calendar()
         ledger = Ledger(paths.database_file, the_clock, calendar=calendar)
@@ -337,7 +352,6 @@ def open_core(
             removed = samples.prune(runtime.body.sample_retention_days)
             if removed:
                 logger.info("清理了 {} 行过期的身体信号样本", removed)
-        people = open_people(paths, the_clock, identity, stack)
         # 反馈（D67）：关掉时不创建，认知状态的信心显示没有数据，其它行为不变。
         feedback: FeedbackStore | None = None
         if runtime.feedback.enabled:

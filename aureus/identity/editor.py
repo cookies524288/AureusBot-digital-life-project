@@ -1,18 +1,14 @@
 """身份子系统：用户在网页上改设定，写回 identity.toml（路线图 1.10，D63 第 1、2 条）。
 
-流程：重新读一遍 identity.toml，只改这次涉及的键，校验通过后先写临时文件、再替换原文件；
-然后和版本历史对一遍，把改动记成一次「用户修改」（来源 user_file，用户决定不新增来源）。
-顺序是先文件、后数据库：文件写失败就都不动；文件写成功而数据库写失败时，
-下次启动 sync_from_file 会把这次改动当作用户修改补记上，不会丢。
-
-用 tomlkit 而不是 tomllib 写：它能保留用户手写的注释和排版。
-是否允许改、要不要再输密码，由调用方（网页服务）决定；这里只管改。
+D455 stages grants and versions before replacing the file. A failed database commit
+restores the original bytes. The runtime adopts the new identity only after commit.
 """
 
-from collections.abc import Mapping, MutableMapping
+import sqlite3
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import tomlkit
 from pydantic import ValidationError
@@ -20,6 +16,7 @@ from tomlkit.exceptions import TOMLKitError
 from tomlkit.toml_document import TOMLDocument
 
 from aureus.common import apply_toml_edit
+from aureus.common.toml_edit import replace_bytes
 
 from .history import IdentityHistory, IdentityLayer
 from .models import Facts, Identity, PersonaLocks, User
@@ -35,6 +32,25 @@ TEXT_LAYERS = (
 _LOCKABLE_LAYERS = ("mutable", "behavior_style", "expression_style")
 
 
+class OwnerDirectory(Protocol):
+    """Directory-owned operations used by the profile editor."""
+
+    def sync_user(
+        self,
+        conn: sqlite3.Connection,
+        name: str,
+        accounts: Sequence[tuple[str, str]],
+        *,
+        revoke: Sequence[tuple[str, str]],
+    ) -> object:
+        """Check ownership and update the directory on this connection."""
+        ...
+
+    def owner_grants(self) -> list[dict[str, str]]:
+        """Return all grants for the owner's settings view."""
+        ...
+
+
 class IdentityEditError(IdentityError):
     """这次修改没有做成。消息是中文，不回显填进去的内容。"""
 
@@ -48,11 +64,16 @@ class IdentityEdit:
     user: User | None = None  # 用户的称呼和账号，和身份事实记在同一层
     locks: PersonaLocks | None = None  # 三层的锁定开关
     restore_lock: IdentityLayer | None = None
+    revoke_accounts: tuple[tuple[str, str], ...] = ()
+    expected_accounts: tuple[tuple[str, str], ...] | None = None
 
     def requires_password(self) -> bool:
         """改的是底线（身份事实、不变人格）吗？是的话，调用方要先让用户再输一次密码。"""
         return (
-            self.facts is not None or self.user is not None or IdentityLayer.IMMUTABLE in self.text
+            self.facts is not None
+            or self.user is not None
+            or IdentityLayer.IMMUTABLE in self.text
+            or bool(self.revoke_accounts)
         )
 
 
@@ -68,53 +89,69 @@ class IdentityEditResult:
 class IdentityEditor:
     """把用户的修改写回 identity.toml，并记进版本历史。"""
 
-    def __init__(self, path: Path, history: IdentityHistory) -> None:
+    def __init__(
+        self, path: Path, history: IdentityHistory, *, people: OwnerDirectory | None = None
+    ) -> None:
+        self.people = people
         self._path = path
         self._history = history
 
     def apply(self, edit: IdentityEdit) -> IdentityEditResult:
-        """做一次修改。
-
-        Raises:
-            IdentityEditError: 请求不合法、文件读不了或写不进去；文件保持原样。
-            IdentityValidationError: 改完的身份不符合规范；文件保持原样。
-            sqlite3.Error: 文件已经写好，但版本历史没写进去；下次启动会补记。
-        """
-        validated: list[Identity] = []
+        """Publish an edit only after validating ownership and staging its versions."""
+        if edit.revoke_accounts and (self.people is None or edit.user is None):
+            raise IdentityEditError("撤销账号授权需要同时提交手动账号列表。")
 
         def update(document: TOMLDocument) -> None:
+            if edit.expected_accounts is not None:
+                current = _table(document, "user").get("accounts", [])
+                if (
+                    tuple((item["platform"], item["id"]) for item in current)
+                    != edit.expected_accounts
+                ):
+                    raise IdentityEditError("手动账号列表已经变更，请刷新人设后重新核对。")
             try:
                 _apply_to_document(document, edit)
             except (TOMLKitError, TypeError, ValueError) as error:
                 raise IdentityEditError("这次修改里有写不进 TOML 的内容，没有改动。") from error
 
-        def validate(raw: dict[str, Any]) -> None:
+        def validate(raw: dict[str, Any]) -> IdentityEditResult:
             try:
                 identity = Identity.model_validate(raw)
             except ValidationError as error:
                 raise IdentityValidationError(error) from error
             if not identity.persona.immutable.strip():
                 raise IdentityEditError("不变人格不能是空的。")
-            validated.append(identity)
+            if self.people is not None:
+                user = identity.user
+                self.people.sync_user(
+                    conn,
+                    user.name,
+                    [(a.platform, a.id) for a in user.accounts],
+                    revoke=edit.revoke_accounts,
+                )
+            effective = self._history.stage_file(conn, identity, edited=edit.text.keys())
+            changes = self._history.user_changes_after(before, connection=conn)
+            layers = tuple(dict.fromkeys(change.layer for change in changes))
+            up_to = changes[-1].id if changes else before
+            return IdentityEditResult(effective, layers, up_to)
 
+        rollback: bytes | None = None
         try:
-            # 身份文件必须已存在；模型和运行配置才支持从空文档创建。
-            self._path.stat()
-        except OSError as error:
-            raise IdentityEditError(f"读不了 {self._path}：{error}") from error
-        before = self._latest_version_id()
-        try:
-            apply_toml_edit(self._path, update, validate)
-        except OSError as error:
-            raise IdentityEditError(f"读不了或写不进 {self._path}：{error}") from error
-        except (UnicodeDecodeError, TOMLKitError) as error:
-            raise IdentityEditError(f"{self._path} 不是合法的 TOML，没有改动。") from error
-        [new_identity] = validated
-        effective = self._history.sync_from_file(new_identity, edited=edit.text.keys())
-        changes = self._history.user_changes_after(before)
-        layers = tuple(dict.fromkeys(change.layer for change in changes))
-        up_to = changes[-1].id if changes else before
-        return IdentityEditResult(identity=effective, changed_layers=layers, up_to_version_id=up_to)
+            with self._history.edit_transaction() as conn:
+                try:
+                    original = self._path.read_bytes()
+                    before = self._latest_version_id()
+                    result = apply_toml_edit(self._path, update, validate)
+                except OSError as error:
+                    raise IdentityEditError(f"读不了或写不进 {self._path}：{error}") from error
+                except (UnicodeDecodeError, TOMLKitError) as error:
+                    raise IdentityEditError(f"{self._path} 不是合法的 TOML，没有改动。") from error
+                rollback = original
+            return result
+        except BaseException:
+            if rollback is not None:
+                replace_bytes(self._path, rollback)
+            raise
 
     def _latest_version_id(self) -> int:
         latest = self._history.versions(None, limit=1)

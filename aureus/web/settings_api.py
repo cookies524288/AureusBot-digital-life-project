@@ -24,6 +24,7 @@ from aureus.identity import (
     User,
     UserAccount,
 )
+from aureus.people import PeopleError
 
 from .auth import MAX_PASSWORD_LENGTH, LoginLockedError, LoginRejectedError
 from .settings import SettingsService
@@ -103,6 +104,8 @@ class EditRequest(_Strict):
     facts: FactsRequest | None = None
     user: UserRequest | None = None
     locks: LocksRequest | None = None
+    revoke_accounts: list[AccountRequest] = Field(default_factory=list, max_length=MAX_ACCOUNTS)
+    expected_accounts: list[AccountRequest] | None = Field(default=None, max_length=MAX_ACCOUNTS)
     password: str | None = Field(default=None, max_length=MAX_PASSWORD_LENGTH)
 
     def to_edit(self) -> IdentityEdit:
@@ -123,7 +126,16 @@ class EditRequest(_Strict):
             accounts = [UserAccount(**a.model_dump()) for a in self.user.accounts]
             user = User(name=self.user.name, accounts=accounts)
         locks = None if self.locks is None else PersonaLocks(**self.locks.model_dump())
-        return IdentityEdit(text=text, facts=facts, user=user, locks=locks)
+        return IdentityEdit(
+            text=text,
+            facts=facts,
+            user=user,
+            locks=locks,
+            revoke_accounts=tuple((a.platform, a.id) for a in self.revoke_accounts),
+            expected_accounts=None
+            if self.expected_accounts is None
+            else tuple((a.platform, a.id) for a in self.expected_accounts),
+        )
 
 
 class RollbackRequest(_Strict):
@@ -149,8 +161,10 @@ def _http_error(error: Exception) -> HTTPException:
         return HTTPException(429, detail=str(error), headers={"Retry-After": str(seconds)})
     if isinstance(error, LoginRejectedError):
         return HTTPException(403, detail="密码不对。")
+    if isinstance(error, PeopleError):
+        return HTTPException(409, detail=str(error))
     if isinstance(error, sqlite3.Error):
-        return HTTPException(500, detail="设定已经写进文件，但版本历史没有记上，下次启动时会补记。")
+        return HTTPException(500, detail="写入设定或审计记录失败，请刷新人设核对当前状态。")
     return HTTPException(422, detail=str(error))
 
 
@@ -174,6 +188,7 @@ def register_settings_routes(
         LoginRejectedError,
         IdentityEditError,
         IdentityValidationError,
+        PeopleError,
         sqlite3.Error,
     )
 
@@ -191,8 +206,10 @@ def register_settings_routes(
             )
         except errors as error:
             raise _http_error(error) from None
-        if result.changed_layers:
+        if result.changed_layers or body.revoke_accounts:
             notify()
+            if body.user is not None and on_change is not None:
+                on_change("people")
         return {"changed": [layer.value for layer in result.changed_layers]}
 
     @app.post("/api/settings/rollback")

@@ -11,7 +11,8 @@ identity.toml，这里只存它们的快照，用来发现「用户改过了」�
 
 import json
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -232,24 +233,41 @@ class IdentityHistory:
             RuntimeError: 还没有打开。
             sqlite3.Error: 读写失败，这次一条都没有写进去。
         """
+        with self.edit_transaction() as conn:
+            return self.stage_file(conn, from_file, edited=edited)
+
+    @contextmanager
+    def edit_transaction(self) -> Iterator[sqlite3.Connection]:
+        """Keep the lock cache consistent if a file edit or transaction fails."""
         self._require_open()
+        previous_locks = self._locks
+        try:
+            with write_transaction(self._db_path, operation="identity_history.sync_file") as conn:
+                yield conn
+        except BaseException:
+            self._locks = previous_locks
+            raise
+
+    def stage_file(
+        self, conn: sqlite3.Connection, from_file: Identity, *, edited: Collection[IdentityLayer]
+    ) -> Identity:
+        """Stage versions in the caller's identity edit transaction."""
         contents = file_contents(from_file)
         current: dict[str, str] = {}
-        with write_transaction(self._db_path, operation="identity_history.sync_file") as conn:
-            for layer, content in contents.items():
-                previous = self._latest_content(conn, layer, from_file=True)
-                if previous is None:
-                    self._insert(conn, layer, content, VersionSource.INITIAL)
-                elif previous != content or (
-                    layer in PERSONA_LAYERS
-                    and layer in edited
-                    and self._latest_content(conn, layer, from_file=False) != content
-                ):
-                    self._insert(conn, layer, content, VersionSource.USER_FILE)
-            for layer in PERSONA_LAYERS:
-                latest = self._latest_content(conn, layer, from_file=False)
-                if latest is not None:
-                    current[layer.value] = latest
+        for layer, content in contents.items():
+            previous = self._latest_content(conn, layer, from_file=True)
+            if previous is None:
+                self._insert(conn, layer, content, VersionSource.INITIAL)
+            elif previous != content or (
+                layer in PERSONA_LAYERS
+                and layer in edited
+                and self._latest_content(conn, layer, from_file=False) != content
+            ):
+                self._insert(conn, layer, content, VersionSource.USER_FILE)
+        for layer in PERSONA_LAYERS:
+            latest = self._latest_content(conn, layer, from_file=False)
+            if latest is not None:
+                current[layer.value] = latest
         self._locks = from_file.persona.locks
         persona = from_file.persona.model_copy(update=current)
         return from_file.model_copy(update={"persona": persona})
@@ -327,9 +345,11 @@ class IdentityHistory:
             ).fetchall()
         return [_version_of(row) for row in reversed(rows)]
 
-    def user_changes_after(self, version_id: int) -> list[IdentityVersion]:
+    def user_changes_after(
+        self, version_id: int, *, connection: sqlite3.Connection | None = None
+    ) -> list[IdentityVersion]:
         """序号在 version_id 之后的用户修改，从早到晚。"""
-        conn = self._require_open()
+        conn = connection if connection is not None else self._require_open()
         rows = conn.execute(
             "SELECT id, layer, content, source, created_at FROM identity_versions "
             "WHERE id > ? AND source = ? ORDER BY id",
