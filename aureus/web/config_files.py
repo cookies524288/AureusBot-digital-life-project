@@ -454,6 +454,7 @@ class ConfigService:
             "key_status": self.key_status(names, refs),
             "key_entries": self.view_keys()["entries"],
             "builtin_organs": list(BUILTIN_ORGANS),
+            "eligible_models": config.eligible_models(),
             "organ_connections": organ_connections(
                 config.organs, self._runtime, config.configured_text_organs()
             ),

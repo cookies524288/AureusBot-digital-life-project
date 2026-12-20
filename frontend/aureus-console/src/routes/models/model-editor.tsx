@@ -55,6 +55,15 @@ export function allowsReasoningOff(data: ModelsView, provider: Provider | undefi
   catch { return false }
 }
 
+export function generationFields(kind: ModelKind, provider: Provider | undefined, fields: FormData, before?: Model) {
+  const chat = kind === 'llm'
+  const value = (key: 'temperature' | 'max_tokens') => chat
+    ? fields.has(key) && fields.get(key) !== '' ? Number(fields.get(key)) : null
+    : before?.[key] ?? null
+  return { temperature: value('temperature'), max_tokens: value('max_tokens'),
+    web_search: chat && provider?.protocol === 'openai_responses' ? fields.has('web_search') : before?.web_search ?? false }
+}
+
 const prices = { price_in: '输入价', price_out: '输出价', price_cache_in: '缓存输入价' } as const
 const priceKeys = Object.keys(prices) as (keyof typeof prices)[]
 const kinds = { llm: '语言模型', embedding: '文本嵌入', image_embedding: '图片嵌入', transcription: '语音转录', reranker: '重排序' }
@@ -84,6 +93,9 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
   const [catalog, setCatalog] = useState<{ provider: string; models: string[]; error?: string; busy?: boolean }>()
   const catalogRequest = useRef<AbortController>(null)
   const provider = data.config.providers.find(item => item.name === providerName)
+  const chat = kind === 'llm'
+  const search = chat && provider?.protocol === 'openai_responses'
+  const inactiveGeneration = !chat && (before?.temperature != null || before?.max_tokens != null || levels.length > 0)
   const off = allowsReasoningOff(data, provider, identifier.trim())
   const effort = extra.reasoning_effort as string | undefined
   const hasRaw = !effort && JSON.stringify(extra) !== JSON.stringify(withoutReasoning(extra))
@@ -121,7 +133,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
     if (next.reasoning_effort === '' || next.reasoning_effort === null) delete next.reasoning_effort
     setExtra(next)
     const level = next.reasoning_effort
-    if (typeof level === 'string' && level !== 'default' && (level !== 'none' || off)) setLevels(current => [...new Set([...current, level])])
+    if (chat && typeof level === 'string' && level !== 'default' && (level !== 'none' || off)) setLevels(current => [...new Set([...current, level])])
     setExtraOpen(false)
   }
 
@@ -138,8 +150,8 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
       enabled: before?.enabled ?? defaults.enabled ?? true, vision: kind === 'llm' && fields.has('vision'),
       price_in: number('price_in'), price_out: number('price_out'), price_cache_in: number('price_cache_in'),
       price_periods: periods.map(({ id: _id, ...period }) => period).sort((left, right) => left.start.localeCompare(right.start)),
-      temperature: number('temperature'), max_tokens: number('max_tokens'), reasoning_levels: levels,
-      web_search: provider?.protocol === 'openai_responses' ? fields.has('web_search') : before?.web_search ?? false,
+      ...generationFields(kind, provider, fields, before),
+      reasoning_levels: levels,
       extra_params: extra,
     }), before ? '模型已保存。' : '模型已添加。')
   }
@@ -195,8 +207,10 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
             <Icon name="trash" /></Button>
         </fieldset>)}
         </div></section>
-      <section className="models-model-section" aria-label="思考与参数"><h3>思考与参数</h3>
-        <label><span>思考等级</span><Select disabled={kind !== 'llm'} value={hasRaw ? 'raw' : effort === 'default' ? '' : effort ?? ''} onChange={event => {
+      {(inactiveGeneration || (!search && before?.web_search)) && <p className="models-model-note">
+        已保留旧设置，当前类型或协议不使用{inactiveGeneration && '温度、回复上限和思考等级'}{inactiveGeneration && !search && before?.web_search && '、'}{!search && before?.web_search && '联网搜索'}。</p>}
+      {(chat || kind === 'reranker') && <section className="models-model-section" aria-label="思考与参数"><h3>{chat ? '思考与参数' : '重排序参数'}</h3>
+        {chat && <><label><span>思考等级</span><Select value={hasRaw ? 'raw' : effort === 'default' ? '' : effort ?? ''} onChange={event => {
           const level = event.target.value
           const next = withoutReasoning(extra)
           if (level) next.reasoning_effort = level
@@ -209,22 +223,31 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
           {hasRaw && <option value="raw" disabled>沿用厂商原始参数</option>}
         </Select></label>
         <span className="models-model-hint">器官选择的等级优先。要配置更多等级，请先声明模型支持的等级。</span>
-        {kind === 'llm' && <details className="models-model-levels"><summary>声明此模型支持的等级</summary><div>{data.choices.reasoning_levels.filter(level => level !== 'default' && (level !== 'none' || off)).map(level =>
+        <details className="models-model-levels"><summary>声明此模型支持的等级</summary><div>{data.choices.reasoning_levels.filter(level => level !== 'default' && (level !== 'none' || off)).map(level =>
           <label key={level}><input type="checkbox" checked={levels.includes(level)} onChange={event => {
             const checked = event.target.checked
             setLevels(current => checked ? [...new Set([...current, level])] : current.filter(item => item !== level))
-          }} />{reasoningLevelLabels[level] ?? level}</label>)}</div></details>}
-        <code className="models-model-effort">{effort && effort !== 'default' ? `思考等级：${reasoningLevelLabels[effort] ?? effort}` : hasRaw ? '沿用额外参数中的厂商思考配置' : '不发送思考参数'}</code>
+          }} />{reasoningLevelLabels[level] ?? level}</label>)}</div></details>
+        <code className="models-model-effort">{effort && effort !== 'default' ? `思考等级：${reasoningLevelLabels[effort] ?? effort}` : hasRaw ? '沿用额外参数中的厂商思考配置' : '不发送思考参数'}</code></>}
         <Button type="button" aria-label="编辑额外参数" onClick={() => setExtraOpen(true)}>{Object.keys(extra).length ? `已配置 ${Object.keys(extra).length} 个参数` : '未配置额外参数'}</Button>
         <div className="models-model-extra-keys" aria-label="已应用额外参数">{Object.keys(extra).slice(0, 5).map(key => <code key={key}>{key}</code>)}{Object.keys(extra).length > 5 && <span>…</span>}</div>
-      </section>
-      <section className="models-model-section" aria-label="生成参数"><h3>生成参数</h3><div className="models-model-grid">
+      </section>}
+      {kind === 'image_embedding' && <label>图片输入格式<Select value={String(extra.image_embedding_input ?? '')}
+        onChange={event => {
+          const next = { ...extra }
+          if (event.target.value) next.image_embedding_input = event.target.value
+          else delete next.image_embedding_input
+          setExtra(next)
+        }}><option value="">Jina 图片对象</option><option value="{data_uri}">OpenAI 兼容图片地址（data URI）</option></Select></label>}
+      {!chat && kind !== 'reranker' && Object.keys(extra).some(key => kind !== 'image_embedding' || key !== 'image_embedding_input') &&
+        <p className="models-model-note">当前类型不使用的额外参数仍会保留。</p>}
+      {chat && <section className="models-model-section" aria-label="生成参数"><h3>生成参数</h3><div className="models-model-grid">
       <div className="models-model-parameter"><ModelSwitch title="自定义模型温度" description="关闭时使用模型厂商默认值。" checked={hasTemperature} onChange={event => setHasTemperature(event.target.checked)} />
       {hasTemperature && <label><span>模型温度</span><Input name="temperature" type="number" min="0" step="any" defaultValue={before?.temperature ?? 0.7} required /></label>}</div>
       <div className="models-model-parameter"><ModelSwitch title="自定义最大 Token" description="关闭时使用模型厂商默认值。" checked={hasTokens} onChange={event => setHasTokens(event.target.checked)} />
       {hasTokens && <label><span>最大 Token</span><Input name="max_tokens" type="number" min="1" step="1" defaultValue={before?.max_tokens ?? 2048} required /></label>}</div></div>
-      <ModelSwitch title="启用联网搜索" description={provider?.protocol === 'openai_responses' ? '给支持的协议添加原生 web_search 工具。' : '当前协议不支持原生联网搜索，保存后不会生效。'} name="web_search" disabled={provider?.protocol !== 'openai_responses'} defaultChecked={before?.web_search ?? false} />
-      </section>
+      {search && <ModelSwitch title="启用联网搜索" description="给支持的协议添加原生 web_search 工具。" name="web_search" defaultChecked={before?.web_search ?? false} />}
+      </section>}
     </fieldset>
   </ModelDialog>
     {extraOpen && <ExtraParamsEditor initial={extra} levels={data.choices.reasoning_levels} onClose={() => setExtraOpen(false)} onApply={applyExtra} />}

@@ -482,3 +482,64 @@ async def test_text_roles_use_configured_routes_across_reload(tmp_path: Path) ->
                 for primary, task in calls
             ]
             assert tuple(response.organ_id for response in responses) == expected
+
+
+def test_local_candidates_follow_applied_routes_with_retained_bindings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeCompletion()
+    monkeypatch.setattr("aureus.organs.llm_organ._load_litellm_completion", lambda: fake)
+    runtime = ModelRuntime(OrganBus(), KeyResolver(tmp_path / "unused", {}), fake_organs=False)
+    config = ModelsConfig.model_validate(
+        {
+            "providers": [
+                {"name": "p", "protocol": "openai"},
+                {"name": "a", "protocol": "anthropic"},
+            ],
+            "models": [
+                {"name": "plain", "provider": "p", "identifier": "chat"},
+                {"name": "photo", "provider": "p", "identifier": "photo", "vision": True},
+                {
+                    "name": "blocked",
+                    "provider": "a",
+                    "kind": "embedding",
+                    "identifier": "unsupported",
+                },
+                {"name": "text", "provider": "p", "kind": "embedding", "identifier": "supported"},
+                {"name": "off", "provider": "p", "identifier": "off", "enabled": False},
+            ],
+            "organs": {
+                "planner": {"models": ["off", "gone", "plain"]},
+                "utils": {"models": ["off"]},
+                "vlm": {"models": ["plain", "photo"]},
+                "text_embedding": {"models": ["blocked", "text"]},
+            },
+        }
+    )
+    eligible = config.eligible_models()
+    assert eligible["vlm"] == ["photo"]
+    assert eligible["text_embedding"] == ["text"]
+    assert eligible["planner"] == ["plain", "photo"]
+    prepared = runtime.prepare(config)
+    runtime.apply(prepared)
+    assert runtime.available_organs == {"planner", "vlm", "text_embedding"}
+    assert len(runtime.embedding_spaces.text) == 1
+    assert config.organs["planner"].models == ("off", "gone", "plain")
+    assert any("部分绑定未生效" in warning for warning in config.warnings())
+    assert any("utils没有本地可用路线" in warning for warning in config.warnings())
+    raw = config.model_dump()
+    raw["models"][1]["vision"] = False
+    raw["models"][3]["enabled"] = False
+    changed = ModelsConfig.model_validate(raw)
+    next_models = runtime.prepare(changed)
+    assert runtime.embedding_spaces.text and "vlm" in runtime.available_organs
+    runtime.apply(next_models)
+    assert not runtime.embedding_spaces.text and runtime.available_organs == {"planner"}
+    assert changed.eligible_models()["text_embedding"] == changed.eligible_models()["vlm"] == []
+    assert not runtime.bus.is_registered("vlm") and not runtime.bus.is_registered("text_embedding")
+    reopened = ModelRuntime(OrganBus(), KeyResolver(tmp_path / "unused", {}), fake_organs=False)
+    reopened.apply(reopened.prepare(ModelsConfig.model_validate_json(changed.model_dump_json())))
+    assert (
+        reopened.available_organs == runtime.available_organs and not reopened.embedding_spaces.text
+    )
+    assert not fake.calls

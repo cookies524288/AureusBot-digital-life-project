@@ -9,32 +9,34 @@ import { configFields, configOptions } from '../config/config-data'
 import { readIndex, readTools, type IndexItem, type PlannerTool } from './organ-data'
 
 const indexLabels = { expression: '本地表达 · 持久索引', images: '收件图片 · 持久索引',
-  emoji_cache: '表情描述 · 内存缓存', memory_rerank: '长期记忆 · 即时重排' }
+  emoji_content: '表情内容 · 持久索引', emoji_emotion: '表情情绪 · 持久索引', emoji_image: '表情图片 · 持久索引',
+  emoji_sample: '表情选择 · 候选样本', knowledge: '长期记忆 · 知识索引', memory_semantic: '长期记忆 · 向量召回',
+  memory_rerank: '长期记忆 · 即时重排' }
 const indexStates = { disabled: '功能未启用', no_model: '没有适用的已接管模型', unavailable: '暂时无法统计',
-  on_demand: '按请求编码，不建立全库向量索引', empty: '没有适用候选', missing: '尚未建立', partial: '部分已建立', complete: '已建立' }
-const cacheStates = { missing: '尚未缓存', partial: '部分已缓存', complete: '已缓存' }
+  on_demand: '按需调用', empty: '没有适用候选', missing: '尚未建立', partial: '部分已建立', complete: '已建立' }
 const expression = 'language.recall_enabled'
-const emoji = 'heartbeat.qq_emoji_visual_enabled'
 const progressSegments = 12
 export const organError = (error: unknown) => error instanceof Error ? error.message : '器官请求失败。'
 
 export { HeartbeatFlow } from './heartbeat-workflow'
 
-function IndexProgressRow({ item }: { item: IndexItem }) {
+export function IndexProgressRow({ item }: { item: IndexItem }) {
   const label = indexLabels[item.kind] + (item.route === null ? '' : ` · 路线 ${item.route}`)
-  const cache = item.kind === 'emoji_cache'
-  const state = cache && Object.hasOwn(cacheStates, item.state) ? cacheStates[item.state as keyof typeof cacheStates] : indexStates[item.state]
-  const countLabel = cache ? '已缓存 / 可缓存' : '已建立 / 可建立'
+  const sample = item.kind === 'emoji_sample'
+  const state = indexStates[item.state]
+  const countLabel = '已建立 / 可建立'
   const filled = item.eligible !== null && item.eligible > 0 && item.established !== null
     ? Math.floor(item.established / item.eligible * progressSegments) : 0
-  const focus = item.kind === 'expression' ? expression : cache ? emoji : undefined
+  const focus = item.kind === 'expression' ? expression : sample ? 'heartbeat.qq_emoji_selection_enabled' : undefined
   const { data: settings } = useQuery({ ...configOptions, enabled: item.state === 'disabled' && Boolean(focus) })
   const fields = settings ? configFields(settings, true) : []
-  const settingNames = (focus === expression ? [expression] : ['heartbeat.qq_emoji_selection_enabled', emoji])
-    .map(key => fields.find(field => field.key === key)?.title)
-  const instruction = settingNames.every(Boolean)
-    ? focus === expression ? `需「${settingNames[0]}」开启。` : `需在收件箱平台设置启用 QQ 通道，在设置页开启「${settingNames[0]}」，并保持「${settingNames[1]}」关闭。`
-    : ''
+  const title = fields.find(field => field.key === focus)?.title
+  const instruction = title ? `需「${title}」开启。` : ''
+  if (sample) return <section className="organ-index-row"><h4>{label}</h4>
+    <p>可发送 {item.eligible} · {item.established === null ? '未启用表情选择' : `候选样本最多 ${item.established}`}</p>
+    <p className="console-page-muted">候选上限不影响持久索引统计。视觉兜底可与向量排序同时使用。</p>
+    {item.state === 'disabled' && focus && <p>{instruction} <Link to="/config" search={{ focus }}>去设置页查看</Link></p>}
+  </section>
   return <section className="organ-index-row">
     <h4>{label}</h4>
     {item.eligible !== null && item.established !== null && <>
@@ -46,7 +48,7 @@ function IndexProgressRow({ item }: { item: IndexItem }) {
       </div>}
       <p>{countLabel}：{item.established} / {item.eligible}</p>
     </>}
-    <p className="console-page-muted">{state}{item.kind === 'memory_rerank' && item.state !== 'on_demand' && '；此用途不建立全库向量索引'}</p>
+    <p className="console-page-muted">{state}{item.kind === 'memory_rerank' && item.state === 'on_demand' && '。语义查询返回多个候选时可调用重排模型。'}</p>
     {item.state === 'disabled' && focus && <p className="console-page-muted">配置嵌入模型后自动建立。{instruction}{' '}
       <Link to="/config" search={{ focus }}>去设置页查看</Link></p>}
   </section>
@@ -90,6 +92,9 @@ const plannerGroupLabels = {
 function PlannerToolDetails({ tool }: { tool: PlannerTool }) {
   return <div className="organ-index-row">
     <h4>{tool.name}</h4><p>{tool.description}</p>
+    {tool.name === 'chat_lookup' && <p>仅在已授权的 QQ 会话中可用，具体操作受原消息、发言者身份和写入权限限制。</p>}
+    {tool.name === 'manage_session_notes' && <p>本轮有来信且已开启会话注意事项时可用。</p>}
+    {tool.name === 'read_merged_forward' && <p>仅可打开已授权原件中的合并转发。</p>}
     <dl>{Object.entries(tool.parameters.properties ?? {}).map(([name, param]) => <div key={name}>
       <dt>{name}{tool.parameters.required?.includes(name) && '（必填）'}</dt><dd>{param.description}</dd></div>)}</dl>
   </div>
@@ -99,7 +104,7 @@ export function PlannerToolDirectory({ data }: { data: Awaited<ReturnType<typeof
   const groups = data.planner_tool_groups?.filter(group => group.tools.length) ?? []
   if (!groups.length && !data.tools.length) return <p>当前规划器没有已启用的模型。</p>
   return <>
-    <p>以下工具按当前运行配置列出。单轮规划会按会话范围限制工具和参数。</p>
+    <p>以下工具按当前运行配置列出。单轮规划会按会话范围限制工具和参数。子代理工具池中的操作可由规划器委派。</p>
     {groups.length ? groups.map(group => <section key={group.mode} aria-label={plannerGroupLabels[group.mode]}>
       <h3>{plannerGroupLabels[group.mode]}</h3>
       {group.tools.map(tool => <PlannerToolDetails key={tool.name} tool={tool} />)}

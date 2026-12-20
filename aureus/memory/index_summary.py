@@ -39,6 +39,7 @@ from aureus.memory.knowledge_vectors import (
     KnowledgeItem,
     KnowledgeKind,
     find_vectors,
+    knowledge_coverage,
     missing_items,
     store_vectors,
     vector_available,
@@ -143,6 +144,16 @@ class MemorySummaryIndex(MemoryIndexStore):
                         person_key=f"aureus:{person_id}",
                     ),
                 )
+
+    def knowledge_coverage(self, space: str) -> tuple[int, int] | None:
+        """Read the same corpus as the backfill worker, without scheduling a batch."""
+        with closing(open_connection(self._db_path, read_only=True)) as conn:
+            conn.execute("BEGIN")
+            if not vector_available(conn):
+                return None
+            return knowledge_coverage(
+                conn, space, self._knowledge_items(conn, include_summaries=True)
+            )
 
     def knowledge_missing(self, space: str) -> list[KnowledgeItem]:
         """后台读取当前空间的一批待嵌入内容。"""

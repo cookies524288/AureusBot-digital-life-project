@@ -419,7 +419,7 @@ export interface components {
       "edit": components["schemas"]["ProfileEdit"];
       "source": string;
     };
-    "ProgressKind": "expression" | "images" | "emoji_cache" | "memory_rerank";
+    "ProgressKind": "expression" | "images" | "emoji_emotion" | "emoji_content" | "emoji_image" | "emoji_sample" | "knowledge" | "memory_semantic" | "memory_rerank";
     "ProgressState": "disabled" | "no_model" | "unavailable" | "on_demand" | "empty" | "missing" | "partial" | "complete";
     "PromptImagePart": {
       "label": string;

@@ -1055,6 +1055,22 @@ def test_emoji_review_capacity_status_and_candidate_vector_coverage(tmp_path: Pa
             "candidate_count": 1,
             "vector_coverage": {
                 "candidate_count": 1,
+                "sample_count": None,
+                "sendable_count": 1,
+                "routes": [
+                    {
+                        "kind": kind,
+                        "route": route,
+                        "state": "complete",
+                        "eligible": 1,
+                        "established": 1,
+                    }
+                    for kind, route in (
+                        ("emoji_emotion", 1),
+                        ("emoji_content", 1),
+                        ("emoji_image", 2),
+                    )
+                ],
                 "text_vectors": {
                     "emotion": {"established": 1, "eligible": 1},
                     "content": {"established": 1, "eligible": 1},

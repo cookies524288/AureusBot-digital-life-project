@@ -221,6 +221,12 @@ def register_config_routes(
     async def view_models(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
         with _translate_errors(service):
             models = await asyncio.to_thread(service.view_models)
+        runtime = model_runtime
+        if runtime is not None:
+            models["applied_organs"] = await bridge.run(
+                lambda: sorted(runtime.available_organs),
+                name="model_runtime.available_organs",
+            )
         if planner_tool_definitions is not None:
             models["planner_organ"] = service.runtime.heartbeat.plan_organ
         return models

@@ -823,6 +823,47 @@ def test_invalid_new_model_fields_are_rejected_without_writing(
     assert rig.paths.models_config_file.read_bytes() == ORIGINAL.encode("utf-8")
 
 
+def test_retained_model_capabilities_and_inactive_settings_round_trip(rig: ConfigRig) -> None:
+    config = saved_config(rig)
+    config["providers"].append({"name": "other", "protocol": "anthropic"})
+    config["models"][0]["vision"] = True
+    config["models"][1]["enabled"] = False
+    config["models"].append(
+        {
+            "name": "blocked",
+            "kind": "embedding",
+            "provider": "other",
+            "identifier": "blocked",
+            "temperature": 0.6,
+            "max_tokens": 451,
+            "web_search": True,
+            "reasoning_levels": ["high"],
+            "extra_params": {"reasoning_effort": "high"},
+        }
+    )
+    config["organs"]["vlm"] = {"models": ["second", "first"]}
+    config["organs"]["text_embedding"] = {
+        "models": ["blocked"],
+        "reasoning_effort": "low",
+        "max_tokens": 145,
+        "temperature": 0.2,
+    }
+    assert rig.client.put("/api/models", json={"config": config}).status_code == 200
+    initial = rig.client.get("/api/models").json()
+    assert initial["eligible_models"]["vlm"] == ["first"]
+    assert initial["eligible_models"]["text_embedding"] == []
+    assert "vlm" in initial["applied_organs"] and "text_embedding" not in initial["applied_organs"]
+    assert any("text_embedding没有本地可用路线" in w for w in initial["warnings"])
+    config = initial["config"]
+    config["models"][0]["vision"] = False
+    assert rig.client.put("/api/models", json={"config": config}).status_code == 200
+    after = rig.client.get("/api/models").json()
+    assert "vlm" not in after["applied_organs"] and after["eligible_models"]["vlm"] == []
+    assert after["config"]["organs"] == config["organs"]
+    assert after["config"]["models"][-1] == config["models"][-1]
+    assert after["config"]["organs"]["vlm"]["models"] == ["second", "first"]
+
+
 def test_delayed_model_put_cannot_replace_new_binding(rig: ConfigRig) -> None:
     base = saved_config(rig)
     other = rig.client.get("/api/models").json()["config"]

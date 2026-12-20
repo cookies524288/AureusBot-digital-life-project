@@ -147,25 +147,11 @@ class EmojiSelector(EmojiImageCache):
 
     def candidate_count(self) -> int:
         """返回经过候选上限后的当前可发送候选数。"""
-        return min(self._store.candidate_count(), self._config.qq_emoji_candidate_limit)
+        return self.sample_count(self._store.candidate_count())
 
-    async def cache_coverage(
-        self, spaces: tuple[tuple[int, str], ...]
-    ) -> list[tuple[int, int, int]]:
-        """只读返回当前可发送候选的标签向量覆盖。"""
-
-        def coverage(space: str) -> tuple[int, int]:
-            candidates = [
-                record
-                for record in self._store.candidates()
-                if record.digest and any(record.vector_text(axis) for axis in _AXES)
-            ][: self._config.qq_emoji_candidate_limit]
-            established = {
-                digest for axis in _AXES for digest in self._store.read_vectors("tag", axis, space)
-            }
-            return sum(record.digest in established for record in candidates), len(candidates)
-
-        return [(number, *await asyncio.to_thread(coverage, space)) for number, space in spaces]
+    def sample_count(self, sendable: int) -> int:
+        """Apply the selection cap to a snapshot of the complete sendable library."""
+        return min(sendable, self._config.qq_emoji_candidate_limit)
 
     async def prebuild_cache(
         self, spaces: tuple[tuple[int, str], ...], limit: int

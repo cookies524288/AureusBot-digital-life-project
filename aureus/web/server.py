@@ -350,13 +350,14 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         if embedding_progress is None:
             raise HTTPException(503, "当前运行未接入嵌入统计。")
         try:
+            spaces = embedding_progress.models.embedding_spaces
             progress = await embedding_progress.read(organ)
         except (sqlite3.Error, OSError, ValueError) as error:
             logger.warning("嵌入统计读取失败（%s）", type(error).__name__)
             raise HTTPException(503, "暂时无法读取嵌入统计。") from None
         if not await asyncio.to_thread(sessions.is_active, token):
             raise HTTPException(401, "请先登录。")
-        if progress is None:
+        if progress is None or spaces is not embedding_progress.models.embedding_spaces:
             raise HTTPException(409, "模型路线已切换，请重新打开配置。")
         response.headers["Cache-Control"] = "no-store"
         return {"items": progress}

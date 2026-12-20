@@ -4,17 +4,19 @@ import asyncio
 import json
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 
 from aureus.channels import CHANNEL_NAME, TERMINAL_USER_ID
+from aureus.common import MemoryConfig
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
-from aureus.core.model_runtime import ModelRuntime
+from aureus.core.model_runtime import EmbeddingSpaces, ModelRuntime
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
-from aureus.memory import ExpressionVectorIndex, LanguageStore
+from aureus.memory import ExpressionVectorIndex, LanguageStore, MemoryIndex
 from aureus.memory.emoji import EmojiStore
+from aureus.memory.emoji_types import EmojiVectorAxis
 from aureus.memory.expression_index import ExpressionSpaceCoverage
 
 _LOCAL_EXPRESSION_SCOPES = frozenset(
@@ -22,7 +24,17 @@ _LOCAL_EXPRESSION_SCOPES = frozenset(
     for source in ((WEB_CHANNEL_NAME, WEB_USER_ID), (CHANNEL_NAME, TERMINAL_USER_ID))
 )
 
-type ProgressKind = Literal["expression", "images", "emoji_cache", "memory_rerank"]
+type ProgressKind = Literal[
+    "expression",
+    "images",
+    "emoji_emotion",
+    "emoji_content",
+    "emoji_image",
+    "emoji_sample",
+    "knowledge",
+    "memory_semantic",
+    "memory_rerank",
+]
 type ProgressState = Literal[
     "disabled", "no_model", "unavailable", "on_demand", "empty", "missing", "partial", "complete"
 ]
@@ -64,7 +76,8 @@ class EmbeddingProgress:
     expression_index: ExpressionVectorIndex | None = None
     emoji_selector: EmojiSelector | None = None
     emoji_store: EmojiStore | None = None
-    memory_rerank_enabled: bool = False
+    memory: MemoryIndex | None = None
+    memory_config: MemoryConfig | None = None
     inbox: InboxStore | None = None
     images: InboxImageIndex | None = None
     allows_conversation: Callable[[ConversationKey], bool] | None = None
@@ -72,58 +85,115 @@ class EmbeddingProgress:
     async def read(self, organ: str) -> list[IndexProgress] | None:
         """返回可见计数；读取期间若配置切换，舍弃旧快照。"""
         spaces = self.models.embedding_spaces
+        available = self.models.available_organs
         if organ == "image_embedding":
             result = await self._images(spaces.image)
+            result.extend(await asyncio.to_thread(self._emoji, spaces, organ))
         else:
-            emoji = await self._emoji(spaces.text)
-            rerank: ProgressState = "disabled"
-            if self.memory_rerank_enabled:
-                rerank = "on_demand" if spaces.text else "no_model"
             result = [
                 await self._expression(spaces.expression),
-                *emoji,
-                IndexProgress("memory_rerank", rerank),
+                *await self._knowledge(spaces, available),
+                *await asyncio.to_thread(self._emoji, spaces, organ),
             ]
         return result if self.models.embedding_spaces is spaces else None
 
-    async def emoji_coverage(self) -> dict[str, object] | None:
-        """返回真实可发送数和当前模型空间的持久化覆盖数。"""
-        spaces = self.models.embedding_spaces
-        if self.emoji_store is None:
-            return None
-        selector = self.emoji_selector
-        candidates = await asyncio.to_thread(self.emoji_store.candidates)
-        candidate_digests = {item.digest for item in candidates if item.digest}
-        candidate_count = (
-            await asyncio.to_thread(selector.candidate_count)
-            if selector is not None
-            else len(candidate_digests)
+    async def _knowledge(
+        self, spaces: EmbeddingSpaces, available: frozenset[str]
+    ) -> list[IndexProgress]:
+        config = self.memory_config
+        enabled = config is not None and config.enabled
+        recall = enabled and config is not None and config.recall_enabled
+        vectors = enabled and config is not None and config.knowledge_vector_enabled
+        route = spaces.text[0] if spaces.text and "text_embedding" in available else None
+        index = IndexProgress("knowledge", "disabled")
+        if vectors:
+            if self.memory is None:
+                index = IndexProgress("knowledge", "unavailable")
+            elif route is None:
+                index = IndexProgress("knowledge", "no_model")
+            else:
+                counts = await asyncio.to_thread(self.memory.knowledge_coverage, route[1])
+                index = (
+                    _coverage("knowledge", *counts, route[0])
+                    if counts is not None
+                    else IndexProgress("knowledge", "unavailable")
+                )
+        semantic: ProgressState = "disabled"
+        if recall and vectors:
+            semantic = index.state if index.state in {"unavailable", "no_model"} else "on_demand"
+        # A semantic query can also rerank sparse and graph hits without a text space.
+        rerank: ProgressState = "disabled"
+        if recall and config is not None and config.rerank_enabled:
+            if self.memory is None:
+                rerank = "unavailable"
+            else:
+                rerank = "on_demand" if "reranker" in available else "no_model"
+        return [
+            index,
+            IndexProgress("memory_semantic", semantic),
+            IndexProgress("memory_rerank", rerank),
+        ]
+
+    def _emoji(self, spaces: EmbeddingSpaces, organ: str | None = None) -> list[IndexProgress]:
+        store = self.emoji_store
+        if store is None:
+            return []
+        candidates = store.candidates()
+        sample = self.emoji_selector.sample_count(len(candidates)) if self.emoji_selector else None
+        rows = [
+            IndexProgress(
+                "emoji_sample",
+                "on_demand" if sample is not None else "disabled",
+                established=sample,
+                eligible=len(candidates),
+            )
+        ]
+        axes: tuple[tuple[ProgressKind, EmojiVectorAxis], ...] = (
+            ("emoji_emotion", "emotion"),
+            ("emoji_content", "content"),
+            ("emoji_image", ""),
         )
-        text: dict[str, dict[str, int]] = {}
-        for axis in ("emotion", "content"):
+        for kind, axis in axes:
+            if organ and organ != ("text_embedding" if axis else "image_embedding"):
+                continue
             eligible = {
                 item.digest
                 for item in candidates
-                if item.digest and item.vector_text(axis) is not None
+                if item.digest and (not axis or item.vector_text(axis) is not None)
             }
-            established = 0
-            for _route, space in spaces.text:
-                vectors = await asyncio.to_thread(self.emoji_store.read_vectors, "tag", axis, space)
-                established = max(established, len(eligible & vectors.keys()))
-            text[axis] = {"established": established, "eligible": len(eligible)}
-        image_established = 0
-        for _route, space in spaces.image:
-            vectors = await asyncio.to_thread(self.emoji_store.read_vectors, "image", "", space)
-            image_established = max(image_established, len(candidate_digests & vectors.keys()))
-        coverage: dict[str, object] = {
-            "candidate_count": candidate_count,
-            "text_vectors": text,
-            "image_vectors": {
-                "established": image_established,
-                "eligible": len(candidate_digests),
-            },
+            routes = spaces.text if axis else spaces.image
+            if not routes:
+                rows.append(IndexProgress(kind, "no_model", eligible=len(eligible)))
+            for number, space in routes:
+                persisted = store.vector_digests("tag" if axis else "image", axis, space)
+                rows.append(_coverage(kind, len(eligible & persisted), len(eligible), number))
+        return rows
+
+    async def emoji_coverage(self) -> dict[str, object] | None:
+        """Use the same route rows as the organ view, preserving legacy best-route totals."""
+        spaces = self.models.embedding_spaces
+        if self.emoji_store is None:
+            return None
+        sample, *routes = await asyncio.to_thread(self._emoji, spaces)
+        if self.models.embedding_spaces is not spaces:
+            return None
+
+        def best(kind: ProgressKind) -> dict[str, int]:
+            item = max(
+                (row for row in routes if row.kind == kind), key=lambda row: row.established or 0
+            )
+            return {"established": item.established or 0, "eligible": item.eligible or 0}
+
+        return {
+            "candidate_count": sample.established
+            if sample.established is not None
+            else sample.eligible,
+            "sample_count": sample.established,
+            "sendable_count": sample.eligible,
+            "routes": [asdict(item) for item in routes],
+            "text_vectors": {"emotion": best("emoji_emotion"), "content": best("emoji_content")},
+            "image_vectors": best("emoji_image"),
         }
-        return coverage if self.models.embedding_spaces is spaces else None
 
     async def _expression(self, space: str | None) -> IndexProgress:
         if not self.expression_enabled:
@@ -161,16 +231,6 @@ class EmbeddingProgress:
         return await asyncio.to_thread(
             self.expression_index.spaces, self.language, scopes, available
         )
-
-    async def _emoji(self, spaces: tuple[tuple[int, str], ...]) -> list[IndexProgress]:
-        if self.emoji_selector is None:
-            return [IndexProgress("emoji_cache", "disabled")]
-        if not spaces:
-            return [IndexProgress("emoji_cache", "no_model")]
-        return [
-            _coverage("emoji_cache", established, eligible, route)
-            for route, established, eligible in await self.emoji_selector.cache_coverage(spaces)
-        ]
 
     async def _images(self, spaces: tuple[tuple[int, str], ...]) -> list[IndexProgress]:
         if self.images is None or (allows := self.allows_conversation) is None:

@@ -1,5 +1,5 @@
 import { typedGet, type EndpointResponse } from '../../lib/typed-api'
-import type { Model, ModelsConfig, ModelsView, Organ, Provider } from '../models/models-data'
+import type { Model, ModelsConfig, ModelsView, Organ } from '../models/models-data'
 
 export interface OrganConnection { source: string | null; target: string | null; kind: 'call' | 'return' | 'relay'; label: string }
 
@@ -26,19 +26,26 @@ export function missingBindings(config: ModelsConfig, organ: Organ) {
   return organ.models.filter(name => !config.models.some(model => model.name === name))
 }
 
-export function compatible(name: string, model: Model, provider: Provider) {
-  if (name === 'vlm') return model.kind === 'llm' && model.vision
-  if (name === 'voice') return model.kind === 'transcription' && ['openai', 'openai_responses'].includes(provider.protocol)
-  if (name === 'reranker') return model.kind === 'reranker'
-  if (name === 'text_embedding') return model.kind === 'embedding'
-  if (name === 'image_embedding') return model.kind === 'image_embedding'
-  return model.kind === 'llm'
+export function bindingState(view: ModelsView, name: string, model: string) {
+  const bound = view.config.models.find(item => item.name === model)
+  if (!bound) return '模型不存在'
+  if (!bound.enabled) return '已停用'
+  return view.eligible_models[name]?.includes(model) ? '' : '能力或协议不匹配'
 }
+
+export function routeStatus(view: ModelsView, name: string, organ: Organ) {
+  const count = organ.models.filter(model => !bindingState(view, name, model)).length
+  if (!organ.models.length) return '未配置模型'
+  if (!count) return '无可用路线'
+  return count === organ.models.length ? '本地可用' : '部分路线可用'
+}
+
+export const chatOrgan = (name: string) => !embeddingOrgan(name) && name !== 'voice' && name !== 'reranker'
 
 export function availableModels(view: ModelsView, name: string, organ: Organ, search: string) {
   const term = search.trim().toLowerCase()
   return view.config.providers.flatMap(provider => {
-    const models = view.config.models.filter(model => model.provider === provider.name && compatible(name, model, provider) &&
+    const models = view.config.models.filter(model => model.provider === provider.name && !bindingState(view, name, model.name) &&
       !organ.models.includes(model.name) && [provider.name, model.name].some(value => value.toLowerCase().includes(term)))
     return models.length ? [{ provider: provider.name, models }] : []
   })
@@ -52,8 +59,8 @@ function supportsOff(view: ModelsView, model: Model) {
   try { return new URL(provider.base_url).origin === `https://${verified.hostname}` } catch { return false }
 }
 
-export function allowedEfforts(view: ModelsView, organ: Organ) {
-  const enabled = view.config.models.filter(model => organ.models.includes(model.name) && model.enabled !== false)
+export function allowedEfforts(view: ModelsView, organ: Organ, name: string) {
+  const enabled = view.config.models.filter(model => organ.models.includes(model.name) && !bindingState(view, name, model.name))
   return enabled.length ? view.choices.reasoning_levels.filter(level => level !== 'default' &&
     enabled.every(model => model.reasoning_levels.includes(level) && (level !== 'none' || supportsOff(view, model)))) : []
 }

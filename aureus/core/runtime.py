@@ -752,11 +752,10 @@ def open_core(
             expression_enabled=expression_enabled,
             language=language,
             expression_index=expression_index,
-            emoji_selector=heartbeat.emoji_selector if qq is not None else None,
+            emoji_selector=heartbeat.emoji_selector,
             emoji_store=emoji_store,
-            memory_rerank_enabled=(
-                memory is not None and runtime.memory.recall_enabled and not roleplay
-            ),
+            memory=memory,
+            memory_config=runtime.memory,
             inbox=inbox_store,
             images=inbox_images,
             allows_conversation=qq.allows_inbox_conversation if qq is not None else None,

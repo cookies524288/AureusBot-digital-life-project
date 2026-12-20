@@ -354,14 +354,17 @@ async def test_emoji_cache_prebuild_reaches_complete(tmp_path: Path) -> None:
     await asyncio.wait_for(harness.call.reached.wait(), timeout=5)
     selector = harness.heartbeat.emoji_selector
     assert selector is not None
-    progress = EmbeddingProgress(_runtime(tmp_path), emoji_selector=selector)
+    assert harness.emoji_store
+    progress = EmbeddingProgress(
+        _runtime(tmp_path), emoji_selector=selector, emoji_store=harness.emoji_store
+    )
     partial = await progress.read("text_embedding")
     assert partial is not None
-    [emoji] = [item for item in partial if item.kind == "emoji_cache"]
+    [emoji] = [item for item in partial if item.kind == "emoji_content"]
     assert (emoji.state, emoji.established, emoji.eligible) == ("partial", 2, 3)
     harness.call.gate.set()
     await task
-    assert await selector.cache_coverage(((1, TEXT_SPACE),)) == [(1, 3, 3)]
+    assert harness.emoji_store.vector_coverage("tag", "content", TEXT_SPACE) == (3, 3)
     assert [len(request.embedding_inputs) for request in harness.call.requests] == [2, 1]
 
 
@@ -378,7 +381,8 @@ async def test_auto_builder_rebuilds_after_embedding_space_change(tmp_path: Path
     assert harness.coverage() == (3, 3)
     selector = harness.heartbeat.emoji_selector
     assert selector is not None
-    assert await selector.cache_coverage(((1, TEXT_SPACE),)) == [(1, 2, 2)]
+    assert harness.emoji_store
+    assert harness.emoji_store.vector_coverage("tag", "content", TEXT_SPACE) == (2, 2)
 
     harness.call.expression_space = "new-expression-space"
     harness.call.text_space = "new-text-space"
@@ -389,8 +393,8 @@ async def test_auto_builder_rebuilds_after_embedding_space_change(tmp_path: Path
     )
     await harness.beat_and_wait()
     assert harness.coverage("new-expression-space") == (3, 3)
-    assert await selector.cache_coverage(((1, "new-text-space"),)) == [(1, 2, 2)]
-    assert await selector.cache_coverage(((1, TEXT_SPACE),)) == [(1, 0, 2)]
+    assert harness.emoji_store.vector_coverage("tag", "content", "new-text-space") == (2, 2)
+    assert harness.emoji_store.vector_coverage("tag", "content", TEXT_SPACE) == (0, 2)
 
 
 @pytest.mark.asyncio
@@ -864,3 +868,98 @@ async def test_image_backfill_propagates_sqlite_write_error(
         assert failure.value is error
         assert len(harness.call.requests) == 1
         assert retry_rows(harness.database) == []
+
+
+@pytest.mark.asyncio
+async def test_persistent_axes_ignore_selection_cap_and_discard_replaced_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import asdict, replace
+    from threading import Event
+
+    from aureus.memory import EmojiRecord, EmojiTags
+
+    harness = Harness(
+        tmp_path,
+        emoji=3,
+        config=HeartbeatConfig(
+            qq_emoji_candidate_limit=1,
+            qq_emoji_selection_enabled=True,
+            qq_emoji_visual_enabled=True,
+        ),
+    )
+    store = harness.emoji_store
+    assert store and harness.heartbeat.emoji_selector
+    first, second, third = store.candidates()
+    assert first.digest and second.digest and third.digest
+    store.upload(
+        synthetic_emoji("#ffbb44"), registration_description="waiting", is_registered=False
+    )
+    assert store.update_catalog(first.digest, tags=("party",))
+    assert store.update_catalog(second.digest, tags=("party",))
+    assert store.fill_missing_tags(first.digest, EmojiTags(emotion=("joy",), content=("party",)))
+    assert store.fill_missing_tags(second.digest, EmojiTags(emotion=("joy",), content=("party",)))
+    assert store.write_vector(
+        first.digest, "tag", "emotion", TEXT_SPACE, (1.0,), expected_text="joy"
+    )
+    assert store.write_vector(
+        second.digest, "tag", "content", TEXT_SPACE, (1.0,), expected_text="party"
+    )
+    assert store.write_vector(third.digest, "image", "", IMAGE_SPACE, (1.0,))
+    runtime = _runtime(tmp_path)
+    runtime.embedding_spaces = EmbeddingSpaces(
+        text=((1, TEXT_SPACE), (2, "other")), image=((3, IMAGE_SPACE),)
+    )
+    progress = EmbeddingProgress(
+        runtime, emoji_selector=harness.heartbeat.emoji_selector, emoji_store=store
+    )
+    learning = await progress.emoji_coverage()
+    assert learning and learning["sendable_count"] == 3 and learning["sample_count"] == 1
+    text, image = await progress.read("text_embedding"), await progress.read("image_embedding")
+    assert text and image
+    rows = [
+        row for row in text + image if row.kind in {"emoji_emotion", "emoji_content", "emoji_image"}
+    ]
+    assert [asdict(row) for row in rows] == learning["routes"]
+    assert [(row.kind, row.route, row.established, row.eligible) for row in rows] == [
+        ("emoji_emotion", 1, 1, 2),
+        ("emoji_emotion", 2, 0, 2),
+        ("emoji_content", 1, 1, 3),
+        ("emoji_content", 2, 0, 3),
+        ("emoji_image", 3, 1, 3),
+    ]
+    assert not harness.call.requests
+    reopened = EmojiStore(harness.database, tmp_path / "media", harness.clock)
+    reopened.open()
+    historical = replace(progress, emoji_selector=None, emoji_store=reopened)
+    past = await historical.emoji_coverage()
+    assert past and past["routes"] == learning["routes"] and past["sample_count"] is None
+
+    started, release = Event(), Event()
+    original = store.candidates
+
+    def paused() -> list[EmojiRecord]:
+        started.set()
+        assert release.wait(5)
+        return original()
+
+    monkeypatch.setattr(store, "candidates", paused)
+    for source in ("organ", "learning"):
+        started.clear()
+        release.clear()
+        pending = asyncio.create_task(
+            progress.read("text_embedding") if source == "organ" else progress.emoji_coverage()
+        )
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            runtime.embedding_spaces = EmbeddingSpaces(text=((1, source),))
+        finally:
+            release.set()
+        assert await pending is None
+    replacement = await progress.emoji_coverage()
+    assert replacement and replacement["text_vectors"] == {
+        "emotion": {"established": 0, "eligible": 2},
+        "content": {"established": 0, "eligible": 3},
+    }
+    await harness.heartbeat.shut_down()
+    harness.timeline.close()

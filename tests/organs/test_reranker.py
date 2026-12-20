@@ -32,6 +32,8 @@ MODEL = ModelConfig(
     provider="test",
     identifier="test-rerank",
     kind="reranker",
+    temperature=0.7,
+    max_tokens=300,
     price_in=10,
     price_out=0,
 )

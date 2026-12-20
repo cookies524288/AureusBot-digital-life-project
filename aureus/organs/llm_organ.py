@@ -60,6 +60,7 @@ from aureus.organs.model_config import (
     CircuitBreakerConfig,
     ModelRoute,
     ModelsConfig,
+    route_eligible,
 )
 from aureus.organs.prompts import PromptStore
 
@@ -124,17 +125,11 @@ def assemble_image_messages(
 
 def conversational_routes(organ_id: str, routes: Sequence[ModelRoute]) -> tuple[ModelRoute, ...]:
     """按器官职责筛选配置好的对话、视觉和语音路线。"""
-    if organ_id == "voice":
-        return tuple(
-            route
-            for route in routes
-            if route.model.kind == "transcription"
-            and route.provider.protocol in ("openai", "openai_responses")
-        )
     return tuple(
         route
         for route in routes
-        if route.model.kind == "llm" and (organ_id != "vlm" or route.model.vision)
+        if route.model.kind in ("llm", "transcription")
+        and route_eligible(organ_id, route.model, route.provider)
     )
 
 

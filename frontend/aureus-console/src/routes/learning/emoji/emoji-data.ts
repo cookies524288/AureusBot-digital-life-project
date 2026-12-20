@@ -107,7 +107,7 @@ export function useEmojiCatalog() {
   const stats = useQuery({ queryKey: statsKey, queryFn: ({ signal }) => emojiStats(signal), refetchInterval: refreshInterval })
   const [coverageRequested, setCoverageRequested] = useState(false)
   const coverage = useQuery({
-    queryKey: [...emojiKey, 'coverage'], queryFn: ({ signal }) => emojiCoverage(signal), enabled: coverageRequested, staleTime: 300_000,
+    queryKey: [...emojiKey, 'coverage'], queryFn: ({ signal }) => emojiCoverage(signal), enabled: coverageRequested, staleTime: 0, gcTime: 0,
   })
   const rows = list.data?.data ?? []
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / filters.size))
