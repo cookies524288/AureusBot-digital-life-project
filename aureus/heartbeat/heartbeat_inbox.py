@@ -241,6 +241,25 @@ def _release_residence_batches(self: Heartbeat, residence: InboxResidence) -> No
 
 
 def _discard_residence_batches(self: Heartbeat, residence: InboxResidence, reason: str) -> None:
+    inbox = self._platform_inbox
+    key = residence.conversation
+    if (
+        inbox is not None
+        and inbox.allows(key)
+        and self._session_enabled(key)
+        and key.platform in self._sinks
+        and not self._halt_status.halted
+        and not self._stop_requested
+        and not self._maintenance_paused
+    ):
+        # Residence expiry alone must not discard a still-authorized owner message.
+        self._unanswered.replace_items(
+            {
+                id(heard): replace(heard, residence=None)
+                for heard in self._unanswered
+                if heard.residence is residence and heard.priority is Priority.USER
+            }
+        )
     queued = [heard for heard in self._unanswered if heard.residence is residence]
     if queued:
         target = queued[-1].perception
@@ -411,6 +430,7 @@ async def _take_in_perceptions(
         or (self._persona_growth is not None and self._persona_growth.config.enabled)
     )
     cleared_inbox: set[int] = set()
+    confirmed: list[int] = []
     for _ in range(len(self._pending)):
         perception, inbox_message = self._pending[0]
         if inbox_message is not None and inbox_message.id in cleared_inbox:
@@ -482,7 +502,7 @@ async def _take_in_perceptions(
             )
         received_for_residence |= message_residence is not None
         if inbox_message is not None and inbox is not None and message_residence is None:
-            await inbox.store.async_mark_read([inbox_message.id])
+            confirmed.append(inbox_message.id)
         self._pending.popleft()
         if (
             remember_heard
@@ -576,6 +596,8 @@ async def _take_in_perceptions(
                 self._last_user_contact = perception
                 self._last_user_contact_at = record.timestamp
             await self._initiative.note_user_message_async(record.timestamp, original=inbox_message)
+    if confirmed and inbox is not None:
+        await inbox.store.async_mark_read(confirmed)
     if heard_ids and inbox is not None:
         await inbox.store.async_note_heard(
             [item for item in heard_ids if item not in cleared_inbox]
@@ -648,7 +670,13 @@ def _peek_reply_batch(
         return []
     route = _reply_route(first.perception)
     if route is None:
-        return self._unanswered.peek_batch(_reply_address(first.perception))
+        local = self._unanswered.peek_batch(_reply_address(first.perception))
+        return [
+            item
+            for item in local
+            if item.perception.trust is first.perception.trust
+            and item.perception.visibility is first.perception.visibility
+        ]
     return [
         heard
         for heard in self._unanswered
@@ -770,10 +798,10 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
 
 def _residence_waiting_for_delivery(self: Heartbeat) -> bool:
     inbox = self._platform_inbox
-    return (
-        inbox is not None
-        and inbox.residence is not None
-        and self._reply_outbox.has_pending_conversation(inbox.residence.conversation)
+    return inbox is not None and (
+        self._reply_outbox.has_pending_conversation(inbox.residence.conversation)
+        if inbox.residence is not None
+        else inbox.has_suspended and self._reply_outbox.pending
     )
 
 

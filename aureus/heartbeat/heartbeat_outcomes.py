@@ -244,6 +244,22 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 return
         rest_navigation()
         return
+    if (
+        isinstance(outcome, _ThoughtOutcome)
+        and outcome.declined
+        and thought.round_trace is not None
+        and not thought.round_trace.planner_dispatched
+        and len(thought.replying_to) > 1
+        and not self._halt_status.halted
+    ):
+        # A withdrawal raced preparation. Only the untouched survivors may be planned.
+        remaining = await self._conversation.context.available_candidates(thought.replying_to)
+        if len(remaining) < len(thought.replying_to):
+            rest_navigation()
+            self._record_interrupted_round(thought, "规划前部分来信已失效。")
+            if remaining:
+                self._requeue_reply(replace(thought, replying_to=remaining))
+            return
     if isinstance(outcome, _ThoughtOutcome) and outcome.timed_out:
         rest_navigation()
         self._record_interrupted_round(thought, "思考超时，本轮未完成。", reason_code="deadline")

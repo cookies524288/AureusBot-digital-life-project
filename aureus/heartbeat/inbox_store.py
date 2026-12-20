@@ -853,6 +853,7 @@ class InboxStore(InboxQueries):
         limit: int = 50,
         through: int | None = None,
         min_timestamp: datetime | None = None,
+        newest_contacts: bool = False,
     ) -> list[InboxMessage]:
         """绑定用户优先，特别关心、提及与引用的来信按入箱顺序（D149）。
 
@@ -864,13 +865,17 @@ class InboxStore(InboxQueries):
             limit: 本页最多几行。
             through: 可选的查询快照上界。
             min_timestamp: 可选的真实消息时间下界，用于排除过期未读。
+            newest_contacts: Order non-owner priority rows by descending arrival ID (D453).
 
         Returns:
-            每条消息只返回一次；两档内部都按入箱序号升序。
+            Owner rows in ascending order followed by the selected priority order.
         """
         owners = tuple(bound_senders)
         senders = {*owners, *special_senders}
         after_rank, after_id = after if after is not None else (None, None)
+        sort_id = "CASE WHEN identity_rank = 1 THEN -id ELSE id END" if newest_contacts else "id"
+        if newest_contacts and after_rank == 1 and after_id is not None:
+            after_id = -after_id
         with closing(open_connection(self._path)) as database:
             rows = database.execute(
                 f"""WITH candidates AS (
@@ -893,8 +898,8 @@ class InboxStore(InboxQueries):
                                AND own.sender_id = c.account_id AND own.visibility = m.visibility)))
                 )
                 SELECT * FROM candidates
-                WHERE ? IS NULL OR identity_rank > ? OR (identity_rank = ? AND id > ?)
-                ORDER BY identity_rank, id LIMIT ?""",
+                WHERE ? IS NULL OR identity_rank > ? OR (identity_rank = ? AND {sort_id} > ?)
+                ORDER BY identity_rank, {sort_id} LIMIT ?""",
                 (
                     json.dumps(owners),
                     *conversation.parameters(),

@@ -750,6 +750,8 @@ class ConversationPlanning:
             await self._recall._require_current_recall(job, recall)
             if job.viewport_record_context is not None:
                 job.viewport_record_context(request)
+            if job.round_trace is not None:
+                job.round_trace.planner_dispatched = True
             response = await self._recall.call_with_recall(
                 request, self._call, shown_keys, remembered, status=status, clipped=clipped
             )

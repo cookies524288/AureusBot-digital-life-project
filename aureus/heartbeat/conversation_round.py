@@ -629,6 +629,7 @@ class _RoundTrace:
     suggestion: SuggestionSnapshot | None = None
     forced_by_must_reply: bool = False
     navigation_recheck: bool = False
+    planner_dispatched: bool = False
 
     @property
     def is_timed_recheck(self) -> bool:
