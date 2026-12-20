@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, type ReactNode } from 'react'
 
+import { coverageKeys } from '../../lib/query'
 import { organLabel } from '../../lib/organ-labels'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { configFields, configOptions } from '../config/config-data'
@@ -55,7 +56,7 @@ export function IndexProgressRow({ item }: { item: IndexItem }) {
 }
 
 export function IndexProgress({ organ, revision }: { organ: string; revision: number }) {
-  const query = useQuery({ queryKey: ['organs', 'index', organ, revision], staleTime: 0, gcTime: 0,
+  const query = useQuery({ queryKey: [...coverageKeys.organs, organ, revision], staleTime: 0, gcTime: 0,
     queryFn: ({ signal }) => readIndex(organ, signal) })
   useInitialReadWait(query.isFetching, query.data !== undefined)
   if (query.error) return <div role="alert">{organError(query.error)} <Button type="button" disabled={query.isFetching}

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import { pushToast } from '../../../notices/toast'
-import { learningResourceKeys } from '../../../lib/query'
+import { coverageKeys, learningResourceKeys } from '../../../lib/query'
 import { useLearningSearchParams } from '../learning-search'
 import { batchDelete, deleteEmoji, editEmoji, emojiCoverage, emojiDetail, emojiImage, emojiStats, listEmojis,
   reviews, reviewEmoji, setEmojiStatus, sorts, statuses, uploadEmoji, uploadEmojis,
@@ -107,7 +107,7 @@ export function useEmojiCatalog() {
   const stats = useQuery({ queryKey: statsKey, queryFn: ({ signal }) => emojiStats(signal), refetchInterval: refreshInterval })
   const [coverageRequested, setCoverageRequested] = useState(false)
   const coverage = useQuery({
-    queryKey: [...emojiKey, 'coverage'], queryFn: ({ signal }) => emojiCoverage(signal), enabled: coverageRequested, staleTime: 0, gcTime: 0,
+    queryKey: coverageKeys.emoji, queryFn: ({ signal }) => emojiCoverage(signal), enabled: coverageRequested, staleTime: 0, gcTime: 0,
   })
   const rows = list.data?.data ?? []
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / filters.size))

@@ -2,7 +2,7 @@ import { QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createLiveQueryUpdates } from './live-query'
-import { createConsoleQueryClient, learningResourceKeys, queryKeys } from './query'
+import { coverageKeys, createConsoleQueryClient, learningResourceKeys, queryKeys } from './query'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -147,3 +147,46 @@ test.each([queryKeys.qqStatus, queryKeys.qzoneStatus, ['theme-packs']].map(key =
     updates.stop(); state.stop()
   },
 )
+
+test.each([
+  { key: [...coverageKeys.organs, 'text_embedding', 4], section: 'models' },
+  { key: [...coverageKeys.organs, 'image_embedding', 1], section: 'organs' },
+  { key: coverageKeys.emoji, section: 'models' },
+  { key: coverageKeys.emoji, section: 'organs' },
+])('discard a late snapshot for $key after $section changes', async ({ key, section }) => {
+  const client = createConsoleQueryClient()
+  const updates = createLiveQueryUpdates(client)
+  let finish!: (value: string) => void
+  const old = new Promise<string>(resolve => { finish = resolve })
+  const read = vi.fn().mockReturnValueOnce(old).mockResolvedValue('new')
+  const observer = new QueryObserver(client, { queryKey: key, queryFn: read })
+  const snapshots: unknown[] = []
+  const unsubscribe = observer.subscribe(result => snapshots.push(result.data))
+  const list = [...learningResourceKeys.emoji, 'list']
+  client.setQueryData(list, 'catalog')
+  expect(read).toHaveBeenCalledOnce()
+  for (let i = 0; i < 2; i++) updates.onEvent({ type: 'event', topic: 'console', data: { section } })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(client.getQueryData(key)).toBe('new')
+  finish('old')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(snapshots).not.toContain('old')
+  expect(client.getQueryState(list)?.isInvalidated).toBe(false)
+  expect(read).toHaveBeenCalledTimes(2)
+  unsubscribe(); updates.stop(); client.clear()
+})
+
+test('model changes do not open a disabled sticker report or a closed organ drawer', async () => {
+  const client = createConsoleQueryClient()
+  const updates = createLiveQueryUpdates(client)
+  const read = vi.fn(async () => 'disabled')
+  const observer = new QueryObserver(client, { queryKey: coverageKeys.emoji, queryFn: read, enabled: false })
+  const unsubscribe = observer.subscribe(() => {})
+  const closed = [...coverageKeys.organs, 'image_embedding', 1]
+  client.setQueryData(closed, 'old')
+  updates.onEvent({ type: 'event', topic: 'console', data: { section: 'models' } })
+  await vi.advanceTimersByTimeAsync(500)
+  expect(read).not.toHaveBeenCalled()
+  expect(client.getQueryState(closed)?.isInvalidated).toBe(true)
+  unsubscribe(); updates.stop(); client.clear()
+})
