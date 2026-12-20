@@ -3,12 +3,14 @@
 import asyncio
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from aureus.attention import WorkingMemory
+from aureus.body import EnergyTier
 from aureus.common import HeartbeatConfig, JudgeConfig, ManualClock
 from aureus.heartbeat import (
     EVENT_JUDGMENT,
@@ -20,7 +22,7 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.heartbeat.inbox_store import InboxStore
-from aureus.heartbeat.perception import MessageRoute
+from aureus.heartbeat.perception import MessageComponent, MessageRoute
 from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
@@ -232,6 +234,10 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         source_ids = retried.context["in_reply_to_inbox_ids"]
         assert len(source_ids) == 2
         assert review.context["in_reply_to_inbox_ids"] == source_ids
+        for request in (retried, review):
+            assert f"本轮来信记录序号：{'、'.join(map(str, source_ids))}。" in dialogue_text(
+                request
+            )
         assert organs.replies[0].context["in_reply_to_inbox_ids"] == [source_ids[0]]
         assert all("toward_me" in request.system_context for request in (retried, review))
         assert all(
@@ -297,3 +303,210 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
 def test_review_window_default_is_sixty_seconds() -> None:
     assert HeartbeatConfig().reply_review_window_seconds == 60
     assert HeartbeatConfig(reply_review_window_seconds=300).reply_review_window_seconds == 300
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reaction", [True, False])
+@pytest.mark.parametrize("choose_notice", [True, False])
+async def test_cl03_lifecycle(tmp_path: Path, reaction: bool, choose_notice: bool) -> None:
+    from tests.heartbeat.test_inbox_attention import Organs
+    from tests.heartbeat.test_main_loop import make_identity
+
+    clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    organs = Organs()
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=make_identity(),
+        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        judge=JudgeConfig(),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    sent: list[OutgoingMessage] = []
+    heart.attach_channel("qq", sent.append, can_quote=lambda _: True)
+    heart.wake_up()
+    base = Perception(
+        "qq",
+        "alpha",
+        "正文问题",
+        VisibilityScope.GROUP,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", "home", "text"),
+    )
+    try:
+        if reaction:
+            store.add_delivered(
+                replace(
+                    base,
+                    sender_id="bot",
+                    content="之前的发言",
+                    route=MessageRoute("bot", "group", "home", "previous"),
+                ),
+                sender_name="bot",
+            )
+        kind = "reaction" if reaction else "poke"
+        notice = replace(
+            base,
+            sender_id="beta",
+            content="群友的通知",
+            route=MessageRoute("bot", "group", "home", f"{kind}:notice"),
+            components=(MessageComponent(kind, 0, target_account_id="bot"),),
+            quoted_message_id="previous" if reaction else None,
+        )
+        heart.submit(notice)
+        await heart._take_in_perceptions()
+        [first] = heart._unanswered
+        identifier = first.record.id
+        for n in range(int(reaction) + 1, identifier):
+            store.add_delivered(
+                replace(
+                    base,
+                    sender_id="bot",
+                    content="历史行",
+                    route=MessageRoute("bot", "group", "home", f"old-{n}"),
+                ),
+                sender_name="bot",
+            )
+        text = store.add(base)
+        assert text is not None and text.id == identifier
+        heart._submit_inbox([text])
+        await heart._take_in_perceptions()
+        batch = heart._peek_reply_batch()
+        assert [item.handle for item in batch] == [-identifier, identifier]
+        # Create a later notice whose source ID is smaller than the earlier text.
+        earlier = replace(
+            batch[-1], record=batch[-1].record.model_copy(update={"id": identifier + 8})
+        )
+        later = type(first)(first.perception, first.record, first.is_user)
+        heart._unanswered.remove(batch)
+        heart._enqueue_reply(later, later.priority)
+        heart._enqueue_reply(earlier, earlier.priority)
+        assert heart._peek_reply_batch() == [earlier, later]
+        heart._unanswered.remove([earlier, later])
+        for item in reversed(batch):
+            heart._enqueue_reply(item, item.priority)
+        assert heart._peek_reply_batch() == batch
+        handle = -identifier if choose_notice else identifier
+        organs.plan = json.dumps(
+            {
+                "reply": True,
+                "intent": "回应",
+                "target_record_id": handle,
+                "quote_source": "always",
+                "judgment": {
+                    "others": [
+                        {
+                            "subject": "sender",
+                            "emotion": "joy",
+                            "source_record_id": handle,
+                            "intensity": 0.4,
+                            "confidence": 0.8,
+                        }
+                    ],
+                    "toward_me": [],
+                },
+            }
+        )
+        await heart._maybe_start_thought()
+        await heart.wait_for_thought()
+        await heart.beat()
+        planner, replyer = organs.requests
+        prompt = dialogue_text(planner)
+        assert f"本轮来信记录序号：-{identifier}、{identifier}。" in prompt
+        assert f"候选记录 -{identifier}" in prompt and "群友的通知" in prompt
+        assert "正文问题" in prompt
+        source = "in_reply_to" if choose_notice else "in_reply_to_inbox_ids"
+        assert replyer.context == {"task": "reply", source: [identifier]}
+        assert ("qq:beta" if choose_notice else "qq:alpha") in replyer.system_suffix
+        [reply] = sent
+        assert reply.route == (notice.route if choose_notice else base.route)
+        assert reply.quote_source is not choose_notice
+        assert reply.timeline_id is not None
+        delivered = timeline.get(reply.timeline_id)
+        assert delivered is not None and delivered.metadata[source] == [identifier]
+        [judged] = timeline.query(TimelineQuery(event_type=EVENT_JUDGMENT))
+        assert judged.metadata[source] == [identifier]
+        [item] = judged.metadata["judgment"]["others"]
+        assert item["source_record_id"] == identifier
+        assert item["source_kind"] == ("timeline" if choose_notice else "inbox")
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("low_energy", [False, True])
+async def test_cl15_lifecycle(
+    tmp_path: Path, low_energy: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aureus.heartbeat.reply_strategy import choose_strategy
+    from tests.heartbeat.test_inbox_attention import Organs
+    from tests.heartbeat.test_main_loop import make_identity
+
+    clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    organs = Organs()
+    config = HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False)
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=make_identity(),
+        config=config,
+        judge=JudgeConfig(enabled=low_energy),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    if low_energy:
+        monkeypatch.setattr(
+            heart, "_current_strategy", lambda: choose_strategy(EnergyTier.LOW, config)
+        )
+    sent: list[OutgoingMessage] = []
+    heart.attach_channel("qq", sent.append)
+    heart.wake_up()
+    try:
+        rows = []
+        for actor in ("former", "alpha", "beta"):
+            row = store.add(
+                Perception(
+                    "qq",
+                    actor,
+                    f"{actor}-question",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "home", actor),
+                )
+            )
+            assert row is not None
+            rows.append(row)
+        old, a, b = rows
+        heart._submit_inbox([a, b])
+        await heart._take_in_perceptions()
+        organs.plan = json.dumps({"reply": True, "intent": "回答", "target_record_id": old.id})
+        await heart._maybe_start_thought()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert not sent
+        planner = organs.requests[0]
+        prompt = dialogue_text(planner)
+        assert "former-question" in prompt and "plan_judgment" not in planner.system_context
+        assert f"本轮来信记录序号：{a.id}、{b.id}。" in prompt
+        tool = next(item for item in planner.tools if item.name == "reply")
+        assert "judgment" not in tool.parameters["properties"]
+        assert "enum" not in tool.parameters["properties"]["target_record_id"]
+    finally:
+        await heart.shut_down()
+        timeline.close()

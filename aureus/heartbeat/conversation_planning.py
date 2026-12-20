@@ -32,10 +32,11 @@ from aureus.heartbeat.conversation_round import (
     _SummaryRecallChangedError,
     _time_phase,
 )
-from aureus.heartbeat.dialogue_format import planning_trigger, viewport_messages
+from aureus.heartbeat.dialogue_format import _dialogue_line, planning_trigger, viewport_messages
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.history_retention import CleanupPreview
+from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.people_context import format_candidate_social_context
@@ -432,14 +433,14 @@ class ConversationPlanning:
             quote_source=job.can_quote,
             platform_history=can_read_history,
             platform_cleanup=job.round_trace is not None and not review_reason,
-            target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
+            target_record_ids=tuple(job.reply_targets),
         )
         if job.target_builder is not None:
             options = replace(
                 options, recall=False, agenda=False, interests=False, special_contact=False
             )
         elif job.target_candidates:
-            options = replace(options, default_reply_target=job.target_candidates[-1].record.id)
+            options = replace(options, default_reply_target=job.target_candidates[-1].handle)
         if options.subagent_async and (destination is None or job.target_builder is not None):
             options = replace(options, subagent=False, subagent_async=False)
         if chat and source and trace and still_authorized():
@@ -553,7 +554,7 @@ class ConversationPlanning:
         social_context = job.social_context
         if self._social_ledger is not None and job.target_builder is not None and key is not None:
             candidates = [
-                (person_id, heard.record.id, heard.record.timestamp)
+                (person_id, heard.handle, heard.record.timestamp)
                 for heard in job.target_candidates
                 if heard.perception.route is not None
                 and ConversationKey.from_perception(heard.perception) == key
@@ -602,7 +603,20 @@ class ConversationPlanning:
             )
             if part
         ]
-        if judgment and job.viewport_page is not None:
+        if viewport_mode and job.viewport_page is not None and job.reply_targets:
+            identifiers = "、".join(map(str, job.reply_targets))
+            volatile_sections.append(
+                f"本轮来信记录序号：{identifiers}。"
+                "本轮可回复的 target_record_id 限以上编号（按到达顺序），通知保留负号。"
+            )
+            displayed = {reply_handle(row) for row in job.viewport_page.messages}
+            for row in job.messages:
+                handle = reply_handle(row)
+                if handle > 0 and handle in job.reply_targets and handle not in displayed:
+                    volatile_sections.append(
+                        f"候选记录 {handle} {_dialogue_line(row, job.user_name, self._timezone)}"
+                    )
+        elif judgment and job.viewport_page is not None:
             identifiers = "、".join(str(row.id) for row in job.messages)
             volatile_sections.append(f"本轮来信记录序号：{identifiers}。")
         if mention_prompt := _mention_pull_prompt(job):
@@ -654,7 +668,7 @@ class ConversationPlanning:
             - estimate_tokens(planner_context + job.contact_context)
             - schema_tokens,
             judgment_instruction=judgment,
-            target_record_ids=tuple(heard.record.id for heard in job.target_candidates),
+            target_record_ids=tuple(job.reply_targets),
             with_session_notes=options.session_notes,
         )
         trigger = planning_trigger(

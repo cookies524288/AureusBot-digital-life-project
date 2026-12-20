@@ -46,6 +46,7 @@ class OtherEmotion:
     intensity: float
     confidence: float
     source_record_id: int | None = None
+    source_kind: str | None = None
 
     def to_metadata(self) -> dict[str, Any]:
         """写进时间线 metadata 的样子。"""
@@ -54,6 +55,7 @@ class OtherEmotion:
             "emotion": self.emotion.value,
             "intensity": self.intensity,
             "confidence": self.confidence,
+            **({"source_kind": self.source_kind} if self.source_kind else {}),
             **({"source_record_id": self.source_record_id} if self.source_record_id else {}),
         }
 
@@ -143,7 +145,7 @@ def _parse_other(item: object) -> OtherEmotion | None:
         or emotion is None
         or intensity is None
         or confidence is None
-        or (source is not None and (type(source) is not int or source <= 0))
+        or (source is not None and (type(source) is not int or source == 0))
     ):
         return None
     if subject.casefold() == SENDER_SUBJECT:

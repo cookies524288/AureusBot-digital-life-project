@@ -593,7 +593,11 @@ async def test_group_replay_silence_then_addressed_reply_with_quote(
             assert request.context["in_reply_to_inbox_ids"] == [question.id]
             assert "Preserve this personality." in request.system_context
             text = dialogue_text(request)
-            assert "本轮来信记录序号：" not in text
+            if request is plan:
+                assert f"本轮来信记录序号：{question.id}。" in text
+                assert "本轮可回复的 target_record_id" in text
+            else:
+                assert "本轮来信记录序号：" not in text
             assert text.index("2100") < text.index("2200") < text.index("2300")
             assert "消息 101" in text
             assert "引用消息 101" in text

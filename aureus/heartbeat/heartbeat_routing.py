@@ -43,7 +43,9 @@ def _reply_route(perception: Perception) -> ConversationKey | None:
 
 
 def _platform_key(heard: _Heard) -> ConversationKey | None:
-    return _reply_route(heard.perception) if "inbox_message_id" in heard.record.metadata else None
+    if "inbox_message_id" in heard.record.metadata or heard.handle < 0:
+        return _reply_route(heard.perception)
+    return None
 
 
 def _debounce_shape(perception: Perception) -> tuple[bool, bool]:

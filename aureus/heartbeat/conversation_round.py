@@ -8,7 +8,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from functools import partial
+from functools import cached_property, partial
+from itertools import count
 
 from aureus.attention import Priority, SummaryOutcome
 from aureus.heartbeat import exploration_runner
@@ -32,6 +33,7 @@ from aureus.heartbeat.inbox_attention import (
     MentionPull,
 )
 from aureus.heartbeat.inbox_media import DeferredImage
+from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.judging import Judgment
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
@@ -380,6 +382,13 @@ class _Heard:
     received_wait_seconds: float = 0.0
     priority: Priority = Priority.CONTACT
 
+    # A requeue retains this admission order even across independent source sequences.
+    arrival: int = field(default_factory=count().__next__)
+
+    @cached_property
+    def handle(self) -> int:
+        return reply_handle(self.record)
+
     def recall_key(self) -> PrefetchKey:
         target = self.perception
         route = (
@@ -538,6 +547,11 @@ class _ReplyJob:
             )
         )
 
+    @cached_property
+    def reply_targets(self) -> dict[int, _Heard]:
+        """Only the current batch can resolve a Planner handle."""
+        return {item.handle: item for item in self.target_candidates}
+
     def quote_distance(self, target: TimelineRecord, *, now: datetime) -> QuoteDistance:
         """按本轮冻结的 history/messages 计算最终目标距离。"""
         return message_distance_records(target, (*self.history, *self.messages), now=now)
@@ -665,13 +679,15 @@ class _PendingJudgment:
         mixed = job.target_builder is not None
         if mixed:
             # _targeted_job has already checked this final decision and recipient.
-            messages = tuple(row for row in messages if row.id == plan.target_record_id)
+            messages = tuple(row for row in messages if reply_handle(row) == plan.target_record_id)
             person_id = _person_id_of(messages[0])
         judgment = plan.judgment
         if judgment is not None and judgment.others:
-            sources = {record.id for record in messages}
+            sources = {reply_handle(record): record for record in messages}
             known = tuple(
-                item
+                replace(item, source_record_id=row.id, source_kind=record_source_kind(row))
+                if (row := sources.get(item.source_record_id or 0)) is not None
+                else item
                 for item in judgment.others
                 if item.source_record_id in sources
                 or (item.source_record_id is None and len(messages) == 1)

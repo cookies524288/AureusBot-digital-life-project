@@ -19,6 +19,7 @@ from aureus.common.limits import MAX_FINDING_CHARS
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat.dialogue_format import _dialogue_line, _dialogue_lines, _one_line
 from aureus.heartbeat.downtime import Downtime
+from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.planner_session_notes import note_evidence_ref
 from aureus.heartbeat.planner_slimming import estimate_tokens, trim_history
 from aureus.heartbeat.planner_tools import PlannerTool, PlannerToolOptions, planner_tools
@@ -809,7 +810,7 @@ def build_plan_prompt(
     ):
         lines = []
         for record in new_messages:
-            if target_record_ids and record.id not in target_record_ids:
+            if target_record_ids and reply_handle(record) not in target_record_ids:
                 continue
             line = _dialogue_line(record, user_name, timezone)
             if with_session_notes and (reference := note_evidence_ref(record)) is not None:
@@ -817,7 +818,7 @@ def build_plan_prompt(
             elif judgment_instruction and not target_record_ids:
                 line = f"记录序号 {record.id} {line}"
             if target_record_ids:
-                line = f"候选记录 {record.id} {line}"
+                line = f"候选记录 {reply_handle(record)} {line}"
             lines.append(line)
         new_messages = "\n".join(lines)
     parts = _dialogue_sections((), new_messages, user_name, timezone)

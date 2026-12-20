@@ -298,8 +298,12 @@ class ConversationFeedback:
             source_id = item.source_record_id
             if source_id is None and len(messages) == 1:
                 source_id = messages[0].id
-            # Planner supplies only a number. A mixed-store collision cannot identify a row.
-            matches = [record for record in messages if record.id == source_id]
+            matches = [
+                record
+                for record in messages
+                if record.id == source_id
+                and (item.source_kind is None or focus_record_key(record)[0] == item.source_kind)
+            ]
             if len(matches) != 1:
                 continue
             source = matches[0]
