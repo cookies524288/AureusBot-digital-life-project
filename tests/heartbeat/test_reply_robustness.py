@@ -14,6 +14,7 @@ from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineQuery, VisibilityScope
+from aureus.timeline.focus_memory import TOOL_PROJECTION, ActivityKind
 from tests.heartbeat.test_agenda_flow import Env
 from tests.heartbeat.test_residence import (
     Organs,
@@ -107,9 +108,7 @@ async def test_maintenance_captures_only_the_unfinished_tool_as_cancelled(
             sent.clear()
         entered, release = asyncio.Event(), asyncio.Event()
 
-        async def hold(*args: object, **_kwargs: object) -> None:
-            if completed and args[0] != "tool":
-                return
+        async def hold(*_args: object, **_kwargs: object) -> None:
             entered.set()
             try:
                 await asyncio.Future()
@@ -117,8 +116,12 @@ async def test_maintenance_captures_only_the_unfinished_tool_as_cancelled(
                 await release.wait()
                 raise
 
+        async def hold_tool(kind: ActivityKind, *_args: object, **_kwargs: object) -> None:
+            if kind == TOOL_PROJECTION:
+                await hold()
+
         if completed:
-            monkeypatch.setattr(heart._focus_memory, "record_activity", hold)
+            monkeypatch.setattr(heart._focus_memory, "record_activity", hold_tool)
         else:
             monkeypatch.setattr(heart._conversation.feedback, "_record_monologue", hold)
         heart.on_inbox_message(save(store, "group", "问题", mentioned=not resident))
@@ -164,8 +167,10 @@ async def test_budget_expires_while_recording_a_completed_reply(
                 budget = timer
             return timer
 
-        async def expire_during_activity(kind: str, *_args: object, **_kwargs: object) -> None:
-            if kind == "tool" and budget is not None and not budget.expired():
+        async def expire_during_activity(
+            kind: ActivityKind, *_args: object, **_kwargs: object
+        ) -> None:
+            if kind == TOOL_PROJECTION and budget is not None and not budget.expired():
                 budget.reschedule(asyncio.get_running_loop().time())
                 await asyncio.Future()
 
