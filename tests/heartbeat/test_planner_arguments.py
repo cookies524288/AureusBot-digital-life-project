@@ -390,7 +390,7 @@ def test_qq_and_qzone_tools_normalize_ids_booleans_and_ints() -> None:
     qzone_delete = _validated(
         "qzone_delete_post",
         {"feed_id": 5544, "monologue": "我删掉说说", "thought": "忽略"},
-        PlannerToolOptions(qzone_only=True, qzone_post=True),
+        PlannerToolOptions(qzone_only=True, qzone_delete=True),
     )
     assert qzone_delete["feed_id"] == "5544"
 

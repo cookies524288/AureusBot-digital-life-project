@@ -18,7 +18,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [R57](tasks/R57.md) | Settings navigation and discovery | 0 / 1 / 2 | [DQ24](console-settings-questions.md#dq24) | settings5 | Assigned | — / — | Pending | Pending |
 | [R58](tasks/R58.md) | Shared help, value editors and prerequisites | 0 / 4 / 0 | [DQ24](console-settings-questions.md#dq24) | learn5 | Assigned | — / — | Pending | Pending |
 | [R59](tasks/R59.md) | Drafts, activation and session editing | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | settings5 | Assigned | — / — | Pending | Pending |
-| [R60](tasks/R60.md) | Qzone permissions, pacing and status | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ27](console-settings-questions.md#dq27) | qq5 | Assigned | — / — | Pending | Pending |
+| [R60](tasks/R60.md) | Qzone permissions, pacing and status | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ27](console-settings-questions.md#dq27) | qq5 | Focused review passed | — / — | Pending | Pending |
 | [R61](tasks/R61.md) | Session permissions, usage limits and Web protection | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26) | Main review | Authorized | — / — | Pending | Pending |
 | [R62](tasks/R62.md) | Reply timing, attention, review and tool limits | 0 / 2 / 4 | — | Main review | Authorized | — / — | Pending | Pending |
 | [R63](tasks/R63.md) | Proactive behavior, exploration, agenda and time zones | 0 / 3 / 1 | — | Main review | Authorized | — / — | Pending | Pending |
@@ -52,12 +52,12 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX10](console-settings-audit.md#ux10) | P2 | Settings search excludes other editors | [R57](tasks/R57.md#ux10) | [J04](#j04) | Open | — |
 | [UX11](console-settings-audit.md#ux11) | P1 | Zero, blank and negative values encode conflicting meanings | [R58](tasks/R58.md#ux11) | [J05](#j05) | Open | — |
 | [UX12](console-settings-audit.md#ux12) | P2 | Read-only internals crowd editable controls | [R57](tasks/R57.md#ux12) | [J04](#j04) | Open | — |
-| [UX13](console-settings-audit.md#ux13) | P1 | The Qzone friend filter does not set the audience | [R60](tasks/R60.md#ux13) | [J07](#j07) | Open | — |
-| [UX14](console-settings-audit.md#ux14) | P1 | Publishing can consume the allowance for deletion | [R60](tasks/R60.md#ux14) | [J07](#j07) | Open | — |
+| [UX13](console-settings-audit.md#ux13) | P1 | The Qzone friend filter does not set the audience | [R60](tasks/R60.md#ux13) | [J07](#j07) | Focused review | [Review](tasks/R60.md#acceptance-review) |
+| [UX14](console-settings-audit.md#ux14) | P1 | Publishing can consume the allowance for deletion | [R60](tasks/R60.md#ux14) | [J07](#j07) | Focused review | [Review](tasks/R60.md#acceptance-review) |
 | [UX15](console-settings-audit.md#ux15) | P1 | Muting a conversation does not erase experience | [R61](tasks/R61.md#ux15) | [J08](#j08) | Open | — |
 | [UX16](console-settings-audit.md#ux16) | P1 | Session receipts can outlive the saved draft | [R59](tasks/R59.md#ux16) | [J06](#j06) | Open | — |
 | [UX17](console-settings-audit.md#ux17) | P1 | Minute limits apply separately to each organ | [R61](tasks/R61.md#ux17) | [J08](#j08) | Open | — |
-| [UX18](console-settings-audit.md#ux18) | P2 | Qzone permission labels resemble live readiness | [R60](tasks/R60.md#ux18) | [J07](#j07) | Open | — |
+| [UX18](console-settings-audit.md#ux18) | P2 | Qzone permission labels resemble live readiness | [R60](tasks/R60.md#ux18) | [J07](#j07) | Focused review | [Review](tasks/R60.md#acceptance-review) |
 | [UX19](console-settings-audit.md#ux19) | P2 | Pinned instructions and editable notes lack role labels | [R59](tasks/R59.md#ux19) | [J06](#j06) | Open | — |
 | [UX20](console-settings-audit.md#ux20) | P2 | Retention previews hide the outcome behind technical terms | [R55](tasks/R55.md#ux20) | [J02](#j02) | Focused review | [Review](tasks/R55.md#acceptance-review) |
 | [UX21](console-settings-audit.md#ux21) | P2 | Login and diagnostic controls obscure units and scope | [R61](tasks/R61.md#ux21) | [J08](#j08) | Open | — |
@@ -187,7 +187,7 @@ Status: Not run · Evidence pending.
 
 Simulate a restricted feed, a disabled service and a successful post at the daily limit. Compare the status explanation and the permitted next action with the ledger.
 
-Status: Not run · Evidence pending.
+Focused review · [R60](tasks/R60.md#acceptance-review) · Reviewed the independent 60-second deletion interval and the incremental account receipt view. Returned the blocked lobby route with browsing disabled. The revised navigation and idle replay tests enter with deletion alone, verify only eligible tools and remove the entry after success. J07 covers quotas, cooldown, restart and rollover. The main six-file run including session settings passed 165 cases. Qzone status passed three component cases. The grouped editor ships with the shared settings surface.
 
 ### J08
 

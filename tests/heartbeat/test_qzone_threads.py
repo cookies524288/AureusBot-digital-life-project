@@ -99,6 +99,10 @@ class Zone:
             if key not in self.details:
                 raise OneBotUnsupportedError("unsupported detail")
             return deepcopy(self.details[key])
+        if action == "delete_qzone_msg":
+            if self.reject:
+                raise OneBotError("unconfirmed deletion")
+            return {}
         if action == "send_qzone_msg":
             return {"tid": "mine"}
         if action == "comment_qzone":
@@ -741,3 +745,53 @@ async def test_upgrade_keeps_legacy_read_and_answered_flags(
         zone.close()
     with pytest.raises(ValueError, match="无法保留"):
         command.downgrade(config, "0021_internal_thoughts")
+
+
+async def test_j07_independent_delete_pacing_and_running_status(zone: Zone) -> None:
+    platform = zone.platform
+    platform.config = QzoneConfig(
+        browse_enabled=False,
+        comment_enabled=False,
+        allowed_friend_account_ids=("2000",),
+        post_cooldown_seconds=600,
+        max_posts_per_day=1,
+    )
+    assert not await platform.write_available("delete")
+    assert "平台确认" in await platform.public_write(
+        "post", {"source_id": 1, "content": "test"}, {1: "example"}, lambda: True
+    )
+    assert await platform.ready_for_planner()
+    assert not await platform.write_available("post")
+    assert await platform.write_available("delete")
+    limits = platform.snapshot()["limits"]
+    assert limits["post"]["remaining"] == 0 and limits["post"]["wait_seconds"] == 600
+    assert limits["delete"]["wait_seconds"] == 0
+    assert "未获准" in await platform.public_write("delete", {"feed_id": "other"}, {}, lambda: True)
+    zone.reject = True
+    assert "未确认" in await platform.public_write("delete", {"feed_id": "mine"}, {}, lambda: True)
+    assert not await platform.ready_for_planner()
+    assert platform.snapshot()["limits"]["delete"]["wait_seconds"] == 60
+    assert await platform.own_posts() == ["mine"]
+    zone.clock.advance(timedelta(seconds=60))
+    zone.reject = False
+    assert await platform.write_available("delete")
+    platform.config = platform.config.model_copy(update={"post_enabled": False})
+    assert not await platform.write_available("delete")
+    assert "未获准" in await platform.public_write("delete", {"feed_id": "mine"}, {}, lambda: True)
+    platform.config = platform.config.model_copy(update={"post_enabled": True})
+    assert "平台确认" in await platform.public_write(
+        "delete", {"feed_id": "mine"}, {}, lambda: True
+    )
+    assert not await platform.write_available("delete")
+    assert platform.snapshot()["limits"]["post"]["remaining"] == 0
+    zone.close()
+    zone.open()
+    limits = zone.platform.snapshot()["limits"]
+    assert limits["post"]["remaining"] == 0 and limits["delete"]["wait_seconds"] == 60
+    zone.platform.config = zone.platform.config.model_copy(update={"max_posts_per_day": 2})
+    assert zone.platform.snapshot()["limits"]["post"]["remaining"] == 1
+    zone.clock.advance(timedelta(days=1))
+    assert await zone.platform.write_available("post")
+    assert zone.platform.snapshot()["limits"]["post"]["remaining"] == 2
+    zone.platform.config = zone.platform.config.model_copy(update={"enabled": False})
+    assert zone.platform.snapshot()["limits"]["post"]["reason"] == "空间服务已关闭"

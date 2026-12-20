@@ -237,7 +237,7 @@ class ConversationPlanning:
         """提供子代理的实际工具定义给控制台。"""
         return self._subagent.describe_tools(tools)
 
-    def _lobby_tools(self, platforms: tuple[str, ...]):
+    def _lobby_tools(self, platforms: tuple[str, ...], *, deletion_only: bool = False):
         qzone = self._capabilities.qzone
         options = PlannerToolOptions(
             subagent=self._config.planner_subagent_enabled,
@@ -249,8 +249,10 @@ class ConversationPlanning:
                 not self._config.roleplay_mode
                 and qzone is not None
                 and qzone.enabled()
-                and qzone.config.browse_enabled
-                and qzone.config.max_browses_per_day != 0
+                and (
+                    deletion_only
+                    or (qzone.config.browse_enabled and qzone.config.max_browses_per_day != 0)
+                )
             ),
         )
         tools = tuple(
@@ -300,7 +302,14 @@ class ConversationPlanning:
     ) -> Plan | None:
         """在不带会话身份的大厅内运行规划工具。"""
         self._recall.begin_turn()
-        tools = self._lobby_tools(platforms)
+        qzone = self._capabilities.qzone
+        deletion_only = (
+            not self._config.roleplay_mode
+            and qzone is not None
+            and (not qzone.config.browse_enabled or qzone.config.max_browses_per_day == 0)
+            and await qzone.write_available("delete")
+        )
+        tools = self._lobby_tools(platforms, deletion_only=deletion_only)
         request = OrganRequest(
             self._config.plan_organ,
             prompt,
@@ -526,6 +535,7 @@ class ConversationPlanning:
                     and native_allowed()
                 ),
                 job.qq_sender_name,
+                repeat_images=self._config.qq_emoji_selection_enabled,
             )
         plus_one = await asyncio.to_thread(native.plus_one_target) if native is not None else None
         group_admin = (

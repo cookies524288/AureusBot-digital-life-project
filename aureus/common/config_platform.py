@@ -169,8 +169,8 @@ class QzoneConfig(BaseModel):
         bool,
         meta_field(
             "允许自主发说说和删帖",
-            "有想分享的经历或想法时可直接发布。只能删除已确认由自己发布的说说，"
-            "与发帖共用额度和冷却时间。",
+            "会公开发布说说，好友筛选不能限制读者。只能删除平台已确认由自己发布的说说，"
+            "删帖尝试间隔 60 秒，不占用或返还发帖额度。关闭后也不能删帖。",
             "qq",
             group="qzone",
             order=5,
@@ -220,21 +220,37 @@ class QzoneConfig(BaseModel):
         ),
     ] = Field(default=-1, ge=-1, le=48)
     max_posts_per_day: Annotated[
-        int, meta_field("每日发帖上限", "每天最多可发布多少条动态。", "qq", group="qzone", order=11)
+        int,
+        meta_field(
+            "每日发帖上限",
+            "只统计平台确认的发帖，0 禁止发帖，仍可删除自己的说说。",
+            "qq",
+            group="qzone",
+            order=11,
+        ),
     ] = Field(default=1, ge=0, le=10)
     max_comments_per_day: Annotated[
-        int, meta_field("每日评论上限", "每天最多可发布多少条评论。", "qq", group="qzone", order=12)
+        int,
+        meta_field("每日评论上限", "评论和回复共用，0 表示禁止。", "qq", group="qzone", order=12),
     ] = Field(default=5, ge=0, le=50)
     max_likes_per_day: Annotated[
         int,
         meta_field(
-            "每日动态点赞上限", "每天最多可给多少条动态点赞。", "qq", group="qzone", order=13
+            "每日动态点赞上限",
+            "点赞和取消点赞合计次数，0 表示禁止。",
+            "qq",
+            group="qzone",
+            order=13,
         ),
     ] = Field(default=15, ge=0, le=100)
     allowed_friend_account_ids: Annotated[
         tuple[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")], ...],
         meta_field(
-            "空间好友账号白名单", "填写 QQ 账号字符串的 JSON 数组。", "qq", group="qzone", order=14
+            "浏览和互动的好友范围",
+            "空名单允许所有符合条件的好友。只影响浏览、点赞、评论和回复，不限制发帖读者。",
+            "qq",
+            group="qzone",
+            order=14,
         ),
     ] = ()
 

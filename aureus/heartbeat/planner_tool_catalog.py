@@ -366,6 +366,7 @@ class PlannerToolOptions:
     qzone_browse: bool = False
     qzone_like: bool = False
     qzone_post: bool = False
+    qzone_delete: bool = False
     qzone_comment: bool = False
     qzone_only: bool = False
     subagent: bool = False
@@ -880,7 +881,7 @@ def planner_tools(
         tools.append(
             PlannerTool(
                 "visit_qzone",
-                "进入 QQ 空间看看近期动态和新回复，可以只看就离开。",
+                "进入 QQ 空间按当前权限浏览或管理己方说说，也可以直接离开。",
                 _ToolArguments,
                 lambda _arguments: LobbyAction("qzone"),
                 category="lobby",

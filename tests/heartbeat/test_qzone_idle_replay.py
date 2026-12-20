@@ -300,7 +300,7 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
         update={
             "browse_cooldown_seconds": 300,
             "post_cooldown_seconds": 600,
-            "max_posts_per_day": 2,
+            "max_posts_per_day": 1,
         }
     )
     entry = rig.timeline.append(EVENT_DIARY_WRITTEN, "今天整理了合成学习笔记", ActorType.ME)
@@ -361,11 +361,6 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
     action, arguments = "qzone_delete_post", {"feed_id": "own-1"}
     rig.clock.advance(timedelta(seconds=300))
     await visit()
-    assert "冷却" in results[-1]
-    assert [name for name, _ in transport.calls] == ["send_qzone_msg"]
-
-    rig.clock.advance(timedelta(seconds=300))
-    await visit()
     assert "平台确认" in results[-1]
     assert await platform.own_posts() == []
 
@@ -384,7 +379,6 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
     receipts = rig.records(EVENT_QZONE_ACTION)
     assert [(row.metadata["action"], row.metadata["outcome"]) for row in receipts] == [
         ("post", "success"),
-        ("delete", "rejected"),
         ("delete", "success"),
         ("browse", "success"),
         ("comment", "success"),
@@ -980,3 +974,56 @@ async def test_qzone_late_draft_cannot_publish_after_thought_deadline(space_rig,
     assert len(deadlines) == 1 and deadlines[0].expired()
     assert not transport.calls and not rig.sent
     await heartbeat.beat()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("browse", [False, True])
+async def test_lobby_reaches_delete_only_at_post_limit(
+    space_rig, monkeypatch, browse: bool
+) -> None:
+    rig, planner, transport, _ = space_rig
+    heart = rig.heartbeat
+    platform = heart._conversation.qzone
+    assert platform is not None
+    platform.config = platform.config.model_copy(
+        update={
+            "browse_enabled": browse,
+            "max_browses_per_day": 0 if browse else -1,
+            "post_enabled": True,
+            "max_posts_per_day": 1,
+        }
+    )
+    await platform.public_write(
+        "post", {"source_id": 1, "content": "test"}, {1: "test"}, lambda: True
+    )
+    assert not await platform.write_available("post")
+    original = planner.call
+
+    async def delete(request: OrganRequest) -> OrganResponse:
+        if request.context.get("task") == "lobby" and len(transport.calls) == 2:
+            assert "visit_qzone" not in {tool.name for tool in request.tools}
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+        if request.context.get("task") != "qzone_visit":
+            return await original(request)
+        assert "仅可删除" in request.prompt and "真实经历" not in request.prompt
+        assert "own-1" in request.prompt
+        assert not any(
+            t.name in {"qzone_post", "qzone_like", "qzone_browse_feeds", "qzone_comment"}
+            for t in request.tools
+        )
+        calls = [
+            ToolCall("tool_search", "find", {"query": "qzone_delete_post"}),
+            ToolCall("qzone_delete_post", "remove", {"feed_id": "own-1"}),
+            ToolCall("stop", "done", {}),
+        ]
+        return OrganResponse("planner", "", tool_calls=(calls[len(request.tool_history)],))
+
+    monkeypatch.setattr(planner, "call", delete)
+    heart._navigation.open_lobby("test deletion")
+    await heart.beat()
+    await heart.wait_for_thought()
+    await heart.beat()
+    await heart.wait_for_thought()
+    await heart.beat()
+    await heart.wait_for_thought()
+    assert [name for name, _ in transport.calls] == ["send_qzone_msg", "delete_qzone_msg"]

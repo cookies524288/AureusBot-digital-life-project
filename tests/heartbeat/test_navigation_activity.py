@@ -364,7 +364,7 @@ async def test_cl09_lifecycle(
         monkeypatch.setattr(
             heart._conversation,
             "qzone",
-            SimpleNamespace(config=SimpleNamespace(browse_enabled=True)),
+            SimpleNamespace(config=SimpleNamespace(browse_enabled=True, max_browses_per_day=-1)),
         )
         monkeypatch.setattr(heart, "_maybe_visit_qzone", start)
         await nav.run_lobby_action(LobbyAction("qzone"))

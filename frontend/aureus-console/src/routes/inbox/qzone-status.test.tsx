@@ -30,7 +30,7 @@ test('从 QQ 空间状态 API 读取回执并渲染为只读资料', async () =>
     expect(unavailable).toContain('暂时无法获取 QQ 空间实时状态')
     expect(unavailable).not.toContain('等待 QQ 连接')
     expect(unavailable).not.toContain('合成好友')
-    expect(markup).toContain('浏览冷却 1800 秒')
+    expect(markup).toContain('浏览最短间隔 1800 秒')
     expect(markup).toContain('发布和删除自己的说说：已开启')
     expect(markup).toContain('评论和回复：已关闭')
     expect(markup).not.toContain('批准')
@@ -64,4 +64,19 @@ test('QQ 空间设置生成可保存的嵌套白名单和开关', () => {
     [enabled.key]: parseConfigValue(enabled, true).value,
     [whitelist.key]: parseConfigValue(whitelist, '["20000"]').value,
   })).toEqual({ qzone: { enabled: true, allowed_friend_account_ids: ['20000'] } })
+})
+
+test('仅展示查询时有依据的额度和等待，禁用时不声称动作可用', () => {
+  const item = { enabled: true, daily_limit: 1, remaining: 0, interval_seconds: 600, wait_seconds: 300, reason: '今日额度已用完' }
+  const state = { checked_at: '2026-12-02T13:35:00Z', enabled: true, connected: true, post_enabled: true,
+    comment_enabled: true, browse_cooldown_seconds: 0, actions: [], feeds: [],
+    limits: { browse: item, like: item, comment: item, post: item,
+      delete: { ...item, daily_limit: -1, interval_seconds: 60, reason: '查询时还需等 30 秒' } } }
+  const markup = renderToStaticMarkup(<QzoneStatusPanel status={state} />)
+  expect(markup).toContain('今日额度已用完')
+  expect(markup).toContain('查询时还需等 30 秒')
+  expect(markup).toContain('每日不限')
+  const disabled = renderToStaticMarkup(<QzoneStatusPanel status={{ ...state, enabled: false }} />)
+  expect(disabled).toContain('空间服务已关闭')
+  expect(disabled).not.toContain('查询时还需等 30 秒')
 })

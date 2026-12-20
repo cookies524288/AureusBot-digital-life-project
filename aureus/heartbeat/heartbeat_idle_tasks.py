@@ -391,7 +391,9 @@ async def _qzone_ready(self: Heartbeat) -> bool:
     )
 
 
-async def _maybe_visit_qzone(self: Heartbeat, *, timed: bool = False) -> None:
+async def _maybe_visit_qzone(
+    self: Heartbeat, *, timed: bool = False, deletion_only: bool = False
+) -> None:
     platform = self._conversation.qzone
     if platform is None:
         return
@@ -483,6 +485,7 @@ async def _maybe_visit_qzone(self: Heartbeat, *, timed: bool = False) -> None:
         try:
             await self._idle.visit_qzone(
                 platform,
+                deletion_only=deletion_only,
                 config=self._config,
                 system_context=system,
                 memories=memories,

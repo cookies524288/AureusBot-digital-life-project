@@ -937,8 +937,11 @@ class PlannerNavigation:
             return
         if action.kind == "qzone":
             platform = host._conversation.qzone
-            if platform is not None and platform.config.browse_enabled:
-                await host._maybe_visit_qzone()
+            if platform is not None:
+                if platform.config.browse_enabled and platform.config.max_browses_per_day != 0:
+                    await host._maybe_visit_qzone()
+                elif await platform.write_available("delete"):
+                    await host._maybe_visit_qzone(deletion_only=True)
         else:
             open_loop = None
             if action.open_loop_id is not None:

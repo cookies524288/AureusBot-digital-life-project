@@ -6,8 +6,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from datetime import datetime, timedelta
+from math import ceil
 from pathlib import Path
 from sqlite3 import Connection
+from threading import Lock
 from typing import Any, Literal
 
 from aureus.attention.focus_memory import FocusMemory
@@ -38,6 +40,7 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 from aureus.timeline.database import PrivateEvent
 
 logger = logging.getLogger(__name__)
+_DELETE_INTERVAL_SECONDS = 60
 _WATCH_LIMIT = 5
 _COMMENT_PAGE_SIZE = 100
 type SpaceOperation = Literal[
@@ -98,6 +101,10 @@ class QzonePlatform:
         self._connected, self._space, self._profile_like = connected, space, profile_like
         self._platform_errors = (*platform_errors, TimeoutError, OSError)
         self._space_lock = asyncio.Lock()
+        self._post_lock = Lock()
+        self._post_cursor = 0
+        self._active_posts = 0
+        self._posts: dict[str, str | None] = {}
         self._profile_lock = asyncio.Lock()
 
     def enabled(self) -> bool:
@@ -107,42 +114,45 @@ class QzonePlatform:
     def _allowed(self, action: str) -> bool:
         return self._connected() and self._permissions.check(action).allowed
 
-    def _budget(self, connection: Connection, action: str, now: datetime) -> bool:
-        day = self._calendar.day_of(now).isoformat()
-        if action in ("like", "unlike"):
-            count = connection.execute(
-                "SELECT count(*) FROM qzone_action_ledger WHERE budget_day=? AND outcome='success' "
-                "AND action_kind IN ('like', 'unlike')",
-                (day,),
-            ).fetchone()[0]
-            return count < self.config.max_likes_per_day
+    def _pacing(self, action: str) -> tuple[int, int]:
         match action:
-            case "post" | "delete":
-                kinds = ("post", "delete")
-                maximum, cooldown = self.config.max_posts_per_day, self.config.post_cooldown_seconds
+            case "post":
+                return self.config.max_posts_per_day, self.config.post_cooldown_seconds
+            case "delete":
+                return -1, _DELETE_INTERVAL_SECONDS
             case "comment":
-                kinds = ("comment", "comment")
-                maximum = self.config.max_comments_per_day
-                cooldown = self.config.comment_cooldown_seconds
+                return self.config.max_comments_per_day, self.config.comment_cooldown_seconds
+            case "like" | "unlike":
+                return self.config.max_likes_per_day, 0
             case _:
-                kinds = ("browse", "browse")
-                maximum = self.config.max_browses_per_day
-                cooldown = self.config.browse_cooldown_seconds
-        if maximum < 0 and cooldown == 0:
-            return True
-        (count,) = connection.execute(
-            "SELECT count(*) FROM qzone_action_ledger WHERE budget_day=? AND outcome='success' "
-            "AND action_kind IN (?, ?)",
-            (day, *kinds),
-        ).fetchone()
-        (last,) = connection.execute(
-            "SELECT max(recorded_at) FROM qzone_action_ledger "
-            "WHERE action_kind IN (?, ?) AND outcome!='rejected'",
-            kinds,
-        ).fetchone()
-        return (maximum < 0 or count < maximum) and (
-            last is None or (now - datetime.fromisoformat(last)).total_seconds() >= cooldown
-        )
+                return self.config.max_browses_per_day, self.config.browse_cooldown_seconds
+
+    def _limits(self, connection: Connection, action: str, now: datetime) -> tuple[int, int]:
+        """Count successful receipts and pace attempts by action, including old rows."""
+        maximum, interval = self._pacing(action)
+        kinds = ("like", "unlike") if action in ("like", "unlike") else (action, action)
+        remaining = maximum
+        if maximum > 0:
+            (count,) = connection.execute(
+                "SELECT count(*) FROM qzone_action_ledger WHERE budget_day=? AND outcome='success' "
+                "AND action_kind IN (?, ?)",
+                (self._calendar.day_of(now).isoformat(), *kinds),
+            ).fetchone()
+            remaining = max(0, maximum - count)
+        wait = 0
+        if interval:
+            (last,) = connection.execute(
+                "SELECT max(recorded_at) FROM qzone_action_ledger "
+                "WHERE action_kind IN (?, ?) AND outcome!='rejected'",
+                kinds,
+            ).fetchone()
+            if last:
+                wait = max(0, ceil(interval - (now - datetime.fromisoformat(last)).total_seconds()))
+        return remaining, wait
+
+    def _budget(self, connection: Connection, action: str, now: datetime) -> bool:
+        remaining, wait = self._limits(connection, action, now)
+        return remaining != 0 and wait == 0
 
     def _read[T](self, read: Callable[[Connection], T]) -> T:
         with closing(open_connection(self._database, read_only=True)) as connection:
@@ -169,7 +179,11 @@ class QzonePlatform:
             return False
         if await self.visit_available():
             return True
-        return await self.write_available("post") or await self.write_available("comment")
+        return (
+            await self.write_available("post")
+            or await self.write_available("comment")
+            or await self.write_available("delete")
+        )
 
     def _read_budget(self, action: str, now: datetime) -> bool:
         return self._read(lambda connection: self._budget(connection, action, now))
@@ -189,9 +203,11 @@ class QzonePlatform:
 
     async def write_available(self, action: PublicWrite) -> bool:
         """Check draft eligibility before spending the optional Replier budget."""
-        return self._can_write(action) and await self._timeline.async_read(
+        if not self._can_write(action) or not await self._timeline.async_read(
             self._read_budget, action, self._clock.now()
-        )
+        ):
+            return False
+        return action != "delete" or await self._timeline.async_read(self._has_own_post)
 
     async def _record_space(
         self,
@@ -328,23 +344,45 @@ class QzonePlatform:
                     )
         return sources
 
+    def _refresh_post_receipts(self) -> None:
+        """Advance an account-specific view of the append-only receipt stream."""
+        latest = self._timeline.get_latest_id()
+        if latest > self._post_cursor:
+            since = self._post_cursor
+            while records := self._timeline.query(
+                TimelineQuery(
+                    since_id=since,
+                    before_id=latest + 1,
+                    event_type=EVENT_QZONE_ACTION,
+                    metadata={"account_id": self.qq.account_id, "outcome": "success"},
+                )
+            ):
+                for record in records:
+                    target = record.metadata["target_id"]
+                    action = record.metadata["action"]
+                    if action in ("post", "delete") and target:
+                        active = self._posts.get(target) is not None
+                        self._active_posts += int(action == "post") - int(active)
+                        self._posts[target] = (
+                            record.timestamp.isoformat() if action == "post" else None
+                        )
+                since = records[-1].id
+                if since == latest:
+                    break
+            self._post_cursor = latest
+
+    def _has_own_post(self) -> bool:
+        with self._post_lock:
+            self._refresh_post_receipts()
+            return self._active_posts > 0
+
+    def _read_post_receipts(self) -> dict[str, str | None]:
+        with self._post_lock:
+            self._refresh_post_receipts()
+            return self._posts.copy()
+
     async def _post_receipts(self) -> dict[str, str | None]:
-        """Track confirmed posts separately from read-only discoveries in the feed."""
-        ids: dict[str, str | None] = {}
-        since = 0
-        while records := await self._timeline.async_query(
-            TimelineQuery(
-                since_id=since,
-                event_type=EVENT_QZONE_ACTION,
-                metadata={"account_id": self.qq.account_id, "outcome": "success"},
-            )
-        ):
-            for record in records:
-                target = record.metadata["target_id"]
-                if (action := record.metadata["action"]) in ("post", "delete") and target:
-                    ids[target] = record.timestamp.isoformat() if action == "post" else None
-            since = records[-1].id
-        return ids
+        return await self._timeline.async_read(self._read_post_receipts)
 
     async def own_post_times(self) -> dict[str, str]:
         """Return active post IDs and the times of their confirmed sends."""
@@ -790,6 +828,45 @@ class QzonePlatform:
 
         return self._read(read)
 
+    def _action_status(self, connection: Connection) -> dict[str, Any]:
+        """Report actual permissions and pacing, never promise a particular target."""
+        now = self._clock.now()
+        result = {}
+        for name, enabled, permission in (
+            ("browse", self.config.browse_enabled, ACTION_BROWSE_QZONE),
+            ("like", self.config.like_enabled, ACTION_LIKE_QZONE),
+            ("comment", self.config.comment_enabled, ACTION_WRITE_QZONE),
+            ("post", self.config.post_enabled, ACTION_WRITE_QZONE),
+            ("delete", self.config.post_enabled, ACTION_WRITE_QZONE),
+        ):
+            maximum, interval = self._pacing(name)
+            remaining, wait = self._limits(connection, name, now)
+            if not self.config.enabled:
+                reason = "空间服务已关闭"
+            elif not enabled:
+                reason = "权限已关闭"
+            elif not self._connected():
+                reason = "QQ 未连接"
+            elif not self._permissions.check(permission).allowed:
+                reason = "当前权限不允许"
+            elif remaining == 0:
+                reason = "每日上限为零" if maximum == 0 else "今日额度已用完"
+            elif wait:
+                reason = f"查询时还需等 {wait} 秒"
+            elif name == "delete" and not self._has_own_post():
+                reason = "没有确认可删的己方说说"
+            else:
+                reason = "额度和间隔允许，操作前仍会核验"
+            result[name] = {
+                "enabled": enabled,
+                "daily_limit": maximum,
+                "remaining": remaining,
+                "interval_seconds": interval,
+                "wait_seconds": wait,
+                "reason": reason,
+            }
+        return result
+
     def snapshot(self) -> dict[str, Any]:
         """控制台读取当前开关、最近可信回执与空间动态。"""
 
@@ -808,6 +885,8 @@ class QzonePlatform:
             for feed in visible:
                 feed["published_at"] = qzone_threads.published_at(feed)
             return {
+                "checked_at": self._clock.now().isoformat(),
+                "limits": self._action_status(connection),
                 "feeds": visible,
                 "actions": [dict(row) for row in actions],
             }

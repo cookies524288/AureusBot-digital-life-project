@@ -105,7 +105,7 @@ def qzone_tool_specs(
             _SpaceReplyArguments,
         ),
         (
-            options.qzone_only and options.qzone_post,
+            options.qzone_only and options.qzone_delete,
             "qzone_delete_post",
             "删除平台确认登记的己方说说",
             _SpaceDeleteArguments,
