@@ -296,8 +296,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         return
     if isinstance(outcome, SummaryOutcome):
         assert self._working_memory is not None
-        trimmed = await self._working_memory.finish(outcome, self._clock.now())
-        self._collect_trimmed_learning(trimmed)
+        await self._working_memory.finish(outcome, self._clock.now())
         return
     if isinstance(outcome, ConsolidationOutcome):
         assert self._memory_consolidator is not None
@@ -330,13 +329,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             await self._open_loop_runtime.delivered(self, completed_loop, None)
         if share is not None and (store := self._open_loop_runtime.store) is not None:
             await asyncio.to_thread(store.add, share)
-        if self._config.focus_working_memory_enabled:
-            await self._focus_memory.record_activity(
-                "action",
-                f"探索结果：{outcome.outcome.value}",
-                scope_label=None,
-                now=self._clock.now(),
-            )
+        await self._focus_memory.record_activity(
+            "action",
+            f"探索结果：{outcome.outcome.value}",
+            scope_label=None,
+            now=self._clock.now(),
+        )
         self._navigation.resume_lobby_action(
             thought.lobby_action_continuation, f"探索结果：{outcome.outcome.value}。"
         )
@@ -500,20 +498,19 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             await self._record_round_delivery_block(thought, "主动联系条件未满足，未投递。")
             self._navigation.leave_idle_conversation()
             return
-    if self._config.focus_working_memory_enabled:
-        await self._focus_memory.record_rule_items(
-            (selected.record,),
-            reason="自己决定回应的原消息",
-            scope_label=target_key.recipient_id if target_key else target.channel,
-            now=self._clock.now(),
+    await self._focus_memory.record_rule_items(
+        (selected.record,),
+        reason="自己决定回应的原消息",
+        scope_label=target_key.recipient_id if target_key else target.channel,
+        now=self._clock.now(),
+    )
+    if trace and trace.pending_empathy and record_source_kind(selected.record) == "inbox":
+        # Only the selected original can qualify now. Recheck retention and deduplicate.
+        await self._empathy_focus.record(
+            trigger
+            for trigger in trace.pending_empathy
+            if trigger.source_record_id == selected.record.id
         )
-        if trace and trace.pending_empathy and record_source_kind(selected.record) == "inbox":
-            # Only the selected original can qualify now. Recheck retention and deduplicate.
-            await self._empathy_focus.record(
-                trigger
-                for trigger in trace.pending_empathy
-                if trigger.source_record_id == selected.record.id
-            )
     typo_plans: tuple[TypoPlan, ...] = ()
     if (
         self._typos is not None

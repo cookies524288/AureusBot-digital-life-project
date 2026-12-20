@@ -152,7 +152,12 @@ async def test_verified_qq_recalls_imported_person_after_restart(
     headers = {"Origin": url}
     log = tmp_path / "requests.jsonl"
     focus_setting = (
-        "" if focus_full else "focus_working_memory_enabled = false\nworking_memory_retain = 2\n"
+        ""
+        if focus_full
+        else (
+            "focus_working_memory_enabled = false\n"
+            "working_memory_retain = 2\nfocus_activity_retain = 5\n"
+        )
     )
     async with asyncio.timeout(60), serve(fake.handle, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
@@ -247,30 +252,23 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                 assert (CONTACT_FACT if is_contact else OWNER_FACT) in recall
                 assert len("\n\n".join(sections)) <= NATURAL_RECALL_LIMIT
                 if is_contact:
-                    if focus_full:
-                        working_context = next(
-                            line for line in text.splitlines() if line.startswith('{"精选消息"')
-                        )
-                        activity_context = next(
-                            line
-                            for line in text.splitlines()
-                            if line.startswith('{"自我时间线说明"')
-                        )
-                        assert len(working_context) + len(activity_context) > NATURAL_RECALL_LIMIT
-                        items = json.loads(working_context)["精选消息"]
-                        assert [(item["source_kind"], item["content"]) for item in items] == [
-                            ("inbox", QUESTION),
-                            ("inbox", QUESTION),
-                            ("timeline", "收到。"),
-                            ("timeline", "收到。"),
-                        ]
-                        assert (
-                            len({(item["source_kind"], item["record_id"]) for item in items}) == 4
-                        )
-                    else:
-                        heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
-                        working_context = f"{heading}\n{focus_json}"
-                        assert len(working_context) < NATURAL_RECALL_LIMIT
+                    working_context = next(
+                        line for line in text.splitlines() if line.startswith('{"精选消息"')
+                    )
+                    activity_context = next(
+                        line for line in text.splitlines() if line.startswith('{"自我时间线说明"')
+                    )
+                    assert len(working_context) + len(activity_context) > NATURAL_RECALL_LIMIT
+                    items = json.loads(working_context)["精选消息"]
+                    assert [(item["source_kind"], item["content"]) for item in items] == [
+                        ("inbox", QUESTION),
+                        ("inbox", QUESTION),
+                        ("timeline", "收到。"),
+                        ("timeline", "收到。"),
+                    ]
+                    assert len({(item["source_kind"], item["record_id"]) for item in items}) == 4
+                    if not focus_full:
+                        assert len(json.loads(activity_context)["自我轨迹"]) <= 5
     people.open()
     try:
         bound = people.find("qq", "2100")

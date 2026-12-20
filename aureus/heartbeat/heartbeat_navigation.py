@@ -596,8 +596,7 @@ class PlannerNavigation:
         host = self.host
         available = host._available_organs
         if (
-            not host._config.focus_working_memory_enabled
-            or not page.messages
+            not page.messages
             or not self._can_act()
             or resolve_task_organ("focus", "working_memory_focus", available) not in available
         ):
@@ -653,15 +652,14 @@ class PlannerNavigation:
     ) -> None:
         """保存实际动作并触发观察页更新。"""
         host = self.host
-        if host._config.focus_working_memory_enabled:
-            await host._focus_memory.record_activity(
-                kind,
-                summary,
-                scope_label=scope,
-                now=host._clock.now(),
-            )
-            if publish:
-                host._publish_pseudo_cli_change()
+        await host._focus_memory.record_activity(
+            kind,
+            summary,
+            scope_label=scope,
+            now=host._clock.now(),
+        )
+        if publish:
+            host._publish_pseudo_cli_change()
 
     async def apply(
         self,

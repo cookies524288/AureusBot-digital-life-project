@@ -329,7 +329,9 @@ async def test_retention_drops_only_the_expired_source_after_decay_and_restart(e
     assert len(recovered.records(EVENT_EMPATHY)) == 2
 
 
-async def test_working_memory_switch_and_legacy_empathy_do_not_restore_baseline(env: Env) -> None:
+async def test_retired_switch_keeps_current_empathy_without_duplicating_legacy_events(
+    env: Env,
+) -> None:
     rig, _, _ = env.build([SAD])
     await env.say(rig, "我好难过")
     [current] = rig.records(EVENT_EMPATHY)
@@ -340,9 +342,12 @@ async def test_working_memory_switch_and_legacy_empathy_do_not_restore_baseline(
     no_empathy, _, _ = env.build([], empathy=EmpathyConfig(enabled=False))
     assert "低落 0.00" in no_empathy.heartbeat.describe_state()
     assert "心情 +0.00" in no_empathy.heartbeat.describe_state()
-    no_memory, _, _ = env.build([], config=HeartbeatConfig(working_memory_enabled=False))
-    assert "低落 0.00" in no_memory.heartbeat.describe_state()
-    assert "心情 +0.00" in no_memory.heartbeat.describe_state()
+    restarted, _, _ = env.build(
+        [], config=HeartbeatConfig.model_validate({"working_memory_enabled": False})
+    )
+    assert "低落 0.25" in restarted.heartbeat.describe_state()
+    assert "心情 -0.13" in restarted.heartbeat.describe_state()
+    assert await restarted.heartbeat._empathy_focus.active()
 
 
 async def test_same_target_counts_once_and_unknown_sources_are_ignored(env: Env) -> None:

@@ -114,8 +114,6 @@ async def start_round_tasks(self: Heartbeat) -> None:
     await self._navigation.start()
     await subagent_callbacks.maybe_start_subagent_callback(self)
     await self._summarize_focus_memory()
-    if not self._config.focus_working_memory_enabled:
-        await self._maybe_summarize_working_memory()
     self._maybe_learn_language()
     if self._config.unified_lobby_wakeup_enabled:
         await self._navigation.natural_lobby_wakeup()
@@ -304,9 +302,10 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
             return
         self._interrupt_inbox(inbox, "会话已切换，原批次未投递。")
     if (
-        self._config.working_memory_enabled
-        and (key is not None or self._working_memory is not None)
-    ) or any(item.priority is Priority.USER for item in batch):
+        key is not None
+        or self._working_memory is not None
+        or any(item.priority is Priority.USER for item in batch)
+    ):
         capacity = self._config.working_memory_capacity
         if len(batch) > capacity:
             # Only owner overflow survives this batch. Newer contact rows fill free slots.
@@ -518,17 +517,16 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     job = await build_reply_job(batch, build)
     if stamp is not None:
         job = replace(job, history_stamp=stamp)
-    if self._config.focus_working_memory_enabled:
-        rule_records = []
-        for heard in batch:
-            if await is_focus_rule_record(self, heard):
-                rule_records.append(heard.record)
-        await self._focus_memory.record_rule_items(
-            rule_records,
-            reason="重点来信",
-            scope_label=key.recipient_id if key else target.channel,
-            now=self._clock.now(),
-        )
+    rule_records = []
+    for heard in batch:
+        if await is_focus_rule_record(self, heard):
+            rule_records.append(heard.record)
+    await self._focus_memory.record_rule_items(
+        rule_records,
+        reason="重点来信",
+        scope_label=key.recipient_id if key else target.channel,
+        now=self._clock.now(),
+    )
     if target.channel in self._navigation.platforms():
         self._navigation.observe(target, batch[-1].record)
         self._navigation.begin_round()

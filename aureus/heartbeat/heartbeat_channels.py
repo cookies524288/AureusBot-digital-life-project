@@ -326,9 +326,7 @@ def set_inbox_route_filter(
 
 def attach_qzone(self: Heartbeat, platform: QzonePlatform) -> None:
     """把独立空间通道接到已有 QQ 连接。"""
-    platform.focus_memory = (
-        self._focus_memory if self._config.focus_working_memory_enabled else None
-    )
+    platform.focus_memory = self._focus_memory
     self._conversation.qzone = platform
 
 

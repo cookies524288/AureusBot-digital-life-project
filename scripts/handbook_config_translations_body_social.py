@@ -317,10 +317,6 @@ TRANSLATIONS: dict[str, str] = {
     "Planner 与 Replyer 当前屏幕显示的会话消息数。": (
         "Number of conversation messages currently displayed on Planner and Replyer's screen."
     ),
-    "精选工作记忆": "Curated working memory",
-    "并行筛选当前页消息并记录行为轨迹。": (
-        "Select current-page messages in parallel and record the action trajectory."
-    ),
     "大厅自然巡检间隔（分钟）": "Natural lobby-check interval (minutes)",
     "空闲一段时间后自然醒来查看大厅，0 表示仅在有未读时巡检。": (
         "Naturally wake to check the lobby after being idle; 0 means check only when "
@@ -334,11 +330,6 @@ TRANSLATIONS: dict[str, str] = {
     "主动聊天时优先选择亲和度较高的 QQ 会话。关闭后仍显示亲和度。": (
         "Prefer QQ conversations with higher affinity when initiating a chat. "
         "The score stays visible when this preference is off."
-    ),
-    "工作记忆": "Working memory",
-    "把已感知的近期经历和滚动摘要作为对话资料。保存后重启生效。": (
-        "Use perceived recent experiences and rolling summaries as conversation context. Takes "
-        "effect after restart."
     ),
     "工作记忆容量": "Working-memory capacity",
     (

@@ -53,6 +53,8 @@ uv run aureus lab list                         # 列出可离线运行的实验
 
 N 取 `heartbeat.working_memory_capacity`（默认 50），收发消息合计，不足 N 条时按实际条数清除。其他会话的聊天记录不受影响。本地历史仍可查，长期记忆、自我轨迹和夜间沉淀保留。
 
+升级提示：普通和精选工作记忆现在始终启用。旧配置里的 `working_memory_enabled` 和 `focus_working_memory_enabled` 即使写成 `false` 也不再生效。容量、长期记忆和各会话的学习权限仍按原设置执行。
+
 ## 四个核心特性
 
 | 特性 | 含义 | 怎么做到 |

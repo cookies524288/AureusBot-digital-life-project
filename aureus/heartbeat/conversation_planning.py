@@ -164,7 +164,7 @@ class ConversationPlanning:
         if self._tool_activity_closed:
             return
         memory = self._context._focus_memory
-        if memory is not None and self._config.focus_working_memory_enabled:
+        if memory is not None:
             await memory.record_activity(
                 TOOL_PROJECTION, projection, scope_label=scope, now=self._clock.now()
             )

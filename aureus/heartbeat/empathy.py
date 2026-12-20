@@ -54,15 +54,13 @@ class EmpathyFocus:
 
     def _sources(self, memory: WorkingMemory, local_ids: frozenset[int]) -> _Sources:
         config = memory.config
-        if not config.working_memory_enabled:
-            return {}
         sources: _Sources = {
             ("timeline", record.id): _Source(record.timestamp, record.timestamp)
             for record in self._timeline.get_many(local_ids)
             if record.event_type == EVENT_MESSAGE
         }
         inbox = self._focus.inbox_store
-        if inbox is not None and config.focus_working_memory_enabled:
+        if inbox is not None:
             items = self._focus.store.items(config.working_memory_retain)
             retained = {
                 item["record_id"]: datetime.fromisoformat(item["created_at"])

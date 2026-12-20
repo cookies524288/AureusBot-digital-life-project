@@ -428,7 +428,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
 
     organs = ReplyOrgans()
     sent = []
-    config = HeartbeatConfig(split_reply_enabled=False, focus_working_memory_enabled=False)
+    config = HeartbeatConfig(split_reply_enabled=False)
     memory = MemoryConfig(heuristic_profile_max_results=5)
     if change == "budget":
         memory = memory.model_copy(update={"max_recall_chars": 100})
@@ -455,6 +455,9 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
             focus_records.append(
                 timeline.append("message", f"{number} {focus_text}", ActorType.USER)
             )
+        await heart._focus_memory.record_rule_items(
+            focus_records, reason="test", scope_label="room", now=clock.now()
+        )
     # The linked brief, including its heading, must exceed the 100-character minimum.
     own = "当前平台最新画像保留完整正文" * 3
     linked = "关联平台当前画像保留完整正文" * 2
@@ -582,10 +585,10 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         assert (linked in reply_text) is (change not in {"unlink", "disable"})
         assert own in reply_text and previous not in reply_text
         if change in {"budget", "large_context"}:
-            heading, focus_json = text[text.index("【工作记忆】") :].splitlines()[:2]
-            assert len(f"{heading}\n{focus_json}") >= 900
+            focus, _ = json.JSONDecoder().raw_decode(text, text.index('{"精选消息":'))
+            assert len(json.dumps(focus, ensure_ascii=False)) >= 900
             assert {record.content for record in focus_records} <= {
-                item["content"] for item in json.loads(focus_json)["近期焦点"]
+                item["content"] for item in focus["精选消息"]
             }
             assert all(timeline.get(record.id) == record for record in focus_records)
             assert ("人物画像（简略）" in text) is (change == "large_context")

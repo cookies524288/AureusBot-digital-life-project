@@ -669,7 +669,6 @@ async def test_draft_uses_only_selected_history_rows_before_adoption(
     rig = env.build(
         heartbeat=HeartbeatConfig(
             message_debounce_mode="off",
-            working_memory_enabled=False,
             viewport_page_size=10,
             planner_subagent_async_enabled=True,
         ),

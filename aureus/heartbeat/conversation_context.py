@@ -156,7 +156,7 @@ class ConversationContext:
 
     async def working_revision(self) -> int | None:
         """Capture the exclusion cursor before reading any cross-chat material."""
-        if not self._config.working_memory_enabled or self.inbox_store is None:
+        if self.inbox_store is None:
             return None
         return await asyncio.to_thread(self.inbox_store.global_history_revision)
 
@@ -381,12 +381,7 @@ class ConversationContext:
                 (),
             )
         else:
-            use_focus = (
-                not self._config.focus_working_memory_enabled
-                and memory is not None
-                and memory.config.working_memory_enabled
-                and memory.is_ready
-            )
+            use_focus = self._focus_memory is None and memory is not None and memory.is_ready
             platform_history = target.route is not None and target.channel not in (
                 "web",
                 "terminal",
@@ -411,14 +406,7 @@ class ConversationContext:
             history = []
             working_context = ""
             experience_ids = ()
-            if self.reflections and (
-                use_focus
-                or (
-                    self._focus_memory is not None
-                    and self._config.focus_working_memory_enabled
-                    and self._config.working_memory_enabled
-                )
-            ):
+            if self.reflections and (use_focus or self._focus_memory is not None):
                 reflection_id, reflection_text = await self.reflections.snapshot()
             if use_focus and memory is not None:
                 revision = await self.working_revision()
@@ -590,12 +578,7 @@ class ConversationContext:
                 ]
             ),
         )
-        if (
-            frozen_history is None
-            and self._focus_memory is not None
-            and self._config.focus_working_memory_enabled
-            and self._config.working_memory_enabled
-        ):
+        if frozen_history is None and self._focus_memory is not None:
             revision = await self.working_revision()
             summary, curated, activity_log = await self._focus_memory.tiered_context(
                 self._config.focus_activity_retain, reflection_text=reflection_text
@@ -608,13 +591,9 @@ class ConversationContext:
                 working_context=slow_context,
                 activity_context=activity_log,
             )
-        if job.working_context:
+        if job.working_context or job.activity_context:
             job = replace(job, working_revision=revision, reflection_id=reflection_id)
-        focus_timeline_active = (
-            self._focus_memory is not None
-            and self._config.focus_working_memory_enabled
-            and self._config.working_memory_enabled
-        )
+        focus_timeline_active = self._focus_memory is not None
         if (
             frozen_history is None
             and self._config.inner_monologue_enabled

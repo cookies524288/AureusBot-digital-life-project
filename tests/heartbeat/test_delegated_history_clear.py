@@ -138,16 +138,18 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
                 "persona": {"immutable": "synthetic"},
             }
         ),
-        config=HeartbeatConfig(
-            message_debounce_mode="off",
-            planner_message_steering=False,
-            planner_subagent_enabled=True,
-            planner_subagent_async_enabled=True,
-            working_memory_enabled=working,
-            viewport_page_size=10,
-            planner_input_limit_tokens=12000 if change == "fragment" else None,
-            working_memory_capacity=2,
-            working_memory_retain=1,
+        config=HeartbeatConfig.model_validate(
+            {
+                "message_debounce_mode": "off",
+                "planner_message_steering": False,
+                "planner_subagent_enabled": True,
+                "planner_subagent_async_enabled": True,
+                "working_memory_enabled": working,
+                "viewport_page_size": 10,
+                "planner_input_limit_tokens": 12000 if change == "fragment" else None,
+                "working_memory_capacity": 2,
+                "working_memory_retain": 1,
+            }
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,

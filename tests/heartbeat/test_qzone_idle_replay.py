@@ -26,6 +26,7 @@ from aureus.channels.onebot_transport import OneBotError, OneBotTransport
 from aureus.channels.qzone import QzoneChannel
 from aureus.common import AureusPaths, BodyConfig, BudgetCalendar, QQConfig
 from aureus.common.config import QzoneConfig
+from aureus.heartbeat import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.events import (
     EVENT_BOREDOM_RELIEVED,
     EVENT_BOREDOM_TRIGGERED,
@@ -35,6 +36,8 @@ from aureus.heartbeat.events import (
     EVENT_QZONE_ACTION,
     EVENT_QZONE_FEED_READ,
 )
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qzone_platform import PublicWrite, QzonePlatform
 from aureus.organs import CallAttempt, CallPurpose, OrganRequest, OrganResponse, ToolCall
@@ -122,9 +125,15 @@ class SpacePlanner(ScriptedOrgans):
         return OrganResponse("planner", "", tool_calls=(call,))
 
 
+legacy_memory = pytest.mark.parametrize(
+    "space_rig", [(False, False), (True, False), (False, True), (True, True)], indirect=True
+)
+
+
 @pytest_asyncio.fixture
 async def space_rig(
     tmp_path: Path,
+    request: pytest.FixtureRequest,
 ) -> AsyncIterator[tuple[Harness, SpacePlanner, FakeOneBot, PeopleDirectory]]:
     paths = AureusPaths(tmp_path)
     factory = Factory(paths.database_file)
@@ -133,8 +142,12 @@ async def space_rig(
     channel = QzoneChannel(cast(OneBotTransport, transport))
     people = PeopleDirectory(paths.database_file, factory.clock)
     people.open()
+    ordinary, curated = getattr(request, "param", (True, True))
     rig = factory.make(
         planner,
+        inbox_store=InboxStore(paths.database_file, factory.clock),
+        working_memory_enabled=ordinary,
+        focus_working_memory_enabled=curated,
         people=people,
         impulse_arbiter_enabled=False,
         unified_lobby_wakeup_enabled=False,
@@ -278,6 +291,7 @@ async def test_boredom_qzone_clears_after_confirmed_browse(
 
 
 @pytest.mark.asyncio
+@legacy_memory
 async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeypatch) -> None:
     rig, planner, transport, _ = space_rig
     platform = rig.heartbeat._conversation.qzone
@@ -290,6 +304,10 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
         }
     )
     entry = rig.timeline.append(EVENT_DIARY_WRITTEN, "今天整理了合成学习笔记", ActorType.ME)
+    assert platform.focus_memory is not None
+    await platform.focus_memory.record_rule_items(
+        [entry], reason="selected", scope_label="diary", now=rig.clock.now()
+    )
     action = "qzone_post"
     arguments: dict[str, Any] = {"source_id": entry.id, "intent": "分享笔记收获"}
     results: list[str] = []
@@ -301,6 +319,7 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
             assert request.context["channel"] == "qzone"
             assert "小绿" in request.system_context
             assert arguments["intent"] in request.preceding_messages[-1][1]
+            assert entry.content in request.preceding_messages[-1][1]
             drafts.append(action)
             if action == "qzone_post":
                 assert entry.content in request.prompt
@@ -669,6 +688,7 @@ async def test_idle_qzone_gate_blocks_low_energy_and_emergency_stop(
 
 
 @pytest.mark.asyncio
+@legacy_memory
 async def test_lobby_pages_and_reopened_reply_reach_planner_and_replier(space_rig, monkeypatch):
     rig, planner, transport, _ = space_rig
     heartbeat = rig.heartbeat
@@ -778,7 +798,8 @@ async def test_lobby_pages_and_reopened_reply_reach_planner_and_replier(space_ri
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["revise", "silent", "halt"])
+@legacy_memory
+@pytest.mark.parametrize("outcome", ["revise", "silent", "halt", "withdraw"])
 async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, outcome):
     rig, planner, transport, _ = space_rig
     heartbeat = rig.heartbeat
@@ -786,6 +807,22 @@ async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, out
     assert platform is not None
     platform.config = QzoneConfig(post_enabled=True)
     source = rig.timeline.append(EVENT_DIARY_WRITTEN, "本周学习了画画", ActorType.ME)
+    inbox = heartbeat._conversation.context.inbox_store
+    assert inbox and platform.focus_memory
+    original = inbox.add(
+        Perception(
+            "qq",
+            "contact",
+            "合成的待撤回来信",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "room", "original"),
+        )
+    )
+    assert original is not None
+    await platform.focus_memory.record_rule_items(
+        [inbox_message_to_record(original)], reason="quote", scope_label="room", now=rig.clock.now()
+    )
     drafts = []
     results = []
 
@@ -793,6 +830,10 @@ async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, out
         if request.context["task"] == "reply":
             drafts.append(request)
             assert "没话可说" in request.system_context and "驳回标记" in request.system_context
+            if outcome == "withdraw":
+                assert original.perception.content in request.preceding_messages[-1][1]
+                inbox.mark_recalled(original.conversation, "original")
+                return OrganResponse("replyer", "不得发送")
             if outcome == "halt":
                 heartbeat.halt("Synthetic stop during draft")
                 return OrganResponse("replyer", "不得发送")
@@ -827,7 +868,7 @@ async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, out
     if outcome != "revise":
         assert len(drafts) == 1 and not transport.calls
         receipts = [event.metadata["outcome"] for event in rig.records(EVENT_QZONE_ACTION)]
-        assert receipts == (["rejected"] if outcome == "halt" else [])
+        assert receipts == (["rejected"] if outcome in {"halt", "withdraw"} else [])
     else:
         assert len(drafts) == 2 and "平台确认" in results[-1]
         assert transport.calls == [("send_qzone_msg", {"content": "最近在学画画"})]

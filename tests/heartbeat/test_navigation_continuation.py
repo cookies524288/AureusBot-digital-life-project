@@ -28,7 +28,7 @@ async def test_lobby_uses_body_emotion_mood_and_legacy_checkpoint(tmp_path: Path
             self.requests.append(request)
             return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "end", {}),))
 
-    config = HeartbeatConfig(focus_working_memory_enabled=False, working_memory_enabled=True)
+    config = HeartbeatConfig()
     rig = make_rig([], tmp_path, None, organs=Lobby(None), config=config)
     host = rig.heartbeat
     host.attach_channel("web", rig.sent.append)
@@ -41,6 +41,13 @@ async def test_lobby_uses_body_emotion_mood_and_legacy_checkpoint(tmp_path: Path
         )
         host._working_memory = WorkingMemory(rig.timeline, config)
         host._working_memory.restore()
+        assert await host._working_memory.summaries() == {"all": "旧摘要样本"}
+        rig.timeline.append(
+            "working_memory_summary",
+            "精选摘要样本",
+            ActorType.ME,
+            metadata={"source": "focus", "activity_projection": "tool_v1", "revision": None},
+        )
         host._mood = Mood(MoodConfig())
         host._hormones = Hormones(HormonesConfig())
         now = host._clock.now()
@@ -56,7 +63,8 @@ async def test_lobby_uses_body_emotion_mood_and_legacy_checkpoint(tmp_path: Path
         await host.beat()
         await host.wait_for_thought()
         [request] = rig.organs.requests
-        for marker in ("旧摘要样本", "【身体状态】", "测试喜悦", "【心情】"):
+        assert "旧摘要样本" not in request.prompt
+        for marker in ("精选摘要样本", "【身体状态】", "测试喜悦", "【心情】"):
             assert request.prompt.count(marker) == 1 and marker not in request.system_context
     finally:
         await host.shut_down()

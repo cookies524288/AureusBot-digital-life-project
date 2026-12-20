@@ -704,11 +704,11 @@ async def test_actual_planner_and_replyer_get_saved_summary(
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
-    capacity = 7
+    capacity = 6
     config = HeartbeatConfig(
         working_memory_capacity=capacity,
         working_memory_retain=3,
-        focus_working_memory_enabled=False,
+        recent_message_limit=3,
     )
     organs = _Organs()
     heart = _heartbeat(tmp_path, clock, timeline, config, organs)
@@ -722,6 +722,12 @@ async def test_actual_planner_and_replyer_get_saved_summary(
         _append(timeline, "压缩后剩下的第二条焦点")
         _append(timeline, "保留焦点的对话")
         latest_dialogue_id = timeline.get_latest_id()
+        await heart._focus_memory.record_rule_items(
+            timeline.query(TimelineQuery(event_type="message")),
+            reason="test",
+            scope_label="web",
+            now=clock.now(),
+        )
         await heart.beat()
         await asyncio.sleep(0)
         assert not organs.requests
@@ -732,7 +738,8 @@ async def test_actual_planner_and_replyer_get_saved_summary(
         assert await heart.working_memory_summaries() == {}
         if not interrupt:
             organs.release.set()
-            await heart.wait_for_thought()
+            assert heart._focus_compaction_task is not None
+            await heart._focus_compaction_task
             await heart.beat()
             assert await heart.working_memory_summaries() == {"all": "摘要：已压缩的对话"}
             await _assert_timeline_focus(heart, timeline, clock, boundary_id, capacity)
@@ -780,7 +787,6 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
     config = HeartbeatConfig(
         working_memory_capacity=2,
         working_memory_retain=1,
-        focus_working_memory_enabled=False,
     )
     organs = _Organs()
     inbox_store = InboxStore(tmp_path / "aureus.db", clock)

@@ -80,6 +80,8 @@ HIDDEN_CONFIG = frozenset(
         "heartbeat.advance_biomodel",
         "heartbeat.planning_enabled",
         "heartbeat.roleplay_mode",
+        "heartbeat.working_memory_enabled",
+        "heartbeat.focus_working_memory_enabled",
         "heartbeat.plan_organ",
         "heartbeat.reply_organ",
         "heartbeat.qq_emoji_semantic_enabled",

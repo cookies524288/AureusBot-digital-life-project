@@ -497,9 +497,7 @@ async def _take_in_perceptions(
                 metadata=metadata,
             )
         if text := authored_text(perception):
-            self._collect_trimmed_learning(
-                [record.model_copy(update={"content": text})], intake=True
-            )
+            self._collect_trimmed_learning([record.model_copy(update={"content": text})])
         received_for_residence |= message_residence is not None
         if inbox_message is not None and inbox is not None and message_residence is None:
             confirmed.append(inbox_message.id)
