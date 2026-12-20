@@ -201,7 +201,9 @@ class ProactiveCoordinator:
         if finding is not None and config.share_findings_independently:
             reasons += (f"前几天查到：{finding.text}（来自网页《{finding.page_title}》）",)
         if reflection is not None and config.share_reflection_independently:
-            reasons += (f"昨晚有一段还没分享的沉淀：{reflection.content}",)
+            reasons += (
+                f"有一段尚未分享的反思（{reflection.timestamp.isoformat()}）：{reflection.content}",
+            )
         decision = self.contact_decision(
             now,
             candidate,

@@ -158,6 +158,7 @@ async def test_disabled_nightly_tasks_do_not_add_heard_ids(env: GrowthEnv) -> No
     inbox = InboxStore(env.database, env.clock)
     heard = _incoming(inbox, "1", "关闭夜间记录", friend=True)
     heart = env.growth(enabled=False, diary=False, inbox_store=inbox)
+    heart._config = heart._config.model_copy(update={"nightly_reflection_enabled": False})
     heart.attach_channel("qq", env.sent.append)
     heart.set_inbox_route_filter(lambda _: True)
     heart._submit_inbox([heard])
@@ -326,3 +327,35 @@ async def test_recalled_during_generation_never_reaches_support_check(env: Growt
     assert record.metadata["failure"] == "source_changed"
     assert not env.summary.checks and not env.records(events.EVENT_PERSONA_CHANGED)
     assert env.history.latest_self_change(LAYER) is None
+
+
+@pytest.mark.asyncio
+async def test_heard_experience_without_diary_or_growth_survives_restart_until_recall(
+    env: GrowthEnv,
+) -> None:
+    env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
+    inbox = InboxStore(env.database, env.clock)
+    heard = _incoming(inbox, "1", "练习双拼")
+    _incoming(inbox, "2", "没有读过")
+    heart = env.growth(enabled=False, diary=False, inbox_store=inbox)
+    heart.attach_channel("qq", env.sent.append)
+    heart.set_inbox_route_filter(lambda _: True)
+    heart._submit_inbox([heard])
+    await heart._take_in_perceptions()
+    await heart.shut_down()
+
+    current = env.growth(
+        enabled=False, diary=False, inbox_store=InboxStore(env.database, env.clock)
+    )
+    current.set_inbox_route_filter(lambda _: True)
+    material = current._reflection._material()
+    [experience] = material.select(env.clock.now(), 24)
+    assert experience.key == f"inbox:{heard.id}" and "练习双拼" in experience.text
+    evidence = {experience.key: experience.version}
+    assert material.current(evidence)
+    current.set_inbox_route_filter(lambda _: False)
+    assert not material.current(evidence)
+    current.set_inbox_route_filter(lambda _: True)
+    inbox.mark_recalled(heard.conversation, "1")
+    assert not material.current(evidence)
+    assert not material.select(env.clock.now(), 24)

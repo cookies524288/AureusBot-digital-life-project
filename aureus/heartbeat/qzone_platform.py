@@ -318,8 +318,8 @@ class QzonePlatform:
             before = records[0].id
             for record in reversed(records):
                 # D304 只允许在工作记忆中使用引用了旧记忆的沉淀。
-                if record.event_type == EVENT_NIGHTLY_REFLECTION and record.metadata.get(
-                    "source_ids"
+                if record.event_type == EVENT_NIGHTLY_REFLECTION and (
+                    record.metadata.get("source_ids") or "evidence" in record.metadata
                 ):
                     continue
                 if record.content.strip():

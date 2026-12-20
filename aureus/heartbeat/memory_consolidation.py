@@ -157,7 +157,6 @@ class ConsolidationOutcome:
     """完成状态与可跨会话使用的整理收获，不含平台会话正文。"""
 
     completed: bool = False
-    reflection_material: str = ""
     scope: SummaryScope | None = field(default=None, repr=False)
     reason: str = ""
     facts_written: int = 0
@@ -366,7 +365,6 @@ class MemoryConsolidator:
             return ConsolidationOutcome(scope=scope, reason="error")
         return ConsolidationOutcome(
             completed=written,
-            reflection_material="完成一批非会话记忆的整理。" if written and not daytime else "",
             quiet_until=quiet_until,
         )
 
@@ -408,13 +406,6 @@ class MemoryConsolidator:
             facts_written=count,
             duplicates=len(delta.facts) - count,
             reason="deduplicated" if count < len(delta.facts) else "accepted",
-            reflection_material=""
-            if daytime
-            else (
-                f"这轮复查了 {len(window.previous_summaries)} 条旧摘要、"
-                f"{len(window.previous_facts)} 项旧事实，"
-                f"确认了 {count} 项新增或更正的事实。"
-            ),
         )
 
 

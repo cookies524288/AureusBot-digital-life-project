@@ -7,7 +7,6 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
-from aureus.agenda.open_loops import OpenLoopDraft
 from aureus.attention import (
     SummaryOutcome,
 )
@@ -282,8 +281,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         self._memory_consolidator.finish(outcome, self._clock.now())
         if outcome.completed:
             self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
-            if outcome.reflection_material:
-                self._nightly.queue_reflection(recalled=outcome.reflection_material)
         return
     if isinstance(outcome, growth.PersonaReviewOutcome):
         await wait_for_cleanup(
@@ -294,17 +291,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         await self._nightly.finish_diary(outcome)
         return
     if isinstance(outcome, NightlyReflection):
-        await self._nightly.finish_reflection(outcome)
-        store = self._open_loop_runtime.store
-        if store is not None and store.enabled and outcome.text and outcome.next_step:
-            await asyncio.to_thread(
-                store.add,
-                OpenLoopDraft(
-                    outcome.next_step,
-                    "personal",
-                    "reflection",
-                ),
-            )
+        await self._reflection.finish(outcome)
         return
     if isinstance(outcome, exploration_runner.ExplorationOutcome):
         completed_loop, share = await wait_for_cleanup(

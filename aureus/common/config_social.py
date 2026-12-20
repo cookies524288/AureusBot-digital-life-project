@@ -109,7 +109,10 @@ class InitiativeConfig(BaseModel):
     share_reflection_independently: Annotated[
         bool,
         meta_field(
-            "主动分享夜间沉淀", "允许昨晚尚未分享的沉淀独立触发主动联系。", "initiative", order=211
+            "主动分享反思",
+            "允许近期尚未分享的反思独立触发主动联系，仍遵守主动联系限制。",
+            "initiative",
+            order=211,
         ),
     ] = True
     skip_cooldown_minutes: Annotated[

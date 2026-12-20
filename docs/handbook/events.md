@@ -43,6 +43,7 @@ This page is generated from declarations. Run `uv run python scripts/export_hand
 | `qzone_feed_read` | `EVENT_QZONE_FEED_READ` |
 | `recall_feedback` | `EVENT_RECALL_FEEDBACK` |
 | `recall_reply_delivered` | `EVENT_RECALL_REPLY_DELIVERED` |
+| `reflection_attempt` | `EVENT_REFLECTION_ATTEMPT` |
 | `reply_declined` | `EVENT_REPLY_DECLINED` |
 | `reply_delivered` | `EVENT_REPLY_DELIVERED` |
 | `reply_delivery_failed` | `EVENT_REPLY_DELIVERY_FAILED` |

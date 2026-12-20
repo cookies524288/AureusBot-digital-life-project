@@ -68,6 +68,18 @@ class NightlySources:
             and self.history.allows(row.conversation)
         )
 
+    def incoming(self, row: InboxMessage) -> TimelineRecord | None:
+        """Validate the account and current authored original for a previously heard item."""
+        if row.direction != "incoming" or not self._permitted(row):
+            return None
+        owner = self._owner(row)
+        if owner is None or not (text := authored_text(row.perception)):
+            return None
+        view = inbox_message_to_record(row)
+        view.metadata["person_id"] = owner
+        self._expected[row.id] = _reference(row, owner)
+        return view.model_copy(update={"content": text})
+
     def project(
         self, records: list[TimelineRecord], since: datetime, through: datetime, limit: int
     ) -> list[TimelineRecord]:
@@ -119,13 +131,8 @@ class NightlySources:
         for row in heard.values():
             if row.direction != "incoming" or not since <= row.timestamp <= through:
                 continue
-            owner = self._owner(row) if self._permitted(row) else None
-            if owner is None or not (text := authored_text(row.perception)):
-                continue
-            view = inbox_message_to_record(row)
-            view.metadata["person_id"] = owner
-            result.append(view.model_copy(update={"content": text}))
-            self._expected[row.id] = _reference(row, owner)
+            if view := self.incoming(row):
+                result.append(view)
         originals = store.find_platform_messages(deliveries)
         for key, record in deliveries.items():
             row = originals.get(key)

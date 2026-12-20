@@ -36,6 +36,19 @@ class OpenLoopRuntime:
     def __init__(self, store: OpenLoopStore | None) -> None:
         self.store = store
         self.selected: OpenLoop | None = None
+        self.current_reflections: Callable[[set[int]], set[int]] | None = None
+
+    async def _visible(self, rows: tuple[OpenLoop, ...]) -> tuple[OpenLoop, ...]:
+        """D442 links ordinary follow-ups to their private note, unlike D343 thought intents."""
+
+        def link(row: OpenLoop) -> int | None:
+            return row.thought_record_id if row.source == "reflection" and not row.intent else None
+
+        ids = {identifier for row in rows if (identifier := link(row)) is not None}
+        if not ids or self.current_reflections is None:
+            return rows
+        current = await asyncio.to_thread(self.current_reflections, ids)
+        return tuple(row for row in rows if link(row) is None or link(row) in current)
 
     @property
     def enabled(self) -> bool:
@@ -56,7 +69,7 @@ class OpenLoopRuntime:
         rows = await asyncio.to_thread(
             self.store.list_active, scope=scope, all_scopes=lobby or all_scopes
         )
-        rows = tuple(row for row in rows if not row.internal_only)
+        rows = tuple(row for row in await self._visible(rows) if not row.internal_only)
         if allows is not None:
             rows = tuple(row for row in rows if _in_scope(row, allows))
         if all_scopes and not lobby:
@@ -78,7 +91,7 @@ class OpenLoopRuntime:
         """总览列出当前可见的未完之事。"""
         if self.store is None:
             return []
-        rows = await asyncio.to_thread(self.store.list_active, all_scopes=True)
+        rows = await self._visible(await asyncio.to_thread(self.store.list_active, all_scopes=True))
         summaries: list[dict[str, object]] = []
         for row in rows:
             if not _in_scope(row, allows):
@@ -115,7 +128,7 @@ class OpenLoopRuntime:
         """已连接且已获准的有效条目才会进入仲裁。"""
         if not self.enabled or self.store is None:
             return None
-        rows = await asyncio.to_thread(self.store.list_active, all_scopes=True)
+        rows = await self._visible(await asyncio.to_thread(self.store.list_active, all_scopes=True))
         now = heartbeat._clock.now()
         reading = heartbeat._reading
         curiosity_ready = any(_is_curiosity(row) for row in rows) and await asyncio.to_thread(

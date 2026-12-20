@@ -16,11 +16,11 @@ from aureus.heartbeat import Perception, TrustLevel, thought_slot
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace
 from aureus.heartbeat.diary_runner import read_material
 from aureus.heartbeat.events import EVENT_COGNITIVE_STATE
-from aureus.heartbeat.heartbeat_idle_tasks import REFLECTION_TASK
 from aureus.heartbeat.heartbeat_learning import CONSOLIDATION_TASK, WORKING_MEMORY_TASK
 from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
 from aureus.heartbeat.heartbeat_observation import TASK_IDLE, TASK_REPLYING
 from aureus.heartbeat.inbox_attention import SELECTION_TASK
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.subagent_callbacks import CALLBACK_TASK
@@ -213,7 +213,7 @@ async def test_h08_1_task_and_focus_match_real_activity(tmp_path: Path) -> None:
             (SELECTION_TASK, (), None, None, "选择会话", "", 0),
             ("aureus-diary", (), None, None, "写日记", "日记", 0),
             ("aureus-persona-review", (), None, None, "人设回顾", "人设回顾", 0),
-            (REFLECTION_TASK, (), None, None, "夜间反思", "夜间反思", 0),
+            (REFLECTION_TASK, (), None, None, "自主反思", "自主反思", 0),
             (LOBBY_TASK, (), None, None, "大厅规划", "", 0),
             ("aureus-exploration", (), explore_rec, None, "探索", "木卫二", 0),
             ("aureus-exploration", (), loop_explore_rec, None, "探索", "探索", 0),

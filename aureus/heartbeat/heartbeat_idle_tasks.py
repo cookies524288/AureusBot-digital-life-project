@@ -18,7 +18,6 @@ from aureus.heartbeat.conversation import _ReplyJob, _ThoughtOutcome
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.navigation_context import lobby_context
 from aureus.heartbeat.nightly_material import NightlySources
-from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
@@ -98,6 +97,10 @@ async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str,
             build_conversation=build_conversation,
             forced_reasons=forced_reasons,
         )
+        if job is not None and job.reflection_id is not None:
+            latest = await _reflection_to_share(self, self._clock.now())
+            if latest is None or latest.id != job.reflection_id:
+                return False
         if job is None or _initiative_busy(self):
             return False
         if self._platform_inbox is not None and self._platform_inbox.residence is not None:
@@ -305,7 +308,6 @@ async def _collect_candidates(self: Heartbeat) -> list[ProactiveCandidate]:
 async def _reflection_to_share(self: Heartbeat, now: datetime) -> TimelineRecord | None:
     if not self._initiative.config.share_reflection_independently:
         return None
-    local_day = now.astimezone(self._timezone).date()
     reflections = await self._timeline.async_query(
         TimelineQuery(
             event_type=events.EVENT_NIGHTLY_REFLECTION,
@@ -316,11 +318,13 @@ async def _reflection_to_share(self: Heartbeat, now: datetime) -> TimelineRecord
     if not reflections:
         return None
     reflection = reflections[0]
-    # 跨午夜的沉淀使用夜段开始日，也允许凌晨生成并在同日白天分享。
-    if reflection.metadata.get("day") not in {
-        local_day.isoformat(),
-        (local_day - timedelta(days=1)).isoformat(),
-    }:
+    if (
+        not timedelta()
+        <= now - reflection.timestamp
+        <= timedelta(hours=self._config.reflection_lookback_hours)
+    ):
+        return None
+    if not await self._reflection.current(reflection):
         return None
     shared = await self._timeline.async_query(
         TimelineQuery(
@@ -366,20 +370,6 @@ async def _maybe_start_exploration(
         strategy=self._current_strategy(),
         exploration=started,
     )
-
-
-def _maybe_start_nightly_reflection(self: Heartbeat) -> None:
-    strategy = self._current_strategy()
-    work = self._nightly.prepare_reflection(
-        busy=bool(self._thought or self._unanswered or self._pending),
-        strategy=strategy,
-        halted=self._halt_status.halted,
-        stopped=self._stop_requested,
-        organs=self._available_organs,
-        collect_open_loop=self._open_loop_runtime.enabled,
-    )
-    if work is not None:
-        thought_slot.start(self, work, name=REFLECTION_TASK, strategy=strategy)
 
 
 async def _qzone_ready(self: Heartbeat) -> bool:

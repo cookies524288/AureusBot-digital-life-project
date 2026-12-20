@@ -95,6 +95,7 @@ async def run(self: Heartbeat, *, finalize: bool = True) -> None:
     await self._initiative.restore_async(self._clock.now(), contacts)
     if self._memory_consolidator is not None:
         await self._timeline.async_read(self._memory_consolidator.restore)
+    await self._timeline.async_read(self._reflection.restore)
     _finish_wake(self, now, downtime)
     reason = SHUTDOWN_REQUESTED
     async with finish_after(lambda: self.shut_down(reason, finalize=finalize)):
@@ -162,6 +163,7 @@ def wake_up(self: Heartbeat) -> Downtime:
     self._initiative.restore(self._clock.now(), contacts)
     if self._memory_consolidator is not None:
         self._memory_consolidator.restore()
+    self._reflection.restore()
     return _finish_wake(self, now, downtime)
 
 

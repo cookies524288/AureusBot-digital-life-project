@@ -404,8 +404,10 @@ async def _take_in_perceptions(
     inbox = self._platform_inbox
     received_for_residence = False
     heard_ids: list[int] = []
-    remember_heard = (self._diary is not None and self._diary.config.enabled) or (
-        self._persona_growth is not None and self._persona_growth.config.enabled
+    remember_heard = (
+        self._reflection.enabled
+        or (self._diary is not None and self._diary.config.enabled)
+        or (self._persona_growth is not None and self._persona_growth.config.enabled)
     )
     cleared_inbox: set[int] = set()
     for _ in range(len(self._pending)):
