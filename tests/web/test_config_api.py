@@ -97,6 +97,7 @@ def test_missing_config_returns_defaults_schema_readonly_and_password_sections(
     defaults["heartbeat"].pop("chat_meme_glossary")
     assert data["chat_meme_glossary_count"] == 0
     assert data["config"] == defaults
+    schema["$defs"]["SpeechRulesConfig"]["properties"]["bindings"]["default"] = {}
     assert data["schema"] == schema
     assert "$defs" in data["schema"]
     assert data["readonly"] == [

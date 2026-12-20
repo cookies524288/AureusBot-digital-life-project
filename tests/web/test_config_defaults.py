@@ -9,6 +9,7 @@ import pytest
 from aureus.common import HeartbeatConfig, RuntimeConfig, load_runtime_config, shutdown_logging
 from aureus.core.runtime import open_core
 from aureus.organs import load_models_config
+from tests.common.test_config_metadata import runtime_fields
 from tests.web.config_rig import ConfigRig
 from tests.web.test_timeline_api import GOOD
 from tests.web.test_web_acceptance_flow import IDENTITY
@@ -211,9 +212,14 @@ def test_language_and_memory_restore_preserves_other_overrides(rig: ConfigRig, f
     assert tomllib.loads(path.read_text(encoding="utf-8")) == changes
     page_config = client.get("/api/config").json()["config"]
     loaded = load_runtime_config(rig.paths).model_dump()
+    metadata = runtime_fields()
     for group, values in changes.items():
         expected = {**defaults[group], **values}
-        assert page_config[group] == expected
+        assert page_config[group] == {
+            key: value
+            for key, value in expected.items()
+            if not metadata[f"{group}.{key}"]["x-aureus-meta"]["hidden"]
+        }
         assert loaded[group] == expected
 
 

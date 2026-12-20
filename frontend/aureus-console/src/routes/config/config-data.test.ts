@@ -124,3 +124,31 @@ test('元数据新增分组无需登记前端映射，并遵守隐藏与只读�
   expect(configFieldEffect(fields[0])).toBe('立即生效')
   expect(fields[1]).toMatchObject({ readonly: true, canRestore: false, readonlyReason: '请在实例启动前配置。', schema: { type: 'string' } })
 })
+
+test('规则组与会话绑定能一起提交、清空并恢复工厂默认值', () => {
+  const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
+    exists: true, readonly: [], password_sections: [], no_default: [],
+    config: { speech_rules: { groups: [], bindings: {} } },
+    schema: { properties: { speech_rules: { $ref: '#/$defs/SpeechRulesConfig' } },
+      $defs: { SpeechRulesConfig: { properties: {
+        groups: { type: 'array', default: [],
+          'x-aureus-meta': { title: '发言规则组', hint: '', tab: 'speech_rules' } },
+        bindings: { type: 'object', default: {},
+          'x-aureus-meta': { title: '会话绑定', hint: '', tab: 'speech_rules' } },
+      } } } },
+  }
+  const [groups, bindings] = configFields(data)
+  expect(bindings).toMatchObject({ key: 'speech_rules.bindings', defaultValue: {}, canRestore: true })
+  for (const rules of [
+    { groups: [{ name: '甲', rules: [{ text: '简短' }] }], bindings: { 'qq.group:123': '甲' } },
+    { groups: [], bindings: {} },
+  ]) {
+    expect(nestedChanges({
+      [groups.key]: parseConfigValue(groups, JSON.stringify(rules.groups)).value,
+      [bindings.key]: parseConfigValue(bindings, JSON.stringify(rules.bindings)).value,
+    })).toEqual({ speech_rules: rules })
+  }
+  expect(parseConfigValue(bindings, '[]').error).toBeTruthy()
+  expect(parseConfigValue(groups, '{}').error).toBeTruthy()
+})
