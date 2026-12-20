@@ -51,7 +51,7 @@ This loop has the same structure as the MAPE-K loop in autonomic computing (moni
 
 1. **Reduce LLMs to organs**: state belongs to the kernel and LLMs only make suggestions; the heartbeat loop drives the system; an append-only timeline with visibility scopes ensures continuity.
 2. **Ground interoception in real signals**: energy comes from budget, fatigue from recent conversational load, stress from call failures and timeouts, and sleep from routine and downtime. Code implements their behavioral effects.
-3. **Close the feedback loop**: confidence comes from actual success rates; real events trigger hormones, which decay according to half-life; mood is determined by accumulated hormones, action success or failure, and body state. Together, they regulate behavior.
+3. **Close the feedback loop**: confidence comes from actual success rates; real events trigger hormones, which decay according to half-life; mood is determined by accumulated hormones, action success or failure, and body state. Under D443, confidence affects behavior through expectation error and mood. Missing evidence is distinct from low confidence.
 4. **Layered, evolving persona**: immutable personality preserves boundaries; mutable personality and the two styles slowly change with real experience, and every change is traceable and reversible.
 5. **Verifiability**: every mechanism can be switched off for comparison, with a reproducible validation experiment for the system.
 

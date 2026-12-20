@@ -81,7 +81,7 @@ For example, the user says on the web interface, "I was rejected after an interv
 ```text
 Idle
  ├─ Low energy?                              → Rest; do not initiate anything that costs money
- ├─ Free at night?                           → Organize: write a diary, consolidate memories, update impressions of people
+ ├─ Idle with eligible experience?          → Reflect or consolidate within limits. Keep diary writing in its scheduled window.
  ├─ Is something in the agenda due?          → Do it
  ├─ Is the timing right, with someone to contact and something to say? → Reach out proactively
  └─ None of the above                        → Explore a little based on interests (research, read an article); add anything useful to the agenda
@@ -98,7 +98,7 @@ Rules determine whether the "timing is right": it is not during the user's rest 
 | Reaction | Seconds | Reply to messages, execute actions |
 | Emotional fluctuation | Minutes | Events trigger hormones, which then gradually decay according to their half-lives |
 | Daily life | Minutes to hours | Advance the agenda, socialize proactively, explore |
-| Sleep organization | Daily | Write a diary, then review experiences and adjust the persona (D80, D81); memory indexes are built continuously, while people impressions and skill reviews will be defined in their respective phases |
+| Sleep organization | Daily | Write a diary, then review experiences and adjust the persona (D80, D81); D441 and D442 permit idle consolidation and reflection throughout the day. Memory indexes are built continuously, while people impressions and skill reviews will be defined in their respective phases |
 | Growth | Weeks to months | Weekly and monthly reviews; build skills, change relationships, and change what it knows about its strengths |
 
 ---

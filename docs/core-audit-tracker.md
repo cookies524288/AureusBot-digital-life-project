@@ -6,7 +6,7 @@ Audit baseline `54e423ab42b6a5c8cdfb1b02b20df445eab29bff`. The linked report is 
 
 ## Dispatch
 
-All six original packets passed D77 through `3c3dd201`. All 15 assigned findings are approved. M05 remains held for DQ01. The [follow-up ledger](#follow-up-ledger) covers the prior regression list and additional defects exposed during verification. Live observations remain separate. P0/P1 indicate packet priority, independent of individual H/M/L severity.
+All six original packets passed D77 through `3c3dd201`. All 15 assigned findings are approved. M05 is assigned to R16 under D437. The [follow-up ledger](#follow-up-ledger) covers the prior regression list and additional defects exposed during verification. Live observations remain separate. P0/P1 indicate packet priority, independent of individual H/M/L severity.
 
 | Packet | Priority | Wave | Scope | IDs | Session / branch | Status |
 |---|---|---:|---|---|---|---|
@@ -20,7 +20,7 @@ All six original packets passed D77 through `3c3dd201`. All 15 assigned findings
 - R1 and R5 share the judgment and working-context paths. Keep source eligibility and the hormone switch independently testable.
 - R2 owns the person on entry, R3 owns entry eligibility, R4 owns receipt timing, and R6 owns window release. Coordinate edits to navigation_enter.py, heartbeat_inbox.py and heartbeat_outcomes.py. Validate the combined result on the merged revision.
 - R4 and R5 both affect the feedback-to-mood chain. Do not suppress independent outcomes while filtering disabled hormone inputs.
-- M05 is reserved for the DQ01 design decision. Assign a follow-up only after the intended legacy behavior is recorded. R4 can verify private delivery without changing group policy.
+- R16 owns M05. Review the lobby group route and historical outcomes together.
 
 ## Per-finding ledger
 
@@ -42,7 +42,7 @@ Each link opens the original evidence and acceptance criteria. A dash means no e
 | [M02](core-audit.md#m02) | [R5](tasks/R5.md) | M02.1–2 | `15ddba69` | Approved | `38336966` | Pending |
 | [M03](core-audit.md#m03) | [R4](tasks/R4.md) | M03.1–3 | `648f760a` | Approved | `8ff4fc28` | Pending |
 | [M04](core-audit.md#m04) | [R4](tasks/R4.md) | M04.1–3 | `541346d6` | Approved | `8ff4fc28` | Pending |
-| [M05](core-audit.md#m05) | [Design](#decisions) | M05.1–2 | — | Held for DQ01 | — | — |
+| [M05](core-audit.md#m05) | [R16](tasks/R16.md) | M05.1–2 | — | Assigned | — | — |
 | [M06](core-audit.md#m06) | [R4](tasks/R4.md) | M06.1–3 | `2e569f29` | Approved | `8ff4fc28` | Pending |
 
 ## Follow-up ledger
@@ -63,18 +63,17 @@ The follow-up started from `c18ecac4`. The 13 failures documented in [3.269](tas
 
 ## Decisions
 
-D436 establishes empathy source eligibility. DQ01–DQ05 are the original open questions. DQ06–DQ08 arose during follow-up. None blocks the independent repairs.
+The maintainer approved DQ01–DQ09 on 2026-12-20. D437–D443 govern these packets. R20 precedes R21. Maintainer observation remains separate from code review.
 
-| ID | Decision needed | Related work | Status | Decision / owner / next action |
+| Decision | Task | Approved rule | D77 | Reviewed revision |
 |---|---|---|---|---|
-| [DQ01](core-audit.md#dq01) | Which limits apply to autonomous speech from the unified lobby? | M05, R3, R4 | Awaiting maintainer | Separate browsing, unsolicited speech and replies. Decide whether legacy group outreach should have a genuine trigger or be retired. |
-| [DQ02](core-audit.md#dq02) | Should a completed diary guarantee an opportunity for reflection that night? | Nightly scheduling | Awaiting maintainer | Choose the diary date across the 04:00 budget boundary and whether a diary completed at 22:00 should become eligible when night begins. |
-| [DQ03](core-audit.md#dq03) | Can diary material alone support a persona change? | Persona evidence | Awaiting maintainer | Decide whether a diary supplies context or independent evidence and how mixed sources qualify. Keep identity and invariant persona under user control. |
-| [DQ04](core-audit.md#dq04) | What should happen to old mood contributions after a switch change or restart? | R5, historical recovery | Awaiting maintainer | Decide whether old contributions continue decaying or stop contributing while disabled. Specify restart behavior for more than 1,000 recent records. |
-| [DQ05](core-audit.md#dq05) | Should confidence directly change action selection? | R4, calibration | Awaiting maintainer | Keep the current effect through expectations and mood or define an additional effect on actions. Distinguish sparse evidence from low confidence. |
-| DQ06 | How should active prompts display older activity or summaries that already contain copied results with no source markers? | [R9](tasks/R9.md#open-design-questions), R10, R12 | Awaiting maintainer | Choose between retaining the existing display and excluding unverified historical material from future prompts. Preserve the archive in either case. |
-| DQ07 | Should a task or an expression constraint that quotes a source remain visible as a historical argument under D432? | [R8](tasks/R8.md#open-design-questions), R10, R13 | Awaiting maintainer | Keep the current argument display or define which fields need source tracking or reduced display. A matching phrase alone does not establish its origin. |
-| DQ08 | What should happen if selected evidence changes after a reply is adopted and queued? | [R14 replay](tasks/R14.md#acceptance-review), R4, R6 | Awaiting maintainer | Part two still sent after source removal following confirmation of part one. Decide separately for a queued first part and remaining parts after partial delivery. Preserve confirmed receipts. |
+| DQ01 · D437 | [R16](tasks/R16.md) | The lobby decides when to explore or enter. Only a genuine pending incoming message qualifies as a reply. Gate unsolicited speech from every route before dispatch and account once on first confirmed delivery. Retire the separate legacy group trigger because it cannot supply a valid reason. Preserve the private route, browsing and reply permissions. | Planned | — |
+| DQ03 · D438 | [R17](tasks/R17.md) | A diary is optional context. Each mutable persona proposal must have independently eligible, relevant evidence still valid at adoption. A mixed diary may describe events from ineligible sources. An unrelated identifier cannot authorize a change. | Planned | — |
+| DQ04 · D439 | [R18](tasks/R18.md) | Disabling a hormone stops new stimuli. Existing mood effects decay naturally over elapsed time. Restore the full eight-half-life window so traffic volume cannot change mood or caution after restart. Preserve D436 temporary empathy eligibility. | Planned | — |
+| DQ06/DQ07 · D440 | [R19](tasks/R19.md) | Amend D432 for model-visible history. Preserve the original audit and actual execution arguments. Show only action, status and necessary safe structured fields on later reads. Exclude unverifiable historical tool copies and affected rolling summaries from prompts and further compaction. This limits repeated disclosure without isolating sessions. | Planned | — |
+| DQ09 · D441 | [R20](tasks/R20.md) | Keep normal night processing and allow one idle daytime batch at a time. After a successful daytime commit, wait at least one elapsed hour before the next daytime batch across restarts. This supports machines switched off at night. A completed batch creates candidate material without invoking reflection. | Planned | — |
+| DQ02 · D442 | [R21](tasks/R21.md) | An idle Aureus may reflect on new eligible experience at any hour. Do not depend on diary completion or a night session. Count actual reflection organ calls, including unsuccessful calls, across restart. Avoid invented offline activity, daily catch-up and self-triggered work. | Planned | — |
+| DQ05/DQ08 · D443 | [R22](tasks/R22.md) | Keep confidence indirect through expectation error and mood. Adoption makes a reply an independent action. Recheck selected memory until adoption. Its later change alone does not cancel a queued first part or later parts. This preserves the approved delivery contract while retaining D433 controls. | Planned | — |
 
 ## Cross-session procedure
 
@@ -191,7 +190,7 @@ uv run --offline --no-sync python -m pytest -q --disable-warnings --tb=short -rs
 
 On `3c3dd201`, 721 cases across 47 files passed with two QQ integration cases excluded. This selection overlaps previous runs. The original diary overlap now yields two lobby wake-ups in two eligible intervals, matching the control. Split delivery during diary work preserved one success and one failure without stranding the window. Full and partial proactive delivery each settled once. A completely rejected send settled no success effects. The real private event query and both corrected fixture types passed. All nine changed Python files passed Ruff and Pyright and all 11 import contracts held.
 
-The six original implementation reviews are complete. Record live observations and explicit maintainer acceptance separately in the ledger. [R7](tasks/R7.md) subsequently resolved the separate compaction assertion. M05 remains held for DQ01.
+The six original implementation reviews are complete. Record live observations and explicit maintainer acceptance separately in the ledger. [R7](tasks/R7.md) subsequently resolved the separate compaction assertion. M05 is assigned to R16 under D437.
 
 ### Second review
 

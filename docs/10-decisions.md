@@ -8,6 +8,13 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| DQ01 · Autonomous speech and M05 | D437 | [R16](tasks/R16.md) |
+| DQ03 · Independent persona evidence | D438 | [R17](tasks/R17.md) |
+| DQ04 · Mood continuity across switches and restart | D439 | [R18](tasks/R18.md) |
+| DQ06/DQ07 · Model-visible tool history | D440 | [R19](tasks/R19.md) |
+| DQ09 · Daytime memory consolidation | D441 | [R20](tasks/R20.md) |
+| DQ02 · Autonomous reflection | D442 | [R21](tasks/R21.md) |
+| DQ05/DQ08 · Confidence and reply adoption | D443 | [R22](tasks/R22.md) |
 | Empathy source eligibility and recovery | D436 | [R1](tasks/R1.md) |
 | Shared Windows desktop console | D435 | [3.270](tasks/3.270.md) |
 | Prompt-cache prefix stability and provider cache markers | D434 | [3.269](tasks/3.269.md) |
@@ -235,3 +242,45 @@ The Windows launcher opens one WebView2 window at the existing local console URL
 The maintainer confirmed both [R1](tasks/R1.md) rules. Restore temporary empathy only from evidence with an explicit store and a retained, readable original. Preserve untagged events unchanged in history. A number alone cannot distinguish an inbox message from a timeline entry, even if only one is still present.
 
 QQ empathy requires curated working memory because ordinary WorkingMemory retains only timeline experiences. Turning off curation stops new and restored QQ contributions while local messages keep their existing retention window. Disabling working memory stops both. These rules leave direct stimuli and the current reply snapshot unchanged.
+
+### D437 · DQ01 · Autonomous speech and M05 (2026-12-20)
+
+The lobby decides when to explore or enter. Only a genuine pending incoming message qualifies as a reply. Gate unsolicited speech from every route before dispatch and account once on first confirmed delivery. Retire the separate legacy group trigger because it cannot supply a valid reason. Preserve the private route, browsing and reply permissions. See [R16](tasks/R16.md).
+
+Keep initiative.enabled off by default. Apply target access, friend opt-in and affinity (55), private ignoring and backoff, group opt-in, silence (90 minutes) and cooldown (6 hours), daily allowance (6, halved when cautious) and existing body gates. Use the target's own history. Distinguish a synthetic navigation event or stale timer from an eligible original. Keep pending historical outcomes restorable. Preserve D433 and suppress duplicate legacy group proposals.
+
+### D438 · DQ03 · Independent persona evidence (2026-12-20)
+
+A diary is optional context. Each mutable persona proposal must have independently eligible, relevant evidence still valid at adoption. A mixed diary may describe events from ineligible sources. An unrelated identifier cannot authorize a change. See [R17](tasks/R17.md).
+
+Preserve D81 review timing, D296 opt-ins, original authorship, confirmed segments and existing trust rules. Separate background from citable support throughout prompt, validation and adoption. Require a checkable connection to the proposed change. Recheck live permissions and originals. Allow an independently supported sibling proposal. Record only supported changes through the owning subsystem.
+
+### D439 · DQ04 · Mood continuity across switches and restart (2026-12-20)
+
+Disabling a hormone stops new stimuli. Existing mood effects decay naturally over elapsed time. Restore the full eight-half-life window so traffic volume cannot change mood or caution after restart. Preserve D436 temporary empathy eligibility. See [R18](tasks/R18.md).
+
+Apply the same cutoff, order, clock, stress and caution hysteresis on both paths. Default window is 48 hours. Preserve the difference between disabled current hormone concentration and an earlier mood contribution. Read bounded time ranges without blocking the heartbeat or a fixed row ceiling.
+
+### D440 · DQ06/DQ07 · Model-visible tool history (2026-12-20)
+
+Amend D432 for model-visible history. Preserve the original audit and actual execution arguments. Show only action, status and necessary safe structured fields on later reads. Exclude unverifiable historical tool copies and affected rolling summaries from prompts and further compaction. This limits repeated disclosure without isolating sessions. See [R19](tasks/R19.md).
+
+Use explicit provenance or versioned safe projections. A matching phrase cannot establish origin. Exclude free-form searches, task descriptions, quotes, constraints and arbitrary nested text. Cover old rows and caches after restart, active history and subsequent summaries. Keep valid originals, monologues, current authorized results and the shared non-disclosure reminder. Preserve D433 clear behavior.
+
+### D441 · DQ09 · Daytime memory consolidation (2026-12-20)
+
+Keep normal night processing and allow one idle daytime batch at a time. After a successful daytime commit, wait at least one elapsed hour before the next daytime batch across restarts. This supports machines switched off at night. A completed batch creates candidate material without invoking reflection. See [R20](tasks/R20.md).
+
+Use existing consolidation_enabled, energy, optional budget, source permission and idle gates. Disabled sleep uses daytime rules. Night ignores the daytime cooldown. A committed cursor advance including zero novel facts counts. Preserve rejection delays without charging an unsuccessful attempt. Keep session readiness separate from global cadence. Default 64, short eligible conversations after one quiet hour, full batches for other sources. Expose accurate Chinese settings and status. Give incoming messages priority and revalidate before writes.
+
+### D442 · DQ02 · Autonomous reflection (2026-12-20)
+
+An idle Aureus may reflect on new eligible experience at any hour. Do not depend on diary completion or a night session. Count actual reflection organ calls, including unsuccessful calls, across restart. Avoid invented offline activity, daily catch-up and self-triggered work. See [R21](tasks/R21.md).
+
+Retain nightly_reflection_enabled and the 160-character body limit. Expose configurable positive daily limit (3 per 04:00 budget day), elapsed cooldown (4 hours) and lookback (24 hours) with validation and Chinese settings and status. Reuse scheduling and optional budget. Accept traceable conversations, exploration, outcomes, diary and consolidation with current permissions checked through publication and use. Never count a scan. Prevent duplicate material, self-reflection, repeated open loops and sharing. Use real timestamps and refresh the next eligible context. Apply R16 to sharing. Keep diary 22:00–04:00 and persona timing intact.
+
+### D443 · DQ05/DQ08 · Confidence and reply adoption (2026-12-20)
+
+Keep confidence indirect through expectation error and mood. Adoption makes a reply an independent action. Recheck selected memory until adoption. Its later change alone does not cancel a queued first part or later parts. This preserves the approved delivery contract while retaining D433 controls. See [R22](tasks/R22.md).
+
+For each category use the last 50 known results. Below 10, shrink toward 0.5. Keep missing data distinct from low confidence. Add no direct action penalty or ranking override. Preserve permission and original-message checks, clear cancellation and confirmed receipts. Prefer behavioral regression coverage without production changes.
