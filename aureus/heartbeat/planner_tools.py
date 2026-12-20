@@ -12,6 +12,7 @@ from datetime import date
 from functools import partial
 from typing import Any
 
+from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.judging import planner_judgment
 from aureus.heartbeat.monologue import MonologueAction
@@ -25,6 +26,7 @@ from aureus.heartbeat.planner_arguments import (
     normalize_tool_arguments,
     validation_reason,
 )
+from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation, _SummaryRecallChangedError
 from aureus.heartbeat.planner_navigation import (
     EnterConversation,
@@ -51,6 +53,7 @@ from aureus.heartbeat.planner_tool_catalog import (
     _MemoryQuery,
     _validate_tool_arguments,
     planner_tools,
+    result_reader,
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
@@ -72,7 +75,14 @@ from aureus.heartbeat.tool_result_store import (
     ReadToolResult,
     ToolResultStore,
 )
-from aureus.organs import OrganRequest, OrganResponse, ToolCall, ToolExchange, ToolResult
+from aureus.organs import (
+    OrganRequest,
+    OrganResponse,
+    ToolCall,
+    ToolDefinition,
+    ToolExchange,
+    ToolResult,
+)
 from aureus.safety import CallRejectedError
 
 logger = logging.getLogger(__name__)
@@ -283,6 +293,8 @@ async def dispatch_planner_tools[Recall](
     loop_config: PlannerToolLoopConfig | None = None,
     tool_timing: RoundTiming | None = None,
     slimming: PlannerSlimmingConfig | None = None,
+    context_budget: PlannerBudget | None = None,
+    prepare_request: Callable[[OrganRequest], Awaitable[OrganRequest]] | None = None,
     with_monologue: bool = True,
     record_monologue: Callable[[MonologueAction, str], Awaitable[int | None]] | None = None,
 ) -> tuple[Plan | None, tuple[Recall, ...] | None]:
@@ -317,6 +329,16 @@ async def dispatch_planner_tools[Recall](
         for tool in tools
         if not (slimming and slimming.deferred_tools and tool.deferred)
     }
+
+    def enable_reader() -> tuple[ToolDefinition, ...]:
+        if "read_tool_result" not in visible:
+            reader = result_reader()
+            by_name[reader.name] = reader
+            visible[reader.name] = reader.definition(with_monologue=with_monologue)
+        return tuple(visible.values())
+
+    if store and store.has_results and context_budget:
+        enable_reader()
     request = replace(request, tools=tuple(visible.values()))
     if continuation and continuation.history:
         request = replace(request, tool_history=continuation.at_screen(subagent_dispatch.screen))
@@ -408,8 +430,13 @@ async def dispatch_planner_tools[Recall](
             request = replace(
                 request,
                 tools=tuple(tool for tool in request.tools if tool.name in terminal_names),
-                prompt=request.prompt
-                + "\n工具时间预算已用完，请立即在 reply/wait/stop 中选择，不要再查询。",
+                prompt=join_prompt(
+                    [
+                        request.prompt,
+                        "工具时间预算已用完，请立即在 reply/wait/stop 中选择，不要再查询。",
+                    ],
+                    "\n",
+                ),
             )
         elif round_number >= loop_config.max_rounds or total_calls >= loop_config.max_total_calls:
             return None, None
@@ -417,7 +444,10 @@ async def dispatch_planner_tools[Recall](
             evidence.append(PlannerAction("planner", "rejected", "会话已被抢占或失去读取权限"))
             return None, None
         try:
-            response = await call_organ(request)
+            current = await prepare_request(request) if prepare_request else request
+            if context_budget:
+                current = context_budget.fit(current, store, None if final_call else enable_reader)
+            response = await call_organ(current)
         except CallRejectedError:
             evidence.append(PlannerAction("planner", "rejected", "安全网关拒绝规划调用"))
             if final_call:
@@ -448,7 +478,10 @@ async def dispatch_planner_tools[Recall](
                 error_retries += 1
                 evidence.append(PlannerAction("planner", "rejected", "工具请求无效，正在重试"))
                 if INVALID_TOOL_CALLS_FEEDBACK not in request.prompt:
-                    request = replace(request, prompt=request.prompt + INVALID_TOOL_CALLS_FEEDBACK)
+                    request = replace(
+                        request,
+                        prompt=join_prompt([request.prompt, INVALID_TOOL_CALLS_FEEDBACK], ""),
+                    )
                 return None
             mark_invalid_calls(calls)
             return None, None
@@ -474,7 +507,10 @@ async def dispatch_planner_tools[Recall](
                 error_retries += 1
                 evidence.append(PlannerAction("planner", "rejected", "没有选择工具，正在重试"))
                 if MISSING_TOOL_CALLS_FEEDBACK not in request.prompt:
-                    request = replace(request, prompt=request.prompt + MISSING_TOOL_CALLS_FEEDBACK)
+                    request = replace(
+                        request,
+                        prompt=join_prompt([request.prompt, MISSING_TOOL_CALLS_FEEDBACK], ""),
+                    )
                 return None
             evidence.append(PlannerAction("planner", "not_run", "没有选择工具"))
             return None, None
@@ -894,7 +930,7 @@ async def dispatch_planner_tools[Recall](
                             fetched = (summary if found else "没有匹配的低频工具。", None)
                         elif isinstance(result, ReadToolResult):
                             assert store is not None
-                            fetched = (store.read(result), None)
+                            fetched = (store.read(result, call_id=call.call_id), None)
                         elif isinstance(result, OpenLoopOperation):
                             operate = subagent_dispatch.manage_open_loops
                             fetched = (await operate(result), None) if operate is not None else None
@@ -988,7 +1024,11 @@ async def dispatch_planner_tools[Recall](
             if recall_result is not None:
                 recalled_results.append(recall_result)
             query_calls.append(call)
-            if store is not None and not isinstance(result, ReadToolResult):
+            if (
+                store is not None
+                and "read_tool_result" in visible
+                and not isinstance(result, ReadToolResult)
+            ):
                 content = store.preview(call.call_id, content)
             query_results.append(ToolResult(call.call_id, content))
 

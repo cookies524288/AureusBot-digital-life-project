@@ -41,6 +41,7 @@ from aureus.memory import (
 from aureus.organs import (
     OrganRequest,
     OrganResponse,
+    PromptStore,
 )
 from aureus.people import AffinityBook, PeopleDirectory
 from aureus.people.social_ledger import SocialLedger
@@ -64,6 +65,7 @@ class ConversationCoreDeps:
     style_guard: StyleGuardConfig | None = None
     speech_rules: SpeechRulesConfig | None = None
     subagent_web: SubagentWeb | None = None
+    prompts: PromptStore | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

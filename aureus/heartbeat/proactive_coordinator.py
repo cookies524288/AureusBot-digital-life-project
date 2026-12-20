@@ -26,6 +26,7 @@ from aureus.heartbeat.cortisol import CortisolTiming
 from aureus.heartbeat.initiative import InitiativeDecision, decide, next_interval
 from aureus.heartbeat.initiative_runner import InitiativeSend, InitiativeTracker
 from aureus.heartbeat.perception import Perception
+from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planning import InitiativePlan, parse_initiative_plan
 from aureus.heartbeat.proactive_candidates import ProactiveCandidate
 from aureus.heartbeat.social_observer import social_scope
@@ -303,20 +304,28 @@ class ProactiveCoordinator:
         shared = (conversation.social_context, conversation.session_context)
         plan: InitiativePlan | None = None
         try:
+            budget = PlannerBudget(
+                self._config.planner_context_max_tokens,
+                self._config.planner_input_limit_tokens,
+                background=(conversation.working_context, conversation.activity_context),
+            )
             response = await self._call_organ(
-                _organ_request(
-                    conversation,
-                    organ_id=self._config.plan_organ,
-                    task="initiative_plan",
-                    prompt=build_initiative_plan_prompt(
-                        conversation.history,
-                        job.display_name or conversation.user_name,
-                        job.reasons,
-                        self._timezone,
+                budget.fit(
+                    _organ_request(
+                        conversation,
+                        organ_id=self._config.plan_organ,
+                        task="initiative_plan",
+                        prompt=build_initiative_plan_prompt(
+                            conversation.history,
+                            job.display_name or conversation.user_name,
+                            job.reasons,
+                            self._timezone,
+                        ),
+                        system_context=join_prompt([conversation.full_context, *shared], ""),
+                        system_suffix=conversation.contact_context,
+                        purpose=CallPurpose.OPTIONAL,
                     ),
-                    system_context=join_prompt([conversation.full_context, *shared], ""),
-                    system_suffix=conversation.contact_context,
-                    purpose=CallPurpose.OPTIONAL,
+                    None,
                 )
             )
             plan = parse_initiative_plan(response.suggestion)

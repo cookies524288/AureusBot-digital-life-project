@@ -12,6 +12,7 @@ from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat import exploration_runner
 from aureus.heartbeat.conversation_round import _ThoughtOutcome
 from aureus.heartbeat.monologue import MonologueAction
+from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
@@ -212,6 +213,11 @@ class IdleCoordinator:
                 self._call_organ,
                 no_memory,
                 platform_call=submit,
+                context_budget=PlannerBudget(
+                    config.planner_context_max_tokens,
+                    config.planner_input_limit_tokens,
+                    background=(memories,),
+                ),
                 still_authorized=allowed,
                 slimming=PlannerSlimmingConfig(
                     deferred_tools=config.planner_deferred_tools_enabled,

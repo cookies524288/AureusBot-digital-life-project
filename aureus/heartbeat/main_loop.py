@@ -405,6 +405,7 @@ class Heartbeat:
                     style_guard=style_guard,
                     speech_rules=speech_rules,
                     subagent_web=SubagentWeb(permissions, search, reader),
+                    prompts=self._prompts,
                 ),
                 social=ConversationSocialDeps(
                     judge=judge,

@@ -364,6 +364,7 @@ class HeartbeatPlanningConfig(BaseModel):
     planner_context_max_tokens: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=12000, ge=2000, le=128000
     )
+    planner_input_limit_tokens: Annotated[int | None, FILE_ONLY_FIELD] = Field(default=None, gt=0)
     planner_max_rounds: Annotated[
         int,
         meta_field(
