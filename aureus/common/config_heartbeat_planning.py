@@ -418,15 +418,6 @@ class HeartbeatPlanningConfig(BaseModel):
         ),
     ] = Field(default=25, ge=10, le=50)
     viewport_max_page_hops: Annotated[int, FILE_ONLY_FIELD] = Field(default=3, ge=1, le=10)
-    focus_working_memory_enabled: Annotated[
-        bool,
-        meta_field(
-            "精选工作记忆",
-            "并行筛选当前页消息并记录行为轨迹。",
-            "heartbeat",
-            order=149,
-        ),
-    ] = True
     focus_activity_retain: Annotated[int, FILE_ONLY_FIELD] = Field(default=10, ge=5, le=40)
     lobby_idle_wakeup_minutes: Annotated[
         int,

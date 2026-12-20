@@ -51,10 +51,8 @@ def _language_pending(self: Heartbeat) -> int:
     return sum(len(learner.pending) for learner in self._language_learners.values())
 
 
-def _collect_trimmed_learning(
-    self: Heartbeat, records: Sequence[TimelineRecord], *, intake: bool = False
-) -> None:
-    """Admit originals once. Ordinary local learning still waits for compaction (D415)."""
+def _collect_trimmed_learning(self: Heartbeat, records: Sequence[TimelineRecord]) -> None:
+    """Queue authorized fresh originals at intake, independent of compaction (D415, D456)."""
     store = self._language
     if store is None:
         return
@@ -67,15 +65,6 @@ def _collect_trimmed_learning(
         scope = item.conversation
         if not store.learning_source_allowed(scope):
             continue
-        if not self._config.focus_working_memory_enabled:
-            local = record.metadata.get("channel") in ("web", "terminal")
-            if intake and local:
-                self._local_learning_start.setdefault(normalize_session_scope(scope), record.id)
-                continue
-            if not intake:
-                start = self._local_learning_start.get(normalize_session_scope(scope))
-                if not local or start is None or record.id < start:
-                    continue
         for kind in language_runner.LanguageKind:
             key = (scope, kind)
             if key not in self._language_learners:
@@ -336,7 +325,6 @@ def session_learning_enabled(self: Heartbeat, scope: str) -> bool:
 def clear_session_learning_buffer(self: Heartbeat, scope: str) -> None:
     """关闭会话学习时清空尚未学习的缓冲并取消进行中的任务。"""
     target = normalize_session_scope(scope)
-    self._local_learning_start.pop(target, None)
     for key in [
         item_key
         for item_key in self._language_learners

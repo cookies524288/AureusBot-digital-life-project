@@ -351,7 +351,6 @@ class Heartbeat:
             tuple[str, language_runner.LanguageKind], language_runner.TrimmedLearner
         ] = {}
         self._language_last_status: dict[language_runner.LanguageKind, str] = {}
-        self._local_learning_start: dict[str, int] = {}
         self._language_permission_blocked = False
         if self._language is not None and self.session_settings is not None:
             self._language.set_learning_source_filter(self._session_learning_enabled)
@@ -519,8 +518,7 @@ class Heartbeat:
         self._conversation.context.reflections = self._reflection
         if self._working_memory is not None:
             self._working_memory.note_nightly_reflection(self._reflection.context)
-        if config.focus_working_memory_enabled:
-            self._focus_memory.set_nightly_reflection(self._reflection.context)
+        self._focus_memory.set_nightly_reflection(self._reflection.context)
         self._initiative = InitiativeTracker(
             initiative_config,
             timeline,

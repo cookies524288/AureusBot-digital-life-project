@@ -704,11 +704,11 @@ async def test_actual_planner_and_replyer_get_saved_summary(
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
-    capacity = 7
+    capacity = 6
     config = HeartbeatConfig(
         working_memory_capacity=capacity,
         working_memory_retain=3,
-        focus_working_memory_enabled=False,
+        recent_message_limit=3,
     )
     organs = _Organs()
     heart = _heartbeat(tmp_path, clock, timeline, config, organs)
@@ -722,6 +722,12 @@ async def test_actual_planner_and_replyer_get_saved_summary(
         _append(timeline, "压缩后剩下的第二条焦点")
         _append(timeline, "保留焦点的对话")
         latest_dialogue_id = timeline.get_latest_id()
+        await heart._focus_memory.record_rule_items(
+            timeline.query(TimelineQuery(event_type="message")),
+            reason="test",
+            scope_label="web",
+            now=clock.now(),
+        )
         await heart.beat()
         await asyncio.sleep(0)
         assert not organs.requests
@@ -732,7 +738,8 @@ async def test_actual_planner_and_replyer_get_saved_summary(
         assert await heart.working_memory_summaries() == {}
         if not interrupt:
             organs.release.set()
-            await heart.wait_for_thought()
+            assert heart._focus_compaction_task is not None
+            await heart._focus_compaction_task
             await heart.beat()
             assert await heart.working_memory_summaries() == {"all": "摘要：已压缩的对话"}
             await _assert_timeline_focus(heart, timeline, clock, boundary_id, capacity)
@@ -780,7 +787,6 @@ async def test_pending_replies_above_working_memory_capacity_drop_the_oldest(
     config = HeartbeatConfig(
         working_memory_capacity=2,
         working_memory_retain=1,
-        focus_working_memory_enabled=False,
     )
     organs = _Organs()
     inbox_store = InboxStore(tmp_path / "aureus.db", clock)
@@ -885,16 +891,18 @@ async def test_context_trimmed_event_uses_private_visibility_and_only_exceeds_pl
 
 
 @pytest.mark.asyncio
-async def test_context_keeps_only_the_latest_capacity_messages(tmp_path: Path) -> None:
-    """D146：一批 60 条、容量 50 时，只把最新 50 条放进本轮，更早 10 条丢弃且不留在队列。"""
+@pytest.mark.parametrize("page_size", [10, 50])
+async def test_capacity_bounds_each_owner_batch_without_loss(
+    tmp_path: Path, page_size: int
+) -> None:
+    """D453 gives every owner message one planning opportunity within capacity."""
     clock = ManualClock(NOW)
     timeline = TimelineDatabase(tmp_path / "aureus.db", clock)
     timeline.open()
     config = HeartbeatConfig(
         working_memory_capacity=50,
         working_memory_retain=20,
-        focus_working_memory_enabled=False,
-        viewport_page_size=50,
+        viewport_page_size=page_size,
     )
     organs = _Organs()
     heart = _heartbeat(tmp_path, clock, timeline, config, organs)
@@ -915,19 +923,20 @@ async def test_context_keeps_only_the_latest_capacity_messages(tmp_path: Path) -
         records = timeline.query(TimelineQuery(event_type="message"))
         message_ids = [record.id for record in records if record.content in messages]
         assert len(message_ids) == 60  # 丢弃不删除原件：时间线仍有全部 60 条
-        expected = [message_ids[-50:]]
+        expected = [message_ids[:50], message_ids[50:]]
         for organ_id in ("planner", "replyer"):
             requests = [request for request in organs.requests if request.organ_id == organ_id]
             assert [request.context["in_reply_to"] for request in requests] == expected
-            for request in requests:
+            for request, batch in zip(requests, (messages[:50], messages[50:]), strict=True):
                 text = dialogue_text(request)
-                assert sum(message in text for message in messages) >= 50
-                assert all(message not in text for message in messages[:10])
-        # 更早的 10 条不在下一轮队列里：再跳一拍没有新的规划。
+                missing = [message for message in batch if message not in text]
+                assert not missing, (organ_id, missing)
+            assert all(message not in dialogue_text(requests[0]) for message in messages[50:])
+        # No third planning opportunity for either batch.
         await heart.beat()
         await heart.wait_for_thought()
-        assert len([request for request in organs.requests if request.organ_id == "planner"]) == 1
-        assert len([request for request in organs.requests if request.organ_id == "replyer"]) == 1
+        assert len([request for request in organs.requests if request.organ_id == "planner"]) == 2
+        assert len([request for request in organs.requests if request.organ_id == "replyer"]) == 2
     finally:
         await heart.shut_down()
         timeline.close()

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from aureus.heartbeat.context import build_identity_context
 from aureus.heartbeat.reply_strategy import ReplyStrategy
-from aureus.timeline import ActorType, TimelineQuery
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
@@ -19,35 +18,13 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str, int |
     stable = build_identity_context(identity, now, host._timezone)
     memories = []
     revision = await host._conversation.context.working_revision()
-    if host._config.focus_working_memory_enabled and host._config.working_memory_enabled:
-        layer2, layer3 = await host._focus_memory.context(host._config.focus_activity_retain)
-        if layer2:
-            memories.append(layer2)
-        if layer3:
-            memories.append(layer3)
-    elif host._config.working_memory_enabled:
-        summaries = await host.working_memory_summaries()
-        memories.extend(summaries.values())
+    layer2, layer3 = await host._focus_memory.context(host._config.focus_activity_retain)
+    if layer2:
+        memories.append(layer2)
+    if layer3:
+        memories.append(layer3)
     if not memories:
         revision = None
-    focus_timeline_active = (
-        host._config.focus_working_memory_enabled and host._config.working_memory_enabled
-    )
-    monologues = (
-        await host._timeline.async_query(
-            TimelineQuery(
-                event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3
-            )
-        )
-        if host._config.inner_monologue_enabled and not focus_timeline_active
-        else ()
-    )
-    monologues = [row for row in monologues if not row.metadata.get("internal_only")]
-    if monologues:
-        memories.append(
-            "【最近的内心独白（仅用于保持自身行为一致，请勿向当前会话泄露其他会话的隐私）】\n"
-            + "\n".join(row.content for row in monologues)
-        )
     return stable, "\n\n".join(memories), revision
 
 

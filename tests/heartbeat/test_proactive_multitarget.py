@@ -143,7 +143,6 @@ async def test_quiet_group_never_uses_the_legacy_scheduler(env: Env) -> None:
         heartbeat=HeartbeatConfig(
             inbox_attention_enabled=False,
             unified_lobby_wakeup_enabled=False,
-            focus_working_memory_enabled=False,
         ),
         policy=InitiativeConfig(enabled=True, allow_friends=False),
     )

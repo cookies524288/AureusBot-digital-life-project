@@ -78,13 +78,7 @@ async def _adopt_judgment(self: Heartbeat, pending: _PendingJudgment) -> None:
     """Use the adoption clock and current source permissions for all effects."""
     trace = pending.round_trace
     pending_empathy: list[HormoneTrigger] | None = None
-    if (
-        trace is not None
-        and self._thought is not None
-        and self._thought.round_trace is trace
-        and self._config.working_memory_enabled
-        and self._config.focus_working_memory_enabled
-    ):
+    if trace is not None and self._thought is not None and self._thought.round_trace is trace:
         pending_empathy = []
     triggers = (
         await self._conversation.judgment_triggers(

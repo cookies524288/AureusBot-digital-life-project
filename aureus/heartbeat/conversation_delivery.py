@@ -594,6 +594,7 @@ class ConversationDelivery:
                 job.messages,
                 job.user_name,
                 self._timezone,
+                displayed=job.viewport.page.messages if job.viewport.page else (),
             )
             if job.viewport is not None
             else job.messages

@@ -339,7 +339,7 @@ async def test_inbox_and_reply_batch_collect_each_group_message_once(
 
 
 @pytest.mark.asyncio
-async def test_working_memory_trim_releases_independent_learning_batches(
+async def test_intake_releases_independent_learning_batches_without_compaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = _paths(tmp_path)
@@ -387,7 +387,7 @@ async def test_working_memory_trim_releases_independent_learning_batches(
             await heart.beat()
             await heart.wait_for_thought()
         by_task = {request.context["task"]: request for request in requests}
-        assert list(by_task).index("working_memory_summary") < list(by_task).index("learn_style")
+        assert "working_memory_summary" not in by_task
         assert len(learning_samples(by_task["learn_style"])) == 20
         assert len(learning_samples(by_task["learn_jargon"])) > 20
         await heart.shut_down()

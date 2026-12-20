@@ -689,15 +689,6 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     # 所有身体信号机制都不起作用，系统上下文里只写一段固定的「你有精力和心情」让模型自己演。
     # 月度上限、失控拦截、急停、权限检查这些安全检查照常生效。
     roleplay_mode: Annotated[bool, FILE_ONLY_FIELD] = False
-    working_memory_enabled: Annotated[
-        bool,
-        meta_field(
-            "工作记忆",
-            "把已感知的近期经历和滚动摘要作为对话资料。保存后重启生效。",
-            "heartbeat",
-            order=91,
-        ),
-    ] = True
     # 每轮上下文只保留最新的这么多条，更早的丢弃出上下文，不删除时间线和收件箱原件（D146）。
     working_memory_capacity: Annotated[
         int,
@@ -756,6 +747,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         return drop_legacy_keys(
             value,
             (
+                "working_memory_enabled",
+                "focus_working_memory_enabled",
                 "plan_organ",
                 "reply_organ",
                 "qq_emoji_semantic_enabled",

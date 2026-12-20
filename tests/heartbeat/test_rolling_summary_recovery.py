@@ -122,9 +122,7 @@ async def test_web_turn_rechecks_cross_chat_working_material(
             return result
 
     organs = WithdrawDuringCall()
-    config = HeartbeatConfig(
-        planning_enabled=True, focus_working_memory_enabled=curated, split_reply_enabled=False
-    )
+    config = HeartbeatConfig(planning_enabled=True, split_reply_enabled=False)
     heart = _heartbeat(tmp_path, clock, timeline, config, organs, inbox)
     sent = []
     heart._sinks["web"] = sent.append
@@ -170,9 +168,7 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
     inbox = InboxStore(path, clock)
     preference = ModelPreference.PREFERRED
     _append(timeline, "Before working memory was enabled")
-    config = HeartbeatConfig(
-        working_memory_capacity=4, working_memory_retain=1, focus_working_memory_enabled=curated
-    )
+    config = HeartbeatConfig(working_memory_capacity=4, working_memory_retain=1)
     heart = _heartbeat(tmp_path, clock, timeline, config, _Organs(), inbox)
     working = heart._working_memory
     assert working is not None
@@ -223,7 +219,12 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
                 metadata={"through": through, "revision": 0, "summaries": {"all": "stale summary"}},
             )
             working.restore()
-        assert await heart.working_memory_summaries() == {"all": "stale summary"}
+
+        async def summaries() -> dict[str, str]:
+            assert working is not None
+            return await heart.working_memory_summaries() if curated else await working.summaries()
+
+        assert await summaries() == {"all": "stale summary"}
         inbox.mark_recalled(key, "third")
 
         prompts = []
@@ -260,11 +261,11 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
             working = heart._working_memory
             assert working is not None
             working.restore()
-            assert await heart.working_memory_summaries() == {}
+            assert await summaries() == {}
             if iteration == 2:
                 await compact()
                 assert prompts == [["first", "second"]]
-                assert await heart.working_memory_summaries() == {}
+                assert await summaries() == {}
                 # An active stream of recalls must not trigger a new model call every beat.
                 await compact()
                 assert len(prompts) == 1
@@ -273,8 +274,10 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
             await compact()
             assert len(prompts) == iteration and prompts[-1] == ["first"]
             expected = f"recovered {iteration}"
-            assert await heart.working_memory_summaries() == {"all": expected}
-            assert (await heart.pseudo_cli_memory_snapshot())["summary"] == expected
+            assert await summaries() == {"all": expected}
+            assert (await heart.pseudo_cli_memory_snapshot())["summary"] == (
+                expected if curated else ""
+            )
             context = (
                 (await heart._focus_memory.context())[0]
                 if curated
@@ -283,7 +286,7 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
             assert expected in context and "stale summary" not in context
             inbox.mark_recalled(key, "unrelated" if iteration == 2 else "first")
         await compact()
-        assert len(prompts) == 3 and await heart.working_memory_summaries() == {}
+        assert len(prompts) == 3 and await summaries() == {}
         rows = timeline.query(
             TimelineQuery(
                 event_type="working_memory_summary" if curated else "working_memory_checkpoint"
@@ -300,18 +303,21 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("curated", "enabled", "expected"),
-    [(False, True, "checkpoint"), (True, True, "curated"), (True, False, ""), (False, False, "")],
+    ("curated", "enabled"),
+    [(False, True), (True, True), (True, False), (False, False)],
 )
 async def test_mixed_speaker_snapshot_and_lobby_share_only_the_active_summary(
-    tmp_path: Path, curated: bool, enabled: bool, expected: str
+    tmp_path: Path, curated: bool, enabled: bool
 ) -> None:
+    expected = "curated"
     clock = ManualClock(NOW)
     path = tmp_path / "memory.db"
     timeline = TimelineDatabase(path, clock)
     timeline.open()
     inbox = InboxStore(path, clock)
-    config = HeartbeatConfig(focus_working_memory_enabled=curated, working_memory_enabled=enabled)
+    config = HeartbeatConfig.model_validate(
+        {"focus_working_memory_enabled": curated, "working_memory_enabled": enabled}
+    )
     heart = _heartbeat(tmp_path, clock, timeline, config, _Organs(), inbox)
     try:
         timeline.append(
@@ -349,17 +355,12 @@ async def test_mixed_speaker_snapshot_and_lobby_share_only_the_active_summary(
         )
         assert targeted is not None and targeted.working_context == job.working_context
         _, lobby, revision = await lobby_context(heart, NOW)
-        assert (
-            revision
-            == job.working_revision
-            == targeted.working_revision
-            == (0 if enabled else None)
-        )
+        assert revision == job.working_revision == targeted.working_revision == 0
         for material in (lobby, job.working_context):
             for text in ("checkpoint", "curated"):
                 assert material.count(text) == int(text == expected)
         assert (await heart.pseudo_cli_memory_snapshot())["summary"] == expected
-        assert await heart.working_memory_summaries() == ({"all": expected} if enabled else {})
+        assert await heart.working_memory_summaries() == {"all": expected}
         inbox.mark_recalled(message.conversation, "unrelated")
         later = await _reply_job(heard, heart._conversation_job)
         assert "curated" not in later.working_context and "checkpoint" not in later.working_context

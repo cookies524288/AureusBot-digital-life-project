@@ -426,7 +426,7 @@ async def test_reflection_note_revision(
     inbox.read_latest_and_clear(original.conversation, limit=1, through=original.id)
     inbox.note_heard([original.id])
     heart = env.build(
-        heartbeat=HeartbeatConfig(focus_working_memory_enabled=focus, shutdown_grace_seconds=0),
+        heartbeat=HeartbeatConfig(shutdown_grace_seconds=0),
         inbox_store=inbox,
     )
     heart.attach_channel("qq", env.sent.append)

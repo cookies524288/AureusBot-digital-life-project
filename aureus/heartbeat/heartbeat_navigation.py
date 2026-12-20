@@ -486,7 +486,9 @@ class PlannerNavigation:
         self.review_page(page)
         return page, self.render_page(page, self._page_title, self._page_tools)
 
-    async def conversation_page(self, key: ConversationKey) -> ViewportPage:
+    async def conversation_page(
+        self, key: ConversationKey, *, through_id: int | None = None
+    ) -> ViewportPage:
         """沿用聊天原件投影，旧页的锚点固定在离开最新页时。"""
         count = self.host._config.viewport_page_size
         if key.kind != "local":
@@ -504,7 +506,10 @@ class PlannerNavigation:
                 tuple(rows),
             )
         limit = (self.page_index + 1) * count
+        # D453 keeps queued owner overflow out of this batch's local viewport.
         before = self.page_anchor
+        if not self.page_index and through_id is not None:
+            before = through_id + 1
         newest: list[TimelineRecord] = []
         while len(newest) <= limit:
             records = await self.host._timeline.async_query(
@@ -591,8 +596,7 @@ class PlannerNavigation:
         host = self.host
         available = host._available_organs
         if (
-            not host._config.focus_working_memory_enabled
-            or not page.messages
+            not page.messages
             or not self._can_act()
             or resolve_task_organ("focus", "working_memory_focus", available) not in available
         ):
@@ -648,15 +652,14 @@ class PlannerNavigation:
     ) -> None:
         """保存实际动作并触发观察页更新。"""
         host = self.host
-        if host._config.focus_working_memory_enabled:
-            await host._focus_memory.record_activity(
-                kind,
-                summary,
-                scope_label=scope,
-                now=host._clock.now(),
-            )
-            if publish:
-                host._publish_pseudo_cli_change()
+        await host._focus_memory.record_activity(
+            kind,
+            summary,
+            scope_label=scope,
+            now=host._clock.now(),
+        )
+        if publish:
+            host._publish_pseudo_cli_change()
 
     async def apply(
         self,

@@ -20,12 +20,8 @@ logger = logging.getLogger(__name__)
 
 async def working_memory_summaries(self: Heartbeat) -> dict[str, str]:
     """读取当前启用的工作记忆摘要。"""
-    if not self._config.working_memory_enabled:
-        return {}
-    if self._config.focus_working_memory_enabled:
-        summary = await self._focus_memory.summary()
-        return {"all": summary} if summary else {}
-    return await self._working_memory.summaries() if self._working_memory is not None else {}
+    summary = await self._focus_memory.summary()
+    return {"all": summary} if summary else {}
 
 
 async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
@@ -65,9 +61,7 @@ async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
 async def summarize_focus_memory(self: Heartbeat) -> None:
     """在空闲且允许调用器官时压缩精选工作记忆。"""
     if (
-        not self._config.focus_working_memory_enabled
-        or not self._config.working_memory_enabled
-        or "utils" not in self._available_organs
+        "utils" not in self._available_organs
         or self._current_strategy().effective_tier is EnergyTier.OVERDRAFT
         or self._stop_requested
         or self._maintenance_paused
@@ -118,8 +112,6 @@ def on_focus_task_done(self: Heartbeat, task: asyncio.Task[None]) -> None:
 
 async def record_focus_rule_message(self: Heartbeat, record: TimelineRecord) -> None:
     """将自己发出的原件按硬规则放入精选记忆。"""
-    if not self._config.focus_working_memory_enabled:
-        return
     scope = record.metadata.get("recipient_id") or record.metadata.get("channel", "")
     await self._focus_memory.record_rule_items(
         (record,),
@@ -138,7 +130,7 @@ def set_pseudo_cli_snapshot(self: Heartbeat, snapshot: Any) -> None:
 
 def working_memory_capacity(self: Heartbeat) -> int | None:
     """返回启用的工作记忆容量。"""
-    return self._config.working_memory_capacity if self._config.working_memory_enabled else None
+    return self._config.working_memory_capacity
 
 
 def pseudo_cli_snapshot(self: Heartbeat):
@@ -148,10 +140,6 @@ def pseudo_cli_snapshot(self: Heartbeat):
 
 async def working_memory_focus(self: Heartbeat) -> tuple[int, int | None] | None:
     """返回当前工作记忆的容量与焦点边界。"""
-    if (
-        self._working_memory is None
-        or not self._config.working_memory_enabled
-        or not self._working_memory.is_ready
-    ):
+    if self._working_memory is None or not self._working_memory.is_ready:
         return None
     return self._config.working_memory_capacity, await self._working_memory.focus_boundary()

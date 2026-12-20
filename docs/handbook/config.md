@@ -109,7 +109,6 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.emoji_selection_grace_seconds` | `number` | `0.8` | minimum=0, maximum=5 | Editable / Restart | Emoji-selection grace period (seconds) Maximum wait after text is ready to send an emoji with it. After this, send text first; if follow-up is enabled, the emoji may still be sent later in the round. |
 | `heartbeat.fact_boundary_guard_enabled` | `boolean` | `true` | — | Editable / Restart | Private-chat fact boundary In private chats, remind the model to distinguish confirmed facts from guesses. |
 | `heartbeat.focus_activity_retain` | `integer` | `10` | minimum=5, maximum=40 | Hidden / Restart | — |
-| `heartbeat.focus_working_memory_enabled` | `boolean` | `true` | — | Editable / Restart | Curated working memory Select current-page messages in parallel and record the action trajectory. |
 | `heartbeat.identity_changes_in_prompt` | `boolean` | `true` | — | Editable / Restart | Persona-change prompt When replying, remind the model which persona layers you changed. |
 | `heartbeat.impulse_arbiter_enabled` | `boolean` | `true` | — | Editable / Restart | Idle-impulse arbitration Choose idle behavior based on current state; when off, restore the original order. |
 | `heartbeat.impulse_jitter` | `number` | `0.08` | minimum=0, maximum=0.25 | Editable / Restart | Impulse score jitter Add slight random jitter to close candidate scores. Depends on `heartbeat.impulse_arbiter_enabled`. |
@@ -231,7 +230,6 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.viewport_max_page_hops` | `integer` | `3` | minimum=1, maximum=10 | Hidden / Restart | — |
 | `heartbeat.viewport_page_size` | `integer` | `25` | minimum=10, maximum=50 | Editable / Restart | Pseudo-CLI messages per page Number of conversation messages currently displayed on Planner and Replyer's screen. |
 | `heartbeat.working_memory_capacity` | `integer` | `50` | minimum=2, maximum=300 | Editable / Restart | Working-memory capacity Retain at most this many latest items in context per round; remove older items from context without deleting originals. Consolidate oldest experiences when the total reaches this count. Default 50. Takes effect after restart. |
-| `heartbeat.working_memory_enabled` | `boolean` | `true` | — | Editable / Restart | Working memory Use perceived recent experiences and rolling summaries as conversation context. Takes effect after restart. |
 | `heartbeat.working_memory_retain` | `integer` | `20` | minimum=1 | Editable / Restart | Recent experiences to retain Number of original experiences retained in working memory after each consolidation. Default 20. Takes effect after restart. |
 | `heartbeat.working_memory_summary_max_chars` | `integer` | `1600` | minimum=400, maximum=4000 | Editable / Restart | Rolling-summary character limit Maximum number of characters allowed in a single rolling summary; the target length scales proportionally. Default 1600. Takes effect after restart. |
 

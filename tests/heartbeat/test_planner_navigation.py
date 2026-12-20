@@ -540,7 +540,7 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
         None,
         organs=ScrollingOrgans(None),
         enabled=False,
-        config=HeartbeatConfig(viewport_page_size=10, focus_working_memory_enabled=False),
+        config=HeartbeatConfig(viewport_page_size=10),
     )
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)

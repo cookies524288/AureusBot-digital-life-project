@@ -130,9 +130,8 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
     config = HeartbeatConfig(
         planner_steering_max_interrupts=1,
         split_reply_enabled=False,
-        working_memory_capacity=4,
+        working_memory_capacity=3,
         working_memory_retain=1,
-        focus_working_memory_enabled=False,
     )
     heart = Heartbeat(
         clock=clock,
@@ -204,13 +203,25 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         timeline.append(
             EVENT_MESSAGE, "尚未压缩的私事", ActorType.USER, visibility=VisibilityScope.USER_ONLY
         )
+        selected = [
+            record
+            for record in timeline.query(TimelineQuery(event_type=EVENT_MESSAGE))
+            if record.content != "维护者的私事"
+        ]
+        await heart._focus_memory.record_rule_items(
+            selected, reason="test", scope_label="room", now=clock.now()
+        )
         await heart.beat()
+        assert heart._focus_compaction_task is not None
+        await heart._focus_compaction_task
         await finish_thought()
         assert await heart.working_memory_summaries() == {
             "all": "滚动小结：约过周末碰面、别群的私事"
         }
 
-        timeline.append("inner_monologue", "记得先确认地点", ActorType.ME)
+        await heart._focus_memory.record_activity(
+            "monologue", "记得先确认地点", scope_label=None, now=clock.now()
+        )
         await receive("101", "owner", "阿明", "周末还是老地方吗")
         await start_plan(1)
         await receive("102", "visitor", "小雨", "我说的是周六下午")
@@ -220,7 +231,9 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         assert sent == organs.replies == []
 
         await start_plan(2)
-        timeline.append("inner_monologue", "选定对象后才有的新想法", ActorType.ME)
+        await heart._focus_memory.record_activity(
+            "monologue", "选定对象后才有的新想法", scope_label=None, now=clock.now()
+        )
         await receive("103", "visitor", "小雨", "已经用完一次打断")
         organs.current_result.set()
         assert await asyncio.wait_for(organs.started.get(), timeout=2) == 3
@@ -262,7 +275,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
             text = dialogue_text(request)
             assert "记得先确认地点" in text
             assert "选定对象后才有的新想法" not in text
-            assert "请勿向当前会话泄露其他会话的隐私" in text
+            assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in text
             assert "滚动小结：约过周末碰面、别群的私事" in text
             assert "发言者 阿明（群名片：阿明本群）（账号 owner）" in text
             assert "发言者 小雨（群名片：小雨本群）（账号 visitor）" in text
@@ -391,7 +404,6 @@ async def test_cl14_cl16_lifecycle(
             message_debounce_mode="off",
             viewport_page_size=10,
             viewport_max_page_hops=4,
-            focus_working_memory_enabled=False,
             typing_delay_enabled=False,
             split_reply_enabled=True,
             short_reply_skip_split_max_chars=0,

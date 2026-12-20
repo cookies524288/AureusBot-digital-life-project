@@ -379,7 +379,7 @@ async def test_compaction_cannot_readmit_cleared_or_unconsented_samples(
                     messages, reason="test", scope_label="local", now=NOW
                 )
             else:
-                assert heart._language_pending() == 0
+                assert heart._language_pending() == 4
 
             async def summarize(request: OrganRequest) -> OrganResponse:
                 return OrganResponse(request.organ_id, "summary")
@@ -396,9 +396,7 @@ async def test_compaction_cannot_readmit_cleared_or_unconsented_samples(
                 await heart._collect_finished_thought()
             for kind in LanguageKind:
                 samples = heart._language_learners[scope, kind].pending.snapshot()
-                assert [sample.content for sample in samples] == (
-                    ["live", "keep"] if curated else ["live"]
-                )
+                assert [sample.content for sample in samples] == (["live", "keep"])
         finally:
             await heart.shut_down()
 

@@ -176,11 +176,7 @@ class ConversationFeedback:
                 internal_only,
             )
         )
-        if (
-            not internal_only
-            and self._focus_memory is not None
-            and self._config.focus_working_memory_enabled
-        ):
+        if not internal_only and self._focus_memory is not None:
             await self._focus_memory.record_activity(
                 "monologue",
                 text,

@@ -38,6 +38,7 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.main_loop import SHUTDOWN_INTERRUPTED, TASK_IDLE, TASK_REPLYING
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
@@ -193,6 +194,7 @@ class Factory:
         organs: ScriptedOrgans | None = None,
         clock: Any = None,
         people: PeopleDirectory | None = None,
+        inbox_store: InboxStore | None = None,
         **config: Any,
     ) -> Harness:
         clock = clock or self.clock
@@ -208,6 +210,7 @@ class Factory:
             organs=organs,
             identity=make_identity(),
             config=HeartbeatConfig(**config),
+            inbox_store=inbox_store,
             people=people,
             permissions=PermissionChecker(emergency_stop),
             emergency_stop=emergency_stop,
@@ -327,7 +330,7 @@ async def test_legacy_organ_config_does_not_change_the_organs_called(factory: Fa
 
 
 async def test_history_is_limited_and_excludes_other_visibility(factory: Factory) -> None:
-    harness = factory.make(recent_message_limit=3, focus_working_memory_enabled=False)
+    harness = factory.make(recent_message_limit=3)
     harness.heartbeat.wake_up()
     for index in range(3):
         await harness.exchange(f"第{index}句")
@@ -341,7 +344,9 @@ async def test_history_is_limited_and_excludes_other_visibility(factory: Factory
     assert "群里的话" not in prompt
     # Planner/Replyer 对话材料只保留当前窗口。更早内容可能由 focus 精选后进入独立记忆层。
     assert "第2句" in prompt
-    assert "第1句" not in prompt
+    history, separator, curated = prompt.partition('{"精选消息":')
+    assert separator and "第2句" in history and "第1句" not in history
+    assert "第1句" in curated
 
 
 async def test_messages_arriving_while_thinking_are_answered_together(harness: Harness) -> None:

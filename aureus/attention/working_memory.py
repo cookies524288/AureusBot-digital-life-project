@@ -173,8 +173,6 @@ class WorkingMemory:
 
     def restore(self) -> None:
         """读取最近的检查点，首次启用固定起点。"""
-        if not self.config.working_memory_enabled:
-            return
         try:
             latest = self.timeline.query(TimelineQuery(event_type=CHECKPOINT, latest=True, limit=2))
             if latest:
@@ -421,16 +419,12 @@ class WorkingMemory:
 
     def retained_focus_ids(self) -> frozenset[int]:
         """返回最近 retain 条原始经历的序号；已压缩的经历不再是焦点。"""
-        if not self.config.working_memory_enabled:
-            return frozenset()
         return frozenset(
             record.id for record in self._current_focus()[-self.config.working_memory_retain :]
         )
 
     async def async_retained_focus_ids(self) -> frozenset[int]:
         """备齐近期原始经历的序号，不在事件循环读时间线。"""
-        if not self.config.working_memory_enabled:
-            return frozenset()
         focus = await self._refresh()
         return frozenset(record.id for record in focus[-self.config.working_memory_retain :])
 

@@ -120,9 +120,7 @@ async def test_same_account_cards_and_namesakes_survive_reload_and_recovery(
     inbox = InboxStore(path, clock)
     store = FocusMemoryStore(path)
     store.open()
-    config = HeartbeatConfig(
-        working_memory_capacity=4, working_memory_retain=1, focus_working_memory_enabled=curated
-    )
+    config = HeartbeatConfig(working_memory_capacity=4, working_memory_retain=1)
 
     def restore() -> WorkingMemory:
         history = ChatHistory(timeline, inbox, lambda _route: True)

@@ -71,7 +71,6 @@ async def test_image_ten_messages_back_uses_image_window_not_text_window(
     config = HeartbeatConfig(
         message_debounce_mode="off",
         viewport_page_size=text_limit,
-        focus_working_memory_enabled=using_focus,
     )
     memory = WorkingMemory(timeline, config) if using_focus else None
     if memory is not None:

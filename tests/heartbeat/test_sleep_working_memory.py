@@ -66,7 +66,7 @@ async def _restart(
 async def test_restart_downtime_in_planner_and_replyer(
     tmp_path: Path, curated: bool, sleep_enabled: bool
 ) -> None:
-    config = HeartbeatConfig(focus_working_memory_enabled=curated)
+    config = HeartbeatConfig.model_validate({"focus_working_memory_enabled": curated})
     async with _restart(tmp_path, config, sleep_enabled) as (heart, organs, timeline):
         [wake] = timeline.query(TimelineQuery(event_type=EVENT_WOKE_UP, latest=True, limit=1))
         assert DURATION in wake.content
@@ -78,10 +78,9 @@ async def test_restart_downtime_in_planner_and_replyer(
             visibility=VisibilityScope.USER_ONLY,
             metadata={"channel": "terminal"},
         )
-        if curated:
-            await heart._focus_memory.record_rule_items(
-                [other], reason="约定", scope_label="terminal", now=other.timestamp
-            )
+        await heart._focus_memory.record_rule_items(
+            [other], reason="约定", scope_label="terminal", now=other.timestamp
+        )
         assert heart.submit(
             Perception("web", "user", "在吗", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER)
         )
@@ -101,9 +100,7 @@ async def test_restart_downtime_in_planner_and_replyer(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sleep_enabled", [False, True], ids=["off", "on"])
 async def test_restart_downtime_in_rolling_summary(tmp_path: Path, sleep_enabled: bool) -> None:
-    config = HeartbeatConfig(
-        focus_working_memory_enabled=False, working_memory_capacity=7, working_memory_retain=2
-    )
+    config = HeartbeatConfig(working_memory_capacity=7, working_memory_retain=2)
     async with _restart(tmp_path, config, sleep_enabled) as (heart, _, timeline):
         memory = heart._working_memory
         assert memory is not None

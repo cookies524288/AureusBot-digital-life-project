@@ -83,7 +83,9 @@ def _start_dm(
     curated: bool = True,
     mentioned: bool = False,
 ) -> tuple[Rig, InboxMessage]:
-    config = HeartbeatConfig(message_debounce_mode="off", focus_working_memory_enabled=curated)
+    config = HeartbeatConfig.model_validate(
+        {"message_debounce_mode": "off", "focus_working_memory_enabled": curated}
+    )
     rig, _, _ = env.build([], inbox_store=store, config=config, organs=organs)
     heart = rig.heartbeat
     heart.attach_channel("qq", rig.sent.append)
@@ -190,7 +192,7 @@ async def test_ordinary_dm_intake(env: Env, order: str, direct: bool) -> None:
     await rig.settle_judgments()
     assert len(rig.records(EVENT_JUDGMENT)) == 1
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(direct)
-    if order in ("recalled", "disabled"):
+    if order == "recalled":
         assert not rig.records(EVENT_EMPATHY)
         assert not await heart._empathy_focus.active()
         return
@@ -266,7 +268,7 @@ async def test_legacy_evidence_round_trip_does_not_guess_store(env: Env) -> None
     assert restarted.records(EVENT_EMPATHY) == [legacy]
 
 
-async def test_curation_off_excludes_old_and_new_inbox_but_keeps_local_empathy(env: Env) -> None:
+async def test_retired_switch_keeps_old_and_new_inbox_and_local_empathy(env: Env) -> None:
     store = InboxStore(env.tmp_path / "aureus.db", env.clock)
     rig, _, _ = env.build([], inbox_store=store)
     original = _incoming(store, rig, 1)
@@ -275,17 +277,18 @@ async def test_curation_off_excludes_old_and_new_inbox_but_keeps_local_empathy(e
     [event] = rig.records(EVENT_EMPATHY)
     assert await rig.heartbeat._empathy_focus.active()
 
-    config = HeartbeatConfig(focus_working_memory_enabled=False)
+    config = HeartbeatConfig.model_validate({"focus_working_memory_enabled": False})
     restarted, _, _ = env.build([SAD], inbox_store=store, config=config)
     focus = restarted.heartbeat._empathy_focus
-    assert not focus.active_sync()
-    assert not await focus.active()
+    assert focus.active_sync() == await focus.active()
+    assert (await focus.active())[0].source_record_id == original.id
     another = _incoming(store, restarted, 2)
     assert another.id != original.id
     await _retain(restarted, another)
     await _adopt(restarted, another)
-    assert restarted.records(EVENT_EMPATHY) == [event]
-    assert not await focus.active()
+    events = restarted.records(EVENT_EMPATHY)
+    assert len(events) == 2 and events[0] == event
+    assert (await focus.active())[0].source_record_id == another.id
     await env.say(restarted, "我很难过")
     [local] = await focus.active()
     assert local.source_kind == "timeline" and local.rise > 0
@@ -355,16 +358,18 @@ async def test_latest_original_wins_across_stores_even_if_adopted_first(env: Env
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-async def test_inbox_requires_empathy_and_working_memory(env: Env, enabled: bool) -> None:
+async def test_inbox_respects_empathy_independently_of_legacy_memory_switch(
+    env: Env, enabled: bool
+) -> None:
     store = InboxStore(env.tmp_path / "aureus.db", env.clock)
     rig, _, _ = env.build(
         [],
         inbox_store=store,
-        config=HeartbeatConfig(working_memory_enabled=enabled),
+        config=HeartbeatConfig.model_validate({"working_memory_enabled": enabled}),
         empathy=EmpathyConfig(enabled=not enabled),
     )
     source = _incoming(store, rig, 1)
     await _retain(rig, source)
     await _adopt(rig, source)
-    assert not rig.records(EVENT_EMPATHY)
-    assert not await rig.heartbeat._empathy_focus.active()
+    assert bool(rig.records(EVENT_EMPATHY)) is not enabled
+    assert bool(await rig.heartbeat._empathy_focus.active()) is not enabled

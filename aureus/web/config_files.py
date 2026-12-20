@@ -114,6 +114,8 @@ HIDDEN_CONFIG = frozenset(
     {
         *(key for key, field in _RUNTIME_FIELDS.items() if _metadata(field)["hidden"]),
         # Retired names still accepted by the file compatibility reader.
+        "heartbeat.working_memory_enabled",
+        "heartbeat.focus_working_memory_enabled",
         "heartbeat.plan_organ",
         "heartbeat.reply_organ",
         "heartbeat.qq_emoji_semantic_enabled",

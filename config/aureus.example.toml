@@ -115,8 +115,6 @@ config_version = 1
 # viewport_page_size = 25
 # 单轮最多连续翻页次数（1–10）。
 # viewport_max_page_hops = 3
-# 并行精选当前页消息并记录自我行为轨迹。
-# focus_working_memory_enabled = true
 # 工作记忆中保留的最近行为轨迹条数（5–40）。
 # focus_activity_retain = 10
 # 空闲多久后自然醒来查看大厅（分钟，0 表示仅在有未读时巡检）。
@@ -253,7 +251,6 @@ config_version = 1
 # 月度上限、失控拦截、急停等安全检查照常生效。只用来和真实信号的做法做对比，平时不要开。
 # roleplay_mode = false
 # 工作记忆达到容量时整理最早的（容量减保留条数）条，保留近期焦点。
-# working_memory_enabled = true
 # working_memory_capacity = 50
 # working_memory_retain = 20
 # working_memory_summary_max_chars = 1600

@@ -28,10 +28,17 @@ def _curated_ids(text: str) -> list[int]:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("capacity", [20, 50, 250, 300])
+@pytest.mark.parametrize(
+    ("capacity", "budget"), [(20, 12000), (50, 12000), (250, 12000), (300, 12000), (300, 32000)]
+)
 @pytest.mark.parametrize("extra", [-1, 1])
-async def test_curated_capacity(tmp_path: Path, capacity: int, extra: int) -> None:
-    config = HeartbeatConfig(working_memory_capacity=capacity, working_memory_retain=10)
+async def test_curated_capacity(tmp_path: Path, capacity: int, extra: int, budget: int) -> None:
+    # Keep D454 request trimming separate from this store-capacity check.
+    config = HeartbeatConfig(
+        working_memory_capacity=capacity,
+        working_memory_retain=10,
+        planner_context_max_tokens=budget,
+    )
     rig = make_rig([], tmp_path, None, enabled=False, config=config)
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
@@ -53,14 +60,16 @@ async def test_curated_capacity(tmp_path: Path, capacity: int, extra: int) -> No
         )
         await heart.beat()
         await heart.wait_for_thought()
-        seen = {
-            req.organ_id: _curated_ids(
-                "\n".join([req.system_context, *(t for _, t in req.preceding_messages), req.prompt])
+        requests = [req for req in rig.organs.requests if req.organ_id in {"planner", "replyer"}]
+        assert [req.organ_id for req in requests] == ["planner", "replyer"]
+        for req in requests:
+            text = "\n".join(
+                [req.system_context, *(t for _, t in req.preceding_messages), req.prompt]
             )
-            for req in rig.organs.requests
-            if req.organ_id in {"planner", "replyer"}
-        }
-        assert seen == {"planner": expected, "replyer": expected}
+            if req.organ_id == "planner" and capacity == 300 and budget == 12000:
+                assert "精选消息" not in text and "本轮问题" in text
+            else:
+                assert _curated_ids(text) == expected
     finally:
         await heart.shut_down()
         rig.timeline.close()
