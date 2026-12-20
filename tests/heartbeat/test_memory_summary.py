@@ -1211,6 +1211,18 @@ async def test_runtime_paragraph_card_maintenance_matches_sparse_vectors_and_ori
         "", "paragraphs", "", "", 0, 10, can_show_summary=allowed, removed=True
     )
     assert total == 1 and removed[0]["is_removed"]
+    for check, expected in ((allowed, {"legacy_removed": 1}), (lambda _: False, {})):
+        rows, total, counts = rig.index.browse_text_resources(
+            "",
+            "paragraphs",
+            "",
+            "enabled",
+            0,
+            10,
+            can_show_summary=check,
+            include_legacy_count=True,
+        )
+        assert not rows and total == 0 and counts == expected
     assert rig.index.search(["晴桂巷"], (), 10, summary_scope=rig.scope, fact_only=True)
     with closing(sqlite3.connect(rig.path)) as conn:
         assert (

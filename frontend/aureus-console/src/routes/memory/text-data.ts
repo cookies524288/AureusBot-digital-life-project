@@ -30,9 +30,9 @@ export interface TextMemory extends MemoryState {
   is_recallable: boolean
 }
 
-export const recallScopes = { enabled: '参与召回', disabled: '未参与召回', all: '全部', removed: '旧版停用' } as const
+export const recallScopes = { enabled: '参与召回', disabled: '未参与召回', all: '全部', removed: '恢复旧版记录' } as const
 export interface TextSelection { search: string; category: Category | ''; scope: keyof typeof recallScopes; page: number }
-interface TextPage { enabled: boolean; items: TextMemory[]; total: number; counts: Partial<Record<Category, number>>; next_offset: number | null }
+interface TextPage { enabled: boolean; has_legacy_removals?: boolean; items: TextMemory[]; total: number; counts: Partial<Record<Category, number>>; next_offset: number | null }
 export const lifecycleLabels = {
   correct: '修正正文', enable: '恢复召回', disable: '停用召回', freeze: '冻结关系',
   unfreeze: '解除冻结', protect: '保护关系', unprotect: '解除保护', remove: '旧版停用', restore: '撤销旧版停用',

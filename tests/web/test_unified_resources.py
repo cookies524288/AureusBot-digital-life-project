@@ -172,6 +172,15 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
             assert original.evidence == evidence
             facts = client.get(endpoint, params={"kind": "all", "category": "fact_claims"}).json()
             assert facts["items"][0]["is_recallable"] is False
+            expired = {"kind": "history", "entry_id": facts["items"][0]["entry_id"]}
+            assert client.patch(
+                f"{endpoint}/batch", json={"targets": [expired], "removed": True}
+            ).is_success
+            assert not client.get(endpoint).json()["has_legacy_removals"]
+            assert client.get(endpoint, params={"removed": True}).json()["total"] == 0
+            assert client.patch(
+                f"{endpoint}/batch", json={"targets": [expired], "removed": False}
+            ).is_success
     finally:
         memory.close()
         timeline.close()

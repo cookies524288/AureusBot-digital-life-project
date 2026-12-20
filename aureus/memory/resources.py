@@ -47,9 +47,10 @@ PICTURE_ARCHIVE = """
       AND NOT coalesce(edit.is_bundle_removed, 0)
 """
 
-_HISTORY_CURRENT = """original.status = 'active'
+_HISTORY_VALID = """original.status = 'active'
     AND (original.valid_from IS NULL OR original.valid_from <= :now)
-    AND (original.valid_to IS NULL OR original.valid_to > :now)
+    AND (original.valid_to IS NULL OR original.valid_to > :now)"""
+_HISTORY_CURRENT = f"""{_HISTORY_VALID}
     AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)"""
 _HISTORY_IN_CATALOG = f"""NOT coalesce(edit.is_bundle_removed, 0)
     AND NOT ({is_message_source("original.source_key")})"""
@@ -107,16 +108,23 @@ WITH catalog AS (
 """
 _MATCHING = (
     _TEXT_CATALOG
-    + """
+    + f"""
 , matching AS (
     SELECT * FROM catalog
     WHERE category IN ('paragraphs', 'fact_claims', 'episodes')
       AND (kind = 'summary' OR has_knowledge_text(coalesce(edited_content, content)))
       AND (:category = '' OR category = :category)
       AND (:summary_only = 0 OR kind = 'summary')
-      AND is_removed = :removed
       AND (:status = '' OR status = :status)
-      AND (:recall = '' OR is_recallable = (:recall = 'enabled'))
+      AND ((is_removed = :removed AND (:recall = '' OR is_recallable = (:recall = 'enabled')))
+           OR (:count_legacy AND is_removed))
+      AND (NOT :recoverable_only OR NOT is_removed OR (
+           (kind != 'summary' OR status = 'active')
+           AND (kind != 'history' OR category = 'paragraphs' OR EXISTS (
+               SELECT 1 FROM memory_history original
+               WHERE original.id = catalog.entry_id AND {_HISTORY_VALID}
+           ))
+      ))
       AND (:query = '' OR instr(lower(coalesce(edited_content, content)), lower(:query)) > 0
                       OR instr(lower(actor_label), lower(:query)) > 0
                       OR instr(lower(source_key), lower(:query)) > 0)
@@ -163,6 +171,7 @@ def browse_text_resources(
     removed: bool = False,
     summary_access: tuple[ScopeCheck, EvidenceCheck] | None = None,
     summary_only: bool = False,
+    include_legacy_count: bool = False,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """同一数据库快照返回文字目录、准确总数和当前匹配的类型计数。"""
     connection.create_function("has_knowledge_text", 1, has_knowledge_text, deterministic=True)
@@ -176,6 +185,8 @@ def browse_text_resources(
         "now": now.timestamp(),
         "removed": removed,
         "summary_only": summary_only,
+        "count_legacy": False,
+        "recoverable_only": include_legacy_count,
     }
     with connection:
         connection.execute("BEGIN")
@@ -201,9 +212,13 @@ def browse_text_resources(
         paragraphs = paragraph_ids()
         params["paragraphs"] = json.dumps(paragraphs)
         params["summaries"] = json.dumps(summaries)
+        # Only advertise old-client removals that still qualify for restoration.
+        # Keep their text off ordinary pages and exclude them from category totals.
         counts = dict(
             connection.execute(
-                _MATCHING + "SELECT category, count(*) FROM matching GROUP BY category", params
+                _MATCHING + "SELECT CASE WHEN is_removed AND :count_legacy THEN 'legacy_removed' "
+                "ELSE category END, count(*) FROM matching GROUP BY 1",
+                {**params, "count_legacy": include_legacy_count and not removed},
             )
         )
         rows = connection.execute(
@@ -228,7 +243,7 @@ def browse_text_resources(
             )
         ):
             raise SummaryVisibilityChangedError
-        return resources, sum(counts.values()), counts
+        return resources, sum(counts.values()) - counts.get("legacy_removed", 0), counts
 
 
 def _text_resource(
