@@ -12,6 +12,7 @@ from aureus.common import ManualClock
 from aureus.heartbeat import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.language_runner import language_sample, learning_evidence_current
+from aureus.memory import language_matching
 from aureus.memory.language import (
     LanguageContent,
     LanguageKind,
@@ -19,7 +20,7 @@ from aureus.memory.language import (
     LanguageProposal,
     LanguageStore,
 )
-from aureus.memory.language_matching import ExpressionReviewStatus, JargonStatus
+from aureus.memory.language_matching import ExpressionReviewStatus, JargonStatus, LanguageEntry
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.web.learning_workbench_service import LearningWorkbench
 
@@ -31,7 +32,7 @@ NOW = datetime(2026, 11, 28, tzinfo=UTC)
 
 @pytest.mark.parametrize("kind", list(LanguageKind))
 def test_upgrade_only_migrates_legacy_packages_with_positive_reuse_evidence(
-    tmp_path: Path, kind: LanguageKind
+    tmp_path: Path, kind: LanguageKind, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "old.db"
     store = LanguageStore(path)
@@ -82,6 +83,17 @@ def test_upgrade_only_migrates_legacy_packages_with_positive_reuse_evidence(
         database.execute("DROP VIEW language_reusable_packages")
 
     expected = {pending, assigned, cleared, manually_approved}
+    winners = sorted(expected)
+    draws: list[str] = []
+
+    def draw(pool: list[LanguageEntry]) -> LanguageEntry:
+        # All four authorized styles share one situation in the upgraded library.
+        assert sorted(entry.entry_key for entry in pool) == winners
+        key = winners[len(draws)]
+        draws.append(key)
+        return next(entry for entry in pool if entry.entry_key == key)
+
+    monkeypatch.setattr(language_matching, "choice", draw)
     for _ in range(2):
         store = LanguageStore(path)
         store.open()
@@ -103,19 +115,33 @@ def test_upgrade_only_migrates_legacy_packages_with_positive_reuse_evidence(
         assert {row["entry_key"] for row in page if row["is_enabled"]} == expected
 
         for group in (GROUP_A, GROUP_B):
+            draws.clear()
             if kind == LanguageKind.EXPRESSION:
-                reference = store.expression_reference(
-                    "测试跑步", "", (), "", conversation_key=group
-                )
+                for winner in winners:
+                    selected: list[str] = []
+                    reference = store.expression_reference(
+                        "测试跑步", "", (), "", conversation_key=group, selected_keys=selected
+                    )
+                    assert selected == [winner]
+                    assert reference.count(rows[winner].text) == 1
+                    assert all(
+                        row.text not in reference for key, row in rows.items() if key != winner
+                    )
+                    assert SOURCE_LABEL not in reference and "合成例句" not in reference
+                assert draws == winners
             else:
+                selected = []
                 reference = store.jargon_reference(
-                    tuple(entry.text for entry in rows.values()), conversation_key=group
+                    tuple(entry.text for entry in rows.values()),
+                    conversation_key=group,
+                    selected_keys=selected,
                 )
-            assert "月兔-待分组" in reference or "月兔-已分组" in reference
-            assert all(
-                rows[key].text not in reference for key in (disabled, deleted, rejected, unchecked)
-            )
-            assert SOURCE_LABEL not in reference and "合成例句" not in reference
+                assert sorted(selected) == winners
+                assert all(
+                    (row.text in reference) == (key in expected) for key, row in rows.items()
+                )
+                assert SOURCE_LABEL not in reference and "合成例句" not in reference
+                assert not draws
 
     assert store.set_removed(kind, [deleted], False)
     assert store.update_entry(kind, disabled, None, True)

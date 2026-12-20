@@ -12,7 +12,7 @@ from aureus.common import ManualClock
 from aureus.core import runtime
 from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import Perception, TrustLevel
-from aureus.memory import LanguageKind, LanguageSample, LanguageStore
+from aureus.memory import LanguageKind, LanguageSample, LanguageStore, language_matching
 from aureus.memory.language_import import EXPRESSION_TABLE, ImportedLanguageRow, import_entry_key
 from aureus.memory.workbench_id_backfill import LanguageWorkbenchIdSource, WorkbenchIdBackfill
 from aureus.organs import KeyResolver, OrganBus, OrganRequest
@@ -70,11 +70,13 @@ def _publish(staging: Path, target: Path) -> int:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("old_target", [False, True], ids=["fresh", "old-target"])
+@pytest.mark.parametrize("winner", ["白桦冲线", "缺例表达"], ids=["original", "missing-example"])
 async def test_cli_publishes_language_from_real_staging_then_restarts(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     old_target: bool,
+    winner: str,
 ) -> None:
     paths = _paths(tmp_path)
     source, package, staging = (tmp_path / name for name in ("source.db", "pkg.zip", "staging.db"))
@@ -227,6 +229,15 @@ async def test_cli_publishes_language_from_real_staging_then_restarts(
             """UPDATE language_import_rows SET status = 'pending', text = '', detail = '', count = 0
                WHERE table_name = 'expressions' AND json_extract(raw_values, '$.id') = 3;""",
         )
+    choices: list[str] = []
+
+    def draw(pool: list[language_matching.LanguageEntry]) -> language_matching.LanguageEntry:
+        assert {entry.text for entry in pool} == {"白桦冲线", "缺例表达"}
+        assert len(pool) == 2
+        choices.append(winner)
+        return next(entry for entry in pool if entry.text == winner)
+
+    monkeypatch.setattr(language_matching, "choice", draw)
     with runtime.open_core(paths, clock=ManualClock(NOW), to_console=False) as core:
         heart = core.heartbeat
         heart.attach_channel("mock_private", lambda _message: None)
@@ -242,8 +253,10 @@ async def test_cli_publishes_language_from_real_staging_then_restarts(
         )
         await heart.beat()
         await heart.wait_for_thought()
-        await heart.beat()
+        # Inspect this completed thought before the next beat can start another task.
+        assert [r.context["task"] for r in requests] == ["plan", "reply"]
         plan, reply = requests
+        await heart.beat()
         assert "GG：抵达终点" in plan.prompt
         assert "gg：等候开局" in plan.prompt
         assert "GG：证据未知" in plan.prompt
@@ -251,9 +264,11 @@ async def test_cli_publishes_language_from_real_staging_then_restarts(
         assert "GG：已认定非黑话" in plan.prompt
         assert "GG：已认定非黑话" in dialogue_text(reply)
         text = dialogue_text(reply)
-        assert "当「庆祝跑步成绩」时，可用「白桦冲线」" in text
-        assert "当「庆祝跑步成绩」时，可用「缺例表达」" in text
-        assert "禁用表达" not in text
+        assert choices == [winner]
+        assert text.count("当「庆祝跑步成绩」时，可用") == 1
+        assert f"当「庆祝跑步成绩」时，可用「{winner}」" in text
+        for excluded in {"白桦冲线", "缺例表达", "禁用表达", "对对对"} - {winner}:
+            assert excluded not in text
         await heart.shut_down()
     assert paths.identity_file.read_bytes() == identity_bytes
 
