@@ -306,6 +306,18 @@ class ConversationDelivery:
         self, job: _ReplyJob, outcome: _ThoughtOutcome, response: OrganResponse
     ) -> _ThoughtOutcome:
         """再审通过后按回复器内嵌的 `///` 整理实际发言分段。"""
+
+        def reject(notice: str) -> _ThoughtOutcome:
+            return replace(
+                outcome,
+                response=None,
+                notice=notice,
+                qq_action=None,
+                emoji=None,
+                emoji_task=None,
+                after_text_selection=None,
+            )
+
         emoji_task = outcome.emoji_task
         try:
             with _time_phase(job, "split_ms"):
@@ -318,14 +330,12 @@ class ConversationDelivery:
                     on_hit=lambda rule: logger.info("出站语气规则命中：%s", rule),
                 )
                 if guarded.blocked:
-                    return replace(outcome, response=None, notice="出站语气守卫取消了这次回复。")
+                    return reject("出站语气守卫取消了这次回复。")
                 if self._fact_boundary(job) and (anomaly := fact_anomaly(guarded.text)):
                     logger.info("私聊事实边界疑似异常：%s", anomaly)
                 draft = prepare_reply(guarded.text)
                 if not draft.sections:
-                    return replace(
-                        outcome, response=None, notice="模型返回了空回复，这次没有回复。"
-                    )
+                    return reject("模型返回了空回复，这次没有回复。")
                 text = draft.text.strip()
                 if (
                     not self._config.split_reply_enabled
@@ -336,7 +346,7 @@ class ConversationDelivery:
                     maximum = outcome.expression.max_segments(self._config.max_reply_messages)
                     sections = draft.segments(maximum)
             if not sections:
-                return replace(outcome, response=None, notice="模型返回了空回复，这次没有回复。")
+                return reject("模型返回了空回复，这次没有回复。")
             later = None
             if (
                 emoji_task is not None

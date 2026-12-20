@@ -68,6 +68,7 @@ from aureus.heartbeat.reply_outbox import (
     EmojiReplyPart,
     PartReceipt,
     ReceiptTail,
+    valid_reply_parts,
 )
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
@@ -448,7 +449,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         self._navigation.leave_idle_conversation()
         return
     segments = outcome.reply_segments
-    if not segments and outcome.emoji is None and outcome.qq_action is None:
+    if not valid_reply_parts(segments, outcome.emoji, outcome.qq_action):
         rest_navigation()
         self._navigation.leave_idle_conversation()
         return

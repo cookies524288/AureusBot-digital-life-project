@@ -1,7 +1,7 @@
 """用回环 OneBot 验证动作占位、成功去重和收发戳冷却。"""
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -18,6 +18,7 @@ from aureus.heartbeat import (
     QQChatAction,
     VisibilityScope,
 )
+from aureus.organs import OrganRequest, OrganResponse
 from tests.channels import test_qq_behavior_replay as scenarios
 from tests.channels.test_native_chat_actions import SENDER, ActionPeer, settle, until
 from tests.channels.test_qq_behavior_replay import START, open_replay
@@ -116,6 +117,67 @@ async def test_concurrent_reactions_to_one_original_send_once(
         assert bool(later.failed) is not reject_first
         assert bool(later.delivered) is reject_first
         assert peer.writes == [REACTION] * (2 if reject_first else 1)
+
+
+async def test_empty_passive_mention_leaves_no_draft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer
+) -> None:
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START), split_reply=True) as replay:
+
+        async def words(request: OrganRequest) -> OrganResponse:
+            return OrganResponse(request.organ_id, "///")
+
+        monkeypatch.setattr(replay.replyer, "process", words)
+        replay.planner.plan = {"reply": True, "mention_target": True}
+        await replay.receive(event(7220, SENDER, "请喊我一下", group=GROUP))
+        await replay.step()
+        await settle(replay)
+        assert not peer.writes and not replay.records("reply_delivered")
+        assert not any(r.metadata.get("qq_action") for r in replay.records("message"))
+        assert not replay.core.heartbeat._reply_outbox.pending
+
+
+@pytest.mark.parametrize("source", ["", "7101"])
+async def test_mention_replay_scoped_to_source_or_draft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, source: str
+) -> None:
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        qq = replay.core.qq
+        assert qq is not None
+        await replay.receive(event(7101, SENDER, "原件", group=GROUP))
+        draft = OutgoingMessage(
+            "qq",
+            str(GROUP),
+            "第一轮",
+            MessageKind.REPLY,
+            "小绿",
+            timeline_id=10,
+            route=MessageRoute(str(ACCOUNT), "group", str(GROUP), source),
+            visibility=VisibilityScope.GROUP,
+            qq_action=QQChatAction("at", str(SENDER)),
+        )
+        peer.hold = asyncio.Event()
+        try:
+            qq.show(draft)
+            await asyncio.wait_for(peer.seen.wait(), 2)
+            with pytest.raises(OneBotError):
+                qq.show(draft)
+        finally:
+            peer.hold.set()
+        await settle(replay)
+        with pytest.raises(OneBotError):
+            qq.show(draft)
+        later = replace(draft, timeline_id=11, content="第二轮")
+        if source:
+            with pytest.raises(OneBotError):
+                qq.show(later)
+        else:
+            qq.show(later)
+            await settle(replay)
+        expected = ["第一轮"] if source else ["第一轮", "第二轮"]
+        assert [
+            params["message"][-1]["data"]["text"].strip() for _, params in peer.writes
+        ] == expected
 
 
 async def test_failed_poke_does_not_consume_cooldown(

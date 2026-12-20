@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
-from aureus.heartbeat.perception import Perception, TrustLevel
+from aureus.heartbeat.perception import Perception, QQChatAction, TrustLevel
 from aureus.heartbeat.reply_outbox import PartReceipt, ReplyOutbox
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
@@ -54,3 +54,35 @@ def test_duplicate_receipt_cannot_release_another_delivery(accepted: bool) -> No
         first(1, False)
     assert wake.call_count == notify.call_count == 2
     assert activity.call_count == 1 + int(accepted)
+
+
+def test_invalid_mention_fails_once_without_reserving_delivery() -> None:
+    clock = ManualClock(datetime(2026, 12, 12, tzinfo=UTC))
+    target = Perception("qq", "user", "你好", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT)
+    send, discard, failure, receipt = Mock(), Mock(), Mock(), Mock()
+    outbox = ReplyOutbox(clock, HeartbeatConfig(), send, discard, Mock())
+    record = TimelineRecord(
+        id=1,
+        timestamp=clock.now(),
+        actor_type=ActorType.ME,
+        event_type="message",
+        visibility=VisibilityScope.GROUP,
+        metadata={"qq_action": "at"},
+    )
+    assert not outbox.enqueue(
+        target,
+        record,
+        (),
+        None,
+        failure,
+        qq_action=QQChatAction("at", "1234"),
+        track_receipts=True,
+        on_receipt=receipt,
+    )
+    outbox.deliver_due()
+    outbox.clear()
+    assert not outbox.pending
+    send.assert_not_called()
+    discard.assert_called_once_with(record, None)
+    failure.assert_called_once_with()
+    receipt.assert_called_once_with(None, False)
