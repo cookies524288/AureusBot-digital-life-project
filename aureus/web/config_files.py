@@ -1,6 +1,7 @@
 """网页配置文件服务：校验后原子写回；运行设置和密钥保留重启提示（D84、D86）。"""
 
 import asyncio
+import json
 import logging
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any, get_args
 
 import tomlkit
+from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic.fields import FieldInfo
 from tomlkit.toml_document import TOMLDocument
 
 from aureus.common import (
@@ -55,7 +58,29 @@ BIOCHEMICAL_SOURCES = {
     "mood.half_life_seconds": "工程设定（较慢的心情整合）",
 }
 _BIOCHEMICAL_SECTIONS = {name.partition(".")[0] for name in BIOCHEMICAL_SOURCES}
-READONLY_CONFIG = (
+
+
+def _runtime_fields() -> dict[str, FieldInfo]:
+    fields: dict[str, FieldInfo] = {}
+    for name, field in RuntimeConfig.model_fields.items():
+        section = field.annotation
+        if isinstance(section, type) and issubclass(section, BaseModel):
+            fields.update({f"{name}.{key}": item for key, item in section.model_fields.items()})
+        else:
+            fields[name] = field
+    return fields
+
+
+def _metadata(field: FieldInfo) -> dict[str, Any]:
+    extra = field.json_schema_extra
+    assert isinstance(extra, dict)
+    meta = extra["x-aureus-meta"]
+    assert isinstance(meta, dict)
+    return meta
+
+
+_RUNTIME_FIELDS = _runtime_fields()
+_READONLY_PATHS = (
     # 改错会关闭网页或改变开放范围，只能直接编辑文件（D84、2.12b）。
     "config_version",
     "web.enabled",
@@ -73,17 +98,22 @@ READONLY_CONFIG = (
     "heartbeat.chat_meme_glossary",
     *BIOCHEMICAL_SOURCES,
 )
+READONLY_CONFIG = tuple(
+    dict.fromkeys(
+        (
+            *_READONLY_PATHS,
+            *(key for key, field in _RUNTIME_FIELDS.items() if _metadata(field)["readonly_reason"]),
+        )
+    )
+)
 PASSWORD_SECTIONS = ("safety", "web")
 HIDDEN_CONFIG = frozenset(
     {
-        "web.theme_pack",  # D310：外观接口校验包后即时应用，普通设置不写入。
-        "heartbeat.advance_biomodel",
-        "heartbeat.planning_enabled",
-        "heartbeat.roleplay_mode",
+        *(key for key, field in _RUNTIME_FIELDS.items() if _metadata(field)["hidden"]),
+        # Retired names still accepted by the file compatibility reader.
         "heartbeat.plan_organ",
         "heartbeat.reply_organ",
         "heartbeat.qq_emoji_semantic_enabled",
-        "heartbeat.qq_emoji_semantic_refresh_seconds",
         "judge.organ",
         "judge.timeout_seconds",
         "exploration.organ",
@@ -99,9 +129,23 @@ HIDDEN_CONFIG = frozenset(
     }
 )
 NO_DEFAULT_CONFIG = frozenset({"exploration.search_endpoint"})
+_WRITABLE_FIELDS = _RUNTIME_FIELDS.keys() - HIDDEN_CONFIG - set(READONLY_CONFIG)
+_STRUCTURED_FIELDS: dict[str, TypeAdapter[Any]] = {
+    key: TypeAdapter(_RUNTIME_FIELDS[key].rebuild_annotation())
+    for key in (
+        "style_guard.policy_error_patterns",
+        "style_guard.rules",
+        "speech_rules.groups",
+        "speech_rules.bindings",
+        "chinese_typo.blacklist",
+        "heartbeat.qq_reaction_allowed_ids",
+        "qzone.allowed_friend_account_ids",
+    )
+}
 FOLLOWUP_COOLDOWN = "qq_emoji_followup_cooldown_seconds"
 DUEL_COOLDOWN = "qq_emoji_duel_cooldown_seconds"
 _RETIRED_OVERRIDES = {
+    "heartbeat.planner_steering_max_interrupts": "inbox_debounce_max_restarts",
     "heartbeat.priority_handoff_enabled": "idle_priority_handoff_enabled",
     "memory.heuristic_max_results": "heuristic_fact_max_results",
 }
@@ -149,19 +193,53 @@ def runtime_field_names(changes: dict[str, Any]) -> list[str]:
 
 
 def _runtime_restore_fields() -> set[str]:
+    return {
+        key
+        for key in _WRITABLE_FIELDS - NO_DEFAULT_CONFIG
+        if not _RUNTIME_FIELDS[key].is_required()
+    }
+
+
+def _runtime_schema() -> dict[str, Any]:
     schema = RuntimeConfig.model_json_schema()
-    fields: list[str] = []
-    for name, prop in schema["properties"].items():
-        if "$ref" in prop:
-            definition = prop["$ref"].rsplit("/", 1)[-1]
-            fields.extend(
-                f"{name}.{field}"
-                for field, item in schema["$defs"][definition]["properties"].items()
-                if "default" in item
-            )
-        elif "default" in prop:
-            fields.append(name)
-    return set(fields).difference(READONLY_CONFIG, HIDDEN_CONFIG, NO_DEFAULT_CONFIG)
+    for name, node in schema["properties"].items():
+        if "$ref" not in node:
+            continue
+        definition = node["$ref"].rsplit("/", 1)[-1]
+        properties = schema["$defs"][definition]["properties"]
+        for field in list(properties):
+            key = f"{name}.{field}"
+            if key in HIDDEN_CONFIG:
+                del properties[field]
+            elif key in _WRITABLE_FIELDS and _RUNTIME_FIELDS[key].default_factory is not None:
+                # Pydantic omits factory defaults from JSON Schema.
+                properties[field]["default"] = _RUNTIME_FIELDS[key].get_default(
+                    call_default_factory=True
+                )
+    return schema
+
+
+def _normalize_debounce(table: MutableMapping[str, Any], keys: set[str]) -> None:
+    # D142. A single old switch can supply both values. Keep the unedited sibling.
+    if keys.isdisjoint({"heartbeat.message_debounce_mode", "heartbeat.planner_message_steering"}):
+        return
+    if table.pop("inbox_debounce_enabled", None) is False:
+        table.setdefault("message_debounce_mode", "off")
+        table.setdefault("planner_message_steering", False)
+
+
+def check_runtime_value(key: str, value: Any) -> None:
+    """Validate Web input before equality checks or conversion to TOML."""
+    if key not in _RUNTIME_FIELDS:
+        raise ConfigError("不认识这项配置。")
+    if key in _STRUCTURED_FIELDS:
+        try:
+            _STRUCTURED_FIELDS[key].validate_json(json.dumps(value), strict=True)
+        except ValidationError as error:
+            raise ConfigError(f"{key} 格式无效，请检查各项的名称、类型和内容。") from error
+        return
+    if not isinstance(value, (bool, int, float, str)):
+        raise ConfigError("配置的值只能是开关、数字或文字。")
 
 
 def _visible_runtime_values(config: RuntimeConfig) -> dict[str, Any]:
@@ -449,16 +527,11 @@ class ConfigService:
     def view_runtime(self) -> dict[str, Any]:
         """提供当前文件配置、自动生成的 schema、只读项和需密码的节。"""
         exists, config = self.read_runtime()
-        schema = RuntimeConfig.model_json_schema()
-        for key in HIDDEN_CONFIG:
-            section, _, field = key.partition(".")
-            definition = schema["properties"][section]["$ref"].rsplit("/", 1)[-1]
-            schema["$defs"][definition]["properties"].pop(field, None)
         return {
             "exists": exists,
             "config": _visible_runtime_values(config),
             "chat_meme_glossary_count": len(config.heartbeat.chat_meme_glossary),
-            "schema": schema,
+            "schema": _runtime_schema(),
             "readonly": list(READONLY_CONFIG),
             "biochemical_sources": BIOCHEMICAL_SOURCES,
             "no_default": sorted(NO_DEFAULT_CONFIG),
@@ -517,6 +590,9 @@ class ConfigService:
     ) -> None:
         """写入提交的覆盖并保留其它设置的有效值；成功后记录字段名并提示重启。"""
         check_biochemical_write(changes)
+        keys = set(runtime_field_names(changes))
+        if not keys <= _WRITABLE_FIELDS:
+            raise ConfigError("这项配置不能在网页中修改。")
 
         def edit(document: TOMLDocument) -> None:
             if check_current is not None:
@@ -526,6 +602,8 @@ class ConfigService:
                     if not isinstance(document.get(name), Mapping):
                         document[name] = tomlkit.table()
                     table = document[name]
+                    if name == "heartbeat":
+                        _normalize_debounce(table, keys)
                     if (
                         name == "heartbeat"
                         and FOLLOWUP_COOLDOWN in value
@@ -567,6 +645,9 @@ class ConfigService:
         default = RuntimeConfig().heartbeat.qq_emoji_duel_cooldown_seconds
 
         def edit(document: TOMLDocument) -> None:
+            heartbeat = document.get("heartbeat")
+            if isinstance(heartbeat, MutableMapping):
+                _normalize_debounce(heartbeat, keys)
             for key in sorted(keys):
                 section, _, field = key.rpartition(".")
                 table = document.get(section) if section else document

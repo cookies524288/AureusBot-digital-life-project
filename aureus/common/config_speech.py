@@ -24,6 +24,10 @@ class StyleRule(BaseModel):
             re.compile(self.pattern).sub(self.replacement, "")
         except re.error as error:
             raise ValueError(f"语气规则正则或替换值无效：{error.msg}") from error
+        except OverflowError as error:
+            raise ValueError("语气规则正则中的重复次数过大。") from error
+        except IndexError as error:
+            raise ValueError("语气规则替换值引用了不存在的命名组。") from error
         return self
 
 
@@ -79,6 +83,8 @@ class StyleGuardConfig(BaseModel):
                 re.compile(pattern)
             except re.error as error:
                 raise ValueError(f"上游错误识别正则无效：{error.msg}") from error
+            except OverflowError as error:
+                raise ValueError("上游错误识别正则中的重复次数过大。") from error
         return patterns
 
 

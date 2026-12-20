@@ -632,15 +632,18 @@ def test_explicit_debounce_settings_win_over_legacy_fields(tmp_path: Path) -> No
 
 
 def test_heartbeat_example_values_equal_the_defaults(tmp_path: Path) -> None:
-    # 模板说“下面的值都是默认值”：取消注释后读进来，必须和代码里的默认值一模一样。
+    # D454 has no TOML null. Its commented ceiling is an opt-in example.
     example = Path(__file__).parents[2] / "config" / "aureus.example.toml"
     prefixes = tuple(f"# {name} =" for name in HEARTBEAT_FIELDS)
     lines = example.read_text(encoding="utf-8").splitlines()
     uncommented = [line.removeprefix("# ") if line.startswith(prefixes) else line for line in lines]
     assert sum(line.startswith(prefixes) for line in lines) == len(HEARTBEAT_FIELDS)
     paths = AureusPaths(tmp_path)
-    write_runtime_config(paths, "\n".join(uncommented))
+    write_runtime_config(paths, "\n".join(lines))
     assert load_runtime_config(paths).heartbeat == HeartbeatConfig()
+    assert HeartbeatConfig().planner_input_limit_tokens is None
+    write_runtime_config(paths, "\n".join(uncommented))
+    assert load_runtime_config(paths).heartbeat == HeartbeatConfig(planner_input_limit_tokens=32000)
 
 
 def test_explicit_inbox_read_limit_still_wins(tmp_path: Path) -> None:
