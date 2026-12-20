@@ -1,5 +1,6 @@
 """主动联系使用真实的会话权限、路线和交付结果（D338）。"""
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -100,3 +101,40 @@ async def test_unshared_reflection_can_trigger_once_after_restart(env: Env) -> N
     env.clock.advance(timedelta(hours=8))
     await restored.heartbeat.beat()
     assert not restored.heartbeat.is_thinking
+
+
+@pytest.mark.parametrize("before_reply", [True, False])
+async def test_private_share_rechecks_permission_after_plan_and_at_adoption(
+    env: Env, before_reply: bool
+) -> None:
+    body = BodyConfig(sleep_enabled=False, boredom_enabled=False)
+    rig = env.build(body=body)
+    await rig.exchange("之前聊过")
+    await rig.heartbeat.shut_down()
+    rig.timeline.append(
+        "nightly_reflection",
+        "清晨的反思",
+        ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+    )
+    restored = env.build(body=body)
+    heart = restored.heartbeat
+    release = env.organs.block = asyncio.Event()
+    await heart.beat()
+    try:
+        await asyncio.wait_for(env.organs.started.wait(), timeout=5)
+        if not before_reply:
+            release.set()
+            await heart.wait_for_thought()
+        heart._initiative.config = heart._initiative.config.model_copy(
+            update={"share_reflection_independently": False}
+        )
+    finally:
+        release.set()
+    await heart.wait_for_thought()
+    await heart._collect_finished_thought()
+    tasks = [row.context["task"] for row in env.organs.requests]
+    assert "initiative_plan" in tasks
+    assert ("initiative_reply" in tasks) is (not before_reply)
+    assert not restored.sent
+    assert not restored.records("proactive_shared")

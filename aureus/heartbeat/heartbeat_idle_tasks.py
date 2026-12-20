@@ -97,18 +97,23 @@ async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str,
             build_conversation=build_conversation,
             forced_reasons=forced_reasons,
         )
-        if job is not None and job.reflection_id is not None:
+        if job is None:
+            return False
+
+        async def reflection_current(identifier: int) -> bool:
             latest = await _reflection_to_share(self, self._clock.now())
-            if latest is None or latest.id != job.reflection_id:
-                return False
-        if job is None or _initiative_busy(self):
+            return latest is not None and latest.id == identifier
+
+        if job.reflection_id is not None and not await reflection_current(job.reflection_id):
+            return False
+        if _initiative_busy(self):
             return False
         if self._platform_inbox is not None and self._platform_inbox.residence is not None:
             self._platform_inbox.interrupt()
         tracker.start(now)
         thought_slot.start(
             self,
-            self._proactive.run(job),
+            self._proactive.run(job, reflection_current=reflection_current),
             name="aureus-initiative",
             strategy=job.conversation.strategy,
             initiative=job,

@@ -274,6 +274,33 @@ async def test_single_share_and_independent_switch(env: MemoryEnv) -> None:
     heart._initiative.config = config
     assert await _reflection_to_share(heart, env.clock.now()) == note
     env.timeline.append(
-        events.EVENT_PROACTIVE_SHARED, "已分享", ActorType.ME, metadata={"reflection_id": note.id}
+        events.EVENT_PROACTIVE_SHARED,
+        "已分享",
+        ActorType.ME,
+        metadata={"reflection_id": note.id, "message_id": 123},
     )
     assert not await _reflection_to_share(heart, env.clock.now())
+    env.clock.advance(timedelta(hours=4))
+    env.timeline.append(
+        events.EVENT_INITIATIVE_RESULT,
+        "分享后无人回应",
+        ActorType.ME,
+        metadata={"message_id": 123, "answered": False},
+    )
+    await cycle(heart)
+    assert len(env.records(CALL)) == 1
+
+
+@pytest.mark.parametrize("length", [0, 160, 161])
+async def test_invalid_body_still_counts_the_actual_call(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, length: int
+) -> None:
+    async def respond(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(request.organ_id, "字" * length)
+
+    monkeypatch.setattr(env.organs, "call", respond)
+    heart = wake(env)
+    message(env, "一段经历")
+    await cycle(heart)
+    assert len(env.records(CALL)) == 1
+    assert len(env.records(NOTE)) == int(length == 160)

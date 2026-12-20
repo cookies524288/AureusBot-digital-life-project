@@ -292,7 +292,12 @@ class ProactiveCoordinator:
             require_reason=not planned,
         )
 
-    async def run(self, job: _InitiativeJob) -> _ThoughtOutcome:
+    async def run(
+        self,
+        job: _InitiativeJob,
+        *,
+        reflection_current: Callable[[int], Awaitable[bool]] | None = None,
+    ) -> _ThoughtOutcome:
         """后台只问器官，不写状态；任何失败都朝不打扰的方向倒。"""
         conversation = job.conversation
         shared = (conversation.social_context, conversation.session_context)
@@ -319,6 +324,10 @@ class ProactiveCoordinator:
                 return _ThoughtOutcome(notice="规划器返回的内容看不懂")
             if not plan.reach_out:
                 return _ThoughtOutcome(initiative_plan=plan, declined=True)
+            if job.reflection_id is not None and (
+                reflection_current is None or not await reflection_current(job.reflection_id)
+            ):
+                return _ThoughtOutcome(initiative_plan=plan, notice="反思来源或分享权限已变化")
             response = await self._call_organ(
                 _organ_request(
                     conversation,
