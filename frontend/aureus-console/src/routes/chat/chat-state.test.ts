@@ -115,3 +115,18 @@ describe('private chat state', () => {
     }
   });
 });
+
+
+it('丢失开始或结束事件后清空输入覆盖值，后来的轮次优先', () => {
+  const chat = createChatChannel(() => true);
+  chat.connectionChanged(true);
+  for (const active of [true, false]) {
+    chat.event({ topic: 'round', data: { active, web: true } });
+    expect(chat.getSnapshot().typing).toBe(active);
+    const revision = chat.getSnapshot().typingRevision;
+    chat.event({ topic: 'resync' });
+    expect(chat.getSnapshot()).toMatchObject({ typing: null, typingRevision: revision + 1 });
+    chat.event({ topic: 'round', data: { active: !active, web: true } });
+    expect(chat.getSnapshot().typing).toBe(!active);
+  }
+});

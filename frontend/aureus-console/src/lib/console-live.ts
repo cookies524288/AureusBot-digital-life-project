@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-import { getAuth, subscribeAuth } from './auth'
+import { adoptUpdateMode, getAuth, subscribeAuth } from './auth'
 import { connectLive, type ChatFrame, type ChatSend, type LiveEvent, type LiveStatus } from './ws'
 
 interface LiveSubscriber {
@@ -50,6 +50,7 @@ export function createConsoleLive() {
 
     transport = connectLive({
       ...callbacks,
+      onReconnectStatus: adoptUpdateMode,
       onEvent(event) {
         callbacks.onEvent(event)
         for (const subscriber of subscribers) subscriber.onEvent?.(event)

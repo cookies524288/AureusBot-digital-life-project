@@ -3,7 +3,7 @@ import { apiData } from '../../lib/api';
 
 const typingIntervalMs = 3_000;
 
-export function useChatTyping(connected: boolean, liveTyping: boolean | null) {
+export function useChatTyping(connected: boolean, liveTyping: boolean | null, revision: number) {
   const [visible, setVisible] = useState(() => !document.hidden);
   const [typing, setTyping] = useState(false);
 
@@ -39,7 +39,7 @@ export function useChatTyping(connected: boolean, liveTyping: boolean | null) {
       clearTimeout(next);
       setTyping(false);
     };
-  }, [connected, liveTyping, visible]);
+  }, [connected, liveTyping, revision, visible]);
 
   return connected && visible && (liveTyping ?? typing);
 }

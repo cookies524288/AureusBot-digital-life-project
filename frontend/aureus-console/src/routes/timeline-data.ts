@@ -123,11 +123,13 @@ export async function refreshTimeline(
   let pages = 1;
   // 限制最大翻页次数并要求游标严格递增，防止异常响应导致死循环。
   while (delta.has_more && pages < MAX_REFRESH_PAGES && delta.since_id > previousCursor) {
+    signal.throwIfAborted();
     previousCursor = delta.since_id;
     delta = await readTimeline(hours, limit, signal, types, { since_id: previousCursor });
     appended.push(...delta.records);
     pages += 1;
   }
+  if (delta.since_id < previousCursor) throw new Error('时间线游标已回退，请重新读取。');
   return mergeTimelinePages(latestCached() ?? initial, { ...delta, records: appended });
 }
 

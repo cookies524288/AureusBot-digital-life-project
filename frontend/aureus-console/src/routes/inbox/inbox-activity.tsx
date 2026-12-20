@@ -23,6 +23,7 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   const identity = conversationId(entry)
   const [online, setOnline] = useState(false)
   const [roundTyping, setRoundTyping] = useState<boolean | null>(null)
+  const [typingRevision, setTypingRevision] = useState(0)
   const [failureCount, setFailureCount] = useState(0)
   const scoped = new URLSearchParams({ conversation: JSON.stringify(entry.key) })
   const [activityKey, roundKey] = activityKeys(identity)
@@ -30,10 +31,10 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   const activity = useQuery({ queryKey: activityKey,
     queryFn: ({ signal }) => sample<TimelinePage & { background_images_running?: boolean }>(archivedPath, signal),
     refetchInterval: online ? false : 15_000 })
-  const typingQuery = useQuery({ queryKey: ['inbox', 'typing', identity], enabled: !online || roundTyping === null,
+  const typingQuery = useQuery({ queryKey: ['inbox', 'typing', identity, typingRevision], enabled: !online || roundTyping === null,
     queryFn: ({ signal }) => sample<{ typing: boolean }>(`/api/inbox/typing?${conversationScope(entry.key)}`, signal),
-    refetchInterval: online ? false : 1500, staleTime: 0 })
-  const typing = roundTyping ?? typingQuery.data?.typing ?? false
+    refetchInterval: online ? false : 1500, staleTime: 0, gcTime: 0 })
+  const typing = roundTyping ?? (!typingQuery.error && typingQuery.data?.typing === true)
   const sampleRound = typing || activity.data?.background_images_running === true
   const round = useQuery({ queryKey: roundKey, enabled: sampleRound, staleTime: 0,
     queryFn: ({ signal }) => sample<{ active: boolean; round: Parameters<typeof RoundFlow>[0]['live'] }>(`/api/live-round?${scoped}`, signal),
@@ -53,6 +54,10 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
       onConnection(connected) { setOnline(connected); if (!connected) setRoundTyping(null) },
       onEvent(event) {
         const data = event.data as { active?: boolean; conversation?: unknown } | undefined
+        if (event.topic === 'resync') {
+          setRoundTyping(null)
+          setTypingRevision(previous => previous + 1)
+        }
         if (event.topic === 'round') {
           setRoundTyping(data?.active === true && identity === scopeId(data.conversation))
           if (identity === scopeId(data?.conversation)) updates.refresh()

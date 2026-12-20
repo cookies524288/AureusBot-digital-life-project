@@ -70,6 +70,8 @@ For example, the overview obtains `signal` from its query function and requests 
 
 ## Live Events
 
+Login and reconnect adopt `GET /api/status.incremental_updates`. With incremental updates enabled, cached chat and timeline views use `since_id`. When disabled, cursor-free wakeups trigger a fresh latest window. QQ history also listens for `timeline.reply_delivered`. A timeline gap exceeding twenty pages continues in bounded groups toward a fixed snapshot cursor. If the cursor stops, the page exposes an explicit continuation. A resync resets typing overrides and starts fresh Web and scoped QQ reads even when the socket stays open. Later round events take precedence over those reads.
+
 `createConsoleLive()` manages `/ws?events=1`, opened after authentication. Pages call `useConsoleLive().subscribe({ onConnection, onEvent, onChat })` and invoke the unsubscribe function on unmount. Direct messages use `sendChat({ text, request_id })`; `accepted` returns `message_key`, followed later by `reply`, `notice`, or `error`. The connection layer handles structural validation, disconnection, keepalive, and reconnection.[Protocol](../../frontend/aureus-console/src/lib/ws.ts) · [Shell subscription](../../frontend/aureus-console/src/lib/console-live.ts)
 
 | `LiveEvent.topic` | Refresh scope |

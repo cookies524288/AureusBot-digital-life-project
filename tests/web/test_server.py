@@ -919,11 +919,35 @@ def test_chat_events_use_visible_delivery_cursor_only(tmp_path: Path, incrementa
                 {"id": last.id, "previous_id": first.id},
             ]
             if incremental
-            else []
+            else [{}, {}]
         )
         client = rig.client()
         login(client, GOOD)
         assert client.get("/api/status").json()["incremental_updates"] is incremental
+        second = rig.client()
+        login(second, GOOD)
+        seen.clear()
+        add_message(rig, "Synthetic second tab", ActorType.USER, "web")
+        [chat] = [e for e in seen if e.topic == TOPIC_CHAT]
+        assert ("id" in chat.data) is incremental
+        assert second.get("/api/history").json()[-1]["content"] == "Synthetic second tab"
+        seen.clear()
+        rig.timeline.append(
+            EVENT_REPLY_DELIVERED,
+            "Synthetic group",
+            ActorType.ME,
+            visibility=VisibilityScope.GROUP,
+            metadata={
+                "channel": "qq",
+                "message_type": "group",
+                "account_id": "bot",
+                "recipient_id": "chat",
+            },
+        )
+        [event] = [e for e in seen if e.topic == "timeline"]
+        assert event.data["event_type"] == EVENT_REPLY_DELIVERED
+        assert ("id" in event.data) is incremental
+        assert not any(e.topic == TOPIC_CHAT for e in seen)
     finally:
         rig.close()
 

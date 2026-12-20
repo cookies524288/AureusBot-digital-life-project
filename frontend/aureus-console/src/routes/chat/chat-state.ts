@@ -27,6 +27,7 @@ export type ChatSnapshot = {
   pending: PendingSend | null;
   failure: SendFailure | null;
   typing: boolean | null;
+  typingRevision: number;
   revision: number;
 };
 
@@ -54,7 +55,7 @@ export function mergeEntries(current: ChatEntry[], incoming: ChatEntry[], keep: 
 
 export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
   let snapshot: ChatSnapshot = {
-    connected: false, draft: '', entries: [], pending: null, failure: null, typing: null, revision: 0,
+    connected: false, draft: '', entries: [], pending: null, failure: null, typing: null, typingRevision: 0, revision: 0,
   };
   let requestId = 0;
   let draftRevision = 0;
@@ -150,7 +151,9 @@ export function createChatChannel(sendFrame: (message: ChatSend) => boolean) {
     },
     event(event: { topic: string; data?: unknown }) {
       if (!historyAllowed) return;
-      if (event.topic === 'chat' || event.topic === 'resync') invalidateHistory();
+      if (event.topic === 'chat') invalidateHistory();
+      if (event.topic === 'resync') update({ typing: null, typingRevision: snapshot.typingRevision + 1,
+        revision: snapshot.revision + 1 });
       if (event.topic === 'round' && event.data && typeof event.data === 'object' && 'active' in event.data) {
         update({ typing: event.data.active === true && 'web' in event.data && event.data.web === true });
       }

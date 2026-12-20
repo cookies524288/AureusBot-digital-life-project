@@ -24,6 +24,13 @@ let readyState: ReadyState = { mode: 'ready' }
 let botPronoun = DEFAULT_BOT_PRONOUN
 let pendingStatus: Promise<void> | undefined
 let generation = 0
+let incremental = true
+
+export function incrementalUpdates() { return incremental }
+
+export function adoptUpdateMode(status: SessionStatus) {
+  incremental = status.incremental_updates !== false
+}
 const listeners = new Set<() => void>()
 
 function setAuth(next: AuthState) {
@@ -65,6 +72,7 @@ export function updateBotPronoun(pronoun: string) {
 
 function resetSession(next: AuthState) {
   generation += 1
+  incremental = true
   pendingStatus = undefined
   botPronoun = DEFAULT_BOT_PRONOUN
   readyState = { mode: 'ready' }
@@ -94,6 +102,7 @@ export function refreshAuth() {
     } else if (response.data.must_change_password) {
       setAuth({ mode: 'change', mandatory: true })
     } else {
+      adoptUpdateMode(response.data)
       botPronoun = response.data.bot_pronoun || DEFAULT_BOT_PRONOUN
       readyState = {
         mode: 'ready',

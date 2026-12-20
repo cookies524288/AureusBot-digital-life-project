@@ -48,11 +48,12 @@ interface LiveCallbacks {
   onEvent: (event: LiveEvent) => void
   onStatus: (status: LiveStatus) => void
   onPasswordRequired: () => void
+  onReconnectStatus?: (status: SessionStatus) => void
   onConnection?: (connected: boolean) => void
   onChat?: (frame: ChatFrame) => void
 }
 
-export function connectLive({ onEvent, onStatus, onPasswordRequired, onConnection, onChat }: LiveCallbacks) {
+export function connectLive({ onEvent, onStatus, onPasswordRequired, onReconnectStatus, onConnection, onChat }: LiveCallbacks) {
   let socket: WebSocket | undefined
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined
   let watchdog: ReturnType<typeof setTimeout> | undefined
@@ -111,6 +112,7 @@ export function connectLive({ onEvent, onStatus, onPasswordRequired, onConnectio
         stop()
         onPasswordRequired()
       } else if (response.ok && response.data?.must_change_password === false) {
+        onReconnectStatus?.(response.data)
         openSocket()
       } else {
         scheduleReconnect()
