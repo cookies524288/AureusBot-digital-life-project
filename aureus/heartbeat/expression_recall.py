@@ -31,8 +31,9 @@ from aureus.memory.expression_index import (
     fingerprint,
     format_vector_expressions,
     rank_expressions,
+    usage_labels,
 )
-from aureus.memory.language_matching import LanguageEntry
+from aureus.memory.language_matching import LanguageEntry, expression_usage
 from aureus.organs import (
     LOCAL_EXPRESSION_EMBEDDING,
     CallPurpose,
@@ -148,6 +149,7 @@ class ExpressionRecall:
         recheck: Callable[[], Awaitable[None]] | None = None,
         selected_keys: list[str] | None = None,
         selected_entries: list[LanguageEntry] | None = None,
+        local_groups: dict[LanguageEntry, str] | None = None,
         context_hint: str = "",
         energy_tier: EnergyTier | None = None,
         model_preference: ModelPreference = ModelPreference.PREFERRED,
@@ -163,7 +165,15 @@ class ExpressionRecall:
         try:
             entries = await asyncio.to_thread(self._candidates, scope, avoid)
             indexed = await asyncio.to_thread(self._index.indexed, space, entries) if query else []
-            if len(indexed) < MIN_INDEXED_EXPRESSIONS or self.space != space:
+            if self.space != space:
+                return None
+            if len(indexed) < MIN_INDEXED_EXPRESSIONS:
+                # Use already indexed situations for ordinary recall without embedding the query.
+                if local_groups is not None and self._config.expression_clusters_enabled:
+                    labels = usage_labels(indexed)
+                    local_groups.update(
+                        (item.entry, labels[expression_usage(item.entry)]) for item in indexed
+                    )
                 return None
             if recheck is not None:
                 await recheck()
@@ -178,8 +188,16 @@ class ExpressionRecall:
             vector_limit = self._config.expression_vector_candidates
             pool_size = self._config.expression_rerank_pool_size if use_reranker else vector_limit
             vectors_by_key = {item.entry.entry_key: item.vector for item in indexed}
+            usage_draws: dict[str, LanguageEntry] | None = (
+                {} if self._config.expression_clusters_enabled else None
+            )
             ordered = await asyncio.to_thread(
-                rank_expressions, indexed, vector, pool_size, rerank_pool=use_reranker
+                rank_expressions,
+                indexed,
+                vector,
+                pool_size,
+                rerank_pool=use_reranker,
+                usage_draws=usage_draws,
             )
             current = {entry.entry_key: fingerprint(entry) for entry in entries}
             if (
@@ -213,7 +231,7 @@ class ExpressionRecall:
                     # MMR 的排列依赖候选上限。不同上限可能产生不同的前缀（D293）。
                     if vector_limit != pool_size:
                         ordered = await asyncio.to_thread(
-                            rank_expressions, indexed, vector, vector_limit
+                            rank_expressions, indexed, vector, vector_limit, usage_draws=usage_draws
                         )
                     eligible = ordered
                 if recheck is not None:

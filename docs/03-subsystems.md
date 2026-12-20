@@ -58,7 +58,7 @@
   - None of the three layers requires approval (D81 supersedes D22); accepted changes take effect immediately and are auditable and reversible; all previous versions are retained (D62);
   - At most one layer may change per night; the same layer may change only once in seven days; similarity between old and new text must be at least 0.7 (D81, item 5);
   - A change must cite a verifiable experience supplied to the review. Preserve the distinction between Timeline records and inbox originals (D360, D419).
-  - Default material includes the user's private conversations and eligible self records. D296 permits the maintainer to opt into diary background and explicitly allowlisted high-affinity friend DMs. D438 requires relevant independent evidence for each change. Group messages and untrusted web content remain ineligible. Use confirmed reply segments and recheck the eligible inbox originals before adopting a suggestion.
+  - Default material includes the user's private conversations and eligible self records. D296 permits the maintainer to opt into diary background and explicitly allowlisted high-affinity friend DMs. Under D438 and D450, diary and reflection background can help interpret an experience. Neither counts as independent support. Require relevant primary evidence and an independent judgment for each change. Group messages and untrusted web content remain ineligible. Use confirmed reply segments and recheck the eligible inbox originals before adopting a suggestion.
   - It must not conflict with immutable personality: this is written in the prompt and cannot be checked by code, so the user can revert it if needed;
 - Record every change as a timeline entry ("I changed: … because …"). The user can view history in the observatory, revert through web settings or the command line (`aureus persona --revert`), and lock a layer in `identity.toml`;
 - The user's personal settings are stored in `config/identity.toml`, which is not in git; the repository contains only the template `config/identity.example.toml`.
@@ -173,6 +173,8 @@
 
 **Rules**:
 
+- Under [D444–D446](10-decisions.md), later permission changes preserve acquired memories. Stopping consolidation or extraction leaves valid acquired material eligible for retrieval. Conversation mute governs automatic replies. Admitted experience can still inform reflection directly and through summaries. Keep checks on new access, corrections and withdrawal.
+- D447 allows automatic exact deduplication while keeping different meanings and use cases intact. D451 groups interchangeable expressions by use and samples one valid member per selected group. Preserve the variants for later turns. See [R27](tasks/R27.md) and [R28](tasks/R28.md).
 - Every memory is traceable to its source record in the inbox, timeline or imported knowledge.
 - Distinguish "experienced firsthand," "reported by someone else," and "inferred by me"; inferences are not treated as facts;
 - Under D89, Aureus shares one memory store. A single retrieval can associate experiences involving the same person or event on any channel; records preserve the original speaker, time, and evidence. The current conversation address is held by the channel, and outgoing messages pass through the safety gateway.
@@ -190,6 +192,8 @@ Under [D401](https://github.com/cookies524288/AureusBot-digital-life-project/blo
 **In one sentence**: One record for each person it knows, regardless of which platform they use.
 
 **Responsibilities**: Person records; mapping platform accounts to people; relationship impressions; user identity.
+
+D448 withholds affected automatic profiles from current context while superseded evidence is being replaced. Preserve human overrides, history and rollback. D449 permits relevant, recent and supported observations about other people as context for tone. These observations do not update personal affinity or proactive contact priorities.
 
 **Details**: [05-people.md](05-people.md).
 

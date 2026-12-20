@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 
 from aureus.attention.focus_memory import FocusMemory
-from aureus.common import ManualClock
+from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat.conversation_round import _Heard
 from aureus.heartbeat.heartbeat_rounds import is_focus_rule_record
+from aureus.heartbeat.navigation_context import lobby_context
 from aureus.heartbeat.perception import MessageComponent, MessageRoute, Perception, TrustLevel
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.organs.topology import BUILTIN_ORGANS, resolve_task_organ
@@ -19,6 +20,51 @@ from aureus.timeline.focus_memory import FocusMemoryStore
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
+
+
+def _curated_ids(text: str) -> list[int]:
+    data, _ = json.JSONDecoder().raw_decode(text, text.index('{"精选消息":'))
+    return [row["record_id"] for row in data["精选消息"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capacity", [20, 50, 250, 300])
+@pytest.mark.parametrize("extra", [-1, 1])
+async def test_curated_capacity(tmp_path: Path, capacity: int, extra: int) -> None:
+    config = HeartbeatConfig(working_memory_capacity=capacity, working_memory_retain=10)
+    rig = make_rig([], tmp_path, None, enabled=False, config=config)
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    try:
+        records = [
+            rig.timeline.append("message", f"item {n}", ActorType.USER)
+            for n in range(capacity + extra)
+        ]
+        hidden = rig.timeline.append("tool_called", "hidden", ActorType.ME)
+        await heart._focus_memory.record_rule_items(
+            [*records, hidden], reason="test", scope_label="room", now=NOW
+        )
+        expected = [record.id for record in records[-capacity:]]
+        assert _curated_ids((await lobby_context(heart, NOW))[1]) == expected
+        assert heart.submit(
+            Perception(
+                "web", "local", "本轮问题", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+            )
+        )
+        await heart.beat()
+        await heart.wait_for_thought()
+        seen = {
+            req.organ_id: _curated_ids(
+                "\n".join([req.system_context, *(t for _, t in req.preceding_messages), req.prompt])
+            )
+            for req in rig.organs.requests
+            if req.organ_id in {"planner", "replyer"}
+        }
+        assert seen == {"planner": expected, "replyer": expected}
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
 
 
 def test_focus_route_uses_first_configured_organ() -> None:
@@ -164,7 +210,7 @@ async def test_focus_compaction_cools_down_after_empty_summary_and_serializes_ca
     timeline.open()
     store = FocusMemoryStore(path)
     store.open()
-    focus = FocusMemory(store, timeline)
+    focus = FocusMemory(store, timeline, capacity=3)
     try:
         records = [
             timeline.append("message", f"原文 {index}", ActorType.USER) for index in range(4)
@@ -189,6 +235,11 @@ async def test_focus_compaction_cools_down_after_empty_summary_and_serializes_ca
         )
         try:
             await asyncio.wait_for(entered.wait(), timeout=10)
+            focus.set_nightly_reflection("transient note")
+            summary, context = await focus.context()
+            assert "transient note" in summary
+            assert _curated_ids(context) == [row.id for row in records[-3:]]
+            assert len(store.items()) == len(records)
         finally:
             release.set()
             await asyncio.gather(first, second)
@@ -196,6 +247,16 @@ async def test_focus_compaction_cools_down_after_empty_summary_and_serializes_ca
         assert len(store.items(10)) == len(records)
         await focus.compact(3, 1, NOW, empty_summary, ModelPreference.PREFERRED)
         assert calls == 1
+        focus.set_nightly_reflection("")
+
+        async def success(request: OrganRequest) -> OrganResponse:
+            assert "transient note" not in request.prompt
+            return OrganResponse(request.organ_id, "recovered")
+
+        await focus.compact(3, 1, NOW + timedelta(minutes=5), success, ModelPreference.PREFERRED)
+        summary, context = await focus.context()
+        assert summary == "recovered"
+        assert _curated_ids(context) == [row.id for row in records[2:]]
     finally:
         timeline.close()
 

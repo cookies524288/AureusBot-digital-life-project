@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from aureus.common import Clock, LanguageConfig
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.heartbeat.emoji_recognition import (
     build_emoji_analysis_request,
@@ -18,6 +19,7 @@ from aureus.heartbeat.emoji_recognition import (
     prepare_emoji_image,
 )
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, record_source_kind
+from aureus.heartbeat.inbox_queries import authored_text, has_embedded_quotation
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.identity import Identity
 from aureus.memory import EmojiStore, ExpressionVectorIndex, LanguageKind, LanguageStore
@@ -35,6 +37,13 @@ from aureus.timeline import (
 
 CURATION_REPORT_ITEM_LIMIT = 200
 CURATION_MESSAGE_LIMIT = 500
+
+
+async def maintenance_thread[T, **P](
+    function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T:
+    """Drain started work before a cancelled maintenance task can be scheduled again."""
+    return await wait_for_cleanup(asyncio.create_task(asyncio.to_thread(function, *args, **kwargs)))
 
 
 def _group_route(record: TimelineRecord) -> ConversationKey | None:
@@ -100,7 +109,18 @@ class LanguageCuration:
                 is not None
             )
 
-    def _persist(self, report: CurationReport) -> None:
+    def _rotate(self, entries: list[LanguageEntry], kind: LanguageKind) -> list[LanguageEntry]:
+        """Resume by stable key even when the previous member has left the pool."""
+        if not entries:
+            return []
+        cursor = self.store.review_cursor(kind)
+        ordered = sorted(entries, key=lambda entry: entry.entry_key)
+        if not cursor:
+            return ordered
+        pivot = next((i for i, entry in enumerate(ordered) if entry.entry_key > cursor), 0)
+        return ordered[pivot:] + ordered[:pivot]
+
+    def _persist(self, report: CurationReport, cursor: str | None = None) -> None:
         with write_transaction(
             self.store.database_path, operation="memory.curation_report"
         ) as conn:
@@ -119,6 +139,11 @@ class LanguageCuration:
                     report.recorded_at,
                 ),
             )
+
+            if cursor is not None:
+                self.store.advance_review(
+                    conn, LanguageKind(report.kind), cursor, report.recorded_at
+                )
 
     def _duplicates(self, entries: list[LanguageEntry]) -> dict[str, LanguageEntry]:
         if self.index is None or self.space is None:
@@ -146,9 +171,9 @@ class LanguageCuration:
                 survivors.append(item)
         return duplicates
 
-    async def _persona_rejects(self, entries: list[LanguageEntry]) -> set[str]:
+    async def _persona_rejects(self, entries: list[LanguageEntry]) -> set[str] | None:
         if not entries or not self.has_judge:
-            return set()
+            return None
         identity = self.identity().persona
         data = json.dumps(
             {
@@ -185,10 +210,10 @@ class LanguageCuration:
                 or not isinstance(rejected, list)
                 or not all(type(index) is int and 0 <= index < len(entries) for index in rejected)
             ):
-                return set()
+                return None
             return {entries[index].entry_key for index in rejected}
         except (OrganCallError, CallRejectedError, KeyError, TypeError, ValueError):
-            return set()
+            return None
 
     def _human_group_message(self, record: TimelineRecord) -> bool:
         return (
@@ -256,8 +281,21 @@ class LanguageCuration:
                         continue
                     record = inbox_message_to_record(message)
                 if record is not None and self._human_group_message(record):
+                    route = _group_route(record)
+                    if route is not None and not self.store.learning_source_allowed(
+                        route.language_scope_key()
+                    ):
+                        continue
                     groups.setdefault(entry, []).append(record)
         return groups
+
+    def _current(self, entries: list[LanguageEntry]) -> bool:
+        """Reopen eligibility inside the writer lock, including a potential survivor."""
+        groups = self._group_sources(entries)
+        return all(
+            entry.evidence_ids and len(groups.get(entry.entry_key, ())) == len(entry.evidence_ids)
+            for entry in entries
+        )
 
     def _entries(self) -> list[LanguageEntry]:
         candidates = [
@@ -281,7 +319,9 @@ class LanguageCuration:
     ) -> list[TimelineRecord]:
         if source == "inbox" and self.inbox is not None:
             records = [
-                inbox_message_to_record(message)
+                inbox_message_to_record(message).model_copy(
+                    update={"content": authored_text(message.perception)}
+                )
                 for message in self.inbox.list_messages(route, limit=CURATION_MESSAGE_LIMIT)
                 if message.direction == "incoming"
             ]
@@ -309,7 +349,13 @@ class LanguageCuration:
             if cutoff <= record.timestamp <= now
             and _group_route(record) == route
             and self._human_group_message(record)
-            and (source == "inbox" or "inbox_message_id" not in record.metadata)
+            and (
+                source == "inbox"
+                or (
+                    "inbox_message_id" not in record.metadata
+                    and not has_embedded_quotation(record.content)
+                )
+            )
         ]
 
     def _jargon_rechecks(self) -> None:
@@ -333,7 +379,7 @@ class LanguageCuration:
         ]
         groups = self._group_sources(entries)
         recent: dict[tuple[ConversationKey, str], list[TimelineRecord]] = {}
-        for entry in entries:
+        for entry in self._rotate(entries, LanguageKind.JARGON):
             routes = {
                 (route, record_source_kind(record))
                 for record in groups.get(entry.entry_key, [])
@@ -357,9 +403,9 @@ class LanguageCuration:
             return
         report = CurationReport(
             uuid4().hex,
-            self.config.curation_mode,
+            self._review_mode,
             "jargon",
-            len(results),
+            len(entries),
             0,
             0,
             0,
@@ -380,7 +426,7 @@ class LanguageCuration:
                     evidence_count=excluded.evidence_count, passed=excluded.passed""",
                     ((key, now.isoformat(), count, passed) for key, count, passed in results),
                 )
-        self._persist(report)
+        self._persist(report, results[-1][0])
 
     def _emoji_duplicates(self, emoji: EmojiStore) -> list[tuple[str, str]]:
         if self.emoji_space is None:
@@ -419,26 +465,28 @@ class LanguageCuration:
         emoji = self.emoji
         if emoji is None:
             return
-        pairs = await asyncio.to_thread(self._emoji_duplicates, emoji)
-        mode = self.config.curation_mode
+        pairs = await maintenance_thread(self._emoji_duplicates, emoji)
+        mode = self._review_mode
         details = []
         for digest, keep in pairs:
-            if mode == "report" or await asyncio.to_thread(
+            if mode == "report" or await maintenance_thread(
                 emoji.unregister_curation_duplicate, digest
             ):
                 details.append({"key": digest, "keep": keep, "reason": "duplicate"})
         merged = len(details)
-        entries = await asyncio.to_thread(
+        entries = await maintenance_thread(
             emoji.iter_missing_emotion, min(10, self.config.cleanup_batch_limit)
         )
         for entry in entries if self.has_vision else ():
             if entry.digest is None:
                 continue
-            data = await asyncio.to_thread(emoji.read_label_media, entry.digest)
+            data = await maintenance_thread(emoji.read_label_media, entry.digest)
             if not data or not (mime := emoji_media_type(data)):
                 continue
             try:
-                kind, payload, media_type = await asyncio.to_thread(prepare_emoji_image, data, mime)
+                kind, payload, media_type = await maintenance_thread(
+                    prepare_emoji_image, data, mime
+                )
                 request = build_emoji_analysis_request(kind, data=payload, mime=media_type)
                 response = await self.call(request)
                 tags = parse_grouped_tags(response.suggestion)
@@ -448,7 +496,7 @@ class LanguageCuration:
                 continue
             content, emotion = "、".join(tags.content), "、".join(tags.emotion)
             description = f"画面：{content}｜情绪：{emotion}｜适用场景：表达{emotion}时"
-            if mode == "report" or await asyncio.to_thread(
+            if mode == "report" or await maintenance_thread(
                 emoji.fill_missing_tags,
                 entry.digest,
                 tags,
@@ -458,7 +506,7 @@ class LanguageCuration:
                     {"key": entry.digest, "reason": "enriched", "description": description}
                 )
         if details:
-            await asyncio.to_thread(
+            await maintenance_thread(
                 self._persist,
                 CurationReport(
                     uuid4().hex,
@@ -474,16 +522,118 @@ class LanguageCuration:
                 ),
             )
 
+    @property
+    def _review_mode(self) -> Literal["report", "apply"]:
+        return "apply" if self.config.curation_mode == "apply" else "report"
+
+    def _exact_cleanup(self) -> int:
+        """D447. Each accepted exact pair keeps both records and their evidence."""
+        total = 0
+        for kind in LanguageKind:
+            candidates = [
+                item
+                for item in self.store.entries(kind)
+                if item.entry_key.startswith(('["observed",', "online:"))
+                and item.original is None
+                and item.evidence_ids
+                and item.detail.strip()
+            ]
+            keepers: dict[tuple[str, str, str | None, tuple[str, ...]], LanguageEntry] = {}
+            details = []
+            for entry in sorted(candidates, key=lambda item: (-item.count, item.entry_key)):
+                key = (
+                    entry.text.strip(),
+                    entry.detail.strip(),
+                    entry.restricted_scope,
+                    entry.scope_keys,
+                )
+                keeper = keepers.setdefault(key, entry)
+                if entry is keeper:
+                    continue
+                if self.store.curate_expression(entry, keeper, kind=kind, current=self._current):
+                    details.append(
+                        {"reason": "exact", "key": entry.entry_key, "keep": keeper.entry_key}
+                    )
+                    total += 1
+                    if entry.entry_key.startswith('["observed",') and keeper.entry_key.startswith(
+                        '["observed",'
+                    ):
+                        updated = next(
+                            (
+                                item
+                                for item in self.store.entries(kind)
+                                if item.entry_key == keeper.entry_key
+                            ),
+                            None,
+                        )
+                        if updated is not None and (updated.text, updated.detail) == (
+                            keeper.text,
+                            keeper.detail,
+                        ):
+                            keepers[key] = updated
+                    if total >= self.config.cleanup_batch_limit:
+                        break
+            if details:
+                self._persist(
+                    CurationReport(
+                        uuid4().hex,
+                        "apply",
+                        "expression" if kind is LanguageKind.EXPRESSION else "jargon",
+                        len(candidates),
+                        len(details),
+                        len(details),
+                        0,
+                        0,
+                        tuple(details[:CURATION_REPORT_ITEM_LIMIT]),
+                        self.clock.now().isoformat(),
+                    )
+                )
+            if total >= self.config.cleanup_batch_limit:
+                break
+        return total
+
+    def _report_unused(self) -> None:
+        now = self.clock.now()
+        for kind in LanguageKind:
+            unused = self.store.unused_candidates(
+                kind, min(self.config.cleanup_batch_limit, CURATION_REPORT_ITEM_LIMIT), now
+            )
+            if unused:
+                self._persist(
+                    CurationReport(
+                        uuid4().hex,
+                        "report",
+                        "expression" if kind is LanguageKind.EXPRESSION else "jargon",
+                        len(unused),
+                        0,
+                        len(unused),
+                        0,
+                        0,
+                        tuple({"key": key, "reason": "unused"} for key in unused),
+                        now.isoformat(),
+                    )
+                )
+
     async def run(self) -> tuple[int, int]:
         """汇报完整表达检查，应用仅处理未人工维护的本地学习条目。"""
-        if not self.config.curation_enabled or not await asyncio.to_thread(self._available):
+        if not await maintenance_thread(self._available):
             return 0, 0
-        entries = await asyncio.to_thread(self._entries)
-        duplicates = await asyncio.to_thread(self._duplicates, entries)
-        rejected = await self._persona_rejects(entries[-self.config.cleanup_batch_limit :])
+        exact = 0
+        if self.config.curation_mode == "exact":
+            exact = await maintenance_thread(self._exact_cleanup)
+        if not self.config.curation_enabled:
+            return exact, exact
+        await maintenance_thread(self._report_unused)
+        entries = await maintenance_thread(self._entries)
+        duplicates = await maintenance_thread(self._duplicates, entries)
+        review = (await maintenance_thread(self._rotate, entries, LanguageKind.EXPRESSION))[
+            : self.config.cleanup_batch_limit
+        ]
+        verdict = await self._persona_rejects(review)
+        rejected = verdict or set()
         details = []
         merged = disabled = 0
-        mode = self.config.curation_mode
+        mode = self._review_mode
         keep_cache: dict[str, LanguageEntry] = {}
         for entry in entries:
             keeper = duplicates.get(entry.entry_key)
@@ -496,7 +646,9 @@ class LanguageCuration:
             if keeper is not None:
                 keeper = keep_cache.get(keeper.entry_key, keeper)
             if mode == "apply":
-                changed = await asyncio.to_thread(self.store.curate_expression, entry, keeper)
+                changed = await maintenance_thread(
+                    self.store.curate_expression, entry, keeper, current=self._current
+                )
                 if not changed:
                     continue
             merged += int(keeper is not None)
@@ -509,7 +661,7 @@ class LanguageCuration:
                 }
             )
             if keeper is not None and mode == "apply":
-                current = await asyncio.to_thread(self.store.expression_pool)
+                current = await maintenance_thread(self.store.expression_pool)
                 keep_cache.update(
                     (item.entry_key, item) for item in current if item.entry_key == keeper.entry_key
                 )
@@ -521,11 +673,12 @@ class LanguageCuration:
             merged,
             disabled,
             0,
-            0,
+            len(review) if verdict is not None else 0,
             tuple(details),
             self.clock.now().isoformat(),
         )
-        await asyncio.to_thread(self._persist, report)
-        await asyncio.to_thread(self._jargon_rechecks)
+        cursor = review[-1].entry_key if verdict is not None else None
+        await maintenance_thread(self._persist, report, cursor)
+        await maintenance_thread(self._jargon_rechecks)
         await self._curate_emoji()
-        return (merged, disabled) if mode == "apply" else (0, 0)
+        return (merged, disabled) if mode == "apply" else (exact, exact)

@@ -6,9 +6,10 @@
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from random import choice
 from typing import Literal
 
 from aureus.common.language_prompts import (
@@ -173,12 +174,47 @@ def _terms(text: str) -> set[str]:
     return terms
 
 
+def expression_usage(entry: LanguageEntry) -> str:
+    """D451. Classify by the recorded situation, never by the style alone."""
+    situation = normalize(entry.detail).strip("。！？!?.,，；; ")
+    if situation.endswith("的时候"):
+        situation = situation.removeprefix("当").removesuffix("的时候").strip()
+    elif situation.startswith("当") and situation.endswith("时"):
+        situation = situation[1:-1].strip()
+    return situation or entry.entry_key or entry.text
+
+
+def usage_member(entries: list[LanguageEntry]) -> LanguageEntry:
+    """Draw once from the currently eligible styles for a single situation."""
+    return choice(entries) if len(entries) > 1 else entries[0]
+
+
+def draw_expressions(
+    ranked: Iterable[LanguageEntry], limit: int, local_groups: Mapping[LanguageEntry, str] | None
+) -> list[LanguageEntry]:
+    """Use the best-ranked match to order each usage, then draw one actual reference."""
+    groups: dict[str, list[LanguageEntry]] = {}
+    entries = list(ranked)
+    labels = {
+        expression_usage(entry): local_groups[entry]
+        for entry in entries
+        if local_groups and entry in local_groups
+    }
+    for entry in entries:
+        usage = expression_usage(entry)
+        groups.setdefault(labels.get(usage, usage), []).append(entry)
+    return [usage_member(group) for group in list(groups.values())[:limit]]
+
+
 def select_expressions(
     entries: Sequence[LanguageEntry],
     topic: str,
     intent: str,
     avoid: tuple[str, ...],
     speaker: str | None,
+    *,
+    clustered: bool = False,
+    local_groups: Mapping[LanguageEntry, str] | None = None,
 ) -> list[LanguageEntry]:
     """按话题、回复意图和已观察的说话人选取表达。"""
     topic_terms, intent_terms = _terms(topic), _terms(intent)
@@ -195,7 +231,10 @@ def select_expressions(
             score = topic_hits * 2 + intent_hits
             ranked.append((score, int(speaker is not None and speaker in entry.speakers), entry))
     ranked.sort(key=lambda match: (-match[0], -match[1], -match[2].count, match[2].text))
-    return _deduplicate(entry for _, _, entry in ranked)[:MAX_EXPRESSION_MATCHES]
+    distinct = _deduplicate(entry for _, _, entry in ranked)
+    if clustered:
+        return draw_expressions(distinct, MAX_EXPRESSION_MATCHES, local_groups)
+    return distinct[:MAX_EXPRESSION_MATCHES]
 
 
 def format_language(entries: Sequence[LanguageEntry], *, jargon: bool) -> str:

@@ -215,7 +215,7 @@ class MemoryConfig(BaseModel):
         meta_field(
             "后台记忆整理",
             "空闲时整理积压记忆。夜间照常整理，白天每次一批，成功后至少间隔 1 小时，"
-            "重启不重置。关闭睡眠节律时沿用白天规则。",
+            "重启不重置。关闭睡眠节律时沿用白天规则。停止整理后仍能召回已有的有效记忆。",
             "memory",
             order=232,
         ),
@@ -243,7 +243,7 @@ class MemoryConfig(BaseModel):
         bool,
         meta_field(
             "整理时提取记忆要点",
-            "开启后台记忆整理后，是否再用总结器官提取事实或关系。",
+            "开启后台记忆整理后，是否再用总结器官提取事实或关系。关闭后已有的有效事实和摘要仍可召回。",
             "memory",
             order=235,
         ),
@@ -315,17 +315,36 @@ class LanguageConfig(BaseModel):
             order=236,
         ),
     ] = True
+    expression_clusters_enabled: Annotated[
+        bool,
+        meta_field(
+            "按表达方式簇召回",
+            "将相同使用情景的不同说法归为一簇。普通和向量召回时，每个相关簇随机取一条可用表达。"
+            "关闭后按单条召回。网页展示仍需逐条授权。",
+            "language",
+            order=236,
+        ),
+    ] = True
     cleanup_enabled: Annotated[
         bool,
         meta_field(
             "定期整理学习条目",
-            "合并重复表达与黑话，停用无释义且从未进入回复参考的学习条目；不删除，可恢复。",
+            "默认仅合并用法和内容完全相同的表达与黑话，保留原件可恢复。相似、人设和闲置问题只建议。",
             "language",
             order=67,
         ),
     ] = True
     curation_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
-    curation_mode: Annotated[Literal["report", "apply"], FILE_ONLY_FIELD] = "report"
+    curation_mode: Annotated[
+        Literal["exact", "report", "apply"],
+        meta_field(
+            "学习整理方式",
+            "exact 仅自动合并完全重复项；report 仅生成建议；"
+            "apply 允许额外执行相似表达合并、人设筛选、黑话复核和表情整理。",
+            "language",
+            order=70,
+        ),
+    ] = "exact"
     curation_expression_similarity: Annotated[float, FILE_ONLY_FIELD] = Field(
         default=0.92, ge=0.7, le=0.99
     )
@@ -350,7 +369,7 @@ class LanguageConfig(BaseModel):
         int,
         meta_field(
             "每批学习整理上限",
-            "每次维护最多停用的条目总数，由表达和黑话共享，余下留到后续批次。",
+            "每次自动合并完全重复项的总上限，也是每类轮换复核的批次上限。",
             "language",
             order=69,
         ),

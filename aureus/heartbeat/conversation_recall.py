@@ -35,12 +35,13 @@ from aureus.heartbeat.heuristic_recall import (
     format_brief_profiles,
     format_heuristic_recall,
 )
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
 from aureus.heartbeat.planning import Plan
-from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords
+from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords, impression_keywords
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.tool_result_store import MemoryToolText
 from aureus.memory import MemoryHit, MemoryIndex
@@ -252,7 +253,7 @@ class ConversationRecall:
                 words,
                 records,
                 key,
-                tuple(record.id for record in records),
+                tuple(record.id for record in records if record_source_kind(record) == "timeline"),
                 summary_scope,
                 legacy_user_extractions,
                 impression=impression,
@@ -479,6 +480,7 @@ class ConversationRecall:
     ) -> str:
         if self._capabilities._language is None or not self._can_recall_language():
             return ""
+        local_groups: dict[LanguageEntry, str] = {}
         if self._capabilities.expression_recall is not None:
             vector_reference = await self._capabilities.expression_recall.reference(
                 plan,
@@ -486,6 +488,7 @@ class ConversationRecall:
                 recheck=lambda: self._require_current_recall(job, recall),
                 selected_keys=selected_keys,
                 selected_entries=recall.expressions,
+                local_groups=local_groups,
                 context_hint="\n".join(
                     entry.text
                     for entry in self._feedback._recent_monologues(plan, job.session_scope)
@@ -504,6 +507,8 @@ class ConversationRecall:
                 intent,
                 plan.expression_avoid,
                 speaker_key(job.messages[-1]),
+                clustered=self._language_config.expression_clusters_enabled,
+                local_groups=local_groups,
                 conversation_key=job.language_scope_key,
                 selected_keys=selected_keys,
                 selected_entries=recall.expressions,
@@ -518,13 +523,14 @@ class ConversationRecall:
         if not originals:
             return None
         key = job.recall_key
-        ids = tuple(sorted({record.id for record in originals}))
+        origins = tuple(sorted({(record.id, record_source_kind(record)) for record in originals}))
+        ids = tuple(identifier for identifier, _ in origins)
         words = heuristic_keywords(originals)
         if key is not None:
             if not self._route_allowed_for_recall(key):
                 self.heuristic_prefetch.cancel(key)
                 return None
-            started = self.heuristic_prefetch.has(key, ids)
+            started = self.heuristic_prefetch.has(key, ids, origins=origins)
             result = self.heuristic_prefetch.take_ready(key, ids) if started else None
             if result is None and started:
                 if self.heuristic_prefetch.has(key, ids):
@@ -640,9 +646,12 @@ class ConversationRecall:
             )
             # D373：先取较宽的候选池，再按遗忘权重和最终配额裁剪。
             pool_size = limit * 3
+            literal = (
+                tuple(dict.fromkeys((*words, *impression_keywords(query)))) if query else words
+            )
             sparse_search = asyncio.to_thread(
                 self._memory.search,
-                words,
+                literal,
                 history_ids,
                 pool_size,
                 apply_retention=False,

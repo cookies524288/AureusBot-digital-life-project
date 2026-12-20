@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import groupby
 from sqlite3 import Connection, Cursor, Row
@@ -16,7 +16,11 @@ from aureus.memory.summary_protocol import (
     SummaryEvidence,
     SummaryScope,
     SummaryWindow,
+    claim_subject,
+    correction_parts,
     new_fact_delta,
+    resolve_corrections,
+    shared_subject,
     validate_delta,
 )
 
@@ -112,7 +116,7 @@ def authorized_summary_scopes(connection: Connection, allows: ScopeCheck) -> set
 
 
 _RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded_at,
-    delta.relations, delta.summary,
+    delta.relations, delta.entities, delta.summary,
     edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
     coalesce(edit.is_removed, 0) AS is_removed,
     coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed,
@@ -521,6 +525,28 @@ def _facts(connection: Connection, scope: SummaryScope, limit: int = -1) -> Curs
     )
 
 
+def _subject(row: Row) -> str:
+    if row["sender_id"]:
+        return ""
+    return shared_subject(
+        row["text"],
+        row["value"],
+        json.loads(row["entities"]),
+        ((edge["subject"], edge["object"]) for edge in json.loads(row["relations"])),
+    )
+
+
+def _previous_fact(row: Row) -> PreviousFact:
+    return PreviousFact(
+        row["id"],
+        row["edited_content"] or row["text"],
+        row["sender_id"],
+        row["predicate"],
+        row["edited_content"] or row["value"],
+        _subject(row),
+    )
+
+
 def previous_summary(
     connection: Connection, scope: SummaryScope, check: EvidenceCheck
 ) -> tuple[tuple[str, ...], tuple[PreviousFact, ...]]:
@@ -531,12 +557,13 @@ def previous_summary(
         LEFT JOIN memory_edits de ON de.kind='summary_delta' AND de.entry_id=delta.id
         WHERE delta.route=? AND delta.visibility=?
           AND coalesce(de.is_enabled, 1) AND NOT coalesce(de.is_removed, 0)
+          AND NOT coalesce(de.is_bundle_removed, 0)
         AND NOT EXISTS (
             SELECT 1 FROM memory_summary_facts fact
             LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id
             WHERE fact.delta_id=delta.id AND (fact.superseded_by IS NOT NULL
                 OR NOT coalesce(edit.is_enabled, 1) OR coalesce(edit.is_removed, 0)
-                OR edit.edited_content IS NOT NULL)
+                OR coalesce(edit.is_bundle_removed, 0) OR edit.edited_content IS NOT NULL)
         ) ORDER BY delta.id DESC LIMIT ?""",
         (*scope, _REFERENCE_LIMIT),
     ).fetchall()
@@ -549,16 +576,11 @@ def previous_summary(
             summaries.append(delta["summary"])
     # 修正过的事实以修订正文进入参考，值也取修订正文，不把旧值交回总结器（3.15 自检）。
     facts = [
-        PreviousFact(
-            row["id"],
-            row["edited_content"] or row["text"],
-            row["sender_id"],
-            row["predicate"],
-            row["edited_content"] or row["value"],
-        )
+        _previous_fact(row)
         for row in _facts(connection, scope, _REFERENCE_LIMIT)
         if row["is_enabled"]
         and not row["is_removed"]
+        and not row["is_bundle_removed"]
         and _source_exists(connection, scope, row, check)
     ]
     return tuple(summaries), tuple(facts)
@@ -642,7 +664,8 @@ def _repeated_facts(
 ) -> set[str]:
     """Check every proposed identity beyond the limited model reference window."""
     proposals = {
-        (fact.claim_owner, fact.predicate, fact.value): fact.fact_id for fact in delta.facts
+        (fact.claim_owner, fact.predicate, fact.value, claim_subject(fact, delta)): fact.fact_id
+        for fact in delta.facts
     }
     slots = ",".join("(?,?,?)" for _ in proposals)
     # Suppression and manual edits survive loss of evidence. Otherwise a genuinely
@@ -651,17 +674,54 @@ def _repeated_facts(
         _RESOURCE_ROWS
         + f""" WHERE delta.route=? AND delta.visibility=? AND fact.superseded_by IS NULL
               AND (fact.sender_id, fact.predicate, fact.value) IN ({slots})""",
-        (*scope, *(part for claim in proposals for part in claim)),
+        (*scope, *(part for claim in proposals for part in claim[:3])),
     )
     return {
-        proposals[row["sender_id"], row["predicate"], row["value"]]
+        identifier
         for row in rows
-        if not row["is_enabled"]
-        or row["is_removed"]
-        or row["is_bundle_removed"]
-        or row["edited_content"] is not None
-        or _source_exists(connection, scope, row, check)
+        if (
+            identifier := proposals.get(
+                (row["sender_id"], row["predicate"], row["value"], _subject(row))
+            )
+        )
+        is not None
+        and (
+            not row["is_enabled"]
+            or row["is_removed"]
+            or row["is_bundle_removed"]
+            or row["edited_content"] is not None
+            or _source_exists(connection, scope, row, check)
+        )
     }
+
+
+def _correction_history(
+    connection: Connection,
+    window: SummaryWindow,
+    delta: SummaryDelta,
+    changes: dict[str, tuple[str, ...]],
+    check: EvidenceCheck,
+) -> SummaryWindow:
+    """Expand local validation only. Do not expose older facts in the prompt."""
+    pairs = {(fact.claim_owner, fact.predicate) for fact in delta.facts if fact.fact_id in changes}
+    slots = ",".join("(?,?)" for _ in pairs)
+    rows = connection.execute(
+        _RESOURCE_ROWS
+        + f""" WHERE delta.route=? AND delta.visibility=? AND fact.superseded_by IS NULL
+              AND (fact.sender_id, fact.predicate) IN ({slots})""",
+        (*window.scope, *(part for pair in pairs for part in pair)),
+    )
+    known = {item.identifier for item in window.previous_facts}
+    history = tuple(
+        _previous_fact(row)
+        for row in rows
+        if row["id"] not in known
+        and row["is_enabled"]
+        and not row["is_removed"]
+        and not row["is_bundle_removed"]
+        and _source_exists(connection, window.scope, row, check)
+    )
+    return replace(window, previous_facts=window.previous_facts + history)
 
 
 def save_summary(
@@ -686,6 +746,14 @@ def save_summary(
     if (summary, previous_facts) != (window.previous_summaries, window.previous_facts):
         return None
     entity_groups = validate_delta(delta, window)
+    if changes := correction_parts(delta, window):
+        window = _correction_history(connection, window, delta, changes, check_evidence)
+        try:
+            delta = resolve_corrections(delta, window, changes)
+            entity_groups = validate_delta(delta, window)
+        except ValueError:
+            # A conflict discovered outside the model window cannot advance the cursor.
+            return None
     if delta.facts:
         repeated = _repeated_facts(connection, window.scope, delta, check_evidence)
         if any(

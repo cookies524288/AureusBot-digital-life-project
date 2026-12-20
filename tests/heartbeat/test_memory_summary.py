@@ -1116,6 +1116,47 @@ def test_dynamic_runtime_graph_relations_recalled(rig: Rig) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.parametrize("switch", ["consolidation_enabled", "consolidation_extract_enabled"])
+async def test_stopped_producer_preserves_active_reads(
+    rig: Rig, switch: str, request: pytest.FixtureRequest
+) -> None:
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    rig.add("m1", "我目前住在晴桂巷。")
+    rig.add("m2", "第二条。")
+    window = rig.window()
+    payload = json.loads(_answer("晴桂巷", "我目前住在晴桂巷。"))
+    payload["summary"] = "住址条目记录了晴桂巷。"
+    delta = parse_delta(json.dumps(payload), window)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    items = rig.index.knowledge_missing("stable")
+    assert len(items) == 2
+    await rig.index.publish_knowledge_vectors("stable", items, [(1.0,), (1.0,)])
+    rig.index.close()
+    config = rig.runner.config.model_copy(update={switch: False})
+    rig.index = MemoryIndex(rig.path, rig.timeline, rig.clock, config=config)
+    rig.index.open()
+    request.addfinalizer(rig.index.close)
+    rig.index.summary_scope_allowed = rig.source.allows_scope
+    rig.index.summary_evidence = rig.source.check_evidence
+    for allowed in (True, False):
+        if not allowed:
+            rig.inbox.mark_recalled(rig.key, "m1")
+        assert (
+            bool(rig.index.search(["晴桂巷"], (), 5, summary_scope=rig.scope, fact_only=True))
+            == allowed
+        )
+        assert (
+            bool(rig.index.search(["住址条目"], (), 5, summary_scope=rig.scope, fact_only=False))
+            == allowed
+        )
+        assert bool(rig.index.search_graph_recall(["阿青"], 5, summary_scope=rig.scope)) == allowed
+        vectors = rig.index.search_knowledge_vectors("stable", (1.0,), 5, summary_scope=rig.scope)
+        assert len(vectors) == (2 if allowed else 0)
+        assert len(rig.index.recent_reflection_material()) == (2 if allowed else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rig", [True], indirect=True)
 async def test_runtime_paragraph_card_maintenance_matches_sparse_vectors_and_original(
     rig: Rig,
 ) -> None:

@@ -152,7 +152,7 @@ class _RoundRecall:
                 or hit.requires_summary_recheck
                 or hit.requires_profile_recheck
                 or hit.requires_resource_recheck
-            ) and not any(old == hit and old.first_person == hit.first_person for old in self.seen):
+            ) and hit not in self.seen:
                 self.seen.append(hit)
 
     def delegate(self, job: "_ReplyJob") -> tuple["_RoundRecall", _DelegatedRecall]:
@@ -228,9 +228,10 @@ def _carry_recall(
     if plan is None or plan.continuation is None:
         return plan
     evidence = previous.recall if previous else ()
-    if job is not None and recalled:
-        queries = _RoundRecall()
-        for _, hits in recalled:
+    if job is not None and (recalled or (recall and recall.seen)):
+        # The Planner may have acted on the initial screen without issuing a query.
+        queries = _RoundRecall(seen=recall.seen.copy() if recall else [])
+        for _, hits in recalled or ():
             queries.track(hits)
         if queries.seen:
             batch = RecallEvidence(job.session_scope, job.summary_scope, tuple(queries.seen))

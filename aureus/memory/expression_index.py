@@ -5,8 +5,9 @@ SQLite 替代 JSON/NPZ；键、有效范围及向量计算接 Aureus，不复制
 """
 
 import json
+import re
 from _thread import LockType
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -30,7 +31,14 @@ from aureus.memory.expression_snapshot import (
     read_generation,
 )
 from aureus.memory.language import LanguageStore
-from aureus.memory.language_matching import LanguageEntry, format_language, normalize
+from aureus.memory.language_matching import (
+    LanguageEntry,
+    _terms,
+    expression_usage,
+    format_language,
+    normalize,
+    usage_member,
+)
 
 MIN_INDEXED_EXPRESSIONS = 10
 EXPRESSION_BACKFILL_BATCH = 200
@@ -846,7 +854,7 @@ class ExpressionVectorIndex:
         allowed_entry_keys: Collection[str],
         authorized_versions: Mapping[str, str] | None = None,
     ) -> tuple[VisibleExpressionCluster, ...]:
-        """只投影网页明确获准展示且当前指纹有效的运行索引成员。"""
+        """Show authorized current usage groups even before vector indexing."""
         if not allowed_entry_keys:
             return ()
         with closing(open_connection(self._path, read_only=True)) as connection:
@@ -856,37 +864,41 @@ class ExpressionVectorIndex:
                 for entry in language.expression_pool(connection)
                 if entry.entry_key in allowed_entry_keys
             }
-            spaces = [
-                row[0]
-                for row in connection.execute(
-                    "SELECT space FROM expression_runtime_active_versions ORDER BY space"
-                )
-            ]
-            clusters: dict[tuple[str, int], list[tuple[LanguageEntry, str]]] = defaultdict(list)
-            for space in spaces:
-                for key, (mark, _, _, cluster) in self._read_snapshot_from_connection(
-                    connection, space
-                ).items():
-                    if (
-                        (entry := eligible.get(key)) is not None
-                        and fingerprint(entry) == mark
-                        and (
-                            authorized_versions is None
-                            or authorized_versions.get(key) == display_version(entry)
-                        )
-                    ):
-                        clusters[space, cluster].append((entry, mark))
+            # Authorized unindexed members still have a local situation. Use vectors
+            # from one current space at a time and reject stale fingerprints.
+            displayed = {
+                key: entry
+                for key, entry in eligible.items()
+                if authorized_versions is None
+                or authorized_versions.get(key) == display_version(entry)
+            }
+            labels: dict[str, str] = {}
+            for row in connection.execute(
+                "SELECT space FROM expression_runtime_active_versions ORDER BY space"
+            ):
+                snapshot = self._read_snapshot_from_connection(connection, row[0])
+                indexed = [
+                    IndexedExpression(entry, tuple(json.loads(data)), cluster)
+                    for key, (mark, data, _, cluster) in snapshot.items()
+                    if (entry := displayed.get(key)) is not None and fingerprint(entry) == mark
+                ]
+                for usage, label in usage_labels(indexed).items():
+                    labels.setdefault(usage, label)
+            clusters: dict[str, list[tuple[LanguageEntry, str]]] = defaultdict(list)
+            for _key, entry in sorted(displayed.items()):
+                usage = expression_usage(entry)
+                clusters[labels.get(usage, usage)].append((entry, display_version(entry)))
         return tuple(
             VisibleExpressionCluster(
-                _fingerprint(f"{space}:{cluster}:" + ":".join(mark for _, mark in group)),
+                _fingerprint("usage:" + ":".join(mark for _, mark in group)),
                 tuple(
                     ExpressionClusterMember(entry.text, entry.detail, entry.entry_key)
                     for entry, _ in group
                 ),
-                space,
+                "usage",
                 cluster,
             )
-            for (space, cluster), group in clusters.items()
+            for cluster, group in enumerate(clusters.values(), start=1)
         )
 
 
@@ -918,12 +930,55 @@ def distinct_expressions(
     return list(distinct.values())
 
 
+# Require independent lexical overlap in addition to strong vector support.
+# The embedding also describes style, so vector proximity alone can join homonyms.
+_USAGE_SIMILARITY = 0.92
+_MIN_SHARED_TERMS = 2
+_MAX_TERM_ANCHORS = 8
+
+
+def usage_labels(indexed: Sequence[IndexedExpression]) -> dict[str, str]:
+    """Join compatible situation paraphrases without all-pairs vector comparison."""
+    labels: dict[str, str] = {}
+    anchors: dict[str, deque[IndexedExpression]] = defaultdict(
+        lambda: deque(maxlen=_MAX_TERM_ANCHORS)
+    )
+    for item in sorted(indexed, key=lambda source: source.entry.entry_key):
+        usage = expression_usage(item.entry)
+        if usage in labels:
+            continue
+        labels[usage] = usage
+        terms = _terms(usage)
+        overlaps: dict[str, int] = defaultdict(int)
+        for term in sorted(terms):
+            for previous in anchors.get(term, ()):
+                prior = expression_usage(previous.entry)
+                overlaps[prior] += 1
+                if overlaps[prior] != _MIN_SHARED_TERMS:
+                    continue
+                if (
+                    item.entry.text != previous.entry.text
+                    and re.findall(r"\d+", usage) == re.findall(r"\d+", prior)
+                    and len(item.vector) == len(previous.vector)
+                    and sumprod(item.vector, previous.vector) >= _USAGE_SIMILARITY
+                ):
+                    labels[usage] = prior
+                    break
+            if labels[usage] != usage:
+                break
+        if labels[usage] == usage:
+            for term in terms:
+                anchors[term].append(item)
+    return labels
+
+
 def rank_expressions(
     indexed: Sequence[IndexedExpression],
     raw_query: Vector,
     candidate_limit: int,
     *,
     rerank_pool: bool = False,
+    usage_draws: dict[str, LanguageEntry] | None = None,
 ) -> list[LanguageEntry]:
     """近簇召回、成员与簇中心加权，再用 MMR 避免候选集中。
 
@@ -947,6 +1002,8 @@ def rank_expressions(
         for cluster, group in groups.items()
     }
     pool: list[tuple[float, IndexedExpression]] = []
+    labels = usage_labels(indexed) if usage_draws is not None else {}
+    usages: set[str] = set()
     for number, cluster in enumerate(sorted(groups, key=similarities.__getitem__, reverse=True), 1):
         pool.extend(
             (
@@ -956,9 +1013,33 @@ def rank_expressions(
             )
             for item in groups[cluster]
         )
-        if number >= _CLUSTER_POOL_SIZE and len(pool) >= limit:
+        if usage_draws is not None:
+            usages.update(labels[expression_usage(item.entry)] for item in groups[cluster])
+        size = len(pool) if usage_draws is None else len(usages)
+        if number >= _CLUSTER_POOL_SIZE and size >= limit:
             break
-    return _select_by_mmr(pool, limit)
+    if usage_draws is None:
+        return _select_by_mmr(pool, limit)
+
+    # Coarse vector partitions are an accelerator. Small indexes can split a single
+    # usage across many partitions, while incremental indexes can mix unrelated uses.
+    best: dict[str, tuple[float, IndexedExpression]] = {}
+    variants: dict[str, list[LanguageEntry]] = defaultdict(list)
+    for score, item in pool:
+        usage = labels[expression_usage(item.entry)]
+        if usage not in best or score > best[usage][0]:
+            best[usage] = (score, item)
+    for item in indexed:
+        usage = labels[expression_usage(item.entry)]
+        if usage in best:
+            variants[usage].append(item.entry)
+    selected = []
+    for entry in _select_by_mmr(list(best.values()), limit):
+        usage = labels[expression_usage(entry)]
+        if usage not in usage_draws:
+            usage_draws[usage] = usage_member(variants[usage])
+        selected.append(usage_draws[usage])
+    return selected
 
 
 def _select_by_mmr(pool: list[tuple[float, IndexedExpression]], limit: int) -> list[LanguageEntry]:

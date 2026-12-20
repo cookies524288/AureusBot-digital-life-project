@@ -10,6 +10,7 @@ import { profileTime } from './profile-data'
 
 const kinds = { expression: '表达', jargon: '黑话', emoji: '表情' }
 const outcomes = {
+  exact: '完全重复', unused: '无释义且从未引用',
   duplicate: '相似重复', persona: '人设不符', enriched: '补全描述', passed: '复核通过', failed: '复核未通过',
 }
 
@@ -41,7 +42,7 @@ function CurationReportRecord({ report }: { report: CurationReport }) {
     <summary className="console-audit-record">
       <strong>{kinds[report.kind]} · {report.mode === 'report' ? '仅生成报告' : '应用变更'}</strong>
       <time dateTime={report.recorded_at}>{profileTime(report.recorded_at)}</time>
-      <span>扫描 {report.scanned} · 合并 {report.merged} · 停用 {report.disabled} · 补强 {report.enriched} · 复核 {report.reverified}</span>
+      <span>扫描 {report.scanned} · 复核 {report.reverified} · {report.mode === 'report' ? '建议' : '已执行'}：合并 {report.merged} · 停用 {report.disabled} · 补强 {report.enriched}</span>
       <span>摘要 {report.items.length} 条</span>
     </summary>
     {report.items.length ? <ol aria-label="策展结果摘要">

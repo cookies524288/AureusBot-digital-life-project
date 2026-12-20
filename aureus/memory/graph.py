@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -125,6 +125,23 @@ def _source(value: dict[str, object]) -> MemorySource:
     return MemorySource.decode(
         json.dumps([value["instance"], value["role"], value["table"], value["key"]])
     )
+
+
+def relation_dependencies(connection: sqlite3.Connection, keys: Sequence[str]) -> list[str]:
+    """Collect selected relations, both endpoints and evidence links for live projection."""
+    rows = connection.execute(
+        """SELECT subject_source, object_source, evidence FROM memory_graph_sources
+           WHERE source_key IN (SELECT value FROM json_each(?)) AND kind='relation'""",
+        (json.dumps(keys),),
+    )
+    sources = set(keys)
+    for left, right, evidence in rows:
+        sources.update((left, right))
+        for link in json.loads(evidence):
+            for field in ("source", "link_source"):
+                if link[field] is not None:
+                    sources.add(_source(link[field]).encode())
+    return list(sources)
 
 
 def _same_scope(owner: MemorySource, target: MemorySource, table: str) -> bool:

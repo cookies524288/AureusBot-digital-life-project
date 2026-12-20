@@ -5,7 +5,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -68,7 +68,7 @@ from aureus.memory.graph_query import (
     graph_detail,
     query_graph,
 )
-from aureus.memory.graph_recall import search_graph_relations
+from aureus.memory.graph_recall import current_graph_relations, search_graph_relations
 from aureus.memory.history import (
     HistoricalMemory,
     MemoryEvidence,
@@ -211,9 +211,7 @@ class MemoryHit:
     # Keep the source version separate from the display text and the stable source key.
     _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
     _is_interest_change: bool = field(default=False, kw_only=True, repr=False)
-    first_person: tuple[int, tuple[str, ...]] | None = field(
-        default=None, kw_only=True, repr=False, compare=False
-    )
+    first_person: tuple[int, tuple[str, ...]] | None = field(default=None, kw_only=True, repr=False)
     matched_by_name: bool = field(default=False, kw_only=True, repr=False)
     requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
 
@@ -233,7 +231,8 @@ class MemoryHit:
             relevance,
             sparse_score,
             _source_fingerprint=_clipped_fingerprint(item.text),
-            requires_resource_recheck=item.source.table in KNOWLEDGE_SOURCE_TABLES,
+            requires_resource_recheck=item.source.table
+            in (*KNOWLEDGE_SOURCE_TABLES, "relations", "extracted_facts"),
         )
 
     @property
@@ -462,18 +461,7 @@ class MemoryIndexStore(SqliteStoreBase):
                 )
                 else None,
             )
-        return [
-            MemoryHit(
-                None,
-                item.recorded_at,
-                item.actor_label,
-                item.text[:MAX_HIT_CHARS],
-                item.source,
-                evidence=item.evidence,
-                _source_fingerprint=_clipped_fingerprint(item.text),
-            )
-            for item in records
-        ]
+        return [MemoryHit.from_knowledge(item, 0) for item in records]
 
     def recheck_resource_hits(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
         """Revalidate only selected text resources in one read snapshot (D99, D100)."""
@@ -481,7 +469,11 @@ class MemoryIndexStore(SqliteStoreBase):
         if not selected:
             return list(hits)
         live = [hit.record_id for hit in selected if hit.record_id is not None]
-        history = [hit.source for hit in selected if hit.source is not None]
+        sources = [hit.source for hit in selected if hit.source is not None]
+        history = [source for source in sources if source.table in KNOWLEDGE_SOURCE_TABLES]
+        graph = [source.encode() for source in sources if source.table == "relations"]
+        extracted = [str(source.key[0]) for source in sources if source.table == "extracted_facts"]
+        candidates: dict[str, DerivedCandidate] = {}
         current_live: dict[int, tuple[str, str]] = {}
         current_history: dict[str, HistoricalMemory] = {}
         with self._read_pool.connection() as conn:
@@ -508,16 +500,40 @@ class MemoryIndexStore(SqliteStoreBase):
             if history:
                 for item in active_history_knowledge(conn, self._clock.now(), source=history):
                     current_history[item.source.encode()] = item
+            if graph:
+                current_history.update(
+                    current_graph_relations(conn, graph, self._clock.now(), MAX_HIT_CHARS)
+                )
+            if extracted:
+                candidates = {
+                    item.fingerprint: item
+                    for item in read_candidates(
+                        conn,
+                        self._clock.now().timestamp(),
+                        self._config.consolidation_half_life_days,
+                        -1,
+                        fingerprints=extracted,
+                    )
+                }
 
         def matches(hit: MemoryHit) -> bool:
             if not hit.requires_resource_recheck:
                 return True
+            if hit.source is not None and hit.source.table == "extracted_facts":
+                candidate = candidates.get(str(hit.source.key[0]))
+                return (
+                    candidate is not None
+                    and candidate.text[:MAX_HIT_CHARS] == hit.text
+                    and _clipped_fingerprint(candidate.text) == hit._source_fingerprint
+                    and bool(hit.evidence)
+                    and all(origin.reference in candidate.evidence for origin in hit.evidence)
+                )
             if hit.source is not None:
                 item = current_history.get(hit.source.encode())
-                return (
-                    item is not None
-                    and MemoryHit.from_knowledge(item, hit.relevance, hit.sparse_score) == hit
-                )
+                # Ownership belongs to the query, not the stored original. Keep it on the hit.
+                return item is not None and MemoryHit.from_knowledge(
+                    item, hit.relevance, hit.sparse_score
+                ) == replace(hit, first_person=None)
             if hit.record_id is None:
                 return False
             record = current_live.get(hit.record_id)

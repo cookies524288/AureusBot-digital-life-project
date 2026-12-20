@@ -683,8 +683,9 @@ Declared by [LanguageConfig](../../aureus/common/config_memory.py).
 | `language.curation_expression_similarity` | `number` | `0.92` | minimum=0.7, maximum=0.99 | Hidden / Restart | — |
 | `language.curation_jargon_recheck_days` | `integer` | `30` | minimum=7, maximum=365 | Hidden / Restart | — |
 | `language.curation_jargon_window_days` | `integer` | `14` | minimum=1, maximum=90 | Hidden / Restart | — |
-| `language.curation_mode` | `report / apply` | `"report"` | — | Hidden / Restart | — |
+| `language.curation_mode` | `exact / report / apply` | `"exact"` | — | Editable / Restart | 学习整理方式 exact 仅自动合并完全重复项；report 仅生成建议；apply 允许额外执行相似表达合并、人设筛选、黑话复核和表情整理。 |
 | `language.curation_persona_mode` | `conservative / adapt` | `"conservative"` | — | Hidden / Restart | — |
+| `language.expression_clusters_enabled` | `boolean` | `true` | — | Editable / Restart | 按表达方式簇召回 将相同使用情景的不同说法归为一簇。普通和向量召回时，每个相关簇随机取一条可用表达。关闭后按单条召回。网页展示仍需逐条授权。 |
 | `language.expression_quality_enabled` | `boolean` | `true` | — | Editable / Restart | Independent Expression Quality Check Enabled by default. The judge organ checks at most 10 extra expressions per batch, using the optional model budget. Unsuitable entries, failed checks, and budget-rejected entries are not stored; approved entries need no manual approval. |
 | `language.expression_rerank_dedup_similarity` | `number` | `0.85` | minimum=0.5, maximum=1.0 | Hidden / Restart | — |
 | `language.expression_rerank_enabled` | `boolean` | `true` | — | Hidden / Restart | — |

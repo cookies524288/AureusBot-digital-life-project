@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
 from itertools import groupby
@@ -15,6 +16,7 @@ from sqlite3 import Connection, Row
 
 from aureus.common import SqliteStoreBase
 from aureus.common.clock import Clock, SystemClock
+from aureus.common.language_maintenance_schema import LANGUAGE_MAINTENANCE_SCHEMA
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.memory.expression_quality import (
@@ -44,6 +46,7 @@ from aureus.memory.language_matching import (
 from aureus.memory.language_online import (
     ONLINE_BATCH_SIZE,
     ONLINE_SCHEMA,
+    ObservationCheck,
     online_entries,
 )
 from aureus.memory.learning_workbench_ids import SCHEMA as WORKBENCH_SCHEMA
@@ -180,6 +183,8 @@ _LANGUAGE_SCHEMA = (
     + QUALITY_SCHEMA
     + WORKBENCH_SCHEMA
     + _PACKAGE_CORPUS_SCHEMA
+    + LANGUAGE_MAINTENANCE_SCHEMA.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ")
+    + ";"
 )
 
 
@@ -339,6 +344,7 @@ class LanguageSqlStore(SqliteStoreBase):
         self._old_source_scope = old_source_scope
         self._clock = clock or SystemClock()
         self._allows_learning_source: Callable[[str], bool] | None = None
+        self.observed_original_current: ObservationCheck | None = None
         self.learning_evidence_available: Callable[[str, str, int, Connection], bool] | None = None
         self.learning_evidence_current: Callable[[str, str, int, Connection], bool] | None = None
         # Robot marks gate collection, without suppressing previously learned terms (D167).
@@ -431,6 +437,45 @@ class LanguageSqlStore(SqliteStoreBase):
         with write_transaction(self._path, operation="memory.language_schema") as connection:
             execute_script(connection, _LANGUAGE_SCHEMA)
             restore_legacy_expression_fields(connection)
+
+    def maintenance_anchor(self) -> datetime:
+        """Record the first enabled session and restore only completed periods."""
+        with write_transaction(self._path, operation="memory.maintenance_start") as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO language_maintenance(id, started_at) VALUES (1, ?)",
+                (self._clock.now().isoformat(),),
+            )
+            anchor = conn.execute(
+                "SELECT coalesce(completed_at, started_at) FROM language_maintenance WHERE id=1"
+            ).fetchone()[0]
+        return datetime.fromisoformat(anchor)
+
+    def complete_maintenance(self, now: datetime) -> None:
+        """Publish the next interval anchor after finishing every phase."""
+        with write_transaction(self._path, operation="memory.maintenance_done") as conn:
+            conn.execute(
+                "INSERT INTO language_maintenance(id, started_at, completed_at) VALUES (1, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET completed_at=excluded.completed_at",
+                (now.isoformat(), now.isoformat()),
+            )
+
+    def review_cursor(self, kind: LanguageKind) -> str | None:
+        """Read the last reviewed key for the requested pool."""
+        with closing(open_connection(self._path, read_only=True)) as conn:
+            row = conn.execute(
+                "SELECT expression_cursor, jargon_cursor FROM language_maintenance WHERE id=1"
+            ).fetchone()
+        return row[f"{kind.value}_cursor"] if row else None
+
+    @staticmethod
+    def advance_review(conn: Connection, kind: LanguageKind, cursor: str, recorded_at: str) -> None:
+        """Commit the review position and corresponding report together."""
+        column = f"{kind.value}_cursor"
+        conn.execute(
+            f"INSERT INTO language_maintenance(id, started_at, {column}) VALUES (1, ?, ?) "
+            f"ON CONFLICT(id) DO UPDATE SET {column}=excluded.{column}",
+            (recorded_at, cursor),
+        )
 
     def workbench_ids(self, kind: LanguageKind, keys: Iterable[str]) -> dict[str, int]:
         """只读查询语言条目的稳定编号；缺编号的键不在结果里（D208 第二条）。"""
@@ -560,7 +605,7 @@ class LanguageSqlStore(SqliteStoreBase):
     def _catalog_entries(
         self, connection: Connection, kind: LanguageKind, *, include_disabled: bool = False
     ) -> list[LanguageEntry]:
-        entries = self._read_entries(connection, kind)
+        entries = self._read_entries(connection, kind, include_disabled=include_disabled)
         edits = {
             row["entry_key"]: row for row in connection.execute("SELECT * FROM language_edits")
         }
@@ -699,11 +744,13 @@ class LanguageSqlStore(SqliteStoreBase):
             original=(entry.text, entry.detail, entry.example),
         )
 
-    def _read_entries(self, connection: Connection, kind: LanguageKind) -> list[LanguageEntry]:
+    def _read_entries(
+        self, connection: Connection, kind: LanguageKind, *, include_disabled: bool
+    ) -> list[LanguageEntry]:
         minimum = MIN_JARGON_EVIDENCE if kind == LanguageKind.JARGON else 1
         rows = connection.execute(
             """SELECT entry.id, entry.text, entry.detail, entry.example,
-                      observation.record_id, observation.speaker
+                      observation.record_id, observation.speaker, observation.source_key
                FROM language_entries AS entry
                JOIN language_evidence AS evidence ON evidence.entry_id = entry.id
                JOIN language_observations AS observation USING (source_key)
@@ -713,7 +760,13 @@ class LanguageSqlStore(SqliteStoreBase):
         )
         entries: list[LanguageEntry] = []
         for entry_id, group in groupby(rows, key=lambda row: row["id"]):
-            evidence = list(group)
+            evidence = [
+                row
+                for row in group
+                if include_disabled
+                or self.observed_original_current is None
+                or self.observed_original_current(row["source_key"], row["record_id"], connection)
+            ]
             if len(evidence) >= minimum:
                 first = evidence[0]
                 entries.append(

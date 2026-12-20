@@ -5,6 +5,7 @@
 以 Aureus 的迁移快照与维护状态约束材料，不复用上游存储、模型或向量调用。
 """
 
+import json
 import sqlite3
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
@@ -17,6 +18,7 @@ from aureus.memory.graph import (
     MemoryGraphRelation,
     has_graph_sources,
     project_graph,
+    relation_dependencies,
 )
 from aureus.memory.graph_query import MemoryGraphRelationDetail
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
@@ -102,24 +104,19 @@ def _runtime_graph(
     return MemoryGraph(nodes=tuple(nodes.values()), edges=tuple(edges)), facts
 
 
-def search_graph_relations(
-    connection: sqlite3.Connection,
-    keywords: Sequence[str],
-    limit: int,
-    *,
-    now: datetime,
-    max_chars: int,
-    check: EvidenceCheck | None = None,
-    allows: ScopeCheck | None = None,
-) -> list[HistoricalMemory]:
-    """合并迁移图谱和证据仍有效的运行时总结。"""
-    words = tuple(word.strip().lower() for word in keywords if word.strip())
-    if not words or limit <= 0:
+def _imported_rows(
+    connection: sqlite3.Connection, now: datetime, keys: Sequence[str] | None = None
+) -> list[sqlite3.Row]:
+    if not has_graph_sources(connection):
         return []
     point = now.timestamp()
-    rows = (
-        connection.execute(
-            """SELECT history.source_key, graph.kind, graph.status AS graph_status, graph.name,
+    scope = ""
+    parameters: tuple[object, ...] = (point, point)
+    if keys is not None:
+        scope = "AND history.source_key IN (SELECT value FROM json_each(?))"
+        parameters += (json.dumps(relation_dependencies(connection, keys)),)
+    return connection.execute(
+        f"""SELECT history.source_key, graph.kind, graph.status AS graph_status, graph.name,
                   graph.subject_source, graph.object_source, graph.predicate,
                   graph.confidence, graph.evidence,
                   coalesce(edit.edited_content, history.content) AS content
@@ -138,13 +135,65 @@ def search_graph_relations(
              AND (history.valid_from IS NULL OR history.valid_from <= ?)
              AND (history.valid_to IS NULL OR history.valid_to > ?)
              AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
+             AND NOT coalesce(edit.is_bundle_removed, 0)
              AND (graph.kind IS NULL OR edit.edited_content IS NULL)
+             {scope}
            ORDER BY history.source_key""",
-            (point, point),
-        ).fetchall()
-        if has_graph_sources(connection)
-        else []
-    )
+        parameters,
+    ).fetchall()
+
+
+def _render(
+    detail: MemoryGraphRelationDetail, texts: dict[str, str], max_chars: int
+) -> HistoricalMemory:
+    relation = detail.relation
+    text = f"{detail.subject.name} —[{relation.predicate}]→ {detail.object.name}"
+    evidence: tuple[MemoryEvidence, ...] = ()
+    marker = "；证据："
+    if len(text) + len(marker) < max_chars:
+        for paragraph in relation.evidence:
+            if excerpt := texts[paragraph.encode()].strip():
+                # MemoryHit clips only after fingerprinting the full selected resource.
+                text += marker + excerpt
+                evidence = (MemoryEvidence("paragraph", paragraph.encode(), paragraph),)
+                break
+    return HistoricalMemory(relation.source, text, "关系图", evidence=evidence)
+
+
+def current_graph_relations(
+    connection: sqlite3.Connection, keys: Sequence[str], now: datetime, max_chars: int
+) -> dict[str, HistoricalMemory]:
+    """Reproject selected proofs without repeating seed search or scanning unrelated graphs."""
+    rows = _imported_rows(connection, now, keys)
+    graph = project_graph(rows)
+    nodes = {node.source: node for node in graph.nodes}
+    texts = {row["source_key"]: row["content"] for row in rows}
+    return {
+        relation.source.encode(): _render(
+            MemoryGraphRelationDetail(relation, nodes[edge.subject], nodes[edge.object]),
+            texts,
+            max_chars,
+        )
+        for edge in graph.edges
+        for relation in edge.relations
+    }
+
+
+def search_graph_relations(
+    connection: sqlite3.Connection,
+    keywords: Sequence[str],
+    limit: int,
+    *,
+    now: datetime,
+    max_chars: int,
+    check: EvidenceCheck | None = None,
+    allows: ScopeCheck | None = None,
+) -> list[HistoricalMemory]:
+    """合并迁移图谱和证据仍有效的运行时总结。"""
+    words = tuple(word.strip().lower() for word in keywords if word.strip())
+    if not words or limit <= 0:
+        return []
+    rows = _imported_rows(connection, now)
     graph = project_graph(rows)
     runtime: dict[str, HistoricalMemory] = {}
     if check is not None and allows is not None:
@@ -167,17 +216,7 @@ def search_graph_relations(
             if len(selected) == limit:
                 break
             continue
-        text = f"{detail.subject.name} —[{relation.predicate}]→ {detail.object.name}"[:max_chars]
-        evidence: tuple[MemoryEvidence, ...] = ()
-        marker = "；证据："
-        remaining = max_chars - len(text) - len(marker)
-        if remaining > 0:
-            for paragraph in relation.evidence:
-                if excerpt := texts[paragraph.encode()].strip()[:remaining]:
-                    text += marker + excerpt
-                    evidence = (MemoryEvidence("paragraph", paragraph.encode(), paragraph),)
-                    break
-        selected[key] = HistoricalMemory(relation.source, text, "关系图", evidence=evidence)
+        selected[key] = _render(detail, texts, max_chars)
         if len(selected) >= limit:
             break
     return list(selected.values())

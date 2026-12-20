@@ -33,35 +33,42 @@ from aureus.memory.learning_workbench_ids import identify as identify_workbench_
 class LanguageWorkbenchStore(LanguageSqlStore):
     """保存人工修改及维护台的素材包。"""
 
-    def curate_expression(self, source: LanguageEntry, keep: LanguageEntry | None) -> bool:
+    def curate_expression(
+        self,
+        source: LanguageEntry,
+        keep: LanguageEntry | None,
+        *,
+        current: Callable[[list[LanguageEntry]], bool] | None = None,
+        kind: LanguageKind = LanguageKind.EXPRESSION,
+    ) -> bool:
         """复核原条目后停用重复表达，原件及各自证据继续保留。"""
         with write_transaction(self._path, operation="memory.language.curate_expression") as conn:
-            entries = {entry.entry_key: entry for entry in self.expression_pool(conn)}
+            entries = {entry.entry_key: entry for entry in self._catalog_entries(conn, kind)}
             if entries.get(source.entry_key) != source or (
                 keep is not None and entries.get(keep.entry_key) != keep
             ):
                 return False
-            if (
-                not source.entry_key.startswith(('["observed",', "online:"))
-                or source.original is not None
-                or source.review_status not in (None, "pending")
-            ):
-                return False
-            protected = conn.execute(
-                "SELECT 1 FROM language_expression_reviews WHERE entry_key=? "
-                "UNION SELECT 1 FROM language_usage WHERE entry_key=? "
-                "AND julianday(restored_at) > julianday(?)",
-                (
-                    source.entry_key,
-                    source.entry_key,
-                    (self._clock.now() - timedelta(days=1)).isoformat(),
-                ),
-            ).fetchone()
-            if protected:
+            affected = [source] if keep is None else [source, keep]
+            for entry in affected:
+                if (
+                    not entry.entry_key.startswith(('["observed",', "online:"))
+                    or entry.original is not None
+                    or entry.review_status not in (None, "pending")
+                    or conn.execute(
+                        f"SELECT 1 FROM language_{kind.value}_reviews WHERE entry_key=? "
+                        "UNION SELECT 1 FROM language_usage WHERE entry_key=? "
+                        "AND julianday(restored_at) > julianday(?)",
+                        (
+                            entry.entry_key,
+                            entry.entry_key,
+                            (self._clock.now() - timedelta(days=1)).isoformat(),
+                        ),
+                    ).fetchone()
+                ):
+                    return False
+            if current is not None and not current(affected):
                 return False
             if keep is not None:
-                if not keep.entry_key.startswith(('["observed",', "online:")):
-                    return False
                 _merge_observed_evidence(conn, source.entry_key, keep.entry_key)
             conn.execute(
                 "INSERT INTO language_edits(entry_key, is_enabled) VALUES (?, 0) "
@@ -200,21 +207,26 @@ class LanguageWorkbenchStore(LanguageSqlStore):
                     disabled += 1
             return disabled
 
-    def disable_unused(self, kind: LanguageKind, limit: int, now: datetime) -> int:
+    def unused_candidates(self, kind: LanguageKind, limit: int, now: datetime) -> list[str]:
+        """Preview the same candidates without touching language edits."""
+        with closing(open_connection(self._path, read_only=True)) as conn:
+            return self._unused_keys(conn, kind, limit, now)
+
+    @staticmethod
+    def _unused_keys(
+        connection: Connection, kind: LanguageKind, limit: int, now: datetime
+    ) -> list[str]:
         """停用尚无释义、从未被召回且未受人工关注的学习条目。"""
         if limit <= 0:
-            return 0
+            return []
         review_table = (
             "language_expression_reviews"
             if kind == LanguageKind.EXPRESSION
             else "language_jargon_reviews"
         )
         restored_before = (now - timedelta(days=1)).isoformat()
-        with write_transaction(
-            self._path, operation="memory.language.disable_unused"
-        ) as connection:
-            rows = connection.execute(
-                f"""WITH candidates AS (
+        rows = connection.execute(
+            f"""WITH candidates AS (
                        SELECT id, json_array('observed', id) AS entry_key, detail
                        FROM language_entries WHERE kind = :kind
                        UNION ALL
@@ -245,9 +257,16 @@ class LanguageWorkbenchStore(LanguageSqlStore):
                           WHERE review.entry_key = entry.entry_key
                       )
                     ORDER BY entry.id, entry.entry_key LIMIT :limit""",
-                {"kind": kind, "restored_before": restored_before, "limit": limit},
-            ).fetchall()
-            keys = [row["entry_key"] for row in rows]
+            {"kind": kind, "restored_before": restored_before, "limit": limit},
+        ).fetchall()
+        return [row["entry_key"] for row in rows]
+
+    def disable_unused(self, kind: LanguageKind, limit: int, now: datetime) -> int:
+        """Apply legacy explicit cleanup to the preview candidate set."""
+        with write_transaction(
+            self._path, operation="memory.language.disable_unused"
+        ) as connection:
+            keys = self._unused_keys(connection, kind, limit, now)
             connection.executemany(
                 """INSERT INTO language_edits
                    (entry_key, text, detail, example, is_enabled)
@@ -541,7 +560,10 @@ class LanguageWorkbenchStore(LanguageSqlStore):
         with write_transaction(self._path, operation="memory.language.set_removed") as connection:
             if allowed is not None and not allowed():
                 return False
-            if not set(keys) <= {entry.entry_key for entry in self._read_entries(connection, kind)}:
+            if not set(keys) <= {
+                entry.entry_key
+                for entry in self._read_entries(connection, kind, include_disabled=True)
+            }:
                 return False
             statement = (
                 "INSERT OR IGNORE INTO language_removed VALUES (?)"
@@ -599,7 +621,7 @@ class LanguageWorkbenchStore(LanguageSqlStore):
         with write_transaction(
             self._path, operation="memory.language.review_expressions"
         ) as connection:
-            entries = self._read_entries(connection, LanguageKind.EXPRESSION)
+            entries = self._read_entries(connection, LanguageKind.EXPRESSION, include_disabled=True)
             if not targets <= {entry.entry_key for entry in entries}:
                 return 0
             timestamp = recorded_at.isoformat()

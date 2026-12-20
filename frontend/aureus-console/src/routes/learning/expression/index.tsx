@@ -114,7 +114,7 @@ export default function ExpressionWorkbench() {
     <Tabs aria-label="表达方式管理" value={model.view} onValueChange={model.openView} items={[
       { id: 'list', label: '表达列表', content: model.view === 'list' && <ExpressionRows model={model} /> },
       { id: 'quality', label: '表达质检记录', content: model.view === 'quality' && <ExpressionQuality /> },
-      { id: 'clusters', label: '聚类', content: model.view === 'clusters' && <ExpressionClusters openExpression={openExpression} /> },
+      { id: 'clusters', label: '表达方式簇', content: model.view === 'clusters' && <ExpressionClusters openExpression={openExpression} /> },
     ]} />
     {dialog?.kind === 'create' && <ExpressionEditor chat={model.chatId} close={close} />}
     {dialog?.kind === 'edit' && <ExpressionDetail id={dialog.id} close={close} />}

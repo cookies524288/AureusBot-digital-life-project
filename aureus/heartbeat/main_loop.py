@@ -251,7 +251,9 @@ class Heartbeat:
         self.focus_memory_store.open()
         self._pseudo_cli_snapshot: PseudoCliSnapshot | None = None
         self._prompts = deps.core.prompts
-        self._focus_memory = FocusMemory(self.focus_memory_store, timeline, inbox_store)
+        self._focus_memory = FocusMemory(
+            self.focus_memory_store, timeline, inbox_store, capacity=config.working_memory_capacity
+        )
         self._focus_tasks: set[asyncio.Task[None]] = set()
         self._focus_compaction_task: asyncio.Task[None] | None = None
         self._organs = organs
@@ -374,7 +376,7 @@ class Heartbeat:
                 robot=people.is_robot_account if people is not None else None,
                 emoji=emoji_store,
             )
-            if language is not None and self._language_config.curation_enabled
+            if language is not None
             else None
         )
         self._language_maintenance = (
@@ -470,15 +472,8 @@ class Heartbeat:
         )
         profile_refresh_enabled = people is not None and self._memory.config.auto_correction_enabled
         self._platform_summary_source: PlatformSummarySource | None = None
-        if (
-            memory is not None
-            and (
-                self._memory_consolidator is not None
-                or config.nightly_reflection_enabled
-                or profile_refresh_enabled
-            )
-            and not config.roleplay_mode
-        ):
+        # D445: even read-only recall needs the original evidence and route checks.
+        if memory is not None and not config.roleplay_mode:
             source = PlatformSummarySource(inbox_store, memory, timeline, clock=clock)
             self._platform_summary_source = source
             source.web_enabled = lambda: WEB_CHANNEL_NAME in self._sinks

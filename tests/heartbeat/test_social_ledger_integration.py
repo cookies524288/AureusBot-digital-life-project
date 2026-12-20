@@ -478,7 +478,9 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("relation", ["friendly", "banter", "conflict", "stale"])
+@pytest.mark.parametrize(
+    "relation", ["friendly", "banter", "conflict", "stale", "withdrawn", "reflection"]
+)
 async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person(
     ledger_rig, relation
 ):
@@ -486,15 +488,16 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
 
     from aureus.common import BudgetCalendar, HeartbeatConfig
     from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+    from aureus.heartbeat.events import EVENT_NIGHTLY_REFLECTION
     from aureus.heartbeat.perception import MessageRoute
     from aureus.people import AffinityBook, AffinityEvent, AffinityReason
     from aureus.safety import EmergencyStop, PermissionChecker
-    from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
+    from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
     from tests.heartbeat.test_main_loop import make_identity
     from tests.planner_fixtures import plan_response
 
     ledger, people, clock, db = ledger_rig
-    people.ensure_user("主人", [])
+    people.ensure_user("主人", [("terminal", "local")])
     known = {name: people.meet("qq", name, name).id for name in ("甲", "乙", "丙", "场外")}
     scope = ConversationKey("qq", "bot", "group", "room").language_scope_key()
     affinity = AffinityBook(db, clock, ledger.config, BudgetCalendar(UTC), min_confidence=0.3)
@@ -537,8 +540,27 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         social_ledger=ledger,
         affinity=affinity,
     )
-    heartbeat.attach_channel("qq", lambda _: None)
+    sent = []
+    heartbeat.attach_channel("qq", sent.append)
     heartbeat.wake_up()
+    if relation == "reflection":
+        heartbeat.attach_channel("terminal", sent.append)
+        timeline.append(
+            "message",
+            "关于倾听",
+            ActorType.USER,
+            actor_id="local",
+            visibility=VisibilityScope.USER_ONLY,
+            metadata={"channel": "terminal", "trust": "verified_user"},
+        )
+        [item] = heartbeat._reflection._material().select(clock.now(), 24)
+        heartbeat._reflection._latest = timeline.append(
+            EVENT_NIGHTLY_REFLECTION,
+            "留意大家的想法",
+            ActorType.ME,
+            visibility=VisibilityScope.PRIVATE,
+            metadata={"evidence": {item.key: item.version}},
+        )
     from aureus.heartbeat.inbox_store import InboxStore
 
     store = InboxStore(db, clock)
@@ -560,7 +582,7 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
     assert await ledger.note_edge(
         known["甲"],
         known["乙"],
-        "friendly" if relation == "stale" else relation,
+        "friendly" if relation in ("stale", "withdrawn", "reflection") else relation,
         0.9,
         ",".join(sources),
     )
@@ -588,7 +610,12 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
             )
         await heartbeat.beat()
         await heartbeat.wait_for_thought()
+        if relation == "withdrawn":
+            store.mark_recalled(ConversationKey("qq", "bot", "group", "room"), "prior-甲")
+        if relation == "reflection":
+            heartbeat.detach_channel("terminal")
         await heartbeat.beat()
+        assert bool(sent) is (relation not in ("withdrawn", "reflection"))
         planner, replyer = requests
         records = timeline.query(TimelineQuery(event_type="message"))
         first = next(record.id for record in records if record.content == "甲发言")
@@ -600,6 +627,8 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         assert "最近双向互动" in top and "最近双向互动" in second
         assert all(len(line) <= 175 for line in (top, second))
         for text in (planner.prompt, dialogue_text(replyer)):
+            if relation == "reflection":
+                assert "留意大家的想法" in text
             assert "别处私下线头" not in text and "场外最临期线头" not in text
         assert (
             "另一临期线头" not in block and "尚早线头" not in block and "乙最临期线头" not in block
@@ -609,9 +638,13 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         assert "群友关系观察" not in planner.prompt
         assert ("群友关系观察" in dialogue_text(replyer)) == (relation != "stale")
         if relation != "stale":
-            assert {"friendly": "相处友好", "banter": "在开玩笑", "conflict": "有过分歧"}[
-                relation
-            ] in dialogue_text(replyer)
+            assert {
+                "friendly": "相处友好",
+                "withdrawn": "相处友好",
+                "reflection": "相处友好",
+                "banter": "在开玩笑",
+                "conflict": "有过分歧",
+            }[relation] in dialogue_text(replyer)
         assert "甲最临期线头" not in dialogue_text(replyer) and "丙最临期线头" not in dialogue_text(
             replyer
         )

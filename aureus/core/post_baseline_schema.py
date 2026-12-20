@@ -8,6 +8,7 @@ from aureus.common.inbox_message_schema import (
     HEARD_OBJECTS,
     VISIBLE_INCOMING_INDEX,
 )
+from aureus.common.language_maintenance_schema import LANGUAGE_MAINTENANCE_SCHEMA
 from aureus.core.open_loops_schema import INTERNAL_THOUGHT_OBJECTS
 
 LEGACY_FOCUS_TABLES = {
@@ -26,6 +27,7 @@ LEGACY_FOCUS_TABLES = {
 
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **HEARD_OBJECTS,
+    ("table", "language_maintenance"): LANGUAGE_MAINTENANCE_SCHEMA,
     **MEDIA_OBJECTS,
     **INTERNAL_THOUGHT_OBJECTS,
     ("index", VISIBLE_INCOMING_INDEX): CREATE_VISIBLE_INCOMING_INDEX,
