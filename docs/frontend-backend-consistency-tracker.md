@@ -147,7 +147,7 @@ Status: Reviewed · [5f5b61fa](tasks/R46.md#acceptance-review) · Main session �
 
 Load all four legacy combinations with new permitted and denied samples across Web, terminal and QQ. Compare chat, lobby, public Qzone drafts, withdrawal, learner intake and UI. Check old acquired material survives.
 
-Status: Reviewed · [87fd4bc1](tasks/R47.md#acceptance-review) · Main session · All four obsolete switch combinations preserve authorized learning across restart. Chat, lobby and Qzone use the active path. Withdrawal cancels the stale draft. Web batches of 50 then 10 retain their actual bodies even on ten-row pages.
+Status: Reviewed · [87fd4bc1](tasks/R47.md#acceptance-review) · Main session · All four obsolete switch combinations preserve authorized learning across restart. Chat, lobby and Qzone use the active path. Withdrawal cancels the stale draft. Web batches of 50 then 10 retain their actual bodies even on ten-row pages. Re-reviewed after f8a610ee kept supplemental text off explicitly selected older pages. All 61 targeted checks passed.
 
 ### J07
 
