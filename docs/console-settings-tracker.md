@@ -26,7 +26,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [R65](tasks/R65.md) | Speaking rules, typo controls and sticker interactions | 0 / 2 / 1 | [DQ29](console-settings-questions.md#dq29), [DQ31](console-settings-questions.md#dq31) | qq5 | Focused review passed | — / — | Pending | Pending |
 | [R66](tasks/R66.md) | Memory, learning, people and daily review | 0 / 5 / 1 | [DQ30](console-settings-questions.md#dq30), [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | learn5 | Focused review passed | — / — | Pending | Pending |
 | [R67](tasks/R67.md) | Model assignments, credentials and call disclosures | 0 / 1 / 1 | [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | Main review | Focused review passed | — / — | Pending | Pending |
-| [R68](tasks/R68.md) | Prompt templates, plugins and integrated review | 0 / 0 / 2 | — | Main review | Authorized | — / — | Pending | Pending |
+| [R68](tasks/R68.md) | Prompt templates, plugins and integrated review | 0 / 0 / 2 | — | Main review | Focused review passed | — / — | Pending | Pending |
 
 ## Coordination
 
@@ -88,8 +88,8 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX46](console-settings-audit.md#ux46) | P2 | Related learning and memory options are scattered | [R66](tasks/R66.md#ux46) | [J13](#j13) | Focused review | [Review](tasks/R66.md#acceptance-review) |
 | [UX47](console-settings-audit.md#ux47) | P1 | A model speed test can issue multiple billable requests | [R67](tasks/R67.md#ux47) | [J14](#j14) | Focused review | [Review](tasks/R67.md#acceptance-review) |
 | [UX48](console-settings-audit.md#ux48) | P2 | Model availability and parameter precedence are unclear | [R67](tasks/R67.md#ux48) | [J14](#j14) | Focused review | [Review](tasks/R67.md#acceptance-review) |
-| [UX49](console-settings-audit.md#ux49) | P2 | Prompt templates look like other instructions | [R68](tasks/R68.md#ux49) | [J15](#j15) | Open | — |
-| [UX50](console-settings-audit.md#ux50) | P2 | Plugin lifecycle and dictionary settings overlap | [R68](tasks/R68.md#ux50) | [J15](#j15) | Open | — |
+| [UX49](console-settings-audit.md#ux49) | P2 | Prompt templates look like other instructions | [R68](tasks/R68.md#ux49) | [J15](#j15) | Focused review | [Review](tasks/R68.md#acceptance-review) |
+| [UX50](console-settings-audit.md#ux50) | P2 | Plugin lifecycle and dictionary settings overlap | [R68](tasks/R68.md#ux50) | [J15](#j15) | Focused review | [Review](tasks/R68.md#acceptance-review) |
 
 ### UX46 subchecks
 
@@ -251,7 +251,7 @@ Focused review · [R67](tasks/R67.md#acceptance-review) · Reviewed the saved ta
 
 Compare synthetic preview, real request history labels, closing an extension, disabling a plugin, changed package trust and local-only lookup. Record each joint check separately and return defects to their owners.
 
-Status: Not run · Evidence pending.
+Focused review · [R68](tasks/R68.md#acceptance-review) · Reviewed prompt scene sources, conditional context and separation from monitor history. `test_console_prompts.py` and `test_prompt_api.py` cover synthetic preview, accessible labels, Escape and restore cancellation. `test_console_plugin_snapshot_browser.py` closes and reopens a still-enabled package, then changes its contents and verifies that a new confirmation is required. `test_chat_capabilities.py` and the catalog replay cover QQ owner and upstream requirements without a model call. The implementer passed 23 template cases, six plugin and CLI cases, 77 capability and package cases, four command replays and 54 focused UI cases. The main build passed 484 UI cases.
 
 ## Integrated review
 

@@ -8,6 +8,7 @@
 .prompts-preview-head h3 { min-width: 0; font-size: var(--text-h2); overflow-wrap: anywhere; }
 .prompts-preview-head form { flex-shrink: 0; }
 .prompts-preview-close .shell-icon { display: block; width: 16px; height: 16px; flex: none; }
+.prompts-preview-source { padding: var(--space-sm) var(--layout-section-gap); overflow-wrap: anywhere; }
 .prompts-preview-scene {
   display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; margin: 0;
   padding: var(--space-xs-plus) var(--layout-section-gap) var(--layout-row-pad-x); border-bottom: 1px solid var(--rule);

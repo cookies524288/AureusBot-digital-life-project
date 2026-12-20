@@ -17,6 +17,7 @@ import { pushToast } from '../../notices/toast'
 import { PageHeader } from '../../ui/PageHeader'
 import { asError, PluginContributionView, PluginRoot, useActivePlugins, usePluginContributions, usePluginErrors, usePluginRuntime } from '../../plugins/PluginRuntime'
 import {
+  canOpen, installedAction, PluginPermissions,
   InstalledPluginDetail,
   MarketplaceDetailView,
   MarketplaceListView,
@@ -54,6 +55,7 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
           <header className="plugin-card-heading">
             <div><h2>{plugin.manifest.name}</h2><p>{plugin.manifest.id} · v{plugin.manifest.version}</p></div>
           </header>
+          <p>{installedAction(plugin, active.some(item => item.manifest.id === plugin.manifest.id))}</p>
           <dl className="plugin-card-status">
             <div><dt>来源</dt><dd>{plugin.source === 'builtin' ? '内置只读' : '用户安装'}</dd></div>
             <div><dt>兼容性</dt><dd data-state={plugin.compatible ? 'good' : 'warning'}>{plugin.compatible ? '兼容' : '不兼容'}</dd></div>
@@ -64,7 +66,10 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
             {plugin.packageChanged && <div><dt>包内容</dt><dd data-state="warning">内容已变化</dd></div>}
           </dl>
           {onAction && <>
-            {plugin.compatible && !plugin.trusted && <p className="plugin-digest">包摘要 <code>{plugin.packageSha256}</code></p>}
+            {plugin.compatible && !plugin.trusted && <>
+              <PluginPermissions plugin={plugin} />
+              <p className="plugin-digest">整包摘要 <code>{plugin.packageSha256}</code></p>
+            </>}
             <Inline className="plugin-card-actions">
               <Button type="button" onClick={() => onAction({ plugin, action: 'detail' })}>详情</Button>
               {plugin.source === 'user' && <>
@@ -75,7 +80,7 @@ export function PluginListView({ plugins, errors, onAction, onRefresh, busy, act
               </>}
               {active.some(item => item.manifest.id === plugin.manifest.id)
                 ? <Button type="button" onClick={() => onAction({ plugin, action: 'close' })}>关闭扩展</Button>
-                : plugin.enabled && plugin.manifest.ui.host === 'react' && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</Button>}
+                : canOpen(plugin) && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</Button>}
             </Inline>
           </>}
         </li>)}
@@ -125,7 +130,7 @@ export default function PluginsPage() {
       const mode = pendingInstall?.mode === 'update' ? '更新' : '安装'
       runtime?.stop(plugin.id)
       setPendingInstall(null)
-      pushToast(`已${mode}插件「${plugin.name}」。`, 'ok')
+      pushToast(`已${mode}插件「${plugin.name}」。可到「已安装」查看启用状态并打开扩展。`, 'ok')
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: pluginListKey })
@@ -166,7 +171,7 @@ export default function PluginsPage() {
   }
 
   return <section className="console-overview-page plugin-page" aria-labelledby="plugins-title">
-    <PageHeader headingId="plugins-title" title="插件" subtitle="浏览官方插件市场，管理已安装插件的权限、更新和卸载。" />
+    <PageHeader headingId="plugins-title" title="插件" subtitle="安装把文件放到本机，信任针对核对过的版本和内容。启用允许插件运行，打开和关闭扩展只控制界面。" />
     {marketQuery.error && <p className="console-page-error" role="alert">{marketQuery.error.message}</p>}
     {installMutation.error && <p className="console-page-error" role="alert">{installMutation.error.message}</p>}
     {uninstallMutation.error && <p className="console-page-error" role="alert">{uninstallMutation.error.message}</p>}

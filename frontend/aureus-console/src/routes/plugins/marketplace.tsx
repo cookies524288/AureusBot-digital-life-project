@@ -2,7 +2,7 @@ import { MemeCatalogSettings } from './meme-catalog'
 import { useId, useState } from 'react'
 
 import { Badge, Button, IconButton, Dialog, Input } from '../../ui'
-import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
+import { isRecord, type LocalPluginPackage } from '../../plugins/plugin-manifest'
 import type {
   InstalledMarketplacePlugin,
   MarketplacePlugin,
@@ -12,6 +12,43 @@ import type {
 export type PluginAction = {
   plugin: LocalPluginPackage
   action: 'confirm' | 'enable' | 'disable' | 'open' | 'close' | 'detail' | 'uninstall'
+}
+
+const permissionNames: Record<string, string> = {
+  'console.read': '读取控制台运行状态',
+  storage: '读写插件自己的数据',
+  schedule: '安排后台定时任务',
+  model: '调用模型，可能产生费用',
+  'meme-catalog': '检查并下载公共梗词库',
+}
+
+function permissionsText(permissions: readonly string[]) {
+  return permissions.map(scope => {
+    const label = scope.startsWith('http:') ? '联网访问 ' + scope.slice(5) : permissionNames[scope]
+    return (label || '未识别权限') + '（' + scope + '）'
+  }).join('、')
+}
+
+export function PluginPermissions({ plugin }: { plugin: LocalPluginPackage }) {
+  const { ui, backend } = plugin.manifest
+  const scopes = isRecord(backend) && Array.isArray(backend.permissions) ? backend.permissions : []
+  return <dl className="marketplace-permissions">
+    <div><dt>界面权限</dt><dd>{permissionsText(ui.permissions) || '无额外界面权限'}</dd></div>
+    <div><dt>后端能力</dt><dd>{permissionsText(scopes) || '无后端能力'}</dd></div>
+  </dl>
+}
+
+export function canOpen(plugin: LocalPluginPackage) {
+  return plugin.enabled && plugin.trusted && !plugin.packageChanged && plugin.compatible && plugin.manifest.ui.host === 'react'
+}
+
+export function installedAction(plugin: LocalPluginPackage, active = false) {
+  if (!plugin.compatible) return '版本不兼容，无法运行。请查找与当前 Aureus 兼容的版本。'
+  if (plugin.packageChanged) return '包内容已变化，原确认失效。请重新核对来源、整包摘要和权限。'
+  if (!plugin.trusted) return '已安装，尚未信任。核对来源和权限后才能启用，启用后后台任务可能开始运行。'
+  if (!plugin.enabled) return '已停用，保留对此版本的信任。启用后后台任务可能开始运行。'
+  if (plugin.manifest.ui.host !== 'react') return '已启用，当前控制台不支持打开此类界面。'
+  return active ? '扩展已打开。关闭只退出界面，保留信任和启用状态。' : '已启用，扩展界面未打开。后台任务仍可运行。'
 }
 
 interface MarketplaceListProps {
@@ -165,7 +202,7 @@ export function PermissionConfirmView({
         <Input id={checkboxId} type="checkbox" checked={confirmed} disabled={busy} onChange={event => onConfirmedChange(event.target.checked)} />
         我已了解这些权限，并确认{mode === 'install' ? '安装' : '更新'}这个版本。
       </label>
-      <p className="marketplace-confirm-note">安装后会记录本次版本和整包摘要；扩展仍需在插件页手动打开。</p>
+      <p className="marketplace-confirm-note">确认后信任此版本及整包摘要。新安装默认启用，更新保留原停用状态。启用后后台任务可能立即运行，扩展界面仍需手动打开。</p>
   </Dialog>
 }
 
@@ -217,12 +254,12 @@ export function InstalledPluginDetail({
   busy,
   active,
 }: InstalledPluginDetailProps) {
-  const permissions = plugin.manifest.ui.permissions
   return <section className="ui-card marketplace-detail" aria-labelledby="installed-detail-title">
     <div className="marketplace-detail-toolbar"><Button type="button" onClick={onBack}>返回已安装</Button></div>
     <header className="console-page-header">
       <div><h2 id="installed-detail-title">{plugin.manifest.name}</h2><p>{plugin.manifest.id} · v{plugin.manifest.version}</p></div>
     </header>
+    <p>{installedAction(plugin, active)}</p>
     <dl className="marketplace-card-status">
       <div><dt>来源</dt><dd>{plugin.source === 'builtin' ? '内置只读' : '用户安装'}</dd></div>
       <div><dt>兼容性</dt><dd data-state={plugin.compatible ? 'good' : 'warning'}>{plugin.compatible ? '兼容' : '不兼容'}</dd></div>
@@ -234,8 +271,8 @@ export function InstalledPluginDetail({
     {plugin.source === 'builtin' && plugin.manifest.id === 'meme-wiki' && <MemeCatalogSettings />}
     <p className="marketplace-digest">整包摘要 <code>{plugin.packageSha256}</code></p>
     <section aria-labelledby="installed-permissions-title">
-      <h2 id="installed-permissions-title">界面权限</h2>
-      <p>{permissions.length ? permissions.join('、') : '无额外界面权限'}</p>
+      <h2 id="installed-permissions-title">这个版本申请的权限</h2>
+      <PluginPermissions plugin={plugin} />
     </section>
     <div className="marketplace-card-actions">
       {plugin.source === 'user' && plugin.compatible && !plugin.trusted && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'confirm' })}>确认并启用</Button>}
@@ -243,7 +280,7 @@ export function InstalledPluginDetail({
       {plugin.source === 'user' && (plugin.enabled || plugin.packageChanged || (plugin.trusted && !plugin.compatible)) && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'disable' })}>停用</Button>}
       {active
         ? <Button type="button" onClick={() => onAction({ plugin, action: 'close' })}>关闭扩展</Button>
-        : plugin.enabled && plugin.manifest.ui.host === 'react' && <Button type="button" onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</Button>}
+        : canOpen(plugin) && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'open' })}>打开扩展</Button>}
       {plugin.source === 'user' && <Button type="button" disabled={busy} onClick={() => onAction({ plugin, action: 'uninstall' })}>卸载</Button>}
     </div>
   </section>
@@ -255,7 +292,7 @@ function InstalledMarketplaceStatus({ installed }: { readonly installed: Install
     <dl className="marketplace-card-status">
       <div><dt>版本</dt><dd>{installed.manifestVersion}</dd></div>
       <div><dt>来源</dt><dd>{installed.source === 'builtin' ? '内置只读' : '用户安装'}</dd></div>
-      <div><dt>状态</dt><dd>{installed.enabled ? '已启用' : '未启用'}</dd></div>
+      <div><dt>状态</dt><dd>{installedLabel(installed)}</dd></div>
     </dl>
     {installed.error && <p className="console-page-error" role="alert">{installed.error}</p>}
   </section>
@@ -264,8 +301,8 @@ function InstalledMarketplaceStatus({ installed }: { readonly installed: Install
 function PermissionList({ version }: { readonly version: MarketplaceVersion | null }) {
   if (!version) return <p>当前没有可安装的兼容版本。</p>
   return <dl className="marketplace-permissions">
-    <div><dt>界面权限</dt><dd>{version.permissions.ui.length ? version.permissions.ui.join('、') : '无额外界面权限'}</dd></div>
-    <div><dt>后端能力</dt><dd>{version.permissions.backend.length ? version.permissions.backend.join('、') : '无后端能力'}</dd></div>
+    <div><dt>界面权限</dt><dd>{version.permissions.ui.length ? permissionsText(version.permissions.ui) : '无额外界面权限'}</dd></div>
+    <div><dt>后端能力</dt><dd>{version.permissions.backend.length ? permissionsText(version.permissions.backend) : '无后端能力'}</dd></div>
   </dl>
 }
 
@@ -277,14 +314,17 @@ function latestVersion(plugin: MarketplacePlugin): MarketplaceVersion | null {
 function permissionSummary(version: MarketplaceVersion | null): string {
   if (!version) return '无'
   const parts = [
-    version.permissions.ui.length ? `界面 ${version.permissions.ui.join('、')}` : '',
-    version.permissions.backend.length ? `后端 ${version.permissions.backend.join('、')}` : '',
+    version.permissions.ui.length ? `界面 ${permissionsText(version.permissions.ui)}` : '',
+    version.permissions.backend.length ? `后端 ${permissionsText(version.permissions.backend)}` : '',
   ].filter(Boolean)
   return parts.length ? parts.join('；') : '无额外权限'
 }
 
 function installedLabel(installed: InstalledMarketplacePlugin): string {
   if (installed.error) return '安装状态异常'
+  if (!installed.compatible) return '版本不兼容'
+  if (installed.packageChanged) return '需重新确认'
+  if (!installed.trusted) return '尚未信任'
   if (installed.source === 'builtin') return '内置'
-  return installed.enabled ? '已启用' : '已安装'
+  return installed.enabled ? '已启用' : '已停用'
 }

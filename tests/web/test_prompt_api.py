@@ -75,6 +75,22 @@ def rig(tmp_path: Path) -> Iterator[ConfigRig]:
     item.close()
 
 
+def test_preview_notes_match_each_source() -> None:
+    scenes = build_prompt_scenes(
+        "sample",
+        {"reply", "persona_review", "image_description", "language_learning"},
+        IDENTITY,
+        NOW,
+    )
+    for scene in scenes:
+        if scene.image_label:
+            assert "文字占位" in scene.note
+        elif scene.task in {"reply", "persona_review"}:
+            assert "当前身份或人设" in scene.note
+        else:
+            assert "不读取聊天记录" in scene.note
+
+
 def test_emoji_preview_routes_follow_active_selection_mode() -> None:
     semantic = RuntimeConfig(heartbeat=HeartbeatConfig(qq_emoji_visual_enabled=False))
     assert organ_tasks(semantic)["emoji"] == semantic.heartbeat.reply_organ

@@ -191,6 +191,25 @@ async def test_new_message_write_runs_in_worker_and_keeps_event_loop_responsive(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("lookup", [True, False])
+@pytest.mark.parametrize("catalog", [True, False])
+async def test_local_lookup_and_explicit_qq_command_gates(
+    tmp_path: Path, lookup: bool, catalog: bool
+) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "db", clock)
+    chat = plugins(inbox, clock)
+    chat.config = chat.config.model_copy(update={"chat_meme_lookup_enabled": lookup})
+    status = chat._meme_catalog.configure(catalog, auto_update=True)
+    assert status.auto_update is catalog
+    assert chat.meme_command_enabled() is (lookup and catalog)
+    member = received(inbox)
+    assert ("meme" in chat.operations(member, writable=False)) is lookup
+    result = await chat.run(member, ChatRequest("meme", "蓝月亮针"), writable=False)
+    assert ("从合成词库取得的释义" in result) is lookup
+
+
+@pytest.mark.asyncio
 async def test_groups_limit_disclosure_and_dictionary_has_source(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     inbox = InboxStore(tmp_path / "db", clock)

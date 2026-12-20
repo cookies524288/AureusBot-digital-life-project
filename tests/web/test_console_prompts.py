@@ -57,7 +57,7 @@ const press = async title => {
   control.focus();
   control.click();
 };
-const ready = () => location.pathname === '/prompts' && heading('Prompt 管理') && editor();
+const ready = () => location.pathname === '/prompts' && heading('高级提示词模板') && editor();
 const open = async () => {
   const entry = await wait(() => link('/prompts'), '提示词入口');
   entry.click();
@@ -298,6 +298,12 @@ if (editor().value !== modified || document.activeElement !== editor()) {
             browser,
             FIELDS
             + """
+const draft = editor().value + '临时草稿';
+change(editor(), draft);
+await press('恢复默认');
+await press('取消');
+await wait(() => !document.querySelector('dialog[open]'), '取消恢复');
+if (editor().value !== draft) throw Error('取消恢复不能丢失草稿');
 await press('恢复默认');
 await press('确认恢复');
 await wait(() => text('已恢复默认模板。') && editor().value === window.originalPrompt &&
@@ -390,8 +396,10 @@ await wait(() => document.querySelector('dialog[open]')?.innerText.includes(mark
 const select = document.querySelector('dialog select');
 const dialog = select.closest('dialog');
 const description = document.getElementById(dialog.getAttribute('aria-describedby'));
-if (!description?.textContent.includes('不调用模型')) throw Error('缺少合成预览说明');
+if (!description?.innerText.includes('不调用模型') || !description.getClientRects().length)
+  throw Error('合成预览说明必须可见且可供读屏访问');
 const note = dialog.querySelector('.prompts-preview-note');
+if (!note?.innerText.includes('当前身份或人设')) throw Error('缺少人设来源说明');
 if (!note?.innerText.includes('有命中时附记忆、人际与习得表达')) throw Error('缺少原场景说明');
 if (select.options.length < 2) throw Error('缺少可切换场景');
 change(select, select.options[1].value);
@@ -558,9 +566,9 @@ window.fetch = (input, options) => {
 };
 previewTrigger.focus();
 const temperature = drawer.querySelector('input[type=number][min="0"]');
-if (!temperature || temperature.value === '0.375') throw Error('需要未保存的温度草稿');
-// 温度框在失焦时提交。把焦点留在预览入口，保留输入框里的草稿。
-change(temperature, '0.375');
+if (!temperature || temperature.value === '-0.375') throw Error('需要未保存的温度草稿');
+// An invalid draft cannot be autosaved while the preview is open.
+change(temperature, '-0.375');
 window.organTrigger = organNode;
 window.organEditor = drawer;
 window.temperatureDraft = temperature;
@@ -588,9 +596,14 @@ if (!window.organEditor.open || document.querySelectorAll('dialog[open]').length
   throw Error('一次 Escape 应保留父编辑器');
 }
 if (!window.organEditor.contains(window.temperatureDraft) ||
-  window.temperatureDraft.value !== '0.375') throw Error('预览关闭后丢失父编辑器草稿');
+  window.temperatureDraft.value !== '-0.375') throw Error('预览关闭后丢失父编辑器草稿');
 await wait(() => document.activeElement === window.previewTrigger, '焦点返回预览入口');
 if (window.previewWrites.length) throw Error('预览或第一次 Escape 产生了写请求');
+const discard = [...window.organEditor.querySelectorAll('button')]
+  .find(item => item.textContent.trim() === '放弃温度修改');
+if (!discard) throw Error('无效温度草稿必须可以放弃');
+discard.click();
+await wait(() => !discard.isConnected, '显式放弃草稿后解除父编辑器关闭锁');
 """,
         )
         _press_preview_key(browser, "Escape", 27)

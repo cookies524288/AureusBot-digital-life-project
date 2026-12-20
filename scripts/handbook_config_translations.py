@@ -96,6 +96,10 @@ TRANSLATIONS: dict[str, str] = {
         "Mentions or priority messages may cancel background thinking without "
         "cutting off a segmented reply in progress."
     ),
+    "heartbeat.chat_meme_lookup_enabled.hint": (
+        "Allow chat tools to check local entries and the enabled downloaded catalog offline. "
+        "The QQ owner command also requires the plugin catalog to be enabled."
+    ),
     "heartbeat.qq_repeat_text_enabled.title": "Repeat plain text from group members",
     "heartbeat.qq_repeat_text_enabled.hint": (
         "Requires planned play. Short lines repeated by different members can be "

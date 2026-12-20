@@ -484,7 +484,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "查询通用梗",
-            "只查内置和本机补充的公开释义；未收录时不猜，也不联网。",
+            "允许聊天工具查本机词条和已启用的本地上游副本。查询本身不联网。"
+            "QQ 主人指令 /梗 还需在插件中启用上游词库。",
             "heartbeat",
             order=314,
         ),

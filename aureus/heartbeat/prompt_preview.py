@@ -112,7 +112,13 @@ class PromptScene:
     @property
     def note(self) -> str:
         """说明此调用场景的条件。"""
-        return _CONDITIONAL.get(self.task, "")
+        if self.task in _CONVERSATION_TASKS or self.task in {"diary", "persona_review"}:
+            source = "本场景会带入当前身份或人设，聊天与经历使用示例。"
+        elif self.image_label is not None:
+            source = "图片以文字占位。"
+        else:
+            source = "本场景使用示例材料，不读取聊天记录。"
+        return source + _CONDITIONAL.get(self.task, "")
 
     def template_keys(self) -> set[str]:
         """本场景用到的模板，包括空系统提示。"""

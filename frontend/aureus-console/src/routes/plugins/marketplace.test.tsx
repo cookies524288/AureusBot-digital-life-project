@@ -59,8 +59,8 @@ test('市场列表展示版本、权限预览、详情和安装入口', () => {
 
   expect(markup).toContain('示例市场插件')
   expect(markup).toContain('v1.1.0')
-  expect(markup).toContain('界面 console.read')
-  expect(markup).toContain('后端 storage、schedule')
+  expect(markup).toContain('读取控制台运行状态（console.read）')
+  expect(markup).toContain('读写插件自己的数据（storage）、安排后台定时任务（schedule）')
   expect(markup).toContain('详情')
   expect(markup).toContain('>安装</button>')
 })
@@ -120,6 +120,7 @@ test('安装确认必须勾选权限说明后才能提交', () => {
     onCancel={() => {}}
   />)
 
+  expect(unchecked).toContain('更新保留原停用状态')
   expect(unchecked).toContain('我已了解这些权限')
   expect(unchecked).toContain('确认安装')
   expect(unchecked).toContain('disabled=""')

@@ -188,6 +188,13 @@ allow.click();
 const open = await wait(() => button('打开扩展'), '未找到扩展启动按钮');
 open.click();
 await wait(() => text('合成扩展组件') && text('合成扩展贡献旧版本'), '扩展与贡献未渲染');
+button('关闭扩展').click();
+await wait(() => !text('合成扩展组件') && button('打开扩展'), '关闭只退出扩展界面');
+const listing = await (await fetch('/api/plugins')).json();
+const saved = listing.plugins.find(item => item.manifest.id === 'synthetic-card');
+if (!saved?.enabled || !saved.trusted) throw Error('关闭界面意外停用或撤销信任');
+button('打开扩展').click();
+await wait(() => text('合成扩展组件') && text('合成扩展贡献旧版本'), '关闭后无需重新授权');
 """,
         )
         entry_url = _evaluate(

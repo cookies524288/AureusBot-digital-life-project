@@ -25,13 +25,13 @@ Declared by [SafetyConfig](../../aureus/common/config_operation.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `safety.failure_pause_seconds` | `integer` | `300` | minimum=1 | Editable / Restart | Failure pause (seconds) How long to wait before allowing another attempt after failure protection is triggered. |
-| `safety.max_calls_per_minute` | `integer / null` | `null` | integer(minimum=1) | Editable / Restart | Calls per-minute limit Maximum model calls allowed in one minute. Leave unset for no limit. |
-| `safety.max_concurrent_organ_calls` | `integer` | `5` | minimum=1, maximum=8 | Editable / Restart | Concurrent organ-call limit Maximum number of organ calls allowed at once; range 1–8. Takes effect after restart. |
-| `safety.max_consecutive_failures` | `integer` | `5` | minimum=1 | Editable / Restart | Consecutive failure limit Pause calls after this many consecutive failures. |
-| `safety.model_test_calls_per_minute` | `integer / null` | `null` | integer(minimum=1) | Editable / Restart | Model tests per-minute limit Maximum model tests allowed in one minute. Leave unset for no limit. |
-| `safety.monthly_token_limit` | `integer / null` | `null` | integer(exclusiveMinimum=0) | Editable / Restart | Monthly token limit Maximum model-token allowance per month. New model calls pause when it is exhausted. |
-| `safety.runaway_guard_enabled` | `boolean` | `true` | — | Editable / Restart | Runaway protection Pause new calls when calls are too frequent or failures occur consecutively. |
+| `safety.failure_pause_seconds` | `integer` | `300` | minimum=1 | Editable / Restart | Failure pause (seconds) How long the affected organ must wait before calling again. |
+| `safety.max_calls_per_minute` | `integer / null` | `null` | integer(minimum=1) | Editable / Restart | Calls per minute per organ Each organ has its own rolling one-minute window. Leave unset for no limit. |
+| `safety.max_concurrent_organ_calls` | `integer` | `5` | minimum=1, maximum=8 | Editable / Restart | Concurrent organ-call limit All organs share 1–8 concurrent slots. Model tests have separate slots. |
+| `safety.max_consecutive_failures` | `integer` | `5` | minimum=1 | Editable / Restart | Consecutive failure limit Pause only the failing organ. A success clears its streak. Tests are exempt. |
+| `safety.model_test_calls_per_minute` | `integer / null` | `null` | integer(minimum=1) | Editable / Restart | Model tests per-minute limit Model tests share a separate rate limit and still consume the global budget. Leave unset for no rate limit. |
+| `safety.monthly_token_limit` | `integer / null` | `null` | integer(exclusiveMinimum=0) | Editable / Restart | Site-wide monthly token limit Count input and output tokens. New calls stop at the limit. In-flight calls can cause an overrun. Estimated costs do not cap the actual bill. |
+| `safety.runaway_guard_enabled` | `boolean` | `true` | — | Editable / Restart | Runaway protection Disabling rate and failure protection preserves monthly and concurrency limits. |
 
 ## style_guard
 
@@ -42,11 +42,11 @@ Declared by [StyleGuardConfig](../../aureus/common/config_speech.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `style_guard.clean_ai_tropes` | `boolean` | `true` | — | Editable / Restart | Remove Formulaic Openers and Closers Remove excessive customer-service phrasing from casual conversation. |
-| `style_guard.enabled` | `boolean` | `true` | — | Editable / Restart | Enable Style Guard Use local rules to refine replies. |
-| `style_guard.intercept_model_errors` | `boolean` | `true` | — | Editable / Restart | 拦截模型风控报错 独立检查聊天、主动回复和 QQ 空间正文，命中的上游报错按调用失败处理，发送前再次检查。 |
+| `style_guard.enabled` | `boolean` | `true` | — | Editable / Restart | Clean up outgoing style Controls replacements, casual formatting and service-phrase removal independently of model error detection. |
+| `style_guard.intercept_model_errors` | `boolean` | `true` | — | Editable / Restart | Intercept upstream policy errors Detect configured errors independently of cleanup for replies, outreach and Qzone. Count detected model errors as failed calls and check again before delivery. |
 | `style_guard.max_replace_per_rule` | `integer` | `3` | minimum=1, maximum=20 | Editable / Restart | Maximum Replacements per Rule Limit how many times each rule can replace text in one reply. |
-| `style_guard.policy_error_patterns` | `array<string>` | `["(?i)\\b(?:i cannot\|i can't\|i am unable to)\\b.*\\b(?:policy\|safety\|request)\\b", "(?i)\\bthis request (?:violates\|is against) (?:our )?(?:policy\|guidelines)\\b"]` | — | Editable / Restart | Policy-Error Detection Patterns Enter a JSON array of regular-expression strings. |
-| `style_guard.rules` | `array<StyleRule>` | `[]` | — | Editable / Restart | Style Replacement Rules Enter a JSON array of rules, each with name, pattern, replacement, and enabled. |
+| `style_guard.policy_error_patterns` | `array<string>` | `["(?i)\\b(?:i cannot\|i can't\|i am unable to)\\b.*\\b(?:policy\|safety\|request)\\b", "(?i)\\bthis request (?:violates\|is against) (?:our )?(?:policy\|guidelines)\\b"]` | — | Editable / Restart | Policy-Error Detection Patterns Each regular expression is checked separately. An empty list matches nothing. |
+| `style_guard.rules` | `array<StyleRule>` | `[]` | — | Editable / Restart | Style Replacement Rules Apply enabled regular expressions in order, protecting code and links. |
 | `style_guard.strip_markdown_in_casual_chat` | `boolean` | `true` | — | Editable / Restart | Simplify Casual-Chat Formatting Remove headings, bold text, and list markers from casual chat. |
 
 ## speech_rules
@@ -58,8 +58,8 @@ Declared by [SpeechRulesConfig](../../aureus/common/config_speech.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `speech_rules.active` | `string` | `""` | — | Editable / Restart | Global rule group Enter the default group name; leave blank to select none. |
-| `speech_rules.bindings` | `map<string, string>` | `{}` | — | Editable / Restart | Session bindings Enter a JSON object whose keys are session keys and whose values are rule-group names. |
-| `speech_rules.groups` | `array<SpeechRuleGroup>` | `[]` | — | Editable / Restart | Speech-rule groups Enter a JSON array; each group contains name, rules, and casual, and each rule contains text and enabled. |
+| `speech_rules.bindings` | `map<string, string>` | `{}` | — | Editable / Restart | Session bindings A session binding takes precedence over the global group. Qzone has its own binding. |
+| `speech_rules.groups` | `array<SpeechRuleGroup>` | `[]` | — | Editable / Restart | Speech-rule groups The Replier receives enabled instructions. Casual groups also allow formatting and customer-service phrase cleanup. Review bindings before removing or renaming a group. |
 
 ## chinese_typo
 
@@ -69,10 +69,10 @@ Declared by [TypoConfig](../../aureus/common/config_speech.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `chinese_typo.blacklist` | `array<string>` | `[]` | — | Editable / Restart | Protected-Word List Enter a JSON array of protected words. |
-| `chinese_typo.correction_max_cjk` | `integer` | `20` | minimum=1, maximum=200 | Editable / Restart | Maximum Correction Length Attempt correction only on text containing no more than this many Chinese characters. |
-| `chinese_typo.disable_recall_in_private` | `boolean` | `true` | — | Editable / Restart | Disable Recall-Correction in Direct Messages Keep other correction methods in ordinary direct messages, but disable recall and resend. |
-| `chinese_typo.enabled` | `boolean` | `false` | — | Editable / Restart | Enable Chinese Typos Occasionally include a correctable Chinese typo in ordinary QQ text replies. |
+| `chinese_typo.blacklist` | `array<string>` | `[]` | — | Editable / Restart | Protected Chinese characters Each character in a multi-character entry is protected separately. |
+| `chinese_typo.correction_max_cjk` | `integer` | `20` | minimum=1, maximum=200 | Editable / Restart | Maximum Correction Length Limit Chinese characters in the correction fragment, independently of the original message length. |
+| `chinese_typo.disable_recall_in_private` | `boolean` | `true` | — | Editable / Restart | Disable Recall-Correction in Direct Messages Disable recall-and-resend in private chats. Recall also requires channel support. |
+| `chinese_typo.enabled` | `boolean` | `false` | — | Editable / Restart | Enable Chinese Typos QQ text may contain typos. Follow-up, quote, recall or leaving the typo depend on eligible weights. Zero eligible weight leaves the typo unchanged. |
 | `chinese_typo.error_rate` | `number` | `0.01` | minimum=0.0, maximum=0.5 | Editable / Restart | Character Replacement Probability Probability that a character is replaced with a commonly confused character. |
 | `chinese_typo.last_correction_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Correction in Final Segment When sending segmented replies, allow correction to be delayed until the final segment. |
 | `chinese_typo.last_correction_probability` | `number` | `0.5` | minimum=0.0, maximum=1.0 | Editable / Restart | Delayed-Correction Probability When delayed correction is allowed, probability of postponing it until the final segment. |
@@ -100,7 +100,7 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.chat_assets_enabled` | `boolean` | `true` | — | Editable / Restart | Send authorized assets Send only ordinary images or files that the maintainer authorized for the current QQ session. Enabling this does not grant access to arbitrary local files. |
 | `heartbeat.chat_group_lookup_enabled` | `boolean` | `true` | — | Editable / Restart | Look up QQ groups The owner can ask in a DM which groups an account belongs to; group members can identify only the current group by its full name or ID, not list groups. |
 | `heartbeat.chat_meme_glossary` | `map<string, string>` | `{}` | maxProperties=500, propertyNames(minLength=1, maxLength=60) | Read-only / Restart | Custom meme glossary Shows only the number of locally added entries. To add or edit definitions, modify `config/aureus.toml` in the data directory. This setting can only be changed in the local configuration file. |
-| `heartbeat.chat_meme_lookup_enabled` | `boolean` | `true` | — | Editable / Restart | Look up general memes Search only built-in and locally added public definitions; do not guess or access the network when no entry is found. |
+| `heartbeat.chat_meme_lookup_enabled` | `boolean` | `true` | — | Editable / Restart | Look up general memes Allow chat tools to check local entries and the enabled downloaded catalog offline. The QQ owner command also requires the plugin catalog to be enabled. |
 | `heartbeat.chat_nudges_enabled` | `boolean` | `true` | — | Editable / Restart | Owner's timed nudge A verified owner may leave a nudge in a DM for an authorized session. The nudge is consumed after the Bot successfully speaks in that session. |
 | `heartbeat.chat_rechecks_enabled` | `boolean` | `true` | — | Editable / Restart | Review later and continue conversation Allow checking this session again after a delay, including another check after the body is delivered. New incoming messages cancel the existing wait. |
 | `heartbeat.chat_reminders_enabled` | `boolean` | `true` | — | Editable / Restart | Chat reminders Allow the Bot to create, view, and cancel its reminders. Reassess whether to speak when due; sending a message is not guaranteed. |
@@ -116,7 +116,7 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.impulse_repeat_penalty` | `number` | `0.25` | minimum=0, maximum=1 | Editable / Restart | Repeated-action penalty Temporarily lower scores for actions of the same kind completed recently. Depends on `heartbeat.impulse_arbiter_enabled`. |
 | `heartbeat.inbox_attention_enabled` | `boolean` | `true` | — | Editable / Restart | Autonomous inbox browsing and special-interest adjustment Allow autonomous inbox browsing and let Planner adjust special interests; important incoming messages can still wake it when disabled. |
 | `heartbeat.inbox_idle_before_reading_seconds` | `number` | `300.0` | minimum=0, maximum=3600 | Editable / Restart | Group-chat idle wait before browsing (seconds) Required continuous idle time before autonomously browsing group chats; set to zero for no idle threshold. |
-| `heartbeat.inbox_read_limit` | `integer` | `15` | minimum=1, maximum=200 | Editable / Restart | Autonomous browsing message limit Maximum latest unread messages to read per session per round; reply to this batch. Older unread messages not read are automatically marked read, so they do not accumulate. Priority messages are handled separately. Takes effect after restart. |
+| `heartbeat.inbox_read_limit` | `integer` | `15` | minimum=1, maximum=200 | Editable / Restart | Latest unread messages handled per visit After a batch is accepted, older ordinary unread messages are marked read and remain accessible in the inbox. Excess owner messages can still receive later attention. Independent of page size and working memory. |
 | `heartbeat.inbox_residence_seconds` | `number` | `300.0` | minimum=0, maximum=3600 | Editable / Restart | Session residence duration (seconds) How long to remain in the current session after replying to receive more messages; set to zero to disable, otherwise use 30–3600 seconds. |
 | `heartbeat.inbox_stale_message_seconds` | `number` | `1800.0` | minimum=0.0, maximum=86400.0 | Editable / Restart | Stale-message interval (seconds) Unread priority messages and preempted batches older than this are no longer treated as new messages that automatically trigger replies; set to 0 to disable age-based expiry. |
 | `heartbeat.incomplete_reply_grace_minutes` | `integer` | `10` | minimum=1, maximum=1440 | Editable / Restart | Grace period for checking old drafts (minutes) After startup, check unsettled drafts older than the grace period; verify recorded content and receipts only, without automatically resending. |
@@ -125,8 +125,8 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.lobby_idle_wakeup_minutes` | `integer` | `15` | minimum=0, maximum=180 | Editable / Restart | Natural lobby-check interval (minutes) Naturally wake to check the lobby after being idle; 0 means check only when unread messages exist. |
 | `heartbeat.low_message_limit` | `integer` | `5` | minimum=1 | Editable / Restart | Conversation history in low-energy tier Number of recent messages available as context at low energy. |
 | `heartbeat.max_reply_messages` | `integer` | `4` | minimum=1 | Editable / Restart | Maximum reply segments Maximum number of messages into which one reply may be split. |
-| `heartbeat.mention_pull_enabled` | `boolean` | `true` | — | Editable / Restart | Prioritize mentions Prioritize messages mentioning the Bot or special-interest contacts; this does not grant permission to preempt current thinking. |
-| `heartbeat.message_debounce_mode` | `off / fast / natural / steady` | `"steady"` | — | Editable / Restart | Message-debounce mode Wait profile for batching consecutive messages received close together in the same session: off means no wait; fast uses 1s quiet, 3s active, 1s same sender, 0.5s sender change; natural uses 2/5/2/0.5s; steady uses 4/7/4/2s. Shared rules for all three profiles: image-only batches start after at least 4s, emoji-only messages within a batch do not extend it, the whole batch is limited to 8s, and @mentions to 1s. Group and private chats share one profile. Takes effect after restart. Choices: `fast`: Fast; `natural`: Natural; `off`: Off; `steady`: Steady |
+| `heartbeat.mention_pull_enabled` | `boolean` | `true` | — | Editable / Restart | Show mentions and priority contacts from other conversations Affects cross-session hints during an active conversation. Priority queuing can still occur when off. Priority contacts do not gain owner permissions. |
+| `heartbeat.message_debounce_mode` | `off / fast / natural / steady` | `"steady"` | — | Editable / Restart | Wait for consecutive incoming messages Wait profile for batching consecutive messages received close together in the same session: off means no wait; fast uses 1s quiet, 3s active, 1s same sender, 0.5s sender change; natural uses 2/5/2/0.5s; steady uses 4/7/4/2s. Shared rules for all three profiles: image-only batches start after at least 4s, emoji-only messages within a batch do not extend it, the whole batch is limited to 8s, and @mentions to 1s. Group and private chats share one profile. Takes effect after restart. Choices: `fast`: Fast; `natural`: Natural; `off`: Off; `steady`: Steady |
 | `heartbeat.nightly_reflection_enabled` | `boolean` | `true` | — | Editable / Restart | Autonomous reflection Reflect on new experience during natural idle time, day or night. |
 | `heartbeat.open_loops_decay_hours` | `number` | `48.0` | minimum=1, maximum=720 | Editable / Restart | Open-loop enthusiasm half-life (hours) Enthusiasm halves after this long without progress. Thought to-dos have separate age and count limits. Depends on `heartbeat.open_loops_enabled`. |
 | `heartbeat.open_loops_enabled` | `boolean` | `true` | — | Editable / Restart | Autonomous open loops Allow recording and continued progress on things to remember. |
@@ -139,25 +139,25 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.planner_max_lobby_hops` | `integer` | `3` | minimum=1, maximum=10 | Hidden / Restart | — |
 | `heartbeat.planner_max_rounds` | `integer` | `8` | minimum=1, maximum=32 | Editable / Restart | Maximum planner-tool rounds Maximum tool-query rounds in one thinking round; stop querying when the limit is reached. |
 | `heartbeat.planner_max_total_calls` | `integer` | `12` | minimum=1, maximum=64 | Editable / Restart | Total planner-tool limit per run Maximum total tool calls across all planning rounds in one thinking run. |
-| `heartbeat.planner_message_steering` | `boolean` | `true` | — | Editable / Restart | Fast-response mode When enabled, Planner uses streaming requests; new messages during thinking can interrupt and restart with the new message. When disabled, Planner is not interrupted and only waits according to debounce. Takes effect after restart. |
-| `heartbeat.planner_steering_max_interrupts` | `integer` | `0` | minimum=0, maximum=20 | Editable / Restart | Maximum interrupt-and-restart count Maximum interrupt-and-restart attempts due to new messages per planning round; range 0–20. 0 means never interrupt. Once exhausted, do not interrupt again in this round, ensuring a final reply. Takes effect after restart. |
-| `heartbeat.planner_subagent_async_enabled` | `boolean` | `true` | — | Editable / Restart | Advanced subagents Run subagents in the background: dispatch returns a task ID immediately so the Bot can continue chatting. On completion, return the conclusion as a new message and wake Planner. Also provide tools to inspect and cancel background tasks. Requires “Subagent task dispatch” to be enabled first. Depends on `heartbeat.planner_subagent_enabled`. |
-| `heartbeat.planner_subagent_enabled` | `boolean` | `true` | — | Editable / Restart | Subagent task dispatch Provide Planner with the `subagent` tool to delegate self-contained research or organization tasks. The subagent makes multiple calls to authorized tools in an independent context and returns only conclusions to Planner. |
+| `heartbeat.planner_message_steering` | `boolean` | `true` | — | Editable / Restart | New arrivals during planning Normal mode awaits the complete result. Streaming receives it incrementally. Only restart mode can interrupt planning on eligible arrivals. Restarts can add model calls and all modes allow silence. |
+| `heartbeat.planner_steering_max_interrupts` | `integer` | `0` | minimum=0, maximum=20 | Editable / Restart | Maximum interrupt-and-restart count Applies only to streaming with restarts. At the limit, continue the current plan without guaranteeing a reply. |
+| `heartbeat.planner_subagent_async_enabled` | `boolean` | `true` | — | Editable / Restart | Run in background and notify on completion Continue chatting while a delegated task runs. Its result wakes the Planner. When off, wait for completion. Depends on `heartbeat.planner_subagent_enabled`. |
+| `heartbeat.planner_subagent_enabled` | `boolean` | `true` | — | Editable / Restart | Delegate research and synthesis Another model may use authorized tools independently and return conclusions. This can incur extra calls and costs. |
 | `heartbeat.planner_subagent_max_concurrent_per_session` | `integer` | `3` | minimum=1, maximum=8 | Hidden / Restart | — |
 | `heartbeat.planner_subagent_max_rounds` | `integer` | `6` | minimum=1, maximum=16 | Hidden / Restart | — |
 | `heartbeat.planner_subagent_max_total_calls` | `integer` | `10` | minimum=1, maximum=32 | Hidden / Restart | — |
-| `heartbeat.planner_subagent_organ` | `string` | `""` | — | Editable / Restart | Subagent organ Optional organ for subagent multi-turn tool calls; leave blank to reuse the `planner` organ. Takes effect after restart. |
+| `heartbeat.planner_subagent_organ` | `string` | `""` | — | Editable / Restart | Model organ for delegated tasks Optional organ for subagent multi-turn tool calls; leave blank to reuse the `planner` organ. Takes effect after restart. |
 | `heartbeat.planner_subagent_result_max_chars` | `integer` | `1200` | minimum=200, maximum=4000 | Hidden / Restart | — |
 | `heartbeat.planner_subagent_timeout_seconds` | `integer` | `45` | minimum=5, maximum=300 | Hidden / Restart | — |
-| `heartbeat.planner_tool_budget_seconds` | `number` | `20.0` | minimum=0, maximum=180 | Editable / Restart | Planner-tool execution budget (seconds) Limit cumulative planner-tool execution time, excluding planner-model calls; set to zero to disable this budget. |
+| `heartbeat.planner_tool_budget_seconds` | `number` | `20.0` | minimum=0, maximum=180 | Editable / Restart | Planner-tool execution budget (seconds) Counts tool execution only. Zero disables this timer. The overall thinking limit still applies. |
 | `heartbeat.planning_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
-| `heartbeat.priority_handoff_enabled` | `boolean` | `true` | — | Editable / Restart | Cross-session handoff for high-priority messages After the current reply is sent, handle high-priority messages in other sessions first, then return to the original session. When disabled, queue in normal session order. |
-| `heartbeat.priority_preempt_background` | `boolean` | `true` | — | Editable / Restart | High-priority messages preempt background thinking Mentions and special-interest messages may cancel background thinking. |
+| `heartbeat.priority_handoff_enabled` | `boolean` | `true` | — | Editable / Restart | Switch to priority conversations after sending After the current reply is sent, handle high-priority messages in other sessions first, then return to the original session. When disabled, queue in normal session order. |
+| `heartbeat.priority_preempt_background` | `boolean` | `true` | — | Editable / Restart | High-priority messages preempt background thinking Mentions or priority messages may cancel background thinking without cutting off a segmented reply in progress. |
 | `heartbeat.qq_emoji_candidate_limit` | `integer` | `50` | minimum=1, maximum=200 | Editable / Restart | Emoji Candidate Limit Limit applied after vector-ranking the full candidate set; range 1–200. |
 | `heartbeat.qq_emoji_collection_enabled` | `boolean` | `false` | — | Editable / Restart | Emoji Collection Collect emojis from received QQ messages and identify their content. |
 | `heartbeat.qq_emoji_cooldown_seconds` | `number` | `180.0` | minimum=0, maximum=86400 | Editable / Restart | Same-Image Weight Recovery (Seconds) After a successful send, vector selection gradually restores the weight of the same image across chats. A sole suitable image can still win. Range 0–86400 seconds. Zero removes only the timed penalty. Recent-use diversity and separate follow-up and duel intervals still apply. |
 | `heartbeat.qq_emoji_duel_cooldown_seconds` | `number` | `180.0` | minimum=0, maximum=86400 | Editable / Restart | Automatic Emoji-Duel Cooldown (Seconds) Starts after the most recent successful follow-up emoji or automatic emoji duel in the same session; failures do not reset it. Range 0–86400; default 180; 0 imposes no duel cooldown. |
-| `heartbeat.qq_emoji_duel_enabled` | `boolean` | `true` | — | Editable / Restart | Random Emoji Duels When different group members post images in succession, occasionally respond with a similar registered emoji. |
+| `heartbeat.qq_emoji_duel_enabled` | `boolean` | `true` | — | Editable / Restart | Random Emoji Duels Randomly respond with a registered sticker after different members send images. Requires sticker selection. |
 | `heartbeat.qq_emoji_duel_probability` | `number` | `0.4` | minimum=0, maximum=1 | Editable / Restart | Random Emoji-Duel Probability Range 0–1; 0 disables random duels and does not affect explicitly planned group-chat actions. |
 | `heartbeat.qq_emoji_duel_threshold` | `integer` | `2` | minimum=2, maximum=20 | Editable / Restart | Group Size for Random Emoji Duels At least this many distinct group members must post images in succession before attempting a duel. |
 | `heartbeat.qq_emoji_duel_window_seconds` | `number` | `120.0` | maximum=3600, exclusiveMinimum=0 | Editable / Restart | Consecutive Group-Image Window (Seconds) Only consider consecutive images posted within this time window. |
@@ -173,21 +173,21 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.qq_emoji_inbound_match_margin` | `number` | `0.03` | minimum=0.0, maximum=0.2 | Editable / Restart | Incoming-Emoji Match Lead Margin A match requires the top result to exceed the second result by at least this margin; range 0–0.20, to avoid ambiguous similar candidates. |
 | `heartbeat.qq_emoji_inbound_match_threshold` | `number` | `0.9` | minimum=0.5, maximum=0.99 | Editable / Restart | Incoming-Emoji Match Threshold A match requires the highest cosine similarity to reach this value; range 0.50–0.99. Higher values are more conservative. |
 | `heartbeat.qq_emoji_maintenance_enabled` | `boolean` | `true` | — | Editable / Restart | Periodic Emoji Review Periodically check candidate availability in the emoji library and update sendable candidates. |
-| `heartbeat.qq_emoji_play_enabled` | `boolean` | `true` | — | Editable / Restart | Planned Emoji Duels and Repetition Allow a reply plan to echo a similar emoji, image, or short phrase when different group members post similar content in succession. |
+| `heartbeat.qq_emoji_play_enabled` | `boolean` | `true` | — | Editable / Restart | Planned Emoji Duels and Repetition One confirmed planned play per group per two minutes. Non-text play requires sticker selection. Faces also require native QQ actions. |
 | `heartbeat.qq_emoji_registration_limit` | `integer` | `500` | minimum=1 | Editable / Restart | Emoji Registration Limit Limits new active registrations; does not automatically revoke existing registrations. |
 | `heartbeat.qq_emoji_replacement_suggestion_enabled` | `boolean` | `false` | — | Editable / Restart | Emoji Replacement Suggestions Disabled by default. Only when manually requested, the emoji organ may suggest an existing registration, which may incur charges; the catalog is not changed automatically. |
 | `heartbeat.qq_emoji_review_auto_register` | `boolean` | `true` | — | Editable / Restart | Register Automatically After Review Register automatically when review passes and the original, description, and capacity are available; if capacity is full, clearly show that registration is pending. |
-| `heartbeat.qq_emoji_selection_enabled` | `boolean` | `true` | — | Editable / Restart | Reply Emoji Selection Allow selecting from sendable candidates when the reply plan calls for an emoji. |
+| `heartbeat.qq_emoji_selection_enabled` | `boolean` | `true` | — | Editable / Restart | Reply Emoji Selection Select registered stickers. Disabling also prevents follow-ups, duels, planned face repeats and image echoes. Collection and random reactions remain independent. |
 | `heartbeat.qq_emoji_semantic_refresh_seconds` | `number` | `300.0` | exclusiveMinimum=0 | Hidden / Restart | Emoji Semantic-Cache Refresh Interval (Seconds) Accepted in existing TOML files for compatibility. This interval has no runtime effect. |
 | `heartbeat.qq_emoji_semantic_threshold` | `number` | `0.3` | minimum=0, maximum=1 | Editable / Restart | Minimum Emoji Semantic Similarity Minimum similarity between an emoji and the current context required for semantic selection. |
 | `heartbeat.qq_emoji_visual_enabled` | `boolean` | `true` | — | Editable / Restart | Visual Emoji Selection Vector matching runs first. If it selects no emoji, enable this option to let the vision model inspect candidate images or disable it to select by text. |
 | `heartbeat.qq_reaction_allowed_ids` | `array<string>` | `["76", "307", "285", "66", "147", "424", "49", "38", "277", "265", "63", "212", "5", "9", "350", "175", "344", "187", "144", "311", "59", "46", "37", "13", "124", "20", "293", "182", "264", "271", "356", "357", "319", "355", "99", "360", "12", "28", "30", "118", "320", "333", "60", "74", "75", "22", "25", "462", "106"]` | maxItems=100, items(pattern=^(?:0\|[1-9][0-9]{0,9})$) | Editable / Restart | Native-Emoji Reaction Allowlist Enter QQ native-emoji numeric IDs separated by commas or spaces; leave empty to disable random reactions. |
 | `heartbeat.qq_reaction_cooldown_seconds` | `number` | `180.0` | minimum=0, maximum=86400 | Editable / Restart | Reaction Cooldown (Seconds) Independent of random follow-up emojis and duels; starts only after a successful random native-emoji reaction in the same session. |
-| `heartbeat.qq_reaction_enabled` | `boolean` | `true` | — | Editable / Restart | Random Native-Emoji Reactions React with an emoji to other group members' original messages in authorized groups only; do not send text. |
+| `heartbeat.qq_reaction_enabled` | `boolean` | `true` | — | Editable / Restart | Random Native-Emoji Reactions Requires native QQ actions and a nonempty face list. React to other group members without a text reply. |
 | `heartbeat.qq_reaction_keyword_probability` | `number` | `0.1` | minimum=0, maximum=1 | Editable / Restart | Keyword-Message Reaction Probability Range 0–1; applies to group messages containing obvious emotion keywords. |
 | `heartbeat.qq_reaction_min_text_length` | `integer` | `2` | minimum=1, maximum=500 | Editable / Restart | Minimum Text Length for a Reaction Do not react to text shorter than this length. |
 | `heartbeat.qq_reaction_probability` | `number` | `0.04` | minimum=0, maximum=1 | Editable / Restart | Ordinary-Message Reaction Probability Range 0–1; applies to group messages without obvious emotion keywords. |
-| `heartbeat.qq_repeat_text_enabled` | `boolean` | `true` | — | Editable / Restart | 跟读群友的纯文字 需开启计划斗图与复读。不同群友连续说相同短句时可跟一句，无需图片选取。QQ 原生 +1 独立控制。 |
+| `heartbeat.qq_repeat_text_enabled` | `boolean` | `true` | — | Editable / Restart | Repeat plain text from group members Requires planned play. Short lines repeated by different members can be echoed without sticker selection. The native QQ +1 action is independent. |
 | `heartbeat.quote_auto_enabled` | `boolean` | `true` | — | Editable / Restart | Automatically quote a more distant reply target Affects `auto` only; explicit Planner `always`/`never` takes precedence. Channels without quote support and non-text actions do not quote. |
 | `heartbeat.quote_distance_threshold` | `integer` | `8` | minimum=1, maximum=100 | Editable / Restart | Automatic-quote message distance Quote when this number of ordinary messages in the same session have followed the target; range 1–100, default 8. |
 | `heartbeat.quote_max_age_seconds` | `number` | `120.0` | minimum=0, maximum=86400 | Editable / Restart | Automatic-quote age threshold (seconds) Quote when the target reaches this age; range 0–86400, default 120. Set to 0 to disable only the time condition. |
@@ -196,9 +196,9 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.reflection_cooldown_hours` | `number` | `4.0` | minimum=0.25, maximum=168 | Editable / Restart | Reflection cooldown (hours) Minimum elapsed time between calls, including restarts and budget day changes. Depends on `heartbeat.nightly_reflection_enabled`. |
 | `heartbeat.reflection_daily_limit` | `integer` | `3` | minimum=1, maximum=24 | Editable / Restart | Daily reflection limit Limit reflection calls per budget day. The day starts at 04:00 by default. Depends on `heartbeat.nightly_reflection_enabled`. |
 | `heartbeat.reflection_lookback_hours` | `integer` | `24` | minimum=1, maximum=168 | Editable / Restart | Reflection lookback (hours) Only consider unused experience from this recent interval. Depends on `heartbeat.nightly_reflection_enabled`. |
-| `heartbeat.reply_review_escalate_at` | `integer` | `2` | minimum=1, maximum=5 | Editable / Restart | Review-escalation threshold Add a convergence prompt after this many reviews. |
-| `heartbeat.reply_review_max_vetoes` | `integer` | `3` | minimum=1, maximum=8 | Editable / Restart | Maximum reviews Disable the review marker for this round after reaching the limit. |
-| `heartbeat.reply_review_window_seconds` | `integer` | `60` | minimum=30, maximum=1800 | Editable / Restart | 再审窗口（秒） 回复被驳回后，只在本轮开始后的这段时间内重新判断。时间越长，越有机会重试，也可能更晚回复。 |
+| `heartbeat.reply_review_escalate_at` | `integer` | `2` | minimum=1, maximum=5 | Editable / Restart | Veto count for a brief reply or stopping prompt No escalation occurs if this exceeds the reconsideration limit. |
+| `heartbeat.reply_review_max_vetoes` | `integer` | `3` | minimum=1, maximum=8 | Editable / Restart | Maximum reconsiderations A veto may invoke planning and reply models again, increasing cost and latency. Silence remains possible. |
+| `heartbeat.reply_review_window_seconds` | `integer` | `60` | minimum=30, maximum=1800 | Editable / Restart | Reply review window (seconds) Starts at the first returned reply. No retries after expiry. The overall thinking deadline starts earlier. |
 | `heartbeat.roleplay_mode` | `boolean` | `false` | — | Hidden / Restart | — |
 | `heartbeat.saving_message_limit` | `integer` | `10` | minimum=1 | Editable / Restart | Conversation history in conserve tier Number of recent messages available as context when conserving energy. |
 | `heartbeat.session_notes_cooldown_seconds` | `integer` | `600` | minimum=0, maximum=86400 | Hidden / Restart | — |
@@ -256,7 +256,7 @@ Declared by [IndexingConfig](../../aureus/common/config_memory.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `indexing.auto_build_enabled` | `boolean` | `true` | — | Editable / Restart | Build Indexes Automatically Build indexes in the background when a vector model is configured. When disabled, only indexes explicitly maintained by the application are built. |
-| `indexing.batch_size` | `integer` | `32` | minimum=1, maximum=200 | Editable / Restart | Index Batch Size Process 1–200 vector targets per background batch. Sticker tags and images use separate batches. Knowledge indexing also respects its own limit. |
+| `indexing.batch_size` | `integer` | `32` | minimum=1, maximum=200 | Editable / Restart | Background Vector Index Batch Size Process 1–200 vector targets per background batch. Sticker tags and images use separate batches. Knowledge indexing also respects its own limit. |
 | `indexing.interval_seconds` | `number` | `5.0` | minimum=0, maximum=3600 | Editable / Restart | Indexing Interval (Seconds) Wait 0–3600 seconds between productive batches, including across index kinds. Zero yields control before continuing. |
 
 ## vision
@@ -289,7 +289,7 @@ Declared by [BodyConfig](../../aureus/common/config_body.py).
 | `body.boredom_retry_cooldown_minutes` | `number` | `3.0` | minimum=1.0, maximum=180.0 | Editable / Restart | Boredom-action retry interval Minutes to wait before reevaluating an action that did not complete. |
 | `body.boredom_time_constant_hours` | `number` | `0.35` | minimum=0.1, maximum=24.0 | Editable / Restart | Boredom growth time constant Fewer hours means boredom rises faster while idle. |
 | `body.emotion_expression_coupling_enabled` | `boolean` | `true` | — | Editable / Restart | Emotion affects expression Use mood, hormones, and session flow to regulate reply speed, emoji, and segmentation. |
-| `body.energy_enabled` | `boolean` | `true` | — | Editable / Restart | Energy regulation Whether to regulate activity according to the remaining budget. |
+| `body.energy_enabled` | `boolean` | `true` | — | Editable / Restart | Energy regulation With a monthly limit, restrict optional calls using a daily allocation. Disabling regulation leaves the monthly limit in effect. |
 | `body.fatigue_batch_seconds` | `number` | `20.0` | minimum=0 | Editable / Restart | Fatigue batching wait (seconds) How many seconds to wait during fatigue before replying to received messages as a batch. |
 | `body.fatigue_batch_user_override` | `boolean` | `true` | — | Editable / Restart | Bound-user messages bypass fatigue batching Incoming messages from the bound user may start a reply immediately. |
 | `body.fatigue_decay_half_life_minutes` | `number` | `8.0` | maximum=1440, exclusiveMinimum=0 | Editable / Restart | Fatigue recovery half-life (minutes) Chat load halves after this interval. Range greater than 0 to 1440 minutes; default 8. |
@@ -304,19 +304,19 @@ Declared by [BodyConfig](../../aureus/common/config_body.py).
 | `body.low_below` | `number` | `0.2` | maximum=1, exclusiveMinimum=0 | Editable / Restart | Low-energy threshold Enter low-energy tier when remaining energy falls below this fraction. |
 | `body.night_end_hour` | `integer` | `7` | minimum=0, maximum=23 | Editable / Restart | Night period end Hour at which nighttime schedule ends each day. |
 | `body.night_start_hour` | `integer` | `1` | minimum=0, maximum=23 | Editable / Restart | Night period start Hour at which nighttime schedule begins each day. |
-| `body.night_tick_interval_seconds` | `number` | `300.0` | minimum=1 | Editable / Restart | Nighttime heartbeat interval (seconds) 夜间采用此值和普通心跳间隔中较长的一个。新消息仍可唤醒。 |
+| `body.night_tick_interval_seconds` | `number` | `300.0` | minimum=1 | Editable / Restart | Nighttime heartbeat interval (seconds) Use the longer of this and the normal interval at night. New messages can still wake Aureus. |
 | `body.overdraft_below` | `number` | `0.05` | minimum=0, maximum=1 | Editable / Restart | Overdraw-protection threshold Enable overdraw protection when remaining energy falls below this fraction. |
 | `body.sample_enabled` | `boolean` | `true` | — | Editable / Restart | Body sampling Whether to record bodily state periodically. |
 | `body.sample_interval_seconds` | `number` | `60.0` | minimum=1 | Editable / Restart | Sampling interval (seconds) Seconds between bodily-state samples. |
 | `body.sample_retention_days` | `integer` | `30` | minimum=1 | Editable / Restart | Sample retention (days) How many days to retain historical bodily-state readings. |
 | `body.saving_below` | `number` | `0.5` | maximum=1, exclusiveMinimum=0 | Editable / Restart | Conserve-tier threshold Enter conserve tier when remaining energy falls below this fraction. |
-| `body.sleep_enabled` | `boolean` | `true` | — | Editable / Restart | Sleep rhythm 夜间放慢检查节奏，不影响预算换日。跨午夜时将开始时间设在结束时间之后。 |
+| `body.sleep_enabled` | `boolean` | `true` | — | Editable / Restart | Sleep rhythm Slow night checks independently of budget resets. Start after the end hour to span midnight. |
 | `body.state_in_prompt_enabled` | `boolean` | `true` | — | Editable / Restart | Bodily-state context Whether to provide the model with current bodily state before replying. |
 | `body.stress_enabled` | `boolean` | `true` | — | Editable / Restart | Stress regulation Whether to calculate stress from call failures. |
 | `body.stress_high_at` | `number` | `0.6` | maximum=1, exclusiveMinimum=0 | Editable / Restart | High-stress threshold Stress level considered high. |
 | `body.stress_lowers_tier` | `boolean` | `true` | — | Editable / Restart | Lower tier under high stress Whether to lower the reply tier when stress is high. |
 | `body.stress_window_calls` | `integer` | `20` | minimum=1 | Editable / Restart | Stress lookback calls How many recent calls to consider when calculating stress. |
-| `body.user_reserve_fraction` | `number` | `0.15` | minimum=0, exclusiveMaximum=1 | Editable / Restart | User-reserved fraction Fraction of the allowance reserved for conversations with the user. |
+| `body.user_reserve_fraction` | `number` | `0.15` | minimum=0, exclusiveMaximum=1 | Editable / Restart | User-reserved fraction Keep this fraction of the daily allocation for user replies by limiting optional calls. Unlimited monthly usage has no fixed reserve. |
 
 ## time
 
@@ -326,8 +326,8 @@ Declared by [TimeConfig](../../aureus/common/config_operation.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `time.day_start_hour` | `integer` | `4` | minimum=0, maximum=23 | Editable / Restart | Day Start Hour Hour at which each new local day begins. |
-| `time.timezone` | `string / null` | `null` | string(minLength=1) | Editable / Restart | Time Zone Name of the local time zone used by the application. |
+| `time.day_start_hour` | `integer` | `4` | minimum=0, maximum=23 | Editable / Restart | Day Start Hour Reset daily limits at this local hour and monthly limits at that hour on the first day of the month, independently of sleep. |
+| `time.timezone` | `string / null` | `null` | string(minLength=1) | Editable / Restart | Time Zone Local time zone for night hours and budgets. A null value follows the Aureus host. |
 
 ## snapshots
 
@@ -360,16 +360,16 @@ Declared by [WebConfig](../../aureus/common/config_platform.py).
 |---|---|---|---|---|---|
 | `web.allow_remote` | `boolean` | `false` | — | Read-only / Restart | Allow Remote Connections Whether other devices on the same network may access the Web interface. This setting can only be changed in the local configuration file. |
 | `web.enabled` | `boolean` | `true` | — | Read-only / Restart | Enable Web Interface Whether to enable the Web interface. This setting can only be changed in the local configuration file. |
-| `web.inbound_queue_limit` | `integer` | `500` | minimum=0, maximum=5000 | Editable / Restart | Web Direct-Message Queue Limit Maximum number of Web messages waiting for confirmation (range 10–5000; 0 disables). QQ channel receipts are unaffected. Takes effect after restart. |
+| `web.inbound_queue_limit` | `integer` | `500` | minimum=0, maximum=5000 | Editable / Restart | Web Direct-Message Queue Limit Shared Web queue (10–5000). A full queue rejects messages. Zero removes the limit. QQ and terminal messages are unaffected. Takes effect after restart. |
 | `web.incremental_updates_enabled` | `boolean` | `true` | — | Editable / Restart | Incremental Web Updates Use event-triggered refreshes to keep pages up to date while avoiding repeated full-list reads. |
 | `web.login_lockout_seconds` | `integer` | `30` | minimum=1 | Editable / Restart | Login Lockout Duration (Seconds) How long to wait before another login attempt is allowed. |
-| `web.login_max_failures` | `integer` | `7` | minimum=1 | Editable / Restart | Maximum Login Failures Number of login failures within the counting window before login is blocked. |
+| `web.login_max_failures` | `integer` | `7` | minimum=1 | Editable / Restart | Maximum Login Failures Count failures per source IP. A successful login clears that source’s record. |
 | `web.login_window_seconds` | `integer` | `300` | minimum=1 | Editable / Restart | Failure Counting Window (Seconds) Window length for counting failed login attempts. |
-| `web.loop_stall_log_seconds` | `number` | `0.5` | minimum=0, maximum=10 | Editable / Restart | Event-Loop Stall Logging Threshold Log a traceback when the event loop is unresponsive longer than this duration. Range 0.1–10 seconds; 0 disables. Takes effect after restart. |
+| `web.loop_stall_log_seconds` | `number` | `0.5` | minimum=0, maximum=10 | Editable / Restart | Event-Loop Stall Logging Threshold Log a traceback if the Web or heartbeat event loop stalls longer than this threshold. Choose 0.1–10 seconds or 0 to disable logging. Takes effect after restart. |
 | `web.overview_snapshot_cache_enabled` | `boolean` | `false` | — | Hidden / Restart | — |
 | `web.port` | `integer` | `28976` | minimum=1024, maximum=65535 | Read-only / Restart | Web Port Port used to serve the Web interface. This setting can only be changed in the local configuration file. |
 | `web.qq_avatars_enabled` | `boolean` | `true` | — | Editable / Restart | Platform-Session QQ Avatars Read standard-session QQ avatars through the backend only; when disabled, show default avatars. |
-| `web.session_days` | `integer` | `7` | minimum=1 | Editable / Restart | Login Session Lifetime (Days) How long a login session lasts before authentication is required again. |
+| `web.session_days` | `integer` | `7` | minimum=1 | Editable / Restart | Login Session Lifetime (Days) Number of inactive days before the next visit requires login. |
 | `web.theme_pack` | `string` | `"builtin-warm-paper"` | pattern=^[a-z0-9][a-z0-9-]{0,63}$ | Hidden / Restart | — |
 
 ## qq
@@ -385,7 +385,7 @@ Declared by [QQConfig](../../aureus/common/config_platform.py).
 | `qq.allowed_group_id` | `string / null` | `null` | string(pattern=^[1-9][0-9]{0,19}$) | Read-only / Restart | Allowed QQ Group ID (Optional) Omit to leave group and private chats unrestricted by this setting. When set, allow only the specified group, temporary chats from that group and ordinary private chats with the owner. Account and test group restrictions still apply. This setting can only be changed in the local configuration file. |
 | `qq.avatar_cache_hours` | `integer` | `24` | minimum=1, maximum=8760 | Hidden / Restart | — |
 | `qq.avatar_negative_seconds` | `integer` | `300` | minimum=1, maximum=86400 | Hidden / Restart | — |
-| `qq.chat_actions_enabled` | `boolean` | `true` | — | Editable / Restart | QQ Native Chat Actions Allow native actions in eligible sessions, such as stickers, images, pokes, or recall. The platform may not confirm success. |
+| `qq.chat_actions_enabled` | `boolean` | `true` | — | Editable / Restart | QQ Native Chat Actions Allow faces, reactions, pokes, recall, assets, image resend, +1, profile likes and opening private chats. Moderation requires an explicit per-group grant and a live role. Disabling retains grants. |
 | `qq.enabled` | `boolean` | `false` | — | Read-only / Restart | Enable QQ Channel Whether to receive and send QQ messages while the application is running. This setting can only be changed in the local configuration file. |
 | `qq.endpoint` | `string` | `""` | — | Read-only / Restart | QQ Gateway Address WebSocket address of the QQ gateway to connect to. This setting can only be changed in the local configuration file. |
 | `qq.follow_recall_enabled` | `boolean` | `false` | — | Editable / Restart | Recall on Original-Message Recall Disabled by default. Recall only when the platform reports the source message was recalled; ignore attempts to recall the bot's own messages and direct replies to them. |
@@ -411,7 +411,7 @@ Declared by [QzoneConfig](../../aureus/common/config_platform.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `qzone.allowed_friend_account_ids` | `array<string>` | `[]` | items(pattern=^[1-9][0-9]{0,19}$) | Editable / Restart | Allowed Qzone Friend Accounts Enter a JSON array of QQ account ID strings. |
+| `qzone.allowed_friend_account_ids` | `array<string>` | `[]` | items(pattern=^[1-9][0-9]{0,19}$) | Editable / Restart | Friends eligible for browsing and interaction An empty list allows all otherwise eligible friends for browsing, likes, comments and replies. It does not restrict the audience of new posts. |
 | `qzone.bot_work_directory` | `string` | `""` | — | Editable / Restart | Bot Library Working Directory Directory for the Bot-generated image library. The Gallery field must point inside this directory; disabling the library disables image expansion. |
 | `qzone.browse_cooldown_seconds` | `integer` | `0` | minimum=0, maximum=86400 | Editable / Restart | Browse Cooldown (Seconds) Minimum wait between visits. Zero allows immediate reentry. Paging is unrestricted. |
 | `qzone.browse_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Feed Browsing Allow viewing Qzone feeds. |
@@ -420,11 +420,11 @@ Declared by [QzoneConfig](../../aureus/common/config_platform.py).
 | `qzone.enabled` | `boolean` | `true` | — | Editable / Restart | Enable QQ Qzone Enable Qzone activity, subject to permissions and budget. |
 | `qzone.like_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Liking Feeds Allow liking Qzone feeds, subject to the daily limit. |
 | `qzone.max_browses_per_day` | `integer` | `-1` | minimum=-1, maximum=48 | Editable / Restart | Maximum Daily Browses Counts visits, not pages. Use -1 for unlimited visits or 0 to disable browsing. |
-| `qzone.max_comments_per_day` | `integer` | `5` | minimum=0, maximum=50 | Editable / Restart | Maximum Daily Comments Maximum number of Qzone comments per day. |
-| `qzone.max_likes_per_day` | `integer` | `15` | minimum=0, maximum=100 | Editable / Restart | Maximum Daily Likes Maximum number of Qzone feed likes per day. |
-| `qzone.max_posts_per_day` | `integer` | `1` | minimum=0, maximum=10 | Editable / Restart | Maximum Daily Posts Maximum number of Qzone posts per day. |
+| `qzone.max_comments_per_day` | `integer` | `5` | minimum=0, maximum=50 | Editable / Restart | Maximum Daily Comments Comments and replies share this limit. Zero disables both. |
+| `qzone.max_likes_per_day` | `integer` | `15` | minimum=0, maximum=100 | Editable / Restart | Maximum Daily Likes Likes and unlikes share this limit. Zero disables both. |
+| `qzone.max_posts_per_day` | `integer` | `1` | minimum=0, maximum=10 | Editable / Restart | Maximum Daily Posts Count confirmed posts only. Zero prevents posting while deletion remains available. |
 | `qzone.post_cooldown_seconds` | `integer` | `21600` | minimum=600, maximum=604800 | Editable / Restart | Post Cooldown (Seconds) Minimum wait between posts. |
-| `qzone.post_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Autonomous Posts and Deletions Share experiences or thoughts without individual approval. Deleting confirmed own posts shares the same daily limit and cooldown. |
+| `qzone.post_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Autonomous Posts and Deletions Public posts and deletion of confirmed own posts share one permission. Deletion attempts are paced independently at 60 seconds and never consume or refund a post. The friend filter does not set the audience. |
 
 ## feedback
 
@@ -436,8 +436,8 @@ Declared by [FeedbackConfig](../../aureus/common/config_social.py).
 |---|---|---|---|---|---|
 | `feedback.dialogue_feedback_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `feedback.dialogue_feedback_window_seconds` | `integer` | `600` | minimum=60, maximum=3600 | Hidden / Restart | — |
-| `feedback.enabled` | `boolean` | `true` | — | Editable / Restart | Enable Feedback Statistics Whether to evaluate outcomes using historical feedback. |
-| `feedback.min_samples` | `integer` | `10` | minimum=1 | Editable / Restart | Minimum Sample Count Minimum number of outcomes required before statistics are considered sufficient. |
+| `feedback.enabled` | `boolean` | `true` | — | Editable / Restart | Record Action Outcomes for Confidence and Mood Turning this off stops recording and using outcomes for confidence and mood. It does not directly set the reply probability. |
+| `feedback.min_samples` | `integer` | `10` | minimum=1 | Editable / Restart | Minimum Sample Count Only definite outcomes count. Below this threshold, estimates tend toward 0.5. |
 | `feedback.window_size` | `integer` | `50` | minimum=1 | Editable / Restart | Feedback Sample Window Number of recent outcomes to consider for statistical evaluation. |
 
 ## judge
@@ -465,7 +465,7 @@ Declared by [HormonesConfig](../../aureus/common/config_body.py).
 | `hormones.base_amount` | `number` | `0.5` | maximum=1, exclusiveMinimum=0 | Read-only / Restart | Base Increase Starting increase used when calculating one hormone response. Edit the local configuration file to adjust this setting. |
 | `hormones.calm_below` | `number` | `0.2` | minimum=0, maximum=1 | Read-only / Restart | Anger Resolution Threshold Anger level below which a conflict is considered resolved. Edit the local configuration file to adjust this setting. |
 | `hormones.cold_shoulder_at` | `number` | `0.8` | maximum=1, exclusiveMinimum=0 | Read-only / Restart | Withdrawal Threshold Anger level at which withdrawal begins. Edit the local configuration file to adjust this setting. |
-| `hormones.enabled` | `boolean` | `true` | — | Editable / Restart | Hormone Regulation Whether to enable the full set of hormone responses. |
+| `hormones.enabled` | `boolean` | `true` | — | Editable / Restart | Hormone Regulation Disabling stops new hormone reactions. Earlier effects on mood continue to decay. |
 | `hormones.hurt_enabled` | `boolean` | `true` | — | Editable / Restart | Hurt Response Whether events may cause changes in hurt. |
 | `hormones.hurt_half_life_seconds` | `number` | `1800.0` | exclusiveMinimum=0 | Read-only / Restart | Hurt Half-Life (Seconds) Seconds required for hurt to halve without a new stimulus. Edit the local configuration file to adjust this setting. |
 | `hormones.hurt_shorten_at` | `number` | `0.5` | maximum=1, exclusiveMinimum=0 | Read-only / Restart | Short-Reply Threshold for Hurt Hurt level at which replies become shorter. Edit the local configuration file to adjust this setting. |
@@ -540,7 +540,7 @@ Declared by [EmpathyConfig](../../aureus/common/config_body.py).
 |---|---|---|---|---|---|
 | `empathy.affinity_floor` | `number` | `0.2` | minimum=0, maximum=1 | Editable / Restart | Minimum affinity factor Minimum factor used when calculating empathy at very low affinity. |
 | `empathy.base_amount` | `number` | `0.3` | maximum=1, exclusiveMinimum=0 | Editable / Restart | Base empathy amount Starting intensity used to calculate one empathy response. |
-| `empathy.enabled` | `boolean` | `true` | — | Editable / Restart | Empathy Whether to respond empathetically based on another person's feelings. |
+| `empathy.enabled` | `boolean` | `true` | — | Editable / Restart | Empathy Requires judgment, hormone responses and eligible incoming evidence. Direct reactions remain possible when empathy is off. |
 
 ## mood
 
@@ -556,7 +556,7 @@ Declared by [MoodConfig](../../aureus/common/config_body.py).
 | `mood.half_life_seconds` | `number` | `21600.0` | exclusiveMinimum=0 | Read-only / Restart | Mood half-life (seconds) Seconds required for mood deviation from its usual level to halve. Edit the local configuration file to adjust this setting. |
 | `mood.hormone_weight` | `number` | `0.5` | minimum=0 | Editable / Restart | Hormone influence weight How strongly hormone changes affect mood. |
 | `mood.max_single_change` | `number` | `0.2` | maximum=1, exclusiveMinimum=0 | Editable / Restart | Maximum single change Maximum mood change caused by one event. |
-| `mood.recover_above` | `number` | `-0.15` | minimum=-1, maximum=1 | Editable / Restart | Recovery threshold Mood level at which cautious state ends. |
+| `mood.recover_above` | `number` | `-0.15` | minimum=-1, maximum=1 | Editable / Restart | Recovery threshold Mood must rise above this threshold to leave caution. Equality preserves the prior state. |
 | `mood.stress_weight` | `number` | `0.3` | minimum=0, maximum=1 | Editable / Restart | Stress influence weight How strongly stress lowers mood. |
 | `mood.success_amount` | `number` | `0.05` | minimum=0 | Editable / Restart | Success increase How much one success raises mood. |
 
@@ -571,8 +571,8 @@ Declared by [AgendaConfig](../../aureus/common/config_social.py).
 | `agenda.context_items` | `integer` | `5` | minimum=1 | Editable / Restart | Open items included in reply Maximum number of relevant open items to include in a reply. |
 | `agenda.enabled` | `boolean` | `true` | — | Editable / Restart | Agenda Management Whether to record and follow up on commitments and to-dos. |
 | `agenda.expire_grace_days` | `number` | `3.0` | minimum=0 | Editable / Restart | Overdue grace period (days) Number of days after the due date before an item is marked expired. |
-| `agenda.max_due_days` | `integer` | `90` | minimum=1 | Editable / Restart | Farthest due date (days) 更远的承诺仍会记录，但不保存截止时间。 |
-| `agenda.max_open_per_person` | `integer` | `20` | minimum=1 | Editable / Restart | Open-item limit per person 同一个人的未完成事项达到上限时，新的承诺不会记入日程。 |
+| `agenda.max_due_days` | `integer` | `90` | minimum=1 | Editable / Restart | Farthest due date (days) Store later commitments with no due date. |
+| `agenda.max_open_per_person` | `integer` | `20` | minimum=1 | Editable / Restart | Open-item limit per person Stop recording new commitments once this person has this many open items. |
 
 ## initiative
 
@@ -585,7 +585,7 @@ Declared by [InitiativeConfig](../../aureus/common/config_social.py).
 | `initiative.allow_friends` | `boolean` | `true` | — | Editable / Restart | Proactive DMs to Friends Allow contact with high-affinity friends who have enabled auto-reply. |
 | `initiative.allow_groups` | `boolean` | `true` | — | Editable / Restart | Proactive Group-Chat Messages Allow the lobby to post in opted-in groups after silence and cooldown checks. |
 | `initiative.answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Private Response Window (Hours) Count the first eligible private reply strictly before expiry from first confirmed delivery. Changes apply to new contacts after restart. |
-| `initiative.enabled` | `boolean` | `false` | — | Editable / Restart | Proactive Contact Allow unsolicited lobby and background messages. Browsing and replies remain available. |
+| `initiative.enabled` | `boolean` | `false` | — | Editable / Restart | Proactive Contact Eligible owners remain reachable with both friends and groups off. Disabling proactive contact still allows browsing and replies. |
 | `initiative.friend_min_affinity` | `number` | `55.0` | minimum=0.0, maximum=100.0 | Editable / Restart | Minimum Friend Affinity Affinity required for proactive DMs to friends. |
 | `initiative.give_up_after` | `integer` | `3` | minimum=1 | Editable / Restart | Maximum Unanswered Contacts Stop trying after this many consecutive contacts receive no response. |
 | `initiative.group_answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Group Response Window (Hours) Count the first eligible group message strictly before expiry from first confirmed delivery. Changes apply to new contacts after restart and leave the group cooldown intact. |
@@ -606,7 +606,7 @@ Declared by [InterestsConfig](../../aureus/common/config_social.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `interests.enabled` | `boolean` | `false` | — | Editable / Restart | Interest management 可以只记录和调整兴趣。开启自主探索前须先开启此项，关闭前请先停止探索。 |
+| `interests.enabled` | `boolean` | `false` | — | Editable / Restart | Interest management Enable interest management before exploration. Stop exploration before disabling this. |
 | `interests.max_active` | `integer` | `10` | minimum=1, maximum=50 | Editable / Restart | Maximum active interests Number of active interests that may be retained at once. |
 | `interests.max_changes_per_day` | `integer` | `3` | minimum=0 | Editable / Restart | Daily interest-change limit Maximum number of times interests may be adjusted autonomously per day. |
 
@@ -618,7 +618,7 @@ Declared by [ExplorationConfig](../../aureus/common/config_social.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `exploration.enabled` | `boolean` | `false` | — | Editable / Restart | Autonomous exploration 空闲时可向搜索服务发送兴趣关键词、读取外部网页，并调用总结模型，可能产生费用。 |
+| `exploration.enabled` | `boolean` | `false` | — | Editable / Restart | Autonomous exploration Idle searches may send interest keywords, read external pages and incur summarizer costs. |
 | `exploration.fetch_timeout_seconds` | `number` | `10.0` | maximum=60, exclusiveMinimum=0 | Editable / Restart | Webpage-read timeout (seconds) Maximum seconds to wait for one webpage read. |
 | `exploration.max_page_bytes` | `integer` | `1048576` | minimum=1024, maximum=10485760 | Editable / Restart | Webpage size limit (bytes) Maximum bytes to receive when reading a webpage. |
 | `exploration.max_page_chars` | `integer` | `6000` | minimum=200, maximum=20000 | Editable / Restart | Webpage character limit Maximum number of characters extracted from each webpage as source material. |
@@ -650,13 +650,13 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.heuristic_max_results` | `integer` | `5` | minimum=1, maximum=20 | Editable / Restart | Natural Retrieval Count Maximum combined number of memories and facts recalled automatically before each planning round (1–20). Brief profiles count separately. |
 | `memory.heuristic_profile_chars` | `integer` | `120` | minimum=40, maximum=300 | Editable / Restart | Brief Profile Character Limit Maximum characters in each sender's brief profile; range 40–300. |
 | `memory.heuristic_profile_max_results` | `integer` | `2` | minimum=0, maximum=5 | Editable / Restart | Brief Profile Count Maximum number of known senders' profiles provided before each planning round; range 0–5, with 0 disabling it. |
-| `memory.heuristic_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Automatic retrieval before planning Prefetch memories using recall cues in the current conversation and provide Planner with brief profiles of senders in the current batch. |
-| `memory.index_batch` | `integer` | `200` | minimum=1, maximum=5000 | Editable / Restart | Index Batch Size Maximum number of records added to the index at once. |
+| `memory.heuristic_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Automatic retrieval before planning Enable natural association and brief sender profiles. Explicit cues and tools still work when off. |
+| `memory.index_batch` | `integer` | `200` | minimum=1, maximum=5000 | Editable / Restart | Long-Term Memory Index Batch Size Maximum long-term memory records per incremental write. |
 | `memory.knowledge_vector_backfill_batch` | `integer` | `32` | minimum=1, maximum=200 | Hidden / Restart | — |
 | `memory.knowledge_vector_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `memory.max_recall_chars` | `integer` | `4000` | minimum=100, maximum=20000 | Editable / Restart | Multi-Query Retrieval Character Limit Planner shares this character limit across multiple memory queries (100–20,000). Automatic recall has a separate limit of 900 characters or this setting, whichever is smaller. Both modes keep only complete entries that fit. |
 | `memory.query_default_limit` | `integer` | `8` | minimum=1, maximum=20 | Editable / Restart | Default Query-Tool Result Count Default result count when Planner queries memory without specifying a count; range 1–20. |
-| `memory.recall_enabled` | `boolean` | `true` | — | Editable / Restart | Memory retrieval for replies Whether to search for relevant old memories before replying. |
+| `memory.recall_enabled` | `boolean` | `true` | — | Editable / Restart | Memory retrieval for replies Allow reply-time long-term retrieval, including Planner tool requests. |
 | `memory.recall_feedback_enabled` | `boolean` | `true` | — | Editable / Restart | Manual recall feedback Rate the memory basis for a delivered reply. Marking it useful raises its future ranking; marking it not useful lowers the ranking. |
 | `memory.reinforcement_enabled` | `boolean` | `true` | — | Editable / Restart | Long-Term Memory Decay and Reinforcement A long-term memory counts as recalled when it actually enters Planner's input, even if there is no reply this round. Recollection resets its timer and slows decay. |
 | `memory.reinforcement_max_half_life_days` | `number` | `180.0` | minimum=30.0, maximum=730.0 | Editable / Restart | Maximum Half-Life After Reinforcement (Days) Each recollection adds half the base duration to the half-life, up to this configured number of days. Depends on `memory.reinforcement_enabled`. |
@@ -684,7 +684,7 @@ Declared by [LanguageConfig](../../aureus/common/config_memory.py).
 | `language.curation_jargon_window_days` | `integer` | `14` | minimum=1, maximum=90 | Hidden / Restart | — |
 | `language.curation_mode` | `exact / report / apply` | `"exact"` | — | Editable / Restart | Learning Maintenance Mode Use exact to merge only exact duplicates automatically. Use report for suggestions without vocabulary changes. Use apply to allow similar-expression merges, persona filtering, jargon verification and emoji maintenance. Choices: `apply`: Apply extended maintenance; `exact`: Merge exact duplicates only; `report`: Suggest changes only |
 | `language.curation_persona_mode` | `conservative / adapt` | `"conservative"` | — | Hidden / Restart | — |
-| `language.expression_clusters_enabled` | `boolean` | `true` | — | Editable / Restart | Recall by Expression Cluster (表达方式簇) Group expressions by situation. Ordinary and vector recall each draw one eligible expression at random per relevant cluster. Turn off to select individual expressions. Web display still requires permission for each entry. |
+| `language.expression_clusters_enabled` | `boolean` | `true` | — | Editable / Restart | Recall by Expression Cluster (表达方式簇) Group expressions by situation. Ordinary and vector recall each draw one eligible expression at random per relevant cluster. Turn off to select individual expressions. Revoking per-entry web display permission alone leaves reply eligibility unchanged. |
 | `language.expression_quality_enabled` | `boolean` | `true` | — | Editable / Restart | Independent Expression Quality Check Enabled by default. The judge organ checks at most 10 extra expressions per batch, using the optional model budget. Unsuitable entries, failed checks, and budget-rejected entries are not stored; approved entries need no manual approval. |
 | `language.expression_rerank_dedup_similarity` | `number` | `0.85` | minimum=0.5, maximum=1.0 | Hidden / Restart | — |
 | `language.expression_rerank_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
@@ -706,7 +706,7 @@ Declared by [DiaryConfig](../../aureus/common/config_memory.py).
 | `diary.enabled` | `boolean` | `true` | — | Editable / Restart | Enable Diary Whether to write a diary from the day's experiences. |
 | `diary.max_chars` | `integer` | `1500` | minimum=100, maximum=10000 | Editable / Restart | Maximum Diary Length Maximum characters retained in one diary entry. |
 | `diary.max_input_chars` | `integer` | `6000` | minimum=1000, maximum=50000 | Editable / Restart | Maximum Input Characters Maximum number of experience characters referenced when writing a diary. |
-| `diary.write_after_hour` | `integer` | `22` | minimum=0, maximum=23 | Editable / Restart | Diary Writing Start Hour Hour after which diary writing may begin each day. |
+| `diary.write_after_hour` | `integer` | `22` | minimum=0, maximum=23 | Editable / Restart | Earliest Daily Review Hour (Local Time) Diary and persona growth share this hour, even with the diary disabled. When enabled, a diary attempt must precede growth. |
 
 ## persona_growth
 

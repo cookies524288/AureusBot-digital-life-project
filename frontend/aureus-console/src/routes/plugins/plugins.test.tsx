@@ -63,3 +63,24 @@ test('单独呈现坏清单并区分空安装列表', () => {
   const empty = renderToStaticMarkup(<PluginListView plugins={[]} errors={[]} />)
   expect(empty).toContain('尚未安装本地插件。')
 })
+
+test('先显示能做的操作，核对本地包权限，关闭界面不撤销信任', () => {
+  const enabled = { ...plugin, trusted: true, packageChanged: false, enabled: true }
+  const render = (item: LocalPluginPackage, active = false) => renderToStaticMarkup(
+    <PluginListView plugins={[item]} errors={[]} active={active ? [item] : []} onAction={() => {}} />,
+  )
+  expect(render(enabled)).toContain('扩展界面未打开')
+  expect(render(enabled)).toContain('>打开扩展</button>')
+  expect(render(enabled, true)).toContain('保留信任和启用状态')
+  expect(render({ ...enabled, enabled: false })).toContain('已停用')
+  expect(render({ ...enabled, compatible: false })).toContain('版本不兼容')
+  expect(render({ ...enabled, compatible: false })).not.toContain('>打开扩展</button>')
+  expect(render(plugin)).toContain('原确认失效')
+  expect(render(plugin)).not.toContain('>打开扩展</button>')
+  const local = render({ ...plugin, packageChanged: false, manifest: { ...manifest,
+    backend: { permissions: ['model', 'http:example.org', 'meme-catalog'] } } })
+  expect(local).toContain('尚未信任')
+  expect(local).toContain('调用模型，可能产生费用（model）')
+  expect(local).toContain('联网访问 example.org（http:example.org）')
+  expect(local).toContain('检查并下载公共梗词库（meme-catalog）')
+})

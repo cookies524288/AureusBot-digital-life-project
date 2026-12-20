@@ -62,7 +62,7 @@ export function PromptPreview({ organ, close, nested = false }: {
       <header className="prompts-preview-head"><h3 id={titleId}>{organLabel(organ)} · 完整提示词</h3>
         <form method="dialog"><Button type="submit" className="prompts-preview-close" aria-label="关闭预览" autoFocus>
           <ShellIcon name="close" /></Button></form></header>
-      <p id={descriptionId} hidden>合成场景，仅预览组装后的提示词，不调用模型。</p>
+      <p id={descriptionId} className="prompts-preview-source">合成场景 · 按当前模板和示例输入组装，不调用模型。实际请求请查看「观察」。</p>
       {scene && <label className="prompts-preview-scene"><span>运行场景</span><Select aria-label="运行场景" value={scene.id} onChange={event => {
         select(event.target.value)
         if (body.current) body.current.scrollTop = 0
@@ -72,7 +72,7 @@ export function PromptPreview({ organ, close, nested = false }: {
         {query.error && <p className="prompts-preview-error" role="alert">{errorText(query.error)} <Button type="button"
           onClick={() => void query.refetch()}>重试预览</Button></p>}
         {scene && <div className="prompts-preview-messages">
-          {scene.note && <p className="prompts-preview-note">{scene.note}</p>}
+          {scene.note && <p className="prompts-preview-note" aria-live="polite">{scene.note}</p>}
           {scene.messages.map((message, index) => <section key={index}>
             <h4>{roleLabels[message.role] ?? message.role}</h4>
             {typeof message.content === 'string' ? <pre>{message.content}</pre> : message.content.map((part, partIndex) =>

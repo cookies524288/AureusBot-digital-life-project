@@ -155,6 +155,22 @@ Panel slots must match mounted locations: `plugins` renders for each plugin on t
 
 [Settings](../../frontend/aureus-console/src/routes/config/settings.tsx) group monthly tokens and concurrency separately from per-organ frequency, failure suspension and model test limits. Login limits apply to a source address. [Automatic replies](../../frontend/aureus-console/src/routes/inbox/session-settings.tsx) control speaking and proactive contact. An eligible incoming QQ experience may still be recorded and reflected on when muted. The shared session learning permission covers expression and jargon acquisition.
 
+### Memory and learning
+
+The [retrieval editor](../../frontend/aureus-console/src/routes/config/memory-settings.tsx) writes `memory.recall_enabled` and `memory.heuristic_recall_enabled` together. In that order, true/true permits natural recall, true/false requires a cue or tool, and false/false disables reply lookup. Retain false/true as custom until the user chooses a mode. Index availability and sender profiles have independent prerequisites. Turning off `language.cleanup_enabled` preserves `language.curation_mode`. Neither action clears learned entries.
+
+The [text learning workflow](../../frontend/aureus-console/src/routes/learning/overview/use-text-learning.ts) separates preparation, potentially billable segment extraction and import. Pause takes effect between segments. Retry failed segments only. Attribution and permission to display a source remain separate from shared recall. Profile edits use a reviewable plan. Session settings may send `expected` and restoring default locks may send `expected_locks` to reject a stale update. Keep the draft on conflict.
+
+### Model diagnostics
+
+Follow [route impact](../../frontend/aureus-console/src/routes/models/route-impact.ts) from `/models?model=…` to `/organs?organ=…`. Compare model parameters with route overrides and applied runtime state. GET `/api/models` reports `probe_capabilities` from the saved configuration. The applied indicators include `applied_vision_organs`, `local_expression_embedding`, `language_curation_enabled` and `expression_rerank_enabled`. Missing runtime evidence is unknown. The body editor also checks the read-only running `roleplay_mode` flag from GET `/api/config`.
+
+[ProbePlan](../../frontend/aureus-console/src/routes/models/probes.tsx) displays cost and the declared steps before dispatch. A provider reachability result only describes the address. The [probe endpoint](../../aureus/web/config_api.py) accepts a full legacy request or one capability with the expected provider and model. A changed target returns 409. A missing capability in the plan returns 422. Review usage before retrying an unacknowledged request.
+
+### Templates and plugins
+
+[PromptScene.note](../../aureus/heartbeat/prompt_preview.py) identifies example material, current persona inputs and image placeholders. The monitor retains the actual dispatched request. Closing an extension view keeps its installation, permissions and enabled state. Inspect the package snapshot before reauthorizing changes. The [catalog](../../frontend/aureus-console/src/routes/plugins/meme-catalog.tsx) distinguishes local entries from upstream lookup. The QQ owner command also requires the general lookup switch and upstream catalog.
+
 ## Verification and Release
 
 For Windows host changes, compile with [`powershell -NoProfile -File scripts/build-launcher.ps1 -OutputPath build/desktop/Aureus.exe`](../../scripts/build-launcher.ps1). The build verifies the pinned [WebView2 SDK files](../../THIRD_PARTY.md#windows-desktop-console) and places them in `scripts/webview2/` relative to the executable. Keep this folder when packaging. Compilation requires the x64 .NET Framework compiler, and the desktop requires the Microsoft Edge WebView2 Runtime. Deploy to the root only after the maintainer exits the existing launcher. UI-only changes use the normal console build below.

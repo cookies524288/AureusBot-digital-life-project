@@ -66,7 +66,10 @@ COMMANDS = {
         "清除工作记忆、本会话近期聊天上下文和滚动摘要", partial(_clear, hard=True)
     ),
     "/梗": ChatCommand(
-        "查询梗百科（仅 QQ，需启用插件）", _meme, "词语", ChatPluginTools.meme_command_enabled
+        "查询梗百科（仅 QQ 主人，需开启查询通用梗和上游词库）",
+        _meme,
+        "词语",
+        ChatPluginTools.meme_command_enabled,
     ),
 }
 
