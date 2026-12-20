@@ -13,9 +13,10 @@
 
 ## Round 5 · Console settings clarity
 
-- [Static audit](console-settings-audit.md) on `2c10bac7d` covers UX01–UX50. The [tracker](console-settings-tracker.md) assigns R54–R68 and 15 joint checks. No implementation or application tests in this pass. The item labels total 4 P0, 28 P1 and 18 P2.
-- D461–D470 approved for [DQ24–DQ33](console-settings-questions.md). Implement R54–R68 and record D77 independently. [R63](tasks/R63.md#ux36) includes the separately requested time zone dropdown, with no manual zone identifier required.
-- Prioritize QQ authority, site resets, sticker tag loss and owner confirmation. Keep dangerous consequences visible, support touch and keyboard help, preserve advanced values and avoid additional chat latency.
+- [R54–R68](console-settings-tracker.md#integrated-review) passed D77 on 2026-12-20 for UX01–UX50 and all 15 joint checks. [D461–D470](console-settings-questions.md) record DQ24–DQ33. Source `5e24b4e51`, package `937b4940c`. Use the complete integration. Two early QQ snapshots predate the matching repeat option. The final 33 backend and 24 console files passed 1,320 pytest cases. 484 Vitest cases passed. All 154 release files matched an independent rebuild.
+- [Settings by scenario](handbook/frontend.md#settings-by-scenario) covers nine destinations with 103 ordinary, 225 advanced and 34 read-only fields. Keep legacy links and custom values, automatic persistence with undo, protected resets and the host time zone dropdown. Migration 0030 starts group moderation off. Preserve separate sticker approval and ban, the independent 60-second Qzone deletion interval, retrieval presets, and inline charge disclosures.
+- [Maintainer observation](console-settings-tracker.md#maintainer-observation) is pending after a root launcher restart. No live QQ, launcher, personal data or paid model calls were used. The synthetic busy-group comparison held reads and organ calls constant. The structure check still has 21 pre-existing violations on both revisions. Four existing large files grew. Do not relax the thresholds.
+- Local commits only. Obtain fresh authorization before pushing.
 
 ## Round 4 frontend and backend consistency
 
