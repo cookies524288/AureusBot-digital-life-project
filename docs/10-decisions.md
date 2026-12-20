@@ -8,6 +8,8 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Compact model, persona and memory pages | D472 | [R67](tasks/R67.md) · [R66](tasks/R66.md) |
+| Manual sticker registration and setting tooltips | D471 | [R56](tasks/R56.md) · [R58](tasks/R58.md) |
 | DQ24 · Scenario navigation | D461 | [R57](tasks/R57.md) |
 | DQ25 · Explicit QQ moderation | D462 | [R54](tasks/R54.md) |
 | DQ26 · Protected resets | D463 | [R55](tasks/R55.md) |
@@ -419,3 +421,11 @@ Autosave all eligible settings including session notes and ordering. Submit vali
 ### D470 · DQ33 · Inline cost disclosure (2026-12-20)
 
 Keep possible recipients, request scope and charges visible before execution. Clicking runs the operation without fee prompts even for first use, target changes, batches and retries. Preserve budget enforcement. Distinguish connectivity from inference and paid extraction from importing selected results. Show progress, allow pausing between segments and retry only failures. See [R67](tasks/R67.md) and [choice C](console-settings-questions.md#dq33).
+
+### D471 · Manual sticker registration and setting tooltips (2026-12-20)
+
+Clarify D465 after maintainer review. Automatic recognition supplies meaning for incoming messages. It must leave newly collected stickers in the recognized queue even when slots are available. The card checkmark is an explicit manual registration with approval. The cross bans use. Keep the counted status selector in the toolbar so reviewers can reach the queue directly. Preserve existing records, the distinct review-only workflow and all eligibility checks. Restore compact help on setting names to avoid an extra button per row. The name remains a separate focus and touch target so reading help cannot change a value. See [R56](tasks/R56.md) and [R58](tasks/R58.md).
+
+### D472 · Compact model, persona and memory pages (2026-12-20)
+
+Restore the pre-audit density of the model and persona pages at the maintainer's request. Keep diagnostics available on demand, one short fee notice before paid actions, actual progress and errors, automatic lock saves and explicit permission confirmation. Remove both expandable maintenance panels from memory flow and transfer. The panels added unrelated tasks to those pages. Preserve server operations and existing data. This supersedes the panel placement in 3.238. See [R66](tasks/R66.md) and [R67](tasks/R67.md).
