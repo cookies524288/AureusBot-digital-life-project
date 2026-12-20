@@ -135,7 +135,8 @@ def register_recall_feedback_routes(
                 sources = (
                     ref.removeprefix("source:")
                     for ref in reply.metadata.get("recall_feedback_refs", ())
-                    if ref.startswith("source:") and sha256(ref.encode()).hexdigest() == key
+                    if ref.startswith(("source:", "timeline:"))
+                    and sha256(ref.encode()).hexdigest() == key
                 )
                 change = (
                     memory.recall_reinforcement_change(

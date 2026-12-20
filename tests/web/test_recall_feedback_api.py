@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -13,7 +13,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from aureus.common import AureusPaths, ManualClock
+from aureus.common import AureusPaths, ManualClock, MemoryConfig
 from aureus.core.migrations import prepare_database
 from aureus.heartbeat.events import EVENT_RECALL_FEEDBACK, EVENT_RECALL_REPLY_DELIVERED
 from aureus.memory import MemoryHit, MemoryIndex, MemorySource
@@ -244,18 +244,52 @@ async def test_failed_or_cancelled_request_releases_key_lock(
 
 
 @pytest.mark.asyncio
-async def test_recall_feedback_adjusts_ranking_within_bounds(tmp_path: Path) -> None:
+@pytest.mark.parametrize("timeline_hit", [True, False], ids=["timeline", "structured"])
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_recall_feedback_adjusts_ranking_within_bounds(
+    tmp_path: Path, timeline_hit: bool, enabled: bool
+) -> None:
     clock = ManualClock(datetime(2026, 12, 4, tzinfo=UTC))
     paths = AureusPaths(tmp_path)
     prepare_database(paths, clock)
     timeline = TimelineDatabase(paths.database_file, clock)
     timeline.open()
-    index = MemoryIndex(paths.database_file, timeline, clock)
-    first = MemorySource("aureus", "memory", "summary_facts", (1,))
-    second = MemorySource("aureus", "memory", "summary_facts", (2,))
-    reference = f"source:{second.encode()}"
+    config = MemoryConfig(consolidation_enabled=False, recall_feedback_enabled=enabled)
+    index = MemoryIndex(paths.database_file, timeline, clock, config=config)
+    index.open()
+    if timeline_hit:
+        entries = [timeline.append("diary_written", name, ActorType.ME) for name in ("甲", "乙")]
+        hits = [MemoryHit(row.id, row.timestamp, "", row.content) for row in entries]
+    else:
+        hits = [
+            MemoryHit(
+                None, clock.now(), "", name, MemorySource("aureus", "memory", "summary_facts", (n,))
+            )
+            for n, name in enumerate(("甲", "乙"), 1)
+        ]
+    first, second = (hit.recall_key for hit in hits)
+    assert first and second
+    reference = second if timeline_hit else f"source:{second}"
     key = sha256(reference.encode()).hexdigest()
-    hits = [MemoryHit(None, None, "", "同龄甲", first), MemoryHit(None, None, "", "同龄乙", second)]
+    await index.reinforce_recall([first, second])
+    reinforced_at = clock.now().timestamp()
+    clock.advance(timedelta(minutes=15))
+    assert index.fuse_recall(hits, (), (), 2) == hits
+
+    def check_stored(rating: str | None) -> None:
+        with index.read_connection() as conn:
+            stored = conn.execute(
+                "SELECT item_kind,reinforce_count,last_reinforced_at,useful_votes,"
+                "not_useful_votes FROM memory_reinforcement WHERE item_key=?",
+                (second,),
+            ).fetchone()
+        assert tuple(stored) == (
+            "timeline" if timeline_hit else "fact",
+            1,
+            reinforced_at,
+            int(rating == "useful"),
+            int(rating == "not_useful"),
+        )
 
     async def operator() -> str:
         return "owner"
@@ -266,7 +300,7 @@ async def test_recall_feedback_adjusts_ranking_within_bounds(tmp_path: Path) -> 
         timeline,
         operator,
         lambda _request: True,
-        enabled=True,
+        enabled=enabled,
         memory=index,
     )
     try:
@@ -275,7 +309,7 @@ async def test_recall_feedback_adjusts_ranking_within_bounds(tmp_path: Path) -> 
             "合成回复",
             ActorType.ME,
             visibility=VisibilityScope.GROUP,
-            metadata={"recall_feedback_refs": [reference]},
+            metadata={"recall_feedback_refs": [reference, reference]},
         )
         timeline.append(
             EVENT_RECALL_REPLY_DELIVERED,
@@ -289,9 +323,31 @@ async def test_recall_feedback_adjusts_ranking_within_bounds(tmp_path: Path) -> 
             base_url="http://testserver",
         ) as client:
             rig = Rig(timeline, client, reply, (key, ""))
-            for rating, expected in (("useful", hits[::-1]), ("not_useful", hits), (None, hits)):
-                assert (await rig.patch(key, rating)).status_code == 200
+            assert (await rig.patch(sha256(b"foreign").hexdigest(), "useful")).status_code == 404
+            check_stored(None)
+            if not enabled:
+                assert (await rig.patch(key, "useful")).status_code == 404
+                assert not rig.ratings()
+                check_stored(None)
+                assert index.fuse_recall(hits, (), (), 2) == hits
+                return
+            for rating, expected, weight in (
+                ("useful", hits[::-1], 1.1),
+                ("not_useful", hits, 0.9),
+                (None, hits, 1.0),
+            ):
+                for _ in range(2):
+                    assert (await rig.patch(key, rating)).json() == {"rating": rating}
+                response = await client.get(f"/api/timeline/{reply.id}/recall-feedback")
+                [row] = response.json()
+                assert row["key"] == key and row["rating"] == rating
+                index.close()
+                index.open()
+                weights = index._recall_weights({first: hits[0], second: hits[1]})
+                assert weights[second] / weights[first] == pytest.approx(weight)
                 assert index.fuse_recall(hits, (), (), 2) == expected
+                check_stored(rating)
             assert rig.ratings() == ["useful", "not_useful", None]
     finally:
+        index.close()
         timeline.close()
