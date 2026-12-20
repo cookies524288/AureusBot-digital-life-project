@@ -37,6 +37,7 @@ from aureus.heartbeat.conversation_round import (
     _Heard,
     _Recalled,
     _ReplyJob,
+    _ReplyProfile,
     _RoundRecall,
     _SummaryRecallChangedError,
     _ThoughtOutcome,
@@ -50,9 +51,6 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
-from aureus.heartbeat.people_context import (
-    format_people_context_group,
-)
 from aureus.heartbeat.perception import (
     QQChatAction,
 )
@@ -603,7 +601,16 @@ class ConversationDelivery:
                 targets.append(f"- {author}：{content}")
             focus = "\n".join(targets)
             messages = f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}"
-        people_history = await self._context.reply_people_history(job)
+        people_context = ""
+        if job.person_id is not None and job.messages:
+            limit = MAX_RECALL_CHARS - len(recall_text) - (2 if recall_text else 0)
+            people_context = await self._context.reply_people_history(
+                job.messages[-1], job.person_id, job.history_route, limit
+            )
+            if people_context:
+                recall.reply_profile = _ReplyProfile(
+                    job.messages[-1], job.person_id, job.history_route, limit, people_context
+                )
         first_entry = len(recall.jargon)
         jargon = await self._recall._jargon_reference(job, recall.jargon)
         used_jargon = [entry.entry_key for entry in recall.jargon[first_entry:]]
@@ -655,15 +662,7 @@ class ConversationDelivery:
                 length=length,
                 jargon=jargon,
                 expressions=expressions,
-                people_context=(
-                    format_people_context_group(
-                        people_history,
-                        job.person_id,
-                        MAX_RECALL_CHARS - len(recall_text) - (2 if recall_text else 0),
-                    )
-                    if job.person_id is not None and people_history is not None
-                    else ""
-                ),
+                people_context=people_context,
             ),
             context={"task": "reply", **reply_sources(job.messages)},
             purpose=job.call_purpose,

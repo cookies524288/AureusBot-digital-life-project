@@ -193,6 +193,9 @@ class MemoryHit:
     # Keep the source version separate from the display text and the stable source key.
     _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
     _is_interest_change: bool = field(default=False, kw_only=True, repr=False)
+    first_person: tuple[int, tuple[str, ...]] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
     matched_by_name: bool = field(default=False, kw_only=True, repr=False)
     requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
 

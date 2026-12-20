@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -55,6 +54,7 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import local_language_scope
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.people_context import (
+    format_people_context_group,
     format_social_context,
 )
 from aureus.heartbeat.perception import (
@@ -77,7 +77,6 @@ from aureus.organs import (
     OrganRequest,
     join_prompt,
 )
-from aureus.people import PersonRecallGroup
 from aureus.timeline import (
     TimelineQuery,
     TimelineRecord,
@@ -195,40 +194,34 @@ class ConversationContext:
         material = await memory.describe_context(focus=experiences)
         return history, material, tuple(record.id for record in experiences)
 
-    async def reply_people_history(self, job: _ReplyJob) -> PersonRecallGroup | None:
-        """在生成回复时读取仍被授权的对象画像。"""
-        people_history = None
-        if (
-            job.messages
-            and job.person_id is not None
-            and self._people is not None
-            and self._people_config.history_in_reply_enabled
+    async def reply_people_history(
+        self, record: TimelineRecord, person_id: int, route: ConversationKey | None, limit: int
+    ) -> str:
+        """Rebuild the exact visible slice with the original speaker and budget."""
+        if self._people is None or not self._people_config.history_in_reply_enabled or limit <= 0:
+            return ""
+        channel = record.metadata.get("channel")
+        account = _profile_account_of(record)
+        if not isinstance(channel, str) or not account:
+            return ""
+        person = await asyncio.to_thread(self._people.find, channel, account)
+        if person is None or person.id != person_id:
+            return ""
+        if not (
+            _profile_proactive_target(record, route, person)
+            if _is_proactive_entry(record)
+            else _profile_speaker(record, route, person)
         ):
-            try:
-                record = job.messages[-1]
-                channel = record.metadata.get("channel")
-                account = _profile_account_of(record)
-                if not isinstance(channel, str) or not account:
-                    return None
-                person = await asyncio.to_thread(self._people.find, channel, account)
-                matches = (
-                    _profile_proactive_target(record, job.history_route, person)
-                    if person is not None and _is_proactive_entry(record)
-                    else person is not None and _profile_speaker(record, job.history_route, person)
-                )
-                if person is None or person.id != job.person_id or not matches:
-                    return None
-                people_history = await asyncio.to_thread(
-                    self._people.recall_group,
-                    job.person_id,
-                    limit=self._people_config.history_in_reply_limit,
-                    current_platform=channel,
-                    use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
-                    use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
-                )
-            except sqlite3.Error as error:
-                logger.warning("读取回复人物资料失败，原因类型：%s", type(error).__name__)
-        return people_history
+            return ""
+        group = await asyncio.to_thread(
+            self._people.recall_group,
+            person_id,
+            limit=self._people_config.history_in_reply_limit,
+            current_platform=channel,
+            use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
+            use_local_content=self._people_config.profile_content_maintenance_in_reply_enabled,
+        )
+        return format_people_context_group(group, person_id, limit) if group else ""
 
     async def _recent_history(self, target: Perception, limit: int) -> Sequence[TimelineRecord]:
         """按会话和可见范围取最近的对话原件投影。"""

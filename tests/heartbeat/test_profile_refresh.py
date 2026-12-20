@@ -53,7 +53,7 @@ def _activities(*facts: dict[str, object]) -> str:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rig", [True], indirect=True)
-@pytest.mark.parametrize("withdraw", ["a", "b", "both"])
+@pytest.mark.parametrize("withdraw", ["a", "b", "both", "edit"])
 @pytest.mark.parametrize("restart", [False, True])
 async def test_withdrawn_evidence_renews_a_profile_from_surviving_facts(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, withdraw: str, restart: bool
@@ -85,6 +85,22 @@ async def test_withdrawn_evidence_renews_a_profile_from_surviving_facts(
         assert await run()
         assert not await run()
         assert refresh.details(person.id, lambda _: True)
+        if withdraw == "edit":
+            allows = rig.source.allows_scope
+            [hit] = rig.index.search(["速算"], (), 1, summary_scope=rig.scope, fact_only=True)
+            assert hit.source is not None
+            plan = rig.index.preview_lifecycle(
+                hit.source, "correct", "练习心算。", allows, lambda: True
+            )
+            assert plan is not None
+            assert rig.index.apply_lifecycle(str(plan["plan_id"]), allows, lambda: True, undo=False)
+            if restart:
+                refresh = ProfileRefresh(rig.index, rig.clock)
+            assert refresh.details(person.id, allows) == {"pending": True}
+            assert await run()
+            assert "心算" in organs.requests[-1].prompt and "速算" not in organs.requests[-1].prompt
+            assert not await run()
+            return
         for message in ("a", "b") if withdraw == "both" else (withdraw,):
             rig.inbox.mark_recalled(rig.key, message)
         if restart:
@@ -518,6 +534,13 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             window = rig.window()
             delta = parse_delta(_answer(preview_place, excerpt, message="m5", replaces=2), window)
             assert await rig.index.async_commit_summary(window, delta, rig.source.check_window)
+            assert refresh.details(person.id, allowed) == {"pending": True}
+            invalid = True
+            assert not await refresh.run(summarize, ModelPreference.CHEAPEST, lambda: True)
+            refresh = ProfileRefresh(rig.index, rig.clock)
+            assert refresh.details(person.id, allowed) == {"pending": True}
+            assert_profile_readers(original)
+            invalid = False
             assert await refresh.run(summarize, ModelPreference.CHEAPEST, lambda: True)
             with closing(open_connection(rig.path, read_only=True)) as conn:
                 second = conn.execute(
@@ -818,8 +841,21 @@ async def test_profile_retention_keeps_latest_three_across_reopen(
                 assert refresh._publish(conn, _Material(person_id, (), facts), summary)
 
         publish(second.id, "乙画像")
+        people.profile_refresh_visible = refresh.visible
         for number in range(5):
             publish(first.id, f"甲画像{number}")
+
+        for root, linked in ((first, second), (second, first)):
+            assert people.link_person_account(
+                root.id, "qq", ("retention-b" if linked == second else "retention-a")
+            )
+            for member in (first, second):
+                assert [v.summary for v in people.platform_profiles(member.id)] == ["甲画像4"]
+                group = people.recall_group(member.id, limit=3)
+                assert [v.summary for v in group.platforms] == ["甲画像4"]
+            assert people.unlink_person_account(
+                root.id, "qq", "retention-b" if linked == second else "retention-a"
+            )
 
         def bodies(pid: int) -> list[str]:
             with closing(open_connection(rig.path)) as conn:

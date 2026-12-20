@@ -581,19 +581,35 @@ def platform_profiles(
         result.append(replace(body, view=replace(body.view, aliases=names.view.aliases)))
     result.sort(key=lambda item: _profile_revision(item.revision), reverse=True)
     active = profile_refresh.active_summaries(conn, person_ids, visible=refresh_visible)
-    views = []
+    # active_summaries orders versions by newest timestamp then highest version id.
+    # Resolve at the platform boundary before building either cards or conversation history.
+    platforms = {pid: _unique_platform(conn, pid) for pid in active}
+    chosen = {}
+    for pid, platform in platforms.items():
+        if platform:
+            chosen.setdefault(platform, pid)
+    views: list[PersonPlatformProfile] = []
+    handled: set[str] = set()
     for item in result:
         view = item.view
-        refresh = active.pop(view.owner_person_id, None)
-        if refresh is not None and not item.manual_summary:
-            view = replace(view, summary=refresh.summary)
+        platform = view.platform
+        if platform is not None:
+            handled.add(platform)
+        owner = chosen.get(platform, view.owner_person_id) if platform else view.owner_person_id
+        refresh = active.get(owner)
+        if (
+            refresh is not None
+            and not item.manual_summary
+            and (platforms[owner] is None or platforms[owner] == platform)
+        ):
+            view = replace(view, summary=refresh.summary, owner_person_id=owner)
+            if platforms[owner] is None:
+                active.pop(owner)
         if view.summary or view.aliases:
             views.append(view)
     for pid, refresh in active.items():
-        platform = _unique_platform(conn, pid)
-        if platform and any(
-            item.view.platform == platform and item.manual_summary for item in result
-        ):
+        platform = platforms[pid]
+        if platform and (platform in handled or chosen[platform] != pid):
             continue
         views.append(
             PersonPlatformProfile(
