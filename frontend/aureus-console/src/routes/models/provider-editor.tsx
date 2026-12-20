@@ -111,8 +111,8 @@ export function ProviderEditor({ before, data, ...editor }: EditorProps & { befo
             <p role="status">{!source ? '未使用密钥' : missing || (source === 'legacy' && before?.api_key_env && data.key_status[before.api_key_env] === false)
               ? '引用的 API key 未配置或已删除' : selected ? 'API key 已配置' : '环境变量引用'}</p>
             {keyReceipt && <p role="status">新密钥已单独存入密钥库。厂商引用仍是草稿，取消厂商编辑不会删除密钥。</p>}
-            <p>新增密钥会独立保存。请再保存厂商以应用引用。</p>
-            <Button type="button" className="models-model-small" onClick={() => { setKeyError(''); setKeyEditor(true) }}>新增 API 密钥</Button>
+            <Button type="button" className="models-model-small" title="密钥单独保存，保存厂商后应用引用"
+              onClick={() => { setKeyError(''); setKeyEditor(true) }}>新增 API 密钥</Button>
           </div>
         </section>
       </fieldset>

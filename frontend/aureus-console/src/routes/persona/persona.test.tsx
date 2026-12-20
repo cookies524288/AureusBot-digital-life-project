@@ -36,6 +36,9 @@ describe('人设数据契约', () => {
     expect(html).toContain('旧关联待核实，当前无主人权限')
     expect(html).toContain('移除旧关联 qq:2')
     expect(html).toContain('web:local · 本机通道')
+    expect(html).toContain('id="owner-accounts"')
+    expect(html).toContain('href="/config?focus=qq.account_id"')
+    expect(html).not.toContain('手动添加并确认保存')
     expect(html).not.toContain('撤销全部授权 web:local')
   })
 
@@ -91,6 +94,7 @@ describe('人设数据契约', () => {
     expect(html.match(/checked=""/g)).toHaveLength(1)
     expect(html).toContain('锁定行为风格')
     expect(html).toContain('恢复默认')
+    expect(html).not.toContain('锁定只阻止')
   })
 
   it('历史折叠保留完整正文、不把相同预览当同一版本，空版仍有回退入口', () => {

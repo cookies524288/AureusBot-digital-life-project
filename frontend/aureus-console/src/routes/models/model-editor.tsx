@@ -175,7 +175,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
         {catalogState && !catalogState.busy && !catalogState.error && !catalogState.models.length && <p role="status">厂商没有返回可选模型。</p>}
       </div></div>
       <div className="models-model-grid"><label><span>模型类型</span><Select value={kind} onChange={event => setKind(event.target.value as ModelKind)}>{data.choices.kinds.map(value => <option key={value} value={value}>{kinds[value]}</option>)}</Select></label></div>
-      {kind === 'llm' && <ModelSwitch title="启用视觉" description="仅语言模型可开启。关闭后需要视觉的器官将跳过此路线，其他路线能否看图取决于各自模型。" name="vision" defaultChecked={before?.vision ?? false} />}
+      {kind === 'llm' && <ModelSwitch title="启用视觉" description="仅语言模型可以开启。" name="vision" defaultChecked={before?.vision ?? false} />}
       </section>
       <section className="models-model-section" aria-label="默认价格"><div className="models-model-section-head"><h3>默认价格</h3><span className="models-model-hint">元 / 百万 token</span></div>
         <div className="models-model-grid three">{priceKeys.map(key => <label key={key}><span>{key === 'price_cache_in' ? '缓存价格' : key === 'price_in' ? '输入价格' : '输出价格'}（¥/M token）</span><Input name={key} type="number" step="any" min="0" placeholder={key === 'price_cache_in' ? '留空按输入价计算' : '留空表示未知'} defaultValue={before?.[key] ?? ''} /></label>)}</div>

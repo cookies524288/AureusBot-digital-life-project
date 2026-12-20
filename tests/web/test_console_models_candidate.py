@@ -600,7 +600,15 @@ check(Math.abs(button('保存模型').getBoundingClientRect().height -
   '保存按钮保持单行横向排版');
 await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '模型读回');
+const name = await wait(() => document.querySelector('.models-name-link'), 'Model name');
+check(name.ariaExpanded === 'false' && text('可能收费') &&
+  !document.querySelector('.models-impact, .models-probe-plan') &&
+  !text('HEAD 请求'), 'Compact library with a single fee warning');
+name.click();
+await wait(() => name.ariaExpanded === 'true', 'Open local model details');
 check(text('测试约 2 次') && text('可能收费') && text('未绑定器官'), '预览与未绑定');
+name.click();
+await wait(() => name.ariaExpanded === 'false' && !text('测试约 2 次'), 'Close local details');
 """,
         )
         assert not trace.steps
@@ -1145,6 +1153,7 @@ max_tokens = 384
             browser,
             CONTROLS
             + """
+await press('only');
 await wait(() => text('停用或删除后 · 无可用路线') && text('测试约 5 次'), 'impact');
 check(text('思考·低') && text('思考·高') && text('视觉'), 'declared capabilities');
 await invoke('删除');

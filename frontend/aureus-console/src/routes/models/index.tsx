@@ -1,6 +1,6 @@
 import { Button, EmptyState, Field, Inline, Input, ScrollEdge, Select, Stack, Switch } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
@@ -54,6 +54,7 @@ export default function ModelsPage() {
   const [readback, setReadback] = useState(false)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
+  const [expanded, setExpanded] = useState<string>()
   const [search, setSearch] = useState(() => typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('model') ?? '')
   const [kind, setKind] = useState('')
   const compact = useCompactViewport()
@@ -110,9 +111,23 @@ export default function ModelsPage() {
     }
   }
 
-  function plan(view: ModelsView, model: Model) {
+  function modelName(model: Model) {
+    return <Button variant="ghost" className="models-name-link" title={`${model.name} · 查看分工和测试计划`}
+      aria-expanded={expanded === model.name} onClick={() => setExpanded(expanded === model.name ? undefined : model.name)}>
+      <span className="models-row-name-text">{model.name}</span>
+    </Button>
+  }
+
+  function details(view: ModelsView, model: Model) {
+    const showPlan = expanded === model.name
+    if (!showPlan && !probes.runs.has(model.name)) return null
     const provider = view.config.providers.find(item => item.name === model.provider)!
-    return <ProbePlan model={model} provider={provider} plan={view.probe_capabilities[model.name]} probes={probes} blocked={saving || readback} />
+    const content = <>
+      {showPlan && routeSummary(view, model)}
+      <ProbePlan model={model} provider={provider} plan={view.probe_capabilities[model.name]}
+        probes={probes} blocked={saving || readback} expanded={showPlan} />
+    </>
+    return compact ? content : <tr><td colSpan={8}>{content}</td></tr>
   }
 
   function routeSummary(view: ModelsView, model: Model) {
@@ -120,7 +135,7 @@ export default function ModelsPage() {
     const provider = view.config.providers.find(item => item.name === model.provider)!
     const key = provider.api_key_env ?? provider.api_key_ref
     return <div className="models-impact">
-      <span>{key ? view.key_status[key] ? '已找到密钥' : '缺少密钥' : '未使用密钥'}</span>
+      <a href="/organs">查看模型分工</a> · {key ? view.key_status[key] ? '已找到密钥' : '缺少密钥' : '未使用密钥'} · 未验证服务可用性
       {!routes.length && <p>未绑定器官</p>}
       {routes.map(route => <p key={route.name}>
         <a href={`/organs?organ=${encodeURIComponent(route.name)}`}>{route.label}</a>
@@ -139,6 +154,7 @@ export default function ModelsPage() {
 
   return <section className="models-page" aria-labelledby="models-title">
     <header className="models-header ui-header-stitch"><h1 id="models-title">模型库</h1>
+      {data && <span className="models-add-hint">能力测试会向厂商发送样例，可能收费。</span>}
       <span className="models-status" role="status">{saving ? '正在保存…' : saved ? '已保存' : '未修改'}</span>
     </header>
     {resource.isPending && <p role="status">正在读取模型配置…</p>}
@@ -146,13 +162,9 @@ export default function ModelsPage() {
       <Button type="button" disabled={resource.isFetching || saving} onClick={() => void refresh()}>重新读取模型配置</Button></div>}
     {error && !draft && <p role="alert" className="console-error">{error}</p>}
     {data && <>
-      <Inline>
-        <a href="/organs">按功能查看模型分工</a>
-        <span>本地路线按已保存的顺序、启用状态与能力判断，未验证密钥或服务可用性。</span>
-        {undo && <Button disabled={saving || readback} onClick={() => void save(undo.saved,
+      {undo && <Inline><Button disabled={saving || readback} onClick={() => void save(undo.saved,
           saveModel(undo.saved.config.models.find(model => model.name === undo.before.name), undo.before),
-          '已撤销模型开关修改。')}>撤销模型开关修改</Button>}
-      </Inline>
+          '已撤销模型开关修改。')}>撤销模型开关修改</Button></Inline>}
       <ProbeNotices notices={notices} dismiss={dismiss} />
       <div className="models-library" aria-label="模型厂商与模型">
         <aside className="ui-card models-vendors" aria-label="模型厂商">
@@ -180,7 +192,7 @@ export default function ModelsPage() {
               <option value="">全部类型</option>{data.choices.kinds.map(value => <option key={value} value={value}>{kindLabels[value]}</option>)}
             </Select>
             <Inline className="models-toolbar-actions">
-              <Button type="button" disabled={!provider || saving || readback || isPending('provider', activeFilter)} aria-busy={isPending('provider', activeFilter)}
+              <Button type="button" title="仅检查地址是否可达，不发送密钥" disabled={!provider || saving || readback || isPending('provider', activeFilter)} aria-busy={isPending('provider', activeFilter)}
                 onClick={() => provider && void probe(provider)}>测试地址</Button>
               <Button type="button" disabled={!provider || saving || readback} onClick={() => provider && open({ type: 'provider', before: provider, view: data })}>编辑厂商</Button>
               <Button type="button" variant="primary" className="models-add-model" disabled={saving || readback || !data.config.providers.length}
@@ -189,16 +201,14 @@ export default function ModelsPage() {
               {!data.config.providers.length && <span className="models-add-hint">先添加厂商</span>}
             </Inline>
           </div>
-          {provider && <p>测试地址向 {provider.name} 的服务地址发送一次不带密钥的 HEAD 请求。收到 HTTP 响应只表示地址可达。</p>}
-          <p>闪电按钮会向该模型的厂商发送列出的合成测试请求。可能产生费用，计入全站用量。请求数为估计值。可在每项之间暂停。</p>
           {!compact ? <div className="ui-panel models-table-wrap"><table className="models-table" aria-label="模型列表">
             <thead><tr><th>使用</th><th>模型名称</th><th>模型标识符</th><th>模型厂商</th><th>视觉</th><th>默认输入</th><th>默认输出</th><th>操作</th></tr></thead>
-            <tbody>{models.map(model => <tr key={model.name}>
+            <tbody>{models.map(model => <Fragment key={model.name}><tr>
               <td className="models-center">{usageSwitch(data, model)}</td>
-              <td><div className="models-row-name" title={model.name}><span className="models-row-name-text">{model.name}</span>
+              <td><div className="models-row-name">{modelName(model)}
                 {!model.enabled && <span className="models-disabled">已停用</span>}</div>
                 {model.price_periods.length > 0 && <div className="models-periods">{model.price_periods.length} 个价格时段</div>}</td>
-              <td className="models-identifier" title={model.identifier}>{model.identifier}{routeSummary(data, model)}</td><td className="models-row-provider" title={model.provider}>{model.provider}{plan(data, model)}</td>
+              <td className="models-identifier" title={model.identifier}>{model.identifier}</td><td className="models-row-provider" title={model.provider}>{model.provider}</td>
               <td className="models-center"><span className={`models-vision${model.vision ? ' is-enabled' : ''}`}
                 role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></td>
               <td className="models-price">{model.price_in == null ? '未知' : `¥${model.price_in}/M`}</td>
@@ -209,14 +219,13 @@ export default function ModelsPage() {
                 <ModelAction action="编辑" model={model.name} disabled={saving || readback} onClick={() => open({ type: 'model', before: model, view: data })} />
                 <ModelAction action="删除" model={model.name} disabled={saving || readback} onClick={() => setRemove({ model, view: data })} />
               </Inline></td>
-            </tr>)}</tbody>
+            </tr>{details(data, model)}</Fragment>)}</tbody>
           </table></div>
           : <Stack className="models-cards" aria-label="模型列表">{models.map(model => <article className="ui-card models-model-card" key={model.name}>
-            <div className="models-model-card-head"><h3>{model.name}</h3>
+            <div className="models-model-card-head"><h3>{modelName(model)}</h3>
               <Field label="使用">{usageSwitch(data, model)}</Field></div>
             <p>{model.provider} · {model.identifier}</p><div className="models-model-meta">{kindLabels[model.kind]}<span className="models-vision-status">视觉<span className={`models-vision${model.vision ? ' is-enabled' : ''}`} role="img" aria-label={model.vision ? '视觉已开启' : '视觉未开启'} /></span>{!model.enabled && <span>已停用</span>}</div>
-            {routeSummary(data, model)}
-            {plan(data, model)}
+            {details(data, model)}
             <div className="models-model-prices"><span>输入 {model.price_in == null ? '未知' : `¥${model.price_in}/M`}</span>
               <span>输出 {model.price_out == null ? '未知' : `¥${model.price_out}/M`}</span></div>
             <Inline className="models-icon-actions" gap="xs" justify="end" wrap={false}>

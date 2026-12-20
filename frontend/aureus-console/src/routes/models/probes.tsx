@@ -118,15 +118,15 @@ export function useModelProbes(allowed: boolean) {
   return { notices, dismiss, probe, pause, runs, isPending: (kind: ProbeKind, name: string) => pending.includes(`${kind}:${name}`) }
 }
 
-export function ProbePlan({ model, provider, probes, blocked, plan }: {
-  model: Model; provider: Provider; plan: string[]; probes: ReturnType<typeof useModelProbes>; blocked: boolean
+export function ProbePlan({ model, provider, probes, blocked, plan, expanded }: {
+  model: Model; provider: Provider; plan: string[]; probes: ReturnType<typeof useModelProbes>; blocked: boolean; expanded: boolean
 }) {
   const run = probes.runs.get(model.name)
   const active = probes.isPending('model', model.name)
   const current = run && sameModelsValue(model, run.model) && sameModelsValue(provider, run.provider)
   const failed = run ? failedChecks(run) : []
   return <div className="models-probe-plan">
-    <span>测试约 {plan.length} 次，可能收费。{plan.map(checkLabel).join('、')}</span>
+    {expanded && <span>测试约 {plan.length} 次 · {plan.map(checkLabel).join('、')}</span>}
     {run && !current && <p>目标已变更，旧测试不能续跑。</p>}
     {run && current && <>
       <p role="status">{active ? run.paused ? '当前项结束后暂停' : '测试中' : run.pending.length ? '已暂停' : '已结束'} · 已发 {run.checks.filter(check => check.sent).length} · 未发 {run.checks.filter(check => !check.sent).length} · 失败 {failed.length} · 待测 {run.pending.length}</p>

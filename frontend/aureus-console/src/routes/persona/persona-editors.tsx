@@ -43,7 +43,6 @@ export function LockEditor({ values, drafts, onChange, onRestore, onRetry, onDis
 }) {
   return <section className="console-page-card persona-lock-card">
     <h2>锁定</h2>
-    <p>修改自动保存。锁定只阻止自主成长修改这一层，你仍能手动编辑和回退。恢复默认会解除该层锁定。</p>
     {growthKeys.map(layer => <div className="persona-lock-row" key={layer}>
       <span className="persona-lock-label">锁定{growthLayers[layer]}</span>
       <Inline className="persona-lock-controls">
@@ -110,9 +109,9 @@ export function BaselineEditor({ grants, onRevoke, fields, originalGender, prono
         <label>{pronoun}怎么称呼你<Input autoComplete="off" value={fields.userName} onChange={event => onChange('userName', event.target.value)} /></label>
       </Grid>
       <div className="persona-account-field" id="owner-accounts">
-        <p>手动添加并确认保存会立即授予主人权限。也可到<a href="/config?focus=qq.account_id">QQ 设置进行私聊验证</a>。</p>
         <div className="persona-field-label"><label htmlFor="persona-accounts">你的账号</label>
-          <span id="persona-accounts-hint" className="persona-field-hint">手动列表，每行一个，格式为 平台:账号（如 qq:10000）</span></div>
+          <span id="persona-accounts-hint" className="persona-field-hint">手动列表，每行一个，格式为 平台:账号（如 qq:10000）</span>
+          <a className="persona-field-hint" href="/config?focus=qq.account_id">QQ 私聊验证</a></div>
         <Textarea id="persona-accounts" rows={3} aria-describedby="persona-accounts-hint" value={fields.accounts}
           onChange={event => onChange('accounts', event.target.value)} />
       </div>
