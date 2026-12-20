@@ -78,10 +78,21 @@ logger = logging.getLogger(__name__)
 _TASK_SUMMARY_CHARS = 120
 
 
+def _has_delegated_evidence(current: _RoundRecall) -> bool:
+    """Capture explicit evidence before adding chat originals for invalidation only."""
+    return bool(
+        current.seen
+        or current.retained
+        or current.jargon
+        or current.history_ids
+        or current.local_ids
+    )
+
+
 def _delegated_result(
     result: SubagentToolResult[_Recall],
     previous: PlannerContinuation | None,
-    current: _RoundRecall | None = None,
+    parent_has_evidence: bool = False,
 ) -> SubagentToolResult[_Recall]:
     """Keep a sourced conclusion usable by the Planner without creating a persistent copy."""
     if result.status == "completed" and (
@@ -91,16 +102,7 @@ def _delegated_result(
             previous
             and (previous.recall or previous.jargon or previous.history_ids or previous.local_ids)
         )
-        or (
-            current
-            and (
-                current.seen
-                or current.retained
-                or current.jargon
-                or current.history_ids
-                or current.local_ids
-            )
-        )
+        or parent_has_evidence
     ):
         return replace(result, summary=HistoryToolText(result.summary))
     return result
@@ -912,7 +914,7 @@ class ConversationPlanning:
                     open_loop_operation=synchronous_loop if loop_operation is not None else None,
                     check_recall=partial(self._recall._require_current_recall, job, recall),
                 )
-                return _delegated_result(result, carry, recall)
+                return _delegated_result(result, carry, _has_delegated_evidence(recall))
 
             def spawn(task: SubagentRequest) -> str:
                 manager = self._subagent_manager
@@ -930,6 +932,7 @@ class ConversationPlanning:
                 child_options = replace(
                     options, subagent=False, platform_cleanup=False, qq_conversation=None
                 )
+                parent_has_evidence = _has_delegated_evidence(recall)
                 child_recall, sources = recall.delegate(job)
                 execute = partial(
                     dispatch_planner_tools,
@@ -952,7 +955,7 @@ class ConversationPlanning:
                         # The child retains exact sources, not the foreground route stamp.
                         check_recall=partial(self._recall.require_continuation, sources),
                     )
-                    return _delegated_result(result, carry, child_recall)
+                    return _delegated_result(result, carry, parent_has_evidence)
 
                 record = manager.spawn(
                     scope.parameters(),
