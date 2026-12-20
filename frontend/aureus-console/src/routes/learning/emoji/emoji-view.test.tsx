@@ -35,6 +35,8 @@ test('Gallery cards have a status, selection and three quick actions', () => {
   const markup = renderRows([emoji])
   expect(markup).toContain('aria-label="表情包列表"')
   expect(markup).toContain('待审核')
+  expect(markup).toContain('title="不可用 · 待登记 · 待审核"')
+  expect(markup).toContain('>待登记<')
   expect(markup).toContain('aria-label="选择表情包 #17"')
   expect(markup).toContain('aria-label="审批表情包 #17"')
   for (const [action, title, icon] of [['编辑', '编辑', 'edit'], ['封禁', '封禁', 'close'], ['通过', '通过并登记', 'check']] as const) {
@@ -63,9 +65,11 @@ test('Actions and full details are outside the image without nested controls', (
 test('等待登记、封禁与已审批状态都会出现在角标里', () => {
   const waiting = renderRows([{ ...emoji, waiting_registration: true, registration_block_reason: 'missing_description' }])
   expect(waiting).toContain('缺少描述，待登记')
+  expect(waiting).toContain('>待识别<')
   const banned = renderRows([{ ...emoji, is_banned: true, review: 'rejected' }])
   expect(banned).toContain('已拒绝')
   expect(banned).toContain('已封禁')
+  expect(banned).toContain('>已封禁<')
 })
 
 test('选中卡片带高亮标记，勾选框反映已选状态', () => {
@@ -119,6 +123,7 @@ test('The approval badge does not override sendability or capacity', () => {
   const waiting = { ...emoji, review: 'approved' as const, waiting_registration: true }
   const stats = (adopted: number) => ({ data: { data: { adopted, registration_limit: 1, review_auto_register: false } } }) as EmojiCatalog['stats']
   expect(renderRows([waiting], undefined, stats(1))).toContain('不可用 · 登记已满')
+  expect(renderRows([waiting], undefined, stats(1))).toContain('>登记已满<')
   expect(renderRows([waiting], undefined, stats(0))).toContain('不可用 · 自动登记已关')
   expect(renderRows([{ ...waiting, is_banned: true }])).toContain('不可用 · 已封禁')
   expect(renderRows([{ ...emoji, is_registered: true, review: 'rejected' }])).toContain('不可用 · 已拒绝，仍占名额')

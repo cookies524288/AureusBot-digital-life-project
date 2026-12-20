@@ -91,10 +91,10 @@
   padding-inline: var(--space-2xs);
 }
 
-.learning-emoji-title, .learning-emoji-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.learning-emoji-meta { color: var(--text-2); font-size: var(--text-meta); }
-.learning-emoji-results:not([data-view=list]) .learning-emoji-counts { display: none; }
-.learning-emoji-meta > span + span { margin-inline-start: var(--space-2xs); }
+.learning-emoji-title, .learning-emoji-tags { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.learning-emoji-meta { display: flex; align-items: center; gap: var(--space-xs); color: var(--text-2); font-size: var(--text-meta); }
+.learning-emoji-meta > .ui-badge, .learning-emoji-counts { flex: none; }
+.learning-emoji-results:not([data-view=list]) :is(.learning-emoji-counts, .learning-emoji-tags) { display: none; }
 .learning-emoji-pick { display: grid; place-items: center; min-height: var(--ui-touch); cursor: pointer; }
 .learning-emoji-pick-input {
   width: 1.15rem;
@@ -132,6 +132,7 @@
 }
 
 @media (max-width: 640px) {
+  .learning-emoji-meta :is(.learning-emoji-counts, .learning-emoji-tags) { display: none; }
   .learning-emoji-controls, .learning-emoji-batch, .learning-emoji-workspace .ui-pager { gap: var(--space-2xs); }
 
   .learning-emoji-results[data-size=medium] { --tile-width: 9.5rem; --tile-height: 14rem; }

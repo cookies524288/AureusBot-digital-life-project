@@ -34,11 +34,23 @@ export function availability(emoji: Emoji, stats?: Counts, mediaError?: Error | 
   return '待登记'
 }
 
-/** 审批状态与登记提示，卡片角标和详情弹窗共用同一套。 */
-function EmojiStatus({ emoji, stats, mediaError }: { emoji: Emoji; stats?: Counts; mediaError?: Error | null }) {
+const cardLabels: Record<string, string> = {
+  '缺少描述，待登记': '待识别',
+  '已拒绝，仍占名额': '已拒绝',
+  '自动登记已关': '待登记',
+  '原件未能确认': '待核实',
+}
+
+function EmojiStatus({ emoji, stats, mediaError, compact }: {
+  emoji: Emoji; stats?: Counts; mediaError?: Error | null; compact?: boolean
+}) {
   const reason = availability(emoji, stats, mediaError)
+  const status = reason ? `不可用 · ${reason}` : '可用'
+  if (compact) return <Badge tone={reason ? 'warn' : 'ok'} title={`${status} · ${reviews[emoji.review]}`}>
+    {reason ? cardLabels[reason] ?? reason : status}
+  </Badge>
   return <>
-    <Badge tone={reason ? 'warn' : 'ok'}>{reason ? `不可用 · ${reason}` : '可用'}</Badge>
+    <Badge tone={reason ? 'warn' : 'ok'}>{status}</Badge>
     <Badge tone={reviewTones[emoji.review]}>{reviews[emoji.review]}</Badge>
   </>
 }
@@ -158,9 +170,9 @@ function EmojiCard({ emoji, catalog, open, edit, refreshStats }: {
     <Button className="learning-emoji-body" variant="ghost" onClick={() => open(emoji.id)} aria-label={`表情包 #${emoji.id} 完整信息`}>
       <span className="learning-emoji-title">{emoji.description || `表情包 #${emoji.id}`}</span>
       <span className="learning-emoji-meta">
-        <EmojiStatus emoji={emoji} stats={catalog.stats.data?.data} mediaError={image.error} />
-        {emoji.emotion && <span>{emoji.emotion}</span>}
+        <EmojiStatus compact emoji={emoji} stats={catalog.stats.data?.data} mediaError={image.error} />
         <span className="learning-emoji-counts">收集 {emoji.query_count} 次 · 使用 {emoji.usage_count} 次</span>
+        {emoji.emotion && <span className="learning-emoji-tags">{emoji.emotion}</span>}
       </span>
     </Button>
     <label className="learning-emoji-pick">
