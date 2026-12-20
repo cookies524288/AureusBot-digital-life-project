@@ -151,6 +151,8 @@ _ACTIVITY_INTEGERS = frozenset(
     {
         "limit",
         "offset",
+        "inbox_id",
+        "card",
         "seconds",
         "days",
         "target_record_id",

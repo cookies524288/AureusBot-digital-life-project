@@ -169,6 +169,8 @@ class InboxMessage:
         result: list[str] = []
         for position, note in enumerate(self.attachment_notes):
             item = self.perception.attachments[position]
+            if item.forward_sender and self.perception.has_shared_content:
+                continue
             label = "表情包" if item.is_emoji else _MEDIA_LABELS[item.kind]
             text = note.value if note else "没有已取得的说明"
             if item.forward_sender:
@@ -183,6 +185,8 @@ class InboxMessage:
             if note is None or not note.value.strip():
                 continue
             item = self.perception.attachments[position]
+            if item.forward_sender and self.perception.has_shared_content:
+                continue
             prefix = f"[转发引文 · {item.forward_sender}] " if item.forward_sender else ""
             if item.is_emoji:
                 text = f"{prefix}{EMOJI_PLACEHOLDER}{note.value}"
@@ -232,7 +236,12 @@ def authored_text(perception: Perception) -> str:
     return "".join(parts).strip()
 
 
-_SHARED_MARKERS = ("[合并转发引文开始", "[合并转发：未取得转发内容]", "[分享卡片引文开始")
+_SHARED_MARKERS = (
+    "[合并转发]",
+    "[合并转发引文开始",
+    "[合并转发：未取得转发内容]",
+    "[分享卡片引文开始",
+)
 
 
 @dataclass(frozen=True)
@@ -341,13 +350,23 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
     nickname = normalize_qq_name(row["sender_nickname"]) if key.platform == "qq" else ""
     card = normalize_qq_name(row["sender_name"]) if nickname and key.kind == "group" else ""
     components = json.loads(row["components"])
+    content = row["content"]
     for component in components:
+        # Older D371 rows stored the full quotation in both columns. Keep the
+        # private component but fold the redundant copy on every bot-facing read.
+        if component.get("kind") == "forward" and (body := component.get("text")):
+            if body.startswith("[合并转发引文开始"):
+                first = body.split("\n", 2)[1:2]
+                preview = first[0].partition("：")[2][:5] if first else ""
+                content = content.replace(body.rstrip(), f"[合并转发] {preview}…", 1)
+            elif body == "[合并转发：未取得转发内容]":
+                content = content.replace(body, "[合并转发] …", 1)
         if component.get("attachment_indices") is not None:
             component["attachment_indices"] = tuple(component["attachment_indices"])
     perception = Perception(
         key.platform,
         row["sender_id"],
-        row["content"],
+        content,
         VisibilityScope(row["visibility"]),
         TrustLevel(row["trust"]),
         route=MessageRoute(

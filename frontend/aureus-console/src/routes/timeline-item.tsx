@@ -12,6 +12,7 @@ const actors: Record<string, string> = { user: '你', person: '对方', system: 
 const visibility: Record<string, string> = { private: '仅自己可见', user_only: '仅用户可见', group: '群聊', public: '公开' };
 const plannerActions: Record<string, string> = {
   reply: '选择回复', stop: '结束规划', query_memory: '查询记忆', read_platform_history: '读取平台历史',
+  read_merged_forward: '展开合并转发',
   propose_platform_history_cleanup: '预览历史清理', inbox_attention: '收件箱关注', planner: '规划器',
   replyer: '回复器', review: '二次审视', subagent: '派发子代理', unknown_tool: '未知工具',
   subagent_status: '查看子代理状态', subagent_cancel: '终止子代理',

@@ -106,7 +106,11 @@ def inbox_message_to_record(
         ),
         actor_id="" if message.direction == "outgoing" else perception.sender_id,
         event_type="message",
-        content=perception.content,
+        content=(
+            f"{perception.content}〔收件箱编号 {message.id}〕"
+            if any(part.kind == "forward" for part in perception.components)
+            else perception.content
+        ),
         visibility=perception.visibility,
         metadata=metadata,
     )

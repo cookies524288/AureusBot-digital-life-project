@@ -43,6 +43,7 @@ from .onebot import (
     decode_recall_notice,
     encode_message,
     message_id,
+    message_text,
     read_message_segments,
 )
 from .onebot_transport import OneBotError, OneBotTransport
@@ -51,7 +52,14 @@ from .qq_desktop import DesktopError, QQDesktop
 from .qq_directory import QQDirectory
 from .qq_inbox import archive_only, describe_poke, display_name, save_delivered, with_sender_names
 from .qq_native import allows_route, send_native_action
-from .qq_rich import FORWARD_UNAVAILABLE, emoji_id, face_label, short_text
+from .qq_rich import (
+    FORWARD_UNAVAILABLE,
+    emoji_id,
+    face_label,
+    forward_preview,
+    forward_summary,
+    short_text,
+)
 from .qzone import QzoneChannel
 from .web import HeartbeatHandle
 
@@ -59,6 +67,7 @@ logger = logging.getLogger(__name__)
 # 跨连接保留最近收取的消息，限制进程长期运行的占用。
 _RECENT_MESSAGE_LIMIT = 16_384
 _OUTGOING_LIMIT = 64
+_FORWARD_LOOKUP_LIMIT = 3
 
 type _ActionKey = tuple[ConversationKey, str, QQChatAction]
 type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
@@ -228,15 +237,20 @@ class QQChannel:
         ):
             self._directory.invalidate_group_admin(admin_group)
             return
-        perception = (
-            (
+        if notice:
+            perception = (
                 decode_poke_notice(payload, account)
                 or decode_recall_notice(payload, account)
                 or decode_reaction_notice(payload, account)
             )
-            if notice
-            else decode_message(payload, account)
-        )
+        elif isinstance(segments := payload.get("message"), list) and any(
+            isinstance(item, dict) and item.get("type") == "forward" for item in segments
+        ):
+            # Inline bundles can contain many original nodes. Keep the socket
+            # reader responsive while preserving the dispatch queue's order.
+            perception = await asyncio.to_thread(decode_message, payload, account)
+        else:
+            perception = decode_message(payload, account)
         if perception is None or perception.route is None:
             return
         route = perception.route
@@ -271,22 +285,7 @@ class QQChannel:
                 await self._save_inbox(perception, route, payload, archive="message")
             return
         key = ConversationKey.from_perception(perception), route.message_id
-        if key in self._seen or key in self._fetching:
-            return
-        if (
-            not self._closing
-            and any(
-                item.kind == "forward" and item.forward_id and item.text == FORWARD_UNAVAILABLE
-                for item in perception.components
-            )
-            and len(self._fetching) < _OUTGOING_LIMIT
-            and self._transport.socket is not None
-        ):
-            task = asyncio.create_task(
-                self._fetch_forward(self._transport.socket, perception, route, payload)
-            )
-            self._fetching[key] = task
-            task.add_done_callback(lambda _: self._fetching.pop(key))
+        if key in self._seen:
             return
         await self._receive_message(perception, route, payload)
 
@@ -315,49 +314,115 @@ class QQChannel:
         if len(self._seen) > _RECENT_MESSAGE_LIMIT:
             self._seen.popitem(last=False)
 
+    async def read_merged_forward(self, original: InboxMessage, position: int) -> None:
+        """Join pending admission work or resolve only the requested resource on demand."""
+        route = original.perception.route
+        store = self._inbox_store
+        if route is None or store is None or not self._allows_route(route):
+            return
+        key = original.conversation, route.message_id
+        if pending := self._fetching.get(key):
+            await asyncio.shield(pending)
+        message = await asyncio.to_thread(store.get_message_by_id, original.id)
+        if message is None or message.conversation != original.conversation:
+            return
+        task = self._resolve_forwards(message, route, position)
+        if task is not None:
+            await asyncio.shield(task)
+
+    def _resolve_forwards(
+        self, message: InboxMessage, route: MessageRoute, position: int | None = None
+    ) -> asyncio.Task[None] | None:
+        """Enrich only a committed envelope. Never wait for a resource on admission."""
+        socket = self._transport.socket
+        if self._closing or socket is None or len(self._fetching) >= _OUTGOING_LIMIT:
+            return
+        resources = dict.fromkeys(
+            item.forward_id
+            for item in message.perception.components
+            if item.kind == "forward"
+            and item.forward_id
+            and item.text == FORWARD_UNAVAILABLE
+            and (position is None or item.position == position)
+        )
+        if not resources:
+            return
+        key = message.conversation, route.message_id
+        if key in self._fetching:
+            return self._fetching[key]
+        task = asyncio.create_task(
+            self._fetch_forward(socket, message, route, list(resources)[:_FORWARD_LOOKUP_LIMIT])
+        )
+        self._fetching[key] = task
+        task.add_done_callback(lambda _: self._fetching.pop(key))
+        return task
+
     async def _fetch_forward(
         self,
         socket: ClientConnection,
-        perception: Perception,
+        message: InboxMessage,
         route: MessageRoute,
-        payload: dict[str, Any],
+        resources: list[str],
     ) -> None:
-        segments = list(payload["message"])
-        count = 0
-        for item in perception.components:
+        store = self._inbox_store
+        assert store is not None
+
+        def current() -> bool:
+            return self._transport.socket is socket and self._allows_route(route)
+
+        resolved: dict[str, list[Any]] = {}
+        for identifier in resources:
+            if not current():
+                return
+            try:
+                data = await self._transport.call(socket, "get_forward_msg", {"id": identifier})
+            except (OneBotError, OSError, TimeoutError, WebSocketException) as error:
+                logger.warning("QQ 合并转发读取失败（%s）", type(error).__name__)
+                continue
+            nodes = data.get("messages", data.get("message"))
+            if isinstance(nodes, list) and nodes:
+                resolved[identifier] = nodes
+        if not resolved or not current():
+            return
+        try:
+            await asyncio.to_thread(self._apply_forward_data, store, message, resolved, current)
+        except (SQLiteError, WriteGateTimeoutError):
+            logger.exception("QQ 合并转发预览保存失败")
+
+    @staticmethod
+    def _apply_forward_data(
+        store: InboxStore,
+        message: InboxMessage,
+        resolved: dict[str, list[Any]],
+        current: Callable[[], bool],
+    ) -> None:
+        source = message.perception
+        components = list(source.components)
+        attachments = list(source.attachments)
+        for index, item in enumerate(components):
             if (
-                item.kind == "forward"
-                and item.forward_id
-                and item.text == FORWARD_UNAVAILABLE
-                and count < 3
+                item.kind != "forward"
+                or item.text != FORWARD_UNAVAILABLE
+                or not item.forward_id
+                or item.forward_id not in resolved
             ):
-                if self._transport.socket is not socket or not self._allows_route(route):
-                    return
-                count += 1
-                try:
-                    data = await self._transport.call(
-                        socket, "get_forward_msg", {"id": item.forward_id}
-                    )
-                    segments[item.position] = {
-                        "type": "forward",
-                        "data": {
-                            "id": item.forward_id,
-                            "content": data.get("messages", data.get("message")),
-                        },
-                    }
-                except (OneBotError, OSError, TimeoutError, WebSocketException) as error:
-                    logger.warning("QQ 合并转发读取失败（%s）", type(error).__name__)
-        if self._transport.socket is socket and self._allows_route(route):
-            content, _, _, attachments, components = read_message_segments(
-                segments, route.account_id
+                continue
+            # Append media so late resolution never renumbers the sender's own attachments.
+            start = len(attachments)
+            nodes = resolved[item.forward_id]
+            components[index] = replace(
+                item,
+                text=forward_summary(nodes, attachments),
+                forward_preview=forward_preview(nodes),
+                attachment_indices=tuple(range(start, len(attachments))),
             )
-            await self._receive_message(
-                replace(
-                    perception, components=components, content=content, attachments=attachments
-                ),
-                route,
-                payload,
-            )
+        updated = replace(
+            source,
+            content=message_text(tuple(components)),
+            components=tuple(components),
+            attachments=tuple(attachments),
+        )
+        store.enrich_forwards(message, updated, current=current)
 
     def _poke_cooling_down(self, last: datetime | None) -> bool:
         return last is not None and self._clock.now() - last < timedelta(
@@ -544,6 +609,8 @@ class QQChannel:
             logger.exception("QQ 收件箱写入失败")
             return False
         if message is not None:
+            if message.direction == "incoming" and message.perception.has_shared_content:
+                self._resolve_forwards(message, route)
             await self.attachments.enqueue(message)
             if self._on_inbox_message is not None:
                 result = self._on_inbox_message(message)

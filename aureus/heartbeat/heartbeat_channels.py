@@ -292,7 +292,12 @@ def _web_inbound_full(self: Heartbeat) -> bool:
     return queued >= limit
 
 
-def set_inbox_route_filter(self: Heartbeat, allows: Callable[[ConversationKey], bool]) -> None:
+def set_inbox_route_filter(
+    self: Heartbeat,
+    allows: Callable[[ConversationKey], bool],
+    *,
+    resolve_forward: Callable[[InboxMessage, int], Awaitable[None]] | None = None,
+) -> None:
     """让已保存的未读也继续遵守当前通道允许的会话范围。"""
     if self._background_image_scope and not allows(self._background_image_scope[0]):
         self._cancel_background_images()
@@ -314,6 +319,7 @@ def set_inbox_route_filter(self: Heartbeat, allows: Callable[[ConversationKey], 
         )
     if self._conversation.platform_history is not None:
         self._conversation.platform_history.allows = allows
+        self._conversation.platform_history.resolve_forward = resolve_forward
     if self._platform_summary_source is not None:
         self._platform_summary_source.allows = allows
 

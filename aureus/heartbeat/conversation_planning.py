@@ -495,6 +495,16 @@ class ConversationPlanning:
         platform = self._capabilities.qzone
         options = replace(
             options,
+            merged_forward=(
+                job.history_visibility == VisibilityScope.PRIVATE
+                and not self._config.roleplay_mode
+                and any(
+                    part.kind == "forward"
+                    for candidate in job.target_candidates
+                    for part in candidate.perception.components
+                )
+                and still_authorized()
+            ),
             group_play=bool(key and key.kind == "group" and self._config.qq_emoji_play_enabled),
             conversation_wait=job.navigation_call is not None and not is_recheck,
             open_loop_ids=job.open_loop_ids,
@@ -747,9 +757,23 @@ class ConversationPlanning:
         async def read_scoped_history(query: HistoryQuery, *, target: _RoundRecall = recall) -> str:
             assert history is not None and key is not None
             inbox_ids: set[int] = set()
-            page = await asyncio.to_thread(
-                history.read, key, visibility, query, inbox_ids=inbox_ids
-            )
+            if query.forward:
+                page = await history.read_forward(
+                    key,
+                    visibility,
+                    query.forward,
+                    inbox_ids=inbox_ids,
+                    current_ids=frozenset(
+                        identifier
+                        for record in job.messages
+                        if isinstance(identifier := record.metadata.get("inbox_message_id"), int)
+                    ),
+                    preview_chars=self._config.tool_result_preview_chars,
+                )
+            else:
+                page = await asyncio.to_thread(
+                    history.read, key, visibility, query, inbox_ids=inbox_ids
+                )
             target.history_ids.update(inbox_ids)
             return page
 
@@ -783,7 +807,7 @@ class ConversationPlanning:
         try:
 
             def synchronous_authorized() -> bool:
-                if options.platform_history or options.chat_operations:
+                if options.platform_history or options.merged_forward or options.chat_operations:
                     return still_authorized()
                 return planning_current()
 
@@ -805,7 +829,9 @@ class ConversationPlanning:
                     partial(
                         dispatch_planner_tools,
                         retrieve=partial(retrieve, direct=False),
-                        read_history=read_scoped_history if options.platform_history else None,
+                        read_history=read_scoped_history
+                        if options.platform_history or options.merged_forward
+                        else None,
                         chat_lookup=chat_lookup if options.chat_operations else None,
                         session_note=foreground_note,
                         preview_cleanup=preview_cleanup if options.platform_cleanup else None,
@@ -837,7 +863,7 @@ class ConversationPlanning:
                     dispatch_planner_tools,
                     retrieve=partial(retrieve, target=child_recall, direct=False),
                     read_history=partial(read_scoped_history, target=child_recall)
-                    if child_options.platform_history
+                    if child_options.platform_history or child_options.merged_forward
                     else None,
                     chat_lookup=chat_lookup if child_options.chat_operations else None,
                     session_note=notes.bind(delegate_authorized) if notes is not None else None,
@@ -936,12 +962,14 @@ class ConversationPlanning:
                 call_planner,
                 retrieve,
                 actions=actions,
-                read_history=read_scoped_history if options.platform_history else None,
+                read_history=read_scoped_history
+                if options.platform_history or options.merged_forward
+                else None,
                 chat_lookup=chat_lookup if options.chat_operations else None,
                 session_note=foreground_note,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
                 still_authorized=still_authorized
-                if options.platform_history or options.chat_operations
+                if options.platform_history or options.merged_forward or options.chat_operations
                 else planning_current,
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,

@@ -43,7 +43,9 @@ async def test_forward_attributes_the_actual_speakers_without_a_second_outgoing_
         await replay.assert_sent()
         for organ in (replay.planner, replay.replyer):
             prompt = dialogue_text(organ.calls[-1][1])
-            assert "纸船：改成星期四" in prompt and "风筝：我只带一盏灯" in prompt
+            assert "纸船：" not in prompt and "风筝：" not in prompt
+            assert "我只带一盏灯" not in prompt and "转发里是谁说改期？" in prompt
+            assert ("[合并转发] [转发]…" if nested else "[合并转发] 改成星期四…") in prompt
             assert "2811" in prompt
         assert replay.fake.messages.empty()
 

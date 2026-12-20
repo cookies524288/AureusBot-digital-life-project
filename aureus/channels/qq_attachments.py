@@ -44,7 +44,8 @@ class QQAttachments:
     async def enqueue(self, message: InboxMessage) -> None:
         """成功入箱后排队；接收事件和 OneBot 回执由不同任务消费。"""
         if self.archive is None or not any(
-            a.kind == "image" and not a.is_emoji for a in message.perception.attachments
+            a.kind == "image" and not a.is_emoji and not a.forward_sender
+            for a in message.perception.attachments
         ):
             return
         if self._worker is None:
@@ -64,7 +65,11 @@ class QQAttachments:
             row = await self._queue.get()
             try:
                 for attachment in row.perception.attachments:
-                    if attachment.kind == "image" and not attachment.is_emoji:
+                    if (
+                        attachment.kind == "image"
+                        and not attachment.is_emoji
+                        and not attachment.forward_sender
+                    ):
                         await self.read(row.perception, attachment)
             except Exception:
                 logger.exception("QQ 入站图片归档失败（收件箱编号 %s）", row.id)

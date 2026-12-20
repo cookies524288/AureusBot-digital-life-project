@@ -20,10 +20,16 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
+from aureus.heartbeat.perception import MessageComponent
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.planner_tools import PlannerToolOptions, dispatch_planner_tools, planner_tools
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
-from aureus.heartbeat.platform_history import HistoryBoundary, HistoryQuery, PlatformHistory
+from aureus.heartbeat.platform_history import (
+    ForwardRead,
+    HistoryBoundary,
+    HistoryQuery,
+    PlatformHistory,
+)
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.recall import MAX_RECALL_CHARS
 from aureus.identity import Identity
@@ -341,6 +347,53 @@ def test_history_uses_scoped_read_watermark_and_separate_legacy_cursor(tmp_path:
         encoded = history.read(KEY, VISIBILITY, HistoryQuery(20, None, None))
         assert len(encoded) <= MAX_RECALL_CHARS
         assert json.loads(encoded)["messages"][0]["direction"] == "outgoing"
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_cl02_history_gate_before_read_and_after_resolution(tmp_path: Path) -> None:
+    for delegated in (True, False):
+        choices = planner_tools(PlannerToolOptions(platform_history=True, subagent=delegated))
+        assert any(tool.name == "read_merged_forward" and not tool.deferred for tool in choices)
+    path, clock = tmp_path / "gate.db", ManualClock(NOW)
+    store, timeline = InboxStore(path, clock), TimelineDatabase(path, clock)
+    timeline.open()
+    try:
+        history = PlatformHistory(store, timeline.platform_history, clock)
+        source = Perception(
+            "qq",
+            "sender",
+            "[合并转发] …",
+            VISIBILITY,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("bot", "group", "target", "9"),
+            components=(MessageComponent("forward", 0, text="[合并转发] …", forward_id="id"),),
+        )
+        original = store.add(source)
+        assert original is not None
+        evidence: set[int] = set()
+        read = ForwardRead(original.id, 1, 0)
+
+        async def load(key: ConversationKey = KEY) -> str:
+            return await history.read_forward(key, VISIBILITY, read, evidence, frozenset(), 300)
+
+        history.allows = lambda _: True
+        assert "无法读取" in await load()
+        store.mark_read([original.id])
+        assert "无法读取" in await load(replace(KEY, recipient_id="elsewhere"))
+        calls = []
+
+        async def revoke(row: Any, position: int) -> None:
+            calls.append(position)
+            store.mark_recalled(KEY, "9")
+
+        history.resolve_forward = revoke
+        history.allows = lambda _: False
+        assert "无法读取" in await load() and not calls
+        history.allows = lambda _: True
+        assert "无法读取" in await load() and calls == [0] and not evidence
+        assert "无法读取" in await load() and calls == [0]
     finally:
         timeline.close()
 

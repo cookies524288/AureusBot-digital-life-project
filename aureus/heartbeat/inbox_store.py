@@ -302,7 +302,10 @@ class InboxStore(InboxQueries):
                     received_at.isoformat(),
                     attachments,
                     direction,
-                    json.dumps(_resolve_components(database, conversation_id, perception)),
+                    json.dumps(
+                        _resolve_components(database, conversation_id, perception),
+                        ensure_ascii=False,
+                    ),
                     perception.sender_group_title,
                     perception.sender_group_level,
                     perception.sender_nickname,
@@ -322,6 +325,33 @@ class InboxStore(InboxQueries):
             result = insert(database)
         self._message_committed(result)
         return result
+
+    def enrich_forwards(
+        self, original: InboxMessage, updated: Perception, *, current: Callable[[], bool]
+    ) -> None:
+        """Attach resolved data without changing arrival, read or exclusion state (D452)."""
+        components = json.dumps(
+            [
+                {key: value for key, value in asdict(item).items() if value is not None}
+                for item in updated.components
+            ],
+            ensure_ascii=False,
+        )
+        attachments = json.dumps([_attachment_data(item) for item in updated.attachments])
+        with write_transaction(self._path, operation="inbox.enrich_forwards") as database:
+            if not current():
+                return
+            database.execute(
+                """UPDATE inbox_messages SET content=?, components=?, attachments=?
+                   WHERE id=? AND direction='incoming' AND content=?""",
+                (
+                    updated.content,
+                    components,
+                    attachments,
+                    original.id,
+                    original.perception.content,
+                ),
+            )
 
     def rename(
         self, conversation: ConversationKey, name: str, *, current: Callable[[], bool] | None = None
@@ -415,6 +445,8 @@ class InboxStore(InboxQueries):
         conversations = []
         for row in rows:
             preview = " ".join(row["preview"].split()) if visible_to_user or include_preview else ""
+            if not visible_to_user and "[合并转发引文开始" in preview:
+                preview = preview.partition("[合并转发引文开始")[0] + "[合并转发] …"
             if len(preview) > _PREVIEW_LENGTH:
                 preview = preview[: _PREVIEW_LENGTH - 1] + "…"
             conversations.append(

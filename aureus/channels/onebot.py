@@ -25,6 +25,7 @@ from .qq_rich import (
     face_label,
     file_name,
     forward_card,
+    forward_preview,
     forward_summary,
     image_reference,
 )
@@ -270,6 +271,22 @@ def _notice_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
+def message_text(components: tuple[MessageComponent, ...]) -> str:
+    """Project each component exactly once, including after resource resolution."""
+    parts: list[str] = []
+    for item in components:
+        if item.kind == "at":
+            if item.all_members:
+                parts.append("@全体成员 ")
+            elif item.target_account_id is not None:
+                parts.append(f"@{item.target_account_id} ")
+        elif item.kind == "forward":
+            parts.append(item.forward_preview or "[合并转发] …")
+        elif item.kind in ("text", "face", "card") and item.text:
+            parts.append(item.text)
+    return "".join(parts).strip()
+
+
 def read_message_segments(
     message: object, receiving_account: str
 ) -> tuple[str, bool, str | None, tuple[MediaReference, ...], tuple[MessageComponent, ...]]:
@@ -278,7 +295,6 @@ def read_message_segments(
         return message.strip(), False, None, (), (MessageComponent("text", 0, text=message),)
     if not isinstance(message, list):
         return "", False, None, (), ()
-    parts: list[str] = []
     attachments: list[MediaReference] = []
     components: list[MessageComponent] = []
     mentioned = False
@@ -292,16 +308,11 @@ def read_message_segments(
             segment_kind, data = "forward", card
         match segment_kind:
             case "text" if isinstance(text := data.get("text"), str):
-                parts.append(text)
                 components.append(MessageComponent("text", position, text=text))
             case "at":
                 all_members = data.get("qq") == "all"
                 target = account_id(data.get("qq"))
-                if all_members:
-                    parts.append("@全体成员 ")
-                elif target is not None:
-                    mentioned |= target == receiving_account
-                    parts.append(f"@{target} ")
+                mentioned |= not all_members and target == receiving_account
                 components.append(
                     MessageComponent(
                         "at", position, target_account_id=target, all_members=all_members
@@ -342,8 +353,6 @@ def read_message_segments(
                 )
             case "face":
                 identifier = emoji_id(data.get("id"))
-                if identifier is not None:
-                    parts.append(face_label(identifier, data.get("raw")))
                 components.append(
                     MessageComponent(
                         "face",
@@ -357,20 +366,20 @@ def read_message_segments(
             case "forward":
                 forward_id = media_file_id(data.get("id")) or media_file_id(data.get("resid"))
                 start = len(attachments)
-                summary = forward_summary(data.get("content", data.get("messages")), attachments)
-                parts.append(summary)
+                nodes = data.get("content", data.get("messages"))
+                summary = forward_summary(nodes, attachments)
                 components.append(
                     MessageComponent(
                         "forward",
                         position,
                         text=summary,
                         forward_id=forward_id,
+                        forward_preview=forward_preview(nodes),
                         attachment_indices=tuple(range(start, len(attachments))),
                     )
                 )
             case "json" | "xml":
                 summary = card_summary(data)
-                parts.append(summary)
                 components.append(MessageComponent("card", position, text=summary))
             case "poke":
                 poke_type = data.get("type")
@@ -381,7 +390,8 @@ def read_message_segments(
                 )
             case _:
                 components.append(MessageComponent("unknown", position))
-    return "".join(parts).strip(), mentioned, quoted, tuple(attachments), tuple(components)
+    ordered = tuple(components)
+    return message_text(ordered), mentioned, quoted, tuple(attachments), ordered
 
 
 def encode_message(
