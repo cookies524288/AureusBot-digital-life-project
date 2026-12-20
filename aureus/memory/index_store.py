@@ -350,7 +350,8 @@ class MemoryIndexStore(SqliteStoreBase):
                         "INSERT INTO memory_index "
                         "(rowid, content, actor_label, record_id, recorded_at, "
                         "visibility, person_key) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS "
+                        "(SELECT 1 FROM memory_exclusions WHERE kind='live' AND entry_id=?)",
                         (
                             record.id,
                             entry.text,
@@ -359,6 +360,7 @@ class MemoryIndexStore(SqliteStoreBase):
                             record.timestamp.isoformat(),
                             record.visibility.value,
                             entry.person_key,
+                            record.id,
                         ),
                     )
             conn.execute(
@@ -637,15 +639,12 @@ class MemoryIndexStore(SqliteStoreBase):
             targets,
             removed,
             self._clock.now(),
-            record_operation=self._config.removal_operations_enabled,
         )
 
     def browse_removal_operations(
         self, visibility: VisibilityScope, offset: int, limit: int
-    ) -> tuple[list[MemoryRemovalOperation], int] | None:
-        """查询可见的操作摘要；关闭记录时不读库。"""
-        if not self._config.removal_operations_enabled:
-            return None
+    ) -> tuple[list[MemoryRemovalOperation], int]:
+        """Read visible local maintenance history independently of old flags."""
         return browse_removal_operations(self._db_path, visibility, offset, limit)
 
     def publish_events(self, events: Iterable[MemoryEvent], snapshot: tuple[str, str]) -> int:
@@ -822,7 +821,7 @@ class MemoryIndexStore(SqliteStoreBase):
         is_enabled: bool | None,
     ) -> bool:
         """修订召回正文或设置召回开关，保留关联原件。"""
-        return write_edit(self._db_path, kind, entry_id, text, is_enabled)
+        return write_edit(self._db_path, kind, entry_id, text, is_enabled, self._clock.now())
 
     def save_consolidation(
         self,

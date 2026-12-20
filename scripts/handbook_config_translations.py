@@ -836,13 +836,6 @@ TRANSLATIONS: dict[str, str] = {
         "Each recollection adds half the base duration to the half-life, up to this "
         "configured number of days."
     ),
-    "memory.removal_operations_enabled.title": "Allow Reversible Removal of Memory Material",
-    "memory.removal_operations_enabled.hint": (
-        "Whether removal and restoration operations are available for memory material; this does "
-        "not delete original records."
-    ),
-    "memory.max_results.title": "Memory Retrieval Limit",
-    "memory.max_results.hint": "Maximum number of relevant memories retrieved at once.",
     "memory.heuristic_max_results.title": "Natural Retrieval Count",
     "memory.heuristic_max_results.hint": (
         "Maximum combined number of memories and facts recalled automatically before each "

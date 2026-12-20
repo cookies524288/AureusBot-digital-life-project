@@ -161,8 +161,6 @@ def test_inbox_read_limit_saves_and_restores_for_restart(rig: ConfigRig) -> None
         "memory.heuristic_max_results",
         "memory.heuristic_profile_chars",
         "memory.recall_feedback_enabled",
-        "memory.removal_operations_enabled",
-        "memory.max_results",
         "memory.index_batch",
         "memory.consolidation_enabled",
         "memory.consolidation_extract_enabled",
@@ -183,8 +181,6 @@ def test_language_and_memory_restore_preserves_other_overrides(rig: ConfigRig, f
             "heuristic_max_results": 2,
             "heuristic_profile_chars": 160,
             "recall_feedback_enabled": False,
-            "removal_operations_enabled": False,
-            "max_results": 12,
             "index_batch": 321,
             "consolidation_enabled": False,
             "consolidation_extract_enabled": False,
@@ -242,6 +238,26 @@ def test_legacy_recall_settings_share_one_control(rig: ConfigRig, edit_first: bo
     assert restored.json() == {"value": 5, "changed": True, "restart_required": True}
     assert tomllib.loads(path.read_text(encoding="utf-8"))["memory"] == {"query_default_limit": 9}
     assert load_runtime_config(rig.paths).memory.heuristic_max_results == 5
+
+
+@pytest.mark.parametrize("legacy_limit", [1, 20])
+def test_removed_memory_controls_are_file_only(rig: ConfigRig, legacy_limit: int) -> None:
+    path = rig.paths.runtime_config_file
+    original = f"[memory]\nmax_results = {legacy_limit}\nremoval_operations_enabled = false\n"
+    path.write_text(original, encoding="utf-8")
+    view = rig.client.get("/api/config").json()
+    properties = view["schema"]["$defs"]["MemoryConfig"]["properties"]
+    assert "max_results" in view["schema"]["$defs"]["ExplorationConfig"]["properties"]
+    for field, value in (("max_results", legacy_limit), ("removal_operations_enabled", True)):
+        assert field not in properties and field not in view["config"]["memory"]
+        assert (
+            rig.client.put("/api/config", json={"changes": {"memory": {field: value}}}).status_code
+            == 403
+        )
+        assert (
+            rig.client.post(RUNTIME_RESTORE, json={"field": "memory." + field}).status_code == 403
+        )
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_legacy_language_learning_setting_is_not_visible_or_restorable(rig: ConfigRig) -> None:

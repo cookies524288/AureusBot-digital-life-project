@@ -1,6 +1,9 @@
 """D99 and D100 keep selected live and imported knowledge current within a turn."""
 
 import asyncio
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import replace
 from datetime import timedelta
 
@@ -25,7 +28,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.mark.parametrize("kind", ["live", "history"])
 @pytest.mark.parametrize("explicit", [False, True])
-@pytest.mark.parametrize("change", ["none", "other", "plan", "reply"])
+@pytest.mark.parametrize("change", ["none", "other", "plan", "reply", "permanent"])
 async def test_selected_resource_stays_current_across_calls(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, kind: MemoryKind, explicit: bool, change: str
 ) -> None:
@@ -50,6 +53,10 @@ async def test_selected_resource_stays_current_across_calls(
             seen.append(task)
             if len(seen) == 1 and change == "other":
                 assert env.index.set_resources_removed([(other, local.id)], True)
+            if task == "reply" and change == "permanent":
+                rows, _, _ = env.index.browse_text_resources(term, "", "", "", 0, 10)
+                [item] = rows
+                assert env.index.permanently_remove([(kind, local.id, item["removal_version"])])
             if task == change:
                 assert env.index.set_resources_removed([(kind, local.id)], True)
                 assert not env.index.search([term], (), 1)
@@ -63,6 +70,9 @@ async def test_selected_resource_stays_current_across_calls(
         return
     assert not env.sent and not env.records("reply_delivered")
     assert "来源已变化" in rig._conversation.recall.describe_recall()
+    if change == "permanent":
+        assert not env.index.set_resources_removed([(kind, local.id)], False)
+        return
     assert env.index.set_resources_removed([(kind, local.id)], False)
     monkeypatch.setattr(env.organs, "call", answer)
     await env.exchange(rig, content=f"以前的 {term}？")
@@ -273,3 +283,51 @@ async def test_republished_import_uses_current_attribution_and_eligibility(env: 
     ):
         env.index.publish([changed])
         assert env.index.recheck_resource_hits([hit]) == []
+
+
+async def test_removal_purges_vectors_and_rechecks_consolidation(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enable_vectors(env, monkeypatch)
+    local = env.timeline.append("diary_written", "Saffron diary", ActorType.ME)
+    env.index_more()
+    source = MemorySource("fixture", "memory", "paragraphs", (42,))
+    independent = MemorySource("fixture", "memory", "paragraphs", (43,))
+    env.index.publish([HistoricalMemory(source, "Cobalt"), HistoricalMemory(independent, "Amber")])
+    batch = env.index.consolidation_batch(3)
+    assert batch is not None
+    vectors = env.index.knowledge_missing("test")
+    assert source in [item.memory.source for item in vectors]
+    await env.index.publish_knowledge_vectors("test", vectors, [[1.0] for _ in vectors])
+    items, _, _ = env.index.browse_text_resources("", "", "", "", 0, 10)
+    targets = [
+        (r["kind"], r["entry_id"], r["removal_version"]) for r in items if r["text"] != "Amber"
+    ]
+    assert len(targets) == 2
+    assert env.index.permanently_remove(targets)
+    await env.index.publish_knowledge_vectors("test", vectors, [[1.0] for _ in vectors])
+    assert env.index.save_consolidation(batch, [("fact", "Stale proposal", batch.items[0])])
+    assert env.timeline.get(local.id) == local
+    with closing(sqlite3.connect(env.database)) as conn:
+        assert conn.execute("SELECT item_key FROM memory_knowledge_vectors").fetchall() == [
+            (independent.encode(),)
+        ]
+        assert conn.execute("SELECT content FROM memory_candidates").fetchall() == [("Amber",)]
+        assert conn.execute("SELECT count(*) FROM memory_extracted_fts").fetchone() == (0,)
+
+
+async def test_competing_removals_commit_once_and_erase_derived_fts(env: MemoryEnv) -> None:
+    local = env.timeline.append("diary_written", "Saffron diary", ActorType.ME)
+    env.index_more()
+    batch = env.index.consolidation_batch(1)
+    assert batch is not None
+    assert env.index.save_consolidation(batch, [("fact", "Derived saffron", batch.items[0])])
+    [item], _, _ = env.index.browse_text_resources("Saffron", "", "", "", 0, 10)
+    targets = [("live", local.id, item["removal_version"])]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(env.index.permanently_remove, [targets, targets])) == [False, True]
+    with closing(sqlite3.connect(env.database)) as conn:
+        assert conn.execute("SELECT count(*) FROM memory_removal_operations").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM memory_candidates").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM memory_extracted_fts").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM memory_candidate_evidence").fetchone() == (0,)

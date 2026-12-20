@@ -522,7 +522,7 @@ def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
     oldest, middle, newest, unauthorized = locations
     denied = ConversationKey("qq", "100", "group", "304")
     allowed.remove(denied)
-    runtime = RuntimeConfig(memory=MemoryConfig(query_default_limit=1, max_results=6))
+    runtime = RuntimeConfig(memory=MemoryConfig(query_default_limit=1))
     web = WebConfig()
     paths = AureusPaths(tmp_path / "tuning-home")
     paths.ensure_directories()
@@ -606,12 +606,12 @@ def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
                         "VALUES ('summary', 1, 1)"
                     )
             elif change == "config":
-                service.write_runtime({"memory": {"max_results": 7}})
+                service.write_runtime({"memory": {"heuristic_max_results": 7}})
             elif change == "final_config":
                 original = service.write_runtime
 
                 def change_before_edit(changes, *, check_current=None):
-                    original({"memory": {"max_results": 7}})
+                    original({"memory": {"heuristic_max_results": 7}})
                     original(changes, check_current=check_current)
 
                 monkeypatch.setattr(service, "write_runtime", change_before_edit)
@@ -633,7 +633,7 @@ def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
                 assert applied.json() == {"ok": True, "saved": 2, "restart_required": True}
                 assert saved.memory == MemoryConfig(query_default_limit=2)
             elif change in {"config", "final_config"}:
-                assert saved.memory == MemoryConfig(max_results=7)
+                assert saved.memory == MemoryConfig(heuristic_max_results=7)
             else:
                 assert not paths.runtime_config_file.exists()
             assert service.runtime.memory.query_default_limit == 1
@@ -1218,3 +1218,102 @@ async def test_runtime_paragraph_card_maintenance_matches_sparse_vectors_and_ori
             == delta.summary
         )
     assert rig.index.summary_resource(paragraph_source, lambda _: False) is None
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remove_parent", [False, True])
+async def test_erase_summary_fact_and_prevent_replay_and_late_vectors(
+    rig: Rig, remove_parent: bool
+) -> None:
+    def allowed(scope: SummaryScope) -> bool:
+        return scope == rig.scope
+
+    rig.index.summary_scope_allowed = allowed
+    window, delta = _pending_summary(rig)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    items, _, _ = rig.index.browse_text_resources("", "", "", "", 0, 10, can_show_summary=allowed)
+    targets = sorted((r["kind"], r["entry_id"], r["removal_version"]) for r in items)
+    assert [k for k, _, _ in targets] == ["summary", "summary_delta"]
+    vectors = rig.index.knowledge_missing("test")
+    assert len(vectors) == 2
+    await rig.index.publish_knowledge_vectors("test", vectors, [[1.0] for _ in vectors])
+    assert not rig.index.permanently_remove(targets, lambda _: False)
+    assert rig.index.permanently_remove(targets if remove_parent else targets[:1], allowed)
+    await rig.index.publish_knowledge_vectors("test", vectors, [[1.0] for _ in vectors])
+    with closing(sqlite3.connect(rig.path)) as conn, conn:
+        assert conn.execute("SELECT count(*) FROM memory_knowledge_vectors").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM memory_summary_facts").fetchone() == (0,)
+        assert conn.execute(
+            "SELECT summary,entities,relations FROM memory_summary_deltas"
+        ).fetchone() == ("", "[]", "[]")
+        conn.execute("DELETE FROM memory_summary_cursors")
+    rig.index.close()
+    rig.index.open()
+    replay = rig.window()
+    assert replay.messages == window.messages
+    changed = delta.model_copy(update={"summary": "A paraphrased reference."})
+    assert await rig.index.async_commit_summary_count(replay, changed, rig.source.check_window) == 0
+    rig.add("m3", window.messages[0].content)
+    rig.add("m4", "Different context")
+    next_window = rig.window()
+    proposal = parse_delta(
+        _answer(delta.facts[0].value, window.messages[0].content, message="m3"), next_window
+    )
+    assert (
+        await rig.index.async_commit_summary_count(next_window, proposal, rig.source.check_window)
+        == 1
+    )
+    rows, _, _ = rig.index.browse_text_resources(
+        "", "fact_claims", "", "", 0, 10, can_show_summary=allowed
+    )
+    assert len(rows) == 1 and rows[0]["entry_id"] > 1
+
+
+def test_removing_one_fact_preserves_sibling_and_rechecks_parent_edits(rig: Rig) -> None:
+    def allowed(scope: SummaryScope) -> bool:
+        return scope == rig.scope
+
+    rig.index.summary_scope_allowed = allowed
+    rig.add("m1", "我住在北城。")
+    rig.add("m2", "我喜欢滑雪。")
+    window = rig.window()
+    payload = json.loads(_answer("北城", "我住在北城。"))
+    payload["facts"].append(
+        {
+            "fact_id": "f2",
+            "text": "阿青：爱好是滑雪。",
+            "predicate": "爱好",
+            "value": "滑雪",
+            "source": {"message_id": "m2", "sender_id": "200", "excerpt": "我喜欢滑雪。"},
+            "image_evidence": [],
+        }
+    )
+    payload["summary"] = "阿青居住北城，爱好滑雪。"
+    delta = parse_delta(json.dumps(payload), window)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+
+    def selected() -> list[tuple[str, int, str]]:
+        rows, _, _ = rig.index.browse_text_resources(
+            "北城", "fact_claims", "", "", 0, 10, can_show_summary=allowed
+        )
+        return [(r["kind"], r["entry_id"], r["removal_version"]) for r in rows]
+
+    stale = selected()
+    paragraph = MemorySource("aureus", "memory", "summary_deltas", (1,))
+    plan = rig.index.preview_lifecycle(
+        paragraph, "correct", "Synthetic revised text", allowed, lambda: True
+    )
+    assert plan is not None
+    assert rig.index.apply_lifecycle(str(plan["plan_id"]), allowed, lambda: True, undo=False)
+    assert not rig.index.permanently_remove(stale, allowed)
+    assert rig.index.permanently_remove(selected(), allowed)
+    rows, total, _ = rig.index.browse_text_resources(
+        "", "", "", "", 0, 10, can_show_summary=allowed
+    )
+    assert total == 1 and rows[0]["text"] == delta.facts[1].text
+    with closing(sqlite3.connect(rig.path)) as conn:
+        assert conn.execute("SELECT previous,proposed FROM memory_lifecycle_plans").fetchall() == [
+            ("{}", "{}")
+        ]
+        assert conn.execute("SELECT count(*) FROM memory_edits").fetchone() == (0,)

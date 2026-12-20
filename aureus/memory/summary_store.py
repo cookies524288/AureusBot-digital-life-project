@@ -10,6 +10,7 @@ from typing import Literal
 
 from aureus.memory.correction import correction_available, record_correction
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
+from aureus.memory.summary_exclusions import excluded_facts, paragraph_text
 from aureus.memory.summary_protocol import (
     PreviousFact,
     SummaryDelta,
@@ -217,8 +218,10 @@ def knowledge_summaries(
             continue
         enabled = bool(row["summary_is_enabled"])
         removed = bool(row["summary_is_removed"])
-        if row["summary_is_bundle_removed"] or (
-            not include_inactive_paragraphs and (removed or not enabled)
+        if (
+            not row["summary"]
+            or row["summary_is_bundle_removed"]
+            or (not include_inactive_paragraphs and (removed or not enabled))
         ):
             continue
         if (
@@ -555,7 +558,7 @@ def previous_summary(
         """SELECT delta.id, coalesce(de.edited_content, delta.summary) AS summary
         FROM memory_summary_deltas delta
         LEFT JOIN memory_edits de ON de.kind='summary_delta' AND de.entry_id=delta.id
-        WHERE delta.route=? AND delta.visibility=?
+        WHERE delta.route=? AND delta.visibility=? AND delta.summary!=''
           AND coalesce(de.is_enabled, 1) AND NOT coalesce(de.is_removed, 0)
           AND NOT coalesce(de.is_bundle_removed, 0)
         AND NOT EXISTS (
@@ -600,7 +603,7 @@ def _write_delta(
         recorded_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id""",
         (
             *window.scope,
-            delta.summary,
+            paragraph_text(connection, window, delta),
             json.dumps(delta.entities, ensure_ascii=False),
             json.dumps([relation.model_dump() for relation in delta.relations], ensure_ascii=False),
             timestamp.isoformat(),
@@ -622,9 +625,11 @@ def _write_delta(
             if item is not None
         ]
         identifier = connection.execute(
-            """INSERT INTO memory_summary_facts (delta_id, local_id, text, predicate, value,
+            """INSERT INTO memory_summary_facts (id, delta_id, local_id, text, predicate, value,
             sender_id, evidence)
-            VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""",
+            VALUES (max(coalesce((SELECT max(id) FROM memory_summary_facts),0),
+              coalesce((SELECT max(entry_id) FROM memory_exclusions WHERE kind='summary'),0))+1,
+              ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
             (
                 delta_id,
                 fact.fact_id,
@@ -761,6 +766,7 @@ def save_summary(
             for fact in delta.facts
         ):
             return None
+        repeated.update(excluded_facts(connection, window, delta))
         filtered = new_fact_delta(delta, entity_groups, repeated, window)
         if filtered is None:
             return None

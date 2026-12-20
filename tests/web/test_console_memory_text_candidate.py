@@ -164,19 +164,27 @@ await wait(() => rows().length === 1 && toggle() && !toggle().checked && text('�
   '未参与召回');
 toggle().click(); await wait(() => !rows().length && text('记忆已启用'), '启用后退出未召回列表');
 button('参与召回').click(); await wait(() => toggle()?.checked && !toggle().disabled, '启用');
-row('已编辑事实').querySelector('[aria-label=删除记忆]').click();
-(await wait(() => button('确认删除'), '确认单条删除')).click();
-await wait(() => !dialog() && !row('已编辑事实'), '删除');
-button('已移除').click(); await wait(() => row('已编辑事实'), '已删除列表');
-button('恢复').click(); (await wait(() => button('确认恢复'), '恢复确认')).click();
-await wait(() => !dialog() && !row('已编辑事实'), '恢复成功');
+const remove = row('已编辑事实').querySelector('[aria-label=永久移除记忆]');
+if (!remove.title.includes('无法恢复') || !toggle().closest('[title]').title.includes('保留正文'))
+  throw Error('Missing permanent versus reversible tooltips');
+remove.click();
+(await wait(() => button('确认永久移除 1 条记忆'), '确认单条永久移除')).click();
+await wait(() => !dialog() && !row('已编辑事实'), '永久移除');
+const selection = rows().slice(1, 3);
+for (const entry of selection) entry.querySelector('[aria-pressed=false]').click();
+(await wait(() => button('永久移除所选 2 条'), '批量选择')).click();
+await wait(() => dialog()?.querySelectorAll('li').length === 2, '核对两条');
+button('确认永久移除 2 条记忆').click();
+await wait(() => !dialog() && text('当前 14 条'), '批量移除');
+button('旧版停用').click();
+await wait(() => text('没有旧版停用的文字记忆'), '不可恢复');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('窄屏溢出');
 """,
         )
         assert (
             client.get("/api/resources/memory", params={"q": "真实接口修正"}).json()["total"] == 1
         )
-        assert client.get("/api/resources/memory", params={"q": "已编辑事实"}).json()["total"] == 1
+        assert client.get("/api/resources/memory", params={"q": "已编辑事实"}).json()["total"] == 0
 
 
 def test_text_candidate_live_permissions_and_off_page_reads(

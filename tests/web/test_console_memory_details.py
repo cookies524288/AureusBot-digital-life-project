@@ -75,24 +75,21 @@ body.scrollTop = body.scrollHeight;
 await wait(() => body.scrollTop > 0, 'body scroll');
 const bounds = dialog().getBoundingClientRect();
 if (dialog().querySelector('h2').getBoundingClientRect().top < bounds.top ||
-    action('删除').getBoundingClientRect().bottom > bounds.bottom)
+    action('永久移除').getBoundingClientRect().bottom > bounds.bottom)
   throw Error('Heading or actions scrolled off screen');
 dialog().querySelector('summary').click();
 await wait(() => body.innerText.includes('段落原文 00'), 'original available');
-action('删除').click();
-await wait(() => action('确认删除') && !panel().scrollTop, 'confirmation starts at top');
-action('返回详情').click();
-await wait(() => action('编辑'), 'cancel removal without losing details');
-action('删除').click();
-(await wait(() => action('确认删除'), 'confirm removal')).click();
-await wait(() => !dialog() && !row('长文开头') && text('记忆已删除'), 'removed');
-button('已移除').click();
+action('永久移除').click();
+await wait(() => action('确认永久移除 1 条记忆') && text('无法恢复'), 'confirmation');
+if (!dialog().innerText.includes('长文结尾') || dialog().scrollWidth > dialog().clientWidth + 1)
+  throw Error('Selection is incomplete or overflows');
+action('取消').click();
+await wait(() => !dialog() && row('长文开头'), 'cancel without deleting');
 await openRecord('长文开头');
-if (action('编辑') || action('删除')) throw Error('Removed record still editable');
-action('恢复').click();
-(await wait(() => action('确认恢复'), 'confirm restoration')).click();
-await wait(() => !dialog() && !row('长文开头') && text('记忆已恢复'), 'restored');
-button('参与召回').click();
-await wait(() => row('长文开头'), 'restored record returns to recall');
+action('永久移除').click();
+(await wait(() => action('确认永久移除 1 条记忆'), 'confirm removal')).click();
+await wait(() => !dialog() && !row('长文开头') && text('已永久移除所选 1 条记忆'), 'removed');
+button('旧版停用').click();
+await wait(() => text('没有旧版停用的文字记忆') && !row('长文开头'), 'cannot restore');
 """,
         )

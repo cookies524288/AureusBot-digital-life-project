@@ -82,6 +82,11 @@ def put_graph_sources(connection: sqlite3.Connection, sources: Iterable[MemoryGr
     """在原件发布事务内保存结构化材料；无材料时不创建或回填表。"""
     initialized = False
     for item in sources:
+        if connection.execute(
+            "SELECT 1 FROM memory_exclusions WHERE kind='history' AND source_key=?",
+            (item.source.encode(),),
+        ).fetchone():
+            continue
         if not initialized:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS memory_graph_sources (

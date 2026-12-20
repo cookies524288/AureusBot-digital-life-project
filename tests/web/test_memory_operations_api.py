@@ -3,6 +3,7 @@
 import sqlite3
 from contextlib import closing
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -140,7 +141,9 @@ def test_memory_operations_show_only_visible_changes_before_paging(tmp_path: Pat
         rig.close()
 
 
-def test_memory_operation_failure_rolls_back_and_switch_keeps_maintenance(tmp_path: Path) -> None:
+def test_memory_operation_failure_rolls_back_and_legacy_flag_cannot_hide_history(
+    tmp_path: Path,
+) -> None:
     rig = Rig(tmp_path)
     database = tmp_path / "aureus.db"
     memory = MemoryIndex(database, rig.timeline, rig.clock)
@@ -165,7 +168,7 @@ def test_memory_operation_failure_rolls_back_and_switch_keeps_maintenance(tmp_pa
                     BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END""")
             before = list(connection.iterdump())
             assert client.patch(BATCH, json=remove, headers=ORIGIN).status_code == 503
-            assert client.get(OPERATIONS).json()["total"] == 0
+            assert client.get(OPERATIONS).json()["total"] == 1
             assert list(connection.iterdump()) == before
             with connection:
                 connection.execute("DROP TRIGGER reject_operation")
@@ -179,20 +182,16 @@ def test_memory_operation_failure_rolls_back_and_switch_keeps_maintenance(tmp_pa
                 database,
                 rig.timeline,
                 rig.clock,
-                config=MemoryConfig(removal_operations_enabled=False),
+                config=MemoryConfig.model_validate({"removal_operations_enabled": False}),
             )
             with _client(rig, disabled) as disabled_client:
                 disabled_client.cookies.set(SESSION_COOKIE, token)
-                assert disabled_client.get(OPERATIONS).json() == {
-                    "enabled": False,
-                    "items": [],
-                    "total": 0,
-                    "next_offset": None,
-                }
+                operations = disabled_client.get(OPERATIONS).json()
+                assert operations["enabled"] and operations["total"] == 2
                 assert disabled_client.patch(BATCH, json=restore, headers=ORIGIN).json() == {
                     "changed": 2
                 }
-            assert client.get(OPERATIONS).json()["total"] == 1
+            assert client.get(OPERATIONS).json()["total"] == 3
             assert connection.execute(
                 "SELECT edited_content, is_enabled, is_removed "
                 "FROM memory_edits WHERE kind = 'live'"
@@ -207,6 +206,115 @@ def test_memory_operation_failure_rolls_back_and_switch_keeps_maintenance(tmp_pa
             client.cookies.set(SESSION_COOKIE, token)
             assert client.get(OPERATIONS).status_code == 503
             assert not missing.exists()
+    finally:
+        memory.close()
+        rig.close()
+
+
+def test_permanent_batch_rechecks_version_intent_and_frozen_records(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+    database = tmp_path / "aureus.db"
+    memory = MemoryIndex(database, rig.timeline, rig.clock)
+    memory.open()
+    catalog = "/api/resources/memory"
+    remove = catalog + "/permanent-removal"
+    try:
+        entry = _append(rig, VisibilityScope.USER_ONLY)
+        original = rig.timeline.get(entry)
+        memory.index_more(10, lambda row: MemoryEntry("local", row.content))
+        source = MemorySource("fixture", "memory", "paragraphs", (1,))
+        memory.publish([HistoricalMemory(source, "Synthetic original")])
+        archive = BytesIO()
+        memory.export_archive(archive)
+        set_password(rig)
+        with _client(rig, memory) as client, closing(sqlite3.connect(database)) as conn:
+            client.cookies.set(SESSION_COOKIE, rig.sessions.create())
+
+            def selection() -> dict[str, object]:
+                items = client.get(catalog).json()["items"]
+                assert len(items) == 2
+                return {
+                    "action": "permanently_remove",
+                    "confirmed_count": 2,
+                    "targets": [
+                        {k: item[k] for k in ("kind", "entry_id", "removal_version")}
+                        for item in items
+                    ],
+                }
+
+            stale = selection()
+            assert client.post(remove, json=stale).status_code == 403
+            assert (
+                client.post(remove, json=stale | {"confirmed_count": 1}, headers=ORIGIN).status_code
+                == 422
+            )
+            legacy = {"removed": True, "targets": [_target(entry)]}
+            assert client.post(remove, json=legacy, headers=ORIGIN).status_code == 422
+            assert client.patch(BATCH, json=legacy, headers=ORIGIN).status_code == 200
+            assert (
+                client.patch(BATCH, json=legacy | {"removed": False}, headers=ORIGIN).status_code
+                == 200
+            )
+            assert client.post(remove, json=stale, headers=ORIGIN).status_code == 409
+            assert memory.update_resource("live", entry, "Revised cobalt", False)
+            memory.close()
+            memory.open()
+            assert not memory.search(["cobalt"], (), 2)
+            assert memory.update_resource("live", entry, None, True)
+            assert memory.search(["cobalt"], (), 2)
+            body = selection()
+            for flags in [(0, 1), (1, 0)]:
+                with conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO memory_lifecycle_relations VALUES (?,?,?)",
+                        (source.encode(), *flags),
+                    )
+                assert client.post(remove, json=body, headers=ORIGIN).status_code == 409
+                assert selection() == body
+            with conn:
+                conn.execute("DELETE FROM memory_lifecycle_relations")
+                conn.execute(
+                    "CREATE TRIGGER reject_history BEFORE DELETE ON memory_history "
+                    "BEGIN SELECT RAISE(ABORT,'synthetic'); END"
+                )
+            assert client.post(remove, json=body, headers=ORIGIN).status_code == 503
+            assert selection() == body
+            assert conn.execute("SELECT count(*) FROM memory_exclusions").fetchone() == (0,)
+            with conn:
+                conn.execute("DROP TRIGGER reject_history")
+            assert client.post(remove, json=body, headers=ORIGIN).json() == {"changed": 2}
+            assert client.post(remove, json=body, headers=ORIGIN).status_code == 409
+            assert (
+                client.patch(BATCH, json=legacy | {"removed": False}, headers=ORIGIN).status_code
+                == 409
+            )
+            assert client.get(OPERATIONS).json()["items"][0]["kind"] == "permanent"
+            assert client.get(catalog).json()["total"] == 0
+            assert rig.timeline.get(entry) == original
+            for table, term in [
+                ("memory_history_fts", "Synthetic"),
+                ("memory_edits_fts", "cobalt"),
+            ]:
+                assert (
+                    conn.execute(
+                        f"SELECT rowid FROM {table} WHERE {table} MATCH ?", (term,)
+                    ).fetchall()
+                    == []
+                )
+            with conn:
+                conn.execute("UPDATE memory_index_state SET indexed_through=0")
+            memory.close()
+            memory.open()
+            memory.index_more(10, lambda row: MemoryEntry("test", row.content))
+            assert client.get(catalog).json()["total"] == 0
+            archive.seek(0)
+            assert memory.import_archive(archive) == (0, 1)
+            assert memory.publish([HistoricalMemory(source, "Paraphrased")]) == 0
+            other = MemorySource("fixture", "memory", "paragraphs", (2,))
+            assert memory.publish([HistoricalMemory(other, "Synthetic original")]) == 1
+            [new] = client.get(catalog).json()["items"]
+            assert new["entry_id"] > 1 and new["text"] == "Synthetic original"
+            assert not memory.update_resource("history", 1, "Delayed", True)
     finally:
         memory.close()
         rig.close()

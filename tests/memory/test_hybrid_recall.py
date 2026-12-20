@@ -38,6 +38,15 @@ def test_migration_0004_upgrade_and_downgrade(
     command.upgrade(config, _HYBRID_REVISION)
     with closing(sqlite3.connect(database)) as connection, connection:
         for key, expected_sql in POST_BASELINE_OBJECTS.items():
+            if key == ("table", "memory_exclusions"):
+                # D457 was introduced in migration 0029.
+                assert (
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key
+                    ).fetchone()
+                    is None
+                )
+                continue
             if not key[1].startswith(
                 ("expression_runtime_", "memory_", "ix_memory_correction_", "ix_memory_stale_")
             ):

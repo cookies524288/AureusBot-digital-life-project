@@ -51,6 +51,7 @@ from aureus.memory.lifecycle import (
     preview_change,
     recallable_summary_versions,
 )
+from aureus.memory.permanent_removal import RemovalTarget, permanently_remove
 from aureus.memory.resources import (
     browse_text_resources,
 )
@@ -418,6 +419,14 @@ class MemorySummaryIndex(MemoryIndexStore):
                 summary_access=self._summary_access(can_show_summary),
                 summary_only=summary_only,
             )
+
+    def permanently_remove(
+        self, targets: Sequence[RemovalTarget], can_show_summary: ScopeCheck | None = None
+    ) -> bool:
+        """Permanently remove only the confirmed catalog versions."""
+        return permanently_remove(
+            self._db_path, targets, self._clock.now(), self._summary_access(can_show_summary)
+        )
 
     def profile_backfill_page(
         self, connection: sqlite3.Connection, before: int | None, limit: int

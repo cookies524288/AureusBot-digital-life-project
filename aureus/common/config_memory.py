@@ -148,19 +148,6 @@ class MemoryConfig(BaseModel):
             order=230,
         ),
     ] = True
-    removal_operations_enabled: Annotated[
-        bool,
-        meta_field(
-            "允许可逆移除记忆资料",
-            "是否开放对记忆资料的移除与撤销操作；不是删除原始记录。",
-            "memory",
-            order=222,
-        ),
-    ] = True
-    # 普通检索与融合后的最终条数；自然召回和查询工具各有自己的上限（D118）。
-    max_results: Annotated[
-        int, meta_field("记忆检索上限", "一次最多找回多少条相关记忆。", "memory", order=223)
-    ] = Field(default=6, ge=1, le=20)
     heuristic_max_results: Annotated[
         int,
         meta_field(
@@ -289,6 +276,7 @@ class MemoryConfig(BaseModel):
     @classmethod
     def merge_legacy_recall_limits(cls, value: object) -> object:
         """Preserve the previous combined capacity when loading a split configuration."""
+        value = drop_legacy_keys(value, ("max_results", "removal_operations_enabled"))
         if not isinstance(value, Mapping) or "heuristic_fact_max_results" not in value:
             return value
         limits = _LegacyRecallLimits.model_validate(value)

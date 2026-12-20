@@ -206,7 +206,8 @@ def _apply_projection(
                             scope["maibot_scope_id"],
                         ),
                     )
-            put_history_record(connection, record)
+            if not put_history_record(connection, record):
+                continue
             entry_id = connection.execute(
                 "SELECT id FROM memory_history WHERE source_key = ?", (source.encode(),)
             ).fetchone()[0]

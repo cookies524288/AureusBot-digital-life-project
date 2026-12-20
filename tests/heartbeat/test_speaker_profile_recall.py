@@ -482,7 +482,10 @@ async def test_unconfirmed_owner_private_message_gets_no_profile(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [True, False])
-async def test_local_user_brief_respects_profile_switch(env: MemoryEnv, enabled: bool) -> None:
+@pytest.mark.parametrize("legacy_limit", [1, 20])
+async def test_local_user_brief_respects_profile_switch(
+    env: MemoryEnv, enabled: bool, legacy_limit: int
+) -> None:
     env.people.publish_history(
         [
             HistoricalRecord(
@@ -496,7 +499,11 @@ async def test_local_user_brief_respects_profile_switch(env: MemoryEnv, enabled:
         ]
     )
     env.organs.keywords = None
-    rig = env.build(MemoryConfig(heuristic_profile_max_results=int(enabled)))
+    rig = env.build(
+        MemoryConfig.model_validate(
+            {"heuristic_profile_max_results": int(enabled), "max_results": legacy_limit}
+        )
+    )
     await env.exchange(rig, content="早啊")
     plan, reply = map(dialogue_text, env.organs.requests)
     assert ("本机专属近况" in plan) is enabled

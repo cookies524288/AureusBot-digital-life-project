@@ -189,7 +189,9 @@ def import_archive(db_path: Path, file: BinaryIO) -> tuple[int, int]:
                     )
                 skipped += 1
                 continue
-            put_history_record(conn, record)
+            if not put_history_record(conn, record):
+                skipped += 1
+                continue
             if entry.edited_text is not None or not entry.is_enabled:
                 conn.execute(
                     """INSERT INTO memory_edits(kind, entry_id, edited_content, is_enabled)

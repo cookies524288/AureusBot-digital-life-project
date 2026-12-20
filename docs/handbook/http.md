@@ -2,7 +2,7 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 195 paths and 226 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 196 paths and 227 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
@@ -271,6 +271,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `POST /api/resources/memory/maintenance/preview` | `preview_api_resources_memory_maintenance_preview_post` | — | `application/json` `LifecyclePreview` | 200 `application/json` `object` |
 | `POST /api/resources/memory/maintenance/{plan}/{operation}` | `change_api_resources_memory_maintenance__plan___operation__post` | path `plan` `string`, path `operation` `string` | — | 200 `application/json` `object` |
 | `GET /api/resources/memory/operations` | `read_operations_api_resources_memory_operations_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `unspecified` |
+| `POST /api/resources/memory/permanent-removal` | `permanently_remove_memory_api_resources_memory_permanent_removal_post` | — | `application/json` `PermanentRemoval` | 200 `application/json` `map<string, integer>` |
 | `POST /api/resources/memory/recall-tuning/apply` | `apply_candidate_api_resources_memory_recall_tuning_apply_post` | — | `application/json` `TuningApply` | 200 `application/json` `object` |
 | `POST /api/resources/memory/recall-tuning/compare` | `compare_candidates_api_resources_memory_recall_tuning_compare_post` | — | `application/json` `TuningSample` | 200 `application/json` `object` |
 | `GET /api/resources/memory/recall-tuning/samples` | `browse_samples_api_resources_memory_recall_tuning_samples_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |

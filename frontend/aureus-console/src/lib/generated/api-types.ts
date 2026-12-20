@@ -50,6 +50,11 @@ export interface components {
       "new_password": string;
       "old_password": string;
     };
+    "ConfirmedMemory": {
+      "entry_id": number;
+      "kind": "live" | "history" | "summary" | "summary_delta";
+      "removal_version": string;
+    };
     "ContentLevel": "knowledge" | "full";
     "CrashSummary": {
       "exception_type": string;
@@ -366,6 +371,11 @@ export interface components {
       "version": string;
       "vital_signs"?: (components["schemas"]["VitalSignsSnapshot"]) | (null);
       "working_memory_capacity": (number) | (null);
+    };
+    "PermanentRemoval": {
+      "action": "permanently_remove";
+      "confirmed_count": number;
+      "targets": Array<components["schemas"]["ConfirmedMemory"]>;
     };
     "PlannerToolGroup": {
       "mode": components["schemas"]["PlannerToolMode"];
@@ -1683,6 +1693,12 @@ export interface ApiEndpoints {
       "offset"?: number;
     };
     response: unknown;
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/permanent-removal": {
+    body: components["schemas"]["PermanentRemoval"];
+    bodyContent: "application/json";
+    response: Record<string, number>;
     responseContent: "application/json";
   };
   "POST /api/resources/memory/recall-tuning/apply": {
