@@ -478,7 +478,7 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("relation", ["friendly", "banter", "conflict", "stale"])
+@pytest.mark.parametrize("relation", ["friendly", "banter", "conflict", "stale", "withdrawn"])
 async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person(
     ledger_rig, relation
 ):
@@ -537,7 +537,8 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         social_ledger=ledger,
         affinity=affinity,
     )
-    heartbeat.attach_channel("qq", lambda _: None)
+    sent = []
+    heartbeat.attach_channel("qq", sent.append)
     heartbeat.wake_up()
     from aureus.heartbeat.inbox_store import InboxStore
 
@@ -560,7 +561,7 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
     assert await ledger.note_edge(
         known["甲"],
         known["乙"],
-        "friendly" if relation == "stale" else relation,
+        "friendly" if relation in ("stale", "withdrawn") else relation,
         0.9,
         ",".join(sources),
     )
@@ -588,7 +589,10 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
             )
         await heartbeat.beat()
         await heartbeat.wait_for_thought()
+        if relation == "withdrawn":
+            store.mark_recalled(ConversationKey("qq", "bot", "group", "room"), "prior-甲")
         await heartbeat.beat()
+        assert bool(sent) is (relation != "withdrawn")
         planner, replyer = requests
         records = timeline.query(TimelineQuery(event_type="message"))
         first = next(record.id for record in records if record.content == "甲发言")
@@ -609,9 +613,12 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         assert "群友关系观察" not in planner.prompt
         assert ("群友关系观察" in dialogue_text(replyer)) == (relation != "stale")
         if relation != "stale":
-            assert {"friendly": "相处友好", "banter": "在开玩笑", "conflict": "有过分歧"}[
-                relation
-            ] in dialogue_text(replyer)
+            assert {
+                "friendly": "相处友好",
+                "withdrawn": "相处友好",
+                "banter": "在开玩笑",
+                "conflict": "有过分歧",
+            }[relation] in dialogue_text(replyer)
         assert "甲最临期线头" not in dialogue_text(replyer) and "丙最临期线头" not in dialogue_text(
             replyer
         )

@@ -5,7 +5,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -193,9 +193,7 @@ class MemoryHit:
     # Keep the source version separate from the display text and the stable source key.
     _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
     _is_interest_change: bool = field(default=False, kw_only=True, repr=False)
-    first_person: tuple[int, tuple[str, ...]] | None = field(
-        default=None, kw_only=True, repr=False, compare=False
-    )
+    first_person: tuple[int, tuple[str, ...]] | None = field(default=None, kw_only=True, repr=False)
     matched_by_name: bool = field(default=False, kw_only=True, repr=False)
     requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
 
@@ -510,10 +508,10 @@ class MemoryIndexStore(SqliteStoreBase):
                 )
             if hit.source is not None:
                 item = current_history.get(hit.source.encode())
-                return (
-                    item is not None
-                    and MemoryHit.from_knowledge(item, hit.relevance, hit.sparse_score) == hit
-                )
+                # Ownership belongs to the query, not the stored original. Keep it on the hit.
+                return item is not None and MemoryHit.from_knowledge(
+                    item, hit.relevance, hit.sparse_score
+                ) == replace(hit, first_person=None)
             if hit.record_id is None:
                 return False
             record = current_live.get(hit.record_id)

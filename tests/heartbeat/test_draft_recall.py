@@ -12,11 +12,18 @@ import pytest
 
 from aureus.common import HeartbeatConfig, InitiativeConfig, MemoryConfig
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
-from aureus.heartbeat.conversation_round import _PendingJudgment, _SummaryRecallChangedError
+from aureus.heartbeat.conversation_round import (
+    _carry_recall,
+    _PendingJudgment,
+    _RoundRecall,
+    _SummaryRecallChangedError,
+)
 from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_REPLY_REFERENCE
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute
+from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planning import Plan
 from aureus.memory import (
     HistoricalMemory,
     MemoryGraphEvidence,
@@ -26,6 +33,7 @@ from aureus.memory import (
 )
 from aureus.memory.edits import MemoryKind
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_chat_window_clear import _clear
 from tests.heartbeat.test_expression_delivery import _extract
@@ -36,6 +44,7 @@ from tests.heartbeat.test_recall_continuation import _ENTER, _LEAVE, _QUERY, _ST
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
 from tests.heartbeat.test_recall_integrity import _enable_vectors
+from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
@@ -80,6 +89,139 @@ def _suppress(env: MemoryEnv, kind: str, entry_id: int) -> None:
             "INSERT INTO memory_edits(kind,entry_id,is_removed) VALUES (?,?,1)",
             (kind, entry_id),
         )
+
+
+@pytest.mark.parametrize("path", ["delegated", "automatic", "explicit"])
+async def test_first_person_constraints_across_navigation(env: MemoryEnv, path: str) -> None:
+    alice = env.people.meet("qq", "a")
+    bob = env.people.meet("qq", "b")
+    assert env.people.link_person_account(alice.id, "qq", "b")
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("test", "memory", "paragraphs", (1,)),
+                "喜欢滑雪",
+                person_key=f"aureus:{bob.id}",
+            )
+        ]
+    )
+    heart = env.build()
+    target = replace(
+        perception(KEY, "now", "你记得我喜欢什么吗？"),
+        sender_id="a",
+        trust=TrustLevel.VERIFIED_CONTACT,
+    )
+    record = env.timeline.append("message", target.content, ActorType.PERSON)
+    job = await heart._conversation_job(target, [record], alice.id, viewer_is_user=False)
+    service = heart._conversation.recall
+    [plain] = env.index.search(("喜欢",), (), 1)
+    personal = await service._retrieve(job, ("喜欢",), 1)
+    assert personal and personal[0].first_person is not None
+    assert replace(personal[0], first_person=None) == plain
+    recall = _RoundRecall()
+    queries = None
+    if path == "delegated":
+        for hits in ([plain], personal, personal):
+            child, evidence = _RoundRecall().delegate(job)
+            child.track(hits)
+            recall.include(evidence)
+        assert len(recall.retained) == 2
+    elif path == "automatic":
+        recall.track(personal)
+    else:
+        queries = ((("喜欢",), personal),)
+    plan = _carry_recall(
+        Plan(False, "", None, "", continuation=PlannerContinuation()), None, job, queries, recall
+    )
+    assert plan and plan.continuation
+    await service.require_continuation(plan.continuation)
+    adopted = _RoundRecall().for_adoption(replace(job, planner_continuation=plan.continuation))
+    assert env.people.unlink_person_account(alice.id, "qq", "b")
+    assert await service._verified_memory(job.summary_scope, [plain]) == [plain]
+    with pytest.raises(_SummaryRecallChangedError):
+        await service.require_continuation(plan.continuation)
+    with pytest.raises(_SummaryRecallChangedError):
+        await service.require_continuation(None, adopted)
+
+
+@pytest.mark.parametrize("change", ["none", "profile", "identity", "planner"])
+async def test_mixed_group_rechecks_selected_reply_and_planner(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    alice = env.people.meet("qq", "alice")
+    linked = env.people.meet("wechat", "linked")
+    assert env.people.link_person_account(alice.id, "wechat", "linked")
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("test", "memory", "paragraphs", (1,)),
+                "喜欢滑雪",
+                person_key=f"aureus:{linked.id}",
+            )
+        ]
+    )
+
+    def publish(key: str) -> None:
+        env.people.publish_history(
+            [
+                HistoricalRecord(
+                    instance="profile",
+                    kind=HistoricalKind.PROFILE,
+                    source_key=key,
+                    subject_key="alice",
+                    account=("qq", "alice"),
+                    impression=key,
+                )
+            ]
+        )
+
+    publish("仅回复可见")
+    note = env.timeline.append("diary_written", "远航计划原件", ActorType.ME)
+    env.index_more()
+    rig = env.build(
+        MemoryConfig(heuristic_profile_max_results=0, knowledge_vector_enabled=False),
+        HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+    )
+    rig.attach_channel("qq", env.sent.append)
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        env.organs.requests.append(request)
+        if request.context["task"] == "plan":
+            selected = next(r.id for r in env.records("message") if "我喜欢" in r.content)
+            return plan_response(
+                request, {"reply": True, "intent": "回答", "target_record_id": selected}
+            )
+        return OrganResponse(request.organ_id, "收到。")
+
+    monkeypatch.setattr(env.organs, "call", call)
+    for sender, text in (("alice", "你记得我喜欢什么吗？"), ("other", "还记得远航计划吗？")):
+        assert rig.submit(
+            Perception(
+                "qq",
+                sender,
+                text,
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", sender),
+                mentioned=True,
+            )
+        )
+    await rig.beat()
+    await rig.wait_for_thought()
+    planner, replyer = env.organs.requests
+    assert note.content in dialogue_text(planner)
+    assert "仅回复可见" not in dialogue_text(planner)
+    assert "仅回复可见" in dialogue_text(replyer) and "喜欢滑雪" in dialogue_text(replyer)
+    assert not env.sent
+    if change == "profile":
+        publish("更新画像")
+    elif change == "identity":
+        assert env.people.unlink_person_account(alice.id, "wechat", "linked")
+    elif change == "planner":
+        _suppress(env, "live", note.id)
+    await rig.beat()
+    assert bool(env.sent) is (change == "none")
+    assert bool(env.records(EVENT_PLANNING_INTERRUPTED)) is (change != "none")
 
 
 @pytest.mark.parametrize("stage", ["plan", "reply", "adopt", "other"])
