@@ -2,7 +2,7 @@
 
 [Audit](frontend-backend-consistency-audit.md) · [Approved decisions](frontend-backend-consistency-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `8814e399` · Implementation authorized. **4/12 tasks integrated, 9/38 findings accepted, 4/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
+Baseline `8814e399` · Implementation authorized. **5/12 tasks integrated, 11/38 findings accepted, 5/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
 
 ## Task register
 
@@ -15,7 +15,7 @@ Each packet owns its listed findings. Work is isolated by packet. Reconcile shar
 | [R44](tasks/R44.md) | 1 | Plugin startup and disable ordering | 0 / 1 / 0 / 0 | — | R44 agent | Integrated | 0ebd946c / 8225cc3d | Approved | Pending |
 | [R45](tasks/R45.md) | 1 | Runtime field policy, structured values and defaults | 0 / 3 / 1 / 0 | — | R45 agent | Integrated | 0181939b + 7240394b / d5b93e76 | Approved | Pending |
 | [R46](tasks/R46.md) | 2 | Settings forms and truthful activation receipts | 0 / 1 / 2 / 0 | — | R44 agent | In progress | — / — | Pending | — |
-| [R47](tasks/R47.md) | 2 | Working memory, public drafts and learning intake | 0 / 2 / 0 / 0 | [DQ19](frontend-backend-consistency-questions.md#dq19) | R43 agent | In progress | — / — | Pending | — |
+| [R47](tasks/R47.md) | 2 | Working memory, public drafts and learning intake | 0 / 2 / 0 / 0 | [DQ19](frontend-backend-consistency-questions.md#dq19) | R47 agent | Integrated | 5b6ab780 + 3a817867 / 87fd4bc1 | Approved | Pending |
 | [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R42 agent | In progress | — / — | Pending | — |
 | [R49](tasks/R49.md) | 2 | Incoming sticker matching, cooldowns and index pacing | 0 / 1 / 2 / 0 | [DQ22](frontend-backend-consistency-questions.md#dq22) | — | Planned | — / — | Pending | — |
 | [R50](tasks/R50.md) | 2 | Initiative response windows and configuration guidance | 0 / 0 / 1 / 1 | [DQ23](frontend-backend-consistency-questions.md#dq23) | — | Planned | — / — | Pending | — |
@@ -35,9 +35,9 @@ Use the linked acceptance section for case names, observed results and revision-
 | [FC04](frontend-backend-consistency-audit.md#fc04) | P1 | QQ reconnect can reuse a superseded credential | [R43](tasks/R43.md#fc04-acceptance) | — | Accepted | [a8f8d409 + dccdc5ba](tasks/R43.md#acceptance-review) | Approved |
 | [FC05](frontend-backend-consistency-audit.md#fc05) | P1 | A stale discovery list can start a disabled plugin | [R44](tasks/R44.md#fc05-acceptance) | — | Accepted | [0ebd946c](tasks/R44.md#acceptance-review) | Approved |
 | [FC06](frontend-backend-consistency-audit.md#fc06) | P1 | Reset-all can erase file-only overrides | [R45](tasks/R45.md#fc06-acceptance) | — | Accepted | [0181939b + 7240394b](tasks/R45.md#acceptance-review) | Approved |
-| [FC07](frontend-backend-consistency-audit.md#fc07) | P1 | Qzone drafts can still read working memory with the main switch off | [R47](tasks/R47.md#fc07-acceptance) | [DQ19](frontend-backend-consistency-questions.md#dq19) | Open | — | Pending |
+| [FC07](frontend-backend-consistency-audit.md#fc07) | P1 | Qzone drafts can still read working memory with the main switch off | [R47](tasks/R47.md#fc07-acceptance) | [DQ19](frontend-backend-consistency-questions.md#dq19) | Accepted | [5b6ab780 + 3a817867](tasks/R47.md#acceptance-review) | Approved |
 | [FC08](frontend-backend-consistency-audit.md#fc08) | P2 | The removal switch describes a permission but gates history | [R48](tasks/R48.md#fc08-acceptance) | [DQ20](frontend-backend-consistency-questions.md#dq20) | Open | — | Pending |
-| [FC09](frontend-backend-consistency-audit.md#fc09) | P1 | Local learning can starve with both memory switches off | [R47](tasks/R47.md#fc09-acceptance) | [DQ19](frontend-backend-consistency-questions.md#dq19) | Open | — | Pending |
+| [FC09](frontend-backend-consistency-audit.md#fc09) | P1 | Local learning can starve with both memory switches off | [R47](tasks/R47.md#fc09-acceptance) | [DQ19](frontend-backend-consistency-questions.md#dq19) | Accepted | [5b6ab780 + 3a817867](tasks/R47.md#acceptance-review) | Approved |
 | [FC10](frontend-backend-consistency-audit.md#fc10) | P1 | Five editable rule fields are rejected on save | [R45](tasks/R45.md#fc10-acceptance) | — | Accepted | [0181939b + 7240394b](tasks/R45.md#acceptance-review) | Approved |
 | [FC11](frontend-backend-consistency-audit.md#fc11) | P1 | Rule bindings can survive a reset and invalidate the remaining file | [R45](tasks/R45.md#fc11-acceptance) | — | Accepted | [0181939b + 7240394b](tasks/R45.md#acceptance-review) | Approved |
 | [FC12](frontend-backend-consistency-audit.md#fc12) | P1 | Single-field reset can send an empty password | [R46](tasks/R46.md#fc12-acceptance) | — | Open | — | Pending |
@@ -147,7 +147,7 @@ Status: Not run · Evidence — · Reviewer —
 
 Load all four legacy combinations with new permitted and denied samples across Web, terminal and QQ. Compare chat, lobby, public Qzone drafts, withdrawal, learner intake and UI. Check old acquired material survives.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [87fd4bc1](tasks/R47.md#acceptance-review) · Main session · All four obsolete switch combinations preserve authorized learning across restart. Chat, lobby and Qzone use the active path. Withdrawal cancels the stale draft. Web batches of 50 then 10 retain their actual bodies even on ten-row pages.
 
 ### J07
 
