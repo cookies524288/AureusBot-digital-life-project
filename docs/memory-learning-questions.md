@@ -2,9 +2,9 @@
 
 [Audit](memory-learning-audit.md) · [Repair tracker](memory-learning-tracker.md) · [Decision log](10-decisions.md)
 
-The maintainer approved A, A, B, A, B and B on 2026-12-20. D445–D450 record these choices. D451 adds expression clusters (表达方式簇) to R28. Alternatives below are historical. D444 closes ML01 separately. A later platform permission change leaves acquired memories intact. Preserve that rule whichever options are chosen.
+The maintainer approved A, A, B, A, B and B on 2026-12-20. D445–D450 record these choices. D451 adds expression clusters (表达方式簇) to R28. Alternatives below are historical. D444 closes ML01 separately. A later platform permission change leaves acquired memories intact. This rule applies to all six decisions.
 
-| ID | Decision needed | Related packets | Status |
+| ID | Approved scope | Related packets | Status |
 | --- | --- | --- | --- |
 | [DQ10](#dq10) | What remains searchable when new learning stops? | R24, R25 | Approved |
 | [DQ11](#dq11) | Can a muted conversation supply new reflection material? | R31 | Approved |
@@ -135,4 +135,8 @@ D442 makes reflection available to conversation. Persona review separately selec
 
 ## Expression clusters
 
-Use the Chinese console term 表达方式簇. Group interchangeable expressions by usage and situation, preserving different meanings of identical text. Rank relevant clusters for the current context and draw one eligible member per selected cluster per request. Preserve distinct variants, speaker and relevance cues, exclusions, evidence, authorization, budgets and usage accounting for actual selections only. Integrate ordinary and vector recall with the existing cluster infrastructure. Provide a control to disable clustered recall. Keep local usage grouping available without new model calls or additional embedding permissions. Clustering changes selection, never vocabulary ownership. See [R28](tasks/R28.md) and D451.
+[D451](10-decisions.md) · [R28](tasks/R28.md) · Approved and implemented.
+
+Use the Chinese console term 表达方式簇. Each selected usage contributes a single random eligible example to the current request. Compatible paraphrases can share a group with existing vector support and lexical overlap. A small existing index can supply labels without embedding the query. With no usable vectors the grouping uses normalized situation text. A repeated draw can legitimately return the same example. The control is `language.expression_clusters_enabled`, default on.
+
+Clustering retains different expressions. D447 exact cleanup has its own setting, `language.curation_mode`. The default is `exact`. Explicit `report` is observational. Explicit `apply` permits broader automatic changes. Web display still requires its own per-entry authorization.
