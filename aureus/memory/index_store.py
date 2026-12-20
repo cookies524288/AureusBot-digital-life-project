@@ -790,7 +790,16 @@ class MemoryIndexStore(SqliteStoreBase):
     ) -> bool:
         """在后台连接中原子提交整理结果。"""
         with write_transaction(self._db_path, operation="memory.save_consolidation") as conn:
-            return save_batch(conn, batch, extracted, self._clock.now().timestamp())
+            return self.save_consolidation_in_transaction(conn, batch, extracted)
+
+    def save_consolidation_in_transaction(
+        self,
+        conn: sqlite3.Connection,
+        batch: ConsolidationBatch,
+        extracted: Iterable[tuple[CandidateKind, str, ConsolidationItem]],
+    ) -> bool:
+        """Advance a full non-conversation batch inside an audited write."""
+        return save_batch(conn, batch, extracted, self._clock.now().timestamp())
 
     def consolidated_candidates(self, limit: int) -> list[DerivedCandidate]:
         """读取带原件指针的派生候选及当前权重。"""

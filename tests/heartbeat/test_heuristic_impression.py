@@ -93,7 +93,8 @@ async def test_impression_prefetch_degrades_to_keywords_at_low_energy_or_high_st
         EnergyReading(EnergyTier.NORMAL, used_today=50, optional_ceiling=50),
     ],
 )
-def test_consolidation_respects_overdraft_and_budget(energy: EnergyReading) -> None:
+@pytest.mark.asyncio
+async def test_consolidation_respects_overdraft_and_budget(energy: EnergyReading) -> None:
     """夜间即使有待处理整理，也先检查身体与可选额度。"""
     assert MemoryConfig().consolidation_enabled and MemoryConfig().consolidation_extract_enabled
     reading = BodyReading(
@@ -104,4 +105,4 @@ def test_consolidation_respects_overdraft_and_budget(energy: EnergyReading) -> N
         _reading=reading,
         _halt_status=SimpleNamespace(halted=False),
     )
-    Heartbeat._maybe_consolidate_memory(cast(Heartbeat, heartbeat))
+    await Heartbeat._maybe_consolidate_memory(cast(Heartbeat, heartbeat))

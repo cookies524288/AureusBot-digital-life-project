@@ -785,13 +785,15 @@ TRANSLATIONS: dict[str, str] = {
     "memory.enabled.hint": "Whether to maintain a searchable index for memories.",
     "memory.consolidation_enabled.title": "Background Memory Consolidation",
     "memory.consolidation_enabled.hint": (
-        "Allow background consolidation of previously unprocessed memory records."
+        "Consolidate pending memories when idle. Nighttime checks run normally. "
+        "Daytime checks wait one hour after each successful batch, even across restarts. "
+        "Disabling sleep uses the daytime rules."
     ),
     "memory.consolidation_batch.title": "Memory-Consolidation Batch Size",
     "memory.consolidation_batch.hint": (
         "Maximum number of candidate records per background consolidation batch. "
         "After an hour without new messages, a shorter conversation batch is eligible "
-        "for consolidation during nighttime idle checks."
+        "for consolidation. Other sources require a full batch."
     ),
     "memory.consolidation_extract_enabled.title": "Extract Memory Insights During Consolidation",
     "memory.consolidation_extract_enabled.hint": (

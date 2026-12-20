@@ -35,6 +35,9 @@ from aureus.heartbeat.maintainer_commands import answer_qq_plugin, local_maintai
 from aureus.heartbeat.memory_consolidation import (
     ORGAN as MEMORY_CONSOLIDATION_ORGAN,
 )
+from aureus.heartbeat.memory_consolidation import (
+    TASK as CONSOLIDATION_TASK,
+)
 from aureus.heartbeat.perception import (
     InboundQueueFullError,
     MessageRoute,
@@ -264,6 +267,8 @@ def submit(self: Heartbeat, perception: Perception) -> bool:
     if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
         raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
     self._pending.append((perception, None))
+    if self._thought and self._thought.task.get_name() == CONSOLIDATION_TASK:
+        thought_slot.cancel(self, self._thought)
     if command is not None:
         self._wake.set()
         return True

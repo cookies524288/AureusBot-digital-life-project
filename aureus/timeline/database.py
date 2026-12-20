@@ -451,6 +451,16 @@ class TimelineDatabase:
         self, change: Callable[[sqlite3.Connection], tuple[T, list[PrivateEvent]]]
     ) -> T:
         """由单写线程原子提交子系统变更与只追加审计，提交前不通知网页。"""
+        result, _records = await self._await_write(self.submit_audited_change(change))
+        return result
+
+    def submit_audited_change[T](
+        self,
+        change: Callable[[sqlite3.Connection], tuple[T, list[PrivateEvent]]],
+        *,
+        priority: WritePriority = WritePriority.FOREGROUND,
+    ) -> Future[tuple[T, list[TimelineRecord]]]:
+        """Expose the writer receipt for work that can outlive a cancelled awaiter."""
         if not self._open:
             raise RuntimeError("Database is not open")
         loop = asyncio.get_running_loop()
@@ -480,9 +490,7 @@ class TimelineDatabase:
 
         operation = "timeline.audited_change"
         if self._write_queue is not None:
-            receipt = self._write_queue.submit(
-                operation, WritePriority.FOREGROUND, write, after_commit=notify
-            )
+            receipt = self._write_queue.submit(operation, priority, write, after_commit=notify)
         else:
 
             def commit() -> tuple[T, list[TimelineRecord]]:
@@ -495,8 +503,7 @@ class TimelineDatabase:
             if writer is None:
                 raise RuntimeError("Database is not open")
             receipt = writer.submit(commit)
-        result, _records = await self._await_write(receipt)
-        return result
+        return receipt
 
     def _dispatch_notifications(self) -> None:
         with self._notification_lock:

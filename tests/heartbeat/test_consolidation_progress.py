@@ -288,6 +288,22 @@ async def test_old_duplicate_cannot_consume_an_unresolved_correction(
 
 
 @pytest.mark.asyncio
+async def test_withdrawal_after_scan_prevents_an_optional_call(rig: Rig) -> None:
+    rig.add("first", "synthetic standalone")
+    rig.add("second", "context")
+    prepared = await rig.runner.prepare()
+    assert not isinstance(prepared, ConsolidationOutcome)
+    rig.inbox.mark_recalled(rig.key, "first")
+
+    async def forbidden(request: OrganRequest) -> OrganResponse:
+        raise AssertionError("withdrawn original reached the summarizer")
+
+    outcome = await rig.runner.run(forbidden, _PREFERENCE, prepared=prepared, daytime=True)
+    assert not outcome.completed and outcome.reason == "source_changed"
+    assert rig.index.summary_reference(rig.scope) == (0, (), ())
+
+
+@pytest.mark.asyncio
 async def test_new_arrival_while_summarizing_invalidates_a_quiet_tail(rig: Rig) -> None:
     rig.add("earlier", "I live in City00.")
     rig.clock.advance(timedelta(hours=1))

@@ -460,7 +460,7 @@ class Heartbeat:
         self._conversation.impression_allowed = lambda: impression_allowed(self._reading)
         self._memory = MemoryTracker(memory, memory_config or MemoryConfig(), people, findings)
         self._memory_consolidator = (
-            MemoryConsolidator(memory, self._memory.config)
+            MemoryConsolidator(memory, self._memory.config, clock, timeline)
             if memory is not None
             and self._memory.config.consolidation_enabled
             and not config.roleplay_mode
@@ -842,7 +842,11 @@ class Heartbeat:
         thought = self._thought
         if self._unanswered and thought is not None:
             name = thought.task.get_name()
-            if name in ("aureus-qzone-visit", ASSOCIATION_TASK) or (
+            if name in (
+                "aureus-qzone-visit",
+                ASSOCIATION_TASK,
+                heartbeat_learning.CONSOLIDATION_TASK,
+            ) or (
                 name == WORKING_MEMORY_TASK
                 and any(self._is_bound_user(heard.perception) for heard in self._unanswered)
             ):
@@ -851,7 +855,7 @@ class Heartbeat:
         self._maybe_start_nightly_reflection()
         if not diary_running:
             await self._maybe_start_persona_review()
-        self._maybe_consolidate_memory()
+        await self._maybe_consolidate_memory()
         self._maybe_refresh_profiles()
         self._associations.maybe_start(self)
         if self._social_observer is not None:

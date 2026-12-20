@@ -126,7 +126,7 @@ def rig(
     key = ConversationKey("qq", "100", "group", "300")
     source.allows = lambda candidate: candidate == key
     index.summary_evidence = source.check_evidence
-    runner = MemoryConsolidator(index, config)
+    runner = MemoryConsolidator(index, config, clock, timeline)
     runner.source, runner.has_organ = source, True
     try:
         yield Rig(path, clock, timeline, inbox, index, source, runner, key)

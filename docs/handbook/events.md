@@ -14,6 +14,7 @@ This page is generated from declarations. Run `uv run python scripts/export_hand
 | `boredom_triggered` | `EVENT_BOREDOM_TRIGGERED` |
 | `cognitive_state` | `EVENT_COGNITIVE_STATE` |
 | `context_trimmed` | `EVENT_CONTEXT_TRIMMED` |
+| `daytime_consolidation` | `EVENT_DAYTIME_CONSOLIDATION` |
 | `diary_failed` | `EVENT_DIARY_FAILED` |
 | `diary_written` | `EVENT_DIARY_WRITTEN` |
 | `emergency_resume` | `EVENT_EMERGENCY_RESUME` |

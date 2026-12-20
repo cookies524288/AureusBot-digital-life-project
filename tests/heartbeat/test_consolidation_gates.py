@@ -16,12 +16,14 @@ from tests.heartbeat.test_recall_flow import MemoryEnv
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("gate", ["allowed", "disabled", "no_extract", "overdraft", "no_web"])
-async def test_platform_summary_respects_gates(tmp_path: Path, gate: str) -> None:
+@pytest.mark.parametrize("night", [True, False])
+async def test_platform_summary_respects_gates(tmp_path: Path, gate: str, night: bool) -> None:
     env = MemoryEnv(tmp_path)
     ledger = Ledger(env.database, env.clock, calendar=env.calendar)
     ledger.open()
     try:
-        env.clock.advance(timedelta(hours=3))  # 测试时钟从当地 20 点进入夜间。
+        if night:
+            env.clock.advance(timedelta(hours=3))
         body = Body(
             BodyConfig(night_start_hour=23),
             1000,
@@ -32,7 +34,7 @@ async def test_platform_summary_respects_gates(tmp_path: Path, gate: str) -> Non
         )
         if gate == "overdraft":
             ledger.record("replyer", [CallAttempt("offline", "fixture", 1000, 0)])
-        assert body.read_sleep().night
+        assert body.read_sleep().night is night
         assert (body.read_energy().tier is EnergyTier.OVERDRAFT) == (gate == "overdraft")
         heart = env.build(
             MemoryConfig(
@@ -73,7 +75,8 @@ async def test_platform_summary_respects_gates(tmp_path: Path, gate: str) -> Non
             reading = heart._reading
             assert reading is not None
             heart._reading = replace(reading, sleep=replace(reading.sleep, night=False))
-            assert "等待夜间" in heart.describe_state()
+            assert "等待夜间" not in heart.describe_state()
+            assert "冷却" in heart.describe_state()
             heart._reading = replace(
                 reading, energy=replace(reading.energy, optional_ceiling=10, used_today=10)
             )

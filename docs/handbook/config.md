@@ -634,8 +634,8 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `memory.auto_correction_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
-| `memory.consolidation_batch` | `integer` | `64` | minimum=1, maximum=500 | Editable / Restart | Memory-Consolidation Batch Size Maximum number of candidate records per background consolidation batch. After an hour without new messages, a shorter conversation batch is eligible for consolidation during nighttime idle checks. |
-| `memory.consolidation_enabled` | `boolean` | `true` | — | Editable / Restart | Background Memory Consolidation Allow background consolidation of previously unprocessed memory records. |
+| `memory.consolidation_batch` | `integer` | `64` | minimum=1, maximum=500 | Editable / Restart | Memory-Consolidation Batch Size Maximum number of candidate records per background consolidation batch. After an hour without new messages, a shorter conversation batch is eligible for consolidation. Other sources require a full batch. |
+| `memory.consolidation_enabled` | `boolean` | `true` | — | Editable / Restart | Background Memory Consolidation Consolidate pending memories when idle. Nighttime checks run normally. Daytime checks wait one hour after each successful batch, even across restarts. Disabling sleep uses the daytime rules. |
 | `memory.consolidation_extract_enabled` | `boolean` | `true` | — | Editable / Restart | Extract Memory Insights During Consolidation Whether to use the summarizer organ to extract facts or relationships when background memory consolidation is enabled. |
 | `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | Editable / Restart | Base Memory Half-Life (Days) For a memory not yet recalled, its time weight halves every this many days. Lower-weight memories rank lower during retrieval. |
 | `memory.enabled` | `boolean` | `true` | — | Editable / Restart | Memory Index Whether to maintain a searchable index for memories. |

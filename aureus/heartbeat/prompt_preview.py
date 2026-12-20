@@ -85,7 +85,8 @@ _CONDITIONAL = {
     "language_learning": "收到合格的新样本后，在回复任务空闲时学习。",
     "expression_quality": "开启独立质检后，每批最多单独检查 10 个表达；只附一组情境与说法。",
     "memory_consolidation": (
-        "夜间空闲且获准的同会话消息达到批量门槛、启用提取且有可用总结器官时调用。"
+        "空闲时，获准的同会话消息满一批或静默 1 小时后，可由已启用的总结器官提取。"
+        "白天整理成功后至少间隔 1 小时，夜间不受此限制。"
     ),
     "working_memory_summary": "工作记忆达到容量时由 utils 按来源分区压缩；预览只显示一份模拟分区。",
     "initiative_plan": "有历史时附对话，没有历史时显示首次联系提示。",
@@ -552,7 +553,7 @@ def build_prompt_scenes(
     add(
         "memory_consolidation",
         "memory_consolidation",
-        "夜间长期记忆增量总结",
+        "长期记忆增量总结",
         build_extraction_prompt("〔合成会话窗口、历史摘要和图片目录 JSON〕"),
         "",
     )

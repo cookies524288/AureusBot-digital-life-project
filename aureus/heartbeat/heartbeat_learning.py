@@ -22,6 +22,7 @@ from aureus.heartbeat.live import (
     LiveEvent,
 )
 from aureus.heartbeat.memory_consolidation import TASK as CONSOLIDATION_TASK
+from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.pending_learning_buffer import PendingLearningBuffer
 from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
@@ -219,13 +220,11 @@ async def _maybe_summarize_working_memory(self: Heartbeat) -> None:
         )
 
 
-def _consolidation_gate(self: Heartbeat) -> str:
+def _consolidation_gate(self: Heartbeat, *, running: bool = False) -> str:
     """Use the scheduler's current body reading and slot state for both callers."""
     reading = self._reading
     if reading is None:
-        return "等待夜间状态"
-    if not reading.sleep.night:
-        return "等待夜间" if reading.sleep.enabled else "夜间信号已关闭"
+        return "等待身体状态"
     if self._halt_status.halted:
         return "急停中"
     if reading.energy.tier is EnergyTier.OVERDRAFT:
@@ -238,8 +237,17 @@ def _consolidation_gate(self: Heartbeat) -> str:
         return "今日可选预算已用完"
     if self._stop_requested:
         return "正在停止"
-    if self._thought or self._unanswered or self._pending:
+    if self._maintenance_paused:
+        return "维护暂停"
+    if (
+        (not running and self._thought)
+        or self._unanswered
+        or self._pending
+        or self._reply_outbox.pending
+    ):
         return "等待空闲"
+    if not (reading.sleep.enabled and reading.sleep.night) and self._memory_consolidator:
+        return self._memory_consolidator.daytime_gate(self._clock.now())
     return ""
 
 
@@ -250,19 +258,34 @@ def describe_consolidation(self: Heartbeat) -> str:
     if self._thought and self._thought.task.get_name() == CONSOLIDATION_TASK:
         gate = "等待处理整理结果" if self._thought.task.done() else "正在整理"
     else:
-        gate = "维护暂停" if self._maintenance_paused else _consolidation_gate(self)
+        gate = _consolidation_gate(self)
     return self._memory_consolidator.describe(self._clock.now(), gate)
 
 
-def _maybe_consolidate_memory(self: Heartbeat) -> None:
-    """夜间空闲时才检查积累量，沿用唯一后台思考槽。"""
+async def _maybe_consolidate_memory(self: Heartbeat) -> None:
+    """Admit one idle batch through the shared, preemptible thought slot."""
     consolidator = self._memory_consolidator
     if consolidator is None or _consolidation_gate(self) or not consolidator.due(self._clock.now()):
         return
+    prepared = await consolidator.prepare()
+    if isinstance(prepared, ConsolidationOutcome):
+        consolidator.finish(prepared, self._clock.now())
+        return
+    if _consolidation_gate(self):
+        return
+    assert self._reading is not None
+    sleep = self._reading.sleep
     strategy = self._current_strategy()
     thought_slot.start(
         self,
-        consolidator.run(self._call_organ, strategy.model_preference, self._identity.facts.name),
+        consolidator.run(
+            self._call_organ,
+            strategy.model_preference,
+            self._identity.facts.name,
+            prepared=prepared,
+            daytime=not (sleep.enabled and sleep.night),
+            available=lambda: not _consolidation_gate(self, running=True),
+        ),
         name=CONSOLIDATION_TASK,
         strategy=strategy,
     )

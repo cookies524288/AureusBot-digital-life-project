@@ -32,6 +32,7 @@ EVENT_BACKGROUND_IMAGES = "background_images"
 EVENT_REPLY_DELIVERY_FAILED = "reply_delivery_failed"
 EVENT_RECALL_REPLY_DELIVERED = "recall_reply_delivered"
 EVENT_RECALL_FEEDBACK = "recall_feedback"
+EVENT_DAYTIME_CONSOLIDATION = "daytime_consolidation"
 # 用户在 identity.toml 里改了设定（D62）：醒来后记一条，metadata 里有改了哪几层、
 # 和已经记到哪个版本（下次醒来从它之后找新的修改）。
 EVENT_IDENTITY_CHANGED = "identity_changed"
