@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 _RECENT_MESSAGE_LIMIT = 16_384
 _OUTGOING_LIMIT = 64
 
-type _ActionKey = tuple[ConversationKey, str, QQChatAction]
+type _ActionKey = tuple[ConversationKey, str | int, QQChatAction]
 type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
 
 
@@ -641,7 +641,14 @@ class QQChannel:
                 if action.kind in {"react", "recall", "resend_image", "plus_one"}
                 else action.source_message_id or route.message_id
             )
-            action_key = conversation, original_id, action
+            # A proactive mention has no platform original. Its draft ID is
+            # stable across retries and distinct from string platform IDs.
+            identity = (
+                message.timeline_id
+                if not original_id and action.kind == "at" and message.timeline_id is not None
+                else original_id
+            )
+            action_key = conversation, identity, action
             if action_key in self._pending_actions or action_key in self._recent_actions:
                 raise OneBotError("同一原件的相同动作已在发送或已成功")
         task = asyncio.create_task(

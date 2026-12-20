@@ -8,13 +8,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from aureus.common import InitiativeConfig
+from aureus.common import HeartbeatConfig, InitiativeConfig, StyleGuardConfig, StyleRule
 from aureus.heartbeat import OutgoingMessage, TrustLevel, navigation_enter
 from aureus.heartbeat.conversation_round import _ThoughtOutcome
 from aureus.heartbeat.events import EVENT_INITIATIVE_CONSIDERED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.initiative_history import read_initiative_histories
 from aureus.heartbeat.proactive_candidates import group_target
+from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
@@ -216,6 +217,84 @@ async def test_nontext_and_empty_outcomes(
         assert env.heartbeat._initiative.state.contacts_today == int(action == "emoji")
     finally:
         await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+@pytest.mark.parametrize("text", ["///", "诶", "第一段///第二段"])
+async def test_group_mention_follows_final_text(tmp_path: Path, text: str) -> None:
+    mention = True
+
+    def plan(request: OrganRequest) -> OrganResponse:
+        if request.tool_history:
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+        args = {"intent": "打招呼", "reason": "主动来看看"}
+        if mention:
+            tool = next(tool for tool in request.tools if tool.name == "reply")
+            assert "mention_user_id" in tool.parameters["properties"]
+            args["mention_user_id"] = "200002"
+        return OrganResponse("planner", "", tool_calls=(ToolCall("reply", "say", args),))
+
+    env = _make_env(
+        tmp_path,
+        config=HeartbeatConfig(
+            split_reply_enabled=True,
+            typing_delay_enabled=False,
+            inbox_stale_message_seconds=300,
+            planner_max_rounds=1,
+        ),
+        organs=ProactiveOrgans(on_plan=plan, reply_text=text),
+    )
+    heart = env.heartbeat
+    try:
+        _seed(env, GROUP_KEY, 5400)
+        heart.enable_qq_actions(True)
+        heart._navigation.qq_native = QQNativePlatform(
+            Mock(), Mock(), Mock(), heart._navigation.open_private, (ValueError,)
+        )
+        heart._conversation.delivery._style_guard = StyleGuardConfig(
+            rules=(StyleRule(name="去口癖", pattern="诶", replacement=""),)
+        )
+        await _enter(env, GROUP_KEY)
+        assert any(r.context.get("task") == "reply" for r in env.organs.requests)
+        sent = cast(list[OutgoingMessage], env.sent)
+        if text.startswith("第一段"):
+            [first] = sent
+            assert first.qq_action and first.qq_action.kind == "at"
+            assert first.confirm_delivery and first.content == "第一段"
+            first.confirm_delivery()
+            await heart.beat()
+            _, second = sent
+            assert second.qq_action is None and second.content == "第二段"
+            assert second.confirm_delivery
+            second.confirm_delivery()
+        else:
+            assert not sent and heart._initiative.can_consider
+            assert not heart._initiative.state.contacts_today
+            assert not heart._reply_outbox.pending and heart._navigation.current is None
+            env.organs._reply_text = "新消息"
+            mention = False
+            await _enter(env, WEB_KEY)
+            assert sum(r.context.get("task") == "reply" for r in env.organs.requests) == 2
+            [fresh] = sent
+            assert fresh.confirm_delivery and fresh.content == "新消息"
+            fresh.confirm_delivery()
+        await heart.flush_channel_records()
+        assert heart._initiative.can_consider and heart._initiative.state.contacts_today == 1
+        if mention:
+            env.clock.advance(timedelta(hours=6))
+            await heart._initiative.settle_timeout(env.clock.now())
+            env.organs._reply_text = "下一轮"
+            await _enter(env, GROUP_KEY)
+            prior, _, later = sent
+            assert later.timeline_id and later.timeline_id != prior.timeline_id
+            assert later.route and not later.route.message_id
+            assert later.qq_action == prior.qq_action
+            assert later.confirm_delivery and later.content == "下一轮"
+            later.confirm_delivery()
+            await heart.flush_channel_records()
+            assert heart._initiative.state.contacts_today == 2
+    finally:
+        await heart.shut_down()
         env.close_sync()
 
 

@@ -65,6 +65,15 @@ class ReplyQuote:
     inbox_message_id: int | None = None
 
 
+def valid_reply_parts(
+    parts: Sequence[str], emoji: EmojiReplyPart | None, action: QQChatAction | None
+) -> bool:
+    """An @ requires text, while other QQ actions must stand alone."""
+    if action is None:
+        return bool(parts) or emoji is not None
+    return emoji is None and (action.kind == "at") == bool(parts)
+
+
 def _address(target: Perception) -> _Address:
     if target.route is not None:
         return ConversationKey.from_perception(target)
@@ -233,9 +242,19 @@ class ReplyOutbox:
         timing: RoundTiming | None = None,
     ) -> bool:
         """同一次回复的后续段计入打字时间，并立即投递已到期的段。"""
-        if not parts and emoji is None and qq_action is None:
-            return False
-        if qq_action is not None and (emoji is not None or (qq_action.kind == "at") != bool(parts)):
+        if not valid_reply_parts(parts, emoji, qq_action):
+            # Match the draft's receipt slots. A pending send can also return
+            # False, so the caller cannot settle rejected receipts itself.
+            for segment in range(1, len(parts) + 1):
+                self._record_discard(record, segment)
+                if on_receipt is not None:
+                    on_receipt(segment, False)
+            if not parts or emoji is not None:
+                self._record_discard(record, None)
+                if on_receipt is not None:
+                    on_receipt(None, False)
+            if on_failed is not None:
+                on_failed()
             return False
         address = _address(target)
         pace_multiplier = (
