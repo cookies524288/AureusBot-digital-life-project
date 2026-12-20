@@ -1,26 +1,35 @@
 """后台子代理的作用域和心跳收尾。"""
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
-from aureus.heartbeat.conversation_round import _PlannerRun
-from aureus.heartbeat.events import EVENT_ORGAN_CALL_ABANDONED
+from aureus.heartbeat import navigation_enter
+from aureus.heartbeat.conversation_round import _DelegatedRecall, _PlannerRun
+from aureus.heartbeat.events import EVENT_ORGAN_CALL_ABANDONED, EVENT_TOOL_CALLED
+from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent_callbacks import maybe_start_subagent_callback
-from aureus.heartbeat.subagent_manager import SubagentManager
+from aureus.heartbeat.subagent_manager import SubagentManager, current_task_results
 from aureus.heartbeat.subagent_tools import SubagentToolResult
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import CallPurpose, OrganRequest, OrganResponse, ToolCall
+from aureus.safety import EnergyDepletedError
 from aureus.safety.permissions import ACTION_CALL_ORGAN, PermissionDecision
 from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.heartbeat.test_judging_flow import CHANNEL, NOW, Rig, ScriptedOrgans, make_rig
 from tests.heartbeat.test_judging_flow import made as rigs
+from tests.heartbeat.test_proactive_entry_identity import _enter_entry
+from tests.heartbeat.test_recall_continuation import _STOP, _history
+from tests.prompt_assertions import dialogue_text
 
 __all__ = ["rigs"]
 
@@ -414,3 +423,261 @@ async def test_background_note_rechecks_live_permission_after_foreground_restart
             await asyncio.sleep(0)
     assert note_checks == ([] if revoked else [True])
     assert manager.status(SCOPE)[0].status == ("cancelled" if revoked else "completed")
+
+
+@pytest.mark.parametrize("hard", [False, True])
+@pytest.mark.parametrize("queued", [False, True])
+async def test_local_delegation_uses_direct_input_before_status_and_callback(
+    rigs: list[Rig], tmp_path: Path, hard: bool, queued: bool
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+    status = False
+
+    class Direct(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            self.requests.append(request)
+            if request.context["task"] == "subagent":
+                assert not request.tool_history and SECRET in request.prompt
+                started.set()
+                await release.wait()
+                return OrganResponse(request.organ_id, SECRET)
+            delegate = ToolCall("subagent", "direct", {"task": SECRET})
+            check = ToolCall("subagent_status", "check", {"task_id": "sa-1"})
+            calls = (check, delegate) if status else (delegate, _STOP)
+            return OrganResponse(
+                request.organ_id, "", tool_calls=calls if not request.tool_history else (_STOP,)
+            )
+
+    rig = _make_async_rig(rigs, tmp_path, organs=Direct(None))
+    heart = rig.heartbeat
+    manager = heart._subagent_manager
+    assert manager is not None
+    await rig.exchange(SECRET)
+    await asyncio.wait_for(started.wait(), timeout=2)
+    [pending] = manager._tasks.values()
+    if queued:
+        release.set()
+        await asyncio.wait_for(pending, timeout=2)
+        assert len(heart._subagent_callbacks) == 1
+    rig.organs.requests.clear()
+    ids = await clear_working_memory(heart, TARGET, before_id=None, hard=hard)
+    assert ids and any(r.content == SECRET for r in rig.timeline.get_many(list(ids)))
+    release.set()
+    await asyncio.wait_for(pending, timeout=2)
+    await maybe_start_subagent_callback(heart)
+    await heart.wait_for_thought()
+    await heart.beat()
+    assert not heart._subagent_callbacks and not rig.organs.requests
+    status = True
+    await rig.exchange("check")
+    [request] = rig.organs.requests
+    assert SECRET not in dialogue_text(request) + _history(request)
+    assert len(manager.snapshot()["recent"]) == 1 and SECRET not in str(manager.snapshot())
+
+
+async def test_mixed_callback_batch_checks_shared_chat_sources_once(
+    rigs: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _make_async_rig(rigs, tmp_path)
+    heart = rig.heartbeat
+    manager = heart._subagent_manager
+    assert manager is not None
+    await rig.exchange("discard")
+    ids = await clear_working_memory(heart, TARGET, before_id=None, hard=False)
+    assert ids
+    await rig.exchange("preserve")
+    valid = max(row.id for row in rig.records("message"))
+    calls = AsyncMock(wraps=heart._conversation.recall.invalid_chat_sources)
+    monkeypatch.setattr(heart._conversation.recall, "invalid_chat_sources", calls)
+    cursor = AsyncMock(return_value=17)
+    monkeypatch.setattr(heart._conversation.recall._context, "working_revision", cursor)
+    for sources in ({valid, *ids}, {valid}, {valid}):
+        evidence = _DelegatedRecall(
+            "local", None, [], (), (), working_revision=17, local_ids=sources
+        )
+        manager.spawn(SCOPE, None, TARGET, "task", _finished, sources=evidence)
+        await asyncio.sleep(0)
+    assert not calls.called and not cursor.called
+    current = await current_task_results(
+        tuple(heart._subagent_callbacks), heart._conversation.recall
+    )
+    assert [row.task_id for row in current] == ["sa-2", "sa-3"]
+    calls.assert_awaited_once_with(set(), {valid, *ids})
+    cursor.assert_awaited_once()
+    await maybe_start_subagent_callback(heart)
+    await heart.wait_for_thought()
+    await heart.beat()
+    [request] = [r for r in rig.organs.requests if SECRET in r.prompt]
+    assert "sa-1" not in request.prompt and "sa-2" in request.prompt and "sa-3" in request.prompt
+
+
+@pytest.mark.parametrize("autonomous,exhausted", [(True, True), (True, False), (False, True)])
+async def test_callback_energy_purpose_reaches_planner_reply_and_further_delegation(
+    rigs: list[Rig], tmp_path: Path, autonomous: bool, exhausted: bool
+) -> None:
+    first, second = asyncio.Event(), asyncio.Event()
+    denied: list[OrganRequest] = []
+    resumed = False
+
+    class Entry(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if resumed and exhausted and request.purpose == CallPurpose.OPTIONAL:
+                denied.append(request)
+                raise EnergyDepletedError(request.organ_id, "synthetic")
+            response = await super().call(request)
+            if request.context["task"] == "subagent":
+                await (second if resumed else first).wait()
+                return OrganResponse(request.organ_id, SECRET)
+            if request.context["task"] == "plan" and not request.tool_history:
+                action = ToolCall("subagent", "delegate", {"task": "check"})
+                return replace(
+                    response, tool_calls=(action, *(response.tool_calls if resumed else (_STOP,)))
+                )
+            return response
+
+    rig = _make_async_rig(rigs, tmp_path, organs=Entry(None))
+    heart = rig.heartbeat
+    manager = heart._subagent_manager
+    assert manager is not None
+    if autonomous:
+        heart.attach_channel("web", rig.sent.append)
+        await navigation_enter.enter(heart._navigation, _enter_entry(WEB_KEY))
+        await heart.wait_for_thought()
+        await heart.beat()
+    else:
+        await rig.exchange("user request")
+    expected = CallPurpose.OPTIONAL if autonomous else CallPurpose.USER_REPLY
+    [pending] = manager._tasks.values()
+    first.set()
+    await asyncio.wait_for(pending, timeout=2)
+    assert {r.purpose for r in rig.organs.requests} == {expected}
+    assert heart._subagent_callbacks[0].purpose == expected
+    rig.organs.requests.clear()
+    resumed = True
+    await maybe_start_subagent_callback(heart)
+    await heart.wait_for_thought()
+    await heart.beat()
+    if autonomous and exhausted:
+        assert [r.organ_id for r in denied] == ["planner"]
+        assert not rig.organs.requests and not manager._tasks and not rig.sent
+        return
+    assert not denied
+    [pending] = manager._tasks.values()
+    second.set()
+    await asyncio.wait_for(pending, timeout=2)
+    assert {r.purpose for r in rig.organs.requests} == {expected}
+    assert {r.context["task"] for r in rig.organs.requests} == {"plan", "reply", "subagent"}
+    assert heart._subagent_callbacks[0].purpose == expected
+
+
+async def test_callback_group_separates_purposes_for_same_destination(
+    rigs: list[Rig], tmp_path: Path
+) -> None:
+    rig = _make_async_rig(rigs, tmp_path)
+    heart = rig.heartbeat
+    manager = heart._subagent_manager
+    assert manager is not None
+    purposes = [CallPurpose.OPTIONAL, CallPurpose.USER_REPLY]
+    for purpose in purposes:
+        manager.spawn(SCOPE, None, TARGET, "task", _finished, purpose=purpose)
+        await asyncio.sleep(0)
+    await maybe_start_subagent_callback(heart)
+    assert len(heart._subagent_callbacks) == 1
+    await heart.wait_for_thought()
+    await heart.beat()
+    await heart.wait_for_thought()
+    await heart.beat()
+    plans = [r for r in rig.organs.requests if SECRET in r.prompt]
+    assert [r.purpose for r in plans] == purposes
+    assert "sa-2" not in plans[0].prompt and "sa-1" not in plans[1].prompt
+
+
+async def test_async_capacity_rejection_matches_receipt_timing_and_activity(
+    rigs: list[Rig], tmp_path: Path
+) -> None:
+    release = asyncio.Event()
+    retry = False
+    launched = 0
+    receipts: list[str] = []
+
+    class Capacity(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            nonlocal launched
+            if request.context["task"] == "subagent":
+                launched += 1
+                await release.wait()
+                return OrganResponse(request.organ_id, "done")
+            if request.tool_history:
+                receipts.extend(
+                    json.loads(row.content)["status"] for row in request.tool_history[-1].results
+                )
+                calls = (_STOP,)
+            else:
+                first = ToolCall("subagent", "first", {"task": "check"})
+                extra = ToolCall("subagent", "other", {"task": SECRET})
+                calls = (extra,) if retry else (first, extra)
+            return OrganResponse(request.organ_id, "", tool_calls=calls)
+
+    rig = make_rig(
+        rigs,
+        tmp_path,
+        None,
+        organs=Capacity(None),
+        config=HeartbeatConfig(
+            planner_subagent_enabled=True,
+            planner_subagent_async_enabled=True,
+            planner_subagent_max_concurrent_per_session=1,
+        ),
+    )
+    heart = rig.heartbeat
+    manager = heart._subagent_manager
+    assert manager is not None
+    assert heart.submit(TARGET)
+    await heart.beat()
+    thought = heart._thought
+    assert thought and thought.round_trace and thought.round_trace.timing
+    trace = thought.round_trace
+    await heart.wait_for_thought()
+    await heart.beat()
+    assert launched == 1 and manager.snapshot()["active_count"] == 1
+    assert receipts == ["running", "rejected"]
+    expected = ["completed", "rejected"]
+    assert [
+        a.status for a in trace.actions if a.action == "subagent" and a.status != "requested"
+    ] == expected
+    assert trace.timing
+    assert [
+        row["status"] for row in trace.timing.tools_snapshot() if row["action"] == "subagent"
+    ] == expected
+
+    def statuses() -> list[str]:
+        return [
+            r.metadata["status"]
+            for r in sorted(rig.records(EVENT_TOOL_CALLED), key=lambda row: row.id)
+            if r.metadata["tool"] == "subagent"
+        ]
+
+    assert statuses() == expected
+    activity = [
+        row["summary"]
+        for row in heart.focus_memory_store.activities(50)
+        if "subagent" in row["summary"]
+    ]
+    assert len(activity) == 2 and sum("已拒绝" in row for row in activity) == 1
+    assert SECRET not in str(activity) + str(manager.snapshot())
+    [pending] = manager._tasks.values()
+    release.set()
+    await asyncio.wait_for(pending, timeout=2)
+    [callback] = heart._subagent_callbacks
+    assert callback.task_id == "sa-1"
+    heart._subagent_callbacks.clear()
+    release.clear()
+    retry = True
+    await rig.exchange("retry")
+    [pending] = manager._tasks.values()
+    release.set()
+    await asyncio.wait_for(pending, timeout=2)
+    assert launched == 2 and receipts == ["running", "rejected", "running"]
+    assert statuses() == [*expected, "completed"]
+    [callback] = heart._subagent_callbacks
+    assert callback.task_id == "sa-2"

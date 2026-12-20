@@ -883,6 +883,50 @@ class ConversationRecall:
         if len(await self._verified_memory(scope, hits)) != len(hits):
             raise _SummaryRecallChangedError
 
+    async def invalid_chat_sources(
+        self, history_ids: set[int], local_ids: set[int]
+    ) -> tuple[set[int], set[int]]:
+        """Check one union of retained IDs per callback batch or dispatch boundary."""
+        hidden: set[int] = set()
+        if local_ids:
+            timeline = self._context.chat_history.timeline
+            cleared = await timeline.async_read(timeline.cleared_chat_ids, min(local_ids))
+            hidden = local_ids.intersection(cleared)
+        missing: set[int] = set()
+        if history_ids:
+            # D433 can hide individual rows without moving the global revision.
+            inbox = self._context.inbox_store
+            rows = await asyncio.to_thread(inbox.get_messages_by_ids, history_ids) if inbox else {}
+            missing = history_ids.difference(rows)
+        return missing, hidden
+
+    async def invalid_delegations(self, sources: dict[str, _DelegatedRecall]) -> set[str]:
+        """Share the exclusion cursor and chat lookup across one status or callback snapshot."""
+        missing, hidden = await self.invalid_chat_sources(
+            {i for source in sources.values() for i in source.history_ids},
+            {i for source in sources.values() for i in source.local_ids},
+        )
+        revision = None
+        if any(source.working_revision is not None for source in sources.values()):
+            revision = await self._context.working_revision()
+        invalid: set[str] = set()
+        for key, source in sources.items():
+            if (
+                not missing.isdisjoint(source.history_ids)
+                or not hidden.isdisjoint(source.local_ids)
+                or (source.working_revision is not None and source.working_revision != revision)
+            ):
+                invalid.add(key)
+            elif source.recall or source.jargon:
+                evidence = replace(
+                    source, history_ids=set(), local_ids=set(), working_revision=None
+                )
+                try:
+                    await self.require_continuation(evidence)
+                except _SummaryRecallChangedError:
+                    invalid.add(key)
+        return invalid
+
     async def require_continuation(
         self,
         continuation: PlannerContinuation | _DelegatedRecall | None,
@@ -910,18 +954,10 @@ class ConversationRecall:
                     profile.record, profile.person_id, profile.route, profile.limit
                 ):
                     raise _SummaryRecallChangedError
-        if local_ids:
-            timeline = self._context.chat_history.timeline
-            hidden = await timeline.async_read(timeline.cleared_chat_ids, min(local_ids))
-            if not local_ids.isdisjoint(hidden):
-                raise _SummaryRecallChangedError
-        if history_ids:
-            # D433 archives individual inbox rows without advancing the global revision.
-            inbox = self._context.inbox_store
-            if inbox is None or len(
-                await asyncio.to_thread(inbox.get_messages_by_ids, history_ids)
-            ) != len(history_ids):
-                raise _SummaryRecallChangedError
+        if (history_ids or local_ids) and any(
+            await self.invalid_chat_sources(history_ids, local_ids)
+        ):
+            raise _SummaryRecallChangedError
         for batch in batches:
             if batch.reflection_id is not None:
                 tracker = self._context.reflections

@@ -100,10 +100,9 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         if item.session_scope == first.session_scope
         and item.conversation_key == first.conversation_key
         and item.unsolicited == first.unsolicited
+        and item.purpose == first.purpose
     )
-    callbacks = await current_task_results(
-        candidates, self._conversation.recall.require_continuation
-    )
+    callbacks = await current_task_results(candidates, self._conversation.recall)
     if first not in queued:
         return
     for candidate in candidates:
@@ -146,6 +145,7 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         subagent_callback_text="\n".join(summaries),
         subagent_sources=tuple(item.sources for item in callbacks if item.sources is not None),
         subagent_destination=target,
+        callback_purpose=first.purpose,
     )
     # 急停或维护可能在组装材料时清空队列。
     if first not in queued:

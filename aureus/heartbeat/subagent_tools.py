@@ -40,6 +40,10 @@ class _ToolArguments(_Arguments):
     )
 
 
+class SubagentRejectedError(ValueError):
+    """A dispatch denied before the manager allocated a task."""
+
+
 @dataclass(frozen=True)
 class SubagentRequest:
     """主规划器发给子代理的自包含任务。"""

@@ -949,34 +949,28 @@ class ConversationPlanning:
                         execute,
                         delegate_authorized,
                         open_loop_operation=background_loop if loop_operation is not None else None,
-                        check_recall=partial(
-                            self._recall._require_current_recall, job, child_recall
-                        ),
+                        # The child retains exact sources, not the foreground route stamp.
+                        check_recall=partial(self._recall.require_continuation, sources),
                     )
                     return _delegated_result(result, carry, child_recall)
 
-                try:
-                    record = manager.spawn(
-                        scope.parameters(),
-                        scope if target.route is not None else None,
-                        target,
-                        task.task[:_TASK_SUMMARY_CHARS],
-                        work,
-                        sources=sources,
-                        unsolicited=bool(
-                            (job.navigation_opened and not job.has_inbound_source)
-                            or (timed and timed.unsolicited)
-                            or any(
-                                message.metadata.get("unsolicited_callback")
-                                for message in job.messages
-                            )
-                        ),
-                        person_id=job.person_id,
-                    )
-                except ValueError as error:
-                    return json.dumps(
-                        {"status": "rejected", "detail": str(error)}, ensure_ascii=False
-                    )
+                record = manager.spawn(
+                    scope.parameters(),
+                    scope if target.route is not None else None,
+                    target,
+                    task.task[:_TASK_SUMMARY_CHARS],
+                    work,
+                    sources=sources,
+                    purpose=request.purpose,
+                    unsolicited=bool(
+                        (job.navigation_opened and not job.has_inbound_source)
+                        or (timed and timed.unsolicited)
+                        or any(
+                            message.metadata.get("unsolicited_callback") for message in job.messages
+                        )
+                    ),
+                    person_id=job.person_id,
+                )
                 return json.dumps({"task_id": record.task_id, "status": record.status})
 
             async def manage(operation: SubagentManagement) -> str:
@@ -995,7 +989,7 @@ class ConversationPlanning:
                 if len(records) == 1 and records[0].sources is not None:
                     await self._recall.require_continuation(records[0].sources)
                 else:
-                    records = await current_task_results(records, self._recall.require_continuation)
+                    records = await current_task_results(records, self._recall)
                 for record in records:
                     recall.include(record.sources)
                 content = json.dumps(

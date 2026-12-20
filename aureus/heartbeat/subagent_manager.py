@@ -11,11 +11,14 @@ from itertools import count
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 from aureus.common import Clock
-from aureus.heartbeat.conversation_round import _DelegatedRecall, _SummaryRecallChangedError
+from aureus.heartbeat.conversation_round import _DelegatedRecall
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import Perception
+from aureus.heartbeat.subagent_tools import SubagentRejectedError
+from aureus.organs import CallPurpose
 
 if TYPE_CHECKING:
+    from aureus.heartbeat.conversation_recall import ConversationRecall
     from aureus.heartbeat.subagent_tools import SubagentToolResult
 
 logger = logging.getLogger(__name__)
@@ -61,25 +64,21 @@ class SubagentTaskRecord:
     sources: _DelegatedRecall | None = field(default=None, repr=False, compare=False)
     unsolicited: bool = False
     person_id: int | None = None
+    purpose: CallPurpose = CallPurpose.OPTIONAL
 
 
 async def current_task_results(
     records: tuple[SubagentTaskRecord, ...],
-    check: Callable[[_DelegatedRecall], Awaitable[None]],
+    recall: ConversationRecall,
 ) -> tuple[SubagentTaskRecord, ...]:
     """Separate independent results before combining them into a single prompt."""
     if len(records) < 2:
         # A single result only needs the normal checks around each model call.
         return records
-    current: list[SubagentTaskRecord] = []
-    for record in records:
-        if record.sources is not None:
-            try:
-                await check(record.sources)
-            except _SummaryRecallChangedError:
-                continue
-        current.append(record)
-    return tuple(current)
+    invalid = await recall.invalid_delegations(
+        {item.task_id: item.sources for item in records if item.sources is not None}
+    )
+    return tuple(item for item in records if item.task_id not in invalid)
 
 
 class SubagentManager:
@@ -111,12 +110,13 @@ class SubagentManager:
         sources: _DelegatedRecall | None = None,
         unsolicited: bool = False,
         person_id: int | None = None,
+        purpose: CallPurpose = CallPurpose.OPTIONAL,
     ) -> SubagentTaskRecord:
         """派发一项后台任务，超限或失权时返回可解释的拒绝。"""
         if not self.allows(destination):
-            raise ValueError("当前会话不允许派发后台子代理")
+            raise SubagentRejectedError("当前会话不允许派发后台子代理")
         if sum(item.status == "running" for item in self.status(scope)) >= self._max_concurrent:
-            raise ValueError("当前会话的后台子代理已达到并发上限")
+            raise SubagentRejectedError("当前会话的后台子代理已达到并发上限")
         task_id = f"sa-{next(self._ids)}"
         record = SubagentTaskRecord(
             task_id,
@@ -129,6 +129,7 @@ class SubagentManager:
             sources=sources,
             unsolicited=unsolicited,
             person_id=person_id,
+            purpose=purpose,
         )
         self._records[task_id] = record
         task = asyncio.create_task(self._run(record, work), name=f"aureus-subagent-{task_id}")
