@@ -17,6 +17,8 @@
 | All remaining records | empty | false |
 | Legacy reversible removal | empty | true |
 
+For the recovery scope only, also send `recoverable_only=true`. Older clients use `removed=true` alone to list all authorized removals, including expired records that can still be restored via batch PATCH.
+
 - Open a record from its reading area to see full text, evidence and applicable actions. Keep the row controls separate. Confirm removal and restoration before issuing a write.
 
 ## Retained 3.238 Behavior

@@ -1517,6 +1517,7 @@ export interface ApiEndpoints {
       "offset"?: number;
       "q"?: string;
       "recall"?: "" | "enabled" | "disabled";
+      "recoverable_only"?: boolean;
       "removed"?: boolean;
       "source_table"?: string;
       "status"?: "" | "active" | "inactive" | "conflicted" | "superseded" | "retracted" | "deleted" | "missing";

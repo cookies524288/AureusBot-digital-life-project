@@ -177,7 +177,12 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
                 f"{endpoint}/batch", json={"targets": [expired], "removed": True}
             ).is_success
             assert not client.get(endpoint).json()["has_legacy_removals"]
-            assert client.get(endpoint, params={"removed": True}).json()["total"] == 0
+            legacy = client.get(endpoint, params={"removed": True}).json()
+            assert legacy["total"] == 1 and legacy["items"][0]["entry_id"] == expired["entry_id"]
+            assert "has_legacy_removals" not in legacy
+            recovery = client.get(endpoint, params={"removed": True, "recoverable_only": True})
+            assert recovery.json()["total"] == 0 and not recovery.json()["has_legacy_removals"]
+            assert client.get(endpoint, params={"recoverable_only": True}).status_code == 422
             assert client.patch(
                 f"{endpoint}/batch", json={"targets": [expired], "removed": False}
             ).is_success

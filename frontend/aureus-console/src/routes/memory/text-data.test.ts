@@ -34,6 +34,7 @@ test('文字记忆按实际召回状态筛选，已移除记录单独查询', as
   await browseText({ ...selected, scope: 'removed' }, signal)
   expect(params().get('recall')).toBe('')
   expect(params().get('removed')).toBe('true')
+  expect(params().get('recoverable_only')).toBe('true')
 })
 
 test('普通与原件检修走不同写接口，保留完整原主键；总结详情单独复核', async () => {

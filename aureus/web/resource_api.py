@@ -714,6 +714,7 @@ def register_resource_routes(
         category: MemoryCategory = "",
         recall: RecallFilter = "",
         removed: bool = False,
+        recoverable_only: bool = False,
         source_table: Annotated[str, Query(max_length=100)] = "",
         q: Annotated[str, Query(max_length=200)] = "",
         status: Literal[
@@ -724,7 +725,12 @@ def register_resource_routes(
     ) -> dict[str, Any]:
         if removed and kind != "all":
             raise HTTPException(422, "请在统一文字记忆目录查看旧版停用项。")
+        if recoverable_only and not removed:
+            raise HTTPException(422, "仅在查看旧版移出记录时可以筛选可恢复项。")
         if kind == "all":
+            # Old clients browse every authorized removal and restore via batch PATCH.
+            # The editor needs a narrower list because lifecycle actions require valid facts.
+            show_recovery = not removed or recoverable_only
             try:
                 rows, total, counts = (
                     await asyncio.to_thread(
@@ -737,7 +743,7 @@ def register_resource_routes(
                         limit,
                         removed=removed,
                         can_show_summary=can_show_summary,
-                        include_legacy_count=True,
+                        include_legacy_count=show_recovery,
                     )
                     if memory
                     else ([], 0, {})
@@ -746,14 +752,18 @@ def register_resource_routes(
                 raise HTTPException(
                     409, "资料的展示授权已变化，请刷新。", headers={"Cache-Control": "no-store"}
                 ) from None
-            return {
+            page = {
                 "enabled": memory is not None,
                 "items": rows,
                 "total": total,
-                "has_legacy_removals": bool(total if removed else counts.pop("legacy_removed", 0)),
                 "counts": counts,
                 "next_offset": offset + limit if offset + limit < total else None,
             }
+            if show_recovery:
+                page["has_legacy_removals"] = bool(
+                    total if removed else counts.pop("legacy_removed", 0)
+                )
+            return page
 
         def query() -> tuple[list[dict[str, Any]], int]:
             if memory is None:

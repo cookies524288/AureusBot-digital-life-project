@@ -9887,6 +9887,16 @@
           },
           {
             "in": "query",
+            "name": "recoverable_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Recoverable Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "source_table",
             "required": false,
             "schema": {
