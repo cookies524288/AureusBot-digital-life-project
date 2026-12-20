@@ -2,7 +2,7 @@
 
 [Audit](frontend-backend-consistency-audit.md) · [Approved decisions](frontend-backend-consistency-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `8814e399` · Implementation authorized. **12/12 tasks integrated, 38/38 findings accepted, 12/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
+Baseline `8814e399` · Integrated and approved offline. **12/12 tasks integrated, 38/38 findings accepted, 12/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
 
 ## Task register
 
@@ -16,11 +16,11 @@ Each packet owns its listed findings. Work is isolated by packet. Reconcile shar
 | [R45](tasks/R45.md) | 1 | Runtime field policy, structured values and defaults | 0 / 3 / 1 / 0 | — | R45 agent | Integrated | 0181939b + 7240394b / d5b93e76 | Approved | Pending |
 | [R46](tasks/R46.md) | 2 | Settings forms and truthful activation receipts | 0 / 1 / 2 / 0 | — | R46 agent | Integrated | 235e79b1 / 5f5b61fa | Approved | Pending |
 | [R47](tasks/R47.md) | 2 | Working memory, public drafts and learning intake | 0 / 2 / 0 / 0 | [DQ19](frontend-backend-consistency-questions.md#dq19) | R47 agent | Integrated | 5b6ab780 + 3a817867 / 87fd4bc1 | Approved | Pending |
-| [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R48 agent | Integrated | da3d9524 + b400c309 / dd3bf996 | Approved | Pending |
+| [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R48 agent | Integrated | da3d9524 + b400c309 / dd3bf996 · 6790d334 / 456305cf · 9aec8f08b / c4bdc92d6 | Approved | Pending |
 | [R49](tasks/R49.md) | 2 | Incoming sticker matching, cooldowns and index pacing | 0 / 1 / 2 / 0 | [DQ22](frontend-backend-consistency-questions.md#dq22) | R49 agent | Integrated | 080de69a / 065bb72d | Approved | Pending |
 | [R50](tasks/R50.md) | 2 | Initiative response windows and configuration guidance | 0 / 0 / 1 / 1 | [DQ23](frontend-backend-consistency-questions.md#dq23) | R50 agent | Integrated | 254ad7a2 + aa7760a4 / d499e9fc | Approved | Pending |
 | [R51](tasks/R51.md) | 3 | Applied model capabilities, tools and vector coverage | 0 / 1 / 4 / 0 | — | R51 agent | Integrated | 5cea7420 + a9aceed8 / e2302f54 | Approved | Pending |
-| [R52](tasks/R52.md) | 3 | Concurrent editing and live console synchronization | 0 / 2 / 4 / 2 | — | R52 agent | Integrated | 2044b585 + 082868ab + 57e1dd27 / 588ff0fc | Approved | Pending |
+| [R52](tasks/R52.md) | 3 | Concurrent editing and live console synchronization | 0 / 2 / 4 / 2 | — | R52 agent | Integrated | 2044b585 + 082868ab + 57e1dd27 / 588ff0fc · c5ceee7e / 6e6ad908 | Approved | Pending |
 | [R53](tasks/R53.md) | 3 | Delivery receipts, model input and recovery visibility | 0 / 1 / 2 / 1 | — | R53 agent | Integrated | a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4 / 55419ec4 | Approved | Pending |
 
 ## Finding ledger
@@ -155,7 +155,7 @@ Status: Reviewed · [87fd4bc1](tasks/R47.md#acceptance-review) · Main session �
 
 Apply the two approved policies independently. Change retrieval limits, disable and restore a synthetic entry, permanently remove it, rebuild indexes and reopen. Compare history, automatic recall, tool results, protected rows and UI labels.
 
-Status: Reviewed · [dd3bf996](tasks/R48.md#acceptance-review) · Main session · Verified migration 0029, disable and restore across reopen, original chat retention, exclusion of deleted sources after index rebuild, stale work and independent budgets at obsolete limits 1 and 20. Reviewed the narrow and wide Chromium checks, including the last recoverable entry and revoked access.
+Status: Reviewed · [dd3bf996](tasks/R48.md#acceptance-review) · Main session · Verified migration 0029, disable and restore across reopen, original chat retention, exclusion of deleted sources after index rebuild, stale work and independent budgets at obsolete limits 1 and 20. Reviewed the narrow and wide Chromium checks, including the last recoverable entry and revoked access. The [compatibility re-review](tasks/R48.md#integrated-re-review) retains the original four-row list.
 
 ### J08
 
@@ -187,7 +187,7 @@ Status: Reviewed · [e2302f54](tasks/R51.md#acceptance-review) · Main session �
 
 Keep two clients editing and reading. Interleave a binding and temperature edit, lock change, lost round events, QQ reconnect, shared appearance change and a 2,001-row gap. Check both update modes, a scope change and convergence after idle.
 
-Status: Reviewed · [588ff0fc](tasks/R52.md#acceptance-review) · Main session · Reviewed two-client conflicts and lock-only edits, both cursor modes, 2,000/2,001 rows, resync without disconnect and reconnect with shared appearance. Chromium verified prompt draft preservation. The literal focus scene changes route in preview, with no matching template in the editable catalog.
+Status: Reviewed · [588ff0fc](tasks/R52.md#acceptance-review) · Main session · Reviewed two-client conflicts and lock-only edits, both cursor modes, 2,000/2,001 rows, resync without disconnect and reconnect with shared appearance. Chromium verified prompt draft preservation. The literal focus scene changes route in preview, with no matching template in the editable catalog. [Rechecked the D426 entry deadline](tasks/R52.md#integrated-re-review).
 
 ### J12
 
@@ -199,8 +199,38 @@ Status: Reviewed · [55419ec4](tasks/R53.md#acceptance-review) · Main session �
 
 ## Integrated review
 
-Pending. Record the combined baseline, accepted revisions, focused checks, unresolved findings, latency observations, shared-output checks and D77 conclusion here.
+The main session reviewed FC01–FC38 against `8814e399`, including the shared paths in J01–J12. The task links above contain the source evidence, self-checks and reviewer decisions. All tests used isolated fixtures, fake organs and local transports. No live connector, real model, maintainer data or installed launcher was used.
+
+#### Re-review and reproduction
+
+- An earlier 51-file combined run caught a Web paging regression in R47. Patch `f8a610ee` retained the first-page overflow guarantee and excluded its supplement after an explicit scroll. See [R47](tasks/R47.md#integrated-re-review).
+- R42 split account operations out of the directory without changing caller transactions. R53 added mixed text and sticker receipt evidence. R51 and R52 now discard old coverage results on either model event and leave unopened reports idle.
+- The final selection covered all Python test files changed since the audit, grouped by subsystem. At `66df0faf`, 1,125 service and model cases passed in 23 files. Of 1,125 cases in 42 other files, the legacy memory read failed. At `6c57bdd3`, 62 of 63 cases in ten browser files passed. The remaining test also failed with the original bundle on `8814e399`. R48 and R52 were reopened. The extended knowledge-index read race also passed in a separate 172-case selection.
+- R48 `6790d334` restored the full old-client list including the expired entry. The new editor requests `recoverable_only=true` for the three valid entries. The unchanged four-entry assertion and the new three-entry assertion both passed in the 242-case memory rerun. An additional home-page suite initially counted R52's two global GETs as memory reads. Revision `9aec8f08b` checks the exact two requests and rejects all other traffic. All six cases passed.
+- R52 `c5ceee7e` checks the existing D426 deadline at 450 ms separately from the three-second busy indicator. No production timer changed. All 63 cases across the original ten browser files passed again against the rebuilt package `73bc51184`.
+- **D77 approved at `c4bdc92d6`** after corrections. All 2,319 selected pytest cases across 76 files have passing results across the grouped runs and targeted reruns. Overlapping reruns are counted once. This was a changed-file selection. To reproduce, use `git diff --name-only 8814e399 c4bdc92d6 -- tests`, select the Python test files and run `uv run python -m pytest -q --tb=short` with those paths. Keep the eleven console and browser files serial on the rebuilt bundle. Additional platform checks outside this selection were limited by Windows symlink privileges, a POSIX-only permission check and an unavailable external bundle fixture.
+- All 166 changed Python files passed Ruff checks, formatting and Pyright. All 11 import contracts held. Handbook and OpenAPI export checks passed. The production build passed TypeScript, UI guardrails and all 436 Vitest cases in 81 files. `uv run python scripts/build_console.py --check` rebuilt and compared all 147 release files and the manifest.
+- The separate repository-wide `scripts/check_backend_guardrails.py` check remains red. Its 22 baseline size violations fell to 20 after the account split. No new file crossed a limit. Four already oversized files grew, namely `qq.py` (+5 lines), `conversation_planning.py` (+19), `conversation_recall.py` (+11) and `conversation_round.py` (+1). The navigation class shrank by one method and its file by four lines. No limits were relaxed.
+
+### Timing comparison
+
+Compared `8814e399` (A) with `319734eb` (B) on the same Windows host. The later recovery-filter change affects a console resource query outside this path. Run order ABBA then BAAB. Each run used a cold warm-up followed by six samples per channel, each on a fresh temporary SQLite database. The table gives median / nearest-rank p95 milliseconds for 24 measured samples per version and channel. SQL reads are the observed SELECT and WITH statements over the entire exchange, including the next beat. Values show A → B.
+
+| Input | Admission to first Planner call | Post-thought beat to first send | Confirmation through next beat | SQL reads, range |
+|---|---|---|---|---|
+| Web owner | 37.80 / 111.02 → 35.03 / 60.53 | 11.10 / 25.46 → 10.56 / 19.81 | 33.00 / 130.07 → 32.74 / 59.12 | 51–52 → 48–50 |
+| QQ private | 74.93 / 182.37 → 79.17 / 167.18 | 28.23 / 55.70 → 26.62 / 50.94 | 60.72 / 131.50 → 58.05 / 122.79 | 138–139 → 138–139 |
+| QQ group, 15 mentions | 598.14 / 806.84 → 574.30 / 886.74 | 28.27 / 51.03 → 26.81 / 40.83 | 323.60 / 708.19 → 327.39 / 442.07 | 1,983 → 1,982–1,983 |
+
+The probe used the busy-group fixture with a manual clock, debounce and split replies off, scripted organs, a local channel sink and immediate delivery confirmation. All measured exchanges made two simulated organ calls and sent one reply. Admission includes inserting QQ messages. Group p95 admission increased by about 80 ms and private median admission increased by 4.24 ms. The host was shared with other checks and the small sample has variable tails. These measurements support unchanged call counts and no increase in observed reads. They cannot establish live provider latency or a stable speedup. The high group read count remains an optimization candidate from Round 3.
 
 ## Maintainer observation
 
-Pending implementation. Keep manual observations distinct from offline review. Use disposable examples for owner links, resets and credentials. Observe normal settings activation, real connection indicators, learning eligibility and partial receipts after an ordinary maintainer-controlled restart. Do not induce a live failure to validate the crash banner.
+After an ordinary maintainer-controlled restart of the root `Aureus.exe`, observe the following with disposable examples. Keep in-product acceptance separate from offline review.
+
+- Check owner grants by source and any legacy links needing verification. Check settings marked effective immediately versus pending restart in two tabs. No credential change or global reset is necessary.
+- Confirm ordinary and curated working memory remain active. Disable and restore a disposable entry. Review the permanent removal warning and original-chat guarantee without deleting valuable records.
+- Observe the separate private and group initiative windows, sticker repeat weighting and visible connection indicators. Compare index coverage in both views after a model change.
+- Observe a normal reconnect, timeline catch-up and mixed delivery receipts. Check the request origin against the current viewport. Do not induce an outage or crash.
+
+Round 5 starts with settings clarity and plain Chinese tooltips. Remove redundant choices and expose scope, timing and irreversible consequences directly. Check pointer, keyboard and touch use.

@@ -13,10 +13,11 @@
 
 ## Round 4 frontend and backend consistency
 
-- [Audit](frontend-backend-consistency-audit.md) at `8814e399` covers FC01–FC38. [Tracker and task packets](frontend-backend-consistency-tracker.md) map R42–R53 to evidence, acceptance and 12 proposed joint scenarios. Implementation authorized. Track D77 evidence by finding.
-- [DQ18–DQ23](frontend-backend-consistency-questions.md) approved as D455–D460. Retire only the two working memory switches. Permanent removal preserves original chats and prevents same-source regeneration. Verify legacy data with synthetic fixtures.
-- Round 5 starts with a console-wide settings usability review. Remove unnecessary choices, combine duplicates and add plain-language tooltips. Verify consequences, scope, timing and reversibility with keyboard, pointer and touch.
-- Review owner revocation and partial identity saves first. Preserve independent account links, private originals and D454 file-only limits. Avoid reset-all on real data while FC06 is open. Use synthetic fixtures for all future checks.
+- [Round 4](frontend-backend-consistency-tracker.md#integrated-review) passed D77 on 2026-12-20. R42–R53 cover FC01–FC38 and J01–J12 from [the audit](frontend-backend-consistency-audit.md) at `8814e399`. Integrated revision `c4bdc92d6`, console `73bc51184`. Across grouped runs and reruns, all 2,319 selected pytest cases and 436 Vitest cases passed. The independent package comparison matched all 147 files.
+- [D455–D460](frontend-backend-consistency-questions.md) cover source-specific owner grants, always-on working memory, disable/restore versus permanent removal, the retired generic result cap, sticker weighting and separate initiative windows. Migration 0028 preserves verified sources and flags uncertain external links. Migration 0029 preserves legacy reversible text entries as disabled. Keep the full old-client list independent of the narrower recovery filter. Preserve chats, timeline and source exclusions.
+- [Observation after restart](frontend-backend-consistency-tracker.md#maintainer-observation) is pending. Use disposable examples. No launcher, personal data, remote model or live platform was used. Keep D426's 450 ms reveal deadline distinct from the three-second busy indicator.
+- [Timing](frontend-backend-consistency-tracker.md#timing-comparison) found no added organ calls or increased SQL read counts. Group intake p95 varied and repeated group reads remain costly. The repository structural check still reports 20 pre-existing overruns, down from 22. Do not relax limits.
+- **Round 5 first priority** is console settings clarity. Remove unnecessary choices and combine duplicates. Add plain Chinese tooltips explaining effects, scope, timing and reversibility. Keep destructive consequences visible without hover and verify keyboard, pointer and touch use.
 
 ## Round 3 conversation lifecycle
 
@@ -32,7 +33,7 @@
 
 - D437–D443 record the nine approved choices. [R16–R22](core-audit-tracker.md#decisions) passed D77 at `218265af`. All 2,589 cases passed across 139 selected files with 283 warnings and no skips. See [joint review and reproduction](core-audit-tracker.md#design-implementation-review). D440 narrows the historical argument display under D432. D443 preserves post-adoption delivery under D433.
 - Record live acceptance independently of D77. After restarting the root `Aureus.exe`, check legitimate recall, interruptions and both clear commands using disposable material. Verify that a previous search, older page or completed delegated task cannot bring hidden text back into a new turn. A valid unrelated task should remain usable.
-- R1–R6 still await in-product observation. Retain the QQ empathy, authority, fatigue, receipt, hormone, energy and wake-context checks. Observe window release after a failed chat during diary work, the next active conversation and the recorded task name. No live model or platform was used for review.
+- For any later recheck of R1–R6, retain the QQ empathy, authority, fatigue, receipt, hormone, energy and wake-context checks. Observe window release after a failed chat during diary work, the next active conversation and the recorded task name. No live model or platform was used for review.
 - Optional 3.269 observations include `prefix_tag`, `tools_tag` and `cached_tokens` across speakers, proactive replies, veto rewrites and the non-owner notice. No live hit rate was measured. Keep the separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251 and 3.252.
 
 ## Operational checks for the approved decisions
