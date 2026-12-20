@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from aureus.common import HeartbeatConfig, ManualClock, MemoryConfig
+from aureus.common import HeartbeatConfig, InitiativeConfig, ManualClock, MemoryConfig
 from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,
@@ -654,7 +654,7 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["stop", "reply", "failure", "self_mention"])
+@pytest.mark.parametrize("mode", ["stop", "reply", "failure", "self_mention", "disabled", "recent"])
 async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -> None:
     reply = mode == "reply"
     self_mention = mode == "self_mention"
@@ -671,6 +671,8 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
     )
     assert original is not None
     store.mark_read([original.id])
+    if mode != "recent":
+        clock.advance(timedelta(minutes=90))
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     sent: list[str] = []
     planner_calls: list[OrganRequest] = []
@@ -745,6 +747,7 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
+        initiative=InitiativeConfig(enabled=mode != "disabled"),
     )
 
     async def send(message: OutgoingMessage) -> str:
@@ -786,7 +789,14 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        assert sent == (["react", "at"] if reply else ["react"])
+        blocked = mode in {"disabled", "recent"}
+        assert sent == ([] if blocked else ["react", "at"] if reply else ["react"])
+        await heart.flush_channel_records()
+        assert heart._initiative.state.contacts_today == int(not blocked and mode != "failure")
+        decisions = timeline.query(TimelineQuery(event_type="initiative_considered"))
+        assert len(decisions) == int(not blocked)
+        if decisions:
+            assert decisions[0].metadata["sent"] == (mode != "failure")
         refs = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
         [action] = [
             action
@@ -794,7 +804,9 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
             for action in record.metadata["actions"]
             if action["action"] == "qq_react" and action["status"] != "requested"
         ]
-        assert action["status"] == ("failed" if mode == "failure" else "completed")
+        assert action["status"] == (
+            "rejected" if blocked else "failed" if mode == "failure" else "completed"
+        )
         if mode == "failure":
             assert action["reason"] == failure
         if self_mention:

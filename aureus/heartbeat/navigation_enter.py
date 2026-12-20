@@ -11,6 +11,7 @@ from aureus.heartbeat.boredom_stimulation import EffectiveActivity
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.native_contact import guard_native_contact
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.round_timing import RoundTiming
@@ -145,7 +146,7 @@ async def enter(
         return
     thought_slot.start(
         host,
-        host._conversation._think(job),
+        host._conversation._think(guard_native_contact(host, job, target)),
         name=ENTERED_TASK,
         strategy=job.strategy,
         replying_to=(heard,),

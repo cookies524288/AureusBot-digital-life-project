@@ -568,6 +568,7 @@ class _RoundTrace:
     cleanup_preview: CleanupPreview | None = None
     used_platform_history: bool = False
     timed_chat: PendingChat | None = None
+    native_contact_current: Callable[[], bool] | None = None
     owner_nudge: PendingChat | None = None
     history_stamp: tuple[ConversationKey, int] | None = None
     working_revision: int | None = None
