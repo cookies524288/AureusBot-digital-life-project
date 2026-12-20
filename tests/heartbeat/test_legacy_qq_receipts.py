@@ -2,7 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -133,7 +133,7 @@ def _not_sent(env: Env, rig: Rig, ledger: Mock) -> None:
     ledger.note_interaction.assert_not_awaited()
 
 
-def _sent(env: Env, rig: Rig, ledger: Mock) -> None:
+def _sent(env: Env, rig: Rig, ledger: Mock, confirmed_at: datetime, inbox_order: int) -> None:
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     assert considered.metadata["sent"] is True
     assert considered.metadata["message_id"] == rig.sent[0].timeline_id
@@ -147,7 +147,12 @@ def _sent(env: Env, rig: Rig, ledger: Mock) -> None:
     assert share.metadata["message_id"] == rig.sent[0].timeline_id
     owner = env.people.find("qq", "owner")
     assert owner is not None
-    ledger.note_interaction.assert_awaited_once_with(owner.id, outbound=True)
+    ledger.note_interaction.assert_awaited_once_with(
+        owner.id, outbound=True, at=confirmed_at, inbox_order=inbox_order
+    )
+    first = rig.records(EVENT_REPLY_DELIVERED)[0]
+    assert first.metadata["confirmed_at"] == confirmed_at.isoformat()
+    assert first.metadata["inbox_water"] == inbox_order
     assert rig.heartbeat._initiative.state.contacts_today == 1
 
 
@@ -176,16 +181,20 @@ async def test_legacy_qq_does_not_count_rejection_or_timeout_as_sent(env: Env, r
 async def test_legacy_qq_first_confirmed_part_settles_once(
     env: Env, results: tuple[bool, bool]
 ) -> None:
-    rig, _, ledger = await _outreach(env, split=True)
+    rig, store, ledger = await _outreach(env, split=True)
     _not_sent(env, rig, ledger)
+    first_confirmation = None
     for i, (part, success) in enumerate(zip(rig.sent, results, strict=True)):
         env.clock.advance(timedelta(minutes=1))
+        if success and first_confirmation is None:
+            first_confirmation = env.clock.now(), store.committed_message_id()
         (_confirm if success else _reject)(part)
         _confirm(part)
         _reject(part)
         await rig.heartbeat.flush_channel_records()
         if any(results[: i + 1]):
-            _sent(env, rig, ledger)
+            assert first_confirmation is not None
+            _sent(env, rig, ledger, *first_confirmation)
         else:
             _not_sent(env, rig, ledger)
             if i == 0:
@@ -213,16 +222,19 @@ async def test_legacy_qq_shares_finding_on_first_positive_receipt_in_reverse_ord
     with closing(FindingStore(env.path / "aureus.db", env.clock)) as findings:
         findings.open()
         finding = findings.add(1, "流星雨", "天文", "https://example.test")
-        rig, _, ledger = await _outreach(env, split=True, findings=findings)
+        rig, store, ledger = await _outreach(env, split=True, findings=findings)
         first, second = rig.sent
         assert findings.get(finding.id) == finding
         env.clock.advance(timedelta(minutes=1))
         sent_at = env.clock.now()
+        inbox_order = store.committed_message_id()
         _confirm(second)
+        intervening = store.add(_incoming("other", "between"))
+        assert intervening and intervening.id > inbox_order
         env.clock.advance(timedelta(minutes=1))
         _confirm(first)
         await rig.heartbeat.flush_channel_records()
-        _sent(env, rig, ledger)
+        _sent(env, rig, ledger, sent_at, inbox_order)
         [shared] = rig.records(EVENT_PROACTIVE_SHARED)
         assert shared.metadata["finding_id"] == finding.id
         assert findings.get(finding.id) == replace(
@@ -249,7 +261,7 @@ async def test_legacy_qq_response_starts_at_confirmation(env: Env, mode: str) ->
         assert answer
     env.clock.advance(timedelta(seconds=10))
     await heart.flush_channel_records()
-    _sent(env, rig, ledger)
+    _sent(env, rig, ledger, sent_at, early.id)
     [followup] = env.feedback.pending_dialogue()
     assert heart._initiative.state.pending_since == heart._initiative.state.last_sent_at == sent_at
     heart._submit_inbox([early])
