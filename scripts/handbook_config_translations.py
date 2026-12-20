@@ -424,8 +424,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "qq.allowed_group_id.title": "Allowed QQ Group ID (Optional)",
     "qq.allowed_group_id.hint": (
-        "Set to allow one group and direct messages; leave empty to allow only direct messages "
-        "from the bound user."
+        "Omit to leave group and private chats unrestricted by this setting. When set, allow "
+        "only the specified group, temporary chats from that group and ordinary private chats "
+        "with the owner. Account and test group restrictions still apply."
     ),
     "qq.allowed_group_id.readonly_reason": (
         "This setting can only be changed in the local configuration file."
