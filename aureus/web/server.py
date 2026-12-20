@@ -401,6 +401,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             return state
         active = config_files.runtime.qzone if config_files is not None else QzoneConfig()
         return {
+            "available": False,
             "enabled": active.enabled,
             "connected": False,
             "post_enabled": active.post_enabled,
@@ -418,7 +419,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         return (
             await bridge.run(qq_status, name="qq.status")
             if qq_status is not None
-            else {"enabled": False, "connected": False, "last_error": None}
+            else {"available": False, "enabled": False, "connected": False, "last_error": None}
         )
 
     if request_shutdown is not None:

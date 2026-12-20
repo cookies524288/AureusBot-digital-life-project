@@ -95,3 +95,26 @@ test('人设回读更新共享称呼，不重置会话或缓存', async () => {
   expect(auth.getAuth()).toBe(before)
   expect(queryClient.getQueryData(['chat'])).toEqual(['合成对话'])
 })
+
+test('跨窗口称呼同步保留会话，迟到读取不能覆盖新结果、本地回读或退出', async () => {
+  const status = (pronoun: string) => Response.json({ must_change_password: false, bot_pronoun: pronoun })
+  const fetch = vi.fn().mockResolvedValueOnce(status('Ta'))
+  vi.stubGlobal('fetch', fetch)
+  const auth = await import('./auth')
+  await auth.refreshAuth()
+  const session = auth.getAuth()
+  for (const change of ['event', 'save', 'logout']) {
+    let finish!: (response: Response) => void
+    fetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const slow = auth.refreshBotPronoun()
+    if (change === 'event') {
+      fetch.mockResolvedValueOnce(status('她'))
+      await auth.refreshBotPronoun()
+    } else if (change === 'save') auth.updateBotPronoun('她')
+    else auth.requestLogin()
+    finish(status('他'))
+    await slow
+    expect(auth.getBotPronoun()).toBe(change === 'logout' ? 'Ta' : '她')
+    if (change !== 'logout') expect(auth.getAuth()).toBe(session)
+  }
+})

@@ -85,13 +85,14 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
         rig.close()
 
 
-def test_qzone_status_distinguishes_enabled_and_disconnected(tmp_path: Path) -> None:
+def test_qzone_status_distinguishes_enabled_and_unavailable(tmp_path: Path) -> None:
     rig = ConfigRig(tmp_path, runtime=RuntimeConfig(qzone=QzoneConfig()))
     try:
         rig.log_in()
         response = rig.client.get("/api/qzone/status")
         assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
         assert response.json() == {
+            "available": False,
             "enabled": True,
             "connected": False,
             "post_enabled": True,

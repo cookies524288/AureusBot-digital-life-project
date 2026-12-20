@@ -1,9 +1,11 @@
 import { queryOptions } from '@tanstack/react-query'
 
+import { queryKeys, platformStatusRefresh, platformStatusSignal } from '../../lib/query'
 import { apiData } from '../../lib/api'
 import { formatRecordTime } from '../timeline-data'
 
 interface QzoneStatus {
+  available?: boolean
   enabled: boolean
   connected: boolean
   post_enabled: boolean
@@ -20,8 +22,9 @@ interface QzoneStatus {
 }
 
 export const qzoneStatusOptions = queryOptions({
-  queryKey: ['qzone', 'status'],
-  queryFn: ({ signal }) => apiData<QzoneStatus>('/api/qzone/status', { signal }),
+  ...platformStatusRefresh,
+  queryKey: queryKeys.qzoneStatus,
+  queryFn: ({ signal }) => apiData<QzoneStatus>('/api/qzone/status', { signal: platformStatusSignal(signal) }),
 })
 
 function SpaceTime({ value }: { value: string | null }) {
@@ -30,6 +33,7 @@ function SpaceTime({ value }: { value: string | null }) {
 }
 
 export function QzoneStatusPanel({ status }: { status: QzoneStatus }) {
+  if (status.enabled && status.available === false) return <p role="status">暂时无法获取 QQ 空间实时状态</p>
   return <>
     <p>{status.enabled ? (status.connected ? '已连接' : '等待 QQ 连接') : '未启用'}</p>
     <p>浏览冷却 {status.browse_cooldown_seconds} 秒</p>

@@ -51,6 +51,24 @@ test('公开首屏等待有序样式加载并在单模式切换时复位图标�
   expect(getIconOverride('home')?.src).toBe('/themes/sample/home.png?revision=one')
   expect(currentMotionPreset('route-enter')).toBe('instant')
 
+  const { refreshThemePack, reportThemePackReadFailure } = await import('./theme-pack')
+  let finish!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn()
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce(Response.json({ ...pack, revision: 'two' }))
+    .mockResolvedValueOnce(Response.json({}, { status: 500 })))
+  const slow = refreshThemePack()
+  const recent = refreshThemePack()
+  await vi.waitFor(() => expect(styles.size).toBe(4))
+  for (const node of styles) node.onload?.(new Event('load'))
+  await recent
+  finish(Response.json(pack))
+  await slow
+  await refreshThemePack().catch(reportThemePackReadFailure)
+  expect([...styles].map(node => node.media)).toEqual(['all', 'all'])
+  expect([...styles].every(node => node.href.endsWith('?revision=two'))).toBe(true)
+  expect(getIconOverride('home')?.src).toBe('/themes/sample/home.png?revision=two')
+
   applyTheme('dark')
   await vi.waitFor(() => expect(styles.size).toBe(0))
   expect(getIconOverride('home')).toBeUndefined()

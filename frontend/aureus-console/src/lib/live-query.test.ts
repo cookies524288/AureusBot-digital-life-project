@@ -50,6 +50,10 @@ test('重连刷新活动控制台数据，保留禁用的草稿并让非活动�
 test.each([
   ['people', ['memory', 'profiles', { page: 0 }]],
   ['keys', ['models', 'config']],
+  ['organs', ['prompts', 'catalog']],
+  ['models', ['prompts', 'catalog']],
+  ['theme-packs', ['theme-packs']],
+  ['config', queryKeys.qzoneStatus],
 ] as const)('%s 事件补读真实依赖数据并合并重复通知', async (section, key) => {
   const state = watch(key, '旧内容')
   const updates = createLiveQueryUpdates(state.client)
@@ -120,3 +124,26 @@ test.each(['viewport', 'inbox', 'round', 'timeline'] as const)('%s 通知会刷�
   expect(state.client.getQueryData(key)).toBe('新大厅或会话上下文')
   updates.stop(); state.stop()
 })
+
+test.each([queryKeys.qqStatus, queryKeys.qzoneStatus, ['theme-packs']].map(key => ({ key })))(
+  '重同步刷新 $key，可见时才读取积压事件', async ({ key }) => {
+    const state = watch(key, '旧内容')
+    const updates = createLiveQueryUpdates(state.client)
+    Object.assign(document, { hidden: true })
+    state.write('新内容')
+    updates.onEvent({ type: 'event', topic: 'resync' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(state.read).not.toHaveBeenCalled()
+    Object.assign(document, { hidden: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(250)
+    expect(state.client.getQueryData(key)).toBe('新内容')
+    if (key[0] !== 'theme-packs') {
+      state.write('回执已更新')
+      updates.onEvent({ type: 'event', topic: 'timeline', data: { event_type: 'qzone_action' } })
+      await vi.advanceTimersByTimeAsync(250)
+      expect(state.client.getQueryData(key)).toBe('回执已更新')
+    }
+    updates.stop(); state.stop()
+  },
+)
