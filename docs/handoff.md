@@ -11,6 +11,13 @@
 - The [follow-up ledger](core-audit-tracker.md#follow-up-ledger) covers R7–R15 through `4aebd15b`. Preserve shared memory, the non-disclosure reminder and original task audit under D432. Both D433 clear commands retain audit originals. Revalidate selected evidence through draft adoption. An approved exchange can still read its result without creating an independent copy in tool activity.
 - At `018f6904`, all **1,992** selected cases passed in one run across 135 files, including synthetic OneBot loopback and the fixed public bundle reference. No skips or exclusions. All 84 changed Python files passed Ruff and Pyright. The 11 import contracts, handbook export and document checks passed. See [reproduction and results](core-audit-tracker.md#integrated-follow-up-review). GitHub automatic checks were skipped by configuration.
 
+## Round 4 frontend and backend consistency
+
+- [Audit](frontend-backend-consistency-audit.md) at `8814e399` covers FC01–FC38. [Tracker and task packets](frontend-backend-consistency-tracker.md) map R42–R53 to evidence, acceptance and 12 proposed joint scenarios. Implementation authorized. Track D77 evidence by finding.
+- [DQ18–DQ23](frontend-backend-consistency-questions.md) approved as D455–D460. Retire only the two working memory switches. Permanent removal preserves original chats and prevents same-source regeneration. Verify legacy data with synthetic fixtures.
+- Round 5 starts with a console-wide settings usability review. Remove unnecessary choices, combine duplicates and add plain-language tooltips. Verify consequences, scope, timing and reversibility with keyboard, pointer and touch.
+- Review owner revocation and partial identity saves first. Preserve independent account links, private originals and D454 file-only limits. Avoid reset-all on real data while FC06 is open. Use synthetic fixtures for all future checks.
+
 ## Round 3 conversation lifecycle
 
 - [Audit](conversation-lifecycle-audit.md) baseline b5ae91c3. R32–R41 passed D77, including the R36 re-review. At ccaf6ccc all 1,692 selected offline cases passed. The console passed 399 cases. [Tracker](conversation-lifecycle-tracker.md#integrated-review) records task decisions, findings, merged revisions, joint checks and timing. See the [handbook](handbook/README.md) for updated contracts.

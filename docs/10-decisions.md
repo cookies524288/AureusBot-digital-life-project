@@ -8,6 +8,12 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| DQ18 · Source-specific owner grants | D455 | [R42](tasks/R42.md) |
+| DQ19 · Always-on working memory | D456 | [R47](tasks/R47.md) |
+| DQ20 · Disable or permanently remove selected memories | D457 | [R48](tasks/R48.md) |
+| DQ21 · Retire memory.max_results | D458 | [R48](tasks/R48.md) |
+| DQ22 · Time-based sticker repeat suppression | D459 | [R49](tasks/R49.md) |
+| DQ23 · Separate private and group response windows | D460 | [R50](tasks/R50.md) |
 | DQ16 · Protect owner input during priority overflow | D453 | [R33](tasks/R33.md) |
 | DQ17 · Budget each complete planning request | D454 | [R41](tasks/R41.md) |
 | QQ merged forwards in bot context | D452 | [R32](tasks/R32.md) |
@@ -339,3 +345,27 @@ This refines D145 because a cursor can advance past an unseen owner message duri
 ### D454 · DQ17 · Budget each complete planning request (2026-12-20)
 
 History trimming alone misses viewport content and later tool exchanges. A cumulative allowance would penalize later decisions. Estimate the complete assembled input at each Planner dispatch, including tools, dynamic state, pages, briefs and prior exchanges. Apply the same per-request policy independently to delegated planning. Protect identity, rules, current input, legal targets and evidence needed for the decision. Deduplicate first, shorten older pages and low-relevance background, and provide marked, resumable previews of long tool results. Preserve D434 prefixes, coherent tool pairs, original evidence and D452 boundaries. Treat planner_context_max_tokens (default 12,000) as a target. Record the reason when essentials alone exceed it. Respect the actual available model input window after output reservation. Split oversized bodies into explicitly marked readable parts at that boundary. Never silently discard the question. Reuse estimates and avoid additional model calls on normal turns. See [R41](tasks/R41.md).
+
+### D455 · DQ18 · Source-specific owner grants (2026-12-20)
+
+A manual edit must neither leave stale trust nor revoke separate verification. Track profile, verified and internal grants independently. Revoke a removed source immediately and at startup. Show effective sources, support explicit complete external revocation and let the owner review uncertain legacy links without granting unproven privileges. Preserve contacts, history and internal access. Validate competing ownership before persistence, including concurrent edits. No partial file, directory, version or live changes. See [R42](tasks/R42.md).
+
+### D456 · DQ19 · Always-on working memory (2026-12-20)
+
+The two switches produced inconsistent public drafts and stalled local learning. Retire only heartbeat.working_memory_enabled and heartbeat.focus_working_memory_enabled. Accept all legacy values as obsolete, disclose changed behavior, and always run ordinary and curated working memory. Enforce current exclusion revisions before adoption across chat, lobby and Qzone. Preserve learning and source permissions, historical material, capacity settings, and all independent long-term memory controls. See [R47](tasks/R47.md).
+
+### D457 · DQ20 · Disable or permanently remove selected memories (2026-12-20)
+
+Replace the ambiguous removal switch with explicit disable, restore and permanent removal actions. Disable retains content without recall. Upgrade old reversible removals to disabled without data loss. Require a distinct, confirmed destructive intent, including batch counts and plain tooltips. Legacy reversible requests must never delete. Delete selected memory content, edits and retrieval copies irreversibly, retaining only necessary exclusion identifiers to prevent the same source rebuilding it. Preserve append-only chat, timeline and audit originals, protected entries and independent unselected records. Recheck stale work. A new independent source remains eligible. See [R48](tasks/R48.md).
+
+### D458 · DQ21 · Retire memory.max_results (2026-12-20)
+
+No active retrieval path uses this limit. Remove it from the schema, console and examples. Load old files compatibly without changing automatic, explicit, profile, character or exploration limits. See [R48](tasks/R48.md).
+
+### D459 · DQ22 · Time-based sticker repeat suppression (2026-12-20)
+
+A single suitable image may still win. Describe the existing per-image cross-session weight reduction accurately. Count only successful sends. Zero disables the timed factor only. Retain recent-use diversity, independent follow-up and duel limits and legacy compatibility. See [R49](tasks/R49.md).
+
+### D460 · DQ23 · Separate private and group response windows (2026-12-20)
+
+Different conversation rhythms need separate tuning. Keep initiative.answer_window_hours for private contacts and add initiative.group_answer_window_hours with the same bounds. Both default to six hours. Preserve private overrides and prior six-hour group behavior. Persist the effective window at send time for new contacts. Recover using original send time and first eligible incoming message, strictly before expiry. Use the prior private setting or group six hours for legacy pending records lacking a snapshot. Never resettle completed contacts. Preserve response eligibility and D437 cooldowns. See [R50](tasks/R50.md).
