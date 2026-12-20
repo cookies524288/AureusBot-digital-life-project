@@ -42,7 +42,7 @@ Each link opens the original evidence and acceptance criteria. A dash means no e
 | [M02](core-audit.md#m02) | [R5](tasks/R5.md) | M02.1–2 | `15ddba69` | Approved | `38336966` | Pending |
 | [M03](core-audit.md#m03) | [R4](tasks/R4.md) | M03.1–3 | `648f760a` | Approved | `8ff4fc28` | Pending |
 | [M04](core-audit.md#m04) | [R4](tasks/R4.md) | M04.1–3 | `541346d6` | Approved | `8ff4fc28` | Pending |
-| [M05](core-audit.md#m05) | [R16](tasks/R16.md) | M05.1–2 | — | Assigned | — | — |
+| [M05](core-audit.md#m05) | [R16](tasks/R16.md) | M05.1–2 | — | Approved | `32bb821a` | Pending observation |
 | [M06](core-audit.md#m06) | [R4](tasks/R4.md) | M06.1–3 | `2e569f29` | Approved | `8ff4fc28` | Pending |
 
 ## Follow-up ledger
@@ -67,7 +67,7 @@ The maintainer approved DQ01–DQ09 on 2026-12-20. D437–D443 govern these pack
 
 | Decision | Task | Approved rule | D77 | Reviewed revision |
 |---|---|---|---|---|
-| DQ01 · D437 | [R16](tasks/R16.md) | The lobby decides when to explore or enter. Only a genuine pending incoming message qualifies as a reply. Gate unsolicited speech from every route before dispatch and account once on first confirmed delivery. Retire the separate legacy group trigger because it cannot supply a valid reason. Preserve the private route, browsing and reply permissions. | Planned | — |
+| DQ01 · D437 | [R16](tasks/R16.md) | The lobby decides when to explore or enter. Only a genuine pending incoming message qualifies as a reply. Gate unsolicited speech from every route before dispatch and account once on first confirmed delivery. Retire the separate legacy group trigger because it cannot supply a valid reason. Preserve the private route, browsing and reply permissions. | Approved | `32bb821a` |
 | DQ03 · D438 | [R17](tasks/R17.md) | A diary is optional context. Each mutable persona proposal must have independently eligible, relevant evidence still valid at adoption. A mixed diary may describe events from ineligible sources. An unrelated identifier cannot authorize a change. | Approved | `e326fc32` |
 | DQ04 · D439 | [R18](tasks/R18.md) | Disabling a hormone stops new stimuli. Existing mood effects decay naturally over elapsed time. Restore the full eight-half-life window so traffic volume cannot change mood or caution after restart. Preserve D436 temporary empathy eligibility. | Approved | `46db8be1` |
 | DQ06/DQ07 · D440 | [R19](tasks/R19.md) | Amend D432 for model-visible history. Preserve the original audit and actual execution arguments. Show only action, status and necessary safe structured fields on later reads. Exclude unverifiable historical tool copies and affected rolling summaries from prompts and further compaction. This limits repeated disclosure without isolating sessions. | Approved | `90e77e7b` |
