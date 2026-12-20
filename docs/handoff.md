@@ -10,7 +10,7 @@
 
 ## Implementation and acceptance
 
-- D437–D443 record the nine approved choices. [R16–R20 and R22](core-audit-tracker.md#decisions) passed D77. R21 follows R20 and is in progress. D440 narrows the historical argument display under D432. D443 preserves post-adoption delivery under D433.
+- D437–D443 record the nine approved choices. [R16–R22](core-audit-tracker.md#decisions) passed D77 at `218265af`. All 2,589 cases passed across 139 selected files with 283 warnings and no skips. See [joint review and reproduction](core-audit-tracker.md#design-implementation-review). D440 narrows the historical argument display under D432. D443 preserves post-adoption delivery under D433.
 - Record live acceptance independently of D77. After restarting the root `Aureus.exe`, check legitimate recall, interruptions and both clear commands using disposable material. Verify that a previous search, older page or completed delegated task cannot bring hidden text back into a new turn. A valid unrelated task should remain usable.
 - R1–R6 still await in-product observation. Retain the QQ empathy, authority, fatigue, receipt, hormone, energy and wake-context checks. Observe window release after a failed chat during diary work, the next active conversation and the recorded task name. No live model or platform was used for review.
 - Optional 3.269 observations include `prefix_tag`, `tools_tag` and `cached_tokens` across speakers, proactive replies, veto rewrites and the non-owner notice. No live hit rate was measured. Keep the separate pending observations for 3.254–3.256, 3.247, 3.248, 3.251 and 3.252.
@@ -21,6 +21,7 @@
 - Observe the mood and caution after restart. Pre-D439 histories cannot reconstruct which threshold was crossed last inside the hysteresis band. A diary can provide context only. Evidence support requires the judge even when immutable conflict checks are off.
 - Keep the private audit. Check that later prompts omit quoted search and task text while current authorized tools can still read their results. Already adopted replies may still deliver quoted material after memory edits. Explicit clearing still cancels unsent parts.
 - Check idle daytime consolidation, one hour between successful daytime batches across restart and normal night processing. Incoming messages take priority. Background work may use additional optional model calls.
+- After a minute of uptime, observe reflection on new authorized experience during a fully idle beat. The defaults are a 24-hour lookback, four hours between attempts and three calls per day starting at 04:00. A started call consumes its allowance and material even on failure or interruption. Scans and preflight denials consume neither. Check that a fresh note appears in context and that withdrawn originals invalidate it. Diary timing is unchanged.
 
 ## Deferred work and pitfalls
 

@@ -72,7 +72,7 @@ The maintainer approved DQ01–DQ09 on 2026-12-20. D437–D443 govern these pack
 | DQ04 · D439 | [R18](tasks/R18.md) | Disabling a hormone stops new stimuli. Existing mood effects decay naturally over elapsed time. Restore the full eight-half-life window so traffic volume cannot change mood or caution after restart. Preserve D436 temporary empathy eligibility. | Approved | `46db8be1` |
 | DQ06/DQ07 · D440 | [R19](tasks/R19.md) | Amend D432 for model-visible history. Preserve the original audit and actual execution arguments. Show only action, status and necessary safe structured fields on later reads. Exclude unverifiable historical tool copies and affected rolling summaries from prompts and further compaction. This limits repeated disclosure without isolating sessions. | Approved | `90e77e7b`, `72610569` |
 | DQ09 · D441 | [R20](tasks/R20.md) | Keep normal night processing and allow one idle daytime batch at a time. After a successful daytime commit, wait at least one elapsed hour before the next daytime batch across restarts. This supports machines switched off at night. A completed batch creates candidate material without invoking reflection. | Approved | `2a1af4b8` |
-| DQ02 · D442 | [R21](tasks/R21.md) | An idle Aureus may reflect on new eligible experience at any hour. Do not depend on diary completion or a night session. Count actual reflection organ calls, including unsuccessful calls, across restart. Avoid invented offline activity, daily catch-up and self-triggered work. | Planned | — |
+| DQ02 · D442 | [R21](tasks/R21.md) | An idle Aureus may reflect on new eligible experience at any hour. Do not depend on diary completion or a night session. Count actual reflection organ calls, including unsuccessful calls, across restart. Avoid invented offline activity, daily catch-up and self-triggered work. | Approved | `a282e3db` |
 | DQ05/DQ08 · D443 | [R22](tasks/R22.md) | Keep confidence indirect through expectation error and mood. Adoption makes a reply an independent action. Recheck selected memory until adoption. Its later change alone does not cancel a queued first part or later parts. This preserves the approved delivery contract while retaining D433 controls. | Approved | `c1d8df85` |
 
 ### Design implementation review
@@ -80,6 +80,84 @@ The maintainer approved DQ01–DQ09 on 2026-12-20. D437–D443 govern these pack
 At `8f10351c` R1–R15 were complete and M05 was held. The [implementation contracts](10-decisions.md#d437--dq01--autonomous-speech-and-m05-2026-12-20) were committed in `b86c9418` before implementation. Each packet records its own D77 evidence. R17 and R18 entered the integration branch at `fdf1aa99` and `a7ce1fd5`. R19 followed at `95ea573f` and its test-only correction at `29d6b697`. R16 was reviewed in two increments, with final approval at `94683ee5`. R20 passed at `bb7fa442` before R21 began. R22 passed at `48844756` without production changes.
 
 The pre-implementation comparison passed 1,617 tests with five obsolete tool-catalog assertions. A separate comparison exposed two private-send cases that read the result before platform acknowledgment. R19 retained the exact catalog assertions under the D297 and D339 capability rules. R16 verified actual owner binding and delivery in the QQ loopback. In the six-packet integration, three maintenance or deadline tests failed because their pauses still matched the former activity kind. R19 corrected the instrumentation without changing the expected outcomes.
+
+The first R21 integration at `140d1c28` passed 2,568 cases and failed 12. After `702e4259`, `f412032a` added sharing checks and excluded share receipts as fresh experiences. The same 12 failures reproduced at `6fbbefbc` after the implementation review at `70dbeb39`. Starting a reflection during startup or while collecting a completed thought displaced existing idle work. The review also found incomplete channel and local account checks. At `a282e3db`, R21 waits one minute after startup and requires a fully idle beat. It rechecks the route and ownership of originals. The three failing regression files are unchanged.
+
+D77 approved R16–R22 at `218265af`. All 2,589 cases passed across 139 selected files with 283 warnings and no skips. Ruff lint, formatting and Pyright passed on all 109 changed Python files. All 11 import contracts passed. The run used synthetic data, simulated organs and local OneBot traffic. Live observation remains with the maintainer.
+
+<details>
+<summary>Reproduce the 139-file R16–R22 selection on Windows with an existing development environment</summary>
+
+```powershell
+$files = @(
+    'tests/agenda/test_open_loops.py'
+    'tests/body/test_energy.py'
+    'tests/channels/test_qq_test_group.py'
+    @(
+        'budget_calendar', 'config_metadata', 'config'
+    ) | ForEach-Object { "tests/common/test_$_.py" }
+    @(
+        'model_runtime', 'runtime_feedback'
+    ) | ForEach-Object { "tests/core/test_$_.py" }
+    @(
+        'dialogue_feedback', 'simulation', 'store'
+    ) | ForEach-Object { "tests/feedback/test_$_.py" }
+    @(
+        'adopted_recall', 'agenda_flow', 'autonomous_inbox', 'autonomous_reflection',
+        'boredom_drive', 'chat_capabilities', 'chat_window_clear', 'confidence_effects',
+        'consolidation_gates', 'consolidation_progress', 'conversation_preference',
+        'coordinators_isolation', 'cortisol', 'daytime_consolidation', 'delegated_history_clear',
+        'delegated_recall', 'dialogue_feedback_failures', 'dialogue_receipts', 'diary_flow',
+        'draft_recall', 'empathy_flow', 'empathy_inbox', 'exploration_flow', 'feedback_hormones',
+        'focus_lifecycle', 'focus_memory_store', 'focus_working_memory', 'heuristic_impression',
+        'hormone_switches', 'hormones_acceptance', 'hormones_behavior', 'hormones_flow',
+        'image_note_context', 'imported_association_material', 'impulse_arbiter',
+        'initiative_flow', 'initiative_inbox_recovery', 'initiative_lobby', 'initiative_parse',
+        'initiative_recovery', 'initiative_rules', 'initiative_unhanded', 'legacy_qq_receipts',
+        'lobby_release_h05', 'main_loop', 'maintainer_commands', 'memory_clear', 'memory_summary',
+        'mood_flow', 'mood_recovery', 'navigation_activity', 'navigation_continuation',
+        'nightly_material', 'nightly_reflection', 'persona_growth_flow', 'persona_growth_rules',
+        'persona_growth_upgrade', 'planner_arguments', 'planner_navigation', 'planner_slimming',
+        'planner_tool_loop', 'planner_tools', 'planning_flow', 'platform_history_tools',
+        'proactive_entry_identity', 'proactive_multitarget', 'profile_refresh',
+        'prompt_cache_ordering', 'prompt_cache_stability', 'qq_native_actions',
+        'qzone_idle_replay', 'recall_continuation', 'recall_flow', 'recall_integrity',
+        'reply_outbox', 'reply_reconciliation', 'reply_robustness', 'reply_splitting', 'residence',
+        'rolling_summary_recovery', 'round_gateway_timing', 'self_observation_h08',
+        'sleep_working_memory', 'social_ledger_integration', 'subagent_manager', 'subagent',
+        'summary_lookup_work', 'thought_deadline', 'thought_slot', 'tool_history_projection',
+        'unified_lobby_wakeup', 'web_memory_summary', 'working_memory'
+    ) | ForEach-Object { "tests/heartbeat/test_$_.py" }
+    @(
+        'effects', 'empathy', 'hormones', 'state'
+    ) | ForEach-Object { "tests/hormones/test_$_.py" }
+    'tests/lab/test_energy.py'
+    @(
+        'diary_book', 'history', 'memory_correction_and_reinforcement', 'memory_index',
+        'message_boundary'
+    ) | ForEach-Object { "tests/memory/test_$_.py" }
+    'tests/monitor/test_hormone_curves.py'
+    'tests/mood/test_mood.py'
+    @(
+        'prompt_cache_transport', 'topology'
+    ) | ForEach-Object { "tests/organs/test_$_.py" }
+    'tests/safety/test_gateway.py'
+    @(
+        'export_handbook', 'expression_vector_runtime', 'inbox_timeline_delivery',
+        'initiative_runtime', 'persona_growth_runtime', 'roleplay_mode', 'stale_message_handling',
+        'timeline_slimming_and_focus_memory'
+    ) | ForEach-Object { "tests/test_$_.py" }
+    @(
+        'chat_receipts', 'config_api', 'config_defaults', 'inbox_retention',
+        'memory_correction_api', 'overview_idle_choices', 'overview_vital_signs',
+        'planner_tools_api', 'prompt_api', 'prompt_http_integration', 'session_settings_api',
+        'timeline_api'
+    ) | ForEach-Object { "tests/web/test_$_.py" }
+)
+uv run --offline --no-sync python -m pytest -q --disable-warnings --tb=short -rs --show-capture=no @files
+```
+
+</details>
 
 ## Cross-session procedure
 
