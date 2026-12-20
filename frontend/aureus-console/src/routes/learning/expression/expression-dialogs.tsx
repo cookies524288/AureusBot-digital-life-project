@@ -134,7 +134,7 @@ export function ClusterGrantDialog({ entry, close }: { entry: Expression; close:
   </>}>
     <Stack>
       <p>{entry.situation} · {entry.style}</p>
-      <p>授权只控制在控制台展示簇详情。撤回后仍可用于回复。按簇召回时，每个相关簇随机选一条可用表达。</p>
+      <p>授权仅控制详情展示，不影响回复。每簇随机选一条可用表达。</p>
       {model.grant.isPending && <NoticeSurface>正在读取展示授权…</NoticeSurface>}
       {grant?.enabled === false && <NoticeSurface>当前未接入表达方式簇展示授权。</NoticeSurface>}
       {grant?.enabled && <NoticeSurface>{grant.granted ? '已允许在表达方式簇中展示。'

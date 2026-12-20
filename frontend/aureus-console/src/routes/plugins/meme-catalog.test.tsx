@@ -13,7 +13,8 @@ test('词库首次安装、已下载版本及更新错误使用服务端状态',
   const lookup = ['config', 'runtime']
   client.setQueryData(lookup, { config: { heartbeat: { chat_meme_lookup_enabled: true } } })
   const disabled = render()
-  expect(disabled).toContain('开关条件未满足')
+  expect(disabled).toContain('需开启通用查询和上游词库')
+  expect(disabled).toContain('href="/config?focus=heartbeat.chat_meme_lookup_enabled"')
   expect(disabled).toContain('保留已下载词条')
   expect(disabled).toContain('尚未下载')
   expect(disabled).toContain('下载词库')
@@ -25,7 +26,7 @@ test('词库首次安装、已下载版本及更新错误使用服务端状态',
   client.setQueryData(lookup, { config: { heartbeat: { chat_meme_lookup_enabled: true } },
     pending_runtime: { 'heartbeat.chat_meme_lookup_enabled': false } })
   expect(render()).toContain('运行中已关')
-  expect(render()).toContain('开关条件未满足')
+  expect(render()).toContain('需开启通用查询和上游词库')
   expect(installed).toContain('旧版本')
   expect(installed).toContain('上游测试源')
   expect(installed).toContain('立即更新')

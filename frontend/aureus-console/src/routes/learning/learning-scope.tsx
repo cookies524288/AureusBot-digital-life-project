@@ -61,7 +61,7 @@ function SessionLearningSwitch({ scope, enabled }: { scope: string; enabled: boo
     </Inline>
     {save.isSuccess && save.data.learning_enabled === enabled && <Button type="button" size="sm"
       disabled={busy} onClick={() => save.mutate(!enabled)}>撤销学习授权变更</Button>}
-    <span>关闭只停止从本会话学习新内容，已学条目仍可跨会话使用。</span>
+    <span>关闭后，已学内容仍可跨会话使用。</span>
     {save.error && <NoticeSurface tone="danger">{learningError(save.error)}</NoticeSurface>}
   </>
 }

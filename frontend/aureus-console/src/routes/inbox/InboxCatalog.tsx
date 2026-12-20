@@ -129,7 +129,6 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
     {(missingSelection || selectionLost) && <p role="status">原来的平台会话已不存在，已返回平台桌面。</p>}
     {catalog && showing === 'desktop' && <>
       <div className="inbox-catalog-tiles">
-        <p>点击 QQ 进入会话。可用「QQ 设置」按钮，也可右键或长按 QQ。</p>
         <Button type="button" aria-label="进入 QQ 会话" title="右键或长按打开平台设置" aria-description="右键或长按打开平台设置" onClick={platformClick}
           onPointerDown={event => {
             configured.current = false

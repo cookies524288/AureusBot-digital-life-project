@@ -23,7 +23,7 @@ function JargonEditor({ browser, item }: { browser: JargonBrowser; item?: Jargon
     <Field label="含义"><Textarea maxLength={160} rows={3} value={meaning} disabled={browser.busy}
       onChange={event => setMeaning(event.currentTarget.value)} /></Field>
     {!item && <>
-      <Field label="聊天来源（可选）" description="来源用于管理和去重，符合条件的黑话可跨会话使用。"><Select value={source} disabled={browser.busy} onChange={event => setSource(event.currentTarget.value)}>
+      <Field label="聊天来源（可选）" description="仅用于管理和去重，可跨会话使用。"><Select value={source} disabled={browser.busy} onChange={event => setSource(event.currentTarget.value)}>
         <option value="">共享资料</option><ChatOptions chats={browser.chats.data?.data ?? []} />
       </Select></Field>
       {browser.chats.error && <NoticeSurface tone="danger">{learningError(browser.chats.error)}</NoticeSurface>}
@@ -77,7 +77,7 @@ function ImportJargons({ browser }: { browser: JargonBrowser }) {
     <Field label="黑话 JSON 文件"><FilePicker accept=".json,application/json" disabled={busy}
       onChange={event => { setFile(event.currentTarget.files?.[0]); setError('') }} /></Field>
     <label><Input type="checkbox" checked={global} disabled={busy} onChange={event => setGlobal(event.currentTarget.checked)} />不标注来源</label>
-    <p>聊天来源仅用于管理和去重，符合条件的黑话可跨会话使用。</p>
+    <p>来源仅用于管理和去重，可跨会话使用。</p>
     {!global && <Field label="来源聊天" description="可选多个聊天。"><Select multiple value={sources} disabled={busy}
       onChange={event => setSources(Array.from(event.currentTarget.selectedOptions, option => option.value))}>
       <ChatOptions chats={browser.chats.data?.data ?? []} />

@@ -67,7 +67,6 @@ export default function LearningOverview() {
       <Inline gap="sm" justify="between" className="learning-toolbar">
         <div className="learning-section-head">
           <h2>文本学习</h2>
-          <p>粘贴聊天记录或文章，提取出可用的表达方式或黑话，确认后导入对应列表。</p>
         </div>
         <ButtonGroup aria-label="学习类型">
           {Object.entries(learningKinds).map(([value, label]) => <Button key={value} size="sm"
@@ -75,9 +74,8 @@ export default function LearningOverview() {
             onClick={() => update(search => search.set('learningKind', value), true)}>{label}</Button>)}
         </ButtonGroup>
       </Inline>
-      <p>提取和重试会把每段原文发给总结模型（summarizer），可能发送到外部并产生费用。
-        可能的服务商：{providers.size && !models.isError ? [...providers].join('、') : '暂无法确认，请先查看模型分工'}。
-        每段发起一次提取，模型重试可能增加调用。{active.task.chunks.length > 0 &&
+      <p>提取和重试会将原文逐段发给总结模型，可能外传并产生费用。
+        可能的服务商：{providers.size && !models.isError ? [...providers].join('、') : '暂无法确认'}。每段一次，重试另计。{active.task.chunks.length > 0 &&
           `未处理 ${active.task.states.filter(item => item.status === 'pending').length} 段，可重试 ${active.failed.length} 段。`}</p>
       {other.task.chunks.length > 0 && <Inline>
         <span role="status">{learningKinds[other.kind]} · 已处理 {other.succeeded + other.failed.length} / {other.task.chunks.length} 段

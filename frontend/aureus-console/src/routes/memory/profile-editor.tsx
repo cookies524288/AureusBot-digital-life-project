@@ -67,7 +67,6 @@ function ProfileDetails({ item, choose }: { item: ProfileEntry; choose: (mode: M
     ]} />
     {item.can_edit_aliases && <div className="console-profile-actions">
       <Button type="button" onClick={() => choose('maintenance')}>检修画像</Button>
-      <p>别名、正文与证据在此一起预览、应用和撤销。自动画像草稿请到人际页审核。</p>
     </div>}
   </>
 }
@@ -83,7 +82,7 @@ function ReplyEligibility() {
   const content = read('profile_content_maintenance_in_reply_enabled')
   if (history === false) return <p>回复参考人物资料已关闭。本地检修记录仍会保留。</p>
   if ([history, aliases, content].some(value => typeof value !== 'boolean')) return <p>暂时无法确认回复是否使用本地修订。</p>
-  return <p>当前回复检索{aliases ? '可使用本地别名' : '不使用本地别名'}，{content ? '可参考本地正文和证据' : '不使用本地正文和证据'}。仍需符合对话人物与可见范围。</p>
+  return <p>回复时{aliases ? '可使用本地别名' : '不使用本地别名'}，{content ? '可参考本地正文和证据' : '不使用本地正文和证据'}。</p>
 }
 
 interface EditorProps { item: Profile; run: Run; busy: boolean; changed: () => void; notify: (text: string) => void }

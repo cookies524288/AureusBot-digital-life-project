@@ -121,16 +121,10 @@ export default function PromptsPage() {
   }
 
   return <section className="prompts-page" aria-labelledby="prompts-title">
-    <PageHeader headingId="prompts-title" title="高级提示词模板" subtitle="这里编辑器官使用的提示词片段。手动保存后，下一次组装请求就会使用新内容。" actions={
+    <PageHeader headingId="prompts-title" title="高级提示词模板" actions={
       receipt || catalog.error
         ? <Button size="sm" disabled={busy || catalog.isFetching} onClick={() => void run()}>重新读取提示词</Button>
         : <IconButton icon="refresh" label="刷新提示词" disabled={busy || catalog.isFetching} onClick={() => void run()} />} />
-    <details className="prompts-muted">
-      <summary>人设、发言规则和单个会话的要求在哪里改？</summary>
-      <p>身份和性格在「人设」修改。按场景约束说话方式，请到「设置 → 聊天与回复 → 发言规则与文字整理」。</p>
-      <p>只对一个会话生效的要求在「平台 → 会话设置」修改。人工固定提示词只能由你编辑，优先于会话注意事项。允许自动更新时，助手也能修改注意事项。</p>
-      <p>在「器官」预览已保存模板的合成示例。要核对最近实际发出的请求，请看「观察」。</p>
-    </details>
     {notice && <p role="status" className="console-page-banner">{notice}</p>}
     {receipt && <p role="status">{receipt.message} 等待重新读取。</p>}
     {(error || catalog.error) && <p role="alert" className="console-page-error">{error || errorText(catalog.error)}</p>}
@@ -158,9 +152,9 @@ export default function PromptsPage() {
       {template && source !== undefined && <div className="ui-card prompts-editor">
         <label htmlFor="prompt-source">{templateGroup ? `${organLabel(templateGroup)} · ` : ''}{template.label}</label>
         <span className="prompts-muted" role="status">{template.editable
-          ? (template.customized ? '自定义 · 可编辑，恢复默认会清除本项自定义内容和草稿' : '默认 · 可编辑')
-          : '固定片段 · 只读，不能修改或恢复'}
-          {source !== template.source && ' · 有未保存草稿'}</span>
+          ? (template.customized ? '自定义' : '默认')
+          : '固定片段 · 只读'}
+          {source !== template.source && ' · 未保存'}</span>
         <div className="prompts-muted" id="prompt-variables">{template.variables.length
           ? `变量　${template.variables.map(variable => `$${variable}`).join('、')}` : '无变量'}</div>
         <Textarea id="prompt-source" ref={sourceInput} aria-describedby="prompt-variables" value={source}

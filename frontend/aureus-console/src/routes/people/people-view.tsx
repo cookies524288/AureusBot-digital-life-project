@@ -100,7 +100,6 @@ export function PersonEditor({ person, editing, pending, save }: {
     <section className="ui-panel"><h3>首次记录</h3><p>{firstSeen(person)}</p></section>
     <section className="ui-panel"><h3>好感</h3><p>{person.affinity_text}</p></section>
     <section className="ui-panel"><h3>画像</h3>
-      <p>在这里审核自动画像。历史画像的别名、正文和证据请到长期记忆中检修，先预览再应用。</p>
       {person.profile_refresh?.pending && <p>画像依据已更新，自动画像等待重新生成。</p>}
       {currentProfile ? <>
         <p>{person.profile_summary || currentProfile.summary}</p>
@@ -122,7 +121,7 @@ export function PersonEditor({ person, editing, pending, save }: {
       onCancel={() => setReview(undefined)} onConfirm={async () => {
         if (review && await save({ kind: 'profile-refresh', personId: person.person_id, ...review })) setReview(undefined)
       }} />}
-    <section className="ui-panel"><h3>跨平台关联</h3>{person.is_user ? <p>主人账号可手动授权或通过 QQ 私聊验证。请到<a href="/persona#owner-accounts">人设 · 主人账号</a>查看授权来源或撤销权限。</p> : <>
+    <section className="ui-panel"><h3>跨平台关联</h3>{person.is_user ? <p>主人账号可手动授权或通过 QQ 私聊验证。<a href="/persona#owner-accounts">管理主人账号</a></p> : <>
       {person.links.length === 0 && <p>暂无关联账号。</p>}
       {person.links.map((link, index) => {
         const unique = counts.get(accountKey(link)) === 1
@@ -138,7 +137,7 @@ export function PersonEditor({ person, editing, pending, save }: {
     </>}</section>
     {person.clues.length > 0 && <section className="ui-panel"><h3>人物线索</h3>{person.clues.map((clue, index) => <p key={index}>{clue}</p>)}</section>}
     {permissions.robot && <p>{person.is_robot
-      ? '锁定可防止系统自动取消机器人标记，不会检测身份。手动取消标记后，如有需要请重新加入特别关心。'
+      ? '锁定后不会自动取消标记，也不会检测身份。取消后需手动加回特别关心。'
       : '标记后不再主动联系，已有的特别关心也会移除。'}</p>}
     {confirmMark && permissions.robot && <ConfirmDialog open title="将这位联系人标记为机器人？"
       message={<p>将移出特别关心并停止主动联系。取消机器人标记后，需要手动加回特别关心。</p>}

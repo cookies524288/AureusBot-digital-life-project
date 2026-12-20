@@ -130,7 +130,7 @@ export default function PluginsPage() {
       const mode = pendingInstall?.mode === 'update' ? '更新' : '安装'
       runtime?.stop(plugin.id)
       setPendingInstall(null)
-      pushToast(`已${mode}插件「${plugin.name}」。可到「已安装」查看启用状态并打开扩展。`, 'ok')
+      pushToast(`已${mode}插件「${plugin.name}」。`, 'ok')
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: pluginListKey })
@@ -171,7 +171,7 @@ export default function PluginsPage() {
   }
 
   return <section className="console-overview-page plugin-page" aria-labelledby="plugins-title">
-    <PageHeader headingId="plugins-title" title="插件" subtitle="安装把文件放到本机，信任针对核对过的版本和内容。启用允许插件运行，打开和关闭扩展只控制界面。" />
+    <PageHeader headingId="plugins-title" title="插件" />
     {marketQuery.error && <p className="console-page-error" role="alert">{marketQuery.error.message}</p>}
     {installMutation.error && <p className="console-page-error" role="alert">{installMutation.error.message}</p>}
     {uninstallMutation.error && <p className="console-page-error" role="alert">{uninstallMutation.error.message}</p>}

@@ -212,6 +212,8 @@ if (new URLSearchParams(location.search).get('next') !== '/prompts') throw Error
             FIELDS
             + """
 await wait(ready, '登录返回提示词');
+if (text('这里编辑器官使用的提示词片段') || document.querySelector('.prompts-page details'))
+  throw Error('Unexpected prompt page introduction');
 if (button('预览完整提示词')) throw Error('目录不应接管器官卡的预览入口');
 change(organ(), 'planner');
 await pick('PLAN_FORMAT', '回应规划输出协议');

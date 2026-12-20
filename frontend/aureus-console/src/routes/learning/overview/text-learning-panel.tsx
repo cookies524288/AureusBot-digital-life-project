@@ -8,7 +8,7 @@ function LearningCandidates({ learning }: { learning: TextLearning }) {
   return <Stack>
     <div className="learning-section-head">
       <h3>学习候选</h3>
-      <p>勾选后可逐条修改。聊天只标注来源，用于管理和去重。符合条件的条目可跨会话使用，不能泄露原聊天隐私。导入不会再次调用提取模型。</p>
+      <p>导入后可跨会话使用，请去除隐私信息。导入不再调用提取模型。</p>
     </div>
     <Inline gap="sm" className="learning-toolbar">
       <Inline aria-label="来源标注" role="group">
@@ -65,7 +65,7 @@ export function TextLearningView({ learning }: { learning: TextLearning }) {
       <Textarea placeholder="粘贴聊天记录、文章或其他文段…" rows={8} maxLength={200000}
         disabled={learning.preparing} value={learning.text} onChange={event => learning.setText(event.currentTarget.value)} />
     </Field>}
-    {!task.chunks.length && <p>在运行 Aureus 的电脑上分段，不调用模型，不写入学习库。</p>}
+    {!task.chunks.length && <p>本机预览，不调用模型或写入学习库。</p>}
     {task.chunks.length > 0 && <Disclosure summary={`查看 ${task.chunks.length} 段原文`}>
       {task.chunks.map((text, index) => <p key={index}>第 {index + 1} 段 · {text}</p>)}
     </Disclosure>}

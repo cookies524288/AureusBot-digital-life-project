@@ -182,24 +182,24 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
       {query.isPending && <p role="status">正在读取会话设置…</p>}
       {snapshot && settings && <>
         <NavigationGuard dirty={dirty} busy={busy} onBlock={setLeaving} />
-        <p role="status">{busy ? '正在保存本会话修改…' : '会话开关立即保存，文字暂停输入后自动保存。'}</p>
+        {busy && <p role="status">正在保存本会话修改…</p>}
         <ConfirmDialog open={discard} danger title="放弃本会话未保存的修改？"
           message="已保存的设置和注意事项会保留，尚未保存的内容将丢弃。"
           confirmLabel="放弃并关闭" cancelLabel="继续编辑" onCancel={() => setDiscard(false)} onConfirm={close} />
         <form className="ui-stack" onSubmit={event => { event.preventDefault(); void save('settings') }}>
           <Field className="session-toggle" label="启用自动回复" description={conversation.platform === 'qq'
-            ? '关闭后不自动回复，也不主动联系。获准的 QQ 来信仍会记录并标为已读，符合条件的来信仍可作为反思素材。学习权限单独设置。'
-            : '关闭后不自动回复，也不主动联系。已有记录会保留，学习权限单独设置。'}>
+            ? '关闭后也不主动联系。获准的 QQ 来信仍会记录、标为已读，并可能用于反思。'
+            : '关闭后也不主动联系，保留已有记录。'}>
             <Switch checked={settings.enabled} onChange={event => editSettings({ enabled: event.target.checked })} />
           </Field>
-          <Field className="session-toggle" label="允许学习表达与黑话" description="关闭后停止从本会话学习新的表达方式和黑话，保留已学内容。与学习页共用这个开关。">
+          <Field className="session-toggle" label="允许学习表达与黑话" description="关闭后保留已学内容。">
             <Switch checked={settings.learning_enabled} onChange={event => editSettings({ learning_enabled: event.target.checked })} />
           </Field>
-          <Link to="/learning" search={validateLearningSearch({ tab: 'expression', expressionScope: 'chat:' + scope })}>查看本会话学习权限和已学表达</Link>
-          <Field className="session-toggle" label="允许助手自动更新注意事项" description="关闭后原有笔记仍可读取，你仍可手动编辑。固定规则始终只能由你修改。">
+          <Link to="/learning" search={validateLearningSearch({ tab: 'expression', expressionScope: 'chat:' + scope })}>查看已学表达</Link>
+          <Field className="session-toggle" label="允许助手自动更新注意事项" description="关闭后仍可读取和手动编辑。">
             <Switch checked={!settings.notes_locked} onChange={event => editSettings({ notes_locked: !event.target.checked })} />
           </Field>
-          <Field label="人工固定提示词" description="你为本会话指定的固定规则，优先于注意事项。">
+          <Field label="人工固定提示词" description="仅你可改，优先于注意事项。">
             <Textarea rows={3} value={settings.manual_prompt} maxLength={1500}
               onChange={event => editSettings({ manual_prompt: event.target.value })} />
           </Field>
@@ -231,7 +231,6 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
             }
           }} />}
         <h3>会话注意事项</h3>
-        <p>这些笔记会随本会话提供给助手，不能覆盖固定规则。可以在修改历史中撤销。</p>
         {!snapshot.notes.length && <p className="session-empty">暂无会话注意事项</p>}
         {!!snapshot.notes.length && <ul>{snapshot.notes.map(item => <ListRow key={item.id}>
           <p>{item.content}</p>
@@ -251,7 +250,7 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
           <Inline justify="end">
             {noteError != null && <p role="alert">{queryErrorMessage(noteError)} 草稿已保留。</p>}
             {dirtyNote && !note.content.trim() && <p role="alert">注意事项不能为空。删除现有笔记请使用移除按钮。</p>}
-            {savedNote && !dirtyNote && <span role="status">会话注意事项已更新。{note.id != null && '点击「完成编辑」后可在下方「修改历史」中恢复。'}</span>}
+            {savedNote && !dirtyNote && <span role="status">会话注意事项已更新。</span>}
             {(note.id != null || note.content) && <Button disabled={busy} type="button" onClick={() => editNote({ content: '' })}>
               {note.id != null ? dirtyNote || !savedNote ? '取消编辑' : '完成编辑' : '清空草稿'}
             </Button>}

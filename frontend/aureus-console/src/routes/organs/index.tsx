@@ -169,8 +169,7 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
   const move = (from: number, to: number) => change(current => ({ ...current, models: moveBinding(current.models, from, to) }))
   return <OrganDialog title={organLabel(name)} drawer onClose={close} locked={pending || editingNumbers.size > 0}
     className={embeddingOrgan(name) ? 'organ-embedding-dialog' : ''}>
-    <p>绑定、顺序和选择会自动保存。数值暂停输入或离开输入框时保存，不会发起模型测试。</p>
-    {editingNumbers.size > 0 && <p role="status">数值尚未保存，请等待保存、修正输入或放弃本项修改。</p>}
+    {editingNumbers.size > 0 && <p role="status">数值尚未保存。</p>}
     {undo && <Button type="button" disabled={pending || blocked || editingNumbers.size > 0} onClick={undo}>撤销上次器官修改</Button>}
     {pending && <p role="status">正在核对最新器官配置…</p>}
     {failure && <div role="alert"><p>{failure} 未自动重试。</p>
@@ -204,7 +203,6 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
         ? '未独立绑定模型时，依次使用 fast_model、utils。' : `${organLabel(name)}未配置模型`} />}
       {organ.models.length > 0 && <section aria-label="路线参数">
         <h3>路线参数</h3>
-        <p>按当前填写顺序显示。器官指定的参数优先，其次使用模型设置。停用或不匹配的模型会跳过。</p>
         {organ.models.map((model, index) => {
           const entry = view.config.models.find(item => item.name === model)
           return <p key={model}>{index + 1}. <a href={`/models?model=${encodeURIComponent(model)}`}>{model}</a>
