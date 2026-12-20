@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -76,6 +77,7 @@ class PreviousFact:
     sender_id: str
     predicate: str
     value: str
+    subject: str = ""
 
 
 @dataclass(frozen=True)
@@ -141,6 +143,25 @@ class SummaryDelta(_Strict):
     entities: list[Nonempty] = Field(max_length=_MAX_FACTS * 2)
     relations: list[SummaryRelation] = Field(max_length=_MAX_FACTS)
     facts: list[SummaryFact] = Field(max_length=_MAX_FACTS)
+
+
+def shared_subject(
+    text: str, value: str, entities: Iterable[str], relations: Iterable[tuple[str, str]]
+) -> str:
+    """Use an independently grounded endpoint for public claims, never the reporting account."""
+    names = {name for name in entities if name != value and name in text}
+    linked = {name for name, target in relations if target == value and name in names}
+    subjects = linked or names
+    return next(iter(subjects)) if len(subjects) == 1 else ""
+
+
+def claim_subject(fact: SummaryFact, delta: SummaryDelta) -> str:
+    """Public identities must be recoverable from the stored delta without a new column."""
+    if not fact.shared:
+        return ""
+    return shared_subject(
+        fact.text, fact.value, delta.entities, ((r.subject, r.object) for r in delta.relations)
+    )
 
 
 def _plain_statements(message: SummaryMessage, *, context: bool = False) -> tuple[str, ...]:
@@ -225,7 +246,7 @@ def _validate_fact(
     fact: SummaryFact,
     window: SummaryWindow,
     material: dict[str, SummaryMessage],
-) -> tuple[SummaryMessage, set[str], set[str]]:
+) -> tuple[SummaryMessage, set[str], tuple[str, ...]]:
     if not has_knowledge_text(fact.text):
         raise ValueError("事实缺少可读正文")
     source, parts = _locate(fact.source, material)
@@ -269,12 +290,12 @@ def _validate_fact(
         for path in item.images
     }:
         raise ValueError("图片不在该事实已引用的真实附件中")
-    retired = _validate_corrections(fact, source, parts, window)
-    return source, anchors, retired
+    return source, anchors, parts
 
 
 def _validate_corrections(
     fact: SummaryFact,
+    subject: str,
     source: SummaryMessage,
     parts: tuple[str, ...],
     window: SummaryWindow,
@@ -282,7 +303,9 @@ def _validate_corrections(
     old = [
         item
         for item in window.previous_facts
-        if item.sender_id == fact.claim_owner and item.predicate == fact.predicate
+        if item.sender_id == fact.claim_owner
+        and item.predicate == fact.predicate
+        and item.subject == subject
     ]
     if any(item.value == fact.value for item in old) and fact.replaces is not None:
         raise ValueError("历史事实没有变化")
@@ -321,6 +344,48 @@ def _validate_corrections(
     return retired
 
 
+def correction_parts(delta: SummaryDelta, window: SummaryWindow) -> dict[str, tuple[str, ...]]:
+    """Limit the deeper history lookup to proposals with explicit correction evidence."""
+    material = {item.message_id: item for item in window.messages}
+    changes = {}
+    for fact in delta.facts:
+        _, parts = _locate(fact.source, material)
+        if any(_CORRECTION.search(part) for part in parts):
+            changes[fact.fact_id] = parts
+    return changes
+
+
+def resolve_corrections(
+    delta: SummaryDelta, window: SummaryWindow, changes: dict[str, tuple[str, ...]]
+) -> SummaryDelta:
+    """Bind an omitted ID only to an unambiguous match beyond the model reference window."""
+    resolved = []
+    for fact in delta.facts:
+        parts = changes.get(fact.fact_id)
+        if not parts or fact.replaces is not None:
+            resolved.append(fact)
+            continue
+        subject = claim_subject(fact, delta)
+        candidates = [
+            old
+            for old in window.previous_facts
+            if old.sender_id == fact.claim_owner
+            and old.subject == subject
+            and old.predicate == fact.predicate
+        ]
+        if not candidates:
+            resolved.append(fact)
+            continue
+        if len(candidates) > 1:
+            candidates = [
+                old for old in candidates if any(_denies(part, old.value) for part in parts)
+            ]
+        if len(candidates) != 1 or (fact.shared and not subject):
+            raise ValueError("无法唯一确定被更正的历史事实")
+        resolved.append(fact.model_copy(update={"replaces": candidates[0].identifier}))
+    return delta.model_copy(update={"facts": resolved})
+
+
 def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]:
     """Validate the entire proposal and retain each fact's supported entity set."""
     if not delta.facts:
@@ -333,7 +398,7 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
         raise ValueError("摘要为空或复述消息原文")
     material = {item.message_id: item for item in window.messages}
     fact_ids: set[str] = set()
-    claims: set[tuple[str, str, str]] = set()
+    claims: set[tuple[str, str, str, str]] = set()
     replacements: set[int] = set()
     entity_groups: list[set[str]] = []
     retired: set[str] = set()
@@ -341,14 +406,27 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
     if len(entities) != len(delta.entities):
         raise ValueError("重复实体")
     for fact in delta.facts:
-        _, anchors, replaced = _validate_fact(fact, window, material)
-        claim = fact.claim_owner, fact.predicate, fact.value
+        source, anchors, parts = _validate_fact(fact, window, material)
+        subject = claim_subject(fact, delta)
+        if subject and not any(subject in anchor for anchor in anchors):
+            raise ValueError("公共事实的主体缺少来源")
+        replaced = _validate_corrections(fact, subject, source, parts, window)
+        claim = fact.claim_owner, subject, fact.predicate, fact.value
         if fact.fact_id in fact_ids or claim in claims or fact.replaces in replacements:
             raise ValueError("重复事实或竞争的更正")
         claims.add(claim)
         fact_ids.add(fact.fact_id)
         if fact.replaces is not None:
             replacements.add(fact.replaces)
+        # A value retired for one project can remain independently current for another.
+        if subject:
+            replaced.difference_update(
+                other.value
+                for other in delta.facts
+                if other.shared
+                and (other_subject := claim_subject(other, delta))
+                and other_subject != subject
+            )
         retired.update(replaced)
         entity_groups.append(
             {
@@ -359,13 +437,18 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
         )
     if not entities <= set().union(*entity_groups):
         raise ValueError("有无法追溯到已验证事实的实体")
-    _reject_multiple_stages(delta.facts, material)
+    _reject_multiple_stages(delta, material)
     _validate_relations(delta, entity_groups, retired)
-    previous = {(item.sender_id, item.predicate, item.value) for item in window.previous_facts}
+    previous = {
+        (item.sender_id, item.subject, item.predicate, item.value) for item in window.previous_facts
+    }
     for fact in delta.facts:
-        if (fact.claim_owner, fact.predicate, fact.value) in previous and not _plain_repeat(
-            fact, delta, window
-        ):
+        if (
+            fact.claim_owner,
+            claim_subject(fact, delta),
+            fact.predicate,
+            fact.value,
+        ) in previous and not _plain_repeat(fact, delta, window):
             raise ValueError("没有明确定位到同一项既有事实的更正")
     return entity_groups
 
@@ -375,7 +458,11 @@ def _plain_repeat(fact: SummaryFact, delta: SummaryDelta, window: SummaryWindow)
     resolved = {
         other.source.message_id
         for other in delta.facts
-        if other.replaces is not None and other.predicate != fact.predicate
+        if other.replaces is not None
+        and (
+            other.predicate != fact.predicate
+            or claim_subject(other, delta) != claim_subject(fact, delta)
+        )
     }
     return not any(
         item.is_human
@@ -421,16 +508,17 @@ def new_fact_delta(
 
 
 def _reject_multiple_stages(
-    facts: list[SummaryFact],
+    delta: SummaryDelta,
     material: dict[str, SummaryMessage],
 ) -> None:
-    for newer in facts:
+    for newer in delta.facts:
         _, parts = _locate(newer.source, material)
         if not any(_CORRECTION.search(part) for part in parts):
             continue
-        for older in facts:
+        for older in delta.facts:
             if (
                 (older.claim_owner, older.predicate) == (newer.claim_owner, newer.predicate)
+                and claim_subject(older, delta) == claim_subject(newer, delta)
                 and older.value != newer.value
                 and material[older.source.message_id].sequence
                 < material[newer.source.message_id].sequence

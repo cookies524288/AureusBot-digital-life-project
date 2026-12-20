@@ -280,15 +280,17 @@ class MemorySummaryIndex(MemoryIndexStore):
         return summary_cursor(connection, scope)
 
     def summary_reference(
-        self, scope: SummaryScope
+        self, scope: SummaryScope, *, connection: sqlite3.Connection | None = None
     ) -> tuple[int, tuple[str, ...], tuple[PreviousFact, ...]]:
         """在同一只读快照获取会话游标与当前已采纳参考。"""
+        if connection is None:
+            with closing(open_connection(self._db_path)) as conn:
+                conn.execute("BEGIN")
+                return self.summary_reference(scope, connection=conn)
         check = self.summary_evidence
-        with closing(open_connection(self._db_path)) as conn:
-            conn.execute("BEGIN")
-            cursor = summary_cursor(conn, scope)
-            summaries, facts = previous_summary(conn, scope, check) if check else ((), ())
-            return cursor, summaries, facts
+        cursor = summary_cursor(connection, scope)
+        summaries, facts = previous_summary(connection, scope, check) if check else ((), ())
+        return cursor, summaries, facts
 
     def commit_summary_in_transaction(
         self,

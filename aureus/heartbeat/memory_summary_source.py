@@ -247,11 +247,12 @@ class PlatformSummarySource:
         return tuple(map(_material, messages)), messages[0].timestamp, last
 
     def current_window(self, window: SummaryWindow) -> bool:
-        """Recheck the selected originals after sharing the slot with foreground intake."""
+        """Recheck current messages and the selected background in one snapshot."""
         with self.index.read_connection() as connection:
-            return self.index.summary_cursor(
-                connection, window.scope
-            ) == window.start and self.check_window(connection, window)
+            connection.execute("BEGIN")
+            return self.check_window(connection, window) and self.index.summary_reference(
+                window.scope, connection=connection
+            ) == (window.start, window.previous_summaries, window.previous_facts)
 
     def check_window(self, connection: Connection, window: SummaryWindow) -> bool:
         """在提交事务内确认仍是同一批当前获准原件。"""
