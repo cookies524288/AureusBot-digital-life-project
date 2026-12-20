@@ -1,0 +1,188 @@
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+
+export interface MasonryPlacement {
+  column: number;
+  rowStart: number;
+  rowSpan: number;
+}
+
+const MAX_SETTLE_PASSES = 4;
+const PIXEL_TRACK = /^\d+(?:\.\d+)?px$/;
+
+/**
+ * Compute 1-based CSS Grid placements that pack each item into the shortest column.
+ * Ties prefer the leftmost column so reading order stays predictable.
+ */
+export function computeMasonryLayout(
+  heights: readonly number[],
+  columnCount: number,
+  gap: number,
+): MasonryPlacement[] {
+  const safeGap = Math.max(0, Math.round(Number.isFinite(gap) ? gap : 0));
+  if (columnCount < 2) {
+    return heights.map(height => ({
+      column: 1,
+      rowStart: 1,
+      rowSpan: Math.max(1, Math.ceil(Number.isFinite(height) ? height : 0)),
+    }));
+  }
+
+  const bottoms = Array.from({ length: columnCount }, () => 0);
+  return heights.map(height => {
+    let column = 0;
+    for (let index = 1; index < bottoms.length; index += 1) {
+      if (bottoms[index] < bottoms[column]) column = index;
+    }
+    const rowStart = bottoms[column] === 0 ? 1 : bottoms[column] + safeGap + 1;
+    const rowSpan = Math.max(1, Math.ceil(Number.isFinite(height) ? height : 0));
+    bottoms[column] = rowStart - 1 + rowSpan;
+    return { column: column + 1, rowStart, rowSpan };
+  });
+}
+
+function activeColumnCount(board: HTMLElement): number {
+  if (board.clientWidth <= 0) return 1;
+  const tracks = getComputedStyle(board).gridTemplateColumns.trim();
+  if (!tracks || tracks === 'none') return 1;
+  let count = 0;
+  for (const track of tracks.split(/\s+/)) {
+    if (PIXEL_TRACK.test(track) && Number.parseFloat(track) > 0) count += 1;
+  }
+  return count;
+}
+
+function clearChildPlacement(child: HTMLElement): boolean {
+  let changed = false;
+  for (const name of ['--ov-col', '--ov-row-start', '--ov-row-span'] as const) {
+    if (child.style.getPropertyValue(name) !== '') {
+      child.style.removeProperty(name);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function setStyleProperty(node: HTMLElement, name: string, value: string): boolean {
+  if (node.style.getPropertyValue(name) === value) return false;
+  node.style.setProperty(name, value);
+  return true;
+}
+
+function clearBoardLayout(board: HTMLElement): boolean {
+  let changed = false;
+  if ('layout' in board.dataset) {
+    delete board.dataset.layout;
+    changed = true;
+  }
+  for (const child of Array.from(board.children)) {
+    if (child instanceof HTMLElement && clearChildPlacement(child)) changed = true;
+  }
+  return changed;
+}
+
+/**
+ * Measure direct children of the overview board and assign masonry grid coordinates.
+ * Returns true if any attribute or inline CSS custom property changed.
+ */
+export function applyOverviewBoardLayout(board: HTMLElement): boolean {
+  const columns = activeColumnCount(board);
+  if (columns < 2) return clearBoardLayout(board);
+
+  const visible: HTMLElement[] = [];
+  let changed = false;
+  for (const child of Array.from(board.children)) {
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.hidden || getComputedStyle(child).display === 'none') {
+      if (clearChildPlacement(child)) changed = true;
+      continue;
+    }
+    visible.push(child);
+  }
+
+  if (board.dataset.layout !== 'masonry') {
+    board.dataset.layout = 'masonry';
+    changed = true;
+  }
+
+  const gap = Math.max(0, Math.round(Number.parseFloat(getComputedStyle(board).columnGap) || 0));
+  // Use offsetHeight so hover or entrance transforms do not distort packed row spans.
+  const heights = visible.map(child => child.offsetHeight);
+  const placements = computeMasonryLayout(heights, columns, gap);
+  for (let index = 0; index < visible.length; index += 1) {
+    const child = visible[index];
+    const placement = placements[index];
+    if (setStyleProperty(child, '--ov-col', String(placement.column))) changed = true;
+    if (setStyleProperty(child, '--ov-row-start', String(placement.rowStart))) changed = true;
+    if (setStyleProperty(child, '--ov-row-span', String(placement.rowSpan))) changed = true;
+  }
+  return changed;
+}
+
+/**
+ * Unified container for Overview cards. On wide viewports it automatically packs every
+ * direct child into the shorter column and keeps coordinates synced on resize or DOM updates.
+ */
+export function OverviewBoard({ children, className = '' }: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const boardRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const board = boardRef.current;
+    if (!board || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') return;
+
+    let frame = 0;
+    const observed = new Set<HTMLElement>();
+
+    const syncObserved = () => {
+      const current = new Set<HTMLElement>();
+      for (const child of Array.from(board.children)) {
+        if (!(child instanceof HTMLElement)) continue;
+        current.add(child);
+        if (!observed.has(child)) {
+          observed.add(child);
+          resizeObserver.observe(child);
+        }
+      }
+      for (const node of observed) {
+        if (!current.has(node)) {
+          resizeObserver.unobserve(node);
+          observed.delete(node);
+        }
+      }
+    };
+
+    const settle = () => {
+      frame = 0;
+      syncObserved();
+      // Re-run up to a small cap so column width changes that alter wrapping height settle before paint.
+      for (let pass = 0; pass < MAX_SETTLE_PASSES; pass += 1) {
+        if (!applyOverviewBoardLayout(board)) break;
+      }
+    };
+
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(settle);
+    };
+
+    const resizeObserver = new ResizeObserver(schedule);
+    resizeObserver.observe(board);
+    const mutationObserver = new MutationObserver(() => {
+      syncObserved();
+      schedule();
+    });
+    mutationObserver.observe(board, { childList: true });
+
+    settle();
+
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      cancelAnimationFrame(frame);
+      clearBoardLayout(board);
+    };
+  }, []);
+
+  return <div ref={boardRef} className={className ? `ov-board ${className}` : 'ov-board'}>{children}</div>;
+}

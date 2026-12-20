@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import './overview-tile.css';
 
@@ -40,25 +40,7 @@ export function StatusEmitter({ state }: { state: 'idle' | 'thinking' | 'paused'
 export function OverviewTile({ children, className = '', label }: {
   children: ReactNode; className?: string; label?: string;
 }) {
-  const slot = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const node = slot.current!;
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      node.style.setProperty('--ov-span', String(Math.max(1, Math.ceil((node.offsetHeight + 18) / 26))));
-    };
-    measure();
-    const observer = new ResizeObserver(() => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    });
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-  return <article className={`ov-slot ${className}`} ref={slot} role={label ? 'region' : undefined}
+  return <article className={`ov-slot ${className}`} role={label ? 'region' : undefined}
     aria-label={label}><div className="ov-face">{children}</div></article>;
 }
 

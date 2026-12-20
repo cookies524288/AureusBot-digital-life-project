@@ -6,11 +6,12 @@ from typing import cast
 import httpx
 import pytest
 
+from aureus.heartbeat.impulse_arbiter import ImpulseKind, LastImpulseSnapshot
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import _console_browser, _evaluate, _navigate, _wait_for_reload
 from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_inbox_candidate_browser import app_fixture
-from tests.web.test_timeline_api import GOOD
+from tests.web.test_timeline_api import GOOD, NOW, FakeHeartbeat
 
 pytestmark = pytest.mark.browser
 
@@ -201,3 +202,151 @@ overview.style.minHeight = '150vh';
 await checkEdge(overview.closest('.console-route'), overview);
 """,
         )
+
+
+@pytest.mark.parametrize("width", [390, 1600])
+def test_overview_unified_masonry_layout(
+    tmp_path: Path, built_console: None, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    loops: list[dict[str, object]] = [
+        {
+            "id": 1,
+            "title": "工具隐藏能力的系统化探测方法",
+            "kind": "personal",
+            "passion": 0.78,
+            "due_at": None,
+        },
+        {
+            "id": 2,
+            "title": "LLM移植屎山问题是否有可行拆解思路",
+            "kind": "personal",
+            "passion": 0.59,
+            "due_at": None,
+        },
+    ]
+    impulse = LastImpulseSnapshot(
+        ImpulseKind.OPEN_LOOP,
+        "推进未完之事",
+        0.78,
+        ImpulseKind.REMINISCE,
+        NOW,
+        "对这件事仍有兴致",
+    )
+
+    async def idle_choices_snapshot(
+        _self: FakeHeartbeat,
+    ) -> tuple[list[dict[str, object]], LastImpulseSnapshot]:
+        return loops, impulse
+
+    monkeypatch.setattr(FakeHeartbeat, "idle_choices_snapshot", idle_choices_snapshot, raising=False)
+
+    with (
+        app_fixture(tmp_path) as (origin, _fixture, sessions),
+        _console_browser(tmp_path / "chrome", origin, width, 900) as browser,
+    ):
+        browser.command(
+            "Network.setCookie", url=origin, name=SESSION_COOKIE, value=sessions.create()
+        )
+        _navigate(browser, "/overview")
+        result = cast(
+            dict[str, object],
+            _evaluate(
+                browser,
+                f"""
+const board = await wait(() => document.querySelector(
+  '.console-route:not([inert]) .ov-board:has(.impulse-panel)'
+), 'Overview board with impulse panel');
+if (document.querySelector('.ov-cols')) throw Error('Legacy .ov-cols wrapper should be removed');
+const impulse = board.querySelector(':scope > .impulse-panel');
+if (!impulse) throw Error('ImpulsePanel must be a direct child of .ov-board');
+
+const snapshotCards = () => [...board.children].filter(el => !el.hidden && getComputedStyle(el).display !== 'none')
+  .map(el => {{
+    const rect = el.getBoundingClientRect();
+    return {{
+      el,
+      className: el.className,
+      col: el.style.getPropertyValue('--ov-col'),
+      rowStart: el.style.getPropertyValue('--ov-row-start'),
+      rowSpan: el.style.getPropertyValue('--ov-row-span'),
+      left: rect.left,
+      top: rect.top,
+      bottom: rect.bottom,
+      height: rect.height,
+    }};
+  }});
+
+const checkMasonry = (gap) => {{
+  const cards = snapshotCards();
+  const byCol = new Map();
+  for (const card of cards) {{
+    if (!card.col || !card.rowStart || !card.rowSpan) {{
+      throw Error(`Missing masonry placement on ${{card.className}}`);
+    }}
+    if (!byCol.has(card.col)) byCol.set(card.col, []);
+    byCol.get(card.col).push(card);
+  }}
+  for (const [col, items] of byCol.entries()) {{
+    items.sort((a, b) => a.top - b.top);
+    for (let i = 1; i < items.length; i++) {{
+      const prev = items[i - 1];
+      const curr = items[i];
+      if (curr.top < prev.bottom - 1) {{
+        throw Error(`Column ${{col}} overlap between ${{prev.className}} and ${{curr.className}}`);
+      }}
+      const actualGap = curr.top - prev.bottom;
+      if (Math.abs(actualGap - gap) > 3) {{
+        throw Error(`Column ${{col}} gap mismatch: expected ~${{gap}}, got ${{actualGap}}`);
+      }}
+    }}
+  }}
+  return cards;
+}};
+
+if ({width} > 640) {{
+  await wait(() => board.dataset.layout === 'masonry', 'Masonry layout active');
+  const gap = Math.round(parseFloat(getComputedStyle(board).columnGap) || 0);
+  checkMasonry(gap);
+
+  // Dynamically append a new card to verify future cards auto-pack into the shorter column.
+  const extra = document.createElement('article');
+  extra.className = 'ov-slot ov-test-extra';
+  extra.innerHTML = '<div class="ov-face"><h2 class="ov-label">合成扩展卡片</h2><p>自动排版测试内容。</p></div>';
+  board.appendChild(extra);
+  await wait(() => extra.style.getPropertyValue('--ov-col') !== '', 'Appended card auto-packed');
+  const afterAppend = checkMasonry(gap);
+  const extraRect = extra.getBoundingClientRect();
+  const linksRect = document.querySelector('nav.ov-links').getBoundingClientRect();
+  if (extraRect.bottom > linksRect.top + 1) {{
+    throw Error('Appended card overlaps footer links');
+  }}
+
+  const summary = board.querySelector('.ov-state details > summary');
+  if (summary) {{
+    summary.click();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise(resolve => setTimeout(resolve, 350));
+    checkMasonry(gap);
+  }}
+  return {{ layout: board.dataset.layout, count: afterAppend.length }};
+}}
+
+if (board.dataset.layout === 'masonry') throw Error('Single-column mode should not set masonry');
+const mobileCards = snapshotCards();
+const firstLeft = mobileCards[0].left;
+for (let i = 0; i < mobileCards.length; i++) {{
+  if (Math.abs(mobileCards[i].left - firstLeft) > 1) {{
+    throw Error(`Mobile card ${{i}} is not aligned to single column`);
+  }}
+  if (i > 0 && mobileCards[i].top < mobileCards[i - 1].bottom - 1) {{
+    throw Error(`Mobile cards overlap at index ${{i}}`);
+  }}
+}}
+return {{ layout: 'single', count: mobileCards.length }};
+""",
+            ),
+        )
+        if width > 640:
+            assert result["layout"] == "masonry"
+        else:
+            assert result["layout"] == "single"
