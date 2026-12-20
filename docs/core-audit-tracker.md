@@ -42,7 +42,7 @@ Each link opens the original evidence and acceptance criteria. A dash means no e
 | [M02](core-audit.md#m02) | [R5](tasks/R5.md) | M02.1–2 | `15ddba69` | Approved | `38336966` | Pending |
 | [M03](core-audit.md#m03) | [R4](tasks/R4.md) | M03.1–3 | `648f760a` | Approved | `8ff4fc28` | Pending |
 | [M04](core-audit.md#m04) | [R4](tasks/R4.md) | M04.1–3 | `541346d6` | Approved | `8ff4fc28` | Pending |
-| [M05](core-audit.md#m05) | [R16](tasks/R16.md) | M05.1–2 | — | Approved | `32bb821a` | Pending observation |
+| [M05](core-audit.md#m05) | [R16](tasks/R16.md) | M05.1–2 | `e2d95f90`, `7fe3dbe4` | Approved | `94683ee5` | Pending observation |
 | [M06](core-audit.md#m06) | [R4](tasks/R4.md) | M06.1–3 | `2e569f29` | Approved | `8ff4fc28` | Pending |
 
 ## Follow-up ledger
@@ -74,6 +74,12 @@ The maintainer approved DQ01–DQ09 on 2026-12-20. D437–D443 govern these pack
 | DQ09 · D441 | [R20](tasks/R20.md) | Keep normal night processing and allow one idle daytime batch at a time. After a successful daytime commit, wait at least one elapsed hour before the next daytime batch across restarts. This supports machines switched off at night. A completed batch creates candidate material without invoking reflection. | Approved | `2a1af4b8` |
 | DQ02 · D442 | [R21](tasks/R21.md) | An idle Aureus may reflect on new eligible experience at any hour. Do not depend on diary completion or a night session. Count actual reflection organ calls, including unsuccessful calls, across restart. Avoid invented offline activity, daily catch-up and self-triggered work. | Planned | — |
 | DQ05/DQ08 · D443 | [R22](tasks/R22.md) | Keep confidence indirect through expectation error and mood. Adoption makes a reply an independent action. Recheck selected memory until adoption. Its later change alone does not cancel a queued first part or later parts. This preserves the approved delivery contract while retaining D433 controls. | Approved | `c1d8df85` |
+
+### Design implementation review
+
+At `8f10351c` R1–R15 were complete and M05 was held. The [implementation contracts](10-decisions.md#d437--dq01--autonomous-speech-and-m05-2026-12-20) were committed in `b86c9418` before implementation. Each packet records its own D77 evidence. R17 and R18 entered the integration branch at `fdf1aa99` and `a7ce1fd5`. R19 followed at `95ea573f` and its test-only correction at `29d6b697`. R16 was reviewed in two increments, with final approval at `94683ee5`. R20 passed at `bb7fa442` before R21 began. R22 passed at `48844756` without production changes.
+
+The pre-implementation comparison passed 1,617 tests with five obsolete tool-catalog assertions. A separate comparison exposed two private-send cases that read the result before platform acknowledgment. R19 retained the exact catalog assertions under the D297 and D339 capability rules. R16 verified actual owner binding and delivery in the QQ loopback. In the six-packet integration, three maintenance or deadline tests failed because their pauses still matched the former activity kind. R19 corrected the instrumentation without changing the expected outcomes.
 
 ## Cross-session procedure
 
