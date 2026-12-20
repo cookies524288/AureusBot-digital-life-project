@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ThemeToggle } from '../Shell';
 import { ShellIcon } from '../shell-icons';
+import { RecoveryNotice } from './recovery-notice';
 import { deliverySummaries } from './delivery-summary';
 import { OverviewBoard } from './overview-layout';
 import { OverviewTile, StatusEmitter, useOverviewTilt } from './overview-motion';
@@ -321,6 +322,7 @@ export default function Overview() {
       </Inline></div>
       <Inline className="ov-controls" wrap={false}><ThemeToggle /></Inline>
     </header>
+    <RecoveryNotice />
     {visible?.restart_required && <p className="console-page-banner">仍有已保存的配置等待重启后生效。</p>}
     <OverviewBoard>
       <OverviewTile><Inline justify="between" wrap={false}>
