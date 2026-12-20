@@ -174,6 +174,24 @@ def _clipped_fingerprint(text: str) -> bytes | None:
     return sha256(text.encode()).digest() if len(text) > MAX_HIT_CHARS else None
 
 
+def interest_event_text(text: str, metadata: dict[str, Any]) -> str:
+    """Render the recorded change without inferring the origin of historical bare IDs."""
+    action = metadata.get("action")
+    labels = {"add": "新增兴趣", "remove": "移除兴趣", "replace": "替换兴趣"}
+    label = labels.get(str(action), "兴趣改动方向不明")
+    original = metadata.get("interest_id")
+    if action == "replace" and type(original) is int:
+        label += f" #{original} 为"
+    kind, identifier = metadata.get("source_record_kind"), metadata.get("source_record_id")
+    source = (
+        f"{kind}:{identifier}"
+        if kind in ("inbox", "timeline") and type(identifier) is int
+        else "来源不明"
+    )
+    prefix = f"{label}（{source}）："
+    return text if text.startswith(prefix) else prefix + text.removeprefix("兴趣改动：")
+
+
 @dataclass(frozen=True)
 class MemoryHit:
     """带来源和时刻的检索结果；正文已按 D80 截短。"""
@@ -462,7 +480,9 @@ class MemoryIndexStore(SqliteStoreBase):
             conn.execute("BEGIN")
             if live:
                 rows = conn.execute(
-                    f"""SELECT m.record_id, m.actor_label, coalesce(edit.edited_content, m.content)
+                    f"""SELECT m.record_id, m.actor_label, coalesce(edit.edited_content, m.content),
+                               CASE WHEN event.event_type = 'interest_changed'
+                                    THEN event.metadata END
                         FROM memory_index m JOIN timeline event ON event.id = m.record_id
                         LEFT JOIN memory_edits edit
                           ON edit.kind = 'live' AND edit.entry_id = m.rowid
@@ -472,8 +492,10 @@ class MemoryIndexStore(SqliteStoreBase):
                           AND NOT coalesce(edit.is_removed, 0)""",
                     (json.dumps(live),),
                 )
-                for record_id, actor, text in rows:
+                for record_id, actor, text, interest in rows:
                     if has_knowledge_text(text):
+                        if interest is not None:
+                            text = interest_event_text(text, json.loads(interest))
                         current_live[int(record_id)] = (actor, text)
             if history:
                 for item in active_history_knowledge(conn, self._clock.now(), source=history):

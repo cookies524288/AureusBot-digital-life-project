@@ -532,9 +532,15 @@ async def _finish_persona_review(self: Heartbeat, outcome: growth.PersonaReviewO
 
 
 async def _maybe_start_persona_review(self: Heartbeat) -> None:
+    sources = _nightly_sources(self)
+    sources.reflection_current = lambda record: (
+        self._persona_growth is not None
+        and self._persona_growth.config.include_reflection
+        and self._reflection.valid_background(record)
+    )
     job = await self._nightly.prepare_persona_review(
         self._identity,
-        sources=_nightly_sources(self),
+        sources=sources,
         tier=self._current_strategy().effective_tier,
         halted=self._halt_status.halted,
         busy=bool(self._stop_requested or self._thought or self._unanswered or self._pending),

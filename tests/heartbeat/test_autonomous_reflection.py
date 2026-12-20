@@ -7,11 +7,16 @@ import pytest
 from alembic import command
 
 from aureus.agenda.open_loops import OpenLoopStore
-from aureus.common import HeartbeatConfig, MemoryConfig, SafetyConfig
+from aureus.agenda.store import AgendaStore, ItemStatus
+from aureus.attention.working_memory import WorkingMemory
+from aureus.common import AgendaConfig, HeartbeatConfig, MemoryConfig, SafetyConfig
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel, events
 from aureus.heartbeat.heartbeat_idle_tasks import _reflection_to_share
+from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
+from aureus.memory import HistoricalMemory, MemorySource
 from aureus.organs import OrganBus, OrganRequest, OrganResponse
 from aureus.safety import Ledger, SafetyGateway
 from aureus.timeline import ActorType, VisibilityScope
@@ -19,6 +24,7 @@ from tests.heartbeat.test_chat_window_clear import _clear
 from tests.heartbeat.test_daytime_consolidation import cycle
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
+from tests.prompt_assertions import dialogue_text
 from tests.safety.test_gateway import ScriptedOrgan, all_models_failed, make_attempt
 
 pytestmark = pytest.mark.asyncio
@@ -356,8 +362,8 @@ async def test_web_experience_requires_a_live_bound_channel_independent_of_sorti
     heart.attach_channel("web", env.sent.append)
     assert record.content in await heart._focus_memory.summary()
     monkeypatch.setattr(heart, "_session_enabled", lambda key: key.platform != "web")
-    assert not await _reflection_to_share(heart, env.clock.now())
-    assert record.content not in await heart._focus_memory.summary()
+    assert await _reflection_to_share(heart, env.clock.now()) == record
+    assert record.content in await heart._focus_memory.summary()
 
 
 async def test_pending_lobby_takes_priority_but_an_idle_window_does_not_block_reflection(
@@ -395,3 +401,99 @@ async def test_web_detachment_before_publication_withdraws_pending_result(env: M
     await heart._collect_finished_thought()
     assert len(env.records(CALL)) == 1
     assert not env.records(NOTE)
+
+
+@pytest.mark.parametrize("focus", [True, False])
+@pytest.mark.parametrize("stage", ["planner", "replyer", "adoption"])
+@pytest.mark.parametrize("source", ["inbox", "fact", "agenda", "unrelated"])
+async def test_reflection_note_revision(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, focus: bool, stage: str, source: str
+) -> None:
+    inbox = InboxStore(env.database, env.clock)
+    env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
+    original = inbox.add(
+        Perception(
+            "qq",
+            "201",
+            "真实经历",
+            VisibilityScope.USER_ONLY,
+            TrustLevel.VERIFIED_USER,
+            route=MessageRoute("100", "private", "201", "1"),
+            source_message_id="1",
+        )
+    )
+    assert original is not None
+    inbox.read_latest_and_clear(original.conversation, limit=1, through=original.id)
+    inbox.note_heard([original.id])
+    heart = env.build(
+        heartbeat=HeartbeatConfig(focus_working_memory_enabled=focus, shutdown_grace_seconds=0),
+        inbox_store=inbox,
+    )
+    heart.attach_channel("qq", env.sent.append)
+    heart.set_inbox_route_filter(lambda _: True)
+    if not focus:
+        rolling = WorkingMemory(env.timeline, heart._config)
+        rolling.restore()
+        rolling.note_nightly_reflection(heart._reflection.context)
+        heart._conversation.context._working_memory = rolling
+    agenda = AgendaStore(env.database, env.clock, AgendaConfig())
+    agenda.open()
+    monkeypatch.setattr(heart, "_agenda", agenda)
+    item = agenda.add(1, "下周看书", due_at=None, source_record_id=None, feedback_id=None)
+    assert item
+    fact = MemorySource("aureus", "memory", "summary_facts", (7,))
+    facts = [HistoricalMemory(fact, "喜欢读诗")]
+    monkeypatch.setattr(env.index, "recent_reflection_material", lambda **kwargs: tuple(facts))
+    material = heart._reflection._material()
+    evidence = {
+        i.key: i.version
+        for i in material.select(env.clock.now(), 24)
+        if source != "unrelated" or i.key.startswith("inbox:")
+    }
+    assert len(evidence) == (1 if source == "unrelated" else 3)
+    note = "反思标记：认真倾听"
+    heart._reflection._latest = env.timeline.append(
+        NOTE,
+        note,
+        ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={"evidence": evidence},
+    )
+
+    def change() -> None:
+        if source == "inbox":
+            inbox.mark_recalled(original.conversation, "1")
+        elif source == "agenda":
+            assert agenda.finish(item.id, ItemStatus.DONE)
+        else:
+            facts[0] = HistoricalMemory(fact, "喜欢画画")
+            if source == "unrelated":
+                monkeypatch.setattr(heart, "_session_learning_enabled", lambda _: False)
+                monkeypatch.setattr(heart, "_session_enabled", lambda key: key.platform != "qq")
+
+    env.organs.keywords = None
+    call = env.organs.call
+
+    async def after_call(request: OrganRequest) -> OrganResponse:
+        response = await call(request)
+        if request.organ_id == stage:
+            change()
+        return response
+
+    monkeypatch.setattr(env.organs, "call", after_call)
+    try:
+        heart.submit(INCOMING)
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert note in dialogue_text(env.organs.requests[0])
+        assert not env.index.searches
+        if stage == "adoption":
+            change()
+        await heart.beat()
+        assert bool(env.sent) == (source == "unrelated")
+        replies = [r for r in env.organs.requests if r.organ_id == "replyer"]
+        assert len(replies) == int(stage != "planner" or source == "unrelated")
+        if replies:
+            assert note in dialogue_text(replies[0])
+    finally:
+        agenda.close()

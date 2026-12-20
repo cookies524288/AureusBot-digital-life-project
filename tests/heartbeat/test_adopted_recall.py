@@ -8,6 +8,7 @@ import pytest
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.events import (
+    EVENT_NIGHTLY_REFLECTION,
     EVENT_PLANNING_INTERRUPTED,
     EVENT_REPLY_DELIVERED,
     EVENT_REPLY_DELIVERY_FAILED,
@@ -16,6 +17,7 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
 from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute
+from aureus.memory import HistoricalMemory, MemorySource
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_recall_flow import MemoryEnv, RecallOrgans
@@ -36,11 +38,14 @@ class _SplitReply(RecallOrgans):
         return response
 
 
-async def _draft(env: MemoryEnv) -> tuple[Heartbeat, InboxStore, InboxMessage]:
-    env.timeline.append("diary_written", _NOTE, ActorType.ME)
-    env.index_more()
+async def _draft(
+    env: MemoryEnv, *, reflection: bool = False
+) -> tuple[Heartbeat, InboxStore, InboxMessage]:
+    if not reflection:
+        env.timeline.append("diary_written", _NOTE, ActorType.ME)
+        env.index_more()
     env.organs = _SplitReply()
-    env.organs.keywords = ["Cobalt"]
+    env.organs.keywords = None if reflection else ["Cobalt"]
     store = InboxStore(env.database, env.clock)
     rig = env.build(
         heartbeat=HeartbeatConfig(
@@ -53,6 +58,15 @@ async def _draft(env: MemoryEnv) -> tuple[Heartbeat, InboxStore, InboxMessage]:
     )
     rig.attach_channel("qq", env.sent.append, confirms_delivery=True)
     rig.set_inbox_route_filter(lambda key: key.recipient_id == "room")
+    if reflection:
+        [item] = rig._reflection._material().select(env.clock.now(), 24)
+        rig._reflection._latest = env.timeline.append(
+            EVENT_NIGHTLY_REFLECTION,
+            _NOTE,
+            ActorType.ME,
+            visibility=VisibilityScope.PRIVATE,
+            metadata={"evidence": {item.key: item.version}},
+        )
     incoming = store.add(
         Perception(
             "qq",
@@ -108,12 +122,26 @@ async def _confirm(env: MemoryEnv, rig: Heartbeat, segment: int) -> None:
 @pytest.mark.parametrize("confirmed", [0, 1])
 @pytest.mark.parametrize(
     "change",
-    ["none", "edit", "remove", "recall_original", "permission", "clear_soft", "clear_hard"],
+    [
+        "none",
+        "edit",
+        "remove",
+        "recall_original",
+        "permission",
+        "clear_soft",
+        "clear_hard",
+        "reflection",
+        "reflection_clear",
+    ],
 )
 async def test_only_independent_delivery_guards_survive_adoption(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, confirmed: int, change: str
 ) -> None:
-    rig, store, incoming = await _draft(env)
+    fact = MemorySource("aureus", "memory", "summary_facts", (19,))
+    facts = [HistoricalMemory(fact, "喜欢读书")]
+    if change.startswith("reflection"):
+        monkeypatch.setattr(env.index, "recent_reflection_material", lambda **_: tuple(facts))
+    rig, store, incoming = await _draft(env, reflection=change.startswith("reflection"))
     outbox = rig._reply_outbox
     # The first part is normally due immediately. Hold only the drain, not adoption or its checks.
     with monkeypatch.context() as patch:
@@ -127,6 +155,11 @@ async def test_only_independent_delivery_guards_survive_adoption(
         assert outbox.pending
     receipts = env.records(EVENT_REPLY_DELIVERED)
     assert len(receipts) == len(env.sent) == confirmed
+    if change.startswith("reflection"):
+        facts[0] = HistoricalMemory(fact, "喜欢运动")
+        assert not await rig._reflection.context()
+        if change == "reflection_clear":
+            change = "clear_hard"
     if change in {"edit", "remove"}:
         _change_memory(env, change)
     elif change == "recall_original":
@@ -145,7 +178,7 @@ async def test_only_independent_delivery_guards_survive_adoption(
             rig, command, before_id=row.id, hard=change == "clear_hard"
         )
         assert incoming.id in hidden
-    allowed = change in {"none", "edit", "remove"}
+    allowed = change in {"none", "edit", "remove", "reflection"}
     for segment in range(confirmed + 1, 3):
         env.clock.advance(timedelta(minutes=1))
         outbox.deliver_due()

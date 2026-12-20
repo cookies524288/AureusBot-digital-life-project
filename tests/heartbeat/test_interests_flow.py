@@ -14,7 +14,11 @@ from aureus.common import ExplorationConfig, InitiativeConfig, InterestsConfig
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.context import build_plan_prompt
 from aureus.heartbeat.exploration_runner import ExplorationTracker
-from aureus.heartbeat.planning import parse_plan
+from aureus.heartbeat.interest_changes import apply_interest
+from aureus.heartbeat.persona_growth import read_material
+from aureus.heartbeat.planning import InterestAction, InterestChange, parse_plan
+from aureus.heartbeat.recall import format_recall, memory_entry
+from aureus.memory import MemoryEntry, MemoryIndex
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_agenda_flow import _plan
 from tests.heartbeat.test_initiative_flow import Env, finish
@@ -82,6 +86,14 @@ async def test_user_private_chat_add_replace_remove_and_audit(env: InterestEnv) 
     for record in records:
         source = rig.timeline.get(record.metadata["source_record_id"])
         assert source is not None and source.actor_type is ActorType.USER
+    lines = read_material(rig.timeline, CALENDAR, env.clock.now(), 8000)
+    for record, label in zip(records, ("新增兴趣", "替换兴趣 #1 为", "移除兴趣"), strict=True):
+        assert record.metadata["source_record_kind"] == "timeline"
+        text = f"{label}（timeline:{record.metadata['source_record_id']}）："
+        assert record.content.startswith(text)
+        entry = memory_entry(record, people=None, findings=None)
+        assert entry and entry.text == record.content
+        assert any(record.content in line.text for line in lines)
     # 当天第四次修改被忽略，正常回复继续。
     env.organs.normal_plans.append(_plan(interest=dict(action="add", text="音乐", reason="想看看")))
     await rig.exchange("再聊聊")
@@ -235,3 +247,91 @@ async def test_contact_profile_cannot_change_interests_with_user_trust(env: Inte
     assert tracker.interests is not None and not tracker.interests.active()
     assert not rig.records("interest_changed")
     assert rig.replies()
+
+
+async def test_interest_action_provenance(env: InterestEnv) -> None:
+    rig = env.build(policy=InitiativeConfig())
+    tracker = env.connect(rig)
+    source = rig.timeline.append(
+        "message", "聊兴趣", ActorType.USER, visibility=VisibilityScope.USER_ONLY
+    )
+    for kind, action in [("timeline", InterestAction.ADD), ("inbox", InterestAction.REMOVE)]:
+        change = InterestChange(
+            action,
+            "古筝" if action is InterestAction.ADD else None,
+            None if action is InterestAction.ADD else 1,
+            "聊到了",
+        )
+        await apply_interest(
+            tracker.interests,
+            rig.timeline,
+            CALENDAR,
+            change,
+            source.model_copy(update={"metadata": {"source_kind": kind}}),
+            env.clock.now(),
+        )
+    legacy = rig.timeline.append(
+        "interest_changed",
+        "兴趣改动：古筝",
+        ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={"action": "remove", "source_record_id": source.id},
+    )
+    unknown = rig.timeline.append(
+        "interest_changed", "兴趣改动：古筝", ActorType.ME, visibility=VisibilityScope.PRIVATE
+    )
+    history = rig.records("interest_changed")
+    index = MemoryIndex(env.path / "aureus.db", rig.timeline, env.clock)
+    index.open()
+    try:
+        index.index_more(
+            5000,
+            lambda r: (
+                MemoryEntry("我", r.content)
+                if r.id in (legacy.id, unknown.id)
+                else memory_entry(r, people=None, findings=None)
+            ),
+        )
+        hits = index.search(["古筝"], (), 10)
+        assert len(hits) == 4 and index.recheck_resource_hits(hits) == hits
+        recalled = format_recall(["古筝"], hits)
+        growth = "\n".join(
+            line.text for line in read_material(rig.timeline, CALENDAR, env.clock.now(), 8000)
+        )
+        for text in (
+            f"新增兴趣（timeline:{source.id}）：古筝",
+            f"移除兴趣（inbox:{source.id}）：古筝",
+            "移除兴趣（来源不明）：古筝",
+            "兴趣改动方向不明（来源不明）：古筝",
+        ):
+            assert text in recalled and text in growth
+        assert rig.records("interest_changed") == history
+    finally:
+        index.close()
+
+
+@pytest.mark.parametrize("successful", [False, True])
+async def test_interest_action_provenance_controls(env: InterestEnv, successful: bool) -> None:
+    rig = env.build(policy=InitiativeConfig())
+    tracker = env.connect(rig)
+    assert tracker.interests is not None
+    rig.heartbeat.attach_channel("web", rig.sent.append, confirms_delivery=True)
+    env.organs.normal_plans.append(_plan(interest=dict(action="add", text="古筝", reason="聊到了")))
+    rig.heartbeat.submit(
+        Perception(
+            "web", "web-user", "聊聊兴趣", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+        )
+    )
+    await rig.heartbeat.beat()
+    await finish(rig)
+    assert not tracker.interests.active() and not rig.records("interest_changed")
+    sent = rig.sent[-1]
+    assert sent.confirm_delivery and sent.report_delivery_failure
+    if not successful:
+        sent.report_delivery_failure("测试失败")
+    sent.confirm_delivery()
+    sent.confirm_delivery()
+    await rig.heartbeat.flush_channel_records()
+    assert (
+        len(tracker.interests.active()) == len(rig.records("interest_changed")) == int(successful)
+    )

@@ -18,6 +18,7 @@ from aureus.common.prompt_text import PromptTemplate, join_prompt
 from aureus.heartbeat import events
 from aureus.heartbeat.tool_result_store import MemorySpan, MemoryToolText
 from aureus.memory import MemoryEntry, MemoryHit, MemoryIndex
+from aureus.memory.index_store import interest_event_text
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineRecord
 
@@ -85,10 +86,9 @@ def memory_entry(
         return MemoryEntry("我", "（网页资料）" + finding.text) if finding is not None else None
     if kind == events.EVENT_DIARY_WRITTEN:
         return MemoryEntry("日记", record.content)
-    if kind in (
-        events.EVENT_AGENDA_ADDED,
-        events.EVENT_INTEREST_CHANGED,
-    ):
+    if kind == events.EVENT_INTEREST_CHANGED:
+        return MemoryEntry("我", interest_event_text(record.content, record.metadata))
+    if kind == events.EVENT_AGENDA_ADDED:
         return MemoryEntry("我", record.content)
     return None
 

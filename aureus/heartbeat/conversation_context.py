@@ -5,6 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
@@ -85,6 +86,9 @@ from aureus.timeline import (
     VisibilityScope,
 )
 
+if TYPE_CHECKING:
+    from aureus.heartbeat.reflection_runtime import ReflectionTracker
+
 logger = logging.getLogger(__name__)
 
 
@@ -134,6 +138,7 @@ class ConversationContext:
         self._timezone = core.timezone
         self._working_memory = memory.working_memory
         self._focus_memory: FocusMemory | None = None
+        self.reflections: ReflectionTracker | None = None
         self.chat_history = ChatHistory(
             core.timeline, channels.inbox_store, self._route_allowed, self._people
         )
@@ -162,7 +167,12 @@ class ConversationContext:
         )
 
     async def _working_context(
-        self, memory: WorkingMemory, target: Perception, batch_ids: set[int], limit: int
+        self,
+        memory: WorkingMemory,
+        target: Perception,
+        batch_ids: set[int],
+        limit: int,
+        reflection_text: str | None,
     ) -> tuple[Sequence[TimelineRecord], str, tuple[int, ...]]:
         """只把本会话发言当作对话历史，其余近期经历作为工作记忆（D218）。"""
         key = ConversationKey.from_perception(target) if target.route is not None else None
@@ -193,7 +203,7 @@ class ConversationContext:
         if key is not None:
             pending = await self.chat_history.pending(key, target.visibility, limit)
             history = sorted((*history, *pending), key=lambda record: record.id)[-limit:]
-        material = await memory.describe_context(focus=experiences)
+        material = await memory.describe_context(focus=experiences, reflection_text=reflection_text)
         return history, material, tuple(record.id for record in experiences)
 
     async def reply_social_context(self, job: _ReplyJob, recall: _RoundRecall) -> str:
@@ -361,6 +371,8 @@ class ConversationContext:
         contact_account = f"{target.channel}:{target.sender_id}" if contact else None
         memory = self._working_memory
         revision = frozen_history.working_revision if frozen_history is not None else None
+        reflection_id = frozen_history.reflection_id if frozen_history else None
+        reflection_text = None
         if frozen_history is not None:
             image_history = frozen_history.image_history
             history, working_context, experience_ids = (
@@ -399,6 +411,15 @@ class ConversationContext:
             history = []
             working_context = ""
             experience_ids = ()
+            if self.reflections and (
+                use_focus
+                or (
+                    self._focus_memory is not None
+                    and self._config.focus_working_memory_enabled
+                    and self._config.working_memory_enabled
+                )
+            ):
+                reflection_id, reflection_text = await self.reflections.snapshot()
             if use_focus and memory is not None:
                 revision = await self.working_revision()
                 history, working_context, experience_ids = await self._working_context(
@@ -406,6 +427,7 @@ class ConversationContext:
                     target,
                     {identifier for kind, identifier in batch_ids if kind == "timeline"},
                     strategy.message_limit,
+                    reflection_text,
                 )
             if text_limit:
                 history = [
@@ -576,7 +598,7 @@ class ConversationContext:
         ):
             revision = await self.working_revision()
             summary, curated, activity_log = await self._focus_memory.tiered_context(
-                self._config.focus_activity_retain
+                self._config.focus_activity_retain, reflection_text=reflection_text
             )
             slow_context = "\n".join(
                 part for part in (job.working_context, summary, curated) if part
@@ -587,7 +609,7 @@ class ConversationContext:
                 activity_context=activity_log,
             )
         if job.working_context:
-            job = replace(job, working_revision=revision)
+            job = replace(job, working_revision=revision, reflection_id=reflection_id)
         focus_timeline_active = (
             self._focus_memory is not None
             and self._config.focus_working_memory_enabled

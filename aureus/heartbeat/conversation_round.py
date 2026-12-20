@@ -428,6 +428,7 @@ class _ReplyJob:
     with_interests: bool = False
     history_ids: tuple[int, ...] = ()
     working_context: str = ""
+    reflection_id: int | None = None
     activity_context: str = ""
     contact_context: str = ""
     working_revision: int | None = None

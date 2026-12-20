@@ -364,3 +364,102 @@ async def test_heard_experience_without_diary_or_growth_survives_restart_until_r
     inbox.mark_recalled(heard.conversation, "1")
     assert not material.current(evidence)
     assert not material.select(env.clock.now(), 24)
+
+
+@pytest.mark.asyncio
+async def test_muted_arrival_under_learning_opt_out_is_experience_without_reply(
+    env: GrowthEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
+    inbox = InboxStore(env.database, env.clock)
+    heart = env.growth(enabled=False, diary=False, inbox_store=inbox)
+    heart.attach_channel("qq", env.sent.append)
+    monkeypatch.setattr(heart, "_session_enabled", lambda _: False)
+    monkeypatch.setattr(heart, "_session_learning_enabled", lambda _: False)
+    heart.set_inbox_route_filter(lambda _: True)
+    _incoming(inbox, "1", "旧的未读")
+    heard = _incoming(inbox, "2", "真实经历")
+    pending = heart.on_inbox_message(heard)
+    if pending:
+        await pending
+    await heart.beat()
+    await heart.wait_for_thought()
+    assert not env.sent
+    assert not [r for r in env.summary.requests if r.context.get("task") == "plan"]
+    material = heart._reflection._material()
+    [item] = material.select(env.clock.now(), 24)
+    assert item.key == f"inbox:{heard.id}"
+    links = {item.key: item.version}
+    assert material.current(links)
+    heart.set_inbox_route_filter(lambda _: False)
+    assert not material.current(links)
+    blocked = _incoming(inbox, "3", "平台未准入")
+    pending = heart.on_inbox_message(blocked)
+    if pending:
+        await pending
+    heart.set_inbox_route_filter(lambda _: True)
+    inbox.mark_recalled(heard.conversation, "2")
+    assert not material.current(links)
+    assert not material.select(env.clock.now(), 24)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode",
+    ["alone", "diary", "unsupported", "supported", "disabled", "withdrawn", "optout", "during"],
+)
+async def test_live_reflections_are_uncitable_persona_background(
+    env: GrowthEnv, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
+    inbox = InboxStore(env.database, env.clock)
+    source = _incoming(inbox, "1", "当时的经历")
+    inbox.note_heard([source.id])
+    rig = env.growth(inbox_store=inbox)
+    rig.attach_channel("qq", env.sent.append)
+    rig.set_inbox_route_filter(lambda _: True)
+    tracker = rig._persona_growth
+    assert tracker is not None
+    tracker.config = PersonaGrowthConfig(
+        enabled=True, include_diary=mode == "diary", include_reflection=mode != "disabled"
+    )
+    [item] = rig._reflection._material().select(env.clock.now(), 24)
+    note = env.timeline.append(
+        events.EVENT_NIGHTLY_REFLECTION,
+        "独有反思内容",
+        ActorType.ME,
+        visibility=VisibilityScope.PRIVATE,
+        metadata={"evidence": {item.key: item.version}},
+    )
+    if mode == "diary":
+        env.timeline.append("diary_written", "合成日记", ActorType.ME)
+    # The muted source can still support the note, but cannot independently enter review.
+    monkeypatch.setattr(rig, "_session_enabled", lambda _: False)
+    if mode not in ("alone", "diary"):
+        independent = env.user_material()
+        env.suggest([note.id if mode == "unsupported" else independent])
+    gate = asyncio.Event()
+    if mode == "during":
+        env.summary.growth_block = gate
+    env.hour(17, 22)
+    await rig.beat()
+    if mode == "during":
+        await asyncio.wait_for(env.summary.growth_entered.wait(), timeout=5)
+        inbox.mark_recalled(source.conversation, "1")
+        gate.set()
+    await rig.wait_for_thought()
+    if mode == "during":
+        assert not env.summary.checks
+    if mode in ("alone", "diary"):
+        assert not env.growth_calls() and not env.records("persona_changed")
+        return
+    [request] = env.growth_calls()
+    assert ("独有反思内容" in request.prompt) == (mode != "disabled")
+    assert f"[{note.id}]" not in request.prompt
+    assert all("独有反思内容" not in check.prompt for check in env.summary.checks)
+    if mode == "withdrawn":
+        inbox.mark_recalled(source.conversation, "1")
+    if mode == "optout":
+        tracker.config = tracker.config.model_copy(update={"include_reflection": False})
+    await rig.beat()
+    assert bool(env.records("persona_changed")) == (mode in ("supported", "disabled"))

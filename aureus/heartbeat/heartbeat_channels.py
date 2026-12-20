@@ -44,6 +44,7 @@ from aureus.heartbeat.perception import (
     MessageRoute,
     MessageSink,
     Perception,
+    TrustLevel,
 )
 from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
@@ -364,13 +365,15 @@ def set_inbox_image_indexer(self: Heartbeat, indexer: InboxImageIndex) -> None:
 
 
 async def _mark_muted_inbox_read(
-    store: InboxStore, conversation: ConversationKey, message_id: int
+    store: InboxStore, conversation: ConversationKey, message_id: int, *, heard: bool
 ) -> None:
     """静音平台会话的来信直接推进已读水位，不进入全局时间线和工作记忆。"""
     try:
         await asyncio.to_thread(
             store.read_latest_and_clear, conversation, limit=1, through=message_id
         )
+        if heard:
+            await store.async_note_heard([message_id])
     except (sqlite3.Error, RuntimeError, WriteGateTimeoutError):
         logger.exception("静音会话标记已读失败，消息已保存在收件箱中")
 
@@ -408,13 +411,23 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
             and self._platform_route_allowed(message.conversation)
             and message.direction == "incoming"
         ):
+            # Admit this verified arrival only. The read-through cursor can cover older,
+            # unobserved messages and must never authorize them as reflection evidence.
+            heard = (
+                self._reflection.enabled
+                and message.conversation.platform == "qq"
+                and message.perception.trust is not TrustLevel.UNVERIFIED
+                and message.conversation.platform in self._sinks
+            )
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
                 inbox.store.read_latest_and_clear(message.conversation, limit=1, through=message.id)
+                if heard:
+                    inbox.store.note_heard([message.id])
                 return None
             return self._schedule_chat_write(
-                _mark_muted_inbox_read(inbox.store, message.conversation, message.id)
+                _mark_muted_inbox_read(inbox.store, message.conversation, message.id, heard=heard)
             )
         if allowed and message.direction == "incoming":
             if self._config.typing_hurry_on_new_message:

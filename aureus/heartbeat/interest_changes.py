@@ -8,7 +8,9 @@ from aureus.agenda import FindingStore, InterestStore
 from aureus.common import BudgetCalendar
 from aureus.heartbeat import events
 from aureus.heartbeat.context import describe_interests
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.planning import InterestAction, InterestChange
+from aureus.memory.index_store import interest_event_text
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -84,19 +86,21 @@ async def apply_interest(
                 store.replace, change.interest_id or 0, change.text or "", source.id
             )
         if item is not None:
+            metadata = {
+                "action": change.action.value,
+                "interest_id": change.interest_id or item.id,
+                "new_interest_id": None if change.action is InterestAction.REMOVE else item.id,
+                "text": item.text,
+                "reason": change.reason,
+                "source_record_id": source.id,
+                "source_record_kind": record_source_kind(source),
+            }
             await timeline.async_append(
                 events.EVENT_INTEREST_CHANGED,
-                f"兴趣改动：{item.text}",
+                interest_event_text(item.text, metadata),
                 ActorType.ME,
                 visibility=VisibilityScope.PRIVATE,
-                metadata={
-                    "action": change.action.value,
-                    "interest_id": change.interest_id or item.id,
-                    "new_interest_id": None if change.action is InterestAction.REMOVE else item.id,
-                    "text": item.text,
-                    "reason": change.reason,
-                    "source_record_id": source.id,
-                },
+                metadata=metadata,
             )
     except Exception:
         logger.exception("兴趣改动或留痕失败，不补记")

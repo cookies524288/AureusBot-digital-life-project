@@ -740,6 +740,8 @@ recall_enabled = true
 [persona_growth]
 # check_immutable_conflict = true
 # include_diary = false
+# D450 permits verified reflection as background only, never as a citation.
+# include_reflection = true
 # include_whitelisted_friends = false
 # whitelisted_friend_person_ids = []
 # whitelisted_friend_min_affinity = 70.0

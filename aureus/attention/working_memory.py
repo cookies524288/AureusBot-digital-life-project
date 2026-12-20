@@ -392,12 +392,14 @@ class WorkingMemory:
         """Resolve source-backed notes only when rendering the context."""
         self._nightly_reflection = text
 
-    async def describe_context(self, *, focus: Sequence[TimelineRecord]) -> str:
+    async def describe_context(
+        self, *, focus: Sequence[TimelineRecord], reflection_text: str | None = None
+    ) -> str:
         """将仍有效的总摘要和已选焦点写成资料块。"""
         if self._checkpoint is None:
             return ""
         summaries = await self.summaries()
-        reflection = self._nightly_reflection
+        reflection = self._nightly_reflection if reflection_text is None else reflection_text
         if callable(reflection):
             reflection = await reflection()
         if not summaries and not focus and not reflection:
