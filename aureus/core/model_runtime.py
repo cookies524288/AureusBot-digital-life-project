@@ -35,9 +35,8 @@ def _registered_routes(config: ModelsConfig) -> Iterator[tuple[str, tuple[ModelR
     for name in config.organs:
         if name == LOCAL_EXPRESSION_EMBEDDING:
             continue
-        routes = config.routes_for(name)
-        if kind := EMBEDDING_ORGANS.get(name):
-            routes = tuple(route for route in routes if route.model.kind == kind)
+        routes = config.eligible_routes(name)
+        if name in EMBEDDING_ORGANS:
             if routes:
                 yield name, routes
                 if name == "text_embedding":
@@ -47,9 +46,7 @@ def _registered_routes(config: ModelsConfig) -> Iterator[tuple[str, tuple[ModelR
                     if local is not None:
                         yield LOCAL_EXPRESSION_EMBEDDING, (local,)
             continue
-        if name == RERANKER and not routes:
-            continue
-        if name in ("vlm", "voice") and not conversational_routes(name, routes):
+        if name in (RERANKER, "vlm", "voice") and not routes:
             continue
         yield name, routes
 

@@ -45,10 +45,10 @@ export interface Filters {
 type Envelope<Data> = { success: true; data: Data; message?: string }
 type Receipt = { success: true; message: string }
 interface Counts { adopted: number; known: number; unknown: number; discarded: number; total: number; candidate_count: number; formats: Record<string, number> }
-interface CoverageCount { established: number; eligible: number }
 interface Coverage {
-  text_vectors: { emotion: CoverageCount; content: CoverageCount }
-  image_vectors: CoverageCount
+  sendable_count: number
+  sample_count: number | null
+  routes: { kind: 'emoji_emotion' | 'emoji_content' | 'emoji_image'; route: number | null; established: number | null; eligible: number }[]
 }
 export interface EmojiPatch { description?: string; emotion?: string; is_registered?: boolean; is_banned?: boolean }
 export interface Replacement {

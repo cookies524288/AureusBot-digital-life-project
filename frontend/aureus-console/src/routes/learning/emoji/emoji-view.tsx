@@ -71,20 +71,21 @@ export function EmojiFilters({ catalog }: { catalog: EmojiCatalog }) {
 }
 
 export function EmojiCoverage({ catalog }: { catalog: EmojiCatalog }) {
-  const coverage = catalog.coverage.data?.data
+  const labels = { emoji_emotion: '情绪向量', emoji_content: '内容向量', emoji_image: '图片向量' }
+  const coverage = catalog.coverage.isFetching || catalog.coverage.error ? undefined : catalog.coverage.data?.data
   const vectors = coverage?.vector_coverage
   return <Disclosure summary="向量覆盖与候选统计">
     <Stack gap="sm">
       <Inline gap="sm">
         {catalog.coverageRequested ? <IconButton icon="refresh" label="刷新向量覆盖" onClick={catalog.loadCoverage} loading={catalog.coverage.isFetching} />
           : <Button onClick={catalog.loadCoverage}>查看向量覆盖</Button>}
-        {catalog.stats.data && <span>候选表情 {catalog.stats.data.data.candidate_count}</span>}
+        {!vectors && catalog.stats.data && <span>可发送表情 {catalog.stats.data.data.candidate_count}</span>}
       </Inline>
       {catalog.coverage.error && <NoticeSurface tone="danger">{catalog.coverage.error.message}</NoticeSurface>}
       {coverage && (vectors ? <Inline>
-        <Badge>情绪向量 {vectors.text_vectors.emotion.established} / {vectors.text_vectors.emotion.eligible}</Badge>
-        <Badge>描述向量 {vectors.text_vectors.content.established} / {vectors.text_vectors.content.eligible}</Badge>
-        <Badge>图片向量 {vectors.image_vectors.established} / {vectors.image_vectors.eligible}</Badge>
+        <span>可发送表情 {vectors.sendable_count} · {vectors.sample_count === null ? '未启用表情选择' : `候选样本最多 ${vectors.sample_count}`}</span>
+        {vectors.routes.map(row => <Badge key={`${row.kind}:${row.route}`}>{labels[row.kind]} · {row.route === null
+          ? '没有适用的已接管模型' : `路线 ${row.route} · ${row.established} / ${row.eligible}`}</Badge>)}
       </Inline> : <p>暂无向量覆盖数据。</p>)}
     </Stack>
   </Disclosure>

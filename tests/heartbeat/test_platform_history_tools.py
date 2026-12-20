@@ -976,3 +976,103 @@ async def test_open_member_plans_in_private_window(tmp_path: Path, friend: bool)
     finally:
         await heart.shut_down()
         timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("notes", [False, True])
+@pytest.mark.parametrize("delegated", [False, True])
+async def test_inspection_matches_authorized_direct_or_child_tools(
+    tmp_path: Path, delegated: bool, notes: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from alembic import command
+
+    from aureus.common.write_queue import DatabaseWriteQueue
+    from aureus.core.migrations import _alembic_config
+    from aureus.heartbeat.session_notes import SessionSettingsStore
+    from tests.heartbeat.test_main_loop import make_identity
+
+    path = tmp_path / "test.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "head")
+    clock = ManualClock(NOW)
+    store, timeline = InboxStore(path, clock), TimelineDatabase(path, clock)
+    timeline.open()
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+
+    class Organs:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            task = request.context["task"]
+            seen.append(task)
+            names = {tool.name: tool for tool in request.tools}
+            if delegated and task == "plan":
+                assert "chat_lookup" not in names
+                if not request.tool_history:
+                    return OrganResponse(
+                        "planner",
+                        "",
+                        tool_calls=(ToolCall("subagent", "task", {"task": "核对工具"}),),
+                    )
+            else:
+                assert ("manage_session_notes" in names) == notes
+                assert "read_merged_forward" in names
+                actions = names["chat_lookup"].parameters["properties"]["operation"]["enum"]
+                advertised = directory["chat_lookup"].parameters["properties"]["operation"]["enum"]
+                assert "meme" in actions and set(actions) <= set(advertised)
+                if task == "subagent":
+                    return OrganResponse("planner", "已核对")
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
+
+    config = HeartbeatConfig(
+        planner_subagent_enabled=delegated,
+        session_notes_enabled=notes,
+        planner_subagent_async_enabled=False,
+        planner_deferred_tools_enabled=False,
+        message_debounce_mode="off",
+        chat_meme_lookup_enabled=True,
+    )
+    writer = DatabaseWriteQueue(path)
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=Organs(),
+        identity=make_identity(),
+        config=config,
+        session_settings=SessionSettingsStore(path, clock, config, writer, timeline),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart.attach_channel("qq", lambda _: pytest.fail("unexpected send"))
+    key = ConversationKey("qq", "42", "group", "30")
+    heart.set_inbox_route_filter(lambda route: route == key)
+    heart.update_available_organs(frozenset({"planner", "replyer"}))
+    heart.wake_up()
+    chat = heart._conversation.chat_plugins
+    assert chat
+    original = store.add(
+        replace(perception(key, "1", "synthetic"), trust=TrustLevel.VERIFIED_CONTACT)
+    )
+    assert original
+    seen: list[str] = []
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(chat, "permitted", lambda _: pytest.fail("inspection read a chat"))
+            direct = {tool.name: tool for tool in heart.planner_tool_definitions()}
+            child = {tool.name: tool for tool in heart.planner_tool_definitions("subagent")}
+        directory = child if delegated else direct
+        assert ("manage_session_notes" in directory) == notes
+        assert "chat_lookup" in directory and "read_merged_forward" in direct
+        assert ("chat_lookup" in direct) != delegated
+        assert bool(child) == delegated
+
+        heart._submit_inbox([original])
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert seen == (["plan", "subagent", "plan"] if delegated else ["plan"])
+        heart.set_inbox_route_filter(lambda _: False)
+        assert not chat.operations(original.perception, writable=True)
+    finally:
+        await heart.shut_down()
+        timeline.close()
+        writer.close()

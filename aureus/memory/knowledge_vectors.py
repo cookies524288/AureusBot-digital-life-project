@@ -62,14 +62,8 @@ def _rows(
     )
 
 
-def missing_items(
-    connection: sqlite3.Connection,
-    space: str,
-    items: Iterable[KnowledgeItem],
-    limit: int,
-) -> list[KnowledgeItem]:
-    """取待写入的固定批次及一个额外条目，供调用方判断是否继续。"""
-    recorded = {
+def _fingerprints(connection: sqlite3.Connection, space: str) -> dict[tuple[str, str], str]:
+    return {
         (row["item_kind"], row["item_key"]): row["fingerprint"]
         for row in connection.execute(
             "SELECT item_kind, item_key, fingerprint FROM memory_knowledge_vectors "
@@ -77,6 +71,29 @@ def missing_items(
             (space,),
         )
     }
+
+
+def knowledge_coverage(
+    connection: sqlite3.Connection, space: str, items: Iterable[KnowledgeItem]
+) -> tuple[int, int]:
+    """Count only current items whose persisted fingerprint still matches."""
+    recorded = _fingerprints(connection, space)
+    established = eligible = 0
+    for item in items:
+        eligible += 1
+        if recorded.get((item.kind, item.key)) == item.fingerprint:
+            established += 1
+    return established, eligible
+
+
+def missing_items(
+    connection: sqlite3.Connection,
+    space: str,
+    items: Iterable[KnowledgeItem],
+    limit: int,
+) -> list[KnowledgeItem]:
+    """取待写入的固定批次及一个额外条目，供调用方判断是否继续。"""
+    recorded = _fingerprints(connection, space)
     result = []
     for item in items:
         if recorded.get((item.kind, item.key)) != item.fingerprint:

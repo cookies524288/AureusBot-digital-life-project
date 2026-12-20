@@ -70,6 +70,8 @@ Social need, day/night vitality, and current-session boredom were removed in 3.2
 
 ## Planner Tools
 
+The inspection directory reports possible tools for the running configuration. Chat operations require authorized QQ originals. Session notes require enabled storage and messages. Delegated definitions come from the same child tool pool used during planning. Inspection does not consult a chat. Live selection still checks source permissions, shared material and current session state. Private merged forwards remain available under D452.
+
 Planner tools are generated according to session permissions, channel, current page, and enabled configuration. `planner_tools(options, slimming=...)` assembles one catalog; `Heartbeat.planner_tool_definitions(mode=...)` returns tools that can be declared for the current mode. `mode` is `lobby`, `in_conversation`, `qq_group`, `qq_private`, or `subagent`; the catalog and argument models share the same source. The lobby selects only registered platforms and displayed catalog entries. Session pages provide `scroll_page` / `leave_conversation` and actions supported by that platform. Inapplicable tools are removed for subagents, and native QQ actions are available only in the corresponding session.[Tool definition and execution](../../aureus/heartbeat/planner_tool_catalog.py) · [Session modes](../../aureus/heartbeat/heartbeat_channels.py) · [Deferred tool discovery](../../aureus/heartbeat/planner_slimming.py)
 
 | Tool category | Main tool names | Behavioral boundaries and entry points |

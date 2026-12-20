@@ -2765,7 +2765,12 @@
         "enum": [
           "expression",
           "images",
-          "emoji_cache",
+          "emoji_emotion",
+          "emoji_content",
+          "emoji_image",
+          "emoji_sample",
+          "knowledge",
+          "memory_semantic",
           "memory_rerank"
         ],
         "type": "string"

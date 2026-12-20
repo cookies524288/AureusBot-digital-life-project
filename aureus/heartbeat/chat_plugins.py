@@ -181,27 +181,30 @@ class ChatPluginTools:
         """只声明这个发言者在这一轮可以使用的操作。"""
         if not self.permitted(source):
             return ()
-        writable = writable and not source.has_shared_content
+        return self.available_operations(
+            group=bool(source.route and source.route.kind == "group"),
+            owner=self.owner(source),
+            shared=source.has_shared_content,
+            writable=writable,
+        )
+
+    def available_operations(
+        self, *, group: bool, owner: bool, shared: bool, writable: bool
+    ) -> tuple[str, ...]:
+        """Resolve feature gates after authorization or for conditional inspection."""
+        writable = writable and not shared
         names: list[str] = []
         if self.config.chat_meme_lookup_enabled:
             names.append("meme")
-        if (
-            self.config.chat_group_lookup_enabled
-            and source.route
-            and (source.route.kind == "group" or (self.groups is not None and self.owner(source)))
-        ):
+        if self.config.chat_group_lookup_enabled and (group or (self.groups is not None and owner)):
             names.append("groups")
-        if (
-            self.config.chat_assets_enabled
-            and self.assets is not None
-            and not source.has_shared_content
-        ):
+        if self.config.chat_assets_enabled and self.assets is not None and not shared:
             names.append("assets")
         if self.config.chat_reminders_enabled:
             names.append("reminders")
             if writable:
                 names.extend(("create_reminder", "cancel_reminder"))
-        if writable and self.config.chat_nudges_enabled and self.owner(source):
+        if writable and self.config.chat_nudges_enabled and owner:
             names.append("owner_nudge")
         return tuple(names)
 

@@ -567,8 +567,10 @@ change(search, 'FIXTURE');
 const catalog = await wait(() => dialog().querySelector('[role=option]'), '只显示匹配目录');
 check(dialog().querySelectorAll('[role=option]').length === 1, '过滤目录');
 catalog.click();
-await wait(() => field('模型名称').value === '[合成厂商]' + field('模型标识符').value, '自动填入带厂商前缀的模型名称');
-check(Math.abs(button('保存模型').getBoundingClientRect().height - button('取消').getBoundingClientRect().height) <= 2,
+await wait(() => field('模型名称').value === '[合成厂商]' + field('模型标识符').value,
+  '自动填入带厂商前缀的模型名称');
+check(Math.abs(button('保存模型').getBoundingClientRect().height -
+  button('取消').getBoundingClientRect().height) <= 2,
   '保存按钮保持单行横向排版');
 await press('保存模型');
 await wait(() => !dialog() && text('模型已添加。'), '模型读回');
@@ -990,3 +992,69 @@ return {first, p95: samples[18]};
             browser,
             "await wait(() => heading('登录候选') && !heading('模型库'), '401 退出会话');",
         )
+
+
+def test_generation_controls_follow_model_kind_and_provider(
+    tmp_path: Path, models_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with (
+        models_service(tmp_path, models_bundle, monkeypatch) as (
+            origin,
+            rig,
+            trace,
+        ),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+    ):
+        rig.paths.models_config_file.write_text(
+            """[[providers]]
+name = "responses"
+protocol = "openai_responses"
+base_url = "https://fixture.invalid/v1"
+[[providers]]
+name = "chat"
+protocol = "openai"
+base_url = "https://fixture.invalid/v1"
+[[models]]
+name = "fixture-row"
+provider = "responses"
+identifier = "manual-model"
+kind = "embedding"
+temperature = 0.4
+max_tokens = 121
+web_search = true
+""",
+            encoding="utf-8",
+        )
+        _navigate(browser, "/models-candidate")
+        _form(browser, GOOD)
+        _evaluate(
+            browser,
+            CONTROLS
+            + """
+await selectProvider('responses');
+await invoke('编辑');
+await wait(dialog, '打开模型');
+const canGenerate = () => !!dialog().querySelector('[aria-label="生成参数"]');
+const search = () => dialog().querySelector('[name=web_search]');
+check(!canGenerate() && !search() && dialog().textContent.includes('已保留旧设置'), '旧设置休眠');
+for (const kind of ['image_embedding','transcription','reranker','embedding']) {
+  change(field('模型类型'), kind);
+  await wait(() => field('模型类型').value === kind, kind);
+  check(!canGenerate() && !search() && !field('思考等级'), '非聊天参数');
+  check(Boolean(field('图片输入格式')) === (kind === 'image_embedding'), '图片格式仅限图片嵌入');
+}
+change(field('模型类型'), 'llm');
+await wait(() => canGenerate() && search()?.checked && field('思考等级'), '恢复聊天参数');
+change(field('模型厂商'), 'chat');
+await wait(() => canGenerate() && !search(), '普通协议无原生搜索');
+change(field('模型类型'), 'embedding');
+await wait(() => !canGenerate(), '切回嵌入');
+change(field('模型名称'), 'renamed');
+await press('保存模型');
+await wait(() => !dialog() && text('模型已保存。'), '保存并读回');
+""",
+        )
+        [saved] = rig.service.read_models()[1].models
+        assert (saved.name, saved.provider, saved.kind) == ("renamed", "chat", "embedding")
+        assert (saved.temperature, saved.max_tokens, saved.web_search) == (0.4, 121, True)
+        assert trace.writes == 1

@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import type { Emoji } from './emoji-api'
 import type { EmojiCatalog } from './emoji-data'
-import { approvalDisabled, EmojiRows } from './emoji-view'
+import { approvalDisabled, EmojiCoverage, EmojiRows } from './emoji-view'
 
 const emoji: Emoji = {
   id: 17, entry_key: `asset:${'a'.repeat(64)}`, emoji_hash: 'a'.repeat(64), format: 'png', description: '合成表情',
@@ -83,4 +83,22 @@ test('已通过的表情包卡片上「通过」不可用，「拒绝」仍可�
   const markup = renderRows([{ ...emoji, review: 'approved' }])
   expect(markup).toMatch(/title="通过" aria-label="通过表情包 #17"[^>]*disabled=""/)
   expect(markup).not.toMatch(/title="拒绝（弃用）" aria-label="拒绝表情包 #17"[^>]*disabled=""/)
+})
+
+test('coverage shows the independent sample and per-route axes and hides stale results', () => {
+  const display = (isFetching: boolean) => renderToStaticMarkup(<EmojiCoverage catalog={{
+    stats: {}, coverageRequested: true, coverage: { isFetching, data: { data: { vector_coverage: {
+      sendable_count: 500, sample_count: 50, routes: [
+        { kind: 'emoji_emotion', route: 1, established: 20, eligible: 300 },
+        { kind: 'emoji_content', route: 2, established: 50, eligible: 500 },
+        { kind: 'emoji_image', route: null, established: null, eligible: 500 },
+      ],
+    } } } },
+  } as unknown as EmojiCatalog} />)
+  const markup = display(false)
+  expect(markup).toContain('候选样本最多 50')
+  expect(markup).toContain('情绪向量 · 路线 1 · 20 / 300')
+  expect(markup).toContain('内容向量 · 路线 2 · 50 / 500')
+  expect(markup).toContain('图片向量 · 没有适用的已接管模型')
+  expect(display(true)).not.toContain('20 / 300')
 })

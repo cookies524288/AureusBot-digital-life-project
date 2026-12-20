@@ -368,6 +368,22 @@ def _require_unique(kind: str, names: list[str]) -> set[str]:
     return seen
 
 
+def route_eligible(organ: str, model: ModelConfig, provider: ProviderConfig) -> bool:
+    """Check local adapter capabilities only. No credentials, probes or live calls."""
+    if not model.enabled:
+        return False
+    if organ == "text_embedding":
+        return model.kind == "embedding" and provider.protocol != "anthropic"
+    if organ == "image_embedding":
+        return model.kind == "image_embedding"
+    if organ == "reranker":
+        # Reranker endpoint and protocol are validated by ModelsConfig.
+        return model.kind == "reranker"
+    if organ == "voice":
+        return model.kind == "transcription" and provider.protocol in ("openai", "openai_responses")
+    return model.kind == "llm" and (organ != "vlm" or model.vision)
+
+
 class ModelsConfig(BaseModel):
     """模型配置（config/models.toml）的全部内容。"""
 
@@ -406,7 +422,9 @@ class ModelsConfig(BaseModel):
                         f"重排序模型和重排序器官必须相互绑定：{organ_id} / {model_name}。"
                     )
                 # 停用的模型不进入路由，思考等级也不用为它校验（D134）。
-                if not model.enabled:
+                if model.kind != "llm" or not route_eligible(
+                    organ_id, model, providers[model.provider]
+                ):
                     continue
                 if (
                     organ.reasoning_effort not in (None, "default")
@@ -418,24 +436,55 @@ class ModelsConfig(BaseModel):
                     )
         return self
 
+    def eligible_models(self) -> dict[str, list[str]]:
+        """Expose the same candidate set to the picker and the configured route warnings."""
+        providers = {provider.name: provider for provider in self.providers}
+        return {
+            name: [
+                model.name
+                for model in self.models
+                if route_eligible(name, model, providers[model.provider])
+            ]
+            for name in dict.fromkeys((*BUILTIN_ORGANS, *self.organs))
+        }
+
+    def eligible_routes(self, organ_id: str) -> tuple[ModelRoute, ...]:
+        """Keep retained bindings in storage and select the ordered active subset."""
+        return tuple(
+            route
+            for route in self.routes_for(organ_id)
+            if route_eligible(organ_id, route.model, route.provider)
+        )
+
     def configured_text_organs(self) -> frozenset[str]:
         """有对话模型路线的器官名，用于显示当前文本任务分配。"""
         return frozenset(
             name
             for name in self.organs
-            if any(route.model.kind == "llm" for route in self.routes_for(name))
+            if any(route.model.kind == "llm" for route in self.eligible_routes(name))
         )
 
     def warnings(self) -> list[str]:
         """列出空器官和失效引用，供网页提示；不修改用户的引用列表。"""
         names = {model.name for model in self.models}
         result: list[str] = []
+        eligible = self.eligible_models()
         for name, organ in self.organs.items():
             if not organ.models:
                 result.append(f"{name}未配置模型")
             missing = [model for model in organ.models if model not in names]
             if missing:
                 result.append(f"{name}引用了不存在的模型：{'、'.join(missing)}")
+            inactive = [
+                model for model in organ.models if model in names and model not in eligible[name]
+            ]
+            if inactive:
+                state = (
+                    "部分绑定未生效"
+                    if set(organ.models).intersection(eligible[name])
+                    else "没有本地可用路线"
+                )
+                result.append(f"{name}{state}（已停用或能力不匹配）：{'、'.join(inactive)}")
         return result
 
     def routes_for(self, organ_id: str) -> tuple[ModelRoute, ...]:

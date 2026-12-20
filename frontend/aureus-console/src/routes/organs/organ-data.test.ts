@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, test, vi } from 'vitest'
-import { allowedEfforts, availableModels, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, readIndex, readTools } from './organ-data'
+import { allowedEfforts, availableModels, bindingState, chatOrgan, routeStatus, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, readIndex, readTools } from './organ-data'
 import { flowCable } from './flow-board'
 import type { Model, ModelsConfig, ModelsView, Provider } from '../models/models-data'
 
@@ -14,7 +14,7 @@ const model = (name: string, kind: Model['kind'], reasoning_levels: string[] = [
 const config: ModelsConfig = { config_version: 1, providers: [provider], models: [model('chat', 'llm', ['low', 'medium']),
   model('vectors', 'embedding')], organs: { planner: { models: ['chat', 'deleted'], strategy: 'sequential', temperature: null,
     max_tokens: null, reasoning_effort: 'max' } }, circuit_breaker: { enabled: true, failure_threshold: 3, cooldown_seconds: 60 } }
-const view = { config, builtin_organs: ['planner', 'text_embedding'], planner_organ: 'planner',
+const view = { config, eligible_models: { planner: ['chat'], text_embedding: ['vectors'], reranker: ['ranker'] }, builtin_organs: ['planner', 'text_embedding'], planner_organ: 'planner',
   defaults: { organs: { temperature: 0.3 } }, choices: { reasoning_levels: ['default', 'low', 'medium', 'high'],
     reasoning_off: { openai: { hostname: 'api.openai.com', identifiers: [] } } } } as unknown as ModelsView
 
@@ -32,7 +32,7 @@ test('compatibility search retains broken model references and offers only unuse
 })
 
 test('thinking level is the enabled bindings intersection and optional embedding is explicit', () => {
-  expect(allowedEfforts(view, config.organs.planner)).toEqual(['low', 'medium'])
+  expect(allowedEfforts(view, config.organs.planner, 'planner')).toEqual(['low', 'medium'])
   expect(embeddingOrgan('text_embedding')).toBe(true)
   expect(embeddingOrgan('planner')).toBe(false)
 })
@@ -77,4 +77,20 @@ test('reranker bindings offer ranking models only', () => {
 test('器官连接板使用统一的贴图和切片材质槽位', () => {
   expect(organStyles).toContain('border-image:var(--mat-organ-tile-image) var(--mat-organ-tile-slice)')
   expect(organStyles).not.toContain('@keyframes')
+})
+
+test('picker and status agree on retained but locally ineligible bindings', () => {
+  const off = { ...model('off', 'llm'), enabled: false }
+  const source = { ...view, config: { ...config, models: [...config.models, off] } }
+  const organ = { ...config.organs.planner, models: ['off', 'gone', 'vectors'] }
+  expect(bindingState(source, 'planner', 'off')).toBe('已停用')
+  expect(bindingState(source, 'planner', 'gone')).toBe('模型不存在')
+  expect(bindingState(source, 'planner', 'vectors')).toBe('能力或协议不匹配')
+  expect(routeStatus(source, 'planner', organ)).toBe('无可用路线')
+  expect(routeStatus(source, 'planner', { ...organ, models: [...organ.models, 'chat'] })).toBe('部分路线可用')
+  expect(availableModels(source, 'planner', { ...organ, models: [] }, '').flatMap(group => group.models.map(row => row.name))).toEqual(['chat'])
+  const lost = { ...source, eligible_models: { planner: [] } }
+  expect(availableModels(lost, 'planner', organ, '')).toEqual([])
+  expect(['voice', 'text_embedding', 'image_embedding', 'reranker'].map(chatOrgan)).toEqual([false, false, false, false])
+  expect(chatOrgan('vlm')).toBe(true)
 })

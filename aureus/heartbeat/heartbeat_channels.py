@@ -158,11 +158,28 @@ def planner_tool_definitions(
         quote_source=bool(self._quote_routes),
         platform_history=True,
         platform_cleanup=True,
+        has_messages=True,
     )
+    chat = self._conversation.chat_plugins
+    if chat and options.platform_history and "qq" in platforms:
+        # Union over possible authorized sources, without reading any actual chat.
+        options = replace(
+            options,
+            chat_operations=chat.available_operations(
+                group=True, owner=True, shared=False, writable=True
+            ),
+        )
     if mode == "subagent":
         if not options.subagent:
             return ()
-        available = planner_tools(replace(options, subagent=False), slimming=True)
+        available = planner_tools(
+            replace(
+                options,
+                subagent=False,
+                platform_cleanup=options.platform_cleanup and not options.subagent_async,
+            ),
+            slimming=True,
+        )
         tools = self._conversation.planning.subagent_tools(available)
     elif mode in ("qq_group", "qq_private"):
         if "qq" not in platforms or not self._conversation.qq_actions_enabled:

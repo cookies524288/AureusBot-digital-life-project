@@ -24,6 +24,7 @@ from starlette.responses import Response
 from aureus.channels import WebChannel
 from aureus.common import WebConfig
 from aureus.core.embedding_progress import EmbeddingProgress
+from aureus.memory.emoji import EmojiStore
 from aureus.web import create_app
 from aureus.web.server import SESSION_COOKIE
 from tests.web.browser_harness import start_browser_server_thread
@@ -122,6 +123,8 @@ def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigR
     requests = Requests()
     try:
         rig.paths.models_config_file.write_text(MODELS, encoding="utf-8")
+        emojis = EmojiStore(rig.paths.database_file, tmp_path / "media", rig.clock)
+        emojis.open()
         app = create_app(
             config=WebConfig(),
             auth=rig.auth,
@@ -133,7 +136,7 @@ def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigR
             config_files=rig.service,
             model_runtime=rig.models,
             prompt_identity=lambda: IDENTITY,
-            embedding_progress=EmbeddingProgress(rig.models),
+            embedding_progress=EmbeddingProgress(rig.models, emoji_store=emojis),
             planner_tool_definitions=lambda _mode: (),
         )
 
@@ -247,7 +250,7 @@ const jump = async (kind, key, group) => {
   await wait(() => heading('器官') && card('text_embedding'), '返回器官');
 };
 await jump('本地表达', 'language.recall_enabled', '语言学习');
-await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', '表情与斗图');
+await jump('候选样本', 'heartbeat.qq_emoji_selection_enabled', '表情与斗图');
 for (const path of ['/config', '/inbox', '/prompts', '/keys', '/memory']) {
   if (!link(path)) throw Error(`入口丢失：${path}`);
 }
@@ -388,7 +391,11 @@ await jump('本地表达', 'language.recall_enabled', '语言学习');
 document.activeElement.click();
 await wait(() => text('未保存 1 项'), '表达设置草稿');
 await press('打开器官'); await openOrgan('text_embedding');
-await jump('表情描述', 'heartbeat.qq_emoji_visual_enabled', '表情与斗图');
+await wait(() => text('表情内容 · 持久索引') && text('表情情绪 · 持久索引') &&
+  text('知识索引') && text('向量召回') && text('即时重排'), '持久索引');
+if (drawer().querySelector('input[type="number"]') || text('内存缓存'))
+  throw Error('嵌入器官误显生成参数或缓存');
+await jump('候选样本', 'heartbeat.qq_emoji_selection_enabled', '表情与斗图');
 if (!text('未保存 1 项')) throw Error('跨页打开丢失设置草稿');
 await press('打开器官');
 await wait(() => heading('器官') && card('replyer'), '离开定向设置');

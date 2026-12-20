@@ -551,7 +551,16 @@ async def test_media_organ_routes_and_requests(tmp_path: Path) -> None:
     provider = ProviderConfig(name="test", protocol="openai_responses")
     chat = ModelConfig(name="chat", identifier="chat", provider="test")
     vision = ModelConfig(name="image", identifier="image", provider="test", vision=True)
-    voice = ModelConfig(name="voice", identifier="voice", provider="test", kind="transcription")
+    voice = ModelConfig(
+        name="voice",
+        identifier="voice",
+        provider="test",
+        kind="transcription",
+        temperature=0.5,
+        max_tokens=300,
+        web_search=True,
+        extra_params={"reasoning_effort": "high"},
+    )
     routes = [ModelRoute(model, provider, None, None) for model in (chat, vision, voice)]
     key_resolver = KeyResolver(tmp_path / "test.env")
     visual_model = FakeCompletion(make_response("图片说明"))
@@ -573,6 +582,9 @@ async def test_media_organ_routes_and_requests(tmp_path: Path) -> None:
     assert response.suggestion == "转写文本"
     assert len(response.attempts) == 1
     assert speech_model.calls[0]["model"] == "openai/voice"
+    assert {"temperature", "max_tokens", "reasoning_effort", "tools"}.isdisjoint(
+        speech_model.calls[0]
+    )
     assert speech_model.calls[0]["file"].name == "voice.mp3"
     assert speech_model.calls[0]["file"].read() == b"ID3voice"
 
@@ -1374,6 +1386,7 @@ async def test_remote_embedding_still_uses_litellm(
     assert response.metadata["kind"] == "embedding"
     assert response.metadata["latency_ms"] >= 0
     assert response.attempts[0].budget_tokens == 5
+    assert {"temperature", "max_tokens", "reasoning_effort", "tools"}.isdisjoint(embedding.calls[0])
     assert embedding.calls[0]["model"] == "openai/big-model"
     assert len(embedding.calls[0]["input"]) == 1
 

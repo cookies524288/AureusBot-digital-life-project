@@ -242,6 +242,11 @@ async def test_muted_session_archives_then_resumes(tmp_path, monkeypatch):
             "固定提示规则" in text for _, text in reply.preceding_messages
         )
         assert all(tool.name != "manage_session_notes" for tool in plan.tools)
+        rig.heartbeat.update_available_organs(frozenset({"planner", "replyer"}))
+        for mode in ("in_conversation", "subagent"):
+            assert "manage_session_notes" not in {
+                tool.name for tool in rig.heartbeat.planner_tool_definitions(mode)
+            }
     finally:
         await rig.heartbeat.shut_down()
         factory.close()
@@ -294,6 +299,10 @@ async def test_planner_discovers_session_notes_and_writes_with_current_local_mes
                 call = ToolCall("tool_search", "find-session-notes", {"query": tool})
             elif len(request.tool_history) == 1:
                 assert tool in tools
+                advertised = {item.name: item for item in heartbeat.planner_tool_definitions()}
+                assert advertised[tool].parameters == next(
+                    item.parameters for item in request.tools if item.name == tool
+                )
                 call = ToolCall(
                     tool,
                     "save-session-note",

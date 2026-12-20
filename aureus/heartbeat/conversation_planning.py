@@ -191,6 +191,7 @@ class ConversationPlanning:
         platform_history: bool = False,
         platform_cleanup: bool = False,
         target_record_ids: tuple[int, ...] = (),
+        has_messages: bool = False,
     ) -> PlannerToolOptions:
         """把会话范围和已装配的能力合成对话规划的工具选项。"""
         return PlannerToolOptions(
@@ -209,6 +210,11 @@ class ConversationPlanning:
             stay_in_conversation=stay_in_conversation,
             quote_source=quote_source,
             target_record_ids=target_record_ids,
+            session_notes=bool(
+                self._session_settings is not None
+                and self._config.session_notes_enabled
+                and has_messages
+            ),
             platform_history=(
                 platform_history
                 and self.platform_history is not None
@@ -463,6 +469,7 @@ class ConversationPlanning:
             platform_history=can_read_history,
             platform_cleanup=job.round_trace is not None and not review_reason,
             target_record_ids=tuple(job.reply_targets),
+            has_messages=bool(job.messages),
         )
         if job.target_builder is not None:
             options = replace(
@@ -544,11 +551,6 @@ class ConversationPlanning:
             qq_plus_one=plus_one is not None,
             qq_group_admin=group_admin,
             qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
-            session_notes=bool(
-                self._session_settings is not None
-                and self._config.session_notes_enabled
-                and job.messages
-            ),
         )
         tools = planner_tools(options, slimming=True)
         defer_tools = self._config.planner_deferred_tools_enabled

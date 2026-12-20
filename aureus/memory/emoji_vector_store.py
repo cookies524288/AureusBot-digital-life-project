@@ -198,6 +198,17 @@ class EmojiVectorStore(EmojiCatalogStore):
                 ).rowcount
             return connection.execute("DELETE FROM emoji_vectors WHERE kind = ?", (kind,)).rowcount
 
+    def vector_digests(self, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str) -> set[str]:
+        """Read persisted membership without decoding vector payloads."""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            return {
+                row["digest"]
+                for row in connection.execute(
+                    "SELECT digest FROM emoji_vectors WHERE kind = ? AND axis = ? AND space = ?",
+                    (kind, axis, space),
+                )
+            }
+
     def vector_coverage(
         self, kind: EmojiVectorKind, axis: EmojiVectorAxis, space: str
     ) -> tuple[int, int]:
@@ -208,5 +219,4 @@ class EmojiVectorStore(EmojiCatalogStore):
             for item in candidates
             if kind == "image" or item.vector_text(axis) is not None
         }
-        vectors = self.read_vectors(kind, axis, space)
-        return len(eligible & vectors.keys()), len(eligible)
+        return len(eligible & self.vector_digests(kind, axis, space)), len(eligible)

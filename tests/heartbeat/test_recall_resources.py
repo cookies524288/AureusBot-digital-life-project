@@ -365,3 +365,65 @@ async def test_automatic_knowledge_batches_respect_both_caps(
     await rig._build_indexes()
     assert calls == [2, 2, 1]
     assert env.index.knowledge_missing("space") == []
+
+
+async def test_knowledge_coverage_and_independent_semantic_reranking(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aureus.core.embedding_progress import EmbeddingProgress, IndexProgress
+    from aureus.core.model_runtime import EmbeddingSpaces
+    from tests.heartbeat.test_index_building import _runtime
+
+    _enable_vectors(env, monkeypatch)
+    env.index.publish(
+        [
+            HistoricalMemory(MemorySource("fixture", "memory", "paragraphs", (i,)), f"fixture {i}")
+            for i in range(3)
+        ]
+    )
+    config = MemoryConfig(knowledge_vector_enabled=True, recall_enabled=True, rerank_enabled=True)
+    rig = env.build(config)
+    runtime = _runtime(env.database.parent)
+    runtime.available_organs = frozenset({"text_embedding"})
+    runtime.embedding_spaces = EmbeddingSpaces(text=((2, "first"), (3, "unused")))
+    rig.update_available_organs(runtime.available_organs, text_spaces=runtime.embedding_spaces.text)
+    progress = EmbeddingProgress(runtime, memory=env.index, memory_config=config)
+
+    async def read(**updates: bool) -> dict[str, IndexProgress]:
+        source = replace(progress, memory_config=config.model_copy(update=updates))
+        result = await source.read("text_embedding")
+        assert result
+        return {row.kind: row for row in result}
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        assert request.embedding_space == "first" and len(request.embedding_inputs) == 1
+        return OrganResponse(
+            request.organ_id, "", metadata={"embedding_space": "first"}, embeddings=((1.0,),)
+        )
+
+    monkeypatch.setattr(env.organs, "call", call)
+    assert (await read())["knowledge"].state == "missing"
+    assert await rig._conversation.build_knowledge_batch(limit=1) == (True, True)
+    rows = await read()
+    item = rows["knowledge"]
+    assert (item.state, item.route, item.established, item.eligible) == ("partial", 2, 1, 3)
+    assert rows["memory_semantic"].state == "on_demand"
+    assert rows["memory_rerank"].state == "no_model"
+    runtime.available_organs |= {"reranker"}
+    assert (await read())["memory_rerank"].state == "on_demand"
+    assert (await read(rerank_enabled=False))["memory_rerank"].state == "disabled"
+    off = await read(recall_enabled=False)
+    assert off["knowledge"] == item
+    assert off["memory_semantic"].state == off["memory_rerank"].state == "disabled"
+    no_index = await read(knowledge_vector_enabled=False)
+    assert no_index["knowledge"].state == no_index["memory_semantic"].state == "disabled"
+    assert no_index["memory_rerank"].state == "on_demand"
+    runtime.embedding_spaces = EmbeddingSpaces()
+    runtime.available_organs = frozenset({"reranker"})
+    no_space = await read()
+    assert no_space["knowledge"].state == no_space["memory_semantic"].state == "no_model"
+    assert no_space["memory_rerank"].state == "on_demand"
+    runtime.embedding_spaces = EmbeddingSpaces(text=((1, "second"),))
+    runtime.available_organs |= {"text_embedding"}
+    assert (await read())["knowledge"].established == 0
+    assert env.index.knowledge_coverage("first") == (1, 3)

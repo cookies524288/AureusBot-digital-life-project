@@ -57,6 +57,13 @@ async def query_from_chat(
             [discovery] = request.tool_history[0].results
             assert discovery.call_id == "find-lookup"
             tool = tools.get("chat_lookup")
+            if tool is not None:
+                advertised = {
+                    item.name: item for item in replay.core.heartbeat.planner_tool_definitions()
+                }
+                actual_operations = tool.parameters["properties"]["operation"]["enum"]
+                directory = advertised["chat_lookup"].parameters["properties"]["operation"]["enum"]
+                assert set(actual_operations) <= set(directory)
             offered.append(
                 tool is not None and operation in tool.parameters["properties"]["operation"]["enum"]
             )
