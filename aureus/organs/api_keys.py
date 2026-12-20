@@ -116,6 +116,10 @@ class KeyResolver:
         if master_key is not None and master_key.decode("ascii") not in self._extra_hidden:
             self._extra_hidden.append(master_key.decode("ascii"))
 
+    def has_external_source(self, name: str) -> bool:
+        """Check the live environment and the running dotenv snapshot without the vault."""
+        return self._environment.get(name) is not None or self._dotenv.get(name) is not None
+
     def get_vault(self, entry_id: str) -> SecretStr | None:
         """只解析库内 API key 的稳定引用，不回退到环境变量或其他类型。"""
         entry = next((e for e in self._vault_entries if e.id == entry_id), None)

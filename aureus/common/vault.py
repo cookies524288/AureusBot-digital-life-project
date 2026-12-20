@@ -12,7 +12,7 @@
 import json
 import os
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -167,7 +167,14 @@ class SecretVault:
     这样别的程序（比如 keys 命令）改了文件之后，这里不会读到旧内容。
     """
 
-    def __init__(self, vault_file: Path, key_file: Path) -> None:
+    def __init__(
+        self,
+        vault_file: Path,
+        key_file: Path,
+        *,
+        before_unbind: Callable[[str], None] | None = None,
+    ) -> None:
+        self._before_unbind = before_unbind
         self._vault_file = vault_file
         self._key_file = key_file
         # 改密钥库是「读—改—写」：两个 keys set 同时运行，后写的会覆盖掉先写的那条。
@@ -333,6 +340,15 @@ class SecretVault:
             self._save([*entries, entry])
         return entry
 
+    def _check_unbind(self, entry: VaultEntry, *, renaming: bool = False) -> None:
+        """Check lost API key names under the same lock as the edit."""
+        if self._before_unbind is None or entry.kind != "api_key":
+            return
+        if entry.name != entry.legacy_name:
+            self._before_unbind(entry.name)
+        if not renaming and entry.legacy_name is not None:
+            self._before_unbind(entry.legacy_name)
+
     def rename(self, entry_id: str, name: str) -> bool:
         """只改名称，稳定 id、兼容名、类型与原文不变。"""
         name = _entry_name(name)
@@ -343,6 +359,7 @@ class SecretVault:
                 return False
             _require_available(entries, name, entry_id)
             if old.name != name:
+                self._check_unbind(old, renaming=True)
                 self._save(
                     [
                         e.model_copy(update={"name": name}) if e.id == entry_id else e
@@ -368,10 +385,11 @@ class SecretVault:
         """按稳定 id 删除；没有该记录时不写文件。"""
         with self._locked_for_writing():
             entries = self.load_entries()
-            kept = [e for e in entries if e.id != entry_id]
-            if len(kept) == len(entries):
+            old = next((entry for entry in entries if entry.id == entry_id), None)
+            if old is None:
                 return False
-            self._save(kept)
+            self._check_unbind(old)
+            self._save([entry for entry in entries if entry.id != entry_id])
         return True
 
     def remove(self, name: str) -> bool:
@@ -388,10 +406,13 @@ class SecretVault:
         """
         with self._locked_for_writing():
             entries = self.load_entries()
-            kept = [e for e in entries if name not in (e.name, e.legacy_name)]
-            if len(kept) == len(entries):
+            old = next(
+                (entry for entry in entries if name in (entry.name, entry.legacy_name)), None
+            )
+            if old is None:
                 return False
-            self._save(kept)
+            self._check_unbind(old)
+            self._save([entry for entry in entries if entry.id != old.id])
         return True
 
     @contextmanager

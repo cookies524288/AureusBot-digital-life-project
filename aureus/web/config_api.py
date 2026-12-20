@@ -416,10 +416,10 @@ def register_config_routes(
                 or len(value.strip()) > MAX_KEY_CHARS
             ):
                 raise HTTPException(422, detail=f"密钥不能为空，且最多 {MAX_KEY_CHARS} 个字。")
-            async with service.write_lock:
+            async with service.key_change() as receipt:
                 await asyncio.to_thread(service.write_key, name, value.strip())
             notify("keys")
-            return {"ok": True, "restart_required": service.restart_required}
+            return receipt
 
     @app.post("/api/keys")
     async def create_key(
@@ -434,10 +434,10 @@ def register_config_routes(
                 raise HTTPException(422, detail="请填写密钥名称并选择类型。")
             if not isinstance(value, str) or not value or len(value) > MAX_KEY_CHARS:
                 raise HTTPException(422, detail=f"密钥不能为空，且最多 {MAX_KEY_CHARS} 个字。")
-            async with service.write_lock:
+            async with service.key_change() as receipt:
                 entry_id = await asyncio.to_thread(service.create_key, name, kind, value)
             notify("keys")
-            return {"ok": True, "id": entry_id, "restart_required": service.restart_required}
+            return {**receipt, "id": entry_id}
 
     @app.post("/api/keys/rename")
     async def rename_key(
@@ -450,12 +450,12 @@ def register_config_routes(
             entry_id, name = _entry_id(body), body.get("name")
             if not isinstance(name, str):
                 raise HTTPException(422, detail="请填写密钥名称。")
-            async with service.write_lock:
+            async with service.key_change() as receipt:
                 renamed = await asyncio.to_thread(service.rename_key, entry_id, name)
             if not renamed:
                 raise HTTPException(404, detail="没有这个密钥。")
             notify("keys")
-            return {"ok": True, "restart_required": service.restart_required}
+            return receipt
 
     @app.post("/api/keys/update")
     async def update_key(
@@ -468,12 +468,12 @@ def register_config_routes(
             entry_id, value = _entry_id(body), body.get("value")
             if not isinstance(value, str) or not value or len(value) > MAX_KEY_CHARS:
                 raise HTTPException(422, detail=f"密钥不能为空，且最多 {MAX_KEY_CHARS} 个字。")
-            async with service.write_lock:
+            async with service.key_change() as receipt:
                 updated = await asyncio.to_thread(service.update_key, entry_id, value)
             if not updated:
                 raise HTTPException(404, detail="没有这个密钥。")
             notify("keys")
-            return {"ok": True, "restart_required": service.restart_required}
+            return receipt
 
     @app.get("/api/config", response_model=RuntimeConfigResponse, response_model_exclude_unset=True)
     async def view_config(_token: Annotated[str, Depends(require_active)]) -> dict[str, Any]:
@@ -559,9 +559,9 @@ def register_config_routes(
             await _confirm(auth, body, request)
             by_id = "id" in body
             name = _entry_id(body) if by_id else _key_name(body)
-            async with service.write_lock:
+            async with service.key_change() as receipt:
                 removed = await asyncio.to_thread(service.remove_key, name, by_id=by_id)
             if not removed:
                 raise HTTPException(404, detail="没有这个密钥。")
             notify("keys")
-            return {"ok": True, "restart_required": service.restart_required}
+            return receipt
