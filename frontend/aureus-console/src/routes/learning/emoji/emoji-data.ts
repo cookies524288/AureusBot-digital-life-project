@@ -5,8 +5,8 @@ import { pushToast } from '../../../notices/toast'
 import { coverageKeys, learningResourceKeys } from '../../../lib/query'
 import { useLearningSearchParams } from '../learning-search'
 import { batchDelete, deleteEmoji, editEmoji, emojiCoverage, emojiDetail, emojiImage, emojiStats, listEmojis,
-  reviews, reviewEmoji, setEmojiStatus, sorts, statuses, uploadEmoji, uploadEmojis,
-  type Emoji, type Filters, type SingleUploadReceipt, type Status, type Verdict } from './emoji-api'
+  reviews, setEmojiStatus, sorts, statuses, uploadEmoji, uploadEmojis,
+  type Emoji, type Filters, type SingleUploadReceipt, type Verdict } from './emoji-api'
 
 export const emojiKey = learningResourceKeys.emoji
 const listKey = [...emojiKey, 'list'] as const
@@ -142,7 +142,7 @@ export const refreshEmojis = (client: QueryClient) => client.invalidateQueries({
 export function useEmojiReview(emoji: Emoji, refreshStats: () => void, notify = false) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (verdict: Verdict) => reviewEmoji(emoji.id, verdict),
+    mutationFn: (verdict: Verdict | 'ban') => setEmojiStatus(emoji.id, verdict),
     onSuccess: result => {
       if (notify && result.message) pushToast(`#${emoji.id} · ${result.message}`, 'ok')
       const next = result.data
@@ -181,9 +181,9 @@ export function useEmojiDetail(id: number) {
 export type CatalogAction =
   | { kind: 'delete'; id: number }
   | { kind: 'batchDelete'; ids: number[] }
-  | { kind: 'register' | 'ban' | 'restore'; ids: number[] }
+  | { kind: 'register' | 'ban' | 'unban' | 'unregister' | Verdict; ids: number[] }
 
-export const actionLabels = { delete: '删除', batchDelete: '批量删除', register: '登记', ban: '封禁', restore: '恢复' }
+export const actionLabels = { delete: '移入回收站', batchDelete: '批量移入回收站', register: '登记', ban: '封禁', unban: '解封', unregister: '取消登记', approved: '通过', rejected: '拒绝' }
 export const selectionLimit = 100
 
 export function useCatalogMaintenance(catalog: EmojiCatalog, onDelete: () => void) {
@@ -215,14 +215,10 @@ export function normalizeTags(tags: string) {
   return tags.split(/[，,]/).map(tag => tag.trim()).filter(Boolean).join(',')
 }
 
-export function makeEmojiPatch(emoji: Emoji, description: string, tags: string, status: Status) {
+export function makeEmojiPatch(emoji: Emoji, description: string, tags: string) {
   return {
     ...(description !== emoji.description && { description }),
-    emotion: status !== emoji.status && status === 'unknown' ? '' : normalizeTags(tags),
-    ...(status !== emoji.status && {
-      ...(status !== 'discarded' && { is_registered: status === 'adopted' }),
-      is_banned: status === 'discarded',
-    }),
+    ...(tags !== (emoji.emotion ?? '') && { emotion: normalizeTags(tags) }),
   }
 }
 
@@ -230,16 +226,15 @@ export function useEmojiEditor(emoji: Emoji, onSuccess: () => void) {
   const client = useQueryClient()
   const [description, setDescription] = useState(emoji.description)
   const [tags, setTags] = useState(emoji.emotion ?? '')
-  const [status, setStatus] = useState(emoji.status)
   const save = useMutation({
-    mutationFn: () => editEmoji(emoji.id, makeEmojiPatch(emoji, description, tags, status)),
+    mutationFn: () => editEmoji(emoji.id, makeEmojiPatch(emoji, description, tags)),
     onSuccess: result => {
       client.setQueryData([...emojiKey, 'detail', emoji.id], result)
       void refreshEmojis(client)
       onSuccess()
     },
   })
-  return { description, setDescription, tags, setTags, status, setStatus, save }
+  return { description, setDescription, tags, setTags, save }
 }
 
 const imageFormats = /\.(gif|jpe?g|png|webp)$/iu

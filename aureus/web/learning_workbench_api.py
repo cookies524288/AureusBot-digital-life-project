@@ -256,7 +256,7 @@ def register_learning_workbench_routes(
             count = await run(service.remove_language, kind, body.ids)
             if count is None:
                 raise HTTPException(409, "条目状态已变化，没有修改。")
-            return {"success": True, "message": "已可逆移除。", "deleted_count": count}
+            return {"success": True, "message": "已移入回收站。", "deleted_count": count}
 
         @router.post(path + "/export")
         async def export(body: LanguageExport) -> Response:
@@ -655,11 +655,14 @@ def register_learning_workbench_routes(
     @router.get("/emoji/stats/summary")
     async def emoji_stats() -> dict[str, Any]:
         counts = await service.emoji_stats()
+        assert service.emojis is not None
         return {
             "success": True,
             "data": {
                 "total": counts["total"],
                 "registered": counts["registered"],
+                "registration_limit": service.emojis.registration_limit,
+                "review_auto_register": service.emojis.review_auto_register,
                 "banned": counts["banned"],
                 "unregistered": counts["unregistered"],
                 "known": counts["known"],
@@ -683,7 +686,7 @@ def register_learning_workbench_routes(
         assert service.emojis is not None and entry.digest is not None
         if entry.is_removed:
             raise HTTPException(409, "已移除的表情不能登记。")
-        await run(service.update_emoji_catalog, entry.digest, is_registered=True, is_banned=False)
+        await run(service.update_emoji_catalog, entry.digest, is_registered=True)
         return {**await emoji(identifier), "message": "表情包已登记。"}
 
     @router.post("/emoji/{identifier}/ban")
@@ -699,7 +702,7 @@ def register_learning_workbench_routes(
             raise HTTPException(409, "所选表情已变化，没有修改。")
         return {
             "success": True,
-            "message": "已可逆移除。",
+            "message": "已移入回收站。",
             "deleted_count": len(body.emoji_ids),
             "failed_count": 0,
             "failed_ids": [],
@@ -942,6 +945,10 @@ def register_learning_workbench_routes(
             if result.reason == "capacity_full"
             else "已审核、待登记：请先补充表情描述。"
             if result.reason == "missing_description"
+            else "已通过，仍处于封禁状态，不能使用。"
+            if result.reason == "banned"
+            else "已通过，自动登记已关闭，请手动登记。"
+            if result.reason == "auto_register_disabled"
             else "已保存表情审批。",
         }
 

@@ -114,8 +114,8 @@ export function JargonDialogs({ browser }: { browser: JargonBrowser }) {
   if (!dialog) return null
   if (dialog.kind === 'import') return <ImportJargons browser={browser} />
   if (dialog.kind === 'export') return <ExportJargons browser={browser} />
-  if (dialog.kind === 'delete') return <ConfirmDialog open danger pending={busy} title={dialog.title} confirmLabel="移除"
-    message={<Stack><p>从黑话列表移除 {dialog.ids.length} 条记录，可在资料维护中恢复。</p>
+  if (dialog.kind === 'delete') return <ConfirmDialog open danger pending={busy} title={dialog.title} confirmLabel="移入回收站"
+    message={<Stack><p>将 {dialog.ids.length} 条黑话移入回收站？恢复时保留原启用状态。</p>
       {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}</Stack>}
     onCancel={close} onConfirm={() => browser.act({ kind: 'delete', ids: dialog.ids })} />
   const item = dialog.kind === 'detail' ? detail.data?.data : undefined

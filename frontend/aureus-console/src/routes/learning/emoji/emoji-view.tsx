@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Badge, Button, Card, Dialog, Disclosure, EmptyState, Field, FormRow, IconButton, Inline, Input, NoticeSurface, Select, Stack, Textarea,
   type StatusTone } from '../../../ui'
-import { reviews, sorts, statuses, type Emoji, type Review, type Status } from './emoji-api'
+import { reviews, sorts, statuses, type Emoji, type Counts, type Review, type Status } from './emoji-api'
 import { actionLabels, gridSizes, pageSizes, selectionLimit, useEmojiDetail, useEmojiEditor, useEmojiImage, useEmojiLongPress, useEmojiReview,
   type CatalogAction, type EmojiCatalog, type EmojiView, type GridSize } from './emoji-data'
 
@@ -17,18 +17,24 @@ export function approvalDisabled(emoji: Emoji, pending: boolean) {
   }
 }
 
-function registrationLabel(emoji: Emoji) {
-  if (!emoji.waiting_registration) return null
-  return emoji.registration_block_reason === 'missing_description' ? '缺少描述，待登记' : '待登记'
+export function availability(emoji: Emoji, stats?: Counts, mediaError?: Error | null) {
+  if (emoji.is_banned) return '已封禁'
+  if (emoji.review === 'rejected') return emoji.is_registered ? '已拒绝，仍占名额' : '已拒绝'
+  if (!emoji.emoji_hash) return '缺少原件'
+  if (mediaError) return '原件未能确认'
+  if (emoji.is_registered) return null
+  if (!emoji.description || emoji.registration_block_reason === 'missing_description') return '缺少描述，待登记'
+  if (stats && stats.adopted >= stats.registration_limit) return '登记已满'
+  if (emoji.waiting_registration && stats?.review_auto_register === false) return '自动登记已关'
+  return '待登记'
 }
 
 /** 审批状态与登记提示，卡片角标和详情弹窗共用同一套。 */
-function EmojiStatus({ emoji }: { emoji: Emoji }) {
-  const waiting = registrationLabel(emoji)
+function EmojiStatus({ emoji, stats, mediaError }: { emoji: Emoji; stats?: Counts; mediaError?: Error | null }) {
+  const reason = availability(emoji, stats, mediaError)
   return <>
+    <Badge tone={reason ? 'warn' : 'ok'}>{reason ? `不可用 · ${reason}` : '可用'}</Badge>
     <Badge tone={reviewTones[emoji.review]}>{reviews[emoji.review]}</Badge>
-    {waiting && <Badge tone="warn">{waiting}</Badge>}
-    {emoji.is_banned && <Badge tone="danger">已封禁</Badge>}
   </>
 }
 
@@ -103,18 +109,16 @@ function EmojiPreview({ emoji, image, original = false }: { emoji: Emoji; image:
 }
 
 /** 详情弹窗里的原图预览。 */
-function EmojiOriginal({ emoji }: { emoji: Emoji }) {
-  const image = useEmojiImage(emoji, true)
+function EmojiOriginal({ emoji, image }: { emoji: Emoji; image: EmojiImageState }) {
   return <figure className="learning-emoji-original" ref={image.container}>
     <EmojiPreview emoji={emoji} image={image} original />
     {image.error && <Button size="sm" onClick={() => void image.refetch()}>重试图片</Button>}
   </figure>
 }
 
-function EmojiTile({ emoji, trigger }: {
-  emoji: Emoji; trigger: ReturnType<typeof useEmojiLongPress>
+function EmojiTile({ emoji, trigger, image }: {
+  emoji: Emoji; trigger: ReturnType<typeof useEmojiLongPress>; image: EmojiImageState
 }) {
-  const image = useEmojiImage(emoji, false)
   return <figure className="learning-emoji-frame" ref={image.container}>
     <Button className="learning-emoji-image-button" variant="ghost" aria-label={`查看表情包 #${emoji.id}`} {...trigger}>
       <EmojiPreview emoji={emoji} image={image} />
@@ -123,12 +127,14 @@ function EmojiTile({ emoji, trigger }: {
   </figure>
 }
 
-function EmojiReview({ emoji, refreshStats }: { emoji: Emoji; refreshStats: () => void }) {
+function EmojiReview({ emoji, refreshStats, stats }: { emoji: Emoji; refreshStats: () => void; stats?: Counts }) {
+  const image = useEmojiImage(emoji, true)
   const review = useEmojiReview(emoji, refreshStats)
   const disabled = approvalDisabled(emoji, review.isPending)
   return <Stack gap="sm">
+    <EmojiOriginal emoji={emoji} image={image} />
     <Inline gap="xs">
-      <EmojiStatus emoji={emoji} />
+      <EmojiStatus emoji={emoji} stats={stats} mediaError={image.error} />
       <Button size="sm" disabled={disabled.approve} onClick={() => review.mutate('approved')}>通过</Button>
       <Button size="sm" disabled={disabled.reject} onClick={() => review.mutate('rejected')}>拒绝</Button>
     </Inline>
@@ -140,17 +146,18 @@ function EmojiReview({ emoji, refreshStats }: { emoji: Emoji; refreshStats: () =
 function EmojiCard({ emoji, catalog, open, edit, refreshStats }: {
   emoji: Emoji; catalog: EmojiCatalog; open: (id: number) => void; edit: (emoji: Emoji) => void; refreshStats: () => void
 }) {
+  const image = useEmojiImage(emoji, false)
   const selected = catalog.selected.has(emoji.id)
   const selectable = selected || catalog.selected.size < selectionLimit
   const review = useEmojiReview(emoji, refreshStats, true)
   const trigger = useEmojiLongPress(() => { if (selectable) catalog.select([emoji], true) }, () => open(emoji.id))
   const disabled = approvalDisabled(emoji, review.isPending)
   return <Card className="learning-emoji-card" aria-label={`表情包 #${emoji.id}`} data-selected={selected ? 'true' : undefined}>
-    <EmojiTile emoji={emoji} trigger={trigger} />
+    <EmojiTile emoji={emoji} trigger={trigger} image={image} />
     <Button className="learning-emoji-body" variant="ghost" onClick={() => open(emoji.id)} aria-label={`表情包 #${emoji.id} 完整信息`}>
       <span className="learning-emoji-title">{emoji.description || `表情包 #${emoji.id}`}</span>
       <span className="learning-emoji-meta">
-        <EmojiStatus emoji={emoji} />
+        <EmojiStatus emoji={emoji} stats={catalog.stats.data?.data} mediaError={image.error} />
         {emoji.emotion && <span>{emoji.emotion}</span>}
         <span className="learning-emoji-counts">收集 {emoji.query_count} 次 · 使用 {emoji.usage_count} 次</span>
       </span>
@@ -161,10 +168,10 @@ function EmojiCard({ emoji, catalog, open, edit, refreshStats }: {
     </label>
     <div className="learning-emoji-actions" role="group" aria-label={`审批表情包 #${emoji.id}`} aria-busy={review.isPending || undefined}>
       <IconButton icon="edit" label={`编辑表情包 #${emoji.id}`} title="编辑" disabled={disabled.edit} onClick={() => edit(emoji)} />
-      <IconButton icon="close" variant="danger" label={`拒绝表情包 #${emoji.id}`} title="拒绝（弃用）"
-        disabled={disabled.reject} onClick={() => review.mutate('rejected')} />
-      <IconButton icon="check" variant="primary" label={`通过表情包 #${emoji.id}`} title="通过"
-        disabled={disabled.approve} onClick={() => review.mutate('approved')} />
+      <Button size="sm" variant="danger" title="封禁" aria-label={`封禁表情包 #${emoji.id}`}
+        disabled={!emoji.emoji_hash || emoji.is_banned || review.isPending} onClick={() => review.mutate('ban')}>封禁</Button>
+      <Button size="sm" variant="primary" title="通过" aria-label={`通过表情包 #${emoji.id}`}
+        disabled={disabled.approve} onClick={() => review.mutate('approved')}>通过</Button>
     </div>
   </Card>
 }
@@ -186,8 +193,8 @@ function formatDate(timestamp: number | null) {
   return timestamp ? new Date(timestamp * 1000).toLocaleString('zh-CN') : '暂无'
 }
 
-export function EmojiDetails({ id, close, edit, replace, maintain, refreshStats, actionResult }: {
-  id: number; close: () => void; edit: (emoji: Emoji) => void; replace: (emoji: Emoji) => void;
+export function EmojiDetails({ id, stats, close, edit, replace, maintain, refreshStats, actionResult }: {
+  id: number; stats?: Counts; close: () => void; edit: (emoji: Emoji) => void; replace: (emoji: Emoji) => void;
   maintain: (action: CatalogAction) => void; refreshStats: () => void; actionResult: ReactNode
 }) {
   const result = useEmojiDetail(id)
@@ -197,12 +204,13 @@ export function EmojiDetails({ id, close, edit, replace, maintain, refreshStats,
     {result.error && <NoticeSurface tone="danger">{result.error.message}</NoticeSurface>}
     {actionResult}
     {emoji && <Stack>
-      <EmojiOriginal emoji={emoji} />
+      <EmojiReview emoji={emoji} refreshStats={refreshStats} stats={stats} />
       <dl className="learning-emoji-details">
         <dt>编号</dt><dd>{emoji.id}</dd>
         <dt>描述</dt><dd>{emoji.description || '暂无'}</dd>
         <dt>情绪标签</dt><dd>{emoji.emotion || '暂无'}</dd>
-        <dt>状态</dt><dd>{statuses[emoji.status]}</dd>
+        <dt>识别</dt><dd>{emoji.description ? '已识别' : '待识别'}</dd>
+        <dt>登记</dt><dd>{emoji.is_registered ? '已登记' : '未登记'} · {emoji.is_banned ? '已封禁' : '未封禁'}</dd>
         <dt>格式</dt><dd>{emoji.format.toUpperCase() || '暂无'}</dd>
         <dt>哈希</dt><dd>{emoji.emoji_hash || '暂无'}</dd>
         <dt>收集时间</dt><dd>{formatDate(emoji.record_time)}</dd>
@@ -211,12 +219,13 @@ export function EmojiDetails({ id, close, edit, replace, maintain, refreshStats,
         <dt>收集次数</dt><dd>{emoji.query_count}</dd>
         <dt>使用次数</dt><dd>{emoji.usage_count}</dd>
       </dl>
-      <EmojiReview emoji={emoji} refreshStats={refreshStats} />
+      <p>拒绝后保留登记名额。封禁会释放名额，保留审批和标签。通过不会解封。手动登记会为待审核项补记通过。</p>
       <Inline gap="sm">
         <IconButton icon="edit" label="编辑表情包" onClick={() => edit(emoji)} disabled={!emoji.emoji_hash} />
-        {emoji.is_banned ? <Button onClick={() => maintain({ kind: 'restore', ids: [id] })}>{actionLabels.restore}</Button>
+        {emoji.is_banned ? <Button onClick={() => maintain({ kind: 'unban', ids: [id] })}>{actionLabels.unban}</Button>
           : <Button onClick={() => maintain({ kind: 'ban', ids: [id] })} disabled={!emoji.emoji_hash}>{actionLabels.ban}</Button>}
-        {!emoji.is_banned && !emoji.is_registered && <>
+        {emoji.is_registered && <Button onClick={() => maintain({ kind: 'unregister', ids: [id] })}>取消登记</Button>}
+        {!emoji.is_banned && !emoji.is_registered && emoji.review !== 'rejected' && <>
           <Button onClick={() => maintain({ kind: 'register', ids: [id] })} disabled={!emoji.emoji_hash}>{actionLabels.register}</Button>
           <Button onClick={() => replace(emoji)} disabled={!emoji.emoji_hash || !emoji.description}>查看替换登记</Button>
         </>}
@@ -236,9 +245,7 @@ export function EmojiEditor({ emoji, close }: { emoji: Emoji; close: () => void 
         <FormRow label="描述"><Textarea rows={2} maxLength={500} value={editor.description} onChange={event => editor.setDescription(event.currentTarget.value)} /></FormRow>
         <FormRow label="情绪标签" description="多个标签用逗号分隔。"><Textarea rows={2} maxLength={1000} value={editor.tags}
           onChange={event => editor.setTags(event.currentTarget.value)} /></FormRow>
-        <FormRow label="状态"><Select value={editor.status} onChange={event => editor.setStatus(event.currentTarget.value as Status)}>
-          {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </Select></FormRow>
+        <p>识别状态由描述决定（{editor.description.trim() ? '已识别' : '待识别'}）。保存会替换已修改的内容，清空标签会移除全部标签。</p>
         {editor.save.error && <NoticeSurface tone="danger">{editor.save.error.message}</NoticeSurface>}
       </Stack>
     </form>

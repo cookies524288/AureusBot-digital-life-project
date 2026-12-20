@@ -24,7 +24,7 @@ async function runAction(action: Action) {
       return '已保存黑话。'
     case 'delete': {
       const result = await removeJargons(action.ids)
-      return `已移除 ${result.deleted_count} 条黑话。`
+      return `已移入回收站 · ${result.deleted_count} 条黑话。`
     }
     case 'mark': {
       const result = await markJargons(action.ids, action.value)
@@ -32,7 +32,7 @@ async function runAction(action: Action) {
     }
     case 'enable':
       await patchJargon(action.item.id, { is_enabled: !action.item.is_enabled })
-      return action.item.is_enabled ? '已停用黑话。' : '已恢复黑话。'
+      return action.item.is_enabled ? '已停用黑话。' : '已启用黑话。'
     case 'export':
       saveLearningFile('aureus-jargon.json', await exportJargons(action.ids, action.includeChatInfo))
       return '已导出黑话。'

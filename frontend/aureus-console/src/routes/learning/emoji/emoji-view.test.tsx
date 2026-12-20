@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import type { Emoji } from './emoji-api'
 import type { EmojiCatalog } from './emoji-data'
-import { approvalDisabled, EmojiCoverage, EmojiRows } from './emoji-view'
+import { availability, approvalDisabled, EmojiCoverage, EmojiRows } from './emoji-view'
 
 const emoji: Emoji = {
   id: 17, entry_key: `asset:${'a'.repeat(64)}`, emoji_hash: 'a'.repeat(64), format: 'png', description: '合成表情',
@@ -15,16 +15,16 @@ const emoji: Emoji = {
 
 function catalogOf(rows: Emoji[], selected = new Map<number, string>()): EmojiCatalog {
   return {
-    rows, selected, gridSize: 'medium', view: 'grid',
+    rows, stats: {}, selected, gridSize: 'medium', view: 'grid',
     list: { isPending: false, error: null },
     select: vi.fn(), refresh: vi.fn(),
   } as unknown as EmojiCatalog
 }
 
-function renderRows(rows: Emoji[], selected?: Map<number, string>) {
+function renderRows(rows: Emoji[], selected?: Map<number, string>, stats?: EmojiCatalog['stats']) {
   const client = new QueryClient()
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(EmojiRows, {
-    catalog: catalogOf(rows, selected), open: vi.fn(), edit: vi.fn(), refreshStats: vi.fn(),
+    catalog: { ...catalogOf(rows, selected), ...(stats && { stats }) }, open: vi.fn(), edit: vi.fn(), refreshStats: vi.fn(),
   })))
 }
 
@@ -36,7 +36,7 @@ test('Gallery cards have a status, selection and three quick actions', () => {
   expect(markup).toContain('待审核')
   expect(markup).toContain('aria-label="选择表情包 #17"')
   expect(markup).toContain('aria-label="审批表情包 #17"')
-  for (const [action, title] of [['编辑', '编辑'], ['拒绝', '拒绝（弃用）'], ['通过', '通过']]) {
+  for (const [action, title] of [['编辑', '编辑'], ['封禁', '封禁'], ['通过', '通过']]) {
     expect(markup).toContain(`title="${title}" aria-label="${action}表情包 #17"`)
   }
   expect(markup).toContain('aria-label="查看表情包 #17"')
@@ -48,7 +48,7 @@ test('Actions and full details are outside the image without nested controls', (
   const figure = markup.slice(markup.indexOf('learning-emoji-frame'), markup.indexOf('</figure>'))
   expect(figure).not.toMatch(/learning-emoji-(actions|pick|body)/)
   const buttons = [...markup.matchAll(/<button\b[^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
-  expect(buttons.map(match => match[1])).toEqual(['查看表情包 #17', '表情包 #17 完整信息', '编辑表情包 #17', '拒绝表情包 #17', '通过表情包 #17'])
+  expect(buttons.map(match => match[1])).toEqual(['查看表情包 #17', '表情包 #17 完整信息', '编辑表情包 #17', '封禁表情包 #17', '通过表情包 #17'])
   for (const [, label, content] of buttons) {
     expect(content, `${label} 内不应再嵌按钮或输入框`).not.toMatch(/<(?:button|input|select|textarea)\b/)
   }
@@ -79,10 +79,10 @@ test('没有图片时不能编辑或审批，已是目标状态或提交中时�
   expect(approvalDisabled(emoji, true)).toEqual({ edit: false, reject: true, approve: true })
 })
 
-test('已通过的表情包卡片上「通过」不可用，「拒绝」仍可点', () => {
+test('已通过的表情包卡片上「通过」不可用，「封禁」仍可点', () => {
   const markup = renderRows([{ ...emoji, review: 'approved' }])
   expect(markup).toMatch(/title="通过" aria-label="通过表情包 #17"[^>]*disabled=""/)
-  expect(markup).not.toMatch(/title="拒绝（弃用）" aria-label="拒绝表情包 #17"[^>]*disabled=""/)
+  expect(markup).not.toMatch(/title="封禁" aria-label="封禁表情包 #17"[^>]*disabled=""/)
 })
 
 test('coverage shows the independent sample and per-route axes and hides stale results', () => {
@@ -101,4 +101,15 @@ test('coverage shows the independent sample and per-route axes and hides stale r
   expect(markup).toContain('内容向量 · 路线 2 · 50 / 500')
   expect(markup).toContain('图片向量 · 没有适用的已接管模型')
   expect(display(true)).not.toContain('20 / 300')
+})
+
+test('The approval badge does not override sendability or capacity', () => {
+  const waiting = { ...emoji, review: 'approved' as const, waiting_registration: true }
+  const stats = (adopted: number) => ({ data: { data: { adopted, registration_limit: 1, review_auto_register: false } } }) as EmojiCatalog['stats']
+  expect(renderRows([waiting], undefined, stats(1))).toContain('不可用 · 登记已满')
+  expect(renderRows([waiting], undefined, stats(0))).toContain('不可用 · 自动登记已关')
+  expect(renderRows([{ ...waiting, is_banned: true }])).toContain('不可用 · 已封禁')
+  expect(renderRows([{ ...emoji, is_registered: true, review: 'rejected' }])).toContain('不可用 · 已拒绝，仍占名额')
+  expect(renderRows([{ ...emoji, is_registered: true }])).toContain('>可用<')
+  expect(availability({ ...emoji, is_registered: true }, undefined, new Error('原件不存在。'))).toBe('原件未能确认')
 })

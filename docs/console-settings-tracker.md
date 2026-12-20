@@ -14,7 +14,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 |---|---|---|---|---|---|---|---|---|
 | [R54](tasks/R54.md) | QQ moderation and owner grants | 2 / 0 / 0 | [DQ25](console-settings-questions.md#dq25) | qq5 | Focused review passed | — / — | Pending | Pending |
 | [R55](tasks/R55.md) | Reset scope and data retention | 1 / 1 / 1 | [DQ25](console-settings-questions.md#dq25), [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | settings5 | Focused review passed | — / — | Pending | Pending |
-| [R56](tasks/R56.md) | Sticker integrity and recoverable learning records | 1 / 2 / 0 | [DQ28](console-settings-questions.md#dq28) | learn5 | In Progress | — / — | Pending | Pending |
+| [R56](tasks/R56.md) | Sticker integrity and recoverable learning records | 1 / 2 / 0 | [DQ28](console-settings-questions.md#dq28) | learn5 | Focused review passed | — / — | Pending | Pending |
 | [R57](tasks/R57.md) | Settings navigation and discovery | 0 / 1 / 2 | [DQ24](console-settings-questions.md#dq24) | settings5 | Assigned | — / — | Pending | Pending |
 | [R58](tasks/R58.md) | Shared help, value editors and prerequisites | 0 / 4 / 0 | [DQ24](console-settings-questions.md#dq24) | learn5 | Assigned | — / — | Pending | Pending |
 | [R59](tasks/R59.md) | Drafts, activation and session editing | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | settings5 | Assigned | — / — | Pending | Pending |
@@ -42,7 +42,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 |---|---|---|---|---|---|---|
 | [UX01](console-settings-audit.md#ux01) | P0 | QQ chat actions also expose moderation | [R54](tasks/R54.md#ux01) | [J01](#j01) | Focused review | [Review](tasks/R54.md#acceptance-review) |
 | [UX02](console-settings-audit.md#ux02) | P0 | A global reset can broaden permissions and remove limits | [R55](tasks/R55.md#ux02) | [J02](#j02) | Focused review | [Review](tasks/R55.md#acceptance-review) |
-| [UX03](console-settings-audit.md#ux03) | P0 | Selecting pending recognition can erase sticker tags | [R56](tasks/R56.md#ux03) | [J03](#j03) | Open | — |
+| [UX03](console-settings-audit.md#ux03) | P0 | Selecting pending recognition can erase sticker tags | [R56](tasks/R56.md#ux03) | [J03](#j03) | Focused review | [Review](tasks/R56.md#acceptance-review) |
 | [UX04](console-settings-audit.md#ux04) | P0 | QQ verification grants owner authority | [R54](tasks/R54.md#ux04) | [J01](#j01) | Focused review | [Review](tasks/R54.md#acceptance-review) |
 | [UX05](console-settings-audit.md#ux05) | P1 | Internal subsystem names dominate navigation | [R57](tasks/R57.md#ux05) | [J04](#j04) | Open | — |
 | [UX06](console-settings-audit.md#ux06) | P1 | Help is hidden behind interactive labels | [R58](tasks/R58.md#ux06) | [J05](#j05) | Open | — |
@@ -79,8 +79,8 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX37](console-settings-audit.md#ux37) | P2 | Planner internals require understanding the tool loop | [R62](tasks/R62.md#ux37) | [J09](#j09) | Open | — |
 | [UX38](console-settings-audit.md#ux38) | P1 | Learning source resembles a usage restriction | [R66](tasks/R66.md#ux38) | [J13](#j13) | Open | — |
 | [UX39](console-settings-audit.md#ux39) | P1 | Text extraction calls a model before import confirmation | [R66](tasks/R66.md#ux39) | [J13](#j13) | Open | — |
-| [UX40](console-settings-audit.md#ux40) | P1 | Recoverable removals are labeled like permanent deletion | [R56](tasks/R56.md#ux40) | [J03](#j03) | Open | — |
-| [UX41](console-settings-audit.md#ux41) | P1 | Approval and registration do not guarantee sendability | [R56](tasks/R56.md#ux41) | [J03](#j03) | Open | — |
+| [UX40](console-settings-audit.md#ux40) | P1 | Recoverable removals are labeled like permanent deletion | [R56](tasks/R56.md#ux40) | [J03](#j03) | Focused review | [Review](tasks/R56.md#acceptance-review) |
+| [UX41](console-settings-audit.md#ux41) | P1 | Approval and registration do not guarantee sendability | [R56](tasks/R56.md#ux41) | [J03](#j03) | Focused review | [Review](tasks/R56.md#acceptance-review) |
 | [UX42](console-settings-audit.md#ux42) | P1 | Sticker selection also gates planned text repeats | [R65](tasks/R65.md#ux42) | [J12](#j12) | Open | — |
 | [UX43](console-settings-audit.md#ux43) | P1 | Memory retrieval switches have overlapping effects | [R66](tasks/R66.md#ux43) | [J13](#j13) | Open | — |
 | [UX44](console-settings-audit.md#ux44) | P1 | Diary start time also gates persona growth | [R66](tasks/R66.md#ux44) | [J13](#j13) | Open | — |
@@ -155,7 +155,7 @@ Focused review · [R55](tasks/R55.md#acceptance-review) · Reviewed the actual r
 
 Round-trip a manually tagged sticker through approval, loss of eligibility, removal and recovery with a full catalog. Keep eligibility and content independently verifiable.
 
-Status: Not run · Evidence pending.
+Focused review · [R56](tasks/R56.md#acceptance-review) · The manual ban and full catalog case reopens an unreviewed ban, checks separate approval, rejection and occupancy, rejects implicit unban and preserves both manual tags through restore. The QQ send test rechecks an asset after preparation. Reviewed partial patches and all three recovery requests. The main five-file selection passed 70 cases. Returned an incorrect availability label after media failure. The revised component uses existing media errors and passed 14 focused UI tests.
 
 ### J04
 

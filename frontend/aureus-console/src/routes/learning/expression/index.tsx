@@ -1,3 +1,4 @@
+import { Recovery } from '../Recovery'
 import { Badge, Button, ButtonGroup, Card, ConfirmDialog, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, SearchField, Select, Stack, Tabs } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
 import { LearningScope, SessionLearning } from '../learning-scope'
@@ -33,9 +34,9 @@ function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
       </div>
       <div className="learning-entry-actions">
         <IconButton icon="edit" title="编辑表达" label={`编辑表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'edit', id: item.id })} />
-        <Button size="sm" disabled={model.enable.isPending} onClick={() => model.enable.mutate(item)}>{item.is_enabled ? '停用表达' : '恢复表达'}</Button>
+        <Button size="sm" disabled={model.enable.isPending} onClick={() => model.enable.mutate(item)}>{item.is_enabled ? '停用表达' : '启用表达'}</Button>
         {!!item.entry_key && <Button size="sm" onClick={() => model.showDialog({ kind: 'grant', expression: item })}>展示授权</Button>}
-        <IconButton icon="trash" variant="danger" title="删除表达" label={`删除表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'delete', ids: [item.id] })} />
+        <IconButton icon="trash" variant="danger" title="移入回收站 · 表达" label={`移入回收站 · 表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'delete', ids: [item.id] })} />
       </div>
     </div>
     <p className="learning-entry-body">{item.style}</p>
@@ -60,6 +61,7 @@ function ExpressionRows({ model }: { model: Model }) {
           <Button onClick={model.openTextLearning}><Icon name="sparkle" />自动学习</Button>
         </ButtonGroup>
         <ButtonGroup className="learning-secondary-actions">
+          <Recovery kind="expression" />
           <Button onClick={() => model.showDialog({ kind: 'legacy' })}><Icon name="upload" />从旧版本导入</Button>
           <Button onClick={() => model.showDialog({ kind: 'package' })}>表达包导入导出</Button>
           <Button onClick={() => model.showDialog({ kind: 'selected-import' })}>导入表达列表 JSON</Button>
@@ -89,7 +91,7 @@ function ExpressionRows({ model }: { model: Model }) {
         {model.selected.size > 0 && <ButtonGroup>
           <Button size="sm" onClick={model.clear}>取消选择</Button>
           <Button size="sm" loading={model.exportRows.isPending} onClick={() => model.exportRows.mutate()}>导出所选</Button>
-          <Button size="sm" variant="danger" onClick={() => model.showDialog({ kind: 'delete', ids: [...model.selected] })}>批量删除</Button>
+          <Button size="sm" variant="danger" onClick={() => model.showDialog({ kind: 'delete', ids: [...model.selected] })}>批量移入回收站</Button>
         </ButtonGroup>}
       </Inline>
       <ExpressionError error={model.exportRows.error || model.enable.error} />
@@ -122,8 +124,8 @@ export default function ExpressionWorkbench() {
     {dialog?.kind === 'package' && <ExpressionPackageDialog close={close} />}
     {dialog?.kind === 'selected-import' && <SelectedImportDialog chatId={model.chatId} close={close} />}
     {dialog?.kind === 'grant' && <ClusterGrantDialog entry={dialog.expression} close={close} />}
-    {dialog?.kind === 'delete' && <ConfirmDialog open danger title={dialog.ids.length > 1 ? '批量删除表达方式' : '删除表达方式'}
-      message={<Stack><p>确定移除这 {dialog.ids.length} 条表达方式吗？</p><ExpressionError error={model.deletion.error} /></Stack>}
+    {dialog?.kind === 'delete' && <ConfirmDialog open danger title={dialog.ids.length > 1 ? '批量移入回收站 · 表达方式' : '移入回收站 · 表达方式'}
+      message={<Stack><p>将这 {dialog.ids.length} 条表达方式移入回收站？恢复时保留原启用状态。</p><ExpressionError error={model.deletion.error} /></Stack>}
       pending={model.deletion.isPending} onCancel={close} onConfirm={() => model.deletion.mutate(dialog.ids)} />}
   </Stack>
 }

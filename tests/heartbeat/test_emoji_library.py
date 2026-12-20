@@ -225,3 +225,39 @@ def test_candidates_do_not_collapse_on_shared_tags(tmp_path: Path) -> None:
     digests = {_upload(store, number, True) for number in range(100)}
     assert {record.digest for record in store.candidates()} == digests
     assert store.candidate_count() == 100
+
+
+def test_manual_ban_and_full_catalog_recovery_preserve_review_and_tags(tmp_path: Path) -> None:
+    store = _store(tmp_path, limit=1)
+    digest = _upload(store, 11)
+    key = f"asset:{digest}"
+    assert store.update_catalog(digest, tags=("笑", "开心"), is_banned=True)
+    store.open()
+    item = store.catalog_entry(key)
+    assert item is not None and item.review == "unreviewed"
+    assert store.review_catalog(digest, "approved") == EmojiReviewResult(
+        "approved", False, "banned"
+    )
+    with pytest.raises(ValueError, match="先单独解封"):
+        store.update_catalog(digest, is_registered=True, is_banned=False)
+    assert not store.allows_send(digest) and store.registration_count() == 0
+    assert store.update_catalog(digest, is_banned=False)
+    assert not store.allows_send(digest)
+    assert store.update_catalog(digest, is_registered=True)
+    assert store.registration_count() == 1 and store.read_sendable(digest)
+    assert store.review_catalog(digest, "rejected")
+    assert store.registration_count() == 1 and not store.allows_send(digest)
+    assert store.review_catalog(digest, "approved")
+    assert store.set_removed([key], True)
+    assert not store.allows_send(digest) and store.registration_count() == 0
+    other = _upload(store, 12, registered=True)
+    with pytest.raises(ValueError, match="超过表情登记容量"):
+        store.set_removed([key], False)
+    assert store.allows_send(other) and store.registration_count() == 1
+    assert store.update_catalog(other, is_registered=False)
+    assert store.set_removed([key], False)
+    assert store.registration_count() == 1 and store.read_sendable(digest)
+    item = store.catalog_entry(key)
+    assert item and item.tags == ("笑", "开心") and item.description == "共同描述"
+    assert store.update_catalog(digest, is_banned=True)
+    assert not store.allows_send(digest) and store.registration_count() == 0

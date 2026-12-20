@@ -35,7 +35,10 @@ describe('表情工作台请求与状态', () => {
     await expect(reviewEmoji(17, 'approved')).resolves.toMatchObject({ data: approved, message: '已审核、待登记：登记容量已满。' })
     expect(fetch).toHaveBeenCalledWith('/api/webui/emoji/17/review', expect.objectContaining({ method: 'PATCH', body: '{"verdict":"approved"}' }))
     await expect(reviewEmoji(17, 'rejected')).rejects.toEqual(new ApiError(409, '表情已变化。'))
-    expect(makeEmojiPatch(emoji, '新描述', '开心， 友好', 'adopted')).toEqual({ description: '新描述', emotion: '开心,友好', is_registered: true, is_banned: false })
+    expect(makeEmojiPatch(emoji, '新描述', '开心， 友好')).toEqual({ description: '新描述', emotion: '开心,友好' })
+    const tagged = { ...emoji, emotion: '笑,开心', is_registered: true }
+    expect(makeEmojiPatch(tagged, '新描述', tagged.emotion)).toEqual({ description: '新描述' })
+    expect(makeEmojiPatch(tagged, tagged.description, '')).toEqual({ emotion: '' })
   })
 
   test('上传缺少标签直接校验，单张和批量请求保留不同 multipart 字段', async () => {

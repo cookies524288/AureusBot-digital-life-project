@@ -1,3 +1,4 @@
+import { Recovery } from '../Recovery'
 import { Badge, Button, ButtonGroup, Card, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, Select, Stack } from '../../../ui'
 import { Icon } from '../../../ui/icons/Icon'
 import { LearningScope, SessionLearning } from '../learning-scope'
@@ -20,9 +21,9 @@ function JargonRow({ item, browser }: { item: Jargon; browser: JargonBrowser }) 
       </div>
       <div className="learning-entry-actions">
         <IconButton icon="edit" label={`详情与编辑黑话 ${item.id}`} title="详情与编辑" onClick={() => browser.showDialog({ kind: 'detail', id: item.id })} />
-        <Button size="sm" disabled={browser.busy} onClick={() => browser.act({ kind: 'enable', item })}>{item.is_enabled ? '停用' : '恢复'}</Button>
-        <IconButton icon="trash" label={`移除黑话 ${item.id}`} title="移除黑话" variant="danger" disabled={browser.busy}
-          onClick={() => browser.showDialog({ kind: 'delete', ids: [item.id], title: `移除「${item.content}」` })} />
+        <Button size="sm" disabled={browser.busy} onClick={() => browser.act({ kind: 'enable', item })}>{item.is_enabled ? '停用' : '启用'}</Button>
+        <IconButton icon="trash" label={`移入回收站 · 黑话 ${item.id}`} title="移入回收站 · 黑话" variant="danger" disabled={browser.busy}
+          onClick={() => browser.showDialog({ kind: 'delete', ids: [item.id], title: `移入回收站 ·「${item.content}」` })} />
       </div>
     </div>
     <p className="learning-entry-body">{item.meaning || '未填写含义'}</p>
@@ -81,6 +82,7 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
           <Button onClick={browser.learnText}><Icon name="sparkle" />自动学习黑话</Button>
         </ButtonGroup>
         <ButtonGroup className="learning-secondary-actions">
+          <Recovery kind="jargon" />
           <Button onClick={() => browser.showDialog({ kind: 'import' })}><Icon name="upload" />导入黑话</Button>
           <Button onClick={() => browser.showDialog({ kind: 'export' })}><Icon name="download" />导出黑话</Button>
         </ButtonGroup>
@@ -105,7 +107,7 @@ export function JargonView({ browser }: { browser: JargonBrowser }) {
           <Button size="sm" disabled={browser.busy} onClick={() => browser.act({ kind: 'mark', ids: selected, value: true })}>批量设为黑话</Button>
           <Button size="sm" disabled={browser.busy} onClick={() => browser.act({ kind: 'mark', ids: selected, value: false })}>批量取消黑话</Button>
           <Button size="sm" variant="danger" disabled={browser.busy}
-            onClick={() => browser.showDialog({ kind: 'delete', ids: selected, title: '批量移除黑话' })}>批量移除</Button>
+            onClick={() => browser.showDialog({ kind: 'delete', ids: selected, title: '批量移入回收站 · 黑话' })}>批量移入回收站</Button>
         </ButtonGroup>}
       </Inline>
       {!rows.length ? <EmptyState title="没有符合筛选条件的黑话" /> : <ul className="learning-list" aria-label="黑话列表">

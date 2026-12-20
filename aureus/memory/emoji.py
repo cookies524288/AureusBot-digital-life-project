@@ -296,7 +296,9 @@ class EmojiStore(EmojiVectorStore):
                     registered = row.is_registered and not banned
                     if existing is None:
                         asset_count += 1
-                    elif existing["review"] == "rejected":
+                    elif existing["review"] == "rejected" or (
+                        existing["is_banned"] and row.digest not in imported_digests
+                    ):
                         # 已有拒绝优先，迁入记录不能重新占用该表情的登记名额。
                         banned = bool(existing["is_banned"])
                         registered = bool(existing["is_registered"]) and not banned
@@ -337,7 +339,9 @@ class EmojiStore(EmojiVectorStore):
                             media_types[row.digest],
                         ),
                     )
-                    imported_digests.add(row.digest)
+                    # An existing ban is independent of review, including an unreviewed ban.
+                    if existing is None or not existing["is_banned"]:
+                        imported_digests.add(row.digest)
                 source_count += connection.execute(
                     "INSERT INTO emoji_sources VALUES (?, ?, ?)", (source, row.digest, row.original)
                 ).rowcount
@@ -437,6 +441,8 @@ class EmojiStore(EmojiVectorStore):
             new_description = row["description"] if description is None else description
             registered = bool(row["is_registered"]) if is_registered is None else is_registered
             banned = bool(row["is_banned"]) if is_banned is None else is_banned
+            if row["is_banned"] and is_registered is True and is_banned is not True:
+                raise ValueError("已封禁，请先单独解封，再登记。")
             registered = registered and not banned
             registering = registered and not row["is_registered"]
             restoring = registered and not banned and row["is_banned"]

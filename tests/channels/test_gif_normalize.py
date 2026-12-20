@@ -2,6 +2,7 @@
 
 import threading
 from base64 import b64decode
+from dataclasses import replace
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Any, cast
@@ -213,3 +214,17 @@ async def test_qq_send_normalizes_animated_webp_in_thread(
         assert img.format == "GIF"
         assert getattr(img, "is_animated", False) is True
         assert img.info.get("loop") == 0
+
+    # The image was prepared, then banned while the last source check was pending.
+    async def revoke_before_delivery() -> bool:
+        monkeypatch.setattr(channel, "_allows_emoji_asset", lambda _: False)
+        return True
+
+    failures: list[str] = []
+    queued = replace(
+        message,
+        check_qq_source=revoke_before_delivery,
+        report_delivery_failure=failures.append,
+    )
+    await channel._send(fake_socket, queued, route, None, None)
+    assert failures and len(sent_payloads) == 1 and delivered == ["9001"]

@@ -280,12 +280,17 @@ class EmojiCatalogStore(SqliteStoreBase):
 
     def _repair_catalog_status(self) -> None:
         """在写门闩外定位旧数据，写入时以当前状态为准。"""
+        # A manual ban has a version from the registration trigger. Preserve any
+        # unreviewed verdict across restarts instead of inferring a rejection.
         with closing(open_connection(self._database_file, read_only=True)) as connection:
             candidates = connection.execute(
                 """SELECT digest FROM emoji_assets
                    LEFT JOIN emoji_reviews USING (digest)
                    WHERE (is_banned AND is_registered)
-                      OR ((is_banned OR is_registered) AND verdict IS NULL)"""
+                      OR (is_registered AND verdict IS NULL)
+                      OR (is_banned AND verdict IS NULL AND NOT EXISTS (
+                            SELECT 1 FROM emoji_registration_versions v
+                            WHERE v.digest = emoji_assets.digest))"""
             ).fetchall()
         for batch in batched(candidates, _REPAIR_BATCH_SIZE):
             with write_transaction(
@@ -435,6 +440,11 @@ class EmojiCatalogStore(SqliteStoreBase):
 
     def _has_slot(self, connection: Connection) -> bool:
         return _active_count(connection) < self.registration_limit
+
+    @property
+    def review_auto_register(self) -> bool:
+        """Report the active approval policy without reading saved settings."""
+        return self._review_auto_register
 
     def registration_count(self) -> int:
         """返回参与容量计算的现有登记数，不改变历史数据。"""

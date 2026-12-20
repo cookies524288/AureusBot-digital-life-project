@@ -3,7 +3,7 @@ import { apiData, apiFile, jsonPost } from '../../../lib/api'
 const path = '/api/webui/emoji'
 const resources = '/api/resources/emoji'
 
-export const statuses = { adopted: '已采用', known: '已识别', unknown: '待识别', discarded: '已弃用' }
+export const statuses = { adopted: '已登记', known: '已识别', unknown: '待识别', discarded: '已封禁' }
 export const reviews = { unreviewed: '待审核', approved: '已通过', rejected: '已拒绝' }
 export const sorts = { recent: '最近收集', most_used: '使用次数', most_collected: '收集次数', last_used: '最后使用' }
 export type Status = keyof typeof statuses
@@ -44,7 +44,7 @@ export interface Filters {
 
 type Envelope<Data> = { success: true; data: Data; message?: string }
 type Receipt = { success: true; message: string }
-interface Counts { adopted: number; known: number; unknown: number; discarded: number; total: number; candidate_count: number; formats: Record<string, number> }
+export interface Counts { registration_limit: number; review_auto_register: boolean; adopted: number; known: number; unknown: number; discarded: number; total: number; candidate_count: number; formats: Record<string, number> }
 interface Coverage {
   sendable_count: number
   sample_count: number | null
@@ -88,8 +88,12 @@ export const emojiCoverage = (signal?: AbortSignal) => apiData<Envelope<{
 export const emojiDetail = (id: number, signal?: AbortSignal) => apiData<Envelope<Emoji>>(`${path}/${id}`, { signal })
 export const editEmoji = (id: number, fields: EmojiPatch) => apiData<Envelope<Emoji>>(`${path}/${id}`, patch(fields))
 export const reviewEmoji = (id: number, verdict: Verdict) => apiData<Envelope<Emoji>>(`${path}/${id}/review`, patch({ verdict }))
-export const setEmojiStatus = (id: number, action: 'register' | 'ban' | 'restore') => action === 'restore'
-  ? editEmoji(id, { is_banned: false }) : apiData<Envelope<Emoji>>(`${path}/${id}/${action}`, post)
+export const setEmojiStatus = (id: number, action: 'register' | 'ban' | 'unban' | 'unregister' | Verdict) => {
+  if (action === 'unban') return editEmoji(id, { is_banned: false })
+  if (action === 'unregister') return editEmoji(id, { is_registered: false })
+  if (action === 'approved' || action === 'rejected') return reviewEmoji(id, action)
+  return apiData<Envelope<Emoji>>(`${path}/${id}/${action}`, post)
+}
 export const deleteEmoji = (id: number) => apiData<Receipt>(`${path}/${id}`, { method: 'DELETE' })
 export const batchDelete = (ids: number[]) => apiData<Receipt>(`${path}/batch/delete`, jsonPost({ emoji_ids: ids }))
 export const emojiImage = (id: number, original: boolean, signal: AbortSignal) => apiFile(
