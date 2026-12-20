@@ -349,10 +349,15 @@ async def test_heard_experience_without_diary_or_growth_survives_restart_until_r
     )
     current.set_inbox_route_filter(lambda _: True)
     material = current._reflection._material()
+    assert not material.select(env.clock.now(), 24)
+    current.attach_channel("qq", env.sent.append)
     [experience] = material.select(env.clock.now(), 24)
     assert experience.key == f"inbox:{heard.id}" and "练习双拼" in experience.text
     evidence = {experience.key: experience.version}
     assert material.current(evidence)
+    current.detach_channel("qq")
+    assert not material.current(evidence)
+    current.attach_channel("qq", env.sent.append)
     current.set_inbox_route_filter(lambda _: False)
     assert not material.current(evidence)
     current.set_inbox_route_filter(lambda _: True)

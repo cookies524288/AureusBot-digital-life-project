@@ -52,6 +52,8 @@ class ReflectionTracker:
             return
         timeline = self.host._timeline
         self._last, self._count = None, 0
+        # Observe one normal scan interval on startup before taking any idle work.
+        self._next_scan = self.host._clock.now() + _SCAN_INTERVAL
         attempts = timeline.query(
             TimelineQuery(
                 event_type=events.EVENT_REFLECTION_ATTEMPT, latest=True, limit=MAX_REFLECTION_CALLS
@@ -105,6 +107,10 @@ class ReflectionTracker:
             or host._reply_outbox.pending
             or (not running and host._thought)
             or host._navigation.conversation_wait
+            or host._navigation.pending_lobby
+            or host._navigation.pending_entry
+            or host._navigation.pending_lobby_action
+            or host._navigation.continuation
         ):
             return "等待空闲"
         if self._next_scan is not None and now < self._next_scan:
@@ -131,9 +137,12 @@ class ReflectionTracker:
             host._memory.index,
             host._exploration.findings,
             NightlySources(
-                host._conversation.chat_history, lambda key: inbox is not None and inbox.allows(key)
+                host._conversation.chat_history,
+                lambda key: (
+                    inbox is not None and inbox.allows(key) and host._navigation.allows(key)
+                ),
             ),
-            host._session_enabled,
+            host._navigation.allows,
             host._agenda,
         )
 

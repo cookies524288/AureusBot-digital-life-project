@@ -820,7 +820,6 @@ class Heartbeat:
         await self._deliver_due_typo_corrections()
         await self._flush_deferred_records()
         had_thought = self._thought is not None
-        was_replying = bool(self._thought and self._thought.replying_to)
         diary_running = bool(self._thought and self._thought.task.get_name() == "aureus-diary")
         await self._collect_finished_thought()
         await self._flush_deferred_records()
@@ -855,7 +854,8 @@ class Heartbeat:
         if not diary_running:
             await self._maybe_start_persona_review()
         await self._maybe_consolidate_memory()
-        if not was_replying:
+        # Collecting a reply, diary or lobby result does not constitute an idle beat.
+        if not had_thought:
             await self._reflection.maybe_start()
         self._maybe_refresh_profiles()
         self._associations.maybe_start(self)
