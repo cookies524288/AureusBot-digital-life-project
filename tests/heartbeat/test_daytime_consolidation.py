@@ -431,7 +431,9 @@ async def test_daytime_batch_and_reflection_share_one_slot_and_empty_scan_yields
         return OrganResponse(request.organ_id, "继续练习。")
 
     monkeypatch.setattr(day.organs, "call", summarize)
+    day.people.ensure_user("阿明", [("terminal", "local"), ("web", "local")])
     heart = day.wake(reflect=True)
+    day.clock.advance(timedelta(minutes=1))
     first = day.add("白天练习")
     await cycle(heart)
     assert day.cursor() == first and not day.records("reflection_attempt")
@@ -445,5 +447,6 @@ async def test_daytime_batch_and_reflection_share_one_slot_and_empty_scan_yields
     day.add("白天练习二")
     await heart.shut_down()
     heart = day.wake(size=2, reflect=True)
+    day.clock.advance(timedelta(minutes=1))
     await cycle(heart)
     assert day.cursor() == first and len(day.records("nightly_reflection")) == 2

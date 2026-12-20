@@ -8,14 +8,22 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 
 from aureus.agenda import AgendaStore, FindingStore
+from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat import events
 from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.nightly_material import NightlySources
+from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.recall import memory_entry
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.memory import HistoricalMemory, MemoryIndex
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 
 # Limit recent messages separately so a busy conversation cannot obscure the diary.
 _MAX_PER_SOURCE = 16
@@ -54,7 +62,7 @@ class ReflectionMaterial:
     index: MemoryIndex | None
     findings: FindingStore | None
     sources: NightlySources
-    session_enabled: Callable[[ConversationKey], bool]
+    allows: Callable[[ConversationKey], bool]
     agenda: AgendaStore | None
 
     def _experience(self, row: TimelineRecord) -> Experience | None:
@@ -70,10 +78,25 @@ class ReflectionMaterial:
                 key = f"inbox:{row.id}"
             else:
                 channel = row.metadata.get("channel")
-                if channel not in ("web", "terminal") or row.actor_type is not ActorType.USER:
+                if (
+                    channel not in (WEB_CHANNEL_NAME, "terminal")
+                    or row.actor_type is not ActorType.USER
+                    or row.actor_id != WEB_USER_ID
+                    or row.visibility is not VisibilityScope.USER_ONLY
+                    or row.metadata.get("trust") != TrustLevel.VERIFIED_USER.value
+                    or row.metadata.get("account_id") is not None
+                    or not self.allows(ConversationKey(channel, "", "local", row.actor_id))
+                ):
                     return None
-                if not self.session_enabled(ConversationKey(channel, "", "local", row.actor_id)):
-                    return None
+                people = self.sources.history.people
+                if people is not None:
+                    owner = people.find(channel, row.actor_id)
+                    if (
+                        not owner
+                        or not owner.is_user
+                        or row.metadata.get("person_id", owner.id) != owner.id
+                    ):
+                        return None
         elif kind not in _EXPERIENCES or row.actor_type is not ActorType.ME:
             return None
         elif kind == events.EVENT_INITIATIVE_RESULT:

@@ -179,6 +179,8 @@ async def test_consolidation_and_diary_remain_sources_across_midnight_and_restar
             ]
             assert not timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION))
             return
+        assert heartbeat._thought is None
+        await heartbeat.beat()
         await finish(heartbeat)
         diary_day = calendar.day_of(rig.clock.now())
         assert (diary_folder / f"{diary_day}.md").read_text(encoding="utf-8") == "读了一半。"

@@ -42,6 +42,7 @@ def clock() -> ManualClock:
 async def test_reflection_reads_verified_material(env: MemoryEnv) -> None:
     heart = env.build()
     heart.update_available_organs(frozenset({"summarizer"}))
+    env.clock.advance(timedelta(minutes=1))
     env.timeline.append("diary_written", "读完了第一章", ActorType.ME)
     await heart._reflection.maybe_start()
     await heart.wait_for_thought()
@@ -71,6 +72,7 @@ async def test_cancelled_reflection_consumes_only_used_material(
     monkeypatch.setattr(env.organs, "call", call)
     heart = env.build()
     heart.update_available_organs(frozenset({"summarizer"}))
+    env.clock.advance(timedelta(minutes=1))
     env.timeline.append("diary_written", "旧材料", ActorType.ME)
     await heart._reflection.maybe_start()
     await asyncio.wait_for(first_entered.wait(), timeout=2)

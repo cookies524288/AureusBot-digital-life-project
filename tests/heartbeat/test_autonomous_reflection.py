@@ -29,12 +29,14 @@ INCOMING = Perception(
 )
 
 
-def wake(env: MemoryEnv, **values: float | bool) -> Heartbeat:
+def wake(env: MemoryEnv, *, observe: bool = True, **values: float | bool) -> Heartbeat:
     config = HeartbeatConfig.model_validate(
         dict(lobby_idle_wakeup_minutes=0, associative_thoughts_enabled=False, **values)
     )
     heart = env.build(MemoryConfig(consolidation_enabled=False), config)
     heart.update_available_organs(frozenset({"summarizer"}))
+    if observe:
+        env.clock.advance(timedelta(minutes=1))
     return heart
 
 
@@ -52,9 +54,14 @@ def message(env: MemoryEnv, text: str) -> int:
 async def test_daytime_without_diary_only_new_material_and_fourth_call_after_restart(
     env: MemoryEnv,
 ) -> None:
-    env.clock.advance(timedelta(hours=14))
-    heart = wake(env)
+    env.clock.advance(timedelta(hours=13, minutes=59))
     first = message(env, "第一次练习")
+    heart = wake(env, observe=False)
+    await cycle(heart)
+    env.clock.advance(timedelta(seconds=59))
+    await cycle(heart)
+    assert not env.records(CALL) and heart._thought is None
+    env.clock.advance(timedelta(seconds=1))
     for _ in range(20):
         env.timeline.append(
             "message",
@@ -75,7 +82,7 @@ async def test_daytime_without_diary_only_new_material_and_fourth_call_after_res
     await heart.shut_down()
 
     for i in range(2, 5):
-        env.clock.advance(timedelta(hours=4))
+        env.clock.advance(timedelta(hours=3, minutes=59))
         current = message(env, f"第{i}次练习")
         heart = wake(env)
         await cycle(heart)
@@ -88,7 +95,7 @@ async def test_daytime_without_diary_only_new_material_and_fourth_call_after_res
 
 
 async def test_0330_attempt_survives_budget_day_reset_and_reboot(env: MemoryEnv) -> None:
-    env.clock.advance(timedelta(hours=7, minutes=30))
+    env.clock.advance(timedelta(hours=7, minutes=29))
     heart = wake(env, reflection_daily_limit=1)
     message(env, "凌晨")
     await cycle(heart)
@@ -96,7 +103,7 @@ async def test_0330_attempt_survives_budget_day_reset_and_reboot(env: MemoryEnv)
     await heart.shut_down()
     env.clock.advance(timedelta(minutes=30))
     message(env, "天亮了")
-    heart = wake(env, reflection_daily_limit=1)
+    heart = wake(env, observe=False, reflection_daily_limit=1)
     await cycle(heart)
     assert "今日已调用 0/1" in heart.describe_state()
     env.clock.advance(timedelta(hours=3, minutes=29, seconds=59))
@@ -112,8 +119,8 @@ async def test_empty_scan_disabled_stale_synthetic_and_no_self_trigger(env: Memo
     message(env, "窗口外")
     env.clock.advance(timedelta(seconds=1))
     message(env, "边界")
-    env.clock.advance(timedelta(hours=1))
-    off = wake(env, nightly_reflection_enabled=False)
+    env.clock.advance(timedelta(minutes=59))
+    off = wake(env, observe=False, nightly_reflection_enabled=False)
     await cycle(off)
     assert "自主反思：已关闭" in off.describe_state()
     assert not env.records(CALL)
@@ -304,3 +311,87 @@ async def test_invalid_body_still_counts_the_actual_call(
     await cycle(heart)
     assert len(env.records(CALL)) == 1
     assert len(env.records(NOTE)) == int(length == 160)
+
+
+@pytest.mark.parametrize("extract", [False, True])
+async def test_web_experience_requires_a_live_bound_channel_independent_of_sorting(
+    env: MemoryEnv, extract: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heart = env.build(
+        MemoryConfig(consolidation_enabled=not extract, consolidation_extract_enabled=extract),
+        HeartbeatConfig(lobby_idle_wakeup_minutes=0, associative_thoughts_enabled=False),
+    )
+    heart.update_available_organs(frozenset({"summarizer"}))
+    for actor, trust, body in [
+        ("local", "verified_user", "真实来信"),
+        ("other", "verified_user", "伪造账号"),
+        ("local", "unverified", "未认证来信"),
+    ]:
+        env.timeline.append(
+            "message",
+            body,
+            ActorType.USER,
+            actor_id=actor,
+            visibility=VisibilityScope.USER_ONLY,
+            metadata={"channel": "web", "trust": trust},
+        )
+    env.clock.advance(timedelta(minutes=1))
+    await cycle(heart)
+    assert not env.organs.requests
+    heart.attach_channel("web", env.sent.append)
+    env.clock.advance(timedelta(minutes=1))
+    await cycle(heart)
+    assert not env.organs.requests
+    env.people.ensure_user("阿明", [("terminal", "local"), ("web", "local")])
+    env.clock.advance(timedelta(minutes=1))
+    await cycle(heart)
+    [request] = env.organs.requests
+    assert request.context["task"] == NOTE and "真实来信" in request.prompt
+    assert all(text not in request.prompt for text in ("伪造账号", "未认证来信"))
+    [record] = env.records(NOTE)
+    assert await _reflection_to_share(heart, env.clock.now()) == record
+    heart.detach_channel("web")
+    assert not await _reflection_to_share(heart, env.clock.now())
+    assert record.content not in await heart._focus_memory.summary()
+    heart.attach_channel("web", env.sent.append)
+    assert record.content in await heart._focus_memory.summary()
+    monkeypatch.setattr(heart, "_session_enabled", lambda key: key.platform != "web")
+    assert not await _reflection_to_share(heart, env.clock.now())
+    assert record.content not in await heart._focus_memory.summary()
+
+
+async def test_pending_lobby_takes_priority_but_an_idle_window_does_not_block_reflection(
+    env: MemoryEnv,
+) -> None:
+    heart = wake(env)
+    row = env.timeline.get(message(env, "继续交流"))
+    assert row is not None
+    navigation = heart._navigation
+    navigation.open_lobby("先处理大厅")
+    await heart._reflection.maybe_start()
+    assert not heart.is_thinking and not env.records(CALL)
+    navigation.rest()
+    navigation.observe(INCOMING, row)
+    env.clock.advance(timedelta(minutes=2))
+    await cycle(heart)
+    assert navigation.current is not None and len(env.records(NOTE)) == 1
+
+
+async def test_web_detachment_before_publication_withdraws_pending_result(env: MemoryEnv) -> None:
+    heart = wake(env)
+    heart.attach_channel("web", env.sent.append)
+    env.people.ensure_user("阿明", [("terminal", "local"), ("web", "local")])
+    env.timeline.append(
+        "message",
+        "网页经历",
+        ActorType.USER,
+        actor_id="local",
+        visibility=VisibilityScope.USER_ONLY,
+        metadata={"channel": "web", "trust": "verified_user"},
+    )
+    await heart.beat()
+    await heart.wait_for_thought()
+    heart.detach_channel("web")
+    await heart._collect_finished_thought()
+    assert len(env.records(CALL)) == 1
+    assert not env.records(NOTE)
