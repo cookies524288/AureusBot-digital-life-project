@@ -309,7 +309,7 @@ export default function Overview() {
       </Inline></div>
       <Inline className="ov-controls" wrap={false}><ThemeToggle /></Inline>
     </header>
-    {visible?.restart_required && <p className="console-page-banner">配置已修改，重启后生效。</p>}
+    {visible?.restart_required && <p className="console-page-banner">仍有已保存的配置等待重启后生效。</p>}
     <OverviewBoard>
       <OverviewTile><Inline justify="between" wrap={false}>
         <div className="ov-status-body"><StatusEmitter state={signal} /><div><h2 className="ov-label">运行状态</h2>

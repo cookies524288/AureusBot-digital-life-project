@@ -235,6 +235,8 @@ def check_runtime_value(key: str, value: Any) -> None:
     """Validate Web input before equality checks or conversion to TOML."""
     if key not in _RUNTIME_FIELDS:
         raise ConfigError("不认识这项配置。")
+    if value is None and key in _WRITABLE_FIELDS and _RUNTIME_FIELDS[key].default is None:
+        return
     if key in _STRUCTURED_FIELDS:
         try:
             _STRUCTURED_FIELDS[key].validate_json(json.dumps(value), strict=True)
@@ -385,8 +387,8 @@ class ConfigService:
             paths.vault_file, paths.master_key_file, before_unbind=self._check_qq_unbind
         )
         self.key_resolver: KeyResolver | None = None
-        # 来源是本进程成功的网页写入，只影响重启提示；进程重启清零（D84）。
-        self.restart_required = False
+        self._pending_runtime: dict[str, Any] = {}
+        self._offline_changes = False
         # to_thread 会让出执行权；串行处理网页写入，避免两个请求互相覆盖。
         self.write_lock = asyncio.Lock()
 
@@ -399,6 +401,32 @@ class ConfigService:
     def runtime(self) -> RuntimeConfig:
         """当前进程生效的运行设置。"""
         return self._runtime
+
+    @property
+    def restart_required(self) -> bool:
+        """Return the aggregate overview status, independent of the last operation."""
+        return self._offline_changes or bool(self._pending_runtime)
+
+    def mark_offline_change(self) -> None:
+        """Record a write made without a live model or credential consumer."""
+        self._offline_changes = True
+
+    def runtime_restart_required(self, changed: Iterable[str]) -> bool:
+        """Report only pending differences affected by this operation."""
+        return not self._pending_runtime.keys().isdisjoint(changed)
+
+    def _compare_runtime(self, config: RuntimeConfig) -> dict[str, Any]:
+        saved = _visible_runtime_values(config)
+        running = _visible_runtime_values(self._runtime)
+        pending: dict[str, Any] = {}
+        for key in _WRITABLE_FIELDS:
+            section, _, field = key.rpartition(".")
+            current = running[section][field] if section else running[field]
+            value = saved[section][field] if section else saved[field]
+            if current != value:
+                pending[key] = current
+        self._pending_runtime = pending
+        return saved
 
     def view_models(self) -> dict[str, Any]:
         """模型配置、由 Literal 得到的选项和当前密钥状态，不返回密钥原文。"""
@@ -530,7 +558,7 @@ class ConfigService:
         if self.key_resolver is not None:
             self.key_resolver.replace_vault(entries, master_key)
         else:
-            self.restart_required = True
+            self.mark_offline_change()
 
     def create_key(self, name: str, kind: str, value: str) -> str:
         """新建类型化记录；不允许覆盖已有名称。"""
@@ -586,7 +614,8 @@ class ConfigService:
         exists, config = self.read_runtime()
         return {
             "exists": exists,
-            "config": _visible_runtime_values(config),
+            "config": self._compare_runtime(config),
+            "pending_runtime": self._pending_runtime,
             "chat_meme_glossary_count": len(config.heartbeat.chat_meme_glossary),
             "schema": _runtime_schema(),
             "readonly": list(READONLY_CONFIG),
@@ -670,18 +699,21 @@ class ConfigService:
                         default = RuntimeConfig().heartbeat.qq_emoji_duel_cooldown_seconds
                         table[DUEL_COOLDOWN] = table.get(FOLLOWUP_COOLDOWN, default)
                     for field, item in value.items():
-                        table[field] = item
+                        if item is None and _RUNTIME_FIELDS[f"{name}.{field}"].default is None:
+                            table.pop(field, None)
+                        else:
+                            table[field] = item
                         if legacy := _RETIRED_OVERRIDES.get(f"{name}.{field}"):
                             table.pop(legacy, None)
                 else:
                     document[name] = value
 
-        apply_toml_edit(
+        config = apply_toml_edit(
             self.paths.runtime_config_file,
             edit,
             lambda raw: self._validate_runtime_pair(raw, "提交的配置"),
         )
-        self.restart_required = True
+        self._compare_runtime(config)
         logger.info("网页修改运行配置：%s", "、".join(runtime_field_names(changes)))
 
     def restore_runtime(self, key: str) -> tuple[Any, bool]:
@@ -742,6 +774,5 @@ class ConfigService:
             lambda raw: self._validate_runtime_pair(raw, "恢复默认后的配置"),
         )
         if changed:
-            self.restart_required = True
             logger.info("网页恢复运行配置：%s", "、".join(changed))
-        return _visible_runtime_values(config), changed
+        return self._compare_runtime(config), changed

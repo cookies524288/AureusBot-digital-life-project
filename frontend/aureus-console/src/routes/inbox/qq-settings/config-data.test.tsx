@@ -38,6 +38,7 @@ test('全局设置和 QQ 设置各自保留草稿、校验错误和密码提示'
     values: { 'web.qq_avatars_enabled': true }, errors: { 'heartbeat.qq_reaction_allowed_ids': '表情格式错误' },
   })
   expect(settings(false)).toContain('未保存 2 项')
+  expect(settings(false)).toContain('当前网页密码')
   expect(settings(false)).toContain('表情格式错误')
   expect(settings(true)).toContain('未保存 0 项')
   expect(settings(true)).not.toContain('当前网页密码')
@@ -84,12 +85,12 @@ test('QQ原生贴表情数组校验原格式，跨节保存不改TOML节名', ()
     .toEqual({ qq: { poke_cooldown_seconds: 20 }, heartbeat: { qq_emoji_followup_enabled: true }, web: { qq_avatars_enabled: true } })
 })
 
-test('QQ设置保留六组、只读词典、跨节密码及真实全局恢复按钮', () => {
+test('QQ设置保留六组、只读词典、空草稿隐藏密码及真实全局恢复按钮', () => {
   const client = createConsoleQueryClient()
   client.setQueryData(configKey, sample)
   const html = renderToStaticMarkup(<QueryClientProvider client={client}><QQSettings onBack={() => undefined} /></QueryClientProvider>)
   for (const title of ['连接与账号', '会话范围', 'QQ 原生动作', 'QQ 空间', '高级与排障']) expect(html).toContain(`aria-label="${title}"`)
-  expect(html).toContain('当前网页密码')
+  expect(html).not.toContain('当前网页密码')
   expect(html).toContain('恢复全部默认设置')
   expect(html).not.toContain('恢复 QQ 默认')
   expect(html).not.toContain('正文后补发表情')

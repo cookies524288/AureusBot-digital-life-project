@@ -10,6 +10,7 @@
 .qq-settings-results {display:grid;gap:var(--space-xs);max-height:18rem;overflow:auto}
 .config-sections {display:flex;gap:var(--space-xs);flex-wrap:wrap}
 .config-sections [aria-current='true'] {border-color:hsl(var(--primary));color:hsl(var(--primary))}
+.config-pending {flex-basis:100%;min-width:0;overflow-wrap:anywhere;font-size:var(--text-caption)}
 .config-feedback {display:grid;gap:var(--space-2xs)}
 .full-config-settings {
   --cfg-accent:var(--gold);--cfg-accent-strong:var(--gold);--cfg-on-accent:var(--bg);

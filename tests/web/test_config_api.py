@@ -176,7 +176,7 @@ def test_priority_handoff_settings_restore_legacy_value(rig: ConfigRig, save_fir
     assert legacy not in fields and fields[field]["x-aureus-meta"]["effect"] == "restart"
     if save_first:
         saved = rig.client.put("/api/config", json={"changes": {"heartbeat": {field: True}}})
-        assert saved.status_code == 200 and saved.json()["restart_required"]
+        assert saved.status_code == 200 and not saved.json()["restart_required"]
         assert legacy not in path.read_text(encoding="utf-8")
     restored = rig.client.post("/api/config/restore-default", json={"field": f"heartbeat.{field}"})
     assert restored.status_code == 200 and restored.json()["value"] is True
@@ -769,7 +769,7 @@ def test_save_keeps_comments_and_other_sections_and_reports_changed_fields(rig: 
     ).json() == {
         "ok": True,
         "changed": [],
-        "restart_required": True,
+        "restart_required": False,
     }
     assert rig.paths.runtime_config_file.stat().st_mtime_ns == before
 

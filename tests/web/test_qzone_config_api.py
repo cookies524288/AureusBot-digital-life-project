@@ -78,7 +78,8 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
         cleared = rig.client.put(
             "/api/config", json={"changes": {"qzone": {"bot_work_directory": ""}}}
         )
-        assert cleared.status_code == 200 and cleared.json()["restart_required"] is True
+        assert cleared.status_code == 200 and not cleared.json()["restart_required"]
+        assert rig.service.restart_required  # Other Qzone fields still differ.
         assert load_runtime_config(rig.paths).qzone.bot_work_directory == ""
     finally:
         rig.close()

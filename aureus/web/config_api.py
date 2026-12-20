@@ -367,9 +367,10 @@ def register_config_routes(
                     != f"{request.url.scheme}://{request.url.netloc}"
                 ):
                     raise HTTPException(403, detail="请从当前网页保存API供应商。")
-                if models_for_editing(current) != models_for_editing(submitted) or list(
+                changed = models_for_editing(current) != models_for_editing(submitted) or list(
                     current.organs
-                ) != list(submitted.organs):
+                ) != list(submitted.organs)
+                if changed:
                     prepared = (
                         await asyncio.to_thread(model_runtime.prepare, submitted)
                         if model_runtime is not None
@@ -385,10 +386,13 @@ def register_config_routes(
                         await bridge.run(
                             lambda: runtime.apply(prepared_models), name="model_runtime.apply"
                         )
+                    else:
+                        service.mark_offline_change()
                     notify("models", "organs")
             return {
                 "ok": True,
-                "restart_required": service.restart_required,
+                "changed": changed,
+                "restart_required": changed and model_runtime is None,
                 "warnings": submitted.warnings(),
             }
 
@@ -475,7 +479,8 @@ def register_config_routes(
     @app.get("/api/config", response_model=RuntimeConfigResponse, response_model_exclude_unset=True)
     async def view_config(_token: Annotated[str, Depends(require_active)]) -> dict[str, Any]:
         with _translate_errors(service):
-            return await asyncio.to_thread(service.view_runtime)
+            async with service.write_lock:
+                return await asyncio.to_thread(service.view_runtime)
 
     @app.put(
         "/api/config",
@@ -498,7 +503,11 @@ def register_config_routes(
                 if changed:
                     await asyncio.to_thread(service.write_runtime, changed)
                     notify("config")
-            return {"ok": True, "changed": names, "restart_required": service.restart_required}
+            return {
+                "ok": True,
+                "changed": names,
+                "restart_required": service.runtime_restart_required(names),
+            }
 
     @app.post(
         "/api/config/restore-default",
@@ -522,7 +531,7 @@ def register_config_routes(
             return {
                 "value": value,
                 "changed": changed,
-                "restart_required": service.restart_required,
+                "restart_required": changed and service.runtime_restart_required([field]),
             }
 
     @app.post(
@@ -543,7 +552,7 @@ def register_config_routes(
             return {
                 "config": config,
                 "changed": changed,
-                "restart_required": service.restart_required,
+                "restart_required": service.runtime_restart_required(changed),
             }
 
     @app.post("/api/keys/remove")

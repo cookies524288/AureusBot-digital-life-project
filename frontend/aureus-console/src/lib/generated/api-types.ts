@@ -504,6 +504,7 @@ export interface components {
       "exists": boolean;
       "no_default": Array<string>;
       "password_sections": Array<string>;
+      "pending_runtime"?: Record<string, unknown>;
       "readonly": Array<string>;
       "schema": components["schemas"]["RuntimeSchemaNode"];
     };

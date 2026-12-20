@@ -91,9 +91,9 @@ export default function ModelsPage() {
       const result = await runActiveRequest(() => queueModelsEdit(client, view.config, edit), 'save')
       if (getAuth() !== session) return
       setDraft(undefined); setRemove(undefined)
-      setSaved(true)
+      setSaved(result.reply.changed)
       void client.invalidateQueries({ queryKey: queryKeys.overview })
-      pushToast(success + (result.reply.restart_required ? '需重启。' : ''), 'ok')
+      pushToast(result.reply.changed ? success + (result.reply.restart_required ? '重启后生效。' : '已即时生效。') : '模型配置没有变化。', 'ok')
     } catch (failure) {
       if (getAuth() === session) {
         setReadback(failure instanceof ModelsReadbackError)

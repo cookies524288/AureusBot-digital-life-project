@@ -27,7 +27,7 @@ export default function OrgansPage() {
   const [tools, setTools] = useState('')
   const [preview, setPreview] = useState('')
   const revision = useRef(0)
-  const [receipt, setReceipt] = useState<{ restart: boolean; name: string }>()
+  const [receipt, setReceipt] = useState<{ restart: boolean; changed: boolean; name: string }>()
   const denied = models.error instanceof ApiError && [401, 403].includes(models.error.status)
   const data = denied ? undefined : models.data
   useInitialReadWait(models.isFetching, data !== undefined)
@@ -64,7 +64,7 @@ export default function OrgansPage() {
       const result = await runActiveRequest(() => queueModelsEdit(client, data.config, bindOrgan(next.name, () => value)), 'save')
       if (!live()) return
       void client.invalidateQueries({ queryKey: queryKeys.overview })
-      setReceipt({ restart: result.reply.restart_required, name: next.name })
+      setReceipt({ restart: result.reply.restart_required, changed: result.reply.changed, name: next.name })
       setDialog({ ...next, value: asOrgan(result.data, next.name), pending: false })
     } catch (error) {
       if (live()) setDialog({ ...next, pending: false, failure: organError(error) })
@@ -127,12 +127,13 @@ export default function OrgansPage() {
   </section>
 }
 
-function Receipt({ name, restart }: { name: string; restart: boolean }) {
-  return <p role="status">{organLabel(name)} 配置已保存并读回。{restart && '重启程序后生效。'}</p>
+function Receipt({ name, restart, changed }: { name: string; restart: boolean; changed: boolean }) {
+  if (!changed) return <p role="status">{organLabel(name)} 配置没有变化。</p>
+  return <p role="status">{organLabel(name)} 配置已保存并读回。{restart ? '重启程序后生效。' : '已即时生效。'}</p>
 }
 
 function OrganEditor({ view, dialog, receipt, close, change, reread, preview, tools }: {
-  view: ModelsView; dialog: Dialog; receipt?: { name: string; restart: boolean }
+  view: ModelsView; dialog: Dialog; receipt?: { name: string; restart: boolean; changed: boolean }
   close: () => void; change: (update: (organ: Organ) => Organ) => void; reread: () => void; preview: () => void; tools: () => void
 }) {
   const { name, value: organ, pending, failure, revision } = dialog
