@@ -21,6 +21,7 @@ from aureus.attention.working_memory import (
     speaker_fields,
     summarize,
 )
+from aureus.common.config_heartbeat import DEFAULT_WORKING_MEMORY_CAPACITY
 from aureus.common.qq_names import normalize_qq_name
 from aureus.organs import (
     ModelPreference,
@@ -33,6 +34,7 @@ from aureus.timeline.focus_memory import (
     TOOL_PROJECTION,
     ActivityKind,
     FocusItemKey,
+    FocusMemoryItemRow,
     FocusMemoryStore,
     FocusSourceKind,
     focus_item_key,
@@ -132,10 +134,13 @@ class FocusMemory:
         store: FocusMemoryStore,
         timeline: TimelineDatabase,
         inbox_store: InboxFocusSource | None = None,
+        *,
+        capacity: int = DEFAULT_WORKING_MEMORY_CAPACITY,
     ) -> None:
         self.store = store
         self.timeline = timeline
         self.inbox_store = inbox_store
+        self._capacity = capacity
         self.project_many: (
             Callable[[Sequence[TimelineRecord]], Awaitable[list[TimelineRecord]]] | None
         ) = None
@@ -386,34 +391,45 @@ class FocusMemory:
             return rolling
         return "\n\n".join(part for part in (f"【自主反思】\n{reflection}", rolling) if part)
 
+    async def _visible_items(self) -> list[tuple[FocusMemoryItemRow, TimelineRecord]]:
+        """Read backwards past unavailable originals without consuming the compaction queue."""
+        before: FocusMemoryItemRow | None = None
+        selected: list[tuple[FocusMemoryItemRow, TimelineRecord]] = []
+        while len(selected) < self._capacity:
+            items = await self.timeline.async_read(self.store.items, self._capacity, before=before)
+            records = await self._get_records([focus_item_key(item) for item in items])
+            selected.extend(
+                (item, record)
+                for item, record in zip(reversed(items), reversed(records), strict=True)
+                if record is not None
+            )
+            if len(items) < self._capacity:
+                break
+            before = items[0]
+        return list(reversed(selected[: self._capacity]))
+
     async def _focus_rows(self) -> list[dict[str, object]]:
-        items = await self.timeline.async_read(self.store.items, 200)
-        keys = [focus_item_key(item) for item in items]
-        records = await self._get_records(keys)
-        visible = {key: record for key, record in zip(keys, records, strict=True)}
         focus_rows: list[dict[str, object]] = []
-        for item in items:
-            record = visible.get(focus_item_key(item))
-            if record is not None:
-                source = item["scope_label"]
-                if (
-                    record.metadata.get("channel") == "qq"
-                    and record.metadata.get("message_type") == "group"
-                ):
-                    # Older scope labels could contain a member's name instead of the group.
-                    source = normalize_qq_name(record.metadata.get("conversation_name")) or source
-                row: dict[str, object] = {
-                    "record_id": record.id,
-                    "source_kind": item["source_kind"],
-                    **speaker_fields(record),
-                    "content": record.content,
-                    "why": item["why"],
-                    "source": source,
-                }
-                if record.metadata.get("channel") == "qzone":
-                    row["published_at"] = record.metadata.get("published_at")
-                    row["viewed_at"] = record.timestamp.isoformat()
-                focus_rows.append(row)
+        for item, record in await self._visible_items():
+            source = item["scope_label"]
+            if (
+                record.metadata.get("channel") == "qq"
+                and record.metadata.get("message_type") == "group"
+            ):
+                # Older scope labels could contain a member's name instead of the group.
+                source = normalize_qq_name(record.metadata.get("conversation_name")) or source
+            row: dict[str, object] = {
+                "record_id": record.id,
+                "source_kind": item["source_kind"],
+                **speaker_fields(record),
+                "content": record.content,
+                "why": item["why"],
+                "source": source,
+            }
+            if record.metadata.get("channel") == "qzone":
+                row["published_at"] = record.metadata.get("published_at")
+                row["viewed_at"] = record.timestamp.isoformat()
+            focus_rows.append(row)
         return focus_rows
 
     _SELF_TIMELINE_NOTE = (

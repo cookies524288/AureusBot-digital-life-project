@@ -180,9 +180,20 @@ class FocusMemoryStore:
                 (now.isoformat(), kind, summary, scope_label),
             )
 
-    def items(self, limit: int = 100, *, oldest_first: bool = False) -> list[FocusMemoryItemRow]:
+    def items(
+        self,
+        limit: int = 100,
+        *,
+        oldest_first: bool = False,
+        before: FocusMemoryItemRow | None = None,
+    ) -> list[FocusMemoryItemRow]:
         """读取未压缩的精选条目，按入池时间从早到晚返回。"""
         order = "ASC" if oldest_first else "DESC"
+        cursor = ""
+        parameters: tuple[object, ...] = ()
+        if before is not None:
+            cursor = "AND (item.created_at, item.record_id, item.source_kind) < (?, ?, ?) "
+            parameters = (before["created_at"], before["record_id"], before["source_kind"])
         with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT item.source_kind, item.record_id, item.source, item.why, "
@@ -190,9 +201,9 @@ class FocusMemoryStore:
                 "FROM working_memory_focus_items AS item "
                 "LEFT JOIN working_memory_focus_archive AS archive "
                 "ON archive.source_kind = item.source_kind AND archive.record_id = item.record_id "
-                f"WHERE archive.record_id IS NULL ORDER BY item.created_at {order}, "
+                f"WHERE archive.record_id IS NULL {cursor}ORDER BY item.created_at {order}, "
                 f"item.record_id {order}, item.source_kind {order} LIMIT ?",
-                (limit,),
+                (*parameters, limit),
             ).fetchall()
         return [
             FocusMemoryItemRow(
