@@ -4,6 +4,11 @@ type Status = 'running' | 'done' | 'partial' | 'failed' | 'cancelled' | 'unknown
 type Outcome = 'delivered' | 'failed' | 'cancelled'
 type Summary = { id: string; text: string; status: Status }
 
+const cancellationReasons = new Set([
+  '还在等待的回复分段已取消，未投递。',
+  'QQ 队列中的发送已取消，未投递这段回复。',
+])
+
 function positive(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
@@ -25,8 +30,9 @@ function describe(reply: number, records: TimelineRecord[]): Summary {
       part = segment
       total = count
     }
+    const reason = record.content.replace(/^第 [0-9]+\/[0-9]+ 段：/, '')
     const outcome = record.event_type === 'reply_delivered' ? 'delivered'
-      : record.content.includes('取消') ? 'cancelled' : 'failed'
+      : cancellationReasons.has(reason) ? 'cancelled' : 'failed'
     if (parts.has(part) && parts.get(part) !== outcome) return unknown
     parts.set(part, outcome)
   }
@@ -42,7 +48,9 @@ function describe(reply: number, records: TimelineRecord[]): Summary {
       parts.set(0, 'failed')
     }
   }
-  const expected = (total ?? 0) + Number(parts.has(0))
+  const plannedEmoji = records.some(record => record.metadata.planned_emoji === true)
+  if (plannedEmoji && !total) return unknown
+  const expected = (total ?? 0) + Number(parts.has(0) || plannedEmoji)
   if (!expected) return unknown
   const outcomes = [...parts.values()]
   const confirmed = outcomes.filter(value => value === 'delivered').length
@@ -53,7 +61,8 @@ function describe(reply: number, records: TimelineRecord[]): Summary {
   const gap = pending > 0 && [...parts.keys()].some(part => part > parts.size - Number(parts.has(0)))
   const status: Status = gap ? 'unknown' : pending ? 'running' : confirmed === expected ? 'done'
     : confirmed ? 'partial' : failed ? 'failed' : 'cancelled'
-  const label = { unknown: '回执不全', running: '投递中', done: '全部送达', partial: '部分送达', failed: '投递失败', cancelled: '已取消' }[status]
+  const delivered = !total ? '非文字动作已送达' : parts.has(0) ? '全部送达' : '文字分段全部送达'
+  const label = { unknown: '回执不全', running: '投递中', done: delivered, partial: '部分送达', failed: '投递失败', cancelled: '已取消' }[status]
   const counts = ['已送达 ' + confirmed + '/' + expected, failed && '失败 ' + failed, cancelled && '取消 ' + cancelled,
     pending && (gap ? '缺少回执 ' : '待确认 ') + pending].filter(Boolean)
   return { id, status, text: prefix + label + '（' + counts.join('，') + '）' }

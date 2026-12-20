@@ -48,7 +48,15 @@ test.each([false, true])('分段投递按回复独立结算，收件箱视图 %s
   expect(html).not.toContain('未送达')
   expect(render([receipt(3), receipt(1), receipt(2)], inbox)).toContain('全部送达（已送达 3/3）')
   expect(render([1, 2, 3].map(part => receipt(part, '失败')), inbox)).toContain('投递失败')
-  expect(render([1, 2, 3].map(part => receipt(part, '已取消，未投递。')), inbox)).toContain('已取消')
+  expect(render([1, 2, 3].map(part => receipt(part, '第 ' + part + '/3 段：还在等待的回复分段已取消，未投递。')), inbox)).toContain('已取消')
+  expect(render([1, 2, 3].map(part => receipt(part, '外部错误：取消失败')), inbox)).toContain('投递失败')
+  const text = [1, 2, 3].map(part => {
+    const row = receipt(part)
+    return { ...row, metadata: { ...row.metadata, planned_emoji: true } }
+  })
+  expect(render(text, inbox)).toContain('投递中（已送达 3/4，待确认 1）')
+  const emoji = { ...receipt(4), metadata: { reply_id: 20, planned_emoji: true } }
+  expect(render([emoji, ...text], inbox)).toContain('全部送达（已送达 4/4）')
   expect(render([receipt(3)], inbox)).toContain('回执不全')
   expect(render([receipt(1), receipt(1, '失败')], inbox)).toContain('回执不全')
   expect(render([{ ...receipt(1), metadata: {} }], inbox)).toContain('缺少回复编号')
