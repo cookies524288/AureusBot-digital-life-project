@@ -42,3 +42,17 @@ test('嵌入式终端顶部标签按当前所在层级渲染并高亮最后一�
   const idleMarkup = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot, mode: 'idle', active_scope: null, layers: [], model_context_text: '' }} />)
   expect(idleMarkup).toMatch(/<li[^>]*data-active="true"[^>]*aria-current="location"[^>]*title="待机"/)
 })
+
+test('当前视野和已发出请求的来源、时间及结果独立显示', () => {
+  const html = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot,
+    request_source: '大厅 / 网页 / 会话甲 · 第 2 页', request_started_at: '2026-12-08T11:30:00+08:00',
+    request_status: 'failed' }} />)
+  expect(html).toContain('测试群')
+  expect(html).toContain('大厅 / 网页 / 会话甲 · 第 2 页 · 调用失败')
+  expect(html).toContain('2026-12-08T11:30:00+08:00')
+  expect(html).toContain(snapshot.updated_at)
+  expect(html).not.toContain('实际收到')
+  const cleared = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot, model_context_text: '' }} />)
+  expect(cleared).not.toContain('真实上下文')
+  expect(cleared).toContain('暂无可显示的已发出请求')
+})

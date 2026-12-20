@@ -445,6 +445,9 @@ export interface components {
       "model_context_text": string;
       "page_index": number;
       "pending_newer_count": number;
+      "request_source"?: string;
+      "request_started_at"?: (string) | (null);
+      "request_status"?: ("completed" | "failed" | "cancelled") | (null);
       "status_bar": string;
       "title_bar": string;
       "tools_by_category": Record<string, Array<components["schemas"]["PseudoCliToolResponse"]>>;

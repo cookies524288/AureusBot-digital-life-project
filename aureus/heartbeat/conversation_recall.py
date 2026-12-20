@@ -41,6 +41,7 @@ from aureus.heartbeat.language_runner import speaker_key
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
 from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.pseudo_cli_context import DispatchStatus, PrepareContext
 from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords, impression_keywords
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.tool_result_store import MemoryToolText
@@ -174,6 +175,7 @@ class ConversationRecall:
         *,
         status: RecallStatus | None = None,
         clipped: set[str] | None = None,
+        prepare_context: PrepareContext | None = None,
     ) -> OrganResponse:
         """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
         visible = {
@@ -184,18 +186,25 @@ class ConversationRecall:
             for span in result.content.spans
         }
         shown = natural.union(visible).difference(remembered)
+        publish = prepare_context(request) if prepare_context else None
+        outcome: DispatchStatus = "failed"
         sent = False
         try:
             response = await call(request)
             sent = True
+            outcome = "completed"
             return response
         except (OrganCallCancelled, OrganCallError) as error:
             sent = bool(error.attempts)
+            if isinstance(error, OrganCallCancelled):
+                outcome = "cancelled"
             raise
         except CallRejectedError as rejection:
             sent = rejection.sent
             raise
         finally:
+            if sent and publish is not None:
+                publish(outcome)
             if status is not None:
                 status.phase = "" if sent else "规划请求未发出"
                 status.query_visible = len(visible) if sent else 0

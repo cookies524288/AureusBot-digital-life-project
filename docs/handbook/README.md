@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Trace the last dispatched Planner request | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `DispatchRecorder`, `RequestOrigin`, `request_source`, `request_started_at`, `request_status` |
 | Inspect per-reply delivery progress | [Console request handling](frontend.md#requests-and-caching) | `RoundFlow`, `deliverySummaries`, `reply_id`, `segment_total` |
 | Review or revoke owner access and diagnose an account conflict | [Owner grants](backend.md#state-and-source-records) · [Persona](frontend.md#pages-and-routing) · [HTTP](http.md) | `PeopleDirectory.sync_user`, `owner_grants`, `expected_accounts`, `revoke_accounts`, `OwnerAccounts`, `0028_owner_grants` |
 | Trace relationship evidence and reply timing | [Behavior](behavior.md#incoming-messages-and-delivery) | `SocialLedger.note_interaction`, `SocialLedger.tone_edge`, `SocialObserver`, `reply_social_context` |

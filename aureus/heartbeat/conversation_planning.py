@@ -59,6 +59,7 @@ from aureus.heartbeat.planner_tools import (
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
+from aureus.heartbeat.pseudo_cli_context import PrepareContext
 from aureus.heartbeat.qq_native_actions import QQNativeConversation
 from aureus.heartbeat.recall import format_recall_hits
 from aureus.heartbeat.reply_strategy import ReplyStrategy
@@ -286,7 +287,7 @@ class ConversationPlanning:
         system_context: str,
         open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]],
         open_loops_enabled: bool = False,
-        record_context: Callable[[OrganRequest], None] | None = None,
+        record_context: PrepareContext | None = None,
         continuation: PlannerContinuation | None = None,
         screen: str = "",
         background: tuple[str, ...] = (),
@@ -326,10 +327,13 @@ class ConversationPlanning:
 
         async def call_lobby(current: OrganRequest) -> OrganResponse:
             await self._recall.require_continuation(continuation)
-            if record_context is not None:
-                record_context(current)
             response = await self._recall.call_with_recall(
-                current, self._call, set(), continuation.remembered, status=self._recall.status
+                current,
+                self._call,
+                set(),
+                continuation.remembered,
+                status=self._recall.status,
+                prepare_context=record_context,
             )
             await self._recall.require_continuation(continuation)
             return response
@@ -825,12 +829,16 @@ class ConversationPlanning:
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             await self._recall._require_current_recall(job, recall)
-            if job.viewport_record_context is not None:
-                job.viewport_record_context(request)
             if job.round_trace is not None:
                 job.round_trace.planner_dispatched = True
             response = await self._recall.call_with_recall(
-                request, self._call, shown_keys, remembered, status=status, clipped=clipped
+                request,
+                self._call,
+                shown_keys,
+                remembered,
+                status=status,
+                clipped=clipped,
+                prepare_context=job.viewport_record_context,
             )
             await self._recall._require_current_recall(job, recall)
             return response

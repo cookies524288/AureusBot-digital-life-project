@@ -493,10 +493,11 @@ class HeartbeatView(Protocol):
 
 
 async def _read_pseudo_cli(
-    snapshot: Any | None,
+    read_snapshot: Callable[[], Any | None],
     read_memory: Callable[[], Awaitable[dict[str, object]]],
 ) -> tuple[Any | None, dict[str, object]]:
-    return snapshot, await read_memory()
+    memory = await read_memory()
+    return read_snapshot(), memory
 
 
 def register_timeline_routes(
@@ -709,7 +710,7 @@ def register_timeline_routes(
     ) -> dict[str, Any]:
         snapshot, memory = await bridge.call(
             lambda: _read_pseudo_cli(
-                heartbeat.pseudo_cli_snapshot(), heartbeat.pseudo_cli_memory_snapshot
+                heartbeat.pseudo_cli_snapshot, heartbeat.pseudo_cli_memory_snapshot
             ),
             name="heartbeat.pseudo_cli_snapshot",
         )
@@ -768,6 +769,9 @@ def register_timeline_routes(
             "status_bar": snapshot.status_bar,
             "full_screen_text": snapshot.full_screen_text,
             "model_context_text": snapshot.model_context_text,
+            "request_source": snapshot.request.source if snapshot.request else "",
+            "request_started_at": snapshot.request.started_at if snapshot.request else None,
+            "request_status": snapshot.request.status if snapshot.request else None,
             "tools_by_category": rendered_tools,
             "layers": layers,
             "working_memory": {

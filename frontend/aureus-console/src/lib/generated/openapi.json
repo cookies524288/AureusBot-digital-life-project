@@ -2913,6 +2913,39 @@
             "title": "Pending Newer Count",
             "type": "integer"
           },
+          "request_source": {
+            "default": "",
+            "title": "Request Source",
+            "type": "string"
+          },
+          "request_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Started At"
+          },
+          "request_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "completed",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Status"
+          },
           "status_bar": {
             "title": "Status Bar",
             "type": "string"
