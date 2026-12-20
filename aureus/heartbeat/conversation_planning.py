@@ -68,6 +68,7 @@ from aureus.heartbeat.tool_result_store import HistoryToolText
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolDefinition, join_prompt
 from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType, VisibilityScope
+from aureus.timeline.focus_memory import TOOL_PROJECTION
 
 logger = logging.getLogger(__name__)
 
@@ -141,13 +142,15 @@ class ConversationPlanning:
         self._tool_activity_closed = True
 
     async def _record_tool_activity(
-        self, scope: str, tool_name: str, status: str, summary: str
+        self, scope: str, tool_name: str, status: str, summary: str, projection: str
     ) -> None:
         if self._tool_activity_closed:
             return
         memory = self._context._focus_memory
         if memory is not None and self._config.focus_working_memory_enabled:
-            await memory.record_activity("tool", summary, scope_label=scope, now=self._clock.now())
+            await memory.record_activity(
+                TOOL_PROJECTION, projection, scope_label=scope, now=self._clock.now()
+            )
             if self._tool_activity_closed:
                 return
         await self._timeline.async_append(

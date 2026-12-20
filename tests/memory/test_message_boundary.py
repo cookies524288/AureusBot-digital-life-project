@@ -184,3 +184,34 @@ def test_outreach_receipts_never_become_knowledge_in_old_or_new_indexes(
     assert {item["text"] for item in rows} == {plan.content, fact.text}
     for record in (receipt, timeout, digest, blank):
         assert timeline.get(record.id) == record
+
+
+def test_private_tool_audit_and_rolling_copies_are_not_memory_evidence(
+    memory: tuple[Path, TimelineDatabase, MemoryIndex],
+) -> None:
+    path, timeline, index = memory
+    copies = [
+        timeline.append(kind, "相同检索标记", ActorType.ME, visibility=VisibilityScope.PRIVATE)
+        for kind in ("tool_called", "working_memory_summary")
+    ]
+    valid = timeline.append("diary_written", "相同检索标记", ActorType.ME)
+    # Simulate a legacy index without relying on the current description policy.
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.executemany(
+            "INSERT INTO memory_index(rowid, record_id, content, actor_label, recorded_at) "
+            "VALUES (?, ?, ?, 'test', ?)",
+            [(row.id, row.id, row.content, row.timestamp.isoformat()) for row in copies],
+        )
+        conn.execute("UPDATE memory_index_state SET indexed_through = ?", (copies[-1].id,))
+    timeline.append("tool_called", "new private audit", ActorType.ME)
+    assert index.index_more(10, lambda row: MemoryEntry("test", row.content)) == 2
+    assert [hit.record_id for hit in index.search(["检索标记"], (), 10)] == [valid.id]
+    batch = index.consolidation_batch(1)
+    assert batch is not None and [item.reference for item in batch.items] == [
+        f"timeline:{valid.id}"
+    ]
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT record_id FROM memory_index ORDER BY rowid").fetchall() == [
+            (row.id,) for row in (*copies, valid)
+        ]
+    assert timeline.get_many([row.id for row in copies]) == copies

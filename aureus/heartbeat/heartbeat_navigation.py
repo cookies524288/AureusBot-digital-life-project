@@ -639,7 +639,7 @@ class PlannerNavigation:
 
     async def record_activity(
         self,
-        kind: Literal["tool", "monologue", "navigation", "action"],
+        kind: Literal["monologue", "navigation", "action"],
         summary: str,
         scope: str | None = None,
         *,

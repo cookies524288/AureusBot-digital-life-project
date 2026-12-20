@@ -118,8 +118,13 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         assert displayed == [asdict(tool.definition()) for tool in expected]
         names = {tool["name"] for tool in displayed}
         assert ("subagent" in names) == subagent_enabled
+        direct_recall = has_memory and memory_enabled and recall_enabled
+        paged = not subagent_enabled or direct_recall or async_enabled
+        assert ("read_tool_result" in names) == paged
         if subagent_enabled:
             base = {"subagent", "reply", "stop", "wait", "query_memory", "tool_search"}
+            if paged:
+                base.add("read_tool_result")
             management = {"subagent_status", "subagent_cancel"}
             assert names - base == (management if async_enabled else set())
         heartbeat.attach_channel("qq", lambda _message: None, can_quote=lambda _route: False)

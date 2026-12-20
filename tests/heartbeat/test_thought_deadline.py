@@ -161,7 +161,7 @@ async def test_tool_activity_can_finish_during_shutdown_grace(
     assert event.id < shutdown.id and event.metadata["status"] == "completed"
     assert heart.focus_memory_store is not None
     [activity] = heart.focus_memory_store.activities()
-    assert activity["summary"] == event.content
+    assert activity["summary"] == f"{event.metadata['tool']} -> 成功"
 
 
 @pytest.mark.asyncio

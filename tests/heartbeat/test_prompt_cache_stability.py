@@ -252,8 +252,8 @@ async def test_focus_memory_tiered_context_and_slow_to_fast_planner_prefix(tmp_p
             seen_ids=[("timeline", record.id)],
         )
         await focus.record_activity(
-            "tool",
-            "query_memory(keywords=['星图']) -> 成功",
+            "tool_v1",
+            "query_memory -> 成功",
             scope_label="群·123",
             now=NOW,
         )
@@ -261,7 +261,7 @@ async def test_focus_memory_tiered_context_and_slow_to_fast_planner_prefix(tmp_p
         assert summary == ""
         assert curated.startswith('{"精选消息":')
         assert "自我轨迹" not in curated
-        assert "query_memory(keywords=['星图'])" in activity
+        assert "query_memory -> 成功" in activity
 
         history = [_msg(1, ActorType.PERSON, "你好"), _msg(2, ActorType.ME, "嗨")]
         p1 = build_plan_prompt(

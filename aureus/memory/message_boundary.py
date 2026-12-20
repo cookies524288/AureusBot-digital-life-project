@@ -6,6 +6,9 @@ MESSAGE_EVENT_TYPES = (MESSAGE_EVENT_TYPE, "reply_delivered")
 NON_INDEXED_EVENT_TYPES = (
     *MESSAGE_EVENT_TYPES,
     "inner_monologue",
+    # D440: the audit and its derived context cannot become independent evidence.
+    "tool_called",
+    "working_memory_summary",
     "initiative_result",
     "boredom_relieved",
 )

@@ -801,7 +801,7 @@ async def test_removed_query_does_not_enter_compaction_after_restart(env: Memory
 
     async def summarize(request: OrganRequest) -> OrganResponse:
         activity = json.loads(request.prompt)["自我轨迹"]
-        assert 'query_memory(keywords=["木卫二"])' in activity
+        assert "query_memory -> 成功" in activity and "keywords=" not in activity
         assert local.content not in request.prompt
         return OrganResponse(request.organ_id, "曾经查询过记忆")
 
@@ -1657,7 +1657,11 @@ async def test_query_preview_only_reinforces_visible_memory(
     assert rig.focus_memory_store is not None
     activities = [row["summary"] for row in rig.focus_memory_store.activities()]
     for event in events:
-        assert event.content in activities
+        assert any(
+            item.startswith(event.metadata["tool"]) and item.endswith(" -> 成功")
+            for item in activities
+        )
+        assert all("keywords=" not in item for item in activities)
         assert event.visibility is VisibilityScope.PRIVATE
         assert "成功：已查询，结果已交给规划器" in event.content
     assert all(text[-8:] not in activity for text in texts for activity in activities)

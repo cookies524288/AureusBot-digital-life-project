@@ -82,7 +82,7 @@ async def test_focus_selects_unseen_ids_without_rewriting_source(
             (sent.id, "rule"),
             (important.id, "focus"),
         ]
-        await focus.record_activity("tool", "查询资料", scope_label="新会话", now=NOW)
+        await focus.record_activity("action", "查询资料", scope_label="新会话", now=NOW)
         _, context = await focus.context()
         assert all(text in context for text in ("已送达的回复", "周五见面", "查询资料"))
     finally:
@@ -105,11 +105,11 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
         legacy = timeline.append(
             "working_memory_summary", "旧摘要", ActorType.ME, metadata={"source": "focus"}
         )
-        assert await focus.summary() == legacy.content
+        assert await focus.summary() == "" and timeline.get(legacy.id) == legacy
 
         async def summarize(request: OrganRequest) -> OrganResponse:
             assert request.context["task"] == "working_memory_summary"
-            assert json.loads(request.prompt)["旧摘要"] == legacy.content
+            assert json.loads(request.prompt)["旧摘要"] == ""
             assert [item["content"] for item in json.loads(request.prompt)["经历"]] == [
                 "原文 0",
                 "原文 1",
@@ -216,8 +216,8 @@ async def test_focus_compaction_includes_activity_text_and_retries_after_failure
         ]
         await focus.record_rule_items(records, reason="规则", scope_label="会话", now=NOW)
         await focus.record_activity(
-            "tool",
-            "query_memory(keywords=['星图']) -> 成功：找到相关记录",
+            "tool_v1",
+            "query_memory -> 成功",
             scope_label="会话",
             now=NOW,
         )
@@ -226,7 +226,7 @@ async def test_focus_compaction_includes_activity_text_and_retries_after_failure
         async def fail_then_summarize(request: OrganRequest) -> OrganResponse:
             nonlocal calls
             calls += 1
-            assert "query_memory(keywords=['星图'])" in json.loads(request.prompt)["自我轨迹"]
+            assert "query_memory -> 成功" in json.loads(request.prompt)["自我轨迹"]
             if calls == 1:
                 raise RuntimeError("器官暂不可用")
             return OrganResponse(request.organ_id, "保留的重要信息")
@@ -358,9 +358,7 @@ async def test_focus_compact_honors_max_chars_and_persists_across_reopen(tmp_pat
             return OrganResponse(request.organ_id, long_summary)
 
         assert (
-            await focus.compact(
-                3, 1, NOW, too_long, ModelPreference.PREFERRED, max_chars=1000
-            )
+            await focus.compact(3, 1, NOW, too_long, ModelPreference.PREFERRED, max_chars=1000)
             == ()
         )
         assert await focus.summary() == ""
@@ -404,7 +402,7 @@ async def test_shutdown_focus_compaction_grace_and_zero_cancel(
                 "working_memory_summary",
                 "关机前完成的滚动摘要",
                 ActorType.ME,
-                metadata={"source": "focus", "revision": None},
+                metadata={"source": "focus", "revision": None, "activity_projection": "tool_v1"},
             )
             finished.set()
         except asyncio.CancelledError:
@@ -452,8 +450,8 @@ async def test_self_behavior_timeline_excludes_state_interleaves_and_never_trunc
         long_result = "长结果" * 200
         await focus.record_activity("monologue", "我先查一下资料。", scope_label="群·123", now=NOW)
         await focus.record_activity(
-            "tool",
-            f"query_memory(keywords=['资料']) -> 成功：{long_result}",
+            "action",
+            f"已完成一项操作：{long_result}",
             scope_label="群·123",
             now=NOW + timedelta(seconds=1),
         )
@@ -477,6 +475,6 @@ async def test_self_behavior_timeline_excludes_state_interleaves_and_never_trunc
         full_rows = store.activities(50)
         assert all(row["kind"] != "state" for row in full_rows)
         assert any(long_result in row["summary"] for row in full_rows)
-        assert [row["kind"] for row in full_rows[:2]] == ["monologue", "tool"]
+        assert [row["kind"] for row in full_rows[:2]] == ["monologue", "action"]
     finally:
         timeline.close()

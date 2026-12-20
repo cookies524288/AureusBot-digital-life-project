@@ -244,7 +244,7 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
     rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     await rig.heartbeat._focus_memory.record_activity(
-        "tool", "刚查过星图", scope_label="另一会话", now=env.clock.now()
+        "action", "刚查过星图", scope_label="另一会话", now=env.clock.now()
     )
     env.organs.requests.clear()
     rig.sent.clear()

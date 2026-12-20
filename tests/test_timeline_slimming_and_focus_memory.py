@@ -76,7 +76,12 @@ async def test_focus_rechecks_delivered_original_before_display_and_compaction(
             "working_memory_summary",
             "旧版约定摘要",
             ActorType.ME,
-            metadata={"source": "focus", "through": delivered.id},
+            metadata={
+                "source": "focus",
+                "through": delivered.id,
+                "activity_projection": "tool_v1",
+                "revision": 0,
+            },
         )
         assert await focus.summary() == legacy.content
         assert delivered.content in (await focus.context())[1]
@@ -161,7 +166,7 @@ async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
         assert await focus.summary() == "滚动摘要 2"
         inbox.mark_recalled(conversation, "p1")
         assert await focus.summary() == ""
-        await focus.record_activity("tool", "保留轨迹", scope_label=None, now=clock.now())
+        await focus.record_activity("tool_v1", "保留轨迹", scope_label=None, now=clock.now())
         # D432 stopped writing state entries, but an older database can still contain them.
         with write_transaction(path, operation="test.legacy_state") as conn:
             conn.execute(
