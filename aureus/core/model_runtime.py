@@ -1,6 +1,6 @@
 """模型运行接线：准备新器官，文件写入成功后在原总线上热切换（D86）。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from aureus.common.clock import Clock, SystemClock
@@ -13,6 +13,7 @@ from aureus.organs import (
     FakeReranker,
     KeyResolver,
     LLMOrgan,
+    ModelRoute,
     ModelsConfig,
     Organ,
     OrganBus,
@@ -27,6 +28,48 @@ from aureus.organs.llm_adapter import (
 from aureus.organs.model_breaker import ModelCircuitBreaker
 
 EMBEDDING_ORGANS = {"text_embedding": "embedding", "image_embedding": "image_embedding"}
+
+
+def _registered_routes(config: ModelsConfig) -> Iterator[tuple[str, tuple[ModelRoute, ...]]]:
+    """Match startup registration, including empty ordinary organs and derived local routes."""
+    for name in config.organs:
+        if name == LOCAL_EXPRESSION_EMBEDDING:
+            continue
+        routes = config.routes_for(name)
+        if kind := EMBEDDING_ORGANS.get(name):
+            routes = tuple(route for route in routes if route.model.kind == kind)
+            if routes:
+                yield name, routes
+                if name == "text_embedding":
+                    local = next(
+                        (route for route in routes if local_expression_endpoint(route)), None
+                    )
+                    if local is not None:
+                        yield LOCAL_EXPRESSION_EMBEDDING, (local,)
+            continue
+        if name == RERANKER and not routes:
+            continue
+        if name in ("vlm", "voice") and not conversational_routes(name, routes):
+            continue
+        yield name, routes
+
+
+def validate_model_pair(
+    config: ModelsConfig, thought_deadline_seconds: float, planner_subagent_organ: str
+) -> None:
+    """Validate the cross-file settings used by startup and hot preparation."""
+    if thought_deadline_seconds:
+        for provider in config.providers:
+            first = provider.first_chunk_timeout
+            if first is not None and thought_deadline_seconds <= first:
+                raise ConfigError(
+                    "[heartbeat] thought_deadline_seconds 必须大于服务商 "
+                    f"{provider.name} 的生效首包时限 first_token_timeout_seconds。"
+                )
+    if planner_subagent_organ and not any(
+        name == planner_subagent_organ for name, _ in _registered_routes(config)
+    ):
+        raise ConfigError(f"子代理器官 {planner_subagent_organ} 没有在 models.toml 里配置。")
 
 
 @dataclass(frozen=True)
@@ -61,6 +104,7 @@ class ModelRuntime:
         prompts: PromptStore | None = None,
         clock: Clock | None = None,
         thought_deadline_seconds: float = DEFAULT_THOUGHT_DEADLINE_SECONDS,
+        planner_subagent_organ: str = "",
     ) -> None:
         self.bus = bus
         self._resolver = resolver
@@ -68,6 +112,7 @@ class ModelRuntime:
         # 分时计费按请求时刻取价格（D134），时间一律从时钟对象取（D26）。
         self._clock = clock or SystemClock()
         self._thought_deadline_seconds = thought_deadline_seconds
+        self._planner_subagent_organ = planner_subagent_organ
         # 来源是启动参数 --fake；热重载不能把假器官切换成真实调用。
         self._fake_organs = fake_organs
         self.embedding_spaces = EmbeddingSpaces()
@@ -100,28 +145,30 @@ class ModelRuntime:
 
     def prepare(self, config: ModelsConfig) -> PreparedModels:
         """只构造、不应用；可在线程中执行，失败时文件和原器官都不改变。"""
-        if self._thought_deadline_seconds:
-            for provider in config.providers:
-                first = provider.first_chunk_timeout
-                if first is not None and self._thought_deadline_seconds <= first:
-                    raise ConfigError(
-                        "[heartbeat] thought_deadline_seconds 必须大于服务商 "
-                        f"{provider.name} 的生效首包时限 first_token_timeout_seconds。"
-                    )
+        validate_model_pair(config, self._thought_deadline_seconds, self._planner_subagent_organ)
         organs: list[Organ] = []
         available: set[str] = set()
         vision_organs: set[str] = set()
         circuit_breaker = ModelCircuitBreaker(config.circuit_breaker, self._clock)
-        for name in config.organs:
-            if name == LOCAL_EXPRESSION_EMBEDDING:
-                continue
-            routes = config.routes_for(name)
+        for name, routes in _registered_routes(config):
             if name == RERANKER:
-                if routes:
+                organs.append(
+                    FakeReranker()
+                    if self._fake_organs
+                    else RerankerOrgan(
+                        name,
+                        routes,
+                        self._resolver,
+                        clock=self._clock,
+                        circuit_breaker=circuit_breaker,
+                    )
+                )
+                available.add(name)
+                continue
+            if name in EMBEDDING_ORGANS or name == LOCAL_EXPRESSION_EMBEDDING:
+                if not self._fake_organs:
                     organs.append(
-                        FakeReranker()
-                        if self._fake_organs
-                        else RerankerOrgan(
+                        EmbeddingOrgan(
                             name,
                             routes,
                             self._resolver,
@@ -129,49 +176,14 @@ class ModelRuntime:
                             circuit_breaker=circuit_breaker,
                         )
                     )
-                    available.add(name)
-                continue
-            kind = EMBEDDING_ORGANS.get(name)
-            if kind is not None:
-                embedding_routes = tuple(route for route in routes if route.model.kind == kind)
-                if embedding_routes and not self._fake_organs:
-                    organs.append(
-                        EmbeddingOrgan(
-                            name,
-                            embedding_routes,
-                            self._resolver,
-                            clock=self._clock,
-                            circuit_breaker=circuit_breaker,
-                        )
-                    )
-                    available.add(name)
-                    if name == "text_embedding":
-                        local = next(
-                            (
-                                route
-                                for route in embedding_routes
-                                if local_expression_endpoint(route)
-                            ),
-                            None,
-                        )
-                        if local is not None:
-                            organs.append(
-                                EmbeddingOrgan(
-                                    LOCAL_EXPRESSION_EMBEDDING,
-                                    (local,),
-                                    self._resolver,
-                                    clock=self._clock,
-                                    circuit_breaker=circuit_breaker,
-                                )
-                            )
+                    if name != LOCAL_EXPRESSION_EMBEDDING:
+                        available.add(name)
                 continue
             supported = conversational_routes(name, routes)
             if name in ("planner", "replyer") and any(route.model.vision for route in supported):
                 vision_organs.add(name)
             if supported:
                 available.add(name)
-            if name in ("vlm", "voice") and not supported:
-                continue
             if name == self._fake_plan_organ:
                 organs.append(FakePlanner(organ_id=name))
                 continue

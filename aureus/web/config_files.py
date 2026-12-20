@@ -20,6 +20,7 @@ from aureus.common import (
 )
 from aureus.common.logging_setup import hide_secrets
 from aureus.common.vault import SecretVault, VaultError
+from aureus.core.model_runtime import validate_model_pair
 from aureus.organs import (
     BUILTIN_ORGANS,
     KeyResolver,
@@ -364,12 +365,29 @@ class ConfigService:
             .replace(str(self.paths.master_key_file), "secrets.key")
         )
 
+    def _validate_runtime_pair(self, raw: dict[str, Any], source: str) -> RuntimeConfig:
+        runtime = validate_runtime_config(raw, source)
+        _, models = self.read_models()
+        heartbeat = runtime.heartbeat
+        validate_model_pair(
+            models, heartbeat.thought_deadline_seconds, heartbeat.planner_subagent_organ
+        )
+        return runtime
+
+    def _validate_models_pair(self, raw: dict[str, Any]) -> None:
+        models = validate_models_config(raw, "提交的模型配置")
+        _, saved = self.read_runtime()
+        for heartbeat in (self._runtime.heartbeat, saved.heartbeat):
+            validate_model_pair(
+                models, heartbeat.thought_deadline_seconds, heartbeat.planner_subagent_organ
+            )
+
     def write_models(self, config: ModelsConfig, rename: ModelRename | None = None) -> None:
         """按文件当前内容写回模型配置；由接口热重载，不设置重启标志（D86）。"""
         apply_toml_edit(
             self.paths.models_config_file,
             lambda document: _edit_models(document, config, rename),
-            lambda raw: validate_models_config(raw, "提交的模型配置"),
+            self._validate_models_pair,
         )
 
     def view_keys(self) -> dict[str, Any]:
@@ -544,7 +562,7 @@ class ConfigService:
         apply_toml_edit(
             self.paths.runtime_config_file,
             edit,
-            lambda raw: validate_runtime_config(raw, "提交的配置"),
+            lambda raw: self._validate_runtime_pair(raw, "提交的配置"),
         )
         self.restart_required = True
         logger.info("网页修改运行配置：%s", "、".join(runtime_field_names(changes)))
@@ -601,7 +619,7 @@ class ConfigService:
         config = apply_toml_edit(
             self.paths.runtime_config_file,
             edit,
-            lambda raw: validate_runtime_config(raw, "恢复默认后的配置"),
+            lambda raw: self._validate_runtime_pair(raw, "恢复默认后的配置"),
         )
         if changed:
             self.restart_required = True

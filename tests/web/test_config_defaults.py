@@ -385,7 +385,9 @@ def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
     paths = rig.paths
     kept_files = {
         paths.identity_file: IDENTITY.encode("utf-8"),
-        paths.models_config_file: b'# synthetic model settings\n[[providers]]\nname = "sample"\n',
+        paths.models_config_file: (
+            b'# synthetic model settings\n[[providers]]\nname = "sample"\nprotocol = "openai"\n'
+        ),
         paths.home / "prompts.toml": b"# synthetic prompt settings\n",
         paths.data_dir / "sample.txt": b"synthetic data",
     }

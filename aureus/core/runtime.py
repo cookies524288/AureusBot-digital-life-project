@@ -206,6 +206,7 @@ def _build_organ_bus(
         prompts=PromptStore(paths.home / "prompts.toml", registered_templates()),
         clock=clock,
         thought_deadline_seconds=heartbeat.thought_deadline_seconds,
+        planner_subagent_organ=heartbeat.planner_subagent_organ,
     )
     if fake_organs:
         if heartbeat.plan_organ != heartbeat.reply_organ:
@@ -225,10 +226,6 @@ def _build_organ_bus(
         raise ConfigError(
             f"心跳要用的规划器官 {heartbeat.plan_organ} 没有在 models.toml 里配置"
             f"（缺少 [organs.{heartbeat.plan_organ}]）。"
-        )
-    if heartbeat.planner_subagent_organ and not bus.is_registered(heartbeat.planner_subagent_organ):
-        raise ConfigError(
-            f"子代理器官 {heartbeat.planner_subagent_organ} 没有在 models.toml 里配置。"
         )
     return models
 
