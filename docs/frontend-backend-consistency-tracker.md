@@ -2,7 +2,7 @@
 
 [Audit](frontend-backend-consistency-audit.md) · [Approved decisions](frontend-backend-consistency-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `8814e399` · Implementation authorized. **1/12 tasks integrated, 1/38 findings accepted, 1/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
+Baseline `8814e399` · Implementation authorized. **3/12 tasks integrated, 5/38 findings accepted, 3/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
 
 ## Task register
 
@@ -10,8 +10,8 @@ Each packet owns its listed findings. Work is isolated by packet. Reconcile shar
 
 | Task | Wave | Scope | P0 / P1 / P2 / P3 | Policy | Owner | Status | Implementation / integration | D77 | Live |
 |---|---:|---|---|---|---|---|---|---|---|
-| [R42](tasks/R42.md) | 1 | Owner grants and consistent identity edits | 2 / 0 / 0 / 0 | [DQ18](frontend-backend-consistency-questions.md#dq18) | R42 agent | In progress | — / — | Pending | — |
-| [R43](tasks/R43.md) | 1 | Startup compatibility and QQ credential activation | 0 / 2 / 0 / 0 | — | R43 agent | In progress | — / — | Pending | — |
+| [R42](tasks/R42.md) | 1 | Owner grants and consistent identity edits | 2 / 0 / 0 / 0 | [DQ18](frontend-backend-consistency-questions.md#dq18) | R42 agent | Integrated | 37012a70 / b4932599 | Approved | Pending |
+| [R43](tasks/R43.md) | 1 | Startup compatibility and QQ credential activation | 0 / 2 / 0 / 0 | — | R43 agent | Integrated | a8f8d409 + dccdc5ba / 98f5499e | Approved | Pending |
 | [R44](tasks/R44.md) | 1 | Plugin startup and disable ordering | 0 / 1 / 0 / 0 | — | R44 agent | Integrated | 0ebd946c / 8225cc3d | Approved | Pending |
 | [R45](tasks/R45.md) | 1 | Runtime field policy, structured values and defaults | 0 / 3 / 1 / 0 | — | — | Planned | — / — | Pending | — |
 | [R46](tasks/R46.md) | 2 | Settings forms and truthful activation receipts | 0 / 1 / 2 / 0 | — | — | Planned | — / — | Pending | — |
@@ -29,10 +29,10 @@ Use the linked acceptance section for case names, observed results and revision-
 
 | ID | Grade | Finding | Packet check | Policy | State | Revision / evidence | D77 |
 |---|---|---|---|---|---|---|---|
-| [FC01](frontend-backend-consistency-audit.md#fc01) | P0 | Owner recognition survives removal of a manual account | [R42](tasks/R42.md#fc01-acceptance) | [DQ18](frontend-backend-consistency-questions.md#dq18) | Open | — | Pending |
-| [FC02](frontend-backend-consistency-audit.md#fc02) | P0 | A contact conflict can leave an unbootable identity | [R42](tasks/R42.md#fc02-acceptance) | [DQ18](frontend-backend-consistency-questions.md#dq18) | Open | — | Pending |
-| [FC03](frontend-backend-consistency-audit.md#fc03) | P1 | Separate validators admit a pair of files that fails at startup | [R43](tasks/R43.md#fc03-acceptance) | — | Open | — | Pending |
-| [FC04](frontend-backend-consistency-audit.md#fc04) | P1 | QQ reconnect can reuse a superseded credential | [R43](tasks/R43.md#fc04-acceptance) | — | Open | — | Pending |
+| [FC01](frontend-backend-consistency-audit.md#fc01) | P0 | Owner recognition survives removal of a manual account | [R42](tasks/R42.md#fc01-acceptance) | [DQ18](frontend-backend-consistency-questions.md#dq18) | Accepted | [37012a70](tasks/R42.md#acceptance-review) | Approved |
+| [FC02](frontend-backend-consistency-audit.md#fc02) | P0 | A contact conflict can leave an unbootable identity | [R42](tasks/R42.md#fc02-acceptance) | [DQ18](frontend-backend-consistency-questions.md#dq18) | Accepted | [37012a70](tasks/R42.md#acceptance-review) | Approved |
+| [FC03](frontend-backend-consistency-audit.md#fc03) | P1 | Separate validators admit a pair of files that fails at startup | [R43](tasks/R43.md#fc03-acceptance) | — | Accepted | [a8f8d409 + dccdc5ba](tasks/R43.md#acceptance-review) | Approved |
+| [FC04](frontend-backend-consistency-audit.md#fc04) | P1 | QQ reconnect can reuse a superseded credential | [R43](tasks/R43.md#fc04-acceptance) | — | Accepted | [a8f8d409 + dccdc5ba](tasks/R43.md#acceptance-review) | Approved |
 | [FC05](frontend-backend-consistency-audit.md#fc05) | P1 | A stale discovery list can start a disabled plugin | [R44](tasks/R44.md#fc05-acceptance) | — | Accepted | [0ebd946c](tasks/R44.md#acceptance-review) | Approved |
 | [FC06](frontend-backend-consistency-audit.md#fc06) | P1 | Reset-all can erase file-only overrides | [R45](tasks/R45.md#fc06-acceptance) | — | Open | — | Pending |
 | [FC07](frontend-backend-consistency-audit.md#fc07) | P1 | Qzone drafts can still read working memory with the main switch off | [R47](tasks/R47.md#fc07-acceptance) | [DQ19](frontend-backend-consistency-questions.md#dq19) | Open | — | Pending |
@@ -107,7 +107,7 @@ Joint checks use synthetic fixtures and complementary subsystem tests. Each revi
 
 Start with manual A and B plus a separately verified link. Remove B, change a lock in a second tab and attempt a conflicting reassignment. Compare directory authority, profile, versions, both views and a fresh reconstruction. Preserve Web and terminal grants.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [b4932599](tasks/R42.md#acceptance-review) · Main session · Private trust and contact selection reflect manual removal and independent verification after reopen. Concurrent and cold conflicts keep the original version and authority. Lock event delivery is covered separately in J11.
 
 ### J02
 
@@ -115,7 +115,7 @@ Status: Not run · Evidence — · Reviewer —
 
 Change pending timeout, provider timeout and delegated route in both orders. Rotate a synthetic named transport credential. Compare validation, hot state, next connection, cold load and the precise activation receipts after each operation.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [98f5499e](tasks/R43.md#acceptance-review) · Main session · Cold and hot timeout conflicts fail before file replacement. Mock handshakes use the effective new credential without disrupting an existing socket. A pending runtime change does not mislabel the key operation.
 
 ### J03
 
