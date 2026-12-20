@@ -49,6 +49,71 @@ def plugins(store: InboxStore, clock: ManualClock) -> ChatPluginTools:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prior", [0, 5, 15])
+async def test_cancelled_reminder_publishes_the_earliest_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prior: int
+) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "db", clock)
+    chat = plugins(inbox, clock)
+    if prior:
+        earlier = received(inbox, message="10")
+        assert "已登记" in await chat.run(
+            earlier, ChatRequest("create_reminder", "已有", prior), writable=True
+        )
+    source = received(inbox)
+    request = ChatRequest("create_reminder", "新增", 10)
+    committed, release = threading.Event(), threading.Event()
+    add = chat._add
+
+    def paused_add(
+        kind: str, original: Perception, target: ConversationKey, note: str, seconds: int
+    ) -> tuple[int, float] | None:
+        result = add(kind, original, target, note, seconds)
+        committed.set()
+        assert release.wait(5)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(chat, "_add", paused_add)
+        pending = asyncio.create_task(chat.run(source, request, writable=True))
+        try:
+            assert await asyncio.to_thread(committed.wait, 5)
+            pending.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+    assert chat.remaining() == min(prior or 10, 10)
+    assert chat.remaining() == plugins(inbox, clock).remaining()
+    assert "没有新建" in await chat.run(source, request, writable=True)
+    clock.advance(timedelta(seconds=15))
+    expected = ["新增"] if prior == 0 else (["已有", "新增"] if prior < 10 else ["新增", "已有"])
+    for note in expected:
+        due = await chat.take_due()
+        assert due and due[0].note == note
+    assert await chat.take_due() is None and not chat.has_timed_items()
+
+
+@pytest.mark.asyncio
+async def test_failed_reminder_does_not_publish_a_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "db", clock)
+    chat = plugins(inbox, clock)
+
+    def fail(*_: object) -> None:
+        raise RuntimeError("simulated write failure")
+
+    monkeypatch.setattr(chat, "_add", fail)
+    with pytest.raises(RuntimeError, match="simulated write failure"):
+        await chat.run(received(inbox), ChatRequest("create_reminder", "提醒", 10), writable=True)
+    assert not chat.has_timed_items() and not plugins(inbox, clock).has_timed_items()
+
+
+@pytest.mark.asyncio
 async def test_wait_and_followup_share_one_pending_slot(tmp_path: Path) -> None:
     clock = ManualClock(NOW)
     inbox = InboxStore(tmp_path / "db", clock)

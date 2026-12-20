@@ -708,8 +708,10 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     ):
         return
 
+    initial_generation = self._navigation.window_generation
+
     async def release_if_unowned(
-        target_key: ConversationKey, *, generation: int | None = None
+        target_key: ConversationKey, *, generation: int = initial_generation
     ) -> None:
         if not await asyncio.to_thread(chat.has_pending_recheck, target_key):
             self._navigation.leave_idle_conversation(key=target_key, window_generation=generation)
@@ -745,7 +747,6 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         started_at=self._clock.now(),
         inbox_record_ids=(heard.record.id,),
     )
-    recheck_generation = self._navigation.window_generation
     with timing.phase("context_ms"):
         job = replace(await self._reply_job((heard,)), round_trace=trace, media_sources=())
     if (
@@ -754,7 +755,12 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         or not self._permissions.check(ACTION_CALL_ORGAN).allowed
         or not chat.current(item, heard.perception)
     ):
-        await release_if_unowned(item.target, generation=recheck_generation)
+        await release_if_unowned(
+            item.target,
+            generation=job.window_generation
+            if job.window_generation is not None
+            else initial_generation,
+        )
         return
     if item.unsolicited:
         job = guard_native_contact(self, job, heard.perception)

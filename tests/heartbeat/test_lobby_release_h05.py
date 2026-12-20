@@ -334,6 +334,108 @@ async def test_h05_2_rejected_recheck_scheduling_releases_window(tmp_path: Path)
             item.close()
 
 
+@pytest.mark.parametrize("owner", ["none", "same", "other", "wait"])
+async def test_invalidated_recheck_releases_only_its_observed_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str
+) -> None:
+    organs = _FollowupOrgans()
+    heart, store, chat, _, clock, _, closables = _make_qq_env(tmp_path, organs)
+    navigation = heart._navigation
+    try:
+        row = _add_dm(store, "m1")
+        store.mark_read([row.id])
+        assert await chat.recheck("wait", row.perception, 1)
+        clock.advance(timedelta(seconds=1))
+        title = navigation.title
+
+        async def invalidate(target: Perception) -> str:
+            result = await title(target)
+            assert navigation.current and navigation.current.key == OWNER_KEY
+            chat.allows = lambda _: False
+            if owner in ("same", "other"):
+                navigation.current = PlatformConversationEntry(
+                    OWNER_KEY if owner == "same" else OTHER_KEY, "新一轮"
+                )
+            elif owner == "wait":
+                assert navigation.wait_conversation(OWNER_KEY, 5)
+            return result
+
+        monkeypatch.setattr(navigation, "title", invalidate)
+        await heart._maybe_recheck_chat()
+        assert not heart.is_thinking and not chat.has_timed_items()
+        if owner == "none":
+            assert navigation.current is None
+            await _drive_natural_wakeup(heart, clock)
+            assert organs.lobby_calls == 1
+        else:
+            assert navigation.current is not None
+            if owner == "wait":
+                assert navigation.conversation_wait is not None
+            else:
+                assert navigation.current.key == (OWNER_KEY if owner == "same" else OTHER_KEY)
+                assert navigation.current.display_name == "新一轮"
+    finally:
+        await heart.shut_down()
+        for item in closables:
+            item.close()
+
+
+@pytest.mark.parametrize("success", [True, False])
+async def test_due_recheck_sleeps_until_resident_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, success: bool
+) -> None:
+    organs = _FollowupOrgans()
+    heart, store, chat, _, clock, sent, closables = _make_qq_env(tmp_path, organs)
+    try:
+        inbox = heart._platform_inbox
+        assert inbox
+        await inbox.enter_navigation(
+            OWNER_KEY, 10, now=clock.now(), allowed=lambda: True, on_enter=lambda _: None
+        )
+        row = _add_dm(store, "m1")
+        heart.on_inbox_message(row)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        [message] = sent
+        assert heart._residence_waiting_for_delivery()
+        assert await chat.recheck("wait", row.perception, 1)
+        clock.advance(timedelta(seconds=1))
+        calls = 0
+        take_due = chat.take_due
+
+        async def count_due() -> Any:
+            nonlocal calls
+            calls += 1
+            return await take_due()
+
+        monkeypatch.setattr(chat, "take_due", count_due)
+        heart._wake.clear()
+        assert await heart.seconds_until_next_beat() > 0
+        with monkeypatch.context() as patch:
+            patch.setattr(heart._reply_outbox, "seconds_until_due", lambda: 0.01)
+            assert await heart.seconds_until_next_beat() == 0.01
+        await heart.beat()
+        assert not calls and chat.remaining() == 0
+        assert message.confirm_delivery and message.report_delivery_failure
+        heart._wake.clear()
+        if success:
+            message.confirm_delivery()
+        else:
+            message.report_delivery_failure("拒收")
+        assert heart._wake.is_set()
+        await heart.flush_channel_records()
+        assert await heart.seconds_until_next_beat() == 0
+        await heart.beat()
+        assert calls == 1 and not chat.has_timed_items()
+        await heart.wait_for_thought()
+        assert organs.plan_calls == 2
+    finally:
+        await heart.shut_down()
+        for item in closables:
+            item.close()
+
+
 async def test_h05_2_invalid_due_recheck_releases_stale_window(tmp_path: Path) -> None:
     organs = _FollowupOrgans(followup_seconds=10, reply_text="好的")
     heart, store, chat, _people, clock, sent, closables = _make_qq_env(tmp_path, organs)

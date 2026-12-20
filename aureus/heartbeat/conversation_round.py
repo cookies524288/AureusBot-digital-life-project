@@ -498,6 +498,7 @@ class _ReplyJob:
     ) = None
     focus_target_records: tuple[TimelineRecord, ...] = ()
     navigation_title: str = ""
+    window_generation: int | None = None
     navigation_call: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     qq_sender_name: str = ""
     qq_native: QQNativePlatform | None = None

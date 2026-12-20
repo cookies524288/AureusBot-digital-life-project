@@ -10,6 +10,7 @@ from sqlite3 import Row
 from typing import Literal, cast
 
 from aureus.common import Clock, HeartbeatConfig
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.meme_catalog import MemeCatalog
 from aureus.memory.meme_wiki import MemeWiki
@@ -309,15 +310,29 @@ class ChatPluginTools:
             or not 1 <= req.seconds <= (3600 if nudge else 31_536_000)
         ):
             return _UNAVAILABLE
-        async with self._timed_lock:
-            result = await asyncio.to_thread(
-                self._add, "nudge" if nudge else "reminder", source, target, req.text, req.seconds
-            )
-            if result is not None and not nudge:
-                self._next_due = min(self._next_due, result[1])
+        result = await self._register(
+            lambda: self._add(
+                "nudge" if nudge else "reminder", source, target, req.text, req.seconds
+            ),
+            timed=not nudge,
+        )
         if result is None:
             return "没有新建；该来信已处理或已达待办上限。"
         return f"已登记 #{result[0]}；仅供目标会话判断，不保证发言。"
+
+    async def _register(
+        self, insert: Callable[[], tuple[int, float] | None], *, timed: bool = True
+    ) -> tuple[int, float] | None:
+        async def commit_and_publish() -> tuple[int, float] | None:
+            result = await asyncio.to_thread(insert)
+            if result is not None and timed:
+                self._next_due = min(self._next_due, result[1])
+            return result
+
+        async with self._timed_lock:
+            # Cancelling a waiter cannot roll back a write already in the worker.
+            # Publish its deadline before releasing the lock or propagating cancellation.
+            return await wait_for_cleanup(asyncio.create_task(commit_and_publish()))
 
     def _cancel_reminder(self, identifier: int, source_key: str, actor: str) -> int:
         with write_transaction(
@@ -381,11 +396,10 @@ class ChatPluginTools:
         answered: bool = False,
     ) -> bool:
         """只给仍是最新来信的原件登记一次回看。"""
-        async with self._timed_lock:
-            due = await asyncio.to_thread(self._recheck, kind, source, seconds, answered=answered)
-            if due is not None:
-                self._next_due = min(self._next_due, due)
-            return due is not None
+        result = await self._register(
+            lambda: self._recheck(kind, source, seconds, answered=answered)
+        )
+        return result is not None
 
     def _recheck(
         self,
@@ -394,15 +408,13 @@ class ChatPluginTools:
         seconds: int,
         *,
         answered: bool = False,
-    ) -> float | None:
+    ) -> tuple[int, float] | None:
         if not self.config.chat_rechecks_enabled or not 1 <= seconds <= 300 or source.route is None:
             return None
         key = ConversationKey.from_perception(source)
         latest = self.inbox.last_incoming(key)
         if latest and latest.perception.route == source.route:
-            result = self._add(kind, source, key, "answered" if answered else "", seconds)
-            if result is not None:
-                return result[1]
+            return self._add(kind, source, key, "answered" if answered else "", seconds)
         return None
 
     async def new_message(self, message: InboxMessage) -> None:
