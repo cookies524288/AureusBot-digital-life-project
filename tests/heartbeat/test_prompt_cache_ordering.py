@@ -86,7 +86,7 @@ async def test_planner_and_replyer_share_ordered_context_and_current_screen(tmp_
             "working_memory_summary",
             "稳定滚动摘要样本",
             ActorType.ME,
-            metadata={"source": "focus"},
+            metadata={"source": "focus", "activity_projection": "tool_v1", "revision": None},
         )
         await heart._focus_memory.record_rule_items(
             (remembered,),

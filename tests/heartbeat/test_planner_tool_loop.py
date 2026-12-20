@@ -73,7 +73,7 @@ async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
     assert timing.tools_snapshot()[0]["status"] == "failed"
     assert timing.tools_snapshot()[0]["reason"] == "工具时间预算已用完"
     assert [a.status for a in actions if a.action == "query_memory"] == ["requested", "failed"]
-    activity.assert_awaited_once_with("query_memory", "failed", ANY)
+    activity.assert_awaited_once_with("query_memory", "failed", ANY, ANY)
 
 
 @pytest.mark.asyncio
@@ -102,7 +102,7 @@ async def test_tool_own_timeout_is_not_budget_expiry() -> None:
     assert [action.status for action in actions] == ["requested", "failed"]
     [tool] = timing.tools_snapshot()
     assert tool["status"] == "failed"
-    activity.assert_awaited_once_with("query_memory", "failed", ANY)
+    activity.assert_awaited_once_with("query_memory", "failed", ANY, ANY)
 
 
 @pytest.mark.asyncio
@@ -441,7 +441,7 @@ async def test_cancelled_query_does_not_remain_requested(
         (invocation.name, "requested"),
         (invocation.name, "cancelled"),
     ]
-    activity.assert_awaited_once_with(invocation.name, "cancelled", ANY)
+    activity.assert_awaited_once_with(invocation.name, "cancelled", ANY, ANY)
 
 
 @pytest.mark.asyncio
@@ -466,7 +466,7 @@ async def test_cancelled_activity_write_keeps_the_completed_tool() -> None:
     [tool] = timing.tools_snapshot()
     assert tool["status"] == "completed"
     assert [action.status for action in actions] == ["requested", "completed"]
-    activity.assert_awaited_once_with("reply", "completed", ANY)
+    activity.assert_awaited_once_with("reply", "completed", ANY, ANY)
 
 
 def test_planner_tool_loop_config_defaults_match_d158() -> None:

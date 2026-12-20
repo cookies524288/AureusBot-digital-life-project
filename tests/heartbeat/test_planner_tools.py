@@ -874,7 +874,7 @@ async def test_platform_history_and_its_pages_stay_in_the_tool_exchange() -> Non
     async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
         pytest.fail("Unexpected memory query")
 
-    async def record_activity(name: str, status: str, summary: str) -> None:
+    async def record_activity(name: str, status: str, summary: str, projection: str) -> None:
         assert status == "completed"
         recorded[name] = summary
 
@@ -924,7 +924,9 @@ async def test_record_activity_logs_arguments_and_untruncated_result() -> None:
     async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
         return None
 
-    async def record_activity(tool_name: str, status: str, summary: str) -> None:
+    async def record_activity(tool_name: str, status: str, summary: str, projection: str) -> None:
+        if tool_name == "qq_send_face":
+            assert projection == "qq_send_face(face_id=14) -> 成功"
         recorded.append((tool_name, status, summary))
 
     await dispatch_planner_tools(

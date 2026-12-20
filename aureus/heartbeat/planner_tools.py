@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
@@ -107,7 +108,7 @@ class SubagentDispatch[Recall]:
     navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
     manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
-    record_activity: Callable[[str, str, str], Awaitable[None]] | None = None
+    record_activity: Callable[[str, str, str, str], Awaitable[None]] | None = None
     continuation: PlannerContinuation | None = None
     screen: str = ""
 
@@ -144,8 +145,66 @@ def _format_tool_activity(
     return f"{call_text} -> {status_label}"
 
 
+# D440: accept flat, validated controls only. Details, nested expressions and
+# identifiers supplied as free text cannot establish the original's eligibility.
+_ACTIVITY_INTEGERS = frozenset(
+    {
+        "limit",
+        "offset",
+        "seconds",
+        "days",
+        "target_record_id",
+        "open_loop_id",
+        "note_id",
+        "read_count",
+        "duration_seconds",
+        "followup_seconds",
+        "face_id",
+        "image_number",
+        "times",
+        "page",
+    }
+)
+_ACTIVITY_FLAGS = frozenset(
+    {
+        "only_unread",
+        "open_lobby",
+        "is_robot",
+        "include_read",
+        "unlike",
+        "reject_add_request",
+    }
+)
+_ACTIVITY_ENUMS = {
+    "direction": {"older", "newer", "latest"},
+    "kind": {"group", "private", "all"},
+    "platform": {"qq", "web", "terminal"},
+    "reply_mode": {"text", "sticker", "sticker_duel", "repeat"},
+    "action": {"add", "update", "remove", "list", "close"},
+    "quote_source": {"auto", "always", "never"},
+}
+
+
+def _activity_projection(name: str, arguments: dict[str, Any], status: str) -> str:
+    safe = {
+        key: value
+        for key, value in arguments.items()
+        if (type(value) is int and key in _ACTIVITY_INTEGERS)
+        or (type(value) is bool and key in _ACTIVITY_FLAGS)
+        or (
+            isinstance(value, str)
+            and (
+                value in _ACTIVITY_ENUMS.get(key, ())
+                or (key == "task_id" and re.fullmatch(r"sa-[1-9][0-9]*", value))
+            )
+        )
+    }
+    # The dispatcher resolves tools against the catalog before recording.
+    return _format_tool_activity(name if name in _TOOL_NAMES else "unknown_tool", safe, status, "")
+
+
 def _make_record_tool(
-    record_activity: Callable[[str, str, str], Awaitable[None]] | None,
+    record_activity: Callable[[str, str, str, str], Awaitable[None]] | None,
     tool_name: str,
     raw_args: dict[str, Any],
 ) -> Callable[[str, str], Awaitable[None]]:
@@ -161,6 +220,7 @@ def _make_record_tool(
             tool_name,
             status,
             _format_tool_activity(tool_name, raw_args, status, detail),
+            _activity_projection(tool_name, raw_args, status),
         )
 
     return _record

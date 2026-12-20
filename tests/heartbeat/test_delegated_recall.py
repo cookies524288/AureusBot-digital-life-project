@@ -90,14 +90,14 @@ async def test_completed_task_keeps_its_sources(
     phase = "other"
     await env.exchange(heart, content="a separate topic")
     await env.exchange(heart, content="another topic")
-    # D432 keeps the instruction before the background task has returned any result.
+    # D440 retains the action. The child and the private audit keep its full arguments.
     unrelated = dialogue_text(requests[-1])
-    assert f"subagent(task={task}" in unrelated
+    assert "subagent -> 成功" in unrelated
+    assert task not in unrelated and evidence not in unrelated
+    [event] = [row for row in env.records(EVENT_TOOL_CALLED) if row.metadata["tool"] == "subagent"]
+    assert f"subagent(task={task}" in event.content
     if source == "jargon":
-        assert f"context_hint={evidence}" in unrelated
-        assert unrelated.count(evidence) == 1
-    else:
-        assert evidence not in unrelated
+        assert f"context_hint={evidence}" in event.content
     assert conclusion not in unrelated
     manager = heart._subagent_manager
     assert manager is not None
@@ -178,12 +178,15 @@ async def test_completed_task_keeps_its_sources(
     await env.exchange(heart, content="a new unrelated question")
     [fresh] = requests
     assert not fresh.tool_history and conclusion not in dialogue_text(fresh)
-    assert json.dumps(status.content, ensure_ascii=False) in dialogue_text(fresh)
+    projected = "subagent_status" if multiple else "subagent_status(task_id=sa-1)"
+    label = "已拒绝" if stage == "status" else "成功"
+    assert f"{projected} -> {label}" in dialogue_text(fresh)
+    assert independent not in dialogue_text(fresh)
 
 
 @pytest.mark.parametrize("background", [False, True])
 @pytest.mark.parametrize("source", ["profile", "jargon", "empty", "plain"])
-async def test_delegated_activity_retains_only_independent_results(
+async def test_delegated_audit_retains_only_independent_results(
     env: MemoryEnv,
     learned: LearningReplay,
     monkeypatch: pytest.MonkeyPatch,
@@ -271,9 +274,9 @@ async def test_delegated_activity_retains_only_independent_results(
     [fresh] = parents
     assert not fresh.tool_history
     active = dialogue_text(fresh)
-    assert "subagent(task=investigate" in active
+    assert "subagent -> 成功" in active and "subagent(task=" not in active
     assert "请勿将私聊" in active
-    assert (start in active) == (end in active) == (not sourced)
+    assert start not in active and end not in active
     store = heart.focus_memory_store
     assert store is not None
     activity = [row["summary"] for row in store.activities()]
@@ -283,7 +286,8 @@ async def test_delegated_activity_retains_only_independent_results(
         assert (
             event.visibility == VisibilityScope.PRIVATE and event.metadata["status"] == "completed"
         )
-        assert event.content in activity
+        assert any(item.startswith(tool) and item.endswith(" -> 成功") for item in activity)
+        assert all(start not in item and end not in item for item in activity)
         assert (end in event.content) == (not sourced)
         if sourced:
             assert start not in event.content

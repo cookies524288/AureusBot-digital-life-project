@@ -145,7 +145,8 @@ async def test_web_screen_read_stays_in_its_exchange_after_clear(
         assert _MARKER not in event.content and "\n" not in event.content
         assert ("已查看会话目录" if directory else "已查看会话页面") in event.content
         rows = heart.focus_memory_store.activities(50)
-        assert [row["summary"] for row in rows].count(event.content) == 1
+        projection = f"{name}({arguments}) -> 成功"
+        assert [row["summary"] for row in rows].count(projection) == 1
         assert _MARKER not in str(rows)
     finally:
         await heart.shut_down()
@@ -159,7 +160,7 @@ async def test_web_screen_read_stays_in_its_exchange_after_clear(
         assert await current._conversation.chat_history.project_many(records) == []
         focus = current._focus_memory
         _, context = await focus.context()
-        assert _CONTROL in context and event.content in context and _MARKER not in context
+        assert _CONTROL in context and projection in context and _MARKER not in context
         fresh = reopened.timeline.append(
             "message", "recent", ActorType.USER, metadata={"channel": "terminal"}
         )
@@ -220,7 +221,7 @@ async def test_qq_navigation_preserves_live_results_and_withdrawal(
         async def retrieve(_words: tuple[str, ...], _limit: int | None) -> None:
             pytest.fail("Unexpected memory query")
 
-        async def record(name: str, status: str, detail: str) -> None:
+        async def record(name: str, status: str, detail: str, projection: str) -> None:
             records.append((name, status, detail))
 
         await dispatch_planner_tools(

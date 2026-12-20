@@ -10,6 +10,9 @@ from typing import Literal, TypedDict, TypeVar
 
 from aureus.common.sqlite import open_connection, write_transaction
 
+# D440: only this producer version omits free-form tool arguments and results.
+TOOL_PROJECTION = "tool_v1"
+ActivityKind = Literal["tool_v1", "monologue", "navigation", "action"]
 FocusSourceKind = Literal["timeline", "inbox"]
 FocusItemKey = tuple[FocusSourceKind, int]
 _KeyT = TypeVar("_KeyT", int, FocusItemKey)
@@ -163,7 +166,7 @@ class FocusMemoryStore:
 
     def add_activity(
         self,
-        kind: Literal["tool", "monologue", "navigation", "action"],
+        kind: ActivityKind,
         summary: str,
         *,
         scope_label: str | None,
@@ -204,18 +207,19 @@ class FocusMemoryStore:
         ]
 
     def activities(self, limit: int = 10) -> list[FocusActivityRow]:
-        """Read recent self-behavior entries chronologically, excluding legacy state rows (D432)."""
+        """Apply D440 before the retention limit. Unverified copies stay in the archive."""
         with closing(self._connection()) as connection:
             rows = connection.execute(
                 "SELECT id, timestamp, kind, summary, scope_label "
-                "FROM working_memory_activity_log WHERE kind != 'state' ORDER BY id DESC LIMIT ?",
-                (limit,),
+                "FROM working_memory_activity_log "
+                "WHERE kind IN (?, 'monologue', 'navigation', 'action') ORDER BY id DESC LIMIT ?",
+                (TOOL_PROJECTION, limit),
             ).fetchall()
         return [
             FocusActivityRow(
                 id=int(row["id"]),
                 timestamp=str(row["timestamp"]),
-                kind=str(row["kind"]),
+                kind="tool" if row["kind"] == TOOL_PROJECTION else str(row["kind"]),
                 summary=str(row["summary"]),
                 scope_label=row["scope_label"],
             )

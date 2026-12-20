@@ -9,7 +9,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
-from typing import Literal, Protocol
+from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -30,6 +30,8 @@ from aureus.organs import (
 )
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 from aureus.timeline.focus_memory import (
+    TOOL_PROJECTION,
+    ActivityKind,
     FocusItemKey,
     FocusMemoryStore,
     FocusSourceKind,
@@ -138,7 +140,8 @@ class FocusMemory:
             Callable[[Sequence[TimelineRecord]], Awaitable[list[TimelineRecord]]] | None
         ) = None
         self._compact_retry_at: datetime | None = None
-        self._checked_revision: int | None = None
+        # None is itself a valid revision when there is no inbox.
+        self._checked_revision: tuple[int | None] | None = None
         self._selection_retry_at: datetime | None = None
         self._compact_lock = asyncio.Lock()
         self._nightly_reflection = ""
@@ -173,11 +176,11 @@ class FocusMemory:
                 items = await asyncio.to_thread(self.store.items, capacity, oldest_first=True)
                 revision = await self._revision()
                 if len(items) < capacity:
-                    if revision == self._checked_revision:
+                    if (revision,) == self._checked_revision:
                         return ()
                     _, archive_id = await self._summary_state(revision)
                     if archive_id is None:
-                        self._checked_revision = revision
+                        self._checked_revision = (revision,)
                         return ()
                     keys = await self.timeline.async_read(
                         self.store.archived_keys, archive_id, capacity - retain
@@ -199,7 +202,7 @@ class FocusMemory:
             selected_keys = [key for key, record in pairs if record is not None]
             selected = [record for record in records if record is not None]
             if not selected:
-                self._checked_revision = revision
+                self._checked_revision = (revision,)
                 return ()
             previous = ""
             if archive_id is None:
@@ -239,6 +242,7 @@ class FocusMemory:
                     metadata={
                         "through": outcome.through,
                         "source": "focus",
+                        "activity_projection": TOOL_PROJECTION,
                         "revision": outcome.revision,
                         **({"archive_id": archive_id} if archive_id is not None else {}),
                     },
@@ -254,7 +258,7 @@ class FocusMemory:
                 self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
                 raise
             self._compact_retry_at = None
-            self._checked_revision = revision
+            self._checked_revision = (revision,)
             return () if archive_id is not None else tuple(selected)
 
     async def select_page(
@@ -333,7 +337,7 @@ class FocusMemory:
 
     async def record_activity(
         self,
-        kind: Literal["tool", "monologue", "navigation", "action"],
+        kind: ActivityKind,
         summary: str,
         *,
         scope_label: str | None,
@@ -362,10 +366,13 @@ class FocusMemory:
         metadata = json.loads(latest["metadata"])
         if metadata.get("cleared"):
             return "", None
-        current = (
-            metadata["revision"] == revision if "revision" in metadata else revision in (None, 0)
-        )
-        if current:
+        # An old focus summary may include copies of arbitrary tool output. Only
+        # its archived originals can feed a rebuild, even at the same revision.
+        if (
+            metadata.get("activity_projection") == TOOL_PROJECTION
+            and "revision" in metadata
+            and metadata["revision"] == revision
+        ):
             return latest["content"], None
         return "", metadata.get("archive_id", latest["id"])
 
@@ -448,7 +455,13 @@ class FocusMemory:
             records = await self.timeline.async_read(self.timeline.get_many, timeline_ids)
             if self.project_many is not None:
                 records = await self.project_many(records)
-            timeline_records = {record.id: record for record in records}
+            # A stored selection must never promote a private audit or a prior summary
+            # to an original, even if an older writer selected that event directly.
+            timeline_records = {
+                record.id: record
+                for record in records
+                if record.event_type not in {"tool_called", "working_memory_summary"}
+            }
         inbox_ids = [record_id for source, record_id in keys if source == "inbox"]
         inbox_records: dict[int, TimelineRecord] = {}
         if inbox_ids and self.inbox_store is not None:

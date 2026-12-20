@@ -111,7 +111,7 @@ async def test_web_turn_rechecks_cross_chat_working_material(
         "working_memory_summary",
         "earlier-summary",
         ActorType.ME,
-        metadata={"source": "focus", "revision": 0},
+        metadata={"source": "focus", "activity_projection": "tool_v1", "revision": 0},
     )
 
     class WithdrawDuringCall(_Organs):
@@ -324,7 +324,7 @@ async def test_mixed_speaker_snapshot_and_lobby_share_only_the_active_summary(
             "working_memory_summary",
             "curated",
             ActorType.ME,
-            metadata={"source": "focus", "revision": 0},
+            metadata={"source": "focus", "activity_projection": "tool_v1", "revision": 0},
         )
         assert heart._working_memory is not None
         heart._working_memory.restore()

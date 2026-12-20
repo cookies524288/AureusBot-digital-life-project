@@ -58,7 +58,7 @@ async def test_busy_turn_preserves_natural_recall(
     assert store is not None
     markers = [f"activity-{index}" for index in range(activities)]
     for marker in markers:
-        store.add_activity("tool", marker, scope_label=None, now=env.clock.now())
+        store.add_activity("tool_v1", marker, scope_label=None, now=env.clock.now())
     assert [row["summary"] for row in store.activities(limit=activities)] == markers
     assert [row["summary"] for row in store.activities()] == markers[-10:]
     await env.exchange(rig)
@@ -192,7 +192,7 @@ async def test_brief_profile_shares_only_the_natural_recall_budget(
     store = rig.focus_memory_store
     assert store is not None
     for _ in range(15):
-        store.add_activity("tool", "reply", scope_label=None, now=env.clock.now())
+        store.add_activity("tool_v1", "reply", scope_label=None, now=env.clock.now())
     incoming = inbox.add(
         Perception(
             "qq",

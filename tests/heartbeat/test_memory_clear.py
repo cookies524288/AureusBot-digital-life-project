@@ -43,7 +43,12 @@ def host(tmp_path: Path) -> Iterator[Heartbeat]:
             ActorType.ME,
             metadata={"through": 0, "summaries": {"all": "old"}},
         )
-        timeline.append(TASK, "curated", ActorType.ME, metadata={"source": "focus", "revision": 0})
+        timeline.append(
+            TASK,
+            "curated",
+            ActorType.ME,
+            metadata={"source": "focus", "activity_projection": "tool_v1", "revision": 0},
+        )
         assert heart._working_memory is not None
         heart._working_memory.restore()
         yield heart

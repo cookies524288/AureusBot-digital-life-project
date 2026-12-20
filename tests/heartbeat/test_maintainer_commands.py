@@ -59,7 +59,10 @@ async def test_qq_only_bound_sender_in_viewed_group_and_private_chat(
         key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
         other = replace(key, recipient_id=str(GROUP + 1))
         core.timeline.append(
-            "working_memory_summary", "旧摘要", ActorType.ME, metadata={"source": "focus"}
+            "working_memory_summary",
+            "旧摘要",
+            ActorType.ME,
+            metadata={"source": "focus", "activity_projection": "tool_v1", "revision": 0},
         )
 
         missed = event(310, OWNER, "/clear_hard", group=GROUP)
