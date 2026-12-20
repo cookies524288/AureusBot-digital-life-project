@@ -676,6 +676,7 @@ async def test_summary_visible_in_every_conversation_with_route_local_dialogue(
             *(record.id for record in focus[:-1]),
         ]
 
+        memory.note_nightly_reflection("当前有效的反思")
         for target in (group, private, owner):
             chat, material, _ = await heart._conversation._working_context(
                 memory, target, set(), 10
@@ -686,6 +687,7 @@ async def test_summary_visible_in_every_conversation_with_route_local_dialogue(
             assert [record.content for record in chat] == expected_chat
             context = json.loads(material.split("\n", 1)[1])
             assert context["滚动摘要"] == ["所有会话共享摘要"]
+            assert context["自主反思"] == "当前有效的反思"
             assert [item["content"] for item in context["近期焦点"]] == [
                 record.content for record in focus if record.content != target.content
             ]

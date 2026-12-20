@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import timedelta
@@ -604,9 +605,16 @@ class ConversationDelivery:
         people_context = ""
         if job.person_id is not None and job.messages:
             limit = MAX_RECALL_CHARS - len(recall_text) - (2 if recall_text else 0)
-            people_context = await self._context.reply_people_history(
-                job.messages[-1], job.person_id, job.history_route, limit
-            )
+            try:
+                people_context = await self._context.reply_people_history(
+                    job.messages[-1], job.person_id, job.history_route, limit
+                )
+            except sqlite3.Error as error:
+                # Omit optional context on first read only. Previously shown evidence
+                # must still pass the uncaught rechecks before generation and adoption.
+                if recall.reply_profile is not None:
+                    raise
+                logger.warning("读取回复人物资料失败，原因类型：%s", type(error).__name__)
             if people_context:
                 recall.reply_profile = _ReplyProfile(
                     job.messages[-1], job.person_id, job.history_route, limit, people_context

@@ -172,7 +172,7 @@ class ConversationContext:
         target: Perception,
         batch_ids: set[int],
         limit: int,
-        reflection_text: str | None,
+        reflection_text: str | None = None,
     ) -> tuple[Sequence[TimelineRecord], str, tuple[int, ...]]:
         """只把本会话发言当作对话历史，其余近期经历作为工作记忆（D218）。"""
         key = ConversationKey.from_perception(target) if target.route is not None else None

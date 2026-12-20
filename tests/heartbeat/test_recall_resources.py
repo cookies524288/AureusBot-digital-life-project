@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 
 from aureus.common import HeartbeatConfig, MemoryConfig
-from aureus.memory import HistoricalMemory, MemoryEvidence, MemorySource
+from aureus.memory import HistoricalMemory, MemoryEntry, MemoryEvidence, MemorySource
 from aureus.memory.edits import MemoryKind
 from aureus.memory.index import MAX_HIT_CHARS
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
@@ -221,20 +221,38 @@ async def test_completed_delegation_rechecks_source_before_callback(
         assert callback.result_summary in dialogue_text(request)
 
 
-async def test_recheck_keeps_unaffected_rows_and_uses_only_effective_text(env: MemoryEnv) -> None:
+@pytest.mark.parametrize("legacy_index", [False, True])
+async def test_recheck_keeps_unaffected_rows_and_uses_only_effective_text(
+    env: MemoryEnv, legacy_index: bool
+) -> None:
     source = MemorySource("fixture", "memory", "fact_claims", (82,))
     imported = HistoricalMemory(source, "Salt note")
     env.index.publish([imported])
     local = env.timeline.append("interest_changed", "Salt interest", ActorType.ME)
-    env.index_more()
+    if legacy_index:
+        env.index.index_more(5000, lambda row: MemoryEntry("我", row.content))
+    else:
+        env.index_more()
     assert env.index.update_resource("history", 1, "Salt override", None)
     hits = env.index.search(["Salt"], (), 5)
-    assert {hit.text for hit in hits} == {local.content, "Salt override"}
+    assert {hit.text for hit in hits} == {
+        "兴趣改动方向不明（来源不明）：Salt interest",
+        "Salt override",
+    }
     env.index.publish([HistoricalMemory(source, "Revised original")])
     assert env.index.recheck_resource_hits(hits) == hits
     assert env.index.set_resources_removed([("history", 1)], True)
     [remaining] = env.index.recheck_resource_hits(hits)
     assert remaining.record_id == local.id and remaining.is_fact
+    assert env.index.update_resource("live", local.id, "Salt corrected", None)
+    assert not env.index.recheck_resource_hits([remaining])
+    [edited] = env.index.search(["Salt"], (), 5)
+    assert (
+        edited.record_id == local.id
+        and edited.text == "兴趣改动方向不明（来源不明）：Salt corrected"
+    )
+    assert env.index.recheck_resource_hits([edited]) == [edited]
+    assert env.timeline.get(local.id) == local
 
 
 async def test_republished_import_uses_current_attribution_and_eligibility(env: MemoryEnv) -> None:
