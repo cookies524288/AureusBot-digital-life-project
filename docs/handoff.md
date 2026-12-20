@@ -11,11 +11,12 @@
 - The [follow-up ledger](core-audit-tracker.md#follow-up-ledger) covers R7–R15 through `4aebd15b`. Preserve shared memory, the non-disclosure reminder and original task audit under D432. Both D433 clear commands retain audit originals. Revalidate selected evidence through draft adoption. An approved exchange can still read its result without creating an independent copy in tool activity.
 - At `018f6904`, all **1,992** selected cases passed in one run across 135 files, including synthetic OneBot loopback and the fixed public bundle reference. No skips or exclusions. All 84 changed Python files passed Ruff and Pyright. The 11 import contracts, handbook export and document checks passed. See [reproduction and results](core-audit-tracker.md#integrated-follow-up-review). GitHub automatic checks were skipped by configuration.
 
-## Round 3 planning
+## Round 3 conversation lifecycle
 
-- [Static lifecycle audit](conversation-lifecycle-audit.md) on main at `b5ae91c3` identified CL01–CL27. [R32–R41](conversation-lifecycle-tracker.md) are authorized. Integrate reviewed changes serially on main.
-- [R32](tasks/R32.md) records D452 for folded QQ forwards, a five-character first-message preview and explicit bounded reading with quote separators. Keep admission ordered and avoid waiting for resource resolution. Compare normal-turn latency and operation counts across all packets.
-- [DQ16 and DQ17](conversation-lifecycle-questions.md) were approved as C. D453 protects verified owner admission and D454 budgets each full planning request. Preserve previous acceptance records below.
+- [Audit](conversation-lifecycle-audit.md) baseline b5ae91c3. R32–R41 passed D77, including the R36 re-review. At ccaf6ccc all 1,692 selected offline cases passed. The console passed 399 cases. [Tracker](conversation-lifecycle-tracker.md#integrated-review) records task decisions, findings, merged revisions, joint checks and timing. See the [handbook](handbook/README.md) for updated contracts.
+- [DQ16 and DQ17](conversation-lifecycle-questions.md) approved as C. D453 preserves a planning opportunity for authorized fresh owner input across bounded batches, without requiring speech. D454 targets 12,000 estimated tokens for the whole request. Optional file-only heartbeat.planner_input_limit_tokens is a net input ceiling across routes after output reservation. The default is unset.
+- [Observation after restart](conversation-lifecycle-tracker.md#maintainer-observation) is pending. Check D452 folded QQ forwards and manual quoted pages, Web handoff after final QQ confirmation, review after scrolling, and clear during a task or Web handoff. Preserve private audit originals without leaking stale results. No launcher restart, real model or live account was used.
+- Synthetic group receipt processing still reads page references repeatedly on the baseline and candidate. See the [paired measurements](conversation-lifecycle-tracker.md#paired-comparison) before considering a separate optimization.
 
 ## Implementation and acceptance
 
