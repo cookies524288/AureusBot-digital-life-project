@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { baselineFields, baselineWrite, editField, finishReceipt, type PersonaSettings } from './persona-data'
-import { LayerEditor, LockEditor } from './persona-editors'
+import { BaselineEditor, LayerEditor, LockEditor } from './persona-editors'
 
 const settings: PersonaSettings = {
   layers: { facts: { facts: { name: '合成名字', alias_names: ['甲', '乙'], gender: '旧自由文本', birthday: '2020-01-02' },
@@ -72,5 +72,22 @@ describe('人设数据契约', () => {
     expect(html).toContain('\n\n末尾乙')
     expect(html.match(/用这个版本/g)).toHaveLength(3)
     expect(html).toContain('（空）')
+  })
+
+  it('在各层人设编辑区提示用户用第一人称填写自设并关联无障碍说明', () => {
+    const noop = () => undefined
+    const layerHtml = renderToStaticMarkup(<LayerEditor layer="mutable" value="" changed={false} history={[]}
+      onChange={noop} onSave={noop} onRollback={noop} />)
+    expect(layerHtml).toContain('id="persona-mutable-hint"')
+    expect(layerHtml).toContain('aria-describedby="persona-mutable-hint"')
+    expect(layerHtml).toContain('请用第一人称（“我”）填写，系统会将其作为它的自设')
+    expect(layerHtml).toContain('placeholder="请用第一人称（“我”）填写可变人格…"')
+
+    const baselineHtml = renderToStaticMarkup(<BaselineEditor fields={baselineFields(settings)} originalGender=""
+      pronoun="Ta" password="" changed={false} onChange={noop} onPassword={noop} onSave={noop} />)
+    expect(baselineHtml).toContain('id="persona-immutable-hint"')
+    expect(baselineHtml).toContain('aria-describedby="persona-immutable-hint"')
+    expect(baselineHtml).toContain('请用第一人称（“我”）填写，系统会将其作为它的自设')
+    expect(baselineHtml).toContain('placeholder="请用第一人称（“我”）填写性格、经历、价值观与底线…"')
   })
 })

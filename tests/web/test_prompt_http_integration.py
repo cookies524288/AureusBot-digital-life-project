@@ -1028,7 +1028,9 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
                 "You don't need to fabricate any facts (such as "
                 '"I\'m eating", "I\'m playing games", etc., '
                 "unless you are actually doing those things).\n"
-                "(Declaration: All characters are adults)\n你是小绿。"
+                "(Declaration: All characters are adults)\n"
+                "以下是你的自述：\n"
+                "我是小绿。"
             )
             for messages in (plan, reply):
                 assert messages[0]["content"].startswith(opening)
@@ -1479,8 +1481,6 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             "(Declaration: All characters are adults)"
         )
 
-        expected_suffix = suffix
-
         async def compare() -> dict[str, str]:
             nonlocal next_sample_id
             by_scene = {}
@@ -1502,9 +1502,13 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                     assert body["stream"] is True and response.suggestion == '{"action":"reply"}'
                 messages = body["messages"]
                 assert messages == _expanded_messages(preview, replacements)
-                prefix = f"{opening}\n你是{IDENTITY.facts.name}。"
+                prefix = (
+                    f"{opening}\n"
+                    "以下是你的自述：\n"
+                    f"我是{IDENTITY.facts.name}。"
+                )
                 assert messages[0]["content"].startswith(prefix)
-                assert messages[0]["content"].endswith(expected_suffix)
+                assert "称呼对方" not in messages[0]["content"]
                 assert ("toward_me" in messages[0]["content"]) is (organ == "planner")
                 roles = [entry["role"] for entry in messages]
                 if scene_id == "reply_references":
@@ -1630,7 +1634,6 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         assert rich_reply.index("日常且口语化的回复") < rich_reply.index(review_sentinel)
         learner_edit = "已编辑学习提示，$max_text、$max_detail、$output_format、$samples"
         edits = {
-            "identity_user": "用户为$user。",
             "system_opening": "自定义第一行。\n自定义第二行。",
             "plan_task": "沿用维护者的规划要求。\n",
             "reply_instruction": "沿用维护者的发言要求。",
@@ -1645,7 +1648,6 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         for key, source in edits.items():
             assert rig.client.put(f"/api/prompts/{key}", json={"source": source}).status_code == 200
         opening = edits["system_opening"]
-        expected_suffix = f"用户为{IDENTITY.user.name}。"
         edited = await compare()
         assert "沿用维护者的规划要求。" in edited["plan"]
         assert "发言必须通过reply工具" in edited["plan"]

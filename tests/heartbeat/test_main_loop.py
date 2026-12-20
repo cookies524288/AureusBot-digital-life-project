@@ -307,7 +307,7 @@ async def test_the_request_carries_persona_wakeup_history_and_new_message(
 
     request = harness.organs.requests[-1]
     assert request.organ_id == "replyer"
-    assert "你是小绿。" in request.system_context
+    assert "我是小绿。" in request.system_context
     assert "【表达风格】\n句子短。" in request.system_context
     assert "第一次醒来" in request.prompt
     history, new = dialogue_text(request).split("刚收到、还没回复的消息：", 1)

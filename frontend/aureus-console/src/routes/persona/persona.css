@@ -1,8 +1,9 @@
 .persona-page { min-width: 0; }
 .persona-editors { border: 0; margin: calc(-1 * var(--space-sm)) 0 0; padding: 0; min-width: 0; display: grid; gap: var(--space-md); }
 .persona-layer { min-width: 0; padding: var(--layout-header-gap) var(--layout-header-gap); }
-.persona-layer-heading { display:flex; align-items:center; gap:var(--layout-stack-gap); margin-bottom:var(--layout-row-pad-x); }
+.persona-layer-heading { display:flex; flex-wrap:wrap; align-items:center; gap:var(--layout-stack-gap); margin-bottom:var(--layout-row-pad-x); }
 .persona-layer-heading h2 { margin:0; font-size:var(--text-body); font-weight:600; }
+.persona-layer-heading .persona-field-hint { margin-inline-start:0; }
 .persona-layer textarea { height:calc(7.5lh + 27px); font-size:var(--text-body); line-height:1.6; }
 .persona-layer:nth-child(2) textarea,.persona-layer:nth-child(3) textarea { height:calc(12.5lh + 45px); }
 .persona-layer h3.persona-history-heading { margin:var(--layout-row-pad-x) 0 var(--space-xs); padding:0; border:0; color:var(--text-2); font-size:var(--text-caption); line-height:1.6; font-weight:400; }

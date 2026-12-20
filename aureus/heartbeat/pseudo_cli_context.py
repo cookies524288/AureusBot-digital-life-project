@@ -9,12 +9,12 @@ from aureus.organs.prompts import PromptStore
 
 _PERSONA_KEYS = frozenset(
     {
+        "persona_intro",
         "identity_name",
         "identity_aliases",
         "identity_gender",
         "identity_birthday",
         "identity_age",
-        "identity_user",
         "persona_layer",
     }
 )

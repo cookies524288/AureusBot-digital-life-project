@@ -15,8 +15,13 @@ export function LayerEditor({ layer, value, changed, history, onChange, onSave, 
 }) {
   const label = growthLayers[layer]
   return <section className="ui-card persona-layer">
-    <div className="persona-layer-heading"><h2><label htmlFor={`persona-${layer}`}>{label}</label></h2></div>
-    <Textarea id={`persona-${layer}`} rows={5} value={value} onChange={event => onChange(event.target.value)} />
+    <div className="persona-layer-heading">
+      <h2><label htmlFor={`persona-${layer}`}>{label}</label></h2>
+      <span id={`persona-${layer}-hint`} className="persona-field-hint">请用第一人称（“我”）填写，系统会将其作为它的自设</span>
+    </div>
+    <Textarea id={`persona-${layer}`} rows={5} aria-describedby={`persona-${layer}-hint`}
+      placeholder={`请用第一人称（“我”）填写${label}…`}
+      value={value} onChange={event => onChange(event.target.value)} />
     <div className="persona-actions"><Button type="button" variant="primary" className="persona-save" disabled={!changed} onClick={onSave}>保存{label}</Button></div>
     <h3 className="persona-history-heading">最近的版本</h3>
     {!history.length && <p className="console-page-muted">还没有历史版本。</p>}
@@ -70,8 +75,15 @@ export function BaselineEditor({ fields, originalGender, pronoun, password, chan
         <Textarea id="persona-accounts" rows={3} aria-describedby="persona-accounts-hint" value={fields.accounts}
           onChange={event => onChange('accounts', event.target.value)} />
       </div>
-      <div className="persona-immutable-field"><label htmlFor="persona-immutable">不变人格</label>
-        <Textarea id="persona-immutable" rows={8} value={fields.immutable} onChange={event => onChange('immutable', event.target.value)} /></div>
+      <div className="persona-immutable-field">
+        <div className="persona-field-label">
+          <label htmlFor="persona-immutable">不变人格</label>
+          <span id="persona-immutable-hint" className="persona-field-hint">请用第一人称（“我”）填写，系统会将其作为它的自设</span>
+        </div>
+        <Textarea id="persona-immutable" rows={8} aria-describedby="persona-immutable-hint"
+          placeholder="请用第一人称（“我”）填写性格、经历、价值观与底线…"
+          value={fields.immutable} onChange={event => onChange('immutable', event.target.value)} />
+      </div>
       <Inline className="persona-actions" justify="end" align="end"><Input type="password" aria-label="当前密码" placeholder="当前密码" autoComplete="current-password" value={password}
         onChange={event => onPassword(event.target.value)} />
       <Button type="submit" variant="primary" className="persona-save" disabled={!changed}>保存设定</Button></Inline>

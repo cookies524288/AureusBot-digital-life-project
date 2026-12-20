@@ -14,6 +14,8 @@ from aureus.common.config import ConfigError
 from aureus.common.prompt_text import PromptTemplate, PromptTemplateError
 from aureus.common.toml_edit import apply_toml_edit
 
+_RETIRED_TEMPLATE_KEYS = frozenset({"judge_task", "identity_user"})
+
 
 class PromptStore:
     """用户数据目录中的覆盖文件，读取请求只使用内存中的有效版本。"""
@@ -50,11 +52,11 @@ class PromptStore:
         return self._overrides
 
     def _compile(self, data: Mapping[str, object]) -> dict[str, Template]:
-        # Keep retired Judge overrides on disk without applying standalone instructions (D400).
+        # Keep retired overrides on disk without applying them (D400).
         return {
             key: self._compile_one(key, source)
             for key, source in data.items()
-            if key != "judge_task"
+            if key not in _RETIRED_TEMPLATE_KEYS
         }
 
     def _compile_one(self, key: str, source: object) -> Template:

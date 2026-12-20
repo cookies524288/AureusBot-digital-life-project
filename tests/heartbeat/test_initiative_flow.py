@@ -259,8 +259,8 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
         assert "你的名字叫小绿。" in system["content"]
         assert "刚查过星图" in prompt["content"]
         assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in prompt["content"]
-        assert "你称呼对方“阿明”" in request.system_suffix
-        assert system["content"].endswith(request.system_suffix)
+        assert request.system_suffix == ""
+        assert "称呼对方" not in request.system_context
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     metadata = considered.metadata
     assert metadata["sent"] is True and metadata["decided"] == "reach_out"

@@ -1,0 +1,1 @@
+import{j as o}from"./index-Dv94vE0J.js";import r from"./text-route-BwZQIeDC.js";import"./graph-handoff-D3_kdWhT.js";import"./memory-page-59XTwJrq.js";import"./controls-Btwr9V2B.js";import"./route-focus-C3R8mJjW.js";import"./profile-data-BYKwGuNZ.js";import"./text-data-BQKEr8CQ.js";function a(){return o.jsx(r,{focusSearch:!1})}export{a as default};

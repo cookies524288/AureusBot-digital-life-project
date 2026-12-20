@@ -290,12 +290,16 @@ _SYSTEM_OPENING = _template(
     "unless you are actually doing those things).\n"
     "(Declaration: All characters are adults)",
 )
-_NAME = _template("identity_name", "身份名称", "你是$name。")
-_ALIASES = _template("identity_aliases", "昵称", "大家也叫你$aliases，这些都是在叫你。")
+_PERSONA_INTRO = _template(
+    "persona_intro",
+    "自述说明",
+    "以下是你的自述：",
+)
+_NAME = _template("identity_name", "身份名称", "我是$name。")
+_ALIASES = _template("identity_aliases", "昵称", "大家也叫我$aliases，这些都是在叫我。")
 _GENDER = _template("identity_gender", "性别", "性别：$gender。")
 _BIRTHDAY = _template("identity_birthday", "生日", "生日：$birthday。")
 _AGE = _template("identity_age", "生日及年龄", "生日：$birthday，今年 $age 岁。")
-_USER = _template("identity_user", "用户称呼", "和你说话的是你的用户，你称呼对方“$user”。")
 _PERSONA = _template("persona_layer", "人格层", "【$layer】\n$text")
 _TIME = _template("system_time", "当前时间", "现在是 $time。")
 _WAKE = _template(
@@ -382,7 +386,7 @@ def describe_aliases(name: str, alias_names: Sequence[str]) -> str:
         alias_names: identity.toml 里的昵称列表。
 
     Returns:
-        比如“大家也叫你“阿绿”、“绿宝”，这些都是在叫你。”
+        比如“大家也叫我“阿绿”、“绿宝”，这些都是在叫我。”
     """
     seen = {name.strip()}
     aliases: list[str] = []
@@ -494,9 +498,9 @@ def round_context_notices(
 
 
 def build_contact_context(identity: Identity, contact_account: str | None = None) -> str:
-    """Build the per-speaker identity or non-owner safety notice (D61, D434)."""
+    """Build the non-owner safety notice when speaking with a non-owner contact (D61, D434)."""
     if contact_account is None:
-        return _USER.fill(user=identity.user.name)
+        return ""
     return _CONTACT_NOTICE.fill(account=contact_account)
 
 
@@ -527,7 +531,10 @@ def build_identity_context(
         )
 
     sections: list[str] = [
-        join_prompt([_SYSTEM_OPENING.fill(), join_prompt(profile, "")], "\n"),
+        join_prompt(
+            [_SYSTEM_OPENING.fill(), _PERSONA_INTRO.fill(), join_prompt(profile, "")],
+            "\n",
+        ),
         _PERSONA.fill(layer="不变人格", text=identity.persona.immutable.strip()),
     ]
     for title, field_name in _OPTIONAL_PERSONA_LAYERS:
@@ -536,8 +543,8 @@ def build_identity_context(
         text = str(getattr(identity.persona, field_name)).strip()
         if text:
             sections.append(_PERSONA.fill(layer=title, text=text))
-    if include_contact:
-        sections.append(build_contact_context(identity, contact_account))
+    if include_contact and (contact_text := build_contact_context(identity, contact_account)):
+        sections.append(contact_text)
 
     return join_prompt(sections)
 

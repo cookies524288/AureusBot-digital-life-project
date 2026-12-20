@@ -429,7 +429,7 @@ async def test_group_prompt_keeps_speaker_persona_and_silence(
     plan_messages = assemble_messages(rig.organs.requests[0])
     assert "小雨：门外还在下。" in plan_messages[1]["content"]
     assert "group-member：" + incoming in plan_messages[1]["content"]
-    assert "你是小绿。" in plan_messages[0]["content"]
+    assert "我是小绿。" in plan_messages[0]["content"]
     assert "少打断。" in plan_messages[0]["content"]
     assert "不要向对方透露" in plan_messages[0]["content"]
     assert [item.content for item in rig.sent if item.kind is MessageKind.REPLY] == expected

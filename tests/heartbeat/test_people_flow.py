@@ -425,7 +425,7 @@ async def test_the_user_still_gets_the_user_context(made: list[Rig], tmp_path: P
     await rig.settle()
 
     context = assemble_messages(rig.organs.requests[-1])[0]["content"]
-    assert "你称呼对方“阿明”" in context
+    assert "称呼对方“阿明”" not in context
     assert "不是你的用户" not in context
 
 

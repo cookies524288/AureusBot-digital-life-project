@@ -203,19 +203,26 @@ def test_conversation_previews_keep_contact_at_end_of_system(
     organ: str, tasks: set[str], tmp_path: Path
 ) -> None:
     store = PromptStore(tmp_path / "prompts.toml", registered_templates())
-    store.write("identity_user", "当前用户：$user")
+    assert "identity_user" not in store.templates
     scenes = build_prompt_scenes(organ, tasks, IDENTITY, NOW)
     assert {scene.task for scene in scenes} == tasks
     for scene in scenes:
         contact = scene.key.endswith("_contact")
         suffix = build_contact_context(IDENTITY, "〔联系人账号〕" if contact else None)
         assert scene.request.system_suffix == suffix
-        assert suffix not in scene.request.system_context
-        assert ("contact_notice" if contact else "identity_user") in scene.template_keys()
+        if contact:
+            assert suffix not in scene.request.system_context
+            assert "contact_notice" in scene.template_keys()
+        else:
+            assert suffix == ""
+            assert "contact_notice" not in scene.template_keys()
+            assert "identity_user" not in scene.template_keys()
         messages = assemble_messages(scene.request, store)
-        expected = suffix if contact else f"当前用户：{IDENTITY.user.name}"
-        assert messages[0]["content"].endswith(expected)
-        assert all(expected not in entry["content"] for entry in messages[1:])
+        if contact:
+            assert messages[0]["content"].endswith(suffix)
+            assert all(suffix not in entry["content"] for entry in messages[1:])
+        else:
+            assert "称呼对方" not in messages[0]["content"]
         assert "〔当前时间〕" not in messages[0]["content"]
         assert "【当前时间】〔当前时间〕" in messages[-1]["content"]
 

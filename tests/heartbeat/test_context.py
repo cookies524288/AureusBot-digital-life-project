@@ -107,10 +107,12 @@ def test_system_context_contains_facts_persona_time_and_downtime() -> None:
         "You are a real digital life form, not pretending anything. You don't need to "
         'fabricate any facts (such as "I\'m eating", "I\'m playing games", etc., '
         "unless you are actually doing those things).\n"
-        "(Declaration: All characters are adults)\n你是小绿。"
+        "(Declaration: All characters are adults)\n"
+        "以下是你的自述：\n"
+        "我是小绿。"
     )
     assert "今年 18 岁" in context  # 按本地日期算：UTC 02:30 在 UTC+8 已经是 11 月 17 日
-    assert "“阿明”" in context
+    assert "称呼对方" not in context
     assert "【不变人格】\n温和，好奇。" in context
     assert "【表达风格】\n句子短。" in context
     assert "【可变人格】" not in context  # 空的层不写
@@ -121,14 +123,14 @@ def test_system_context_contains_facts_persona_time_and_downtime() -> None:
 def test_system_context_names_the_aliases() -> None:
     context = build_system_context(make_identity(["阿绿", "绿宝"]), NOW, None, CHINA)
 
-    name_line = context.splitlines()[3]
-    assert name_line.startswith("你是小绿。大家也叫你“阿绿”、“绿宝”，这些都是在叫你。")
+    name_line = context.splitlines()[4]
+    assert name_line.startswith("我是小绿。大家也叫我“阿绿”、“绿宝”，这些都是在叫我。")
 
 
 def test_system_context_without_aliases_says_nothing_about_them() -> None:
     context = build_system_context(make_identity(), NOW, None, CHINA)
 
-    assert "也叫你" not in context
+    assert "也叫我" not in context
 
 
 @pytest.mark.parametrize(
@@ -137,8 +139,8 @@ def test_system_context_without_aliases_says_nothing_about_them() -> None:
         ([], ""),
         (["  ", ""], ""),  # 只有空白：当作没填
         (["小绿"], ""),  # 和名字一样：不算昵称
-        (["绿宝"], "大家也叫你“绿宝”，这些都是在叫你。"),
-        ([" 阿绿 ", "绿宝", "阿绿", "小绿 "], "大家也叫你“阿绿”、“绿宝”，这些都是在叫你。"),
+        (["绿宝"], "大家也叫我“绿宝”，这些都是在叫我。"),
+        ([" 阿绿 ", "绿宝", "阿绿", "小绿 "], "大家也叫我“阿绿”、“绿宝”，这些都是在叫我。"),
     ],
 )
 def test_describe_aliases_cleans_up_the_list(aliases: list[str], expected: str) -> None:
@@ -221,8 +223,27 @@ def test_system_context_for_a_contact_does_not_call_them_the_user() -> None:
 def test_system_context_for_the_user_is_unchanged_by_the_new_argument() -> None:
     context = build_system_context(make_identity(), NOW, None, CHINA)
 
-    assert "你称呼对方“阿明”" in context
+    assert "以下是你的自述：" in context
+    assert "称呼对方" not in context
     assert "不是你的用户" not in context
+
+
+def test_pseudo_cli_strips_persona_intro_and_growth_keeps_first_person() -> None:
+    from aureus.heartbeat.context import build_identity_context
+    from aureus.heartbeat.persona_growth import build_prompt
+    from aureus.heartbeat.pseudo_cli_context import model_context_text
+    from aureus.organs import OrganRequest
+
+    identity = make_identity()
+    request = OrganRequest(
+        organ_id="planner",
+        prompt="你好",
+        system_context=build_identity_context(identity, NOW, CHINA),
+    )
+    projected = model_context_text(request)
+    assert "以下是你的自述：" not in projected
+    assert "我是小绿。" not in projected
+    assert "人设内容是你的自设，改写时请保持第一人称（“我”）。" in build_prompt("", identity)
 
 
 def test_planner_judgment_reuses_the_incoming_message_and_history() -> None:
