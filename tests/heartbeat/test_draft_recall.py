@@ -3,8 +3,9 @@
 import asyncio
 import sqlite3
 from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -16,7 +17,13 @@ from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_REPLY_REFE
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute
-from aureus.memory import HistoricalMemory, MemoryHit, MemorySource
+from aureus.memory import (
+    HistoricalMemory,
+    MemoryGraphEvidence,
+    MemoryGraphSource,
+    MemoryHit,
+    MemorySource,
+)
 from aureus.memory.edits import MemoryKind
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
@@ -28,9 +35,122 @@ from tests.heartbeat.test_platform_history_tools import KEY, perception
 from tests.heartbeat.test_recall_continuation import _ENTER, _LEAVE, _QUERY, _STOP, _history
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
+from tests.heartbeat.test_recall_integrity import _enable_vectors
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
+
+
+def _graph(env: MemoryEnv) -> None:
+    a, b, edge, evidence, link = [
+        MemorySource("fixture", "memory", table, (n,))
+        for n, table in enumerate(
+            ("entities", "entities", "relations", "paragraphs", "paragraph_relations")
+        )
+    ]
+    env.index.publish(
+        [
+            HistoricalMemory(
+                source,
+                "Grounded passage" if source == evidence else "Fixture",
+                valid_to=env.clock.now() + timedelta(days=1) if source == edge else None,
+            )
+            for source in (a, b, edge, evidence, link)
+        ],
+        snapshot=("fixture", "synthetic"),
+        graph_sources=[
+            MemoryGraphSource(a, "entity", "active", name="Salt"),
+            MemoryGraphSource(b, "entity", "active", name="Harbor"),
+            MemoryGraphSource(
+                edge,
+                "relation",
+                "active",
+                predicate="visited",
+                subject_source=a,
+                object_source=b,
+                evidence=(MemoryGraphEvidence("support", evidence, link),),
+            ),
+        ],
+    )
+
+
+def _suppress(env: MemoryEnv, kind: str, entry_id: int) -> None:
+    with closing(sqlite3.connect(env.database)) as conn, conn:
+        conn.execute(
+            "INSERT INTO memory_edits(kind,entry_id,is_removed) VALUES (?,?,1)",
+            (kind, entry_id),
+        )
+
+
+@pytest.mark.parametrize("stage", ["plan", "reply", "adopt", "other"])
+@pytest.mark.parametrize("route", ["graph", "legacy", "vector"])
+async def test_derived_hit_revision(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, route: str, stage: str
+) -> None:
+    _enable_vectors(env, monkeypatch)
+    env.organs.keywords = ["Salt"]
+    if route == "graph":
+        _graph(env)
+        expected = "Grounded passage"
+
+        def invalidate() -> None:
+            assert env.index.update_resource("history", 4, "Revised passage", None)
+    else:
+        msg = env.timeline.append(
+            "message", "合成原件", ActorType.USER, visibility=VisibilityScope.USER_ONLY
+        )
+        expected = "Salt preference" if route == "legacy" else "Ocean preference"
+        env.seed_legacy_fact(msg, "preference", expected)
+
+        def invalidate() -> None:
+            _suppress(env, "live", msg.id)
+
+    answer = env.organs.call
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.organ_id == "text_embedding":
+            return OrganResponse(
+                request.organ_id, "", metadata={"embedding_space": "fake"}, embeddings=((1.0, 0.0),)
+            )
+        if request.context.get("task") == stage and (stage != "plan" or request.tool_history):
+            assert expected in dialogue_text(request) or expected in _history(request)
+            invalidate()
+        return await answer(request)
+
+    monkeypatch.setattr(env.organs, "call", call)
+    rig = env.build()
+    if route == "vector":
+        [candidate] = env.index.knowledge_missing("fake")
+        await env.index.publish_knowledge_vectors("fake", [candidate], [(1.0, 0.0)])
+        rig.update_available_organs(
+            frozenset({"planner", "replyer", "text_embedding"}), text_spaces=((0, "fake"),)
+        )
+    await _finish_draft(rig, "Salt")
+    assert any(expected in _history(req) for req in env.organs.requests)
+    if stage in {"plan", "reply"}:
+        assert "来源已变化" in rig._conversation.recall.status.phase
+        assert any(req.organ_id == "replyer" for req in env.organs.requests) == (stage == "reply")
+    if stage == "adopt":
+        invalidate()
+    elif stage == "other":
+        _suppress(env, "live", 99999)
+    await rig.beat()
+    assert len(env.sent) == int(stage == "other")
+    if stage == "adopt":
+        assert env.records(EVENT_PLANNING_INTERRUPTED)
+
+
+@pytest.mark.parametrize("change", ["expire", "edge", "endpoint", "link", "paragraph"])
+async def test_graph_evidence_closure(env: MemoryEnv, change: str) -> None:
+    _graph(env)
+    hits = env.index.search_graph_recall(["Salt"], 2)
+    assert len(hits) == 1 and "Grounded passage" in hits[0].text
+    assert env.index.recheck_resource_hits(hits) == hits
+    if change == "expire":
+        env.clock.advance(timedelta(days=1))
+    else:
+        _suppress(env, "history", {"edge": 3, "endpoint": 2, "link": 5, "paragraph": 4}[change])
+    assert env.index.recheck_resource_hits(hits) == []
 
 
 async def _finish_draft(rig: Heartbeat, term: str) -> Perception:
@@ -350,12 +470,20 @@ async def test_callback_draft_rechecks_inherited_result(
     assert len(env.sent) == int(not withdraw)
 
 
+@pytest.mark.parametrize("graph", [False, True])
 @pytest.mark.parametrize("withdraw", [False, True])
 async def test_entered_draft_rechecks_results_shown_in_previous_window(
-    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, withdraw: bool
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, withdraw: bool, graph: bool
 ) -> None:
-    local = env.timeline.append("diary_written", "Salt observation", ActorType.ME)
-    env.index_more()
+    if graph:
+        _graph(env)
+        target = "Grounded passage"
+        key = 3
+    else:
+        local = env.timeline.append("diary_written", "Salt observation", ActorType.ME)
+        env.index_more()
+        target = local.content
+        key = local.id
     rig = env.build(heartbeat=HeartbeatConfig(planner_max_rounds=8))
     rig._initiative.config = InitiativeConfig(enabled=True)
     rig.attach_channel("web", env.sent.append)
@@ -380,10 +508,10 @@ async def test_entered_draft_rechecks_results_shown_in_previous_window(
     for _ in range(4):
         await rig.beat()
         await rig.wait_for_thought()
-    assert local.content in _history(env.organs.requests[-2])
+    assert target in _history(env.organs.requests[-2])
     assert not env.sent
     if withdraw:
-        assert env.index.set_resources_removed([("live", local.id)], True)
+        _suppress(env, "history" if graph else "live", key)
     await rig.beat()
     assert len(env.sent) == int(not withdraw)
     if withdraw:

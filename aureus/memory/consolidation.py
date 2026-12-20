@@ -7,7 +7,7 @@ core/utils/memory_lifecycle_policy.py::retention_at（AGPL-3.0）。
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
@@ -267,11 +267,21 @@ def _merge(
 
 
 def read_candidates(
-    conn: sqlite3.Connection, now: float, half_life_days: float, limit: int
+    conn: sqlite3.Connection,
+    now: float,
+    half_life_days: float,
+    limit: int,
+    *,
+    fingerprints: Sequence[str] | None = None,
 ) -> list[DerivedCandidate]:
     """读取最近的派生候选并按证据时间计算当前权重。"""
     if limit == 0:
         return []
+    selector = ""
+    args: tuple[object, ...] = ()
+    if fingerprints is not None:
+        selector = "c.fingerprint IN (SELECT value FROM json_each(?)) AND"
+        args = (json.dumps(fingerprints),)
     conn.create_function("is_message_excerpt", 2, is_message_excerpt, deterministic=True)
     rows = conn.execute(
         f"""
@@ -284,7 +294,7 @@ def read_candidates(
         LEFT JOIN timeline t ON t.id = CAST(substr(e.reference, 10) AS INTEGER)
             AND e.reference = 'timeline:' || t.id
         LEFT JOIN memory_edits live_edit ON live_edit.kind = 'live' AND live_edit.entry_id = t.id
-        WHERE (t.id IS NOT NULL AND coalesce(live_edit.is_enabled, 1)
+        WHERE {selector} ((t.id IS NOT NULL AND coalesce(live_edit.is_enabled, 1)
                AND NOT coalesce(live_edit.is_removed, 0)
                AND live_edit.edited_content IS NULL
                AND (NOT ({is_non_memory_event("t.event_type")}) OR (
@@ -297,10 +307,10 @@ def read_candidates(
                AND NOT coalesce(history_edit.is_bundle_removed, 0)
                AND history_edit.edited_content IS NULL
                AND (h.valid_from IS NULL OR h.valid_from <= ?)
-               AND (h.valid_to IS NULL OR h.valid_to > ?))
+               AND (h.valid_to IS NULL OR h.valid_to > ?)))
         ORDER BY c.last_seen DESC, c.fingerprint, e.reference
         """,
-        (now, now),
+        (*args, now, now),
     )
     results: list[DerivedCandidate] = []
     for _, group in groupby(rows, key=lambda row: row["fingerprint"]):

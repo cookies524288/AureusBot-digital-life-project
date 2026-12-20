@@ -104,6 +104,8 @@ def _search_extracted(
             source=MemorySource("aureus", "memory", "extracted_facts", (fingerprint,)),
             evidence=(MemoryEvidence("platform_message", f"timeline:{row['record_id']}"),),
             relevance=row["relevance"],
+            requires_resource_recheck=True,
+            _source_fingerprint=_clipped_fingerprint(row["content"]),
         )
         if len(hits) == limit:
             break
@@ -384,14 +386,7 @@ class MemoryIndex(MemorySummaryIndex):
                 )
                 for row in rows
             ]
-            if (
-                has_timeline
-                and clauses
-                and fact_only is not False
-                and include_user_extractions
-                and self._config.consolidation_enabled
-                and self._config.consolidation_extract_enabled
-            ):
+            if has_timeline and clauses and fact_only is not False and include_user_extractions:
                 hits.extend(
                     _search_extracted(
                         conn,
@@ -410,8 +405,6 @@ class MemoryIndex(MemorySummaryIndex):
                     or (person_ids and self.summary_person_for_claim is not None)
                 )
                 and self.summary_evidence is not None
-                and self._config.consolidation_enabled
-                and self._config.consolidation_extract_enabled
             ):
                 if self.summary_scope_allowed is not None and self.summary_scope_allowed(
                     summary_scope
@@ -464,8 +457,6 @@ class MemoryIndex(MemorySummaryIndex):
                 and person_keys is None
                 and summary_scope is not None
                 and self.summary_evidence is not None
-                and self._config.consolidation_enabled
-                and self._config.consolidation_extract_enabled
             ):
                 allows = self.summary_scope_allowed or (lambda scope: scope == summary_scope)
                 if allows(summary_scope):

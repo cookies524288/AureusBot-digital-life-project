@@ -39,6 +39,11 @@ _QUERY_WORD = re.compile(r"[^\W_]{2,20}")
 _KNOW_PERSON = re.compile(r"(?:你还?|还)?认识\s*(.+)")
 
 
+def impression_keywords(query: str) -> tuple[str, ...]:
+    """Select bounded literal terms from a model's search impression without requiring a cue."""
+    return tuple(dict.fromkeys(_QUERY_WORD.findall(query)))[:3]
+
+
 def heuristic_keywords(messages: Sequence[TimelineRecord]) -> tuple[str, ...]:
     """按本轮明确的回忆提示提取若干检索词，沿用 D80 的词数与长度限制。"""
     newest = messages[-1].content
@@ -51,7 +56,7 @@ def heuristic_keywords(messages: Sequence[TimelineRecord]) -> tuple[str, ...]:
                 return (asked[1],)
         return ()
     query = _RECALL_CUES.sub(" ", newest).rstrip("？?。！! ").removesuffix("吗").removesuffix("呢")
-    return tuple(dict.fromkeys(_QUERY_WORD.findall(query)))[:3]
+    return impression_keywords(query)
 
 
 def memory_entry(

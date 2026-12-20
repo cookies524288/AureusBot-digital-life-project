@@ -472,15 +472,8 @@ class Heartbeat:
         )
         profile_refresh_enabled = people is not None and self._memory.config.auto_correction_enabled
         self._platform_summary_source: PlatformSummarySource | None = None
-        if (
-            memory is not None
-            and (
-                self._memory_consolidator is not None
-                or config.nightly_reflection_enabled
-                or profile_refresh_enabled
-            )
-            and not config.roleplay_mode
-        ):
+        # D445: even read-only recall needs the original evidence and route checks.
+        if memory is not None and not config.roleplay_mode:
             source = PlatformSummarySource(inbox_store, memory, timeline, clock=clock)
             self._platform_summary_source = source
             source.web_enabled = lambda: WEB_CHANNEL_NAME in self._sinks

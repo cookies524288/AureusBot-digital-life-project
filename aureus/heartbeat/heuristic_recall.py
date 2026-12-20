@@ -11,6 +11,7 @@ from typing import Literal
 
 from aureus.body import BodyReading, EnergyTier
 from aureus.common import Clock, MemoryConfig
+from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.recall import format_recall_hits, heuristic_keywords
 from aureus.memory import MemoryHit
@@ -203,6 +204,7 @@ def impression_allowed(reading: BodyReading | None) -> bool:
 class _PendingPrefetch:
     message_ids: tuple[int, ...]
     task: asyncio.Task[HeuristicRecallResult | None]
+    origins: tuple[tuple[int, str], ...]
 
 
 class HeuristicRecallPrefetch:
@@ -275,10 +277,11 @@ class HeuristicRecallPrefetch:
         with_impression: bool = False,
     ) -> None:
         """有回忆提示或允许画像时预取；同批重复通知复用在途任务或结果。"""
-        latest: dict[int, TimelineRecord] = {}
+        latest: dict[tuple[int, str], TimelineRecord] = {}
         for message in messages:
-            latest[message.id] = message
-        batch = tuple(latest[key] for key in sorted(latest))
+            latest[message.id, record_source_kind(message)] = message
+        origins = tuple(sorted(latest))
+        batch = tuple(latest[key] for key in origins)
         if not batch:
             self.cancel(conversation)
             return
@@ -289,12 +292,12 @@ class HeuristicRecallPrefetch:
 
         current = self._pending.get(conversation)
         message_ids = tuple(message.id for message in batch)
-        if current is not None and current.message_ids == message_ids:
+        if current is not None and current.origins == origins:
             self._pending.move_to_end(conversation)
             return
         self.cancel(conversation)
         task = asyncio.create_task(self._load(words, batch, message_ids, loader))
-        self._pending[conversation] = _PendingPrefetch(message_ids, task)
+        self._pending[conversation] = _PendingPrefetch(message_ids, task, origins)
         while len(self._pending) > self._max_conversations:
             _, evicted = self._pending.popitem(last=False)
             evicted.task.cancel()
@@ -312,10 +315,20 @@ class HeuristicRecallPrefetch:
             return None
         return pending.task.result()
 
-    def has(self, conversation: PrefetchKey, message_ids: Sequence[int]) -> bool:
+    def has(
+        self,
+        conversation: PrefetchKey,
+        message_ids: Sequence[int],
+        *,
+        origins: tuple[tuple[int, str], ...] | None = None,
+    ) -> bool:
         """判断是否有覆盖精确批次的在途结果。"""
         pending = self._pending.get(conversation)
-        return pending is not None and pending.message_ids == tuple(message_ids)
+        return (
+            pending is not None
+            and pending.message_ids == tuple(message_ids)
+            and (origins is None or pending.origins == origins)
+        )
 
     async def take(
         self, conversation: PrefetchKey, message_ids: Sequence[int]

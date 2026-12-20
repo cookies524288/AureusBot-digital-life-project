@@ -106,11 +106,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             yield KnowledgeItem("history", record)
         if include_summaries:
             yield from self._summary_items(conn, None)
-        if (
-            self._config.consolidation_enabled
-            and conn.execute("SELECT 1 FROM sqlite_schema WHERE name='timeline'").fetchone()
-            is not None
-        ):
+        if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='timeline'").fetchone():
             for candidate in read_candidates(
                 conn, point, self._config.consolidation_half_life_days, -1
             ):
