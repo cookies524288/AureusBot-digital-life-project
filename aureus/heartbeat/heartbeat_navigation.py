@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
 from aureus.attention.focus_memory import focus_record_key
+from aureus.common.prompt_text import join_prompt
 from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import thought_slot
@@ -894,17 +895,19 @@ class PlannerNavigation:
         thought_slot.start(
             host,
             host._conversation.planning.plan_lobby(
-                "\n\n".join(
-                    part
-                    for part in (
-                        memories,
-                        hint,
-                        f"【当前时间】{format_local_time(now, host._timezone)}",
-                        *soft_hints,
-                        snapshot.full_screen_text,
-                        f"大厅触发原因：{reason}",
-                    )
-                    if part
+                join_prompt(
+                    [
+                        part
+                        for part in (
+                            memories,
+                            hint,
+                            f"【当前时间】{format_local_time(now, host._timezone)}",
+                            *soft_hints,
+                            snapshot.full_screen_text,
+                            f"大厅触发原因：{reason}",
+                        )
+                        if part
+                    ]
                 ),
                 self.platforms(),
                 strategy,
@@ -921,6 +924,7 @@ class PlannerNavigation:
                 record_context=self.record_model_context,
                 continuation=continuation,
                 screen=snapshot.full_screen_text,
+                background=(memories, *soft_hints),
             ),
             name=LOBBY_TASK,
             strategy=strategy,

@@ -136,7 +136,11 @@ config_version = 1
 # tool_micro_compact_enabled = true
 # tool_micro_compact_min_steps = 5
 # tool_micro_compact_keep_recent = 3
+# Per-request target for the complete Planner and delegated input (D454).
 # planner_context_max_tokens = 12000
+# Optional hard input ceiling after output reservation. Use the smallest safe
+# net input allowance across all Planner and delegated routes. Unset by default.
+# planner_input_limit_tokens = 32000
 # Planner 工具循环上限（D158）。
 # planner_max_rounds = 8
 # planner_max_calls_per_round = 4

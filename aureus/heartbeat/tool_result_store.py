@@ -59,13 +59,24 @@ class ToolResultStore:
         self.preview_chars = preview_chars
         self._results: dict[str, str] = {}
         self._handles: dict[str, str] = {}
+        self._pages: dict[str, ReadToolResult] = {}
+
+    @property
+    def has_results(self) -> bool:
+        """Whether a resumed plan has any readable evidence."""
+        return bool(self._results)
+
+    def retain(self, content: str) -> str:
+        """Keep one original in this plan's existing, bounded result store."""
+        handle = f"result-{len(self._results) + 1}"
+        self._results[handle] = content
+        return handle
 
     def preview(self, call_id: str, content: str) -> str:
         """保存大结果并给出可读预览及按需读取的信息。"""
         if len(content) <= self.preview_chars:
             return content
-        handle = f"result-{len(self._results) + 1}"
-        self._results[handle] = content
+        handle = self.retain(content)
         self._handles[call_id] = handle
         if isinstance(content, PageToolText):
             return content
@@ -82,19 +93,37 @@ class ToolResultStore:
             return content.visible(preview, 0, self.preview_chars)
         return preview
 
+    def fragment(self, call_id: str, content: str, limit: int) -> str:
+        """Page the original, including when the current value is already a preview."""
+        handle = self._handles.get(call_id)
+        if handle is None:
+            handle = self.retain(
+                content if isinstance(content, MemoryToolText) else HistoryToolText(content)
+            )
+            self._handles[call_id] = handle
+        return self.read(ReadToolResult(handle, 0, limit))
+
     def archive(self, call_id: str, content: str) -> str:
         """折叠大块结果，保留其句柄与总长度。"""
         if (handle := self._handles.get(call_id)) is None:
             return content
         return f"已归档；result_id={handle}，共 {len(self._results[handle])} 字，可按需阅读。"
 
-    def read(self, request: ReadToolResult) -> str:
+    def shorter_page(self, call_id: str, value: str, limit: int) -> str:
+        """Re-page only previously validated reads, at their original offsets."""
+        if (request := self._pages.get(call_id)) is None or request.limit <= limit:
+            return value
+        return self.read(ReadToolResult(request.result_id, request.offset, limit))
+
+    def read(self, request: ReadToolResult, *, call_id: str | None = None) -> str:
         """读取结果的任意一页；偏移从零开始。"""
         source = self._results.get(request.result_id)
         if source is None:
             return "找不到本轮工具结果句柄 result_id。"
         if request.offset >= len(source):
             return f"读取偏移超出结果范围（共 {len(source)} 字）。"
+        if call_id:
+            self._pages[call_id] = request
         end = min(len(source), request.offset + request.limit)
         page = json.dumps(
             {

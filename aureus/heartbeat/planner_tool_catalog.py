@@ -551,6 +551,17 @@ def _list_platform(platform: str, args: _Arguments) -> ListPlatformConversations
     return ListPlatformConversations(platform, ListConversations.model_validate(args))
 
 
+def result_reader() -> PlannerTool:
+    """The same read contract serves normal previews and D454 fragments."""
+    return PlannerTool(
+        "read_tool_result",
+        "按从零开始的字符偏移读取本轮大工具结果的指定片段。",
+        _ReadToolResultArguments,
+        lambda args: ReadToolResult(**args.model_dump(exclude={"monologue"})),
+        category="memory",
+    )
+
+
 def planner_tools(
     options: PlannerToolOptions = PlannerToolOptions(), *, slimming: bool = False
 ) -> tuple[PlannerTool, ...]:
@@ -897,15 +908,7 @@ def planner_tools(
         )
     # Direct recall and task status can page the parent's own results under D297 and D339.
     if slimming and (not options.subagent or options.recall or options.subagent_async):
-        tools.append(
-            PlannerTool(
-                "read_tool_result",
-                "按从零开始的字符偏移读取本轮大工具结果的指定片段。",
-                _ReadToolResultArguments,
-                lambda args: ReadToolResult(**args.model_dump(exclude={"monologue"})),
-                category="memory",
-            )
-        )
+        tools.append(result_reader())
     return tuple(tools)
 
 

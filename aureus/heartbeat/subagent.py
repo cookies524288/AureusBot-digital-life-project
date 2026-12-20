@@ -14,6 +14,7 @@ from aureus.actions.web import WebPage, WebReader
 from aureus.common import Clock, HeartbeatConfig
 from aureus.heartbeat.conversation_round import _SummaryRecallChangedError
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
+from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
@@ -62,6 +63,8 @@ class SubagentConfig:
     timeout_seconds: float
     result_max_chars: int
     preview_chars: int
+    context_target: int = 12000
+    input_limit: int | None = None
 
     @classmethod
     def from_planner(cls, config: HeartbeatConfig) -> "SubagentConfig":
@@ -73,6 +76,8 @@ class SubagentConfig:
             config.planner_subagent_timeout_seconds,
             config.planner_subagent_result_max_chars,
             config.tool_result_preview_chars,
+            config.planner_context_max_tokens,
+            config.planner_input_limit_tokens,
         )
 
 
@@ -242,6 +247,11 @@ class SubagentRunner[Recall]:
                     allowed,
                     call,
                     actions=actions,
+                    context_budget=PlannerBudget(
+                        self.config.context_target,
+                        self.config.input_limit,
+                        bodies=(request.prompt,),
+                    ),
                     still_authorized=still_authorized,
                     subagent_dispatch=SubagentDispatch(
                         finish=finish,

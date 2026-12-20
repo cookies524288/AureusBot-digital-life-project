@@ -41,10 +41,11 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.people_context import format_candidate_social_context
 from aureus.heartbeat.perception import TrustLevel
+from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
 from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
-from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens, tool_directory
+from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
@@ -116,6 +117,7 @@ class ConversationPlanning:
         self._call = core.call
         self._clock = core.clock
         self._config = core.config
+        self._prompts = core.prompts
         self._timeline = core.timeline
         self._subagent_manager = subagent_manager
         self._subagent = SubagentRunner[_Recall](
@@ -273,6 +275,7 @@ class ConversationPlanning:
         record_context: Callable[[OrganRequest], None] | None = None,
         continuation: PlannerContinuation | None = None,
         screen: str = "",
+        background: tuple[str, ...] = (),
     ) -> Plan | None:
         """在不带会话身份的大厅内运行规划工具。"""
         self._recall.begin_turn()
@@ -325,6 +328,18 @@ class ConversationPlanning:
                     call_lobby,
                     no_memory,
                     still_authorized=allowed,
+                    slimming=PlannerSlimmingConfig(
+                        deferred_tools=False,
+                        preview_chars=self._config.tool_result_preview_chars,
+                        compact=False,
+                    ),
+                    context_budget=PlannerBudget(
+                        self._config.planner_context_max_tokens,
+                        self._config.planner_input_limit_tokens,
+                        prompts=self._prompts,
+                        screen=screen,
+                        background=background,
+                    ),
                     with_monologue=False,
                     subagent_dispatch=SubagentDispatch(
                         navigate=navigation,
@@ -544,17 +559,6 @@ class ConversationPlanning:
             )
         )
         planner_context = join_prompt(context_parts)
-        schema_tokens = sum(
-            estimate_tokens(
-                json.dumps(
-                    tool.definition(
-                        with_monologue=with_monologue, with_judgment=bool(judgment)
-                    ).parameters,
-                    ensure_ascii=False,
-                )
-            )
-            for tool in visible_tools
-        )
         jargon = await self._recall._jargon_reference(job, recall.jargon)
         heuristic_recall, initial_hits = await self._recall.plan_material(
             job, recall, self._timezone
@@ -674,9 +678,6 @@ class ConversationPlanning:
             include_instructions=False,
             prefix_sections=slow_sections,
             volatile_before_new=volatile_sections,
-            context_max_tokens=self._config.planner_context_max_tokens
-            - estimate_tokens(planner_context + job.contact_context)
-            - schema_tokens,
             judgment_instruction=judgment,
             target_record_ids=tuple(job.reply_targets),
             with_session_notes=options.session_notes,
@@ -743,9 +744,45 @@ class ConversationPlanning:
                 target.track(current_hits)
                 return content, (words, current_hits)
 
+        def compact_screen() -> str:
+            assert job.viewport_render and job.viewport_page
+            page = job.viewport_page
+            current = tuple(row for row in page.messages if reply_handle(row) in job.reply_targets)
+            retained = current or page.messages[-2:]
+            reduced = job.viewport_render(
+                replace(page, messages=retained), job.navigation_title, ()
+            )
+            return "\n".join(
+                [
+                    reduced.title_bar,
+                    "【仅保留本轮或最近消息】",
+                    reduced.body_text,
+                    reduced.status_bar,
+                ],
+            )
+
+        budget = PlannerBudget(
+            self._config.planner_context_max_tokens,
+            self._config.planner_input_limit_tokens,
+            prompts=self._prompts,
+            screen=page_text,
+            compact_screen=compact_screen if page_text else None,
+            bodies=(
+                job.subagent_callback_text,
+                *(part for part in volatile_sections if part.startswith("候选记录 ")),
+            ),
+            targets=tuple(job.reply_targets),
+            background=(
+                job.working_context,
+                self._last_tool_summary,
+                job.activity_context,
+                social_context,
+                jargon,
+            ),
+        )
         frozen_brief: str | None = None
 
-        async def call_planner(request: OrganRequest) -> OrganResponse:
+        async def prepare_request(request: OrganRequest) -> OrganRequest:
             nonlocal frozen_brief
             request = await self._context._with_vision(job, request)
             current_brief = await self._recall.brief_profiles(job, recall, len(heuristic_recall))
@@ -756,7 +793,11 @@ class ConversationPlanning:
                 raise _SummaryRecallChangedError()
             block = frozen_brief if frozen_brief is not None else current_brief
             if block:
+                budget.brief = block
                 request = replace(request, prompt=join_prompt([request.prompt, block]))
+            return request
+
+        async def call_planner(request: OrganRequest) -> OrganResponse:
             await self._recall._require_current_recall(job, recall)
             if job.viewport_record_context is not None:
                 job.viewport_record_context(request)
@@ -975,6 +1016,8 @@ class ConversationPlanning:
                 tools,
                 call_planner,
                 retrieve,
+                prepare_request=prepare_request,
+                context_budget=budget,
                 actions=actions,
                 read_history=read_scoped_history
                 if options.platform_history or options.merged_forward
