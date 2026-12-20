@@ -2,7 +2,7 @@
 
 [Audit](frontend-backend-consistency-audit.md) · [Approved decisions](frontend-backend-consistency-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `8814e399` · Implementation authorized. **9/12 tasks integrated, 27/38 findings accepted, 9/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
+Baseline `8814e399` · Implementation authorized. **10/12 tasks integrated, 31/38 findings accepted, 10/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
 
 ## Task register
 
@@ -21,7 +21,7 @@ Each packet owns its listed findings. Work is isolated by packet. Reconcile shar
 | [R50](tasks/R50.md) | 2 | Initiative response windows and configuration guidance | 0 / 0 / 1 / 1 | [DQ23](frontend-backend-consistency-questions.md#dq23) | R50 agent | Integrated | 254ad7a2 + aa7760a4 / d499e9fc | Approved | Pending |
 | [R51](tasks/R51.md) | 3 | Applied model capabilities, tools and vector coverage | 0 / 1 / 4 / 0 | — | R43 agent | In progress | — / — | Pending | — |
 | [R52](tasks/R52.md) | 3 | Concurrent editing and live console synchronization | 0 / 2 / 4 / 2 | — | R52 agent | Integrated | 2044b585 + 082868ab + 57e1dd27 / 588ff0fc | Approved | Pending |
-| [R53](tasks/R53.md) | 3 | Delivery receipts, model input and recovery visibility | 0 / 1 / 2 / 1 | — | R44 agent | In progress | — / — | Pending | — |
+| [R53](tasks/R53.md) | 3 | Delivery receipts, model input and recovery visibility | 0 / 1 / 2 / 1 | — | R53 agent | Integrated | a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4 / 55419ec4 | Approved | Pending |
 
 ## Finding ledger
 
@@ -60,10 +60,10 @@ Use the linked acceptance section for case names, observed results and revision-
 | [FC29](frontend-backend-consistency-audit.md#fc29) | P2 | QQ and Qzone panels can retain an outdated snapshot | [R52](tasks/R52.md#fc29-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC30](frontend-backend-consistency-audit.md#fc30) | P2 | Resync can leave typing stuck after a lost round event | [R52](tasks/R52.md#fc30-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC31](frontend-backend-consistency-audit.md#fc31) | P2 | A large timeline backlog can stop short of the newest record | [R52](tasks/R52.md#fc31-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
-| [FC32](frontend-backend-consistency-audit.md#fc32) | P1 | A segment receipt can incorrectly finalize the entire reply | [R53](tasks/R53.md#fc32-acceptance) | — | Open | — | Pending |
-| [FC33](frontend-backend-consistency-audit.md#fc33) | P2 | The pseudo CLI can show an unsent request or a mismatched timestamp | [R53](tasks/R53.md#fc33-acceptance) | — | Open | — | Pending |
-| [FC34](frontend-backend-consistency-audit.md#fc34) | P3 | Maintenance pause can leave a cancelled task labeled current | [R53](tasks/R53.md#fc34-acceptance) | — | Open | — | Pending |
-| [FC35](frontend-backend-consistency-audit.md#fc35) | P2 | Crash recovery is invisible on the Web home page | [R53](tasks/R53.md#fc35-acceptance) | — | Open | — | Pending |
+| [FC32](frontend-backend-consistency-audit.md#fc32) | P1 | A segment receipt can incorrectly finalize the entire reply | [R53](tasks/R53.md#fc32-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
+| [FC33](frontend-backend-consistency-audit.md#fc33) | P2 | The pseudo CLI can show an unsent request or a mismatched timestamp | [R53](tasks/R53.md#fc33-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
+| [FC34](frontend-backend-consistency-audit.md#fc34) | P3 | Maintenance pause can leave a cancelled task labeled current | [R53](tasks/R53.md#fc34-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
+| [FC35](frontend-backend-consistency-audit.md#fc35) | P2 | Crash recovery is invisible on the Web home page | [R53](tasks/R53.md#fc35-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
 | [FC36](frontend-backend-consistency-audit.md#fc36) | P3 | Prompt groups can lag a model reassignment | [R52](tasks/R52.md#fc36-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC37](frontend-backend-consistency-audit.md#fc37) | P3 | Shared appearance and pronoun changes can be missed | [R52](tasks/R52.md#fc37-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC38](frontend-backend-consistency-audit.md#fc38) | P3 | Generated scope guidance contradicts QQ routing | [R50](tasks/R50.md#fc38-acceptance) | — | Accepted | [254ad7a2 + aa7760a4](tasks/R50.md#acceptance-review) | Approved |
@@ -195,7 +195,7 @@ Status: Reviewed · [588ff0fc](tasks/R52.md#acceptance-review) · Main session �
 
 Dispatch A, deny B and change the current view. Deliver two of three segments, fail the third, then pause. Check both pages and the matching request origin. Simulate a sanitized recovery summary and failed then successful confirmation.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [55419ec4](tasks/R53.md#acceptance-review) · Main session · Both views distinguished 1/3 in progress, 2/3 plus failure, pending stickers and incomplete history. Denial preserved the previous dispatch origin until clearing. Combined Chromium and component evidence covered pause, independent shutdown, sanitized recovery and a failed then successful acknowledgement.
 
 ## Integrated review
 
