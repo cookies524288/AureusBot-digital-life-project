@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from aureus.web.config_files import HIDDEN_CONFIG, READONLY_CONFIG, _RUNTIME_FIELDS
+
 import pytest
 
 from tests.web.test_console_browser import _console_browser, _evaluate, _form, _navigate
@@ -28,7 +30,7 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
         )
         _navigate(browser, "/config")
         _form(browser, GOOD)
-        activate(browser, "安全")
+        activate(browser, "模型与用量")
         reset = "恢复每分钟调用上限默认值"
         activate(browser, reset)
         activate(browser, "确认恢复")
@@ -43,8 +45,8 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
         _evaluate(browser, "await wait(() => text('密码不对。'), 'rejected password');")
         assert len(fixture.config_writes) == 1
         assert not browser.evaluate("!!document.querySelector('input[type=password]')")
-        for tab, label in (("安全", reset), ("网页", "恢复登录有效期（天）默认值")):
-            if tab != "安全":
+        for tab, label in (("模型与用量", reset), ("平台与权限", "恢复登录有效期（天）默认值")):
+            if tab != "模型与用量":
                 activate(browser, tab)
             activate(browser, label)
             assert browser.evaluate("document.querySelector('dialog[open] input').value === ''")
@@ -62,17 +64,104 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
             == fixture.service.runtime.web.session_days
         )
 
-        activate(browser, "时间")
+        activate(browser, "基础设置")
+        _evaluate(browser, "await wait(() => document.querySelector('[aria-label=时区]:enabled'), 'zones');")
         settings_value(browser, "时区", "")
-        activate(browser, "心跳与回复")
-        activate(browser, "恢复自主翻阅条数上限默认值")
+        _evaluate(browser, "await wait(() => text('配置已保存（改了 1 项）') && text('未保存 0 项'), 'unset timezone');")
+        assert fixture.config_writes[-1][1] == {
+            "changes": {"time": {"timezone": None}},
+            "expected": {"time.timezone": "UTC"},
+            "confirm_retention": False,
+        }
+        settings_value(browser, "样本保留期（天）", "0")
+        activate(browser, "聊天与回复")
+        activate(browser, "恢复每次进入会话处理的最新未读条数默认值")
         assert not browser.evaluate("!!document.querySelector('dialog[open] input')")
         activate(browser, "确认恢复")
         _evaluate(
-            browser, "await wait(() => text('已恢复默认') && text('改了 1 项'), 'draft retained');"
+            browser, "await wait(() => text('已恢复默认') && text('未保存 1 项'), 'draft retained');"
         )
-        assert fixture.config_writes[-1][1] == {"field": "heartbeat.inbox_read_limit"}
-        activate(browser, "保存")
-        _evaluate(browser, "await wait(() => text('配置已保存（改了 1 项）'), 'unset timezone');")
-        assert fixture.config_writes[-1][1] == {"changes": {"time": {"timezone": None}}}
+        assert fixture.config_writes[-1][1] == {
+            "field": "heartbeat.inbox_read_limit",
+            "expected": {"heartbeat.inbox_read_limit": 40},
+        }
         assert not fixture.service.restart_required
+        activate(browser, "撤销上次修改")
+        _evaluate(browser, "await wait(() => text('未保存 1 项') && text('重启后生效。'), 'undo');")
+        assert fixture.service.read_runtime()[1].heartbeat.inbox_read_limit == 40
+        _evaluate(browser, "document.querySelector('.cfg-tabs button').click();")
+        assert browser.evaluate("document.querySelector('[aria-label=\"样本保留期（天）\"]').value") == "0"
+
+
+def test_runtime_inventory_search_and_legacy_links(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, fixture, _sessions),
+        _console_browser(tmp_path / "browser", origin, 1280, 820) as browser,
+    ):
+        _navigate(browser, "/config")
+        _form(browser, GOOD)
+        scan = """
+const rows = () => [...document.querySelectorAll('.qq-setting-row')].flatMap(row => {
+  const path = row.querySelector('.cfg-tech code')?.textContent;
+  if (!path || path === 'aureus-font') return [];
+  const id = 'config-setting-' + path;
+  if (!row.contains(document.getElementById(id))) throw Error('missing target ' + path);
+  const readonly = !row.querySelector('input:enabled, select:enabled, textarea:enabled, button[aria-label^=恢复]');
+  return [{path,readonly,advanced:!!row.closest('.cfg-advanced')}];
+});
+"""
+        fields = _evaluate(
+            browser,
+            scan
+            + """
+await wait(() => document.querySelector('.cfg-tabs button'), 'destinations');
+const buttons = [...document.querySelectorAll('.cfg-tabs button')];
+if (buttons.length !== 9) throw Error('navigation');
+const all = [];
+for (const target of buttons) {
+  target.click();
+  await wait(() => target.getAttribute('aria-current') === 'true', 'selected');
+  all.push(...rows());
+}
+return all;
+""",
+        )
+        _navigate(browser, "/config?focus=qq.account_id", location="/config")
+        platform = _evaluate(
+            browser,
+            scan
+            + """
+await wait(() => location.pathname === '/inbox' &&
+  document.activeElement.id === 'config-setting-qq.account_id', 'account target');
+return rows();
+""",
+        )
+        fields.extend(platform)
+        assert sorted(item['path'] for item in fields) == sorted(_RUNTIME_FIELDS.keys() - HIDDEN_CONFIG)
+        readonly = set(READONLY_CONFIG) - HIDDEN_CONFIG
+        assert {item['path'] for item in fields if item['readonly'] and item['advanced']} >= readonly
+        _navigate(browser, "/config?focus=style_guard.block_upstream_policy_errors", location="/config")
+        _evaluate(browser, """
+await wait(() => document.activeElement.id === 'config-setting-style_guard.intercept_model_errors',
+  'retired setting link');
+const search = document.querySelector('#cf-search');
+for (const [words, key] of [
+  ['发说说','qzone.post_enabled'], ['戳一戳','qq.poke_response_enabled'],
+  ['贴表情','heartbeat.qq_reaction_enabled'], ['主人账号','owner-accounts'],
+  ['时区','time.timezone'], ['表情包频率','heartbeat.qq_emoji_followup_cooldown_seconds'],
+  ['回复速度','heartbeat.typing_speed_multiplier'], ['主动联系','initiative.enabled'],
+  ['heartbeat.inbox_debounce_max_restarts','heartbeat.planner_steering_max_interrupts'],
+]) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, words);
+  search.dispatchEvent(new Event('input', {bubbles:true}));
+  await wait(() => document.querySelector('[data-result] .cfg-path')?.textContent.endsWith(key), words);
+}
+document.querySelector('[data-result]').click();
+await wait(() => document.getElementById('config-setting-heartbeat.planner_steering_max_interrupts')
+  ?.closest('details')?.open, 'advanced editor');
+""")
+        _navigate(browser, "/config?focus=unknown", location="/config")
+        _evaluate(browser, "await wait(() => text('未找到此设置'), 'unknown link');")
+        assert fixture.config_writes == []

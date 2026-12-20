@@ -33,13 +33,15 @@ TRANSLATIONS = {
     ),
     "speech_rules.groups.title": "Speech-rule groups",
     "speech_rules.groups.hint": (
-        "Enter a JSON array; each group contains name, rules, and casual, and each rule contains "
-        "text and enabled."
+        "The Replier receives enabled instructions. Casual groups also allow "
+        "formatting and customer-service phrase cleanup. Review bindings before "
+        "removing or renaming a group."
     ),
     "speech_rules.active.title": "Global rule group",
     "speech_rules.active.hint": "Enter the default group name; leave blank to select none.",
     "speech_rules.bindings.title": "Session bindings",
     "speech_rules.bindings.hint": (
-        "Enter a JSON object whose keys are session keys and whose values are rule-group names."
+        "A session binding takes precedence over the global group. Qzone has its own "
+        "binding."
     ),
 }

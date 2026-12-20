@@ -206,6 +206,8 @@ const monitorLogsRoute = createRoute({
 const inboxRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/inbox',
+  validateSearch: (search: Record<string, unknown>): { platformSetting?: string } =>
+    typeof search.platformSetting === 'string' ? { platformSetting: search.platformSetting } : {},
   staticData: wideLayout,
   component: lazyRouteComponent(() => import('./routes/inbox'), 'InboxBrowserCandidate'),
 })

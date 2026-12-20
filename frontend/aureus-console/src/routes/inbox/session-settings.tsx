@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useBlocker } from '@tanstack/react-router'
 
 import { apiData, jsonPost } from '../../lib/api'
+import { EDIT_DELAY } from '../config/runtime-draft'
 import { learningResourceKeys, queryKeys } from '../../lib/query'
 import { Badge, Button, ConfirmDialog, Dialog, Disclosure, Field, IconButton, Inline, ListRow, NoticeSurface, Stack, Switch, Textarea } from '../../ui'
 import { isAccessDenied, queryErrorMessage, type Conversation } from './inbox-data'
@@ -17,8 +19,17 @@ export function sessionSettingsPath(key: Conversation['key']) {
   return `/api/sessions/${encodeURIComponent(scope)}`
 }
 
-type NoteDraft = { id?: number; content: string }
+type NoteDraft = { id?: number; content: string; original?: string }
 type Confirmation = { remove: Note } | { restore: Audit }
+
+function NavigationGuard({ dirty, busy, onBlock }: { dirty: boolean; busy: boolean; onBlock: (blocked: boolean) => void }) {
+  const blocker = useBlocker({ shouldBlockFn: () => dirty || busy, withResolver: true, enableBeforeUnload: dirty || busy })
+  useEffect(() => onBlock(blocker.status === 'blocked'), [blocker.status, onBlock])
+  if (blocker.status !== 'blocked') return null
+  return <ConfirmDialog open danger pending={busy} title="离开会话设置？"
+    message={busy ? '正在保存，请等待结果。' : dirty ? '离开将丢弃本会话尚未保存的修改。' : '已完成保存。'}
+    confirmLabel={dirty ? '放弃并离开' : '离开'} cancelLabel="继续编辑" onCancel={blocker.reset} onConfirm={blocker.proceed} />
+}
 
 export function SessionSettingsDialog({ conversation, open, onOpenChange, title = '会话设置' }: {
   conversation: Conversation['key']; open: boolean; onOpenChange: (open: boolean) => void; title?: string
@@ -38,9 +49,18 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
   const [confirmation, setConfirmation] = useState<Confirmation>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
-  const [receipt, setReceipt] = useState<'settings' | 'note'>()
+  const edited = useRef<Partial<Settings>>({})
+  const original = useRef<Partial<Settings>>({})
+  const [savedSettings, setSavedSettings] = useState<{ undo: Partial<Settings>; after: Settings }>()
+  const [savedNote, setSavedNote] = useState(false)
+  const [settingsError, setSettingsError] = useState<unknown>()
+  const [noteError, setNoteError] = useState<unknown>()
+  const [leaving, setLeaving] = useState(false)
+  const [discard, setDiscard] = useState(false)
+  const [immediate, setImmediate] = useState(false)
+  const posting = useRef(false)
   const noteInput = useRef<HTMLTextAreaElement>(null)
-  const denied = isAccessDenied(query.error) || isAccessDenied(error)
+  const denied = [query.error, error, settingsError, noteError].some(isAccessDenied)
   const snapshot = denied ? undefined : query.data
   const blocked = busy || query.isError
   const settings = snapshot && {
@@ -50,16 +70,60 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
     learning_enabled: draft.learning_enabled ?? snapshot.learning_enabled,
   }
 
-  async function save(action: 'settings' | 'note' | Confirmation) {
-    if (blocked || !settings || !snapshot) return
+  const dirtySettings = Object.keys(draft).length > 0
+  const dirtyNote = note.content !== (note.original ?? '')
+  const dirty = dirtySettings || dirtyNote
+  const gated = leaving || discard || blocked || !snapshot || Boolean(confirmation)
+  function requestClose() {
+    if (!busy && dirty && !denied) setDiscard(true)
+    else if (!busy) close()
+  }
+  function editSettings(change: Partial<Settings>) {
+    if (!snapshot) return
+    const keys = Object.keys(change) as (keyof Settings)[]
+    const baseline = Object.fromEntries(keys.map(key => [key, snapshot[key]]))
+    original.current = { ...baseline, ...original.current }
+    edited.current = { ...edited.current, ...change }
+    setDraft(edited.current)
+    setSettingsError(undefined)
+    setSavedSettings(undefined)
+    setImmediate(!('manual_prompt' in change))
+  }
+  function editNote(next: NoteDraft) {
+    setNote(next)
+    setNoteError(undefined)
+    setSavedNote(false)
+  }
+  useEffect(() => {
+    if (gated || !dirtySettings || settingsError) return
+    const timer = setTimeout(() => void save('settings', immediate), immediate ? 0 : EDIT_DELAY)
+    return () => clearTimeout(timer)
+  }, [gated, draft, settingsError, immediate])
+  useEffect(() => {
+    if (gated || !dirtyNote || !note.content.trim() || noteError) return
+    const timer = setTimeout(() => void save('note'), EDIT_DELAY)
+    return () => clearTimeout(timer)
+  }, [gated, note, noteError])
+
+  async function save(action: 'settings' | 'note' | Confirmation, switchesOnly = false) {
+    if (blocked || !settings || !snapshot || posting.current) return
+    posting.current = true
     const owner = client.getQueryCache().find({ queryKey })
     const current = () => owner?.isActive() && !isAccessDenied(owner.state.error)
     setBusy(true)
     setError(undefined)
-    setReceipt(undefined)
     try {
       if (action === 'settings') {
-        const result = await apiData<Snapshot>(`${path}/settings`, { ...jsonPost(settings), method: 'PUT' })
+        setSettingsError(undefined)
+        const undo = { ...original.current }
+        const sent = { ...settings }
+        if (switchesOnly) {
+          delete undo.manual_prompt
+          sent.manual_prompt = snapshot.manual_prompt
+          setImmediate(false)
+        }
+        const expected = { ...sent, ...undo }
+        const result = await apiData<Snapshot>(path + '/settings', { ...jsonPost({ ...sent, expected }), method: 'PUT' })
         if (!current()) return
         await client.cancelQueries({ queryKey })
         if (!current()) return
@@ -69,56 +133,81 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
             void client.invalidateQueries({ queryKey, refetchType: 'none' })
           }
         }
-        setDraft(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => settings[key as keyof Settings] !== value)))
-        setReceipt('settings')
+        edited.current = Object.fromEntries(Object.entries(edited.current).filter(([key, value]) => !(key in undo) || sent[key as keyof Settings] !== value))
+        original.current = Object.fromEntries(Object.keys(edited.current).map(name => [name, name in undo ? sent[name as keyof Settings] : original.current[name as keyof Settings]]))
+        setDraft(edited.current)
+        setSavedSettings({ undo, after: sent })
       } else {
+        setNoteError(undefined)
         if (action === 'note') {
-          const suffix = note.id == null ? 'notes' : `notes/${note.id}`
-          await apiData(`${path}/${suffix}`, { ...jsonPost({ content: note.content }), method: note.id == null ? 'POST' : 'PUT' })
-          setNote(current => current === note ? { content: '' } : current)
+          const suffix = note.id == null ? 'notes' : 'notes/' + note.id
+          const result = await apiData<{ id: number }>(path + '/' + suffix, {
+            ...jsonPost({ content: note.content, expected_content: note.original }), method: note.id == null ? 'POST' : 'PUT',
+          })
+          if (!current()) return
+          // Continue typing into the same row even when an initial POST finishes late.
+          setNote(latest => ({ ...latest, id: result.id, original: note.content.trim(),
+            content: latest === note ? note.content.trim() : latest.content }))
         } else if ('remove' in action) {
-          await apiData(`${path}/notes/${action.remove.id}`, { method: 'DELETE' })
+          await apiData(path + '/notes/' + action.remove.id, { method: 'DELETE' })
         } else {
-          await apiData(`${path}/notes/rollback`, jsonPost({ audit_id: action.restore.id }))
+          await apiData(path + '/notes/rollback', jsonPost({ audit_id: action.restore.id }))
         }
         if (!current()) return
-        setReceipt('note')
+        setSavedNote(true)
         await query.refetch()
       }
     } catch (failure) {
-      setError(failure)
+      if (action === 'settings') setSettingsError(failure)
+      else if (action === 'note') setNoteError(failure)
+      else setError(failure)
     } finally {
+      posting.current = false
       setConfirmation(undefined)
       setBusy(false)
     }
   }
 
-  return <Dialog open title={<span className="session-title" title={title}>{title}</span>} className="session-settings" dismissible={!busy} onOpenChange={close}
-    headerAction={<IconButton icon="close" className="session-close" label="关闭会话设置" disabled={busy} onClick={close} />}>
+  return <Dialog open title={<span className="session-title" title={title}>{title}</span>} className="session-settings" dismissible={!busy} onOpenChange={requestClose}
+    headerAction={<IconButton icon="close" className="session-close" label="关闭会话设置" disabled={busy} onClick={requestClose} />}>
     <Stack>
       {error != null && <NoticeSurface tone="danger">{queryErrorMessage(error)}</NoticeSurface>}
       {query.error && <NoticeSurface tone="danger"><Inline>{queryErrorMessage(query.error)}
         {!denied && <Button loading={query.isFetching} onClick={() => void query.refetch()}>重试</Button>}
       </Inline></NoticeSurface>}
+      {denied && !query.error && !error && <NoticeSurface tone="danger">{queryErrorMessage(settingsError ?? noteError)}</NoticeSurface>}
       {query.isPending && <p role="status">正在读取会话设置…</p>}
       {snapshot && settings && <>
+        <NavigationGuard dirty={dirty} busy={busy} onBlock={setLeaving} />
+        <p role="status">{busy ? '正在保存本会话修改…' : '会话开关立即保存，文字暂停输入后自动保存。'}</p>
+        <ConfirmDialog open={discard} danger title="放弃本会话未保存的修改？"
+          message="已保存的设置和注意事项会保留，尚未保存的内容将丢弃。"
+          confirmLabel="放弃并关闭" cancelLabel="继续编辑" onCancel={() => setDiscard(false)} onConfirm={close} />
         <form className="ui-stack" onSubmit={event => { event.preventDefault(); void save('settings') }}>
           <Field className="session-toggle" label="启用自动回复">
-            <Switch checked={settings.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} />
+            <Switch checked={settings.enabled} onChange={event => editSettings({ enabled: event.target.checked })} />
           </Field>
           <Field className="session-toggle" label="允许学习表达与黑话" description="关闭后不会从本会话学习新的表达方式和黑话。">
-            <Switch checked={settings.learning_enabled} onChange={event => setDraft({ ...draft, learning_enabled: event.target.checked })} />
+            <Switch checked={settings.learning_enabled} onChange={event => editSettings({ learning_enabled: event.target.checked })} />
           </Field>
-          <Field className="session-toggle" label="禁止 Bot 修改注意事项">
-            <Switch checked={settings.notes_locked} onChange={event => setDraft({ ...draft, notes_locked: event.target.checked })} />
+          <Field className="session-toggle" label="允许助手自动更新注意事项" description="关闭后原有笔记仍可读取，你仍可手动编辑。固定规则始终只能由你修改。">
+            <Switch checked={!settings.notes_locked} onChange={event => editSettings({ notes_locked: !event.target.checked })} />
           </Field>
-          <Field label="人工固定提示词">
+          <Field label="人工固定提示词" description="你为本会话指定的固定规则，优先于注意事项。">
             <Textarea rows={3} value={settings.manual_prompt} maxLength={1500}
-              onChange={event => setDraft({ ...draft, manual_prompt: event.target.value })} />
+              onChange={event => editSettings({ manual_prompt: event.target.value })} />
           </Field>
           <Inline justify="end">
-            {receipt === 'settings' && <span role="status">会话设置已保存。</span>}
-            <Button type="submit" variant="primary" disabled={blocked}>保存设置</Button>
+            {settingsError != null && <p role="alert">{queryErrorMessage(settingsError)} 草稿已保留。</p>}
+            {savedSettings && !dirtySettings && (Object.keys(savedSettings.undo) as (keyof Settings)[]).every(key => settings[key] === savedSettings.after[key]) && <>
+              <span role="status">会话设置已保存。</span>
+              <Button type="button" disabled={blocked} onClick={() => editSettings(savedSettings.undo)}>撤销设置修改</Button>
+            </>}
+            {dirtySettings && <Button type="button" disabled={busy} onClick={() => {
+              edited.current = {}; original.current = {}; setDraft({}); setSettingsError(undefined); setSavedSettings(undefined)
+              void query.refetch()
+            }}>放弃会话设置草稿</Button>}
+            <Button type="submit" variant="primary" disabled={blocked || !dirtySettings}>保存设置</Button>
           </Inline>
         </form>
         {conversation.platform === 'qq' && conversation.kind === 'group' && <GroupModeration
@@ -136,13 +225,14 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
             }
           }} />}
         <h3>会话注意事项</h3>
+        <p>这些笔记会随本会话提供给助手，不能覆盖固定规则。可以在修改历史中撤销。</p>
         {!snapshot.notes.length && <p className="session-empty">暂无会话注意事项</p>}
         {!!snapshot.notes.length && <ul>{snapshot.notes.map(item => <ListRow key={item.id}>
           <p>{item.content}</p>
           <Inline gap="xs" justify="end">
             <Badge>{item.source === 'bot' ? 'Bot' : '维护者'}</Badge>
             <IconButton icon="edit" label={`编辑注意事项 ${item.id}`} disabled={blocked || Boolean(note.content) || note.id != null}
-              onClick={() => { setNote({ id: item.id, content: item.content }); noteInput.current?.focus() }} />
+              onClick={() => { editNote({ id: item.id, content: item.content, original: item.content }); noteInput.current?.focus() }} />
             <IconButton icon="trash" variant="danger" label={`移除注意事项 ${item.id}`} disabled={blocked || note.id === item.id}
               onClick={() => setConfirmation({ remove: item })} />
           </Inline>
@@ -150,14 +240,16 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
         <form className="ui-stack" onSubmit={event => { event.preventDefault(); void save('note') }}>
           <Field label={note.id == null ? '新增注意事项' : '编辑注意事项'}>
             <Textarea ref={noteInput} rows={3} value={note.content} maxLength={200} required
-              onChange={event => setNote({ ...note, content: event.target.value })} />
+              onChange={event => editNote({ ...note, content: event.target.value })} />
           </Field>
           <Inline justify="end">
-            {receipt === 'note' && <span role="status">会话注意事项已更新。</span>}
-            {(note.id != null || note.content) && <Button disabled={busy} onClick={() => setNote({ content: '' })}>
-              {note.id != null ? '取消编辑' : '清空草稿'}
+            {noteError != null && <p role="alert">{queryErrorMessage(noteError)} 草稿已保留。</p>}
+            {dirtyNote && !note.content.trim() && <p role="alert">注意事项不能为空。删除现有笔记请使用移除按钮。</p>}
+            {savedNote && !dirtyNote && <span role="status">会话注意事项已更新。{note.id != null && '点击「完成编辑」后可在下方「修改历史」中恢复。'}</span>}
+            {(note.id != null || note.content) && <Button disabled={busy} type="button" onClick={() => editNote({ content: '' })}>
+              {note.id != null ? dirtyNote || !savedNote ? '取消编辑' : '完成编辑' : '清空草稿'}
             </Button>}
-            <Button type="submit" disabled={blocked || !note.content.trim()}>保存注意事项</Button>
+            <Button type="submit" disabled={blocked || !dirtyNote || !note.content.trim()}>保存注意事项</Button>
           </Inline>
         </form>
         <Disclosure summary="修改历史">

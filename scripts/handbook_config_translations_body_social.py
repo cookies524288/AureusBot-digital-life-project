@@ -771,7 +771,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_selection_enabled.title": "Emoji selection for replies",
     "heartbeat.qq_emoji_selection_enabled.hint": (
-        "Allow selecting from sendable candidates when the reply plan requires an emoji."
+        "Select registered stickers. Disabling also prevents follow-ups, duels, "
+        "planned face repeats and image echoes. Collection and random reactions "
+        "remain independent."
     ),
     "heartbeat.qq_emoji_followup_enabled.title": "Send emoji after the text",
     "heartbeat.qq_emoji_followup_enabled.hint": (
@@ -821,13 +823,13 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_play_enabled.title": "Planned emoji duels and echoing",
     "heartbeat.qq_emoji_play_enabled.hint": (
-        "Allow the reply plan to echo once with an emoji, image, or short phrase when different "
-        "group members post similar content in succession."
+        "One confirmed planned play per group per two minutes. Non-text play "
+        "requires sticker selection. Faces also require native QQ actions."
     ),
     "heartbeat.qq_emoji_duel_enabled.title": "Random emoji duel",
     "heartbeat.qq_emoji_duel_enabled.hint": (
-        "When different group members post images in succession, occasionally respond with a "
-        "similar registered emoji."
+        "Randomly respond with a registered sticker after different members send "
+        "images. Requires sticker selection."
     ),
     "heartbeat.qq_emoji_duel_threshold.title": "Participants required for random emoji duel",
     "heartbeat.qq_emoji_duel_threshold.hint": (
@@ -845,8 +847,8 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_reaction_enabled.title": "Random native emoji reactions",
     "heartbeat.qq_reaction_enabled.hint": (
-        "React with an emoji to other group members' original messages in approved group chats "
-        "only; do not send text."
+        "Requires native QQ actions and a nonempty face list. React to other group "
+        "members without a text reply."
     ),
     "heartbeat.qq_reaction_probability.title": "Emoji-reaction probability for ordinary messages",
     "heartbeat.qq_reaction_probability.hint": (

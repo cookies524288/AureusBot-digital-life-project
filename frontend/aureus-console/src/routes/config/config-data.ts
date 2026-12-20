@@ -5,6 +5,8 @@ import type { components } from '../../lib/generated/api-types'
 import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 import { configSections } from './fields'
 import { qqGroups } from './qq-fields'
+import { modes } from './value-modes'
+import { parseRows, structuredLabels } from './structured-values'
 
 export type SchemaNode = components['schemas']['RuntimeSchemaNode']
 export type ConfigData = EndpointResponse<'GET /api/config'>
@@ -72,15 +74,45 @@ export function configFields(data: ConfigData, full = false, platform = false): 
   return fields.sort((left, right) => left.order - right.order)
 }
 
+const prerequisites: Record<string, string[]> = {
+  'vision.max_images_per_request': ['vision.enabled'],
+  'vision.image_max_side': ['vision.enabled', 'vision.max_images_per_request'],
+  'vision.background_description_limit': ['vision.background_descriptions'],
+  'indexing.batch_size': ['indexing.auto_build_enabled'],
+  'indexing.interval_seconds': ['indexing.auto_build_enabled'],
+  'exploration.enabled': ['interests.enabled'],
+  'body.night_tick_interval_seconds': ['body.sleep_enabled'],
+  'body.night_start_hour': ['body.sleep_enabled'],
+  'body.night_end_hour': ['body.sleep_enabled'],
+  'initiative.friend_min_affinity': ['initiative.allow_friends'],
+  'initiative.group_answer_window_hours': ['initiative.allow_groups'],
+  'initiative.group_silent_minutes': ['initiative.allow_groups'],
+  'initiative.group_cooldown_hours': ['initiative.allow_groups'],
+  'heartbeat.qq_repeat_text_enabled': ['heartbeat.qq_emoji_play_enabled'],
+  'style_guard.rules': ['style_guard.enabled'],
+  'style_guard.max_replace_per_rule': ['style_guard.enabled'],
+  'style_guard.clean_ai_tropes': ['style_guard.enabled'],
+  'style_guard.strip_markdown_in_casual_chat': ['style_guard.enabled'],
+  'style_guard.policy_error_patterns': ['style_guard.intercept_model_errors'],
+}
+
+export function dependencyKeys(field: ConfigField) {
+  return [...new Set([...(field.dependsOn ? [field.dependsOn] : []), ...(prerequisites[field.key] ?? [])])]
+}
+
 export function configDependencyReason(
   field: ConfigField, data: ConfigData | undefined, raw: Readonly<Record<string, string | boolean>>,
 ) {
-  const key = field.dependsOn
-  if (!key || !data) return undefined
-  const [section, name] = configPath(key)
-  if ((raw[key] ?? configSection(data.config, section)[name]) !== false) return undefined
-  const title = schemaFields(data.schema).find(([path]) => path === key)?.[1]['x-aureus-meta']?.title
-  return `需要先开启「${title ?? key}」。`
+  if (!data) return undefined
+  const reasons: string[] = []
+  for (const key of dependencyKeys(field)) {
+    const [section, name] = configPath(key)
+    const value: unknown = Object.hasOwn(raw, key) ? raw[key] : configSection(data.config, section)[name]
+    const title = schemaFields(data.schema).find(([path]) => path === key)?.[1]['x-aureus-meta']?.title ?? key
+    if (value === false) reasons.push(`需要先开启「${title}」。`)
+    if (value === 0 || value === '0') reasons.push(`需要先将「${title}」设为大于零。`)
+  }
+  return reasons.join('') || undefined
 }
 
 export function configFieldEffect(field: ConfigField) {
@@ -130,6 +162,7 @@ export function parseConfigValue(field: ConfigField, raw: string | boolean): { v
   }
   if (!text && field.canRestore && field.defaultValue === null) return { value: null }
   if (field.key === 'speech_rules.active' || field.key === 'qzone.bot_work_directory') return { value: text }
+  if (structuredLabels[field.key]) return parseRows(field.key, text)
   if (field.schema.type === 'object') {
     try {
       const value: unknown = JSON.parse(text)
@@ -157,6 +190,8 @@ export function parseConfigValue(field: ConfigField, raw: string | boolean): { v
   }
   if (!text) return { error: '请填写数字。' }
   const value = Number(text)
+  const minimum = modes[field.key]?.minimum
+  if (minimum && value > 0 && value < minimum) return { error: `请填写 0 或 ${minimum}–${field.schema.maximum}。` }
   const schema = field.schema
   if (!Number.isFinite(value) || (schema.type === 'integer' && !Number.isInteger(value)) ||
       (schema.minimum !== undefined && value < schema.minimum) || (schema.maximum !== undefined && value > schema.maximum) ||

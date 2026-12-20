@@ -1,0 +1,90 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test, vi } from 'vitest'
+import { configDependencyReason, parseConfigValue, type ConfigData, type ConfigField } from './config-data'
+import { FieldControl, FieldHelp, modelRequirement } from './settings-controls'
+import { encodeRows, type SettingsRow } from './structured-values'
+import { automaticKeys, editDraft, emptyDraft, removeFields } from './runtime-draft'
+import { modes, numericHint } from './value-modes'
+import type { ModelsView } from '../models/models-data'
+
+function setting(key: string, original: unknown = 45) {
+  const [section, field] = key.split('.')
+  return { key, section, field, title: '测试项', schema: { type: 'number', minimum: 0, maximum: 3600 },
+    original, defaultValue: 45, canRestore: true } as ConfigField
+}
+
+test('Help is a separate non-submitting button even with the setting disabled', () => {
+  const onChange = vi.fn()
+  const field = { ...setting('vision.enabled', true), schema: { type: 'boolean' } }
+  const markup = renderToStaticMarkup(<form><FieldControl field={field} raw={undefined} isQQ={false} dependencyReason="已关闭" onChange={onChange} />
+    <FieldHelp id="test-help" title="测试项">帮助信息</FieldHelp></form>)
+  expect(markup).toMatch(/disabled=""[^>]*checked=""/)
+  expect(markup).toMatch(/<button[^>]*aria-label="查看测试项帮助"[^>]*type="button"/)
+  expect(markup).toContain('aria-controls="test-help"')
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+test('Multiple prerequisites use the parent draft and distinguish a missing runtime model', () => {
+  const field = setting('vision.image_max_side')
+  const data = { config: { vision: { enabled: false, max_images_per_request: 0 } }, schema: {}, exists: true, readonly: [],
+    no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 } as ConfigData
+  expect(configDependencyReason(field, data, {})).toContain('先开启')
+  expect(configDependencyReason(field, data, { 'vision.enabled': true })).toContain('大于零')
+  expect(configDependencyReason(field, data, { 'vision.enabled': true, 'vision.max_images_per_request': '1' })).toBeUndefined()
+  expect(modelRequirement('exploration.enabled')).toContain('未知')
+  expect(modelRequirement('exploration.enabled', { applied_organs: [] } as unknown as ModelsView)).toContain('不可用')
+})
+
+test('Special numeric modes keep canonical values and validate non-contiguous ranges', () => {
+  for (const [key, options] of Object.entries(modes)) {
+    const field = { ...setting(key), schema: { type: 'number', minimum: -1, maximum: 3600 }, defaultValue: null }
+    for (const raw of Object.keys(options.labels)) expect(parseConfigValue(field, raw).value).toEqual(raw ? Number(raw) : null)
+    if (options.minimum) expect(parseConfigValue(field, String(options.minimum / 2)).error).toBeTruthy()
+    if (options.minimum === 30) {
+      for (const value of [0, 30, 65.025, 3600]) expect(parseConfigValue(field, String(value)).value).toBe(value)
+      for (const value of [1, 29, 29.999, 3601]) expect(parseConfigValue(field, String(value)).error).toBeTruthy()
+      expect(numericHint(field, '65.025')).toContain('分钟')
+    }
+  }
+})
+
+test.each<[string, SettingsRow[]]>([
+  ['style_guard.policy_error_patterns', [String.raw`(?i)\btest\b`]],
+  ['style_guard.rules', [{ name: '保留', pattern: '(.)', replacement: String.raw`\1`, enabled: false }]],
+  ['speech_rules.groups', [{ name: '第一组', rules: [{ text: '短句', enabled: false }], casual: false }]],
+  ['speech_rules.bindings', [{ scope: 'qzone', group: '第一组' }]],
+  ['chinese_typo.blacklist', ['多字词', '字']],
+  ['qzone.allowed_friend_account_ids', ['12345678901234567890']],
+])('Round trip %s without a raw JSON editor', (key, rows) => {
+  const field = setting(key)
+  const raw = encodeRows(key, rows)
+  const markup = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
+    <FieldControl field={field} raw={raw} isQQ={false} onChange={vi.fn()} />
+  </QueryClientProvider>)
+  expect(markup).toContain('添加')
+  expect(markup).toContain('上移')
+  expect(parseConfigValue(field, raw).value).toEqual(key === 'speech_rules.bindings' ? { qzone: '第一组' } : rows)
+})
+
+test('Incomplete or duplicate entries are retained as erroneous drafts', () => {
+  const field = setting('speech_rules.bindings')
+  const rows = [{ scope: 'qzone', group: '甲' }, { scope: 'qzone', group: '乙' }]
+  expect(parseConfigValue(field, encodeRows(field.key, rows)).error).toContain('第 2 项')
+  expect(parseConfigValue(setting('qzone.allowed_friend_account_ids'), '["01"]').error).toContain('第 1 项')
+})
+
+test('A disabled invalid draft is recoverable and cannot block the parent write', () => {
+  const parent = { ...setting('vision.enabled', true), schema: { type: 'boolean' } }
+  const child = setting('vision.max_images_per_request', 7)
+  const fields = [parent, child]
+  const data = { config: { vision: { enabled: true, max_images_per_request: 7 } }, schema: {},
+    exists: true, readonly: [], no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
+  const draft = editDraft(emptyDraft(), [[child, '-2'], [parent, false]])
+  expect(automaticKeys(fields, draft, data)).toEqual([parent.key])
+  expect(draft.errors[child.key]).toBeTruthy()
+  const recovered = editDraft(removeFields(draft, [child.key]), [[parent, true]])
+  expect(recovered.errors).toEqual({})
+  expect(recovered.raw).toEqual({})
+  expect(child.original).toBe(7)
+})

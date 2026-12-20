@@ -1,0 +1,164 @@
+import { useRef, useState, type ReactNode } from 'react'
+
+import { Badge, Button, Input, Select, Stack, Switch, Textarea } from '../../ui'
+import type { ModelsView } from '../models/models-data'
+import { configDependencyReason, configDisplayValue, configFieldEffect, configSection, dependencyKeys, type ConfigData, type ConfigField } from './config-data'
+import { GroupSelect, StructuredEditor } from './structured-editor'
+import { structuredLabels, type Group } from './structured-values'
+import { modes, numericHint } from './value-modes'
+import { TimeZoneControl } from './time-zone-control'
+import { planningControl, replyExample } from './reply-behavior'
+import { activityDescription } from './activity-settings'
+
+export const fieldId = (key: string) => `config-setting-${key}`
+
+export function FieldHelp({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  function close() { setOpen(false); trigger.current?.focus() }
+  return <span className="config-help" onKeyDown={event => {
+    if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close() }
+  }}>
+    <Button ref={trigger} type="button" size="sm" variant="ghost" aria-label={`查看${title}帮助`}
+      aria-controls={id} aria-expanded={open} onClick={() => open ? close() : setOpen(true)}>帮助</Button>
+    <span hidden={!open} id={id}>
+      {children}
+      <Button type="button" size="sm" onClick={close}>收起帮助</Button>
+    </span>
+  </span>
+}
+
+export function FieldControl({ field, raw, onChange, error, dependencyReason, groups = [] }: {
+  field: ConfigField; raw: string | boolean | undefined; onChange: (raw: string | boolean) => void
+  isQQ: boolean; error?: string; dependencyReason?: string; groups?: Group[]
+}) {
+  const id = fieldId(field.key)
+  const attributes = { id: field.readonly ? undefined : id, 'aria-label': field.title,
+    'aria-describedby': [`${id}-hint`, error && `${id}-error`, dependencyReason && `${id}-dependency`].filter(Boolean).join(' '),
+    'aria-invalid': error ? true : undefined, disabled: field.readonly || Boolean(dependencyReason) }
+  if (field.schema.type === 'boolean') {
+    return <Switch {...attributes} checked={typeof raw === 'boolean' ? raw : field.original === true}
+      onChange={event => onChange(event.target.checked)} />
+  }
+  const value = String(raw ?? field.original ?? '')
+  if (field.key === 'time.timezone') return <TimeZoneControl value={value} onChange={onChange} attributes={attributes} />
+  if (field.key === 'speech_rules.active') return <GroupSelect id={attributes.id} groups={groups} value={value}
+    onChange={onChange} disabled={attributes.disabled} />
+  const choices = field.schema.enum ?? (field.schema.const !== undefined ? [field.schema.const] : undefined)
+  if (choices) return <Select {...attributes} value={value} onChange={event => onChange(event.target.value)}>
+    {choices.map(choice => <option key={choice} value={choice}>{field.choiceLabels?.[choice] ?? choice}</option>)}
+  </Select>
+  if (structuredLabels[field.key]) return <StructuredEditor name={field.key} raw={String(raw ?? JSON.stringify(field.original))}
+    onChange={onChange} groups={groups} id={attributes.id} disabled={attributes.disabled} />
+  if (['array', 'object'].includes(field.schema.type ?? '') && field.key !== 'heartbeat.qq_reaction_allowed_ids') {
+    return <Textarea {...attributes} rows={4} value={String(raw ?? JSON.stringify(field.original ?? [], null, 2))}
+      onChange={event => onChange(event.target.value)} />
+  }
+  const numeric = field.schema.type === 'integer' || field.schema.type === 'number'
+  const options = modes[field.key]
+  const input = <Input {...attributes} type={numeric ? 'number' : 'text'} step={field.schema.type === 'integer' ? 1 : 'any'}
+    min={field.schema.minimum ?? field.schema.exclusiveMinimum} max={field.schema.maximum ?? field.schema.exclusiveMaximum}
+    value={raw === undefined && Array.isArray(field.original) ? field.original.join(', ') : value}
+    onChange={event => onChange(event.target.value)} />
+  if (!numeric) return input
+  return <Stack gap="xs">
+    {input}
+    {options && <div className="config-modes">{Object.entries(options.labels).map(([stored, label]) =>
+      <Button type="button" size="sm" key={stored} disabled={attributes.disabled} aria-pressed={stored === value}
+        onClick={() => onChange(stored)}>{label}</Button>)}</div>}
+    <small>{numericHint(field, value)}</small>
+  </Stack>
+}
+
+const inlineHints: Record<string, string> = {
+  'style_guard.rules': '按顺序匹配并替换回复内容。停用单条规则可以保留原文，替换为空会移除匹配内容。',
+  'style_guard.policy_error_patterns': '使用 Python 正则表达式识别上游错误。保留原始反斜杠，无需额外转义。',
+  'speech_rules.groups': '回复时只加入启用的规则。每组最多 20 条，按显示顺序使用。',
+  'speech_rules.bindings': '会话绑定优先于全局组。移除绑定后使用全局组。',
+  'chinese_typo.blacklist': '逐字保护。输入“北京”，其他词里的“北”和“京”也不会被替换。',
+  'qzone.allowed_friend_account_ids': '限制可互动的好友，不限制发帖读者。不限账号时，所有好友都在范围内。',
+}
+
+export function modelRequirement(key: string, models?: ModelsView) {
+  const names: Record<string, string[]> = {
+    'exploration.enabled': ['summarizer'],
+    'indexing.auto_build_enabled': ['text_embedding', 'image_embedding'],
+  }
+  const required = names[key]
+  if (!required) return
+  if (!models?.applied_organs) return '运行模型状态未知，暂时无法确认是否可用。'
+  if (!required.some(name => models.applied_organs?.includes(name))) return '当前没有已接管的适用模型，暂不可用。'
+  return '已有适用模型接管。'
+}
+
+interface RenderContext {
+  data?: ConfigData
+  fields: ConfigField[]
+  draft: { pending?: string[]; raw: Record<string, string | boolean>; errors: Record<string, string>; values: Record<string, unknown> }
+  updateField: (field: ConfigField, raw: string | boolean) => void
+  updateFields: (entries: [ConfigField, string | boolean][]) => void
+  discardField: (field: ConfigField) => void
+  setRestoreTarget: (field: ConfigField) => void
+  locate: (field: ConfigField) => void
+  models?: ModelsView
+}
+
+export function renderControls({ data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, locate, models }: RenderContext) {
+  function row(field: ConfigField, full: boolean) {
+    const id = fieldId(field.key)
+    const isQQ = field.tab === 'qq'
+    const effect = configFieldEffect(field)
+    const error = draft.errors[field.key]
+    const dependencyReason = configDependencyReason(field, data, draft.raw)
+    const parents = dependencyKeys(field).map(key => fields.find(item => item.key === key)).filter(item => !!item)
+    const pending = data?.pending_runtime
+    const parentPending = pending && parents.some(parent => Object.hasOwn(pending, parent.key))
+    const active = pending && Object.hasOwn(pending, field.key)
+    const model = modelRequirement(field.key, models)
+    const groups = (draft.values['speech_rules.groups'] ?? (data && configSection(data.config, 'speech_rules').groups) ?? []) as Group[]
+    const hint = inlineHints[field.key] ?? field.hint
+    const example = replyExample(field.key, fields, draft.values)
+    const activity = data && activityDescription(field.key, data, draft.values, models)
+    const warning = data?.retention_warnings?.[field.key]
+    return <div key={field.key} className={`qq-setting-row${full || isQQ ? ' cfg-field' : ''}`}>
+      <div className="qq-setting-name">
+        <label htmlFor={field.readonly ? undefined : id}>{field.title}</label>{' '}
+        <Badge>{effect}</Badge>{' '}
+        <FieldHelp id={`${id}-help`} title={field.title}>
+          {hint} {field.readonlyReason ?? (field.readonly ? '此项只读。' : `适用于服务器，${effect}。停用前提不会清除已保存的值。`)}
+          {field.key === 'heartbeat.reply_review_window_seconds' && '例如设置 60 秒，首次回复结果返回超过一分钟再被驳回时，就不再继续重试。'}
+          {field.canRestore && '可恢复默认值。'}
+        </FieldHelp>
+        <p id={`${id}-hint`}>{hint} {field.readonlyReason} {warning}</p>
+        {example && <p>{example}</p>}
+        {activity && <p>{activity}</p>}
+        {model && <p>{model} <a href="/organs">查看模型分工</a></p>}
+        {parentPending && <p>前提有待重启的更改。当前运行仍使用原值。</p>}
+        {parents.map(parent => <Button key={parent.key} type="button" size="sm" onClick={() => locate(parent)}>
+          查看{parent.title}</Button>)}
+        <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
+      </div>
+      <div className={`qq-setting-control${full && isQQ ? ' cfg-control' : ''}`}>
+        {field.key === 'heartbeat.chat_meme_glossary'
+          ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
+          : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
+            <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
+          : field.readonly ? <div id={id} tabIndex={-1}>
+            <FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
+          : planningControl(field, id, fields, draft.values, models, updateFields) ?? <FieldControl field={field} groups={groups} raw={draft.raw[field.key]} isQQ={isQQ} error={error} dependencyReason={dependencyReason}
+            onChange={raw => updateField(field, raw)} />}
+        {active && <details className="config-pending">
+          <summary>待重启，查看差异</summary>
+          <p>当前运行值为 {configDisplayValue(field, pending[field.key])}</p>
+          <p>已保存值为 {configDisplayValue(field, field.original)}</p>
+        </details>}
+        {dependencyReason && <p id={`${id}-dependency`}>{dependencyReason}</p>}
+        {error && <p id={`${id}-error`} role="alert">{error}</p>}
+        {Object.hasOwn(draft.raw, field.key) && <Button type="button" size="sm" onClick={() => discardField(field)}>放弃本项修改</Button>}
+        {field.canRestore && <Button size="sm" className={isQQ ? 'qq-setting-restore' : undefined}
+          type="button" disabled={Boolean(dependencyReason || draft.pending)} aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</Button>}
+      </div>
+    </div>
+  }
+  return { renderField: (field: ConfigField) => row(field, false), renderFullField: (field: ConfigField) => row(field, true) }
+}

@@ -70,21 +70,20 @@ def test_full_config_qq_workflow_preserves_save_and_challenge(
     ):
         _navigate(browser, "/config")
         _form(browser, GOOD)
-        _evaluate(browser, "await wait(() => button('心跳与回复'), '登录后设置分区');")
+        _evaluate(browser, "await wait(() => button('聊天与回复'), '登录后设置分区');")
         _navigate(browser, "/config?focus=qq", location="/config")
         _evaluate(
             browser,
             """
-await wait(() => text('该设置已移至收件箱的平台设置'), '旧 QQ 深链迁移提示');
-if (location.search !== '?focus=qq') throw Error('深链参数未保留');
-if (button('QQ 设置') || document.querySelector('.qq-settings-save')) throw Error('QQ 分区重复');
+await wait(() => location.pathname === '/inbox' && heading('QQ 设置'), '旧 QQ 深链迁移');
+if (document.querySelector('.full-config-settings')) throw Error('QQ 分区重复');
 """,
         )
         _navigate(browser, "/config?focus=heartbeat.split_reply_enabled", location="/config")
         _evaluate(
             browser,
             """
-await wait(() => button('心跳与回复')?.getAttribute('aria-current') === 'true'
+await wait(() => button('聊天与回复')?.getAttribute('aria-current') === 'true'
   && document.activeElement?.getAttribute('aria-label') === '分条回复', '深链选中并定位字段');
 """,
         )
@@ -150,19 +149,19 @@ return {open:summary.parentElement.open,marker:getComputedStyle(summary).listSty
         assert side == (body if width < 821 else 220)
         assert fixture.config_writes == []
         settings_value(browser, "分条回复", False)
-        activate_settings(browser, "表情与斗图")
+        activate_settings(browser, "图片与表情")
         settings_value(browser, "正文后补发表情", True)
         assert browser.evaluate("document.querySelector('[aria-label=\"正文后补发表情\"]').checked")
-        activate_settings(browser, "保存")
         _evaluate(
             browser, "await wait(() => text('配置已保存') && text('未保存 0 项'), '跨分区保存');"
         )
         assert fixture.service is not None
         current = fixture.service.view_runtime()["config"]
         assert current["heartbeat"]["split_reply_enabled"] is False
-        assert fixture.config_writes[-1][1]["changes"] == {
-            "heartbeat": {"split_reply_enabled": False, "qq_emoji_followup_enabled": True},
-        }
+        assert [body["changes"] for _, body in fixture.config_writes] == [
+            {"heartbeat": {"split_reply_enabled": False}},
+            {"heartbeat": {"qq_emoji_followup_enabled": True}},
+        ]
         assert current["qq"]["enabled"] is True
         assert current["heartbeat"]["qq_emoji_followup_enabled"] is True
         _evaluate(browser, "link('/inbox').click();")
@@ -194,10 +193,10 @@ return {last:rect(rows[rows.length-1]),footer:rect(footer),viewport:rect(route),
         assert fixture.folder_requests == 1
         settings_value(browser, "平台会话 QQ 头像", False)
         _evaluate(browser, "link('/config').click();")
-        activate_settings(browser, "表情与斗图")
+        activate_settings(browser, "图片与表情")
         assert browser.evaluate("!document.querySelector('.qq-settings-save')")
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 0
-        settings_value(browser, "正文后补发表情", False)
+        settings_value(browser, "补图匹配阈值", "1.8")
         activate_settings(browser, "放弃修改")
         _evaluate(
             browser,
@@ -209,7 +208,7 @@ confirm.click();
         )
         _evaluate(browser, "await wait(() => text('未保存 0 项'), '撤销表情草稿');")
         assert browser.evaluate("document.querySelector('[aria-label=\"正文后补发表情\"]').checked")
-        activate_settings(browser, "网页")
+        activate_settings(browser, "高级设置")
         settings_value(browser, "网页增量更新", False)
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 1
         assert browser.evaluate(
@@ -217,7 +216,8 @@ confirm.click();
             "!document.querySelector('#cf-search').form.querySelector('input[type=password]')"
         )
         settings_value(browser, "当前网页密码", GOOD)
-        activate_settings(browser, "保存")
+        activate_settings(browser, "核对后保存")
+        activate_settings(browser, "确认变更并保存")
         _evaluate(
             browser, "await wait(() => text('配置已保存') && text('未保存 0 项'), '受保护草稿');"
         )
@@ -237,7 +237,8 @@ confirm.click();
             "document.querySelector('[aria-label=\"平台会话 QQ 头像\"]').checked"
         )
         settings_value(browser, "当前网页密码", GOOD)
-        activate_settings(browser, "保存设置")
+        activate_settings(browser, "核对后保存")
+        activate_settings(browser, "确认变更并保存")
         # Saving clears the draft before the config readback unlocks the fieldset.
         _evaluate(
             browser,
@@ -258,12 +259,11 @@ await wait(() => text('未保存 1 项') &&
 """,
         )
         _evaluate(browser, "link('/config').click();")
-        activate_settings(browser, "表情与斗图")
+        activate_settings(browser, "图片与表情")
+        writes_before = len(fixture.config_writes)
         settings_value(browser, "正文后补发表情", False)
         assert browser.evaluate("document.querySelectorAll('input[type=password]').length") == 0
         assert browser.evaluate(f"{toolbar_password} === null")
-        writes_before = len(fixture.config_writes)
-        activate_settings(browser, "保存")
         _evaluate(
             browser,
             "await wait(() => text('配置已保存') && text('未保存 0 项'), '仅保存表情草稿');",
@@ -306,8 +306,8 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
         assert isinstance(command, str) and command.startswith("/aureus-link ")
         assert fixture.links is not None
         assert fixture.links.receive("123456", command, is_direct=True)
-        activate_settings(browser, "确认已发送")
-        _evaluate(browser, "await wait(() => text('已绑定 QQ 账号 123456'), '挑战确认');")
+        activate_settings(browser, "确认授予 QQ 123456 主人权限")
+        _evaluate(browser, "await wait(() => text('已授予主人权限 · QQ 123456'), '挑战确认');")
         assert browser.evaluate("!document.querySelector('.qq-settings-save').hidden")
 
 
@@ -353,7 +353,7 @@ def test_non_qq_fields_keep_original_dom(tmp_path: Path) -> None:
         _navigate(browser, "/config")
         _form(browser, GOOD)
         _evaluate(browser, "await wait(() => heading('设置'), '配置设置');")
-        activate_settings(browser, "心跳与回复")
+        activate_settings(browser, "聊天与回复")
         result = _evaluate(
             browser,
             """

@@ -1,6 +1,7 @@
 import { Icon } from '../../ui/icons/Icon'
 import { Badge, Button, ScrollEdge } from '../../ui'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { useConsoleLive } from '../../lib/console-live'
@@ -223,7 +224,8 @@ export default function InboxCandidate({ openPlatformSettings }: { openPlatformS
 }
 
 export function InboxBrowserCandidate() {
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  return settingsOpen ? <QQSettings onBack={() => setSettingsOpen(false)} />
-    : <InboxCandidate openPlatformSettings={() => setSettingsOpen(true)} />
+  const navigate = useNavigate()
+  const focus = useSearch({ strict: false, select: search => search.platformSetting })
+  return focus ? <QQSettings focusField={focus} onBack={() => void navigate({ to: '/inbox', search: {} })} />
+    : <InboxCandidate openPlatformSettings={() => void navigate({ to: '/inbox', search: { platformSetting: 'qq' } })} />
 }

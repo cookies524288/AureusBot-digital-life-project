@@ -536,7 +536,10 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     priority_preempt_background: Annotated[
         bool,
         meta_field(
-            "高优先级来信抢占后台思考", "提及或特别关心来信可取消后台思考。", "heartbeat", order=318
+            "高优先级来信抢占后台思考",
+            "点名或特别关心来信可取消后台思考，不会截断正在发送的分段。",
+            "heartbeat",
+            order=318,
         ),
     ] = True
     typing_hurry_on_new_message: Annotated[
@@ -564,16 +567,25 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         ),
     ] = True
     reply_review_escalate_at: Annotated[
-        int, meta_field("再审升级次数", "达到此次数后增加收敛提示。", "heartbeat", order=18)
+        int,
+        meta_field(
+            "第几次驳回时提醒简答或结束", "超过重新考虑次数上限时不会触发。", "heartbeat", order=18
+        ),
     ] = Field(default=2, ge=1, le=5)
     reply_review_max_vetoes: Annotated[
-        int, meta_field("再审上限", "达到上限后关闭本轮的再审标记。", "heartbeat", order=19)
+        int,
+        meta_field(
+            "最多重新考虑几次",
+            "驳回后可能再次调用规划和回复模型，增加费用和等待，也可能保持沉默。",
+            "heartbeat",
+            order=19,
+        ),
     ] = Field(default=3, ge=1, le=8)
     reply_review_window_seconds: Annotated[
         int,
         meta_field(
             "再审窗口（秒）",
-            "回复被驳回后，只在本轮开始后的这段时间内重新判断。时间越长，越有机会重试，也可能更晚回复。",
+            "从首次回复结果返回时计时，超时后不再重试。整轮思考时限从更早阶段开始。",
             "heartbeat",
             order=20,
         ),

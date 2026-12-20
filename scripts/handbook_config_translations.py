@@ -15,8 +15,11 @@ TRANSLATIONS: dict[str, str] = {
     "top.log_level.choice.INFO": "Info",
     "top.log_level.choice.WARNING": "Warning",
     "top.log_level.choice.ERROR": "Error",
-    "style_guard.enabled.title": "Enable Style Guard",
-    "style_guard.enabled.hint": "Use local rules to refine replies.",
+    "style_guard.enabled.title": "Clean up outgoing style",
+    "style_guard.enabled.hint": (
+        "Controls replacements, casual formatting and service-phrase removal "
+        "independently of model error detection."
+    ),
     "style_guard.strip_markdown_in_casual_chat.title": "Simplify Casual-Chat Formatting",
     "style_guard.strip_markdown_in_casual_chat.hint": (
         "Remove headings, bold text, and list markers from casual chat."
@@ -25,9 +28,11 @@ TRANSLATIONS: dict[str, str] = {
     "style_guard.clean_ai_tropes.hint": (
         "Remove excessive customer-service phrasing from casual conversation."
     ),
-    "style_guard.block_upstream_policy_errors.title": "Block Upstream Policy Errors",
-    "style_guard.block_upstream_policy_errors.hint": (
-        "Count a matched upstream error as a failed call."
+    "style_guard.intercept_model_errors.title": "Intercept upstream policy errors",
+    "style_guard.intercept_model_errors.hint": (
+        "Detect configured errors independently of cleanup for replies, outreach and "
+        "Qzone. Count detected model errors as failed calls and check again before "
+        "delivery."
     ),
     "section.style_guard": "Local style-guard settings applied before replies are sent.",
     "section.body": (
@@ -51,7 +56,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_selection_enabled.title": "Reply Emoji Selection",
     "heartbeat.qq_emoji_selection_enabled.hint": (
-        "Allow selecting from sendable candidates when the reply plan calls for an emoji."
+        "Select registered stickers. Disabling also prevents follow-ups, duels, "
+        "planned face repeats and image echoes. Collection and random reactions "
+        "remain independent."
     ),
     "heartbeat.qq_emoji_followup_enabled.title": "Send Emoji After the Main Reply",
     "heartbeat.qq_emoji_followup_enabled.hint": (
@@ -99,13 +106,13 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_play_enabled.title": "Planned Emoji Duels and Repetition",
     "heartbeat.qq_emoji_play_enabled.hint": (
-        "Allow a reply plan to echo a similar emoji, image, or short phrase when different group "
-        "members post similar content in succession."
+        "One confirmed planned play per group per two minutes. Non-text play "
+        "requires sticker selection. Faces also require native QQ actions."
     ),
     "heartbeat.qq_emoji_duel_enabled.title": "Random Emoji Duels",
     "heartbeat.qq_emoji_duel_enabled.hint": (
-        "When different group members post images in succession, occasionally respond with a "
-        "similar registered emoji."
+        "Randomly respond with a registered sticker after different members send "
+        "images. Requires sticker selection."
     ),
     "heartbeat.qq_emoji_duel_threshold.title": "Group Size for Random Emoji Duels",
     "heartbeat.qq_emoji_duel_threshold.hint": (
@@ -123,8 +130,8 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_reaction_enabled.title": "Random Native-Emoji Reactions",
     "heartbeat.qq_reaction_enabled.hint": (
-        "React with an emoji to other group members' original messages in authorized groups only; "
-        "do not send text."
+        "Requires native QQ actions and a nonempty face list. React to other group "
+        "members without a text reply."
     ),
     "heartbeat.qq_reaction_probability.title": "Ordinary-Message Reaction Probability",
     "heartbeat.qq_reaction_probability.hint": (
@@ -220,10 +227,13 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "style_guard.rules.title": "Style Replacement Rules",
     "style_guard.rules.hint": (
-        "Enter a JSON array of rules, each with name, pattern, replacement, and enabled."
+        "Apply enabled regular expressions in order, protecting code and links."
     ),
     "style_guard.policy_error_patterns.title": "Policy-Error Detection Patterns",
-    "style_guard.policy_error_patterns.hint": "Enter a JSON array of regular-expression strings.",
+    "style_guard.policy_error_patterns.hint": (
+        "Each regular expression is checked separately. An empty list matches "
+        "nothing."
+    ),
     "attention_drift.drift_level.choice.subtle": "Subtle Drift",
     "attention_drift.drift_level.choice.scattered": "Scattered Attention",
     "attention_drift.drift_level.choice.active": "Active Drift",
@@ -237,7 +247,8 @@ TRANSLATIONS: dict[str, str] = {
     "section.chinese_typo": "Offline Chinese typo experiment settings; disabled by default.",
     "chinese_typo.enabled.title": "Enable Chinese Typos",
     "chinese_typo.enabled.hint": (
-        "Occasionally include a correctable Chinese typo in ordinary QQ text replies."
+        "QQ text may contain typos. Follow-up, quote, recall or leaving the typo "
+        "depend on eligible weights. Zero eligible weight leaves the typo unchanged."
     ),
     "chinese_typo.error_rate.title": "Character Replacement Probability",
     "chinese_typo.error_rate.hint": (
@@ -258,10 +269,13 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "chinese_typo.correction_max_cjk.title": "Maximum Correction Length",
     "chinese_typo.correction_max_cjk.hint": (
-        "Attempt correction only on text containing no more than this many Chinese characters."
+        "Limit Chinese characters in the correction fragment, independently of the "
+        "original message length."
     ),
-    "chinese_typo.blacklist.title": "Protected-Word List",
-    "chinese_typo.blacklist.hint": "Enter a JSON array of protected words.",
+    "chinese_typo.blacklist.title": "Protected Chinese characters",
+    "chinese_typo.blacklist.hint": (
+        "Each character in a multi-character entry is protected separately."
+    ),
     "chinese_typo.weight_direct.title": "Direct Correction Weight",
     "chinese_typo.weight_direct.hint": "Relative probability of choosing direct correction.",
     "chinese_typo.weight_quote.title": "Quoted-Message Correction Weight",
@@ -289,7 +303,8 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "chinese_typo.disable_recall_in_private.title": "Disable Recall-Correction in Direct Messages",
     "chinese_typo.disable_recall_in_private.hint": (
-        "Keep other correction methods in ordinary direct messages, but disable recall and resend."
+        "Disable recall-and-resend in private chats. Recall also requires channel "
+        "support."
     ),
     "section.attention_drift": "Attention-drift intensity and anchor-policy settings.",
     "attention_drift.enabled.title": "Enable Attention Drift",
@@ -451,8 +466,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "qq.chat_actions_enabled.title": "QQ Native Chat Actions",
     "qq.chat_actions_enabled.hint": (
-        "Allow native actions in eligible sessions, such as stickers, images, pokes, or recall. "
-        "The platform may not confirm success."
+        "Allow faces, reactions, pokes, recall, assets, image resend, +1, profile "
+        "likes and opening private chats. Moderation requires an explicit per-group "
+        "grant and a live role. Disabling retains grants."
     ),
     "qq.poke_response_enabled.title": "Respond to Pokes",
     "qq.poke_response_enabled.hint": (
@@ -482,8 +498,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "qzone.post_enabled.title": "Allow Autonomous Posts and Deletions",
     "qzone.post_enabled.hint": (
-        "Share experiences or thoughts without individual approval. Deleting confirmed own posts "
-        "shares the same daily limit and cooldown."
+        "Public posts and deletion of confirmed own posts share one permission. "
+        "Deletion attempts are paced independently at 60 seconds and never consume "
+        "or refund a post. The friend filter does not set the audience."
     ),
     "qzone.bot_work_directory.title": "Bot Library Working Directory",
     "qzone.bot_work_directory.hint": (
@@ -503,13 +520,21 @@ TRANSLATIONS: dict[str, str] = {
         "Counts visits, not pages. Use -1 for unlimited visits or 0 to disable browsing."
     ),
     "qzone.max_posts_per_day.title": "Maximum Daily Posts",
-    "qzone.max_posts_per_day.hint": "Maximum number of Qzone posts per day.",
+    "qzone.max_posts_per_day.hint": (
+        "Count confirmed posts only. Zero prevents posting while deletion remains "
+        "available."
+    ),
     "qzone.max_comments_per_day.title": "Maximum Daily Comments",
-    "qzone.max_comments_per_day.hint": "Maximum number of Qzone comments per day.",
+    "qzone.max_comments_per_day.hint": (
+        "Comments and replies share this limit. Zero disables both."
+    ),
     "qzone.max_likes_per_day.title": "Maximum Daily Likes",
-    "qzone.max_likes_per_day.hint": "Maximum number of Qzone feed likes per day.",
-    "qzone.allowed_friend_account_ids.title": "Allowed Qzone Friend Accounts",
-    "qzone.allowed_friend_account_ids.hint": "Enter a JSON array of QQ account ID strings.",
+    "qzone.max_likes_per_day.hint": "Likes and unlikes share this limit. Zero disables both.",
+    "qzone.allowed_friend_account_ids.title": "Friends eligible for browsing and interaction",
+    "qzone.allowed_friend_account_ids.hint": (
+        "An empty list allows all otherwise eligible friends for browsing, likes, "
+        "comments and replies. It does not restrict the audience of new posts."
+    ),
     "section.feedback": "Feedback-statistics settings.",
     "feedback.enabled.title": "Enable Feedback Statistics",
     "feedback.enabled.hint": "Whether to evaluate outcomes using historical feedback.",

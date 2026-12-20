@@ -119,6 +119,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   return <section className="inbox-catalog" aria-labelledby="inbox-catalog-title">
     <header className="inbox-catalog-header ui-header-stitch">
       <h1 id="inbox-catalog-title" ref={heading} tabIndex={-1}>{titles[showing]}</h1>
+      {catalog && showing === 'desktop' && <Button onClick={openSettings}><Icon name="settings" />QQ 设置</Button>}
       {showing !== 'desktop' && <IconButton icon="home" label="返回平台桌面" onClick={() => enter('desktop')} />}
     </header>
     {query.isPending && <p role="status">正在读取平台会话…</p>}
@@ -128,7 +129,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
     {(missingSelection || selectionLost) && <p role="status">原来的平台会话已不存在，已返回平台桌面。</p>}
     {catalog && showing === 'desktop' && <>
       <div className="inbox-catalog-tiles">
-        <p>点击 QQ 进入会话，右键或长按打开设置。</p>
+        <p>点击 QQ 进入会话。可用「QQ 设置」按钮，也可右键或长按 QQ。</p>
         <Button type="button" aria-label="进入 QQ 会话" title="右键或长按打开平台设置" aria-description="右键或长按打开平台设置" onClick={platformClick}
           onPointerDown={event => {
             configured.current = false

@@ -88,7 +88,9 @@ class Fixture:
         self.expired_restore_result = None
         self.expire_restore_field = field
         yield
-        assert self.config_writes[start:] == [(RESTORE_FIELD, {"field": field})]
+        assert len(self.config_writes) == start + 1
+        endpoint, body = self.config_writes[start]
+        assert endpoint == RESTORE_FIELD and body["field"] == field and field in body["expected"]
         assert self.expire_restore_field is None
         assert self.expired_restore_result == (1, 401)
         assert settings.read_bytes() == before
@@ -279,14 +281,14 @@ def app_fixture(
 
     @app.middleware("http")
     async def synthetic_session(request: Request, call_next):
-        if request.url.path.startswith("/api/config") and request.method != "GET":
+        if request.url.path.startswith("/api/config") and request.method != "GET" and not request.url.path.endswith("/preview"):
             body = await request.json()
             fixture.config_writes.append((request.url.path, body))
             if (
                 fixture.expire_restore_field is not None
                 and request.method == "POST"
                 and request.url.path == RESTORE_FIELD
-                and body == {"field": fixture.expire_restore_field}
+                and body.get("field") == fixture.expire_restore_field
             ):
                 fixture.expire_restore_field = None
                 revoked = await asyncio.to_thread(sessions.revoke_all)
@@ -495,7 +497,7 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             open_settings(browser, width)
             _evaluate(
                 browser,
-                "await wait(() => text('未保存 0 项') && text('启用 QQ 通道'), 'real config');",
+                "await wait(() => text('未保存 0 项') && text('连接与账号'), 'real config');",
             )
             assert browser.evaluate("location.pathname") == "/inbox"
             assert fixture.folder_requests == 0
@@ -512,29 +514,32 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 == "随机贴表情白名单"
             )
             settings_value(browser, "戳一戳冷却（秒）", "42")
+            _evaluate(browser, "await wait(() => text('配置已保存') && text('未保存 0 项'), '自动保存数字');")
+            assert fixture.config_writes[-1][1]["changes"] == {"qq": {"poke_cooldown_seconds": 42}}
             settings_value(browser, "平台会话 QQ 头像", False)
             settings_value(browser, "随机贴表情白名单", "01")
             _evaluate(browser, "await wait(() => text('每个表情 ID 须为'), 'ID validation');")
             assert browser.evaluate(
-                "[...document.querySelectorAll('button')].find(node=>node.textContent==='保存设置').disabled"
+                "[...document.querySelectorAll('button')].find(node=>node.textContent==='核对后保存').disabled"
             )
             settings_value(browser, "随机贴表情白名单", "76, 65")
             settings_value(browser, "当前网页密码", "synthetic-wrong-password")
-            activate(browser, "保存设置")
+            activate(browser, "核对后保存")
+            activate(browser, "确认变更并保存")
             _evaluate(
                 browser,
                 "await wait(() => text('密码不对。'), 'wrong-password remains operation error');",
             )
             assert browser.evaluate("!!document.querySelector('.qq-settings-fields')")
             settings_value(browser, "当前网页密码", GOOD)
-            activate(browser, "保存设置")
+            activate(browser, "核对后保存")
+            activate(browser, "确认变更并保存")
             _evaluate(
                 browser,
-                "await wait(() => text('配置已保存（改了 3 项）') && text('未保存 0 项'),"
+                "await wait(() => text('配置已保存（改了 2 项）') && text('未保存 0 项'),"
                 "'cross-section save');",
             )
             assert fixture.config_writes[-1][1]["changes"] == {
-                "qq": {"poke_cooldown_seconds": 42},
                 "heartbeat": {
                     "qq_reaction_allowed_ids": ["76", "65"],
                 },
@@ -577,10 +582,10 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 == command
             )
             assert fixture.links.receive("123456", command, is_direct=True)
-            activate(browser, "确认已发送")
+            activate(browser, "确认授予 QQ 123456 主人权限")
             _evaluate(
                 browser,
-                "await wait(() => text('已绑定 QQ 账号 123456') && !document.querySelector("
+                "await wait(() => text('已授予主人权限 · QQ 123456') && !document.querySelector("
                 "'.qq-settings-link input[readonly]'), 'confirmed link');",
             )
             settings_value(browser, "本人的 QQ 号", "654321")
@@ -653,6 +658,7 @@ window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue:
                     browser,
                     "document.querySelector('button[aria-label=\"恢复戳一戳冷却（秒）默认值\"]').click();",
                 )
+                settings_value(browser, "当前网页密码", GOOD)
                 activate(browser, "确认恢复")
                 _evaluate(
                     browser,
@@ -817,7 +823,7 @@ return {first, interactive, skeleton, revealing, probe,
                 """
 const result = await wait(() => [...document.querySelectorAll('#cf-search-results [data-result]')]
   .find(node => node.querySelector('.cfg-path')?.textContent ===
-    '表情与斗图 · emoji · heartbeat.qq_emoji_followup_threshold' && !node.closest('[inert]')),
+    '图片与表情 · 发送频率与补图 · 高级 · heartbeat.qq_emoji_followup_threshold' && !node.closest('[inert]')),
   '补图匹配阈值搜索结果');
 result.click();
 await wait(() => document.activeElement?.getAttribute('aria-label') === '补图匹配阈值', '聚焦');
@@ -827,7 +833,6 @@ await wait(() => document.activeElement?.getAttribute('aria-label') === '补图�
                 "document.activeElement.getAttribute('aria-label') === '补图匹配阈值'"
             )
             settings_value(browser, "补图匹配阈值", "0.7")
-            activate(browser, "保存")
             _evaluate(
                 browser, "await wait(() => text('配置已保存（改了 1 项）'), 'threshold save');"
             )
@@ -837,7 +842,7 @@ await wait(() => document.activeElement?.getAttribute('aria-label') === '补图�
                 "heartbeat": {"qq_emoji_followup_threshold": 0.7}
             }
             _navigate(browser, "/config")
-            activate(browser, "表情与斗图")
+            activate(browser, "图片与表情")
             _evaluate(
                 browser,
                 "await wait(() => document.querySelector('[aria-label=\"补图匹配阈值\"]')"
@@ -848,7 +853,7 @@ await wait(() => document.activeElement?.getAttribute('aria-label') === '补图�
             (tmp_path / f"runtime-settings-{width}.png").write_bytes(
                 base64.b64decode(screenshot["data"])
             )
-            settings_value(browser, "补图匹配阈值", "0.8")
+            settings_value(browser, "补图匹配阈值", "1.8")
             _evaluate(
                 browser, "link('/overview').click(); await wait(() => heading('总览'), 'overview');"
             )
@@ -859,15 +864,15 @@ await wait(() => document.activeElement?.getAttribute('aria-label') === '补图�
                 browser,
                 """
 const tab = await wait(() => [...document.querySelectorAll('.config-sections button')]
-  .find(node => node.firstElementChild?.textContent === '表情与斗图' &&
+  .find(node => node.firstElementChild?.textContent === '图片与表情' &&
     node.querySelector('.count')?.textContent === '改了 1 项' && !node.closest('[inert]')),
-  '表情与斗图草稿分区');
+  '图片与表情草稿分区');
 tab.click();
 """,
             )
             assert (
                 browser.evaluate("document.querySelector('[aria-label=\"补图匹配阈值\"]').value")
-                == "0.8"
+                == "1.8"
             )
             writes = len(fixture.config_writes)
             activate(browser, "放弃修改")
@@ -889,28 +894,29 @@ confirm.click();
                 "'discard');",
             )
             assert len(fixture.config_writes) == writes
-            activate(browser, "通用")
+            activate(browser, "基础设置")
             settings_value(browser, "界面字体", "system")
             assert browser.evaluate("document.documentElement.dataset.font") == "system"
-            activate(browser, "恢复默认设置")
+            activate(browser, "高级设置")
+            activate(browser, "恢复全站普通偏好")
             _evaluate(
                 browser,
                 "await wait(() => document.querySelector('dialog[open]'), 'restore dialog');",
             )
             activate(browser, "取消")
             assert len(fixture.config_writes) == writes
-            activate(browser, "恢复默认设置")
+            activate(browser, "恢复全站普通偏好")
             _form(browser, GOOD)
             _evaluate(
                 browser,
-                "await wait(() => text('已恢复全部可恢复运行设置') && "
-                "document.documentElement.dataset.font === 'pixel', 'restore all');",
+                "await wait(() => text('已恢复核对过的设置') && "
+                "document.documentElement.dataset.font === 'system', 'restore all');",
             )
             config = fixture.service.view_runtime()["config"]
             assert config["heartbeat"]["qq_emoji_followup_threshold"] == 0.30
             assert config["log_level"] == "INFO"
             assert config["qq"]["account_id"] == "9000"
-            assert browser.evaluate("localStorage.getItem('aureus-font')") is None
+            assert browser.evaluate("localStorage.getItem('aureus-font')") == "system"
 
 
 @pytest.mark.parametrize("width", [375, 1280])
@@ -932,7 +938,7 @@ def test_runtime_config_login_returns_to_settings(
             browser,
             "await wait(() => location.pathname === '/config' && heading('设置'), '登录回到设置');",
         )
-        activate(browser, "通用")
+        activate(browser, "高级设置")
         with fixture.expire_on_restore("log_level"):
             _evaluate(
                 browser,
@@ -973,7 +979,7 @@ def test_qq_cooldowns_keep_legacy_value_and_save_and_restore_independently(
 
             def open_qq_settings() -> None:
                 _navigate(browser, "/config")
-                activate(browser, "表情与斗图")
+                activate(browser, "图片与表情")
 
             def check_values(followup: float, duel: float) -> None:
                 _evaluate(
@@ -994,21 +1000,19 @@ await wait(() => names.every((name, index) => {{
             _navigate(browser, "/auth?next=/config", location="/auth")
             _form(browser, GOOD)
             _wait_head(browser, "设置")
-            activate(browser, "表情与斗图")
+            activate(browser, "图片与表情")
             check_values(75, 75)
             for title, field, value, expected in (
                 (followup_title, followup_field, 30, (30, 75)),
                 (duel_title, duel_field, 210, (30, 210)),
             ):
                 settings_value(browser, title, str(value))
-                activate(browser, "保存")
                 _evaluate(
                     browser, "await wait(() => text('配置已保存（改了 1 项）'), 'cooldown save');"
                 )
-                assert fixture.config_writes[-1] == (
-                    "/api/config",
-                    {"changes": {"heartbeat": {field: value}}},
-                )
+                endpoint, change = fixture.config_writes[-1]
+                assert endpoint == "/api/config" and change["changes"] == {"heartbeat": {field: value}}
+                assert change["expected"] == {f"heartbeat.{field}": 75}
                 open_qq_settings()
                 check_values(*expected)
 
@@ -1022,10 +1026,9 @@ await wait(() => names.every((name, index) => {{
                     browser,
                     "await wait(() => text('已恢复默认，与当前运行值一致。'), 'restored');",
                 )
-                assert fixture.config_writes[-1] == (
-                    "/api/config/restore-default",
-                    {"field": f"heartbeat.{field}"},
-                )
+                endpoint, change = fixture.config_writes[-1]
+                assert endpoint == "/api/config/restore-default" and change["field"] == f"heartbeat.{field}"
+                assert change["expected"] == {f"heartbeat.{field}": 30 if field == followup_field else 210}
                 check_values(*expected)
                 open_qq_settings()
                 check_values(*expected)
@@ -1046,7 +1049,7 @@ const session = window.sessionTest = {
   snapshot: {enabled:true, manual_prompt:'', learning_enabled:false, notes_locked:false,
     notes:[{id:1,content:'原始注意事项',source:'user'}],
     audit:[{id:2,action:'update',before_content:'旧值',after_content:'新值'}]},
-  writes: [], hold:false, denied:false,
+  writes: [], hold:false, denied:false, fail:false,
   type(index, value) {
     const field = document.querySelectorAll('.session-settings textarea')[index];
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,value);
@@ -1061,7 +1064,12 @@ window.fetch = async (input, options) => {
   if (options?.method && options.method !== 'GET') {
     session.writes.push(path);
     const body = JSON.parse(options.body || '{}');
+    if (session.fail) return Response.json({detail:'合成写入失败'}, {status:409});
     if (path.endsWith('/settings')) Object.assign(session.snapshot, body);
+    if (path.endsWith('/notes/3')) {
+      session.snapshot.notes[1].content = body.content;
+      return Response.json({id:3});
+    }
     if (path.endsWith('/notes')) {
       session.snapshot.notes.push({id:3,content:body.content,source:'user'});
       return Response.json({id:3});
@@ -1080,24 +1088,28 @@ window.fetch = async (input, options) => {
         _evaluate(
             browser,
             """
-await wait(() => button('保存设置'), 'session settings');
+await wait(() => document.querySelector('.session-settings textarea'), 'session settings');
 if (!text('群聊合成正文') || text('私聊合成正文')) throw Error('gear changed thread');
 const form = sessionTest;
-form.type(0, '提示词草稿');
-form.type(1, '新注意事项');
 form.hold = true;
-(await wait(() => button('保存注意事项'), 'note save')).click();
+form.type(1, '新注意事项');
 await wait(() => form.release, 'held readback');
 form.type(0, '更新后的提示词');
 form.type(1, '下一条');
 form.hold = false; form.release();
-await wait(() => text('新注意事项') && button('保存设置'), 'saved note');
 if (form.draft(0) !== '更新后的提示词' || form.draft(1) !== '下一条')
   throw Error('readback erased edits');
-button('保存设置').click();
-await wait(() => text('会话设置已保存。'), 'save settings');
-if (form.draft(1) !== '下一条') throw Error('settings erased note draft');
+await wait(() => text('会话设置已保存。') && text('会话注意事项已更新。'), 'both saved');
+if (form.snapshot.notes.length !== 2 || form.snapshot.notes[1].content !== '下一条'
+    || form.snapshot.manual_prompt !== '更新后的提示词') throw Error('late note edit');
+button('完成编辑').click();
+button('撤销设置修改').click();
+await wait(() => form.snapshot.manual_prompt === '' && button('撤销设置修改'), 'undo');
+form.fail = true;
 form.type(0, '本地未提交');
+form.type(1, ' ');
+if (text('会话设置已保存。') || text('会话注意事项已更新。')) throw Error('stale receipt');
+await wait(() => text('合成写入失败') && text('草稿已保留'), 'failed edit');
 form.snapshot.enabled = false;
 form.snapshot.manual_prompt = '远程变更';
 """,
@@ -1110,9 +1122,15 @@ form.snapshot.manual_prompt = '远程变更';
             """
 await wait(() => !document.querySelector('.session-settings [role=switch]').checked,
   'live setting');
-if (sessionTest.draft(0) !== '本地未提交' || sessionTest.draft(1) !== '下一条')
+if (sessionTest.draft(0) !== '本地未提交' || sessionTest.draft(1) !== ' ')
   throw Error('live refresh erased drafts');
+document.querySelector('.session-settings').dispatchEvent(new Event('cancel', {cancelable:true}));
+await wait(() => button('继续编辑'), 'dismiss guard');
+button('继续编辑').click();
+if (sessionTest.draft(0) !== '本地未提交') throw Error('cancel erased drafts');
 button('清空草稿').click();
+button('放弃会话设置草稿').click();
+await wait(() => sessionTest.draft(0) === '远程变更', 'draft discarded');
 """,
         )
         activate(browser, "编辑注意事项 1")
@@ -1122,7 +1140,7 @@ button('清空草稿').click();
         _evaluate(browser, "document.querySelector('.session-settings summary').click();")
         activate(browser, "恢复此操作前")
         activate(browser, "取消")
-        assert browser.evaluate("sessionTest.writes.length") == 2
+        assert browser.evaluate("sessionTest.writes.length") == 5
         browser.evaluate("sessionTest.denied = true")
         fixture.live.publish(
             LiveEvent("inbox", {"session_settings": True, "conversation": PRIVATE})

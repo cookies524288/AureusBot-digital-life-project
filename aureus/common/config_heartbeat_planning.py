@@ -198,9 +198,9 @@ class HeartbeatPlanningConfig(BaseModel):
     inbox_read_limit: Annotated[
         int,
         meta_field(
-            "自主翻阅条数上限",
-            "每轮每会话最多读这么多条最新未读，回复针对这批；更早没读到的自动标已读，不堆积。"
-            "优先来信单独处理。保存后重启生效。",
+            "每次进入会话处理的最新未读条数",
+            "成功接收本批后，更早的普通未读也会标为已读，仍可在收件箱查找。"
+            "主人来信超出上限仍有后续处理机会。此项与每页显示条数、工作记忆分开。",
             "heartbeat",
             order=95,
         ),
@@ -217,8 +217,8 @@ class HeartbeatPlanningConfig(BaseModel):
     mention_pull_enabled: Annotated[
         bool,
         meta_field(
-            "优先读取点名消息",
-            "优先读取提及自己或特别关心联系人的消息；不会授予抢占当前思考的权限。",
+            "聊天中提示其他会话的点名和特别关心",
+            "只控制驻留时的跨会话提示。关闭后仍可优先排队；特别关心不会授予主人权限。",
             "heartbeat",
             order=57,
         ),
@@ -226,7 +226,7 @@ class HeartbeatPlanningConfig(BaseModel):
     priority_handoff_enabled: Annotated[
         bool,
         meta_field(
-            "高优先级消息跨会话插队",
+            "回复发完后优先切换会话",
             "发完当前回复后，优先处理其他会话的高优先级消息，再返回原会话。关闭后按正常会话顺序排队。",
             "heartbeat",
             order=57,
@@ -257,12 +257,12 @@ class HeartbeatPlanningConfig(BaseModel):
             ),
         )
 
-    # 消息防抖档位（D142）：off 不等待；fast/natural/steady 的等待规则见 heartbeat/debounce.py。
+    # 等待连续来信（D142）：off 不等待；fast/natural/steady 的等待规则见 heartbeat/debounce.py。
     # 群聊和私聊共用一个档位。
     message_debounce_mode: Annotated[
         Literal["off", "fast", "natural", "steady"],
         meta_field(
-            "消息防抖档位",
+            "等待连续来信",
             "合并同一会话短时间内连续来信的等待档位：关闭不等待；快速安静 1 秒、活跃 3 秒、同人 1 "
             "秒、换人 0.5 秒；自然 2/5/2/0.5 秒；沉稳 "
             "4/7/4/2 秒。三档共用规则：裸图开批至少 4 秒，批次内纯表情包不延长，整批最多 8 秒，"
@@ -276,9 +276,9 @@ class HeartbeatPlanningConfig(BaseModel):
     planner_message_steering: Annotated[
         bool,
         meta_field(
-            "快速反应模式",
-            "开启时规划器使用流式请求，思考期间的新消息可以打断并带上新消息重来；"
-            "关闭后规划器不被打断，只按防抖等待。保存后重启生效。",
+            "规划时如何处理新来信",
+            "普通模式等待完整规划结果，流式模式逐步接收。仅允许重来时，符合条件的新来信才会打断规划。"
+            "重来可能增加模型调用，任何模式都可能选择不回复。",
             "heartbeat",
             order=97,
         ),
@@ -288,8 +288,7 @@ class HeartbeatPlanningConfig(BaseModel):
         int,
         meta_field(
             "打断重来上限",
-            "一轮规划最多因新消息打断重来几次，范围 0–20；0 表示从不打断。用尽后本轮不再打断，"
-            "保证最终回复。保存后重启生效。",
+            "仅流式且允许重来时有效。达到上限后继续当前规划，不保证一定回复。",
             "heartbeat",
             order=98,
         ),
@@ -311,9 +310,8 @@ class HeartbeatPlanningConfig(BaseModel):
     planner_subagent_enabled: Annotated[
         bool,
         meta_field(
-            "子代理任务派发",
-            "给 Planner 提供 subagent 工具：把自包含的查询或整理任务交给子代理，"
-            "子代理在独立上下文里多轮调用被授权的工具，只把结论交还给 Planner。",
+            "允许委派查询和整理任务",
+            "可交给另一个模型独立使用已授权工具，完成后返回结论。可能额外调用模型并产生费用。",
             "heartbeat",
             effect="restart",
             order=64,
@@ -322,7 +320,7 @@ class HeartbeatPlanningConfig(BaseModel):
     planner_subagent_organ: Annotated[
         str,
         meta_field(
-            "子代理使用器官",
+            "委派任务使用的模型分工",
             "可选：指定子代理执行多轮工具调用时使用的器官名；"
             "留空时默认复用 planner 器官。保存后重启生效。",
             "heartbeat",
@@ -333,9 +331,8 @@ class HeartbeatPlanningConfig(BaseModel):
     planner_subagent_async_enabled: Annotated[
         bool,
         meta_field(
-            "高级子代理",
-            "子代理改为在后台运行：派发后立刻返回任务id，Bot可以继续聊天，子代理结束时结论作为一条新消息送回并唤醒Planner；"
-            "同时提供查看和终止后台任务的工具。需要先开启“子代理任务派发”。",
+            "后台执行并在完成时通知",
+            "交出任务后可以继续聊天，完成后结果送回并唤醒规划器。关闭后等待任务完成。",
             "heartbeat",
             effect="restart",
             order=66,
@@ -378,7 +375,7 @@ class HeartbeatPlanningConfig(BaseModel):
         float,
         meta_field(
             "规划工具执行预算（秒）",
-            "限制规划工具执行时间的累计值，不含规划模型调用；设为零关闭此预算。",
+            "只累计工具执行时间，不含模型调用。0 关闭工具计时，整轮思考时限仍独立生效。",
             "heartbeat",
             order=64,
         ),

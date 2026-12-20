@@ -23,6 +23,7 @@ export default function OrgansPage() {
   const client = useQueryClient()
   const models = useQuery(modelsOptions)
   const [dialog, renderDialog] = useState<Dialog>()
+  const [undo, setUndo] = useState<{ name: string; previous: Organ; saved: Organ }>()
   const editor = useRef<Dialog>(undefined)
   const [tools, setTools] = useState('')
   const [preview, setPreview] = useState('')
@@ -40,6 +41,7 @@ export default function OrgansPage() {
   useEffect(() => {
     if (!denied) return
     setDialog(undefined)
+    setUndo(undefined)
     setPreview('')
     setTools('')
     setReceipt(undefined)
@@ -64,6 +66,7 @@ export default function OrgansPage() {
       const result = await runActiveRequest(() => queueModelsEdit(client, data.config, bindOrgan(next.name, () => value, current.value)), 'save')
       if (!live()) return
       void client.invalidateQueries({ queryKey: queryKeys.overview })
+      if (result.reply.changed) setUndo({ name: next.name, previous: current.value, saved: asOrgan(result.data, next.name) })
       setReceipt({ restart: result.reply.restart_required, changed: result.reply.changed, name: next.name })
       setDialog({ ...next, value: asOrgan(result.data, next.name), pending: false })
     } catch (error) {
@@ -119,6 +122,7 @@ export default function OrgansPage() {
       {data.warnings.map(warning => <p className="console-page-banner" role="status" key={warning}>{warning}</p>)}
       <HeartbeatFlow />
       {dialog && <OrganEditor key={dialog.name} view={data} dialog={dialog} receipt={receipt?.name === dialog.name ? receipt : undefined}
+        undo={undo?.name === dialog.name && sameModelsValue(dialog.value, undo.saved) ? () => void save(() => undo.previous) : undefined}
         close={() => setDialog(undefined)} change={update => void save(update)} reread={() => void reread()}
         preview={() => setPreview(dialog.name)} tools={() => setTools(dialog.name)} />}
       {preview && <PromptPreview organ={preview} nested close={() => setPreview('')} />}
@@ -132,7 +136,8 @@ function Receipt({ name, restart, changed }: { name: string; restart: boolean; c
   return <p role="status">{organLabel(name)} 配置已保存并读回。{restart ? '重启程序后生效。' : '已即时生效。'}</p>
 }
 
-function OrganEditor({ view, dialog, receipt, close, change, reread, preview, tools }: {
+function OrganEditor({ view, dialog, receipt, close, change, reread, preview, tools, undo }: {
+  undo?: () => void
   view: ModelsView; dialog: Dialog; receipt?: { name: string; restart: boolean; changed: boolean }
   close: () => void; change: (update: (organ: Organ) => Organ) => void; reread: () => void; preview: () => void; tools: () => void
 }) {
@@ -145,6 +150,8 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
   const move = (from: number, to: number) => change(current => ({ ...current, models: moveBinding(current.models, from, to) }))
   return <OrganDialog title={organLabel(name)} drawer onClose={close} locked={pending}
     className={embeddingOrgan(name) ? 'organ-embedding-dialog' : ''}>
+    <p>绑定、顺序和选择会自动保存。数值在离开输入框时保存，不会发起模型测试。</p>
+    {undo && <Button type="button" disabled={pending || blocked} onClick={undo}>撤销上次器官修改</Button>}
     {pending && <p role="status">正在核对最新器官配置…</p>}
     {failure && <div role="alert"><p>{failure} 未自动重试。</p>
       <Button type="button" disabled={pending} onClick={reread}>放弃草稿并重新读取</Button></div>}

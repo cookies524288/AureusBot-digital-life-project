@@ -249,8 +249,8 @@ const jump = async (kind, key, group) => {
   link('/organs').click();
   await wait(() => heading('器官') && card('text_embedding'), '返回器官');
 };
-await jump('本地表达', 'language.recall_enabled', '语言学习');
-await jump('候选样本', 'heartbeat.qq_emoji_selection_enabled', '表情与斗图');
+await jump('本地表达', 'language.recall_enabled', '记忆与学习');
+await jump('候选样本', 'heartbeat.qq_emoji_selection_enabled', '图片与表情');
 for (const path of ['/config', '/inbox', '/prompts', '/keys', '/memory']) {
   if (!link(path)) throw Error(`入口丢失：${path}`);
 }
@@ -387,20 +387,24 @@ const jump = async (kind, key, group) => {
     throw Error(`设置字段没有进入 ${group}`);
   }
 };
-await jump('本地表达', 'language.recall_enabled', '语言学习');
+await jump('本地表达', 'language.recall_enabled', '记忆与学习');
 document.activeElement.click();
-await wait(() => text('未保存 1 项'), '表达设置草稿');
+await wait(() => text('配置已保存') && text('未保存 0 项'), '表达设置自动保存');
+const field = document.getElementById('config-setting-language.expression_rerank_min_score');
+Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'-100');
+field.dispatchEvent(new Event('input',{bubbles:true}));
+await wait(() => text('未保存 1 项'), '无效输入草稿');
 await press('打开器官'); await openOrgan('text_embedding');
 await wait(() => text('表情内容 · 持久索引') && text('表情情绪 · 持久索引') &&
   text('知识索引') && text('向量召回') && text('即时重排'), '持久索引');
 if (drawer().querySelector('input[type="number"]') || text('内存缓存'))
   throw Error('嵌入器官误显生成参数或缓存');
-await jump('候选样本', 'heartbeat.qq_emoji_selection_enabled', '表情与斗图');
+await jump('候选样本', 'heartbeat.qq_emoji_selection_enabled', '图片与表情');
 if (!text('未保存 1 项')) throw Error('跨页打开丢失设置草稿');
 await press('打开器官');
 await wait(() => heading('器官') && card('replyer'), '离开定向设置');
 document.querySelector('nav a[href="/config"]').click();
-await wait(() => heading('设置') && document.querySelector('[aria-label="通用"]'), '普通设置');
+await wait(() => heading('设置') && document.querySelector('[aria-label="基础设置"]'), '普通设置');
 await press('打开平台 QQ 设置');
 await wait(() => heading('QQ 设置') && text('通道状态') && button('返回平台桌面'), '平台设置入口');
 await press('返回平台桌面');
