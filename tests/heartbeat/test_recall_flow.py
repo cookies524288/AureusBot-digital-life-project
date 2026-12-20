@@ -1,5 +1,6 @@
 """关键词召回从真实索引到回复提示词和留痕的离线流程（D80）。"""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from contextlib import closing
@@ -24,7 +25,9 @@ from aureus.common.sqlite import open_connection
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, MessageKind, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.context import build_initiative_plan_prompt
+from aureus.heartbeat.conversation_round import _ReplyJob
 from aureus.heartbeat.events import EVENT_RECALL_REPLY_DELIVERED, EVENT_TOOL_CALLED
+from aureus.heartbeat.heuristic_recall import HeuristicRecallPayload, HeuristicRecallResult
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planning import parse_plan
@@ -389,11 +392,50 @@ async def test_planner_revalidates_frozen_speaker_brief_after_query(
 
 
 @pytest.mark.asyncio
-async def test_platform_message_id_does_not_exclude_timeline_recall(env: MemoryEnv) -> None:
+@pytest.mark.parametrize("mode", ["explicit", "ready", "unfinished", "cancelled"])
+async def test_platform_message_id_does_not_exclude_timeline_recall(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
     memory = env.timeline.append("diary_written", "约好一起看木卫二的照片", ActorType.ME)
     env.index_more()
     store = InboxStore(env.database, env.clock)
-    rig = env.build(heartbeat=HeartbeatConfig(message_debounce_mode="off"), inbox_store=store)
+    rig = env.build(
+        MemoryConfig(heuristic_recall_enabled=mode != "explicit"),
+        heartbeat=HeartbeatConfig(message_debounce_mode="off"),
+        inbox_store=store,
+    )
+    if mode != "explicit":
+        env.organs.keywords = None
+    if mode == "ready":
+        _wait_for_prefetch(rig, monkeypatch)
+    cancelled = asyncio.Event()
+    if mode in ("unfinished", "cancelled"):
+        recall = rig._conversation.recall
+        prefetch = recall.heuristic_prefetch
+        original_load = recall._load_heuristic
+        original_plan = recall._heuristic_for_plan
+        started = asyncio.Event()
+
+        async def delay(*args: Any, **kwargs: Any) -> HeuristicRecallPayload:
+            if not started.is_set():
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            return await original_load(*args, **kwargs)
+
+        async def plan(
+            job: _ReplyJob, records: Sequence[TimelineRecord]
+        ) -> HeuristicRecallResult | None:
+            await asyncio.wait_for(started.wait(), timeout=3)
+            assert job.recall_key is not None
+            if mode == "cancelled":
+                prefetch.cancel(job.recall_key)
+            return await original_plan(job, records)
+
+        monkeypatch.setattr(recall, "_load_heuristic", delay)
+        monkeypatch.setattr(recall, "_heuristic_for_plan", plan)
     rig.attach_channel("qq", env.sent.append)
     rig.set_inbox_route_filter(lambda key: key.recipient_id == "room")
     incoming = store.add(
@@ -411,9 +453,16 @@ async def test_platform_message_id_does_not_exclude_timeline_recall(env: MemoryE
     rig.on_inbox_message(incoming)
     await rig.beat()
     await rig.wait_for_thought()
-    planner, continued, replyer = env.organs.requests
-    assert memory.content not in dialogue_text(planner)
-    assert memory.content in continued.tool_history[0].results[0].content
+    planner, *continued, replyer = env.organs.requests
+    if mode == "explicit":
+        assert memory.content not in dialogue_text(planner)
+        assert memory.content in continued[0].tool_history[0].results[0].content
+    else:
+        assert memory.content in dialogue_text(planner)
+        assert len(env.index.searches) == 1
+        assert memory.id not in env.index.searches[0][1]
+    if mode in ("unfinished", "cancelled"):
+        assert cancelled.is_set()
     assert memory.content in dialogue_text(replyer)
 
 
@@ -857,13 +906,13 @@ async def test_same_keyword_active_query_retains_highest_ranked_fact(env: Memory
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("enabled,extract", [(False, True), (True, False), (True, True)])
 async def test_legacy_preference_recalls_fact_without_original(
-    env: MemoryEnv, enabled: bool
+    env: MemoryEnv, enabled: bool, extract: bool
 ) -> None:
     config = MemoryConfig(
         consolidation_enabled=enabled,
-        consolidation_extract_enabled=True,
+        consolidation_extract_enabled=extract,
         heuristic_recall_enabled=True,
         heuristic_max_results=1,
         query_default_limit=1,
@@ -889,11 +938,11 @@ async def test_legacy_preference_recalls_fact_without_original(
         planner.prompt,
         continued.tool_history[0].results[0].content,
     ):
-        assert (fact in prompt) is enabled
+        assert fact in prompt
         assert original.content not in prompt
     metadata = env.records("message")[-1].metadata
     assert metadata["recall_record_ids"] == []
-    assert metadata.get("recall_source_keys", []) == ([source.encode()] if enabled else [])
+    assert metadata["recall_source_keys"] == [source.encode()]
     assert not env.index.search([original.content], (), 5)
 
 
@@ -1018,12 +1067,31 @@ async def test_automatic_recall_shares_five_slots_by_default(
         assert (record.text in reply) is (i < 5 and record.source.table != "fact_claims")
 
 
+def _wait_for_prefetch(heartbeat: Heartbeat, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the ready path independently of SQLite thread scheduling."""
+    recall = heartbeat._conversation.recall
+    original = recall._heuristic_for_plan
+
+    async def ready(
+        job: _ReplyJob, records: Sequence[TimelineRecord]
+    ) -> HeuristicRecallResult | None:
+        assert job.recall_key is not None
+        pending = recall.heuristic_prefetch._pending[job.recall_key]
+        await asyncio.wait_for(asyncio.shield(pending.task), timeout=5)
+        return await original(job, records)
+
+    monkeypatch.setattr(recall, "_heuristic_for_plan", ready)
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scenario", ["normal", "group", "low", "high_stress", "fast_error"])
+@pytest.mark.parametrize(
+    "scenario", ["normal", "group", "low", "high_stress", "fast_error", "lexical"]
+)
 async def test_heartbeat_impression_prefetch_gates_actual_recall(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
-    memory_text = "我们上次讨论了木卫二的冰层。"
+    lexical = scenario == "lexical"
+    memory_text = "我们约好推进星舟项目。" if lexical else "我们上次讨论了木卫二的冰层。"
     env.timeline.append("diary_written", memory_text, ActorType.ME)
     env.index_more()
     monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
@@ -1048,7 +1116,7 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
             "synthetic-impression-space", [item], [(1.0, 0.0)]
         )
     answer = env.organs.call
-    impression = "想接着聊冰下海洋的观测。"
+    impression = "星舟项目，星舟项目。" if lexical else "想接着聊冰下海洋的观测。"
     space = "synthetic-impression-space"
     impression_calls: list[OrganRequest] = []
     embedding_inputs: list[tuple[str | bytes, ...]] = []
@@ -1087,7 +1155,12 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
         )
         monkeypatch.setattr(body, "read_stress", lambda: stress)
         heartbeat = env.build(
-            MemoryConfig(heuristic_recall_enabled=True, heuristic_impression_min_new_messages=1),
+            MemoryConfig(
+                heuristic_recall_enabled=True,
+                heuristic_impression_min_new_messages=1,
+                knowledge_vector_enabled=not lexical,
+                graph_recall_enabled=not lexical,
+            ),
             HeartbeatConfig(shutdown_grace_seconds=0, split_reply_enabled=False),
             body=body,
         )
@@ -1095,8 +1168,9 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
             frozenset({"planner", "replyer", "fast_model", "text_embedding"}),
             text_spaces=((0, space),),
         )
+        _wait_for_prefetch(heartbeat, monkeypatch)
         await heartbeat.beat()  # 采集身体读数，再由下一拍接收测试来信。
-        content = "还记得木卫二吗？"
+        content = "咱们继续吧。" if lexical else "还记得木卫二吗？"
         if scenario == "group":
             heartbeat.attach_channel("qq", env.sent.append)
             heartbeat.submit(
@@ -1117,8 +1191,13 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
             await env.exchange(heartbeat, content=content)
 
         [(keywords, _, _)] = env.index.searches
-        assert keywords == ("木卫二",)
-        if scenario in {"normal", "group", "fast_error"}:
+        if lexical:
+            assert keywords == ("星舟项目",)
+        elif scenario in {"normal", "group"}:
+            assert keywords == ("木卫二", impression.rstrip("。"))
+        else:
+            assert keywords == ("木卫二",)
+        if scenario in {"normal", "group", "fast_error", "lexical"}:
             [fast] = impression_calls
             assert fast.organ_id == "fast_model"
             assert fast.purpose is CallPurpose.OPTIONAL and content in fast.prompt

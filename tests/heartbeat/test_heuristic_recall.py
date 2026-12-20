@@ -37,6 +37,25 @@ def _prefetch_key(recipient_id: str) -> PrefetchKey:
 
 
 @pytest.mark.asyncio
+async def test_prefetch_retains_both_origins_for_equal_record_ids() -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    prefetch = HeuristicRecallPrefetch(clock)
+    key = _prefetch_key("friend")
+    local = _record(1, "还记得旧约定吗？")
+    incoming = local.model_copy(update={"metadata": {"source_kind": "inbox"}})
+    loaded = []
+
+    async def loader(words, records):
+        loaded.append(records)
+        return HeuristicRecallPayload()
+
+    prefetch.start(key, [local], loader)
+    prefetch.start(key, [incoming, local, incoming], loader)
+    assert await prefetch.take(key, (1, 1)) is not None
+    assert loaded == [(incoming, local)]
+
+
+@pytest.mark.asyncio
 async def test_start_runs_before_debounce_and_reuses_identical_message_batch() -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     prefetch = HeuristicRecallPrefetch(clock)
