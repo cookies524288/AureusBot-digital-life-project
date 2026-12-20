@@ -42,7 +42,11 @@ export function scenarioFor(field: ConfigField): Placement {
     return place('pictures', '发送频率与补图', !/^(qq_emoji_(cooldown_seconds|selection_enabled|followup_enabled|followup_cooldown_seconds))$/.test(name))
   }
   if (tab === 'vision' || name.startsWith('emoji_selection_')) return place('pictures', '查看和描述图片', !['enabled', 'background_descriptions'].includes(name))
-  if (tab === 'safety') return place('models', '预算与请求限制', !['monthly_token_limit', 'max_calls_per_minute', 'runaway_guard_enabled'].includes(name))
+  if (tab === 'safety') {
+    if (['monthly_token_limit', 'max_concurrent_organ_calls'].includes(name)) return place('models', '全站用量与并发', name === 'max_concurrent_organ_calls')
+    if (name === 'model_test_calls_per_minute') return place('models', '模型测试频率', true)
+    return place('models', '器官调用保护', !['max_calls_per_minute', 'runaway_guard_enabled'].includes(name))
+  }
   if (tab === 'web') return /^(loop_|inbound_|incremental_)/.test(name) ? place('advanced', '网页诊断', true) : place('platforms', '网页登录与保护', name.startsWith('login_'))
   if (tab === 'body') {
     if (name.startsWith('fatigue_')) return place('body', '聊天疲劳', name !== 'fatigue_enabled')

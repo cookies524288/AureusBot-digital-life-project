@@ -94,7 +94,6 @@ class QQChannel:
         allows_emoji_asset: Callable[[str], bool] | None = None,
         record_emoji_use: Callable[[str], None] | None = None,
         allows_emoji_delivery: Callable[[], bool] | None = None,
-        moderation: Callable[[str], Moderation] = lambda _: "off",
         bot_names: Callable[[], Sequence[str]] = lambda: (),
     ) -> None:
         self._test_group = test_group
@@ -113,7 +112,7 @@ class QQChannel:
         self._allows_emoji_asset = allows_emoji_asset
         self._record_emoji_use = record_emoji_use
         self._allows_emoji_delivery = allows_emoji_delivery
-        self.moderation = moderation
+        self.moderation: Callable[[str], Moderation] = lambda _: "off"
         self._bot_names = bot_names
 
         def connection_token() -> str | None:

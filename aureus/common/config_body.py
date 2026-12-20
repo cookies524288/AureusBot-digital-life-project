@@ -22,12 +22,24 @@ class BodyConfig(BaseModel):
     # 精力信号的总开关（D5：每个信号都能单独关）。关掉后不再按每日额度限制调用，
     # 精力记为「不限」；月度 token 上限仍然生效，那是安全检查，不归身体管。
     energy_enabled: Annotated[
-        bool, meta_field("精力调节", "是否根据剩余额度调节活动。", "body", order=114)
+        bool,
+        meta_field(
+            "精力调节",
+            "有月额度时按每日份额限制可选调用。关闭不会取消月度上限。",
+            "body",
+            order=114,
+        ),
     ] = True
     # 每日额度里只留给回应用户的比例（04 号文档第 4 节）：可选的调用用到
     # 额度的 (1 - 这个比例) 就停，剩下的只给用户。
     user_reserve_fraction: Annotated[
-        float, meta_field("用户预留比例", "留出多大比例的额度供用户对话使用。", "body", order=115)
+        float,
+        meta_field(
+            "用户预留比例",
+            "按每日额度限制可选调用，留出这部分给用户回复。月度不限时没有固定预留量。",
+            "body",
+            order=115,
+        ),
     ] = Field(default=0.15, ge=0, lt=1)
     # 是否把身体状态摘要放进给大模型的系统上下文（04 号文档第 6 节，D58）。
     # 关掉后它不知道自己的身体状态，被问起时没有事实可说；行为影响不受这个开关管。
@@ -244,7 +256,13 @@ class HormonesConfig(BaseModel):
 
     # 激素的总开关（D5）；关掉后不触发、不进状态摘要、不影响行为。
     enabled: Annotated[
-        bool, meta_field("激素调节", "是否启用整套激素反应。", "hormones", order=141)
+        bool,
+        meta_field(
+            "激素调节",
+            "关闭后停止新的激素反应，已有的心情影响仍会逐渐减弱。",
+            "hormones",
+            order=141,
+        ),
     ] = True
     # 四种激素各自的开关（D5）；关掉的那种不触发、不进摘要、不影响行为。
     anger_enabled: Annotated[
@@ -518,7 +536,13 @@ class EmpathyConfig(BaseModel):
 
     # Disabling empathy leaves the Planner assessment available for direct stimuli (D72).
     enabled: Annotated[
-        bool, meta_field("同理心", "是否根据对方的感受产生共情反应。", "empathy", order=184)
+        bool,
+        meta_field(
+            "同理心",
+            "需要来信判断、激素调节和合格的来信证据。关闭后仍可对直接刺激产生反应。",
+            "empathy",
+            order=184,
+        ),
     ] = True
     # 基础量：共情上涨量 = 基础量 × 强度 × 把握 × 好感系数。比直接被冒犯的基础量小。
     base_amount: Annotated[
@@ -579,7 +603,10 @@ class MoodConfig(BaseModel):
         float, meta_field("谨慎门槛", "心情低于多少时进入谨慎状态。", "mood", order=169)
     ] = Field(default=-0.3, ge=-1, le=1)
     recover_above: Annotated[
-        float, meta_field("恢复门槛", "心情回升到多少时退出谨慎状态。", "mood", order=170)
+        float,
+        meta_field(
+            "恢复门槛", "心情必须高于此值才退出谨慎，恰好相等时维持原状态。", "mood", order=170
+        ),
     ] = Field(default=-0.15, ge=-1, le=1)
 
     @model_validator(mode="after")

@@ -50,6 +50,71 @@ TRANSLATIONS: dict[str, str] = {
     "section.exploration": (
         "Read-only lightweight exploration frequency, webpage limits, and summarizer organ (D79)."
     ),
+    "heartbeat.inbox_read_limit.title": "Latest unread messages handled per visit",
+    "heartbeat.inbox_read_limit.hint": (
+        "After a batch is accepted, older ordinary unread messages are marked read "
+        "and remain accessible in the inbox. Excess owner messages can still receive "
+        "later attention. Independent of page size and working memory."
+    ),
+    "heartbeat.mention_pull_enabled.title": (
+        "Show mentions and priority contacts from other conversations"
+    ),
+    "heartbeat.mention_pull_enabled.hint": (
+        "Affects cross-session hints during an active conversation. Priority queuing "
+        "can still occur when off. Priority contacts do not gain owner permissions."
+    ),
+    "heartbeat.message_debounce_mode.title": "Wait for consecutive incoming messages",
+    "heartbeat.planner_message_steering.title": "New arrivals during planning",
+    "heartbeat.planner_message_steering.hint": (
+        "Normal mode awaits the complete result. Streaming receives it "
+        "incrementally. Only restart mode can interrupt planning on eligible "
+        "arrivals. Restarts can add model calls and all modes allow silence."
+    ),
+    "heartbeat.planner_steering_max_interrupts.hint": (
+        "Applies only to streaming with restarts. At the limit, continue the current "
+        "plan without guaranteeing a reply."
+    ),
+    "heartbeat.planner_subagent_async_enabled.title": (
+        "Run in background and notify on completion"
+    ),
+    "heartbeat.planner_subagent_async_enabled.hint": (
+        "Continue chatting while a delegated task runs. Its result wakes the "
+        "Planner. When off, wait for completion."
+    ),
+    "heartbeat.planner_subagent_enabled.title": "Delegate research and synthesis",
+    "heartbeat.planner_subagent_enabled.hint": (
+        "Another model may use authorized tools independently and return "
+        "conclusions. This can incur extra calls and costs."
+    ),
+    "heartbeat.planner_subagent_organ.title": "Model organ for delegated tasks",
+    "heartbeat.planner_tool_budget_seconds.hint": (
+        "Counts tool execution only. Zero disables this timer. The overall thinking "
+        "limit still applies."
+    ),
+    "heartbeat.priority_handoff_enabled.title": ("Switch to priority conversations after sending"),
+    "heartbeat.priority_preempt_background.hint": (
+        "Mentions or priority messages may cancel background thinking without "
+        "cutting off a segmented reply in progress."
+    ),
+    "heartbeat.qq_repeat_text_enabled.title": "Repeat plain text from group members",
+    "heartbeat.qq_repeat_text_enabled.hint": (
+        "Requires planned play. Short lines repeated by different members can be "
+        "echoed without sticker selection. The native QQ +1 action is independent."
+    ),
+    "heartbeat.reply_review_escalate_at.title": ("Veto count for a brief reply or stopping prompt"),
+    "heartbeat.reply_review_escalate_at.hint": (
+        "No escalation occurs if this exceeds the reconsideration limit."
+    ),
+    "heartbeat.reply_review_max_vetoes.title": "Maximum reconsiderations",
+    "heartbeat.reply_review_max_vetoes.hint": (
+        "A veto may invoke planning and reply models again, increasing cost and "
+        "latency. Silence remains possible."
+    ),
+    "heartbeat.reply_review_window_seconds.title": "Reply review window (seconds)",
+    "heartbeat.reply_review_window_seconds.hint": (
+        "Starts at the first returned reply. No retries after expiry. The overall "
+        "thinking deadline starts earlier."
+    ),
     "heartbeat.qq_emoji_collection_enabled.title": "Emoji Collection",
     "heartbeat.qq_emoji_collection_enabled.hint": (
         "Collect emojis from received QQ messages and identify their content."
@@ -231,8 +296,7 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "style_guard.policy_error_patterns.title": "Policy-Error Detection Patterns",
     "style_guard.policy_error_patterns.hint": (
-        "Each regular expression is checked separately. An empty list matches "
-        "nothing."
+        "Each regular expression is checked separately. An empty list matches nothing."
     ),
     "attention_drift.drift_level.choice.subtle": "Subtle Drift",
     "attention_drift.drift_level.choice.scattered": "Scattered Attention",
@@ -303,8 +367,7 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "chinese_typo.disable_recall_in_private.title": "Disable Recall-Correction in Direct Messages",
     "chinese_typo.disable_recall_in_private.hint": (
-        "Disable recall-and-resend in private chats. Recall also requires channel "
-        "support."
+        "Disable recall-and-resend in private chats. Recall also requires channel support."
     ),
     "section.attention_drift": "Attention-drift intensity and anchor-policy settings.",
     "attention_drift.enabled.title": "Enable Attention Drift",
@@ -330,7 +393,7 @@ TRANSLATIONS: dict[str, str] = {
         "Build indexes in the background when a vector model is configured. When disabled, only "
         "indexes explicitly maintained by the application are built."
     ),
-    "indexing.batch_size.title": "Index Batch Size",
+    "indexing.batch_size.title": "Background Vector Index Batch Size",
     "indexing.batch_size.hint": (
         "Process 1–200 vector targets per background batch. Sticker tags and images use "
         "separate batches. Knowledge indexing also respects its own limit."
@@ -372,9 +435,14 @@ TRANSLATIONS: dict[str, str] = {
         "processed per batch."
     ),
     "time.timezone.title": "Time Zone",
-    "time.timezone.hint": "Name of the local time zone used by the application.",
+    "time.timezone.hint": (
+        "Local time zone for night hours and budgets. A null value follows the Aureus host."
+    ),
     "time.day_start_hour.title": "Day Start Hour",
-    "time.day_start_hour.hint": "Hour at which each new local day begins.",
+    "time.day_start_hour.hint": (
+        "Reset daily limits at this local hour and monthly limits at that hour on the first "
+        "day of the month, independently of sleep."
+    ),
     "snapshots.max_total_megabytes.title": "Maximum Snapshot Storage (MB)",
     "snapshots.max_total_megabytes.hint": "Maximum total storage space used by all snapshots.",
     "section.web": "Web-server settings.",
@@ -394,12 +462,10 @@ TRANSLATIONS: dict[str, str] = {
     "web.port.hint": "Port used to serve the Web interface.",
     "web.port.readonly_reason": "This setting can only be changed in the local configuration file.",
     "web.session_days.title": "Login Session Lifetime (Days)",
-    "web.session_days.hint": (
-        "How long a login session lasts before authentication is required again."
-    ),
+    "web.session_days.hint": ("Number of inactive days before the next visit requires login."),
     "web.login_max_failures.title": "Maximum Login Failures",
     "web.login_max_failures.hint": (
-        "Number of login failures within the counting window before login is blocked."
+        "Count failures per source IP. A successful login clears that source’s record."
     ),
     "web.login_window_seconds.title": "Failure Counting Window (Seconds)",
     "web.login_window_seconds.hint": "Window length for counting failed login attempts.",
@@ -417,13 +483,13 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "web.inbound_queue_limit.title": "Web Direct-Message Queue Limit",
     "web.inbound_queue_limit.hint": (
-        "Maximum number of Web messages waiting for confirmation (range 10–5000; 0 disables). QQ "
-        "channel receipts are unaffected. Takes effect after restart."
+        "Shared Web queue (10–5000). A full queue rejects messages. Zero removes the limit. QQ "
+        "and terminal messages are unaffected. Takes effect after restart."
     ),
     "web.loop_stall_log_seconds.title": "Event-Loop Stall Logging Threshold",
     "web.loop_stall_log_seconds.hint": (
-        "Log a traceback when the event loop is unresponsive longer than this duration. Range "
-        "0.1–10 seconds; 0 disables. Takes effect after restart."
+        "Log a traceback if the Web or heartbeat event loop stalls longer than this threshold. "
+        "Choose 0.1–10 seconds or 0 to disable logging. Takes effect after restart."
     ),
     "section.qq": "QQ channel settings.",
     "qq.enabled.title": "Enable QQ Channel",
@@ -521,8 +587,7 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "qzone.max_posts_per_day.title": "Maximum Daily Posts",
     "qzone.max_posts_per_day.hint": (
-        "Count confirmed posts only. Zero prevents posting while deletion remains "
-        "available."
+        "Count confirmed posts only. Zero prevents posting while deletion remains available."
     ),
     "qzone.max_comments_per_day.title": "Maximum Daily Comments",
     "qzone.max_comments_per_day.hint": (
@@ -536,15 +601,18 @@ TRANSLATIONS: dict[str, str] = {
         "comments and replies. It does not restrict the audience of new posts."
     ),
     "section.feedback": "Feedback-statistics settings.",
-    "feedback.enabled.title": "Enable Feedback Statistics",
-    "feedback.enabled.hint": "Whether to evaluate outcomes using historical feedback.",
+    "feedback.enabled.title": "Record Action Outcomes for Confidence and Mood",
+    "feedback.enabled.hint": (
+        "Turning this off stops recording and using outcomes for confidence and mood. "
+        "It does not directly set the reply probability."
+    ),
     "feedback.window_size.title": "Feedback Sample Window",
     "feedback.window_size.hint": (
         "Number of recent outcomes to consider for statistical evaluation."
     ),
     "feedback.min_samples.title": "Minimum Sample Count",
     "feedback.min_samples.hint": (
-        "Minimum number of outcomes required before statistics are considered sufficient."
+        "Only definite outcomes count. Below this threshold, estimates tend toward 0.5."
     ),
     "section.judge": "Planner assessment of incoming messages.",
     "judge.enabled.title": "Assess incoming emotion",
@@ -598,8 +666,11 @@ TRANSLATIONS: dict[str, str] = {
     "section.diary": "Daily-diary organ, local writing time, and length-limit settings (D80).",
     "diary.enabled.title": "Enable Diary",
     "diary.enabled.hint": "Whether to write a diary from the day's experiences.",
-    "diary.write_after_hour.title": "Diary Writing Start Hour",
-    "diary.write_after_hour.hint": "Hour after which diary writing may begin each day.",
+    "diary.write_after_hour.title": "Earliest Daily Review Hour (Local Time)",
+    "diary.write_after_hour.hint": (
+        "Diary and persona growth share this hour, even with the diary disabled. "
+        "When enabled, a diary attempt must precede growth."
+    ),
     "diary.max_input_chars.title": "Maximum Input Characters",
     "diary.max_input_chars.hint": (
         "Maximum number of experience characters referenced when writing a diary."
@@ -643,7 +714,9 @@ TRANSLATIONS: dict[str, str] = {
         "Hormone settings (`[hormones]` in `aureus.toml`; see D69 in `docs/10-decisions.md`)."
     ),
     "hormones.enabled.title": "Hormone Regulation",
-    "hormones.enabled.hint": "Whether to enable the full set of hormone responses.",
+    "hormones.enabled.hint": (
+        "Disabling stops new hormone reactions. Earlier effects on mood continue to decay."
+    ),
     "hormones.anger_enabled.title": "Anger Response",
     "hormones.anger_enabled.hint": "Whether events may cause changes in anger.",
     "hormones.joy_enabled.title": "Joy Response",
@@ -706,7 +779,21 @@ TRANSLATIONS: dict[str, str] = {
         "Empathy settings (`[empathy]` in `aureus.toml`; see D72 in `docs/10-decisions.md`)."
     ),
     "empathy.enabled.title": "Empathy",
-    "empathy.enabled.hint": "Whether to respond empathetically based on another person's feelings.",
+    "empathy.enabled.hint": (
+        "Requires judgment, hormone responses and eligible incoming evidence. "
+        "Direct reactions remain possible when empathy is off."
+    ),
+    "body.energy_enabled.hint": (
+        "With a monthly limit, restrict optional calls using a daily allocation. "
+        "Disabling regulation leaves the monthly limit in effect."
+    ),
+    "body.user_reserve_fraction.hint": (
+        "Keep this fraction of the daily allocation for user replies by limiting optional calls. "
+        "Unlimited monthly usage has no fixed reserve."
+    ),
+    "mood.recover_above.hint": (
+        "Mood must rise above this threshold to leave caution. Equality preserves the prior state."
+    ),
     "section.mood": "Mood settings (`[mood]` in `aureus.toml`; see D73 in `docs/10-decisions.md`).",
     "mood.enabled.title": "Mood Regulation",
     "mood.enabled.hint": "Whether recent experiences affect mood.",
@@ -720,7 +807,8 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "initiative.enabled.title": "Proactive Contact",
     "initiative.enabled.hint": (
-        "Allow unsolicited lobby and background messages. Browsing and replies remain available."
+        "Eligible owners remain reachable with both friends and groups off. Disabling proactive "
+        "contact still allows browsing and replies."
     ),
     "initiative.max_per_day.title": "Daily Contact Limit",
     "initiative.max_per_day.hint": (
@@ -807,7 +895,7 @@ TRANSLATIONS: dict[str, str] = {
     "language.expression_clusters_enabled.hint": (
         "Group expressions by situation. Ordinary and vector recall each draw one eligible "
         "expression at random per relevant cluster. Turn off to select individual expressions. "
-        "Web display still requires permission for each entry."
+        "Revoking per-entry web display permission alone leaves reply eligibility unchanged."
     ),
     "language.expression_quality_enabled.title": "Independent Expression Quality Check",
     "language.expression_quality_enabled.hint": (
@@ -899,6 +987,6 @@ TRANSLATIONS: dict[str, str] = {
         "Automatic recall has a separate limit of 900 characters or this setting, "
         "whichever is smaller. Both modes keep only complete entries that fit."
     ),
-    "memory.index_batch.title": "Index Batch Size",
-    "memory.index_batch.hint": "Maximum number of records added to the index at once.",
+    "memory.index_batch.title": "Long-Term Memory Index Batch Size",
+    "memory.index_batch.hint": "Maximum long-term memory records per incremental write.",
 }

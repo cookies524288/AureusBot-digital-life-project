@@ -125,6 +125,9 @@ class ReplyReferenceResponse(BaseModel):
 class VitalSignsSnapshot(BaseModel):
     """状态摘要的活动与心流读数。"""
 
+    daily_quota: int | None = None
+    optional_ceiling: int | None = None
+    month_remaining: int | None = None
     flow_level: float | None = None
     flow_high: bool = False
     expression_pace: float | None = None

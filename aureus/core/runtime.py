@@ -352,7 +352,7 @@ def open_core(
             removed = samples.prune(runtime.body.sample_retention_days)
             if removed:
                 logger.info("清理了 {} 行过期的身体信号样本", removed)
-        # 反馈（D67）：关掉时不创建，认知状态的信心显示没有数据，其它行为不变。
+        # Disabling feedback removes the outcome input to confidence and mood.
         feedback: FeedbackStore | None = None
         if runtime.feedback.enabled:
             feedback = FeedbackStore(paths.database_file, runtime.feedback, the_clock)
@@ -680,11 +680,10 @@ def open_core(
                 allows_emoji_asset=emoji_store.allows_send,
                 record_emoji_use=emoji_store.record_use,
                 allows_emoji_delivery=heartbeat.allows_emoji_delivery,
-                moderation=heartbeat.session_settings.moderation
-                if heartbeat.session_settings
-                else lambda _: "off",
                 bot_names=heartbeat.bot_names,
             )
+            if heartbeat.session_settings is not None:
+                qq.moderation = heartbeat.session_settings.moderation
             qq.archive_command = lambda source: match_command(source) is not None
             if runtime.qq.inbox_media_enabled:
                 qq.attachments.archive = InboxMediaArchive(

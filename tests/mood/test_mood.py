@@ -98,6 +98,15 @@ def test_four_failures_make_it_cautious_then_recovery_has_hysteresis() -> None:
     assert mood.cautious is False
 
 
+def test_recovery_requires_crossing_the_configured_threshold() -> None:
+    mood = Mood(MoodConfig(recover_above=-0.2))
+    assert mood.read(NOW, _failures(4)).cautious
+    boundary = mood.read(NOW, _failures(2))
+    assert boundary.valence == -0.2
+    assert boundary.cautious
+    assert not mood.read(NOW, _failures(1)).cautious
+
+
 def test_successes_and_time_bring_it_back() -> None:
     mood = Mood(CONFIG)
     assert mood.read(NOW, _failures(5)).cautious

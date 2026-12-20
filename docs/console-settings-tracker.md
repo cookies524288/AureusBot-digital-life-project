@@ -19,10 +19,10 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [R58](tasks/R58.md) | Shared help, value editors and prerequisites | 0 / 4 / 0 | [DQ24](console-settings-questions.md#dq24) | learn5 | Focused review passed | — / — | Pending | Pending |
 | [R59](tasks/R59.md) | Drafts, activation and session editing | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | settings5 | Focused review passed | — / — | Pending | Pending |
 | [R60](tasks/R60.md) | Qzone permissions, pacing and status | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ27](console-settings-questions.md#dq27) | qq5 | Focused review passed | — / — | Pending | Pending |
-| [R61](tasks/R61.md) | Session permissions, usage limits and Web protection | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26) | Main review | Authorized | — / — | Pending | Pending |
+| [R61](tasks/R61.md) | Session permissions, usage limits and Web protection | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26) | Main review | Focused review passed | — / — | Pending | Pending |
 | [R62](tasks/R62.md) | Reply timing, attention, review and tool limits | 0 / 2 / 4 | — | Main review | Focused review passed | — / — | Pending | Pending |
 | [R63](tasks/R63.md) | Proactive behavior, exploration, agenda and time zones | 0 / 3 / 1 | — | Main review | Focused review passed | — / — | Pending | Pending |
-| [R64](tasks/R64.md) | Body, mood and usage context | 0 / 1 / 2 | — | Main review | Authorized | — / — | Pending | Pending |
+| [R64](tasks/R64.md) | Body, mood and usage context | 0 / 1 / 2 | — | Main review | Focused review passed | — / — | Pending | Pending |
 | [R65](tasks/R65.md) | Speaking rules, typo controls and sticker interactions | 0 / 2 / 1 | [DQ29](console-settings-questions.md#dq29), [DQ31](console-settings-questions.md#dq31) | qq5 | Focused review passed | — / — | Pending | Pending |
 | [R66](tasks/R66.md) | Memory, learning, people and daily review | 0 / 5 / 1 | [DQ30](console-settings-questions.md#dq30), [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | learn5 | Assigned | — / — | Pending | Pending |
 | [R67](tasks/R67.md) | Model assignments, credentials and call disclosures | 0 / 1 / 1 | [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | Main review | Authorized | — / — | Pending | Pending |
@@ -54,16 +54,16 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX12](console-settings-audit.md#ux12) | P2 | Read-only internals crowd editable controls | [R57](tasks/R57.md#ux12) | [J04](#j04) | Focused review | [Review](tasks/R57.md#acceptance-review) |
 | [UX13](console-settings-audit.md#ux13) | P1 | The Qzone friend filter does not set the audience | [R60](tasks/R60.md#ux13) | [J07](#j07) | Focused review | [Review](tasks/R60.md#acceptance-review) |
 | [UX14](console-settings-audit.md#ux14) | P1 | Publishing can consume the allowance for deletion | [R60](tasks/R60.md#ux14) | [J07](#j07) | Focused review | [Review](tasks/R60.md#acceptance-review) |
-| [UX15](console-settings-audit.md#ux15) | P1 | Muting a conversation does not erase experience | [R61](tasks/R61.md#ux15) | [J08](#j08) | Open | — |
+| [UX15](console-settings-audit.md#ux15) | P1 | Muting a conversation does not erase experience | [R61](tasks/R61.md#ux15) | [J08](#j08) | Focused review | [Review](tasks/R61.md#acceptance-review) |
 | [UX16](console-settings-audit.md#ux16) | P1 | Session receipts can outlive the saved draft | [R59](tasks/R59.md#ux16) | [J06](#j06) | Focused review | [Review](tasks/R59.md#acceptance-review) |
-| [UX17](console-settings-audit.md#ux17) | P1 | Minute limits apply separately to each organ | [R61](tasks/R61.md#ux17) | [J08](#j08) | Open | — |
+| [UX17](console-settings-audit.md#ux17) | P1 | Minute limits apply separately to each organ | [R61](tasks/R61.md#ux17) | [J08](#j08) | Focused review | [Review](tasks/R61.md#acceptance-review) |
 | [UX18](console-settings-audit.md#ux18) | P2 | Qzone permission labels resemble live readiness | [R60](tasks/R60.md#ux18) | [J07](#j07) | Focused review | [Review](tasks/R60.md#acceptance-review) |
 | [UX19](console-settings-audit.md#ux19) | P2 | Pinned instructions and editable notes lack role labels | [R59](tasks/R59.md#ux19) | [J06](#j06) | Focused review | [Review](tasks/R59.md#acceptance-review) |
 | [UX20](console-settings-audit.md#ux20) | P2 | Retention previews hide the outcome behind technical terms | [R55](tasks/R55.md#ux20) | [J02](#j02) | Focused review | [Review](tasks/R55.md#acceptance-review) |
-| [UX21](console-settings-audit.md#ux21) | P2 | Login and diagnostic controls obscure units and scope | [R61](tasks/R61.md#ux21) | [J08](#j08) | Open | — |
+| [UX21](console-settings-audit.md#ux21) | P2 | Login and diagnostic controls obscure units and scope | [R61](tasks/R61.md#ux21) | [J08](#j08) | Focused review | [Review](tasks/R61.md#acceptance-review) |
 | [UX22](console-settings-audit.md#ux22) | P1 | Fast response defaults to streaming without interruption | [R62](tasks/R62.md#ux22) | [J09](#j09) | Focused review | [Review](tasks/R62.md#acceptance-review) |
 | [UX23](console-settings-audit.md#ux23) | P1 | Proactive contact hides the owner case | [R63](tasks/R63.md#ux23) | [J10](#j10) | Focused review | [Review](tasks/R63.md#acceptance-review) |
-| [UX24](console-settings-audit.md#ux24) | P1 | Energy reservation can have no finite budget | [R64](tasks/R64.md#ux24) | [J11](#j11) | Open | — |
+| [UX24](console-settings-audit.md#ux24) | P1 | Energy reservation can have no finite budget | [R64](tasks/R64.md#ux24) | [J11](#j11) | Focused review | [Review](tasks/R64.md#acceptance-review) |
 | [UX25](console-settings-audit.md#ux25) | P1 | Autonomous exploration can be configured but unavailable | [R63](tasks/R63.md#ux25) | [J10](#j10) | Focused review | [Review](tasks/R63.md#acceptance-review) |
 | [UX26](console-settings-audit.md#ux26) | P1 | The unread selection limit also advances read state | [R62](tasks/R62.md#ux26) | [J09](#j09) | Focused review | [Review](tasks/R62.md#acceptance-review) |
 | [UX27](console-settings-audit.md#ux27) | P1 | Speech rules mix formatting with failure handling | [R65](tasks/R65.md#ux27) | [J12](#j12) | Focused review | [Review](tasks/R65.md#acceptance-review) |
@@ -73,8 +73,8 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX31](console-settings-audit.md#ux31) | P2 | Review controls permit an unreachable escalation | [R62](tasks/R62.md#ux31) | [J09](#j09) | Focused review | [Review](tasks/R62.md#acceptance-review) |
 | [UX32](console-settings-audit.md#ux32) | P2 | Several independent delays appear to control speed | [R62](tasks/R62.md#ux32) | [J09](#j09) | Focused review | [Review](tasks/R62.md#acceptance-review) |
 | [UX33](console-settings-audit.md#ux33) | P2 | Fifteen typo controls obscure character-level behavior | [R65](tasks/R65.md#ux33) | [J12](#j12) | Focused review | [Review](tasks/R65.md#acceptance-review) |
-| [UX34](console-settings-audit.md#ux34) | P2 | Feedback statistics also affect mood | [R64](tasks/R64.md#ux34) | [J11](#j11) | Open | — |
-| [UX35](console-settings-audit.md#ux35) | P2 | Emotional prerequisites are scattered | [R64](tasks/R64.md#ux35) | [J11](#j11) | Open | — |
+| [UX34](console-settings-audit.md#ux34) | P2 | Feedback statistics also affect mood | [R64](tasks/R64.md#ux34) | [J11](#j11) | Focused review | [Review](tasks/R64.md#acceptance-review) |
+| [UX35](console-settings-audit.md#ux35) | P2 | Emotional prerequisites are scattered | [R64](tasks/R64.md#ux35) | [J11](#j11) | Focused review | [Review](tasks/R64.md#acceptance-review) |
 | [UX36](console-settings-audit.md#ux36) | P2 | Time zone, night hours and budget rollover are hard to set | [R63](tasks/R63.md#ux36) | [J10](#j10) | Focused review | [Review](tasks/R63.md#acceptance-review) |
 | [UX37](console-settings-audit.md#ux37) | P2 | Planner internals require understanding the tool loop | [R62](tasks/R62.md#ux37) | [J09](#j09) | Focused review | [Review](tasks/R62.md#acceptance-review) |
 | [UX38](console-settings-audit.md#ux38) | P1 | Learning source resembles a usage restriction | [R66](tasks/R66.md#ux38) | [J13](#j13) | Open | — |
@@ -195,7 +195,7 @@ Focused review · [R60](tasks/R60.md#acceptance-review) · Reviewed the independ
 
 Mute an eligible QQ session without changing learning permission. Exhaust one fake organ bucket while another remains available and verify the UI never presents it as global exhaustion.
 
-Status: Not run · Evidence pending.
+Focused review · [R61](tasks/R61.md#acceptance-review) · Checked the QQ-specific silence explanation, link to learning, per-organ limits, separate test budget, per-source login rule and zero-value descriptions. The implementer passed 549 focused cases and three browser checks. J08 also used the main usage, authorization and initiative selection. Existing monthly and concurrency gates remain effective when the runaway guard is off.
 
 ### J09
 
@@ -219,7 +219,7 @@ Focused review · [R63](tasks/R63.md#acceptance-review) · Reviewed host time zo
 
 Vary allowance, feedback and hormone settings independently using a fake clock. Verify reserve messaging and mood recovery across a boundary and simulated restart.
 
-Status: Not run · Evidence pending.
+Focused review · [R64](tasks/R64.md#acceptance-review) · Inspected the three nullable energy fields copied from the current reading, the pending-value overlay and the distinction between unlimited, zero and missing data. J11 covers energy regulation, feedback, empathic eligibility, coupling and mood decay. The implementer passed 251 focused cases and nine UI checks. The main 214-case selection included live overview projection and mood.
 
 ### J12
 

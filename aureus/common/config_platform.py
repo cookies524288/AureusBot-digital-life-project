@@ -58,11 +58,17 @@ class WebConfig(BaseModel):
     ] = Field(default=DEFAULT_WEB_PORT, ge=1024, le=65535)
     # 登录状态的有效天数，从最后一次活动算起，每次请求续期（D63 第 7 条）。
     session_days: Annotated[
-        int, meta_field("登录有效期（天）", "登录后最多多少天需要重新验证。", "web", order=255)
+        int,
+        meta_field(
+            "登录有效期（天）", "从上次活动起，多少天没有访问网页就需要重新登录。", "web", order=255
+        ),
     ] = Field(default=7, ge=1)
     # 登录失败限流（按 IP）：窗口内失败这么多次，就在锁定期内拒绝这个 IP 的登录（D63 第 7 条）。
     login_max_failures: Annotated[
-        int, meta_field("登录失败上限", "统计时段内失败多少次后暂时锁定登录。", "web", order=256)
+        int,
+        meta_field(
+            "登录失败上限", "按来源 IP 分别统计，成功登录会清空该来源的失败记录。", "web", order=256
+        ),
     ] = Field(default=7, ge=1)
     login_window_seconds: Annotated[
         int,
@@ -101,7 +107,7 @@ class WebConfig(BaseModel):
         int,
         meta_field(
             "网页私聊等候上限",
-            "所有网页共享；满载明确拒收，QQ 和终端不受影响。范围 10～5000，0 关闭。重启后生效。",
+            "所有网页共享，满载时拒收新消息。10–5000 条，0 表示不限制队列长度。QQ 和终端不受影响。",
             "web",
             order=259,
         ),
@@ -112,7 +118,8 @@ class WebConfig(BaseModel):
         float,
         meta_field(
             "事件循环卡顿日志",
-            "事件循环超过该秒数没有响应时，记录卡顿时长和调用栈；0 关闭。范围 0.1～10，"
+            "网页或心跳事件循环超过该秒数没有响应时，记录卡顿时长和调用栈。"
+            "0 关闭日志，范围 0.1–10 秒。"
             "重启后生效。",
             "web",
             order=260,

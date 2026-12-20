@@ -22,19 +22,29 @@ class SafetyConfig(BaseModel):
     monthly_token_limit: Annotated[
         int | None,
         meta_field(
-            "月度Token额度", "每月能用多少模型额度。用完后暂停新的模型调用。", "safety", order=73
+            "全站每月 Token 额度",
+            "按输入与输出的用量累计。达到额度后拒绝新调用，已放行的请求仍可能让总量超出。"
+            "费用按模型价格估算，不能用此项保证实际账单上限。",
+            "safety",
+            order=73,
         ),
     ] = Field(default=None, gt=0)
     # 失控拦截的总开关（D5：每个内部机制都能单独关闭）。
     runaway_guard_enabled: Annotated[
-        bool, meta_field("失控保护", "调用过密或连续失败时，暂停新的调用。", "safety", order=74)
+        bool,
+        meta_field(
+            "失控保护",
+            "关闭后不限制调用频率和连续失败。月度额度和并发限制仍有效。",
+            "safety",
+            order=74,
+        ),
     ] = True
     # 每分钟最多放行多少次调用；不写表示不限（默认，D135）。
     max_calls_per_minute: Annotated[
         int | None,
         meta_field(
-            "每分钟调用上限",
-            "一分钟内最多允许发起多少次模型调用。不写表示不限。",
+            "每个器官每分钟调用上限",
+            "每个器官单独统计最近一分钟的调用次数。一个器官达到上限，其他器官仍可使用。留空不限。",
             "safety",
             order=75,
         ),
@@ -43,19 +53,28 @@ class SafetyConfig(BaseModel):
     model_test_calls_per_minute: Annotated[
         int | None,
         meta_field(
-            "测速每分钟上限",
-            "一分钟内最多允许发起多少次模型测速。不写表示不限。",
+            "模型测试每分钟上限",
+            "模型测试共用独立的频率限制，不占用各器官的次数。留空不限，仍计入全站用量。",
             "safety",
             order=76,
         ),
     ] = Field(default=None, ge=1)
     max_consecutive_failures: Annotated[
-        int, meta_field("连续失败上限", "连续失败达到多少次后暂停调用。", "safety", order=77)
+        int,
+        meta_field(
+            "连续失败上限",
+            "同一器官连续失败多少次后暂停该器官，成功一次清零。模型测试不因连续失败暂停。",
+            "safety",
+            order=77,
+        ),
     ] = Field(default=5, ge=1)
     failure_pause_seconds: Annotated[
         int,
         meta_field(
-            "失败暂停时长（秒）", "触发失败保护后，等多少秒才允许再试。", "safety", order=78
+            "失败暂停时长（秒）",
+            "连续失败触发暂停后，该器官等待多少秒才允许再试。",
+            "safety",
+            order=78,
         ),
     ] = Field(default=300, ge=1)
     # 网关同时放行的器官调用数（D117，修订 D48 的串行做法）。
@@ -63,7 +82,7 @@ class SafetyConfig(BaseModel):
         int,
         meta_field(
             "器官并发上限",
-            "同时最多放行多少个器官调用，范围 1–8。保存后重启生效。",
+            "所有器官共用 1–8 个并发名额。模型测试使用独立名额。",
             "safety",
             order=79,
         ),

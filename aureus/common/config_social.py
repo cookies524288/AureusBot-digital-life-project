@@ -149,9 +149,15 @@ class FeedbackConfig(BaseModel):
     # 严格类型，理由同 SafetyConfig：窗口写成字符串或小数要报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    # 反馈的总开关（D5）；关掉后不记预期和结果，行为不受影响。
+    # The same outcomes inform confidence and mood (D67, D73).
     enabled: Annotated[
-        bool, meta_field("反馈统计", "是否根据过去的结果统计反馈。", "feedback", order=191)
+        bool,
+        meta_field(
+            "记录影响信心和心情的行动结果",
+            "关闭后不再记录结果或用它们计算信心和心情。不会直接设置回复概率。",
+            "feedback",
+            order=191,
+        ),
     ] = True
     # 自信取每个类别最近多少次有结果的行动（结果未知的不计入）。
     window_size: Annotated[
@@ -160,7 +166,9 @@ class FeedbackConfig(BaseModel):
     # 有结果的次数少于这么多时，自信与先验 0.5 按样本数加权混合，并标「样本不足」。
     min_samples: Annotated[
         int,
-        meta_field("样本下限", "至少积累多少次结果，系统才认为样本足够。", "feedback", order=193),
+        meta_field(
+            "样本下限", "不足时按样本量向 0.5 靠拢，只有结果明确的行动计入。", "feedback", order=193
+        ),
     ] = Field(default=10, ge=1)
 
     dialogue_feedback_enabled: Annotated[bool, FILE_ONLY_FIELD] = True

@@ -281,7 +281,11 @@ def app_fixture(
 
     @app.middleware("http")
     async def synthetic_session(request: Request, call_next):
-        if request.url.path.startswith("/api/config") and request.method != "GET" and not request.url.path.endswith("/preview"):
+        if (
+            request.url.path.startswith("/api/config")
+            and request.method != "GET"
+            and not request.url.path.endswith("/preview")
+        ):
             body = await request.json()
             fixture.config_writes.append((request.url.path, body))
             if (
@@ -514,7 +518,10 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 == "随机贴表情白名单"
             )
             settings_value(browser, "戳一戳冷却（秒）", "42")
-            _evaluate(browser, "await wait(() => text('配置已保存') && text('未保存 0 项'), '自动保存数字');")
+            _evaluate(
+                browser,
+                "await wait(() => text('配置已保存') && text('未保存 0 项'), '自动保存数字');",
+            )
             assert fixture.config_writes[-1][1]["changes"] == {"qq": {"poke_cooldown_seconds": 42}}
             settings_value(browser, "平台会话 QQ 头像", False)
             settings_value(browser, "随机贴表情白名单", "01")
@@ -823,7 +830,8 @@ return {first, interactive, skeleton, revealing, probe,
                 """
 const result = await wait(() => [...document.querySelectorAll('#cf-search-results [data-result]')]
   .find(node => node.querySelector('.cfg-path')?.textContent ===
-    '图片与表情 · 发送频率与补图 · 高级 · heartbeat.qq_emoji_followup_threshold' && !node.closest('[inert]')),
+    '图片与表情 · 发送频率与补图 · 高级 · heartbeat.qq_emoji_followup_threshold'
+      && !node.closest('[inert]')),
   '补图匹配阈值搜索结果');
 result.click();
 await wait(() => document.activeElement?.getAttribute('aria-label') === '补图匹配阈值', '聚焦');
@@ -1011,7 +1019,9 @@ await wait(() => names.every((name, index) => {{
                     browser, "await wait(() => text('配置已保存（改了 1 项）'), 'cooldown save');"
                 )
                 endpoint, change = fixture.config_writes[-1]
-                assert endpoint == "/api/config" and change["changes"] == {"heartbeat": {field: value}}
+                assert endpoint == "/api/config" and change["changes"] == {
+                    "heartbeat": {field: value}
+                }
                 assert change["expected"] == {f"heartbeat.{field}": 75}
                 open_qq_settings()
                 check_values(*expected)
@@ -1027,8 +1037,13 @@ await wait(() => names.every((name, index) => {{
                     "await wait(() => text('已恢复默认，与当前运行值一致。'), 'restored');",
                 )
                 endpoint, change = fixture.config_writes[-1]
-                assert endpoint == "/api/config/restore-default" and change["field"] == f"heartbeat.{field}"
-                assert change["expected"] == {f"heartbeat.{field}": 30 if field == followup_field else 210}
+                assert (
+                    endpoint == "/api/config/restore-default"
+                    and change["field"] == f"heartbeat.{field}"
+                )
+                assert change["expected"] == {
+                    f"heartbeat.{field}": 30 if field == followup_field else 210
+                }
                 check_values(*expected)
                 open_qq_settings()
                 check_values(*expected)
@@ -1090,6 +1105,10 @@ window.fetch = async (input, options) => {
             """
 await wait(() => document.querySelector('.session-settings textarea'), 'session settings');
 if (!text('群聊合成正文') || text('私聊合成正文')) throw Error('gear changed thread');
+const learningLink = document.querySelector('.session-settings a[href^="/learning"]');
+if (!learningLink ||
+    !new URL(learningLink.href).searchParams.get('expressionScope').startsWith('chat:') ||
+    !text('获准的 QQ 来信仍会记录') || !text('保留已学内容')) throw Error('scope and permissions');
 const form = sessionTest;
 form.hold = true;
 form.type(1, '新注意事项');

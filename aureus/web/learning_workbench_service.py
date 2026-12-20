@@ -50,6 +50,17 @@ JARGON_STATUSES = {
 }
 
 
+def emoji_review_message(reason: str | None) -> str:
+    """Report the effective registration state after a manual review."""
+    messages = {
+        "capacity_full": "已审核、待登记：登记容量已满。",
+        "missing_description": "已审核、待登记：请先补充表情描述。",
+        "banned": "已通过，仍处于封禁状态，不能使用。",
+        "auto_register_disabled": "已通过，自动登记已关闭，请手动登记。",
+    }
+    return messages.get(reason or "", "已保存表情审批。")
+
+
 class LearningWorkbench:
     """每次操作重读权威资料与当前授权，不缓存另一份活跃资料。"""
 

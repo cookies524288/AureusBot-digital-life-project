@@ -106,13 +106,19 @@ TRANSLATIONS: dict[str, str] = {
         "Use mood, hormones, and session flow to regulate reply speed, emoji, and segmentation."
     ),
     "睡眠节律": "Sleep rhythm",
-    "是否采用夜间作息。": "Whether to follow a nighttime schedule.",
+    "夜间放慢检查节奏，不影响预算换日。跨午夜时将开始时间设在结束时间之后。": (
+        "Slow night checks independently of budget resets. Start after the end hour to "
+        "span midnight."
+    ),
     "夜间开始时间": "Night period start",
     "每天几点开始夜间作息。": "Hour at which nighttime schedule begins each day.",
     "夜间结束时间": "Night period end",
     "每天几点结束夜间作息。": "Hour at which nighttime schedule ends each day.",
     "夜间心跳间隔（秒）": "Nighttime heartbeat interval (seconds)",
-    "夜里每隔多少秒检查一次待办。": "How often, in seconds, to check to-dos at night.",
+    "夜间采用此值和普通心跳间隔中较长的一个。新消息仍可唤醒。": (
+        "Use the longer of this and the normal interval at night. New messages can still "
+        "wake Aureus."
+    ),
     "身体采样": "Body sampling",
     "是否定期记录身体状态。": "Whether to record bodily state periodically.",
     "采样间隔（秒）": "Sampling interval (seconds)",
@@ -424,13 +430,11 @@ TRANSLATIONS: dict[str, str] = {
     "恢复门槛": "Recovery threshold",
     "心情回升到多少时退出谨慎状态。": "Mood level at which cautious state ends.",
     "每人待办上限": "Open-item limit per person",
-    "同一个人名下最多同时保留多少条未完成事项。": (
-        "Maximum unfinished items retained at once for one person."
+    "同一个人的未完成事项达到上限时，新的承诺不会记入日程。": (
+        "Stop recording new commitments once this person has this many open items."
     ),
     "最远到期日（天）": "Farthest due date (days)",
-    "新事项的截止日期最远能定在多少天后。": (
-        "Farthest number of days in the future for a new item's deadline."
-    ),
+    "更远的承诺仍会记录，但不保存截止时间。": "Store later commitments with no due date.",
     "逾期宽限期（天）": "Overdue grace period (days)",
     "到期后再等多少天才标为过期。": (
         "Number of days after the due date before an item is marked expired."
@@ -440,7 +444,9 @@ TRANSLATIONS: dict[str, str] = {
         "Maximum number of relevant open items to include in a reply."
     ),
     "兴趣管理": "Interest management",
-    "是否允许记录和调整兴趣。": "Whether interests may be recorded and adjusted.",
+    "可以只记录和调整兴趣。开启自主探索前须先开启此项，关闭前请先停止探索。": (
+        "Enable interest management before exploration. Stop exploration before disabling this."
+    ),
     "活跃兴趣上限": "Maximum active interests",
     "同时可以保留多少个活跃兴趣。": "Number of active interests that may be retained at once.",
     "每日兴趣变更上限": "Daily interest-change limit",
@@ -448,8 +454,8 @@ TRANSLATIONS: dict[str, str] = {
         "Maximum number of times interests may be adjusted autonomously per day."
     ),
     "自主探索": "Autonomous exploration",
-    "是否允许围绕兴趣主动查找资料。": (
-        "Whether to proactively search for information about interests."
+    "空闲时可向搜索服务发送兴趣关键词、读取外部网页，并调用总结模型，可能产生费用。": (
+        "Idle searches may send interest keywords, read external pages and incur summarizer costs."
     ),
     "搜索服务": "Search provider",
     "探索时使用哪个搜索服务。": "Search service used during exploration.",
@@ -645,11 +651,13 @@ TRANSLATIONS: dict[str, str] = {
     "记忆索引": "Memory index",
     "是否为记忆建立可搜索的索引。": "Whether to build a searchable index for memories.",
     "回复记忆检索": "Memory retrieval for replies",
-    "回复前是否查找相关旧记忆。": "Whether to search for relevant old memories before replying.",
+    "回复时是否允许查找长期记忆，包括规划工具查询。": (
+        "Allow reply-time long-term retrieval, including Planner tool requests."
+    ),
     "规划前自动召回": "Automatic retrieval before planning",
-    "按当前对话里的回忆提示词预取记忆，并为规划器补充当前批次发送者的简略画像。": (
-        "Prefetch memories using recall cues in the current conversation and provide Planner with "
-        "brief profiles of senders in the current batch."
+    "开启自然联想和发送者简略画像。关闭后仍可响应明确的回忆提示或工具请求。": (
+        "Enable natural association and brief sender profiles. Explicit cues and tools "
+        "still work when off."
     ),
     "关系图谱检索": "Relationship-graph retrieval",
     "允许检索关系图中的人物和关联证据作为回复参考。": (
@@ -690,8 +698,8 @@ TRANSLATIONS: dict[str, str] = {
         "Total character budget when Planner combines multiple memory queries; range 100–20,000. "
         "Keep only complete entries that fit."
     ),
-    "索引批量条数": "Index batch size",
-    "每次最多把多少条记录加入索引。": "Maximum number of records added to the index at once.",
+    "长期记忆索引批量条数": "Long-term memory index batch size",
+    "每次最多增量写入多少条长期记忆。": "Maximum long-term memory records per incremental write.",
     "后台记忆整理": "Background memory consolidation",
     "允许在后台整理之前尚未处理的记忆记录。": (
         "Allow background consolidation of memory records not yet processed."
@@ -724,8 +732,8 @@ TRANSLATIONS: dict[str, str] = {
         "configured number of days."
     ),
     "最长联系间隔（小时）": "Maximum contact interval (hours)",
-    "调整联系频率时，间隔最多延长到多少小时。": (
-        "Maximum interval, in hours, when adjusting contact frequency."
+    "私聊连续未获回应时，等待间隔逐次翻倍，最多延长到这里。": (
+        "Double the interval for unanswered private contacts up to this limit."
     ),
     "回应等待时间（小时）": "Response wait window (hours)",
     "主动联系后，多久以内的回复算作这次联系的回应。": (

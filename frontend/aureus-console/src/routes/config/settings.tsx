@@ -1,4 +1,5 @@
 import { SpeechPreview, TypoCorrection } from './speech-preview'
+import { BodyTopic } from './body-settings'
 import { QzoneSettingsRows } from './qzone-settings'
 import { OwnerVerification, type Challenge } from './owner-verification'
 import { Badge, Button, Inline, Input, ScrollEdge, Select, Stack } from '../../ui'
@@ -153,6 +154,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     || data?.protected_resets?.includes(restoreTarget.key))
   const reductions = fields.filter(field => data?.retention_warnings?.[field.key]
     && Number(draft.values[field.key]) < Number(field.original))
+  const value = (key: string) => key in draft.errors ? '待修正' : Object.hasOwn(draft.values, key)
+    ? draft.values[key] : inventory.find(field => field.key === key)?.original
   const qqConfig = data && configSection(data.config, 'qq')
 
   function updateFont(next: 'mixed' | 'pixel' | 'system', restore = false) {
@@ -438,6 +441,13 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
                     </div>}
                     {sections.map(([group, { normal, advanced }]) => <section key={group} className="cfg-topic" aria-label={group}>
                       <h4>{group}</h4>
+                      {selected === 'body' && <BodyTopic keys={normal.map(field => field.key)} fields={fields}
+                        pending={data.pending_runtime ?? {}} locate={locate} />}
+                      {group === '网页登录与保护' && <p>按填写值，每个来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次，锁定 {String(value('web.login_lockout_seconds'))} 秒。成功登录会清空该来源的失败记录。</p>}
+                      {group === '器官调用保护' && <p>{value('safety.runaway_guard_enabled')
+                        ? `按填写值，每个器官单独限频。连续失败 ${value('safety.max_consecutive_failures')} 次后，该器官暂停 ${value('safety.failure_pause_seconds')} 秒。`
+                        : '按填写值，器官和模型测试均不限频，连续失败也不会暂停。月度额度和并发限制仍有效。'}</p>}
+                      {group === '模型测试频率' && <p>测试共用独立的每分钟次数，不占用器官的名额，也不会因连续失败暂停。测试仍可能产生费用。</p>}
                       {normal.some(field => field.key === 'speech_rules.groups') && <SpeechPreview fields={fields} draft={draft.values} />}
                       {normal.some(field => field.key === 'chinese_typo.enabled') && <TypoCorrection fields={fields} draft={draft.values} change={updateFields} />}
                       {normal.map(renderFullField)}

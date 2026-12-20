@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { useBlocker } from '@tanstack/react-router'
+import { Link, useBlocker } from '@tanstack/react-router'
 
 import { apiData, jsonPost } from '../../lib/api'
+import { validateLearningSearch } from '../learning/learning-search'
 import { EDIT_DELAY } from '../config/runtime-draft'
 import { learningResourceKeys, queryKeys } from '../../lib/query'
 import { Badge, Button, ConfirmDialog, Dialog, Disclosure, Field, IconButton, Inline, ListRow, NoticeSurface, Stack, Switch, Textarea } from '../../ui'
@@ -40,6 +41,8 @@ export function SessionSettingsDialog({ conversation, open, onOpenChange, title 
 
 function SessionEditor({ conversation, path, title, close }: { conversation: Conversation['key']; path: string; title: string; close: () => void }) {
   const client = useQueryClient()
+  const scope = conversation.kind === 'local' ? JSON.stringify([conversation.platform, 'local'])
+    : decodeURIComponent(path.slice('/api/sessions/'.length))
   const queryKey = [...queryKeys.sessionSettings, path]
   const query = useQuery({ queryKey, staleTime: 0, gcTime: 0,
     queryFn: ({ signal }) => apiData<Snapshot>(`${path}/settings`, { signal }) })
@@ -184,12 +187,15 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
           message="已保存的设置和注意事项会保留，尚未保存的内容将丢弃。"
           confirmLabel="放弃并关闭" cancelLabel="继续编辑" onCancel={() => setDiscard(false)} onConfirm={close} />
         <form className="ui-stack" onSubmit={event => { event.preventDefault(); void save('settings') }}>
-          <Field className="session-toggle" label="启用自动回复">
+          <Field className="session-toggle" label="启用自动回复" description={conversation.platform === 'qq'
+            ? '关闭后不自动回复，也不主动联系。获准的 QQ 来信仍会记录并标为已读，符合条件的来信仍可作为反思素材。学习权限单独设置。'
+            : '关闭后不自动回复，也不主动联系。已有记录会保留，学习权限单独设置。'}>
             <Switch checked={settings.enabled} onChange={event => editSettings({ enabled: event.target.checked })} />
           </Field>
-          <Field className="session-toggle" label="允许学习表达与黑话" description="关闭后不会从本会话学习新的表达方式和黑话。">
+          <Field className="session-toggle" label="允许学习表达与黑话" description="关闭后停止从本会话学习新的表达方式和黑话，保留已学内容。与学习页共用这个开关。">
             <Switch checked={settings.learning_enabled} onChange={event => editSettings({ learning_enabled: event.target.checked })} />
           </Field>
+          <Link to="/learning" search={validateLearningSearch({ tab: 'expression', expressionScope: 'chat:' + scope })}>查看本会话学习权限和已学表达</Link>
           <Field className="session-toggle" label="允许助手自动更新注意事项" description="关闭后原有笔记仍可读取，你仍可手动编辑。固定规则始终只能由你修改。">
             <Switch checked={!settings.notes_locked} onChange={event => editSettings({ notes_locked: !event.target.checked })} />
           </Field>

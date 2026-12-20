@@ -47,7 +47,11 @@ from aureus.web.learning_workbench_models import (
     LegacyConfirmation,
     SessionLanguageDisable,
 )
-from aureus.web.learning_workbench_service import JARGON_STATUSES, LearningWorkbench
+from aureus.web.learning_workbench_service import (
+    JARGON_STATUSES,
+    LearningWorkbench,
+    emoji_review_message,
+)
 from aureus.web.legacy_expression_import import MAX_LEGACY_BYTES, read_legacy_expressions
 
 _MAX_BATCH_EMOJIS = 20
@@ -941,15 +945,7 @@ def register_learning_workbench_routes(
             **await emoji(identifier),
             "is_registered": result.is_registered,
             "reason": result.reason,
-            "message": "已审核、待登记：登记容量已满。"
-            if result.reason == "capacity_full"
-            else "已审核、待登记：请先补充表情描述。"
-            if result.reason == "missing_description"
-            else "已通过，仍处于封禁状态，不能使用。"
-            if result.reason == "banned"
-            else "已通过，自动登记已关闭，请手动登记。"
-            if result.reason == "auto_register_disabled"
-            else "已保存表情审批。",
+            "message": emoji_review_message(result.reason),
         }
 
     @router.get("/emoji/{identifier}/thumbnail")

@@ -6,7 +6,6 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from datetime import datetime, timedelta
-from math import ceil
 from pathlib import Path
 from sqlite3 import Connection
 from threading import Lock
@@ -27,6 +26,7 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
+from aureus.heartbeat.qzone_budget import QzoneBudget
 from aureus.heartbeat.qzone_pages import QzonePages
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
@@ -40,7 +40,6 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 from aureus.timeline.database import PrivateEvent
 
 logger = logging.getLogger(__name__)
-_DELETE_INTERVAL_SECONDS = 60
 _WATCH_LIMIT = 5
 _COMMENT_PAGE_SIZE = 100
 type SpaceOperation = Literal[
@@ -114,46 +113,6 @@ class QzonePlatform:
     def _allowed(self, action: str) -> bool:
         return self._connected() and self._permissions.check(action).allowed
 
-    def _pacing(self, action: str) -> tuple[int, int]:
-        match action:
-            case "post":
-                return self.config.max_posts_per_day, self.config.post_cooldown_seconds
-            case "delete":
-                return -1, _DELETE_INTERVAL_SECONDS
-            case "comment":
-                return self.config.max_comments_per_day, self.config.comment_cooldown_seconds
-            case "like" | "unlike":
-                return self.config.max_likes_per_day, 0
-            case _:
-                return self.config.max_browses_per_day, self.config.browse_cooldown_seconds
-
-    def _limits(self, connection: Connection, action: str, now: datetime) -> tuple[int, int]:
-        """Count successful receipts and pace attempts by action, including old rows."""
-        maximum, interval = self._pacing(action)
-        kinds = ("like", "unlike") if action in ("like", "unlike") else (action, action)
-        remaining = maximum
-        if maximum > 0:
-            (count,) = connection.execute(
-                "SELECT count(*) FROM qzone_action_ledger WHERE budget_day=? AND outcome='success' "
-                "AND action_kind IN (?, ?)",
-                (self._calendar.day_of(now).isoformat(), *kinds),
-            ).fetchone()
-            remaining = max(0, maximum - count)
-        wait = 0
-        if interval:
-            (last,) = connection.execute(
-                "SELECT max(recorded_at) FROM qzone_action_ledger "
-                "WHERE action_kind IN (?, ?) AND outcome!='rejected'",
-                kinds,
-            ).fetchone()
-            if last:
-                wait = max(0, ceil(interval - (now - datetime.fromisoformat(last)).total_seconds()))
-        return remaining, wait
-
-    def _budget(self, connection: Connection, action: str, now: datetime) -> bool:
-        remaining, wait = self._limits(connection, action, now)
-        return remaining != 0 and wait == 0
-
     def _read[T](self, read: Callable[[Connection], T]) -> T:
         with closing(open_connection(self._database, read_only=True)) as connection:
             return read(connection)
@@ -186,7 +145,8 @@ class QzonePlatform:
         )
 
     def _read_budget(self, action: str, now: datetime) -> bool:
-        return self._read(lambda connection: self._budget(connection, action, now))
+        budget = QzoneBudget(self.config, self._calendar)
+        return self._read(lambda connection: budget.allowed(connection, action, now))
 
     async def visit_available(self) -> bool:
         """查看能否启动一次自主浏览。"""
@@ -828,45 +788,6 @@ class QzonePlatform:
 
         return self._read(read)
 
-    def _action_status(self, connection: Connection) -> dict[str, Any]:
-        """Report actual permissions and pacing, never promise a particular target."""
-        now = self._clock.now()
-        result = {}
-        for name, enabled, permission in (
-            ("browse", self.config.browse_enabled, ACTION_BROWSE_QZONE),
-            ("like", self.config.like_enabled, ACTION_LIKE_QZONE),
-            ("comment", self.config.comment_enabled, ACTION_WRITE_QZONE),
-            ("post", self.config.post_enabled, ACTION_WRITE_QZONE),
-            ("delete", self.config.post_enabled, ACTION_WRITE_QZONE),
-        ):
-            maximum, interval = self._pacing(name)
-            remaining, wait = self._limits(connection, name, now)
-            if not self.config.enabled:
-                reason = "空间服务已关闭"
-            elif not enabled:
-                reason = "权限已关闭"
-            elif not self._connected():
-                reason = "QQ 未连接"
-            elif not self._permissions.check(permission).allowed:
-                reason = "当前权限不允许"
-            elif remaining == 0:
-                reason = "每日上限为零" if maximum == 0 else "今日额度已用完"
-            elif wait:
-                reason = f"查询时还需等 {wait} 秒"
-            elif name == "delete" and not self._has_own_post():
-                reason = "没有确认可删的己方说说"
-            else:
-                reason = "额度和间隔允许，操作前仍会核验"
-            result[name] = {
-                "enabled": enabled,
-                "daily_limit": maximum,
-                "remaining": remaining,
-                "interval_seconds": interval,
-                "wait_seconds": wait,
-                "reason": reason,
-            }
-        return result
-
     def snapshot(self) -> dict[str, Any]:
         """控制台读取当前开关、最近可信回执与空间动态。"""
 
@@ -886,7 +807,13 @@ class QzonePlatform:
                 feed["published_at"] = qzone_threads.published_at(feed)
             return {
                 "checked_at": self._clock.now().isoformat(),
-                "limits": self._action_status(connection),
+                "limits": QzoneBudget(self.config, self._calendar).status(
+                    connection,
+                    self._clock.now(),
+                    self._connected(),
+                    self._permissions,
+                    self._has_own_post,
+                ),
                 "feeds": visible,
                 "actions": [dict(row) for row in actions],
             }

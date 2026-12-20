@@ -216,6 +216,9 @@ _HORMONE_NAMES = {"anger": "怒气", "joy": "愉悦", "hurt": "低落", "surpris
 class VitalSignsReading(TypedDict):
     """当前生命节律读数，供操作台总览读取。"""
 
+    daily_quota: int | None
+    optional_ceiling: int | None
+    month_remaining: int | None
     global_boredom: float | None
     global_boredom_high: bool
     last_boredom_relief: str | None
@@ -248,6 +251,9 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
     )
     latest = self._flow.latest
     return VitalSignsReading(
+        daily_quota=reading.energy.daily_quota,
+        optional_ceiling=reading.energy.optional_ceiling,
+        month_remaining=reading.energy.month_remaining,
         global_boredom=boredom.level if boredom.enabled else None,
         global_boredom_high=boredom.high,
         last_boredom_relief=stimulation.describe_last_relief(),
