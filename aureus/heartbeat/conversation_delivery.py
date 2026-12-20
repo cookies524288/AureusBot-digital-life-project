@@ -305,6 +305,22 @@ class ConversationDelivery:
             or (job.history_route is not None and job.history_route.kind == "private")
         )
 
+    def reply_instructions(self, job: _ReplyJob) -> str:
+        """Apply the same session speech rules to replies and private outreach."""
+        return join_prompt(
+            [
+                part
+                for part in (
+                    job.replyer_context,
+                    FACT_BOUNDARY if self._fact_boundary(job) else "",
+                    speech_rules_text(
+                        speech_rule_group(self._speech_rules, job.language_scope_key)
+                    ),
+                )
+                if part
+            ]
+        )
+
     async def _finish_reply(
         self, job: _ReplyJob, outcome: _ThoughtOutcome, response: OrganResponse
     ) -> _ThoughtOutcome:
@@ -645,19 +661,7 @@ class ConversationDelivery:
                 messages,
                 job.user_name,
                 self._timezone,
-                system_context=join_prompt(
-                    [
-                        part
-                        for part in (
-                            job.replyer_context,
-                            FACT_BOUNDARY if self._fact_boundary(job) else "",
-                            speech_rules_text(
-                                speech_rule_group(self._speech_rules, job.language_scope_key)
-                            ),
-                        )
-                        if part
-                    ]
-                ),
+                system_context=self.reply_instructions(job),
                 system_suffix=job.contact_context,
                 attention_drift=build_attention_drift_block(self._attention_drift),
                 working_context=join_prompt(

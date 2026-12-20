@@ -547,6 +547,7 @@ class Heartbeat:
             self._timezone,
             self._attention_drift,
             call=self._call_organ,
+            reply_instructions=self._conversation.delivery.reply_instructions,
             finish_reply=self._conversation._finish_reply,
             people=self._people,
             agenda=self._agenda,

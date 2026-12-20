@@ -51,6 +51,7 @@ class ProactiveCoordinator:
         attention_drift: AttentionDriftConfig,
         *,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
+        reply_instructions: Callable[[_ReplyJob], str],
         finish_reply: Callable[
             [_ReplyJob, _ThoughtOutcome, OrganResponse], Awaitable[_ThoughtOutcome]
         ],
@@ -65,6 +66,7 @@ class ProactiveCoordinator:
         self._timezone = timezone
         self._attention_drift = attention_drift
         self._call_organ = call
+        self._reply_instructions = reply_instructions
         self._finish_reply = finish_reply
         self._people = people
         self._agenda = agenda
@@ -356,7 +358,7 @@ class ProactiveCoordinator:
                         ]
                     ),
                     system_context=replyer_system_context(
-                        join_prompt([conversation.replyer_context, *shared], ""),
+                        join_prompt([self._reply_instructions(conversation), *shared], ""),
                         self._attention_drift,
                     ),
                     system_suffix=conversation.contact_context,
