@@ -484,6 +484,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         self._navigation.leave_idle_conversation()
         return
     permit = None
+    uncleared = self._reply_outbox.until_clear(target)
+    target_scope = social_scope(target)
     native_contact = trace.native_contact_current if trace else None
     if unsolicited and native_contact is None:
         permit = await authorize_contact(self, target, person_id)
@@ -622,7 +624,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
 
     def route_permitted() -> bool:
         return (
-            (native_contact is None or native_contact())
+            uncleared()
+            and (native_contact is None or native_contact())
             and (permit is None or permit.current())
             and (not callback or allows_subagent(self, target))
             and (residence is None or (inbox is not None and inbox.permits(residence)))
@@ -638,9 +641,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         )
 
     def can_deliver() -> bool:
-        return (
-            self._session_enabled(social_scope(target)) and route_permitted() and check_original()
-        )
+        return route_permitted() and self._session_enabled(target_scope) and check_original()
 
     receipt: PartReceipt | None = None
     source_ids = [
@@ -674,7 +675,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     elif outcome.emoji_task is not None:
         outcome.emoji_task.cancel()
 
-    target_scope = social_scope(target)
     window_generation = self._navigation.window_generation
     confirmed_segments: set[int] = set()
     continuation = outcome.plan.continuation if outcome.plan is not None else None
@@ -683,7 +683,17 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     ):
         continuation = None
     nontext_confirmed = outcome.emoji is None and (outcome.qq_action is None or bool(segments))
-    correction_receipt = self._typo_receipt(target, typo_plans, route_permitted)
+    # A successful typo recall changes history itself. Recheck the incoming
+    # original, not the obsolete page revision, before correcting or resending.
+    correction_receipt = self._typo_receipt(
+        target,
+        typo_plans,
+        lambda: (
+            route_permitted()
+            and self._session_enabled(target_scope)
+            and self._conversation.source_available(selected)
+        ),
+    )
     wait_seconds = outcome.plan.wait_seconds if outcome.plan is not None else 0
     followup_seconds = metadata.get("followup_seconds", 0)
     recheck_planned = (

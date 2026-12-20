@@ -4,16 +4,24 @@ import re
 from datetime import timedelta
 from pathlib import Path
 from random import Random
+from typing import cast
 
 import pytest
 
-from aureus.common import TypoConfig
+from aureus.common import HeartbeatConfig, TypoConfig
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
+from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute, OutgoingMessage
-from aureus.heartbeat.typo_generator import ChineseTypoGenerator, TypoPlan
+from aureus.heartbeat.typo_generator import ChineseTypoGenerator, CorrectionMode, TypoPlan
 from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_agenda_flow import Env
+from tests.heartbeat.test_proactive_entry_identity import (
+    GROUP_KEY,
+    ProactiveOrgans,
+    _make_env,
+    _reply_and_stop,
+)
 
 
 def _generator(config: TypoConfig) -> ChineseTypoGenerator:
@@ -84,6 +92,95 @@ def _group_target() -> Perception:
         TrustLevel.VERIFIED_CONTACT,
         route=MessageRoute("bot", "group", "room", "incoming"),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode, change",
+    [
+        (mode, change)
+        for mode in ("direct", "quote", "recall")
+        for change in ("soft", "hard", "withdraw", "other")
+    ]
+    + [("recall", "clear_after_recall"), ("recall", "withdraw_after_recall")],
+)
+async def test_typo_rechecks_original_and_clear_before_each_send(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: CorrectionMode, change: str
+) -> None:
+    setup = _make_env(
+        tmp_path,
+        config=HeartbeatConfig(message_debounce_mode="off", planner_max_rounds=1),
+        organs=ProactiveOrgans(on_plan=_reply_and_stop(), reply_text="音"),
+    )
+    heart = setup.heartbeat
+    try:
+        assert heart._typos is None
+        heart.enable_qq_actions(True)
+        heart._quote_routes["qq"] = lambda _: True
+        heart._typos = _generator(TypoConfig(enabled=True, recall_delay_seconds=1))
+        monkeypatch.setattr(
+            heart._typos, "plan", lambda *a, **kw: TypoPlan("因", "音", "音", mode, False)
+        )
+        target = Perception(
+            "qq",
+            "200002",
+            "来信",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute(GROUP_KEY.account_id, "group", GROUP_KEY.recipient_id, "incoming"),
+            mentioned=True,
+        )
+        row = setup.inbox.add(target)
+        assert row
+        heart.on_inbox_message(row)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        sent = cast(list[OutgoingMessage], setup.sent)
+        [first] = sent
+        assert first.content == "因" and first.confirm_platform_delivery
+        first.confirm_platform_delivery("outgoing")
+        await heart.flush_channel_records()
+        assert heart._typo_due
+        if change == "withdraw":
+            setup.inbox.mark_recalled(GROUP_KEY, "incoming")
+        elif change == "other":
+            other = Perception(
+                "web", "local", "/clear_soft", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+            )
+            await clear_working_memory(heart, other, before_id=None, hard=False)
+        elif change in {"soft", "hard"}:
+            await clear_working_memory(heart, target, before_id=row.id + 1, hard=change == "hard")
+        setup.clock.advance(timedelta(seconds=3))
+        await heart._deliver_due_typo_corrections()
+        assert not heart._typo_due
+        if change in {"withdraw", "soft", "hard"}:
+            assert sent == [first]
+        else:
+            _, correction = sent
+            assert correction.confirm_delivery
+            if mode == "recall":
+                assert correction.qq_action and correction.qq_action.kind == "recall"
+                setup.inbox.mark_recalled(GROUP_KEY, "outgoing")
+            else:
+                assert correction.content == "音" and correction.quote_source == (mode == "quote")
+            correction.confirm_delivery()
+            if change == "clear_after_recall":
+                await clear_working_memory(heart, target, before_id=row.id + 1, hard=True)
+            elif change == "withdraw_after_recall":
+                setup.inbox.mark_recalled(GROUP_KEY, "incoming")
+            await heart.flush_channel_records()
+            if change.endswith("_after_recall"):
+                assert sent == [first, correction]
+            elif mode == "recall":
+                _, _, resend = sent
+                assert resend.content == "音" and resend.confirm_delivery
+                resend.confirm_delivery()
+                await heart.flush_channel_records()
+        assert not heart._reply_outbox.pending
+    finally:
+        await heart.shut_down()
+        setup.close_sync()
 
 
 @pytest.mark.asyncio

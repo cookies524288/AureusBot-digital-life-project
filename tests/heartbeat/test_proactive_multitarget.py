@@ -10,13 +10,73 @@ from aureus.common import BodyConfig, HeartbeatConfig, InitiativeConfig
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute
-from aureus.timeline import ActorType, VisibilityScope
+from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, env, finish
 
 __all__ = ["env"]
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.mark.parametrize("hard", [False, True])
+@pytest.mark.parametrize("stage", ["planning", "handoff", "other"])
+async def test_legacy_outreach_obeys_destination_clear(
+    env: Env, monkeypatch: pytest.MonkeyPatch, hard: bool, stage: str
+) -> None:
+    rig = env.build(due_reminder=True, body=BodyConfig(sleep_enabled=False, boredom_enabled=False))
+    heart = rig.heartbeat
+    await rig.exchange("早先的消息")
+    rig.sent.clear()
+    destination = heart._last_user_contact
+    assert destination and destination.channel == "terminal"
+    source = (
+        Perception(
+            "web", "local", "/clear_soft", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+        )
+        if stage == "other"
+        else destination
+    )
+    # Use both legacy scheduling branches. The Env fixture defaults to direct scheduling.
+    if hard:
+        heart._config = heart._config.model_copy(update={"impulse_arbiter_enabled": True})
+    env.clock.advance(timedelta(hours=20))
+    release = env.organs.block = asyncio.Event()
+    await heart.beat()
+    try:
+        await asyncio.wait_for(env.organs.started.wait(), timeout=5)
+        if stage != "handoff":
+            await clear_working_memory(heart, source, before_id=None, hard=hard)
+    finally:
+        release.set()
+    await heart.wait_for_thought()
+    with monkeypatch.context() as patch:
+        if stage == "handoff":
+            record = heart._initiative.record_message
+
+            async def clear_after_record(
+                text: str, visibility: VisibilityScope, metadata: dict[str, object]
+            ) -> TimelineRecord:
+                result = await record(text, visibility, metadata)
+                await clear_working_memory(heart, source, before_id=None, hard=hard)
+                return result
+
+            patch.setattr(heart._initiative, "record_message", clear_after_record)
+        await heart._collect_finished_thought()
+        await heart.flush_channel_records()
+    [considered] = rig.records("initiative_considered")
+    assert considered.metadata["sent"] is (stage == "other")
+    assert len(rig.sent) == heart._initiative.state.contacts_today == int(stage == "other")
+    assert not heart._reply_outbox.pending
+    if stage != "other":
+        env.clock.advance(timedelta(hours=8))
+        await heart._initiative.begin_beat(env.clock.now())
+        assert await heart._maybe_start_initiative(forced_reasons=("新的独立原因",))
+        await heart.wait_for_thought()
+        await heart._collect_finished_thought()
+        await heart.flush_channel_records()
+        assert len(rig.sent) == 1 and heart._initiative.state.contacts_today == 1
 
 
 async def test_quiet_group_never_uses_the_legacy_scheduler(env: Env) -> None:
