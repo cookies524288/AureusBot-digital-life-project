@@ -1236,6 +1236,7 @@ def test_overview_reports_configured_capacity_and_latest_reference(rig: Rig) -> 
 def test_timeline_default_excludes_state_noise_and_shows_tools_and_monologues(rig: Rig) -> None:
     rig.timeline.append("cognitive_state", "状态变更", ActorType.ME)
     rig.timeline.append("hormone_triggered", "激素变化", ActorType.ME)
+    rig.timeline.append("mood_caution_changed", "进入谨慎状态。", ActorType.ME)
     rig.timeline.append("boredom_triggered", "无聊触发", ActorType.ME)
     rig.timeline.append("boredom_relieved", "解闷清零", ActorType.ME)
     rig.timeline.append(
@@ -1255,7 +1256,13 @@ def test_timeline_default_excludes_state_noise_and_shows_tools_and_monologues(ri
     default_types = [row["event_type"] for row in default_data["records"]]
     assert "tool_called" in default_types
     assert EVENT_INNER_MONOLOGUE in default_types
-    for noisy in ("cognitive_state", "hormone_triggered", "boredom_triggered", "boredom_relieved"):
+    for noisy in (
+        "cognitive_state",
+        "hormone_triggered",
+        "mood_caution_changed",
+        "boredom_triggered",
+        "boredom_relieved",
+    ):
         assert noisy not in default_types
 
     explicit_data = rig.client.get("/api/timeline?hours=24&types=hormone_triggered").json()

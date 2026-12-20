@@ -26,6 +26,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Check nightly diary and persona evidence | [Backend · Behavior](behavior.md#behavioral-regulation) | `NightlySources`, `prepare_diary`, `evidence_inbox_ids`, `valid_citations`, `persona_evidence_check` |
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
 | Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |
+| Restore historical mood and baseline caution after restart | [Behavioral Regulation](behavior.md#behavioral-regulation) · [Timeline events](events.md) | `Mood.lookback`, `Mood.restore`, `Mood.prepare_reading`, `EVENT_MOOD_CAUTION_CHANGED` |
 | Trace temporary empathy to a retained message | [Behavioral Regulation](behavior.md#behavioral-regulation) | `EmpathyFocus`, `HormoneTrigger.source_kind`, `source_record_id`, `stranger_affinity` |
 | Check reply arguments and guidance on who is being addressed | [Backend · Planner Tools](behavior.md#planner-tools) | `reply`, `plan_task`, `monologue` |
 | Trace chat pages and directory previews through tool activity | [Backend · Planner Tools](behavior.md#planner-tools) | `scroll_page`, `last_message_preview`, `HistoryToolText`, `tool_called` |

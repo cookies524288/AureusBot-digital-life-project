@@ -19,6 +19,8 @@ _HORMONE_SIGNS = {
     HormoneKind.HURT: -1.0,
     HormoneKind.SURPRISE: 0.0,
 }
+# D439 applies the same window to live contributions and delayed snapshots.
+HALF_LIVES_TO_FORGET = 8
 # 摘要里最多列几件事。
 _MAX_REASONS = 3
 # 贡献衰减到这么小就不算进原因：几乎没有影响了，写出来只会误导。
@@ -154,6 +156,8 @@ def _remaining(item: MoodContribution, now: datetime, config: MoodConfig) -> flo
     if item.at > now:
         return 0.0
     elapsed = (now - item.at).total_seconds()
+    if elapsed > HALF_LIVES_TO_FORGET * config.half_life_seconds:
+        return 0.0
     return item.delta * math.exp(-math.log(2) * elapsed / config.half_life_seconds)
 
 

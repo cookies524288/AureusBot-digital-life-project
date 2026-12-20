@@ -20,6 +20,7 @@ from aureus.heartbeat.conversation import (
 from aureus.heartbeat.events import (
     EVENT_HORMONE_TRIGGERED,
     EVENT_JUDGMENT,
+    EVENT_MOOD_CAUTION_CHANGED,
 )
 from aureus.heartbeat.inbox_attention import (
     InboxResidence,
@@ -222,7 +223,12 @@ async def _async_read_mood(
 
 
 async def _async_prepare_mood(
-    self: Heartbeat, person_id: int | None, *, viewer_is_user: bool, strict: bool = False
+    self: Heartbeat,
+    person_id: int | None,
+    *,
+    viewer_is_user: bool,
+    strict: bool = False,
+    update_caution: bool = True,
 ) -> Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None:
     mood = self._mood
     if mood is None:
@@ -234,7 +240,20 @@ async def _async_prepare_mood(
         if self._feedback is not None
         else []
     )
-    return self._prepare_mood(person_id, viewer_is_user=viewer_is_user, outcomes=outcomes)
+    was_cautious = mood.cautious
+    render = self._prepare_mood(
+        person_id, viewer_is_user=viewer_is_user, outcomes=outcomes, update_caution=update_caution
+    )
+    # Only the baseline is durable. The renderer adds temporary empathy later.
+    if mood.cautious != was_cautious:
+        await self._timeline.async_append(
+            event_type=EVENT_MOOD_CAUTION_CHANGED,
+            content="进入谨慎状态。" if mood.cautious else "解除谨慎状态。",
+            actor_type=ActorType.ME,
+            visibility=VisibilityScope.PRIVATE,
+            metadata={"cautious": mood.cautious},
+        )
+    return render
 
 
 def _mood_outcomes(
@@ -261,7 +280,12 @@ def _mood_outcomes(
 
 
 def _prepare_mood(
-    self: Heartbeat, person_id: int | None, *, viewer_is_user: bool, outcomes: list[FeedbackOutcome]
+    self: Heartbeat,
+    person_id: int | None,
+    *,
+    viewer_is_user: bool,
+    outcomes: list[FeedbackOutcome],
+    update_caution: bool,
 ) -> Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None:
     mood = self._mood
     if mood is None:
@@ -272,6 +296,7 @@ def _prepare_mood(
         self._clock.now(),
         outcomes,
         stress_level=stress,
+        update_caution=update_caution,
         person_id=person_id,
         viewer_is_user=viewer_is_user,
     )

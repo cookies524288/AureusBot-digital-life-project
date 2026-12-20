@@ -53,7 +53,11 @@ class Env:
         self.feedback: FeedbackStore | None = None
 
     def build(
-        self, judge: list[str | BaseException] | None = None, *, mood_enabled: bool = True
+        self,
+        judge: list[str | BaseException] | None = None,
+        *,
+        mood_enabled: bool = True,
+        wake: bool = True,
     ) -> tuple[Rig, Mood | None]:
         db_path = self.tmp_path / "aureus.db"
         ledger = Ledger(db_path, self.clock, calendar=CALENDAR)
@@ -92,7 +96,8 @@ class Env:
         )
         rig = Rig(ledger, timeline, organs, beating)
         beating.attach_channel(CHANNEL, rig.sent.append)
-        beating.wake_up()
+        if wake:
+            beating.wake_up()
         return rig, mood
 
     def tasks(self, outcome: Outcome, count: int) -> None:
