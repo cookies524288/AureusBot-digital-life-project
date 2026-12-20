@@ -382,7 +382,10 @@ async def test_reply_uses_linked_profiles_until_the_link_is_split(
 
 
 async def test_people_recall_database_failure_does_not_prevent_reply(
-    made: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    made: list[Rig],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     rig = make_rig(made, tmp_path)
 
@@ -395,6 +398,41 @@ async def test_people_recall_database_failure_does_not_prevent_reply(
 
     assert rig.replies_to(STRANGER) == ["嗯。"]
     assert "历史人物资料" not in dialogue_text(rig.organs.requests[-1])
+    assert "读取回复人物资料失败，原因类型：OperationalError" in caplog.text
+    assert "synthetic failure" not in caplog.text
+
+
+async def test_people_recheck_database_failure_blocks_a_draft_that_used_the_profile(
+    made: list[Rig], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make_rig(made, tmp_path)
+    rig.people.publish_history(
+        [
+            HistoricalRecord(
+                instance="fixture",
+                kind=HistoricalKind.PROFILE,
+                source_key=STRANGER,
+                subject_key=STRANGER,
+                account=(CHANNEL, STRANGER),
+                impression="最近常聊音乐",
+            )
+        ]
+    )
+    rig.say(STRANGER, "合成问候", TrustLevel.VERIFIED_CONTACT)
+    await rig.heartbeat.beat()
+    await rig.heartbeat.wait_for_thought()
+    assert "最近常聊音乐" in dialogue_text(rig.organs.requests[-1])
+
+    def unavailable(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("synthetic recheck failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rig.people, "recall_group", unavailable)
+        with pytest.raises(sqlite3.OperationalError, match="synthetic recheck failure"):
+            await rig.heartbeat.beat()
+    assert not rig.heartbeat.is_thinking
+    await rig.heartbeat.beat()
+    assert not rig.replies_to(STRANGER) and not rig.heartbeat._reply_outbox.pending
 
 
 async def test_another_person_gets_a_reply_and_the_user_is_not_addressed(
