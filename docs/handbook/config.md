@@ -135,6 +135,7 @@ Declared by [HeartbeatConfig](../../aureus/common/config_heartbeat.py).
 | `heartbeat.planner_context_max_tokens` | `integer` | `12000` | minimum=2000, maximum=128000 | Hidden / Restart | — |
 | `heartbeat.planner_deferred_tools_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `heartbeat.planner_duplicate_call_limit` | `integer` | `2` | minimum=1, maximum=5 | Editable / Restart | Planner duplicate-call limit Maximum repetitions of the same tool with the same arguments, preventing unbounded queries. |
+| `heartbeat.planner_input_limit_tokens` | `integer / null` | `null` | integer(exclusiveMinimum=0) | Hidden / Restart | — |
 | `heartbeat.planner_max_calls_per_round` | `integer` | `4` | minimum=1, maximum=8 | Editable / Restart | Planner-tool limit per round Maximum tool calls allowed in one planning response. |
 | `heartbeat.planner_max_lobby_hops` | `integer` | `3` | minimum=1, maximum=10 | Hidden / Restart | — |
 | `heartbeat.planner_max_rounds` | `integer` | `8` | minimum=1, maximum=32 | Editable / Restart | Maximum planner-tool rounds Maximum tool-query rounds in one thinking round; stop querying when the limit is reached. |
