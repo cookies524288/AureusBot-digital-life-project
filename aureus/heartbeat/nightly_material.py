@@ -15,7 +15,15 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, Timeline
 
 def _reference(row: InboxMessage, owner: int | None) -> tuple[object, ...]:
     source = row.perception
-    return row.direction, source.route, source.sender_id, source.trust, source.visibility, owner
+    return (
+        row.direction,
+        source.route,
+        source.sender_id,
+        source.trust,
+        source.visibility,
+        owner,
+        authored_text(source),
+    )
 
 
 class NightlySources:
@@ -29,6 +37,7 @@ class NightlySources:
         self.diary_allowed: Callable[[], bool] | None = None
         self._friends: set[int] = set()
         self._uses_diary = False
+        self._local_messages: set[int] = set()
 
     def _owner(self, row: InboxMessage) -> int | None:
         key, perception = row.conversation, row.perception
@@ -143,6 +152,8 @@ class NightlySources:
         ids = set()
         for row in records:
             ids.add(row.metadata.get("inbox_message_id"))
+            if row.event_type == events.EVENT_MESSAGE and row.metadata.get("channel") != "qq":
+                self._local_messages.add(row.id)
             if row.event_type == events.EVENT_DIARY_WRITTEN:
                 self._uses_diary = True
             if (
@@ -158,6 +169,10 @@ class NightlySources:
             return False
         if self.friend_allowed and any(not self.friend_allowed(pid) for pid in self._friends):
             return False
+        if self._local_messages:
+            hidden = self.history.timeline.cleared_chat_ids(min(self._local_messages))
+            if self._local_messages.intersection(hidden):
+                return False
         if not self._expected:
             return True
         store = self.history.store
@@ -188,6 +203,9 @@ def day_records(
         for row in timeline.query(TimelineQuery(latest=True, since_time=start, limit=limit))
         if start <= row.timestamp <= now
     ]
+    # D433 exclusions apply only to Timeline IDs. Keep hidden receipts in the settlement
+    # set so a clear cannot turn an older unmarked draft into a message.
+    hidden = timeline.cleared_chat_ids(records[0].id) if records else frozenset()
     result = sources.project(records, start, now, limit) if sources is not None else []
     delivered = set()
     settled = {
@@ -196,6 +214,8 @@ def day_records(
         if row.event_type in (events.EVENT_REPLY_DELIVERED, events.EVENT_REPLY_DELIVERY_FAILED)
     }
     for row in records:
+        if row.id in hidden:
+            continue
         meta = row.metadata
         if meta.get(INTERNAL_REPLY_RECORD) or row.event_type == events.EVENT_REPLY_DELIVERY_FAILED:
             continue

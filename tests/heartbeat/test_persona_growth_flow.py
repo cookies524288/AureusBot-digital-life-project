@@ -46,16 +46,28 @@ OTHER = IdentityLayer.BEHAVIOR_STYLE
 class GrowthOrgans(DiaryOrgans):
     def __init__(self) -> None:
         super().__init__()
-        self.verdict: str | Exception = '{"conflict":false}'
+        self.verdict: str | Exception | None = None
+        self.checks: list[OrganRequest] = []
         self.growth_text: str | Exception = '{"change":false}'
         self.growth_block: asyncio.Event | None = None
         self.growth_entered = asyncio.Event()
 
     async def call(self, request: OrganRequest) -> OrganResponse:
-        if request.context.get("task") == "persona_immutable_check":
+        if request.context.get("task") in ("persona_immutable_check", "persona_evidence_check"):
+            self.checks.append(request)
             if isinstance(self.verdict, Exception):
                 raise self.verdict
-            return OrganResponse(request.organ_id, self.verdict)
+            if self.verdict is not None:
+                return OrganResponse(request.organ_id, self.verdict)
+            payload = json.loads(request.prompt.split("\n")[-1])
+            # This synthetic change needs a request for empathy in every cited message.
+            supported = payload["proposed"] == NEW and all(
+                "多体谅" in text for text in payload["evidence"].values()
+            )
+            verdict = {"supported": supported}
+            if "immutable" in payload:
+                verdict["conflict"] = False
+            return OrganResponse(request.organ_id, json.dumps(verdict))
         if request.context.get("task") != "persona_review":
             return await super().call(request)
         self.requests.append(request)
@@ -180,7 +192,7 @@ async def test_diary_then_growth_records_before_version_and_next_reply_uses_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rig = env.growth(diary=True)
-    await env.exchange(rig)
+    await env.exchange(rig, content="请多体谅我的感受")
     evidence = [r.id for r in env.records("message") if r.actor_type is ActorType.USER]
     env.suggest(evidence)
     original = env.history.record_self_change
@@ -459,6 +471,7 @@ async def test_result_once_today_and_after_restart(
     env.hour(17, 22)
     await rig.beat()
     await env.finish(rig)
+    assert not env.summary.checks
     kind = "persona_review_failed" if failure else "persona_unchanged"
     [record] = env.records(kind)
     assert record.metadata == {"day": "2026-11-17", **({"failure": failure} if failure else {})}

@@ -1,5 +1,6 @@
 """Use synthetic originals to verify nightly source selection and acceptance."""
 
+import asyncio
 from dataclasses import replace
 
 import pytest
@@ -12,7 +13,8 @@ from aureus.heartbeat.nightly_material import NightlySources
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_persona_growth_flow import GrowthEnv
+from tests.heartbeat.test_chat_window_clear import _clear
+from tests.heartbeat.test_persona_growth_flow import LAYER, GrowthEnv
 from tests.heartbeat.test_persona_growth_flow import env as env
 
 
@@ -44,7 +46,7 @@ async def test_real_intake_survives_restart_and_does_not_confuse_timeline_ids(
     env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
     inbox = InboxStore(env.database, env.clock)
     local = env.user_material()
-    heard = _incoming(inbox, "a", "我正在练双拼")
+    heard = _incoming(inbox, "a", "我正在练双拼，打错字请多体谅")
     assert heard.id == local
     before = env.growth(diary=True, inbox_store=inbox)
     before.set_inbox_route_filter(lambda _: True)
@@ -123,7 +125,7 @@ async def test_persona_checks_friend_scope_and_original_before_review(env: Growt
 async def test_recalled_input_is_not_accepted_after_generation(env: GrowthEnv, diary: bool) -> None:
     env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
     inbox = InboxStore(env.database, env.clock)
-    heard = _incoming(inbox, "1", "刚才的经历")
+    heard = _incoming(inbox, "1", "刚才的经历，请多体谅")
     await inbox.async_note_heard([heard.id])
     heart = env.growth(diary=diary, inbox_store=inbox)
     heart.set_inbox_route_filter(lambda _: True)
@@ -242,3 +244,85 @@ async def test_nightly_material_only_includes_each_delivered_segment_once(env: G
     for text in (diary, "\n".join(row.text for row in persona)):
         assert text.count("抵达甲") == 1
         assert "未送出乙" not in text and "多体谅" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["web", "terminal", "qq"])
+async def test_persona_clear_hides_evidence_and_invalidates_pending_change(
+    env: GrowthEnv, channel: str
+) -> None:
+    env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
+    inbox = InboxStore(env.database, env.clock)
+    original = _incoming(inbox, "a", "QQ 请多体谅")
+    await inbox.async_note_heard([original.id])
+    local = env.timeline.append(
+        "message",
+        "本地请多体谅",
+        ActorType.USER,
+        visibility=VisibilityScope.USER_ONLY,
+        metadata={"channel": "terminal" if channel == "qq" else channel},
+    )
+    assert local.id == original.id
+    rig = env.growth(inbox_store=inbox)
+    rig.set_inbox_route_filter(lambda _: True)
+    tracker = rig._persona_growth
+    assert tracker is not None
+
+    def material() -> list[persona_growth.MaterialLine]:
+        return tracker._material(
+            env.clock.now(), NightlySources(rig._conversation.chat_history, lambda _: True)
+        )
+
+    [cited] = [line for line in material() if (line.inbox_id is not None) == (channel == "qq")]
+    env.suggest([cited.record_id])
+    env.hour(17, 22)
+    await rig.beat()
+    await rig.wait_for_thought()
+    [check] = env.summary.checks
+    assert cited.text in check.prompt
+    if channel == "qq":
+        source = replace(original.perception, content="/clear_soft")
+        assert await _clear(env.timeline, source, 1, original.id + 1) == {original.id}
+    else:
+        source = Perception(
+            channel, "local", "/clear_soft", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+        )
+        assert await _clear(env.timeline, source, 1) == {local.id}
+    await rig.beat()
+    [result] = env.records(events.EVENT_PERSONA_UNCHANGED)
+    assert result.metadata["rejected"] == "bad_evidence"
+    assert env.history.latest_self_change(LAYER) is None
+    assert not env.records(events.EVENT_PERSONA_CHANGED)
+    [remaining] = material()
+    assert remaining.text != cited.text
+    assert (remaining.inbox_id is not None) == (channel != "qq")
+    assert env.timeline.get(local.id) == local
+
+
+@pytest.mark.asyncio
+async def test_recalled_during_generation_never_reaches_support_check(env: GrowthEnv) -> None:
+    env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "201")])
+    inbox = InboxStore(env.database, env.clock)
+    original = _incoming(inbox, "a", "请多体谅")
+    await inbox.async_note_heard([original.id])
+    rig = env.growth(inbox_store=inbox)
+    rig.set_inbox_route_filter(lambda _: True)
+    tracker = rig._persona_growth
+    assert tracker is not None
+    [line] = tracker._material(
+        env.clock.now(), NightlySources(rig._conversation.chat_history, lambda _: True)
+    )
+    env.suggest([line.record_id])
+    release = env.summary.growth_block = asyncio.Event()
+    env.hour(17, 22)
+    await rig.beat()
+    try:
+        await asyncio.wait_for(env.summary.growth_entered.wait(), timeout=5)
+        inbox.mark_recalled(original.conversation, "a")
+    finally:
+        release.set()
+    await env.finish(rig)
+    [record] = env.records(events.EVENT_PERSONA_REVIEW_FAILED)
+    assert record.metadata["failure"] == "source_changed"
+    assert not env.summary.checks and not env.records(events.EVENT_PERSONA_CHANGED)
+    assert env.history.latest_self_change(LAYER) is None
