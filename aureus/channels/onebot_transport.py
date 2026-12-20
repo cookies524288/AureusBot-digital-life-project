@@ -118,7 +118,7 @@ class OneBotTransport:
     def __init__(
         self,
         config: QQConfig,
-        token: str | None,
+        token: str | Callable[[], str | None] | None,
         receive: Callable[[dict[str, Any]], Awaitable[None] | None],
     ) -> None:
         self._config = config
@@ -144,14 +144,16 @@ class OneBotTransport:
 
     async def run(self) -> None:
         """保持连接，断开后重新验证收发账号"""
-        url = self._config.endpoint
-        headers = None
-        if self._token:
-            url += "?" + urlencode({"access_token": self._token})
-            headers = {"Authorization": f"Bearer {self._token}"}
         try:
             while True:
                 try:
+                    # D87 refreshes the resolver without interrupting an established socket.
+                    token = self._token() if callable(self._token) else self._token
+                    url = self._config.endpoint
+                    headers = None
+                    if token:
+                        url += "?" + urlencode({"access_token": token})
+                        headers = {"Authorization": f"Bearer {token}"}
                     async with _Connect(
                         url,
                         additional_headers=headers,

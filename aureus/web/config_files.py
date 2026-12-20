@@ -3,7 +3,8 @@
 import asyncio
 import logging
 import tomllib
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, MutableMapping
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, get_args
 
@@ -31,6 +32,7 @@ from aureus.organs import (
     ReasoningLevel,
     validate_models_config,
 )
+from aureus.organs.api_keys import KEY_NAME_PREFIX
 from aureus.organs.model_config import (
     VERIFIED_REASONING_OFF,
     ModelConfig,
@@ -301,7 +303,9 @@ class ConfigService:
     def __init__(self, paths: AureusPaths, runtime: RuntimeConfig | None = None) -> None:
         self.paths = paths
         self._runtime = runtime if runtime is not None else RuntimeConfig()
-        self._vault = SecretVault(paths.vault_file, paths.master_key_file)
+        self._vault = SecretVault(
+            paths.vault_file, paths.master_key_file, before_unbind=self._check_qq_unbind
+        )
         self.key_resolver: KeyResolver | None = None
         # 来源是本进程成功的网页写入，只影响重启提示；进程重启清零（D84）。
         self.restart_required = False
@@ -368,18 +372,18 @@ class ConfigService:
     def _validate_runtime_pair(self, raw: dict[str, Any], source: str) -> RuntimeConfig:
         runtime = validate_runtime_config(raw, source)
         _, models = self.read_models()
-        heartbeat = runtime.heartbeat
+        settings = runtime.heartbeat
         validate_model_pair(
-            models, heartbeat.thought_deadline_seconds, heartbeat.planner_subagent_organ
+            models, settings.thought_deadline_seconds, settings.planner_subagent_organ
         )
         return runtime
 
     def _validate_models_pair(self, raw: dict[str, Any]) -> None:
         models = validate_models_config(raw, "提交的模型配置")
         _, saved = self.read_runtime()
-        for heartbeat in (self._runtime.heartbeat, saved.heartbeat):
+        for settings in (self._runtime.heartbeat, saved.heartbeat):
             validate_model_pair(
-                models, heartbeat.thought_deadline_seconds, heartbeat.planner_subagent_organ
+                models, settings.thought_deadline_seconds, settings.planner_subagent_organ
             )
 
     def write_models(self, config: ModelsConfig, rename: ModelRename | None = None) -> None:
@@ -404,6 +408,41 @@ class ConfigService:
             "names": [e.name for e in entries],
             "entries": [{"id": e.id, "name": e.name, "kind": e.kind} for e in entries],
         }
+
+    def _check_qq_unbind(self, name: str) -> None:
+        """Protect the running resolver and the next startup before a name disappears."""
+        if not name.startswith(KEY_NAME_PREFIX):
+            return
+        running = self._runtime.qq
+        if (
+            running.enabled
+            and running.token_key == name
+            and self.key_resolver is not None
+            and not self.key_resolver.has_external_source(name)
+        ):
+            raise ConfigError("当前 QQ 通道只使用这项密钥，请先为 QQ 配置其他可用凭据。")
+        _, saved = self.read_runtime()
+        if (
+            saved.qq.enabled
+            and saved.qq.token_key == name
+            and KeyResolver(self.paths.env_file).get(name) is None
+        ):
+            raise ConfigError("已保存的 QQ 配置只使用这项密钥，删除或改名会导致启动失败。")
+
+    @asynccontextmanager
+    async def key_change(self) -> AsyncIterator[dict[str, bool]]:
+        """Compare effective QQ values while holding the write lock across one mutation."""
+        async with self.write_lock:
+            qq = self._runtime.qq
+            resolver = self.key_resolver
+            receipt = {"ok": True, "restart_required": resolver is None}
+            if qq.enabled and qq.token_key and resolver is not None:
+                before = resolver.get(qq.token_key)
+                yield receipt
+                if before != resolver.get(qq.token_key):
+                    receipt["qq_reconnect_required"] = True
+            else:
+                yield receipt
 
     def _keys_changed(self) -> None:
         entries, master_key = self._vault.load_entries(), self._vault.master_key()

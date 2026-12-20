@@ -621,8 +621,7 @@ def open_core(
             else None
         )
         if runtime.qq.enabled:
-            token = resolver.get(runtime.qq.token_key) if runtime.qq.token_key else None
-            if runtime.qq.token_key and token is None:
+            if runtime.qq.token_key and resolver.get(runtime.qq.token_key) is None:
                 raise ConfigError("QQ 通道配置的密钥未设置")
             link = qq_link = AccountLink(
                 people,
@@ -654,7 +653,7 @@ def open_core(
 
             qq = QQChannel(
                 runtime.qq,
-                token,
+                (lambda: resolver.get(runtime.qq.token_key)) if runtime.qq.token_key else None,
                 heartbeat,
                 is_qq_owner,
                 consume_qq_command,

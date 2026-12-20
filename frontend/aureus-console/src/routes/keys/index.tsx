@@ -6,7 +6,7 @@ import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { KeyDialog, keyActions } from './key-dialog'
-import { keyAccessDenied, keysKey, keysOptions, keysWriteKey, keyTypes, submitKey, type KeyAction } from './keys-data'
+import { keyAccessDenied, keyActivationMessage, keysKey, keysOptions, keysWriteKey, keyTypes, submitKey, type KeyAction } from './keys-data'
 import { Icon } from '../../ui/icons/Icon'
 import { PageHeader } from '../../ui/PageHeader'
 import './keys.css'
@@ -25,7 +25,6 @@ export default function KeysPage() {
   const [dialogError, setDialogError] = useState('')
   const [message, setMessage] = useState('')
   const [readError, setReadError] = useState('')
-  const [restart, setRestart] = useState(false)
   const writable = keys !== undefined && keys.vault !== 'unreadable' && !busy && !readError && !list.isError
   const blocked = !keys || keys.vault === 'unreadable'
 
@@ -58,8 +57,7 @@ export default function KeysPage() {
         const receipt = await submitKey(action, form)
         if (getAuth() !== session) return
         setActive(undefined)
-        setMessage(keyActions[action.type][2])
-        setRestart(receipt.restart_required)
+        setMessage(keyActions[action.type][2] + keyActivationMessage(receipt))
         await client.invalidateQueries({ queryKey: queryKeys.overview })
         await client.invalidateQueries({ queryKey: ['models'], refetchType: 'none' })
         await client.cancelQueries({ queryKey: keysKey, exact: true })
@@ -93,7 +91,7 @@ export default function KeysPage() {
         </Inline>
       </ListRow>)}
     </ul>}
-    {message && <p role="status">{message}{restart ? ' 重启程序后生效。' : ''}</p>}
+    {message && <p role="status">{message}</p>}
     {active && !blocked && <KeyDialog action={active} busy={busy} error={dialogError}
       onClose={() => setActive(undefined)} onSubmit={form => void save(active, form)} />}
   </section>

@@ -7,7 +7,13 @@ export type KeyKind = keyof typeof keyTypes
 export interface KeyEntry { id: string; name: string; kind: KeyKind }
 export interface KeyList { vault: 'none' | 'ok' | 'unreadable'; entries: KeyEntry[] }
 export type KeyAction = { type: 'create' } | { type: 'rename' | 'update' | 'remove'; entry: KeyEntry }
-export type KeyReceipt = { ok: true; id?: string; restart_required: boolean }
+export type KeyReceipt = { ok: true; id?: string; restart_required: boolean; qq_reconnect_required?: boolean }
+
+export function keyActivationMessage(receipt: KeyReceipt) {
+  if (receipt.qq_reconnect_required) return ' QQ 将在下次连接时使用新凭据，当前连接不受影响。'
+  return receipt.restart_required ? ' 重启程序后生效。' : ''
+}
+
 const keysPath = '/api/keys'
 export const keysKey = ['keys', 'metadata'] as const
 export const keysWriteKey = ['keys', 'write'] as const

@@ -79,7 +79,7 @@ class QQChannel:
     def __init__(
         self,
         config: QQConfig,
-        token: SecretStr | None,
+        token: SecretStr | Callable[[], SecretStr | None] | None,
         heartbeat: HeartbeatHandle,
         is_owner: Callable[[str], bool],
         consume_command: Callable[[Perception], bool] | None = None,
@@ -112,9 +112,14 @@ class QQChannel:
         self._record_emoji_use = record_emoji_use
         self._allows_emoji_delivery = allows_emoji_delivery
         self._bot_names = bot_names
-        self._transport = OneBotTransport(
-            config, token.get_secret_value() if token else None, self._receive
-        )
+
+        def connection_token() -> str | None:
+            current = token() if callable(token) else token
+            if config.token_key and current is None:
+                raise OneBotError("QQ 通道配置的密钥未设置")
+            return current.get_secret_value() if current else None
+
+        self._transport = OneBotTransport(config, connection_token, self._receive)
         self.qzone = QzoneChannel(self._transport)
         self.desktop = QQDesktop(
             self._transport,
