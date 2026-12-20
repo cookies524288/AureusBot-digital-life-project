@@ -575,7 +575,7 @@ class ConversationFlow:
             outcome,
             reference_plan=outcome.reference_plan or plan,
             effects=outcome.effects or job.effects,
-            selected_recall=recall.for_adoption(job),
+            selected_recall=outcome.selected_recall or recall.for_adoption(job),
         )
 
     async def _reply_with_review(
@@ -649,6 +649,8 @@ class ConversationFlow:
             if result.response is not None:
                 result = replace(
                     result,
+                    # A mixed batch adds reply-only evidence to its selected target's copy.
+                    selected_recall=target_recall.for_adoption(selected),
                     quote_source=quote_source,
                     quote_mode=decision.quote_mode,
                     inbox_message_id=(
