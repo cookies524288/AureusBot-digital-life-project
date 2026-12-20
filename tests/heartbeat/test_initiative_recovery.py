@@ -41,11 +41,12 @@ async def test_queued_user_message_before_send_is_not_an_answer(env: Env) -> Non
     assert not rig.records(EVENT_INITIATIVE_RESULT)
     assert env.feedback.confidence(PROACTIVE_CONTACT).samples == 0
     await finish(rig)
-    # 同一个时钟刻度上，发送后收到的新消息才是回应。
+    # The new arrival preempts the optional draft before dispatch.
+    assert not rig.heartbeat._initiative.state.contacts_today
+    assert not rig.heartbeat._initiative.state.pending_since
     await rig.exchange("我在")
-    [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata["answered"] is True
-    assert env.feedback.confidence(PROACTIVE_CONTACT).samples == 1
+    assert not rig.records(EVENT_INITIATIVE_RESULT)
+    assert env.feedback.confidence(PROACTIVE_CONTACT).samples == 0
 
 
 async def test_missing_considered_record_does_not_bypass_daily_limit(
@@ -193,7 +194,7 @@ async def test_missing_feedback_expectation_does_not_prevent_result(
     assert env.feedback.find_by_source(PROACTIVE_CONTACT, considered.metadata["message_id"]) is None
 
 
-async def test_failed_delivery_still_uses_daily_limit(env: Env) -> None:
+async def test_failed_delivery_uses_no_daily_limit(env: Env) -> None:
     rig = env.build(due_reminder=True, policy=InitiativeConfig(enabled=True, max_per_day=1))
     await rig.exchange("你好")
 
@@ -204,8 +205,8 @@ async def test_failed_delivery_still_uses_daily_limit(env: Env) -> None:
     await consider(env, rig)
     await rig.heartbeat.shut_down()
     restored = env.build()
-    assert restored.heartbeat._initiative.state.contacts_today == 1
-    assert restored.heartbeat._initiative.state.pending_since is not None
+    assert restored.heartbeat._initiative.state.contacts_today == 0
+    assert restored.heartbeat._initiative.state.pending_since is None
     assert env.feedback.confidence(PROACTIVE_CONTACT).samples == 0
 
 

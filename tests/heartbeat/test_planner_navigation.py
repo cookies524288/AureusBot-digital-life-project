@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common import HeartbeatConfig, InitiativeConfig, ManualClock
 from aureus.heartbeat import Heartbeat
 from aureus.heartbeat.flow import ExpressionReading
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
@@ -647,6 +647,7 @@ async def test_empty_web_can_wait_inside_same_conversation(
     clock = heart._clock
     assert isinstance(clock, ManualClock)
     heart.attach_channel("web", rig.sent.append, confirms_delivery=True)
+    rig.heartbeat._initiative.config = InitiativeConfig(enabled=True)
     try:
         heart._navigation.pending_entry = EnterPlatformConversation(
             PlatformConversationEntry(WEB_KEY, "网页"),

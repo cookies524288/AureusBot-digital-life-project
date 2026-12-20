@@ -161,7 +161,7 @@ async def _choose(heartbeat: Heartbeat) -> None:
         initiative.can_consider
         and initiative.global_ready(now)
         and await _initiative_residence_ready(heartbeat, now)
-        and await _collect_candidates(heartbeat, now)
+        and await _collect_candidates(heartbeat)
     ):
         candidates.add(ImpulseKind.SOCIAL_OUTREACH)
     tracker = heartbeat._exploration

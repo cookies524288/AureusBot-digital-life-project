@@ -20,12 +20,21 @@ class InitiativeConfig(BaseModel):
     enabled: Annotated[
         bool,
         meta_field(
-            "主动联系", "开启后允许多目标主动发言与无聊时找人聊天。", "initiative", order=199
+            "主动联系",
+            "控制大厅和后台的主动发言。关闭后仍可浏览会话和回复来信。",
+            "initiative",
+            order=199,
         ),
     ] = False
     # 每个预算日最多主动发出几次；谨慎时减半，至少一次。
     max_per_day: Annotated[
-        int, meta_field("每日联系上限", "一天最多主动联系多少次。", "initiative", order=200)
+        int,
+        meta_field(
+            "每日联系上限",
+            "按预算日统计，首次确认送达时计一次，谨慎时减半。",
+            "initiative",
+            order=200,
+        ),
     ] = Field(default=6, ge=1, le=50)
     # 每连续一次没回应，考虑间隔翻倍，最多到上限（小时）。
     min_interval_hours: Annotated[
@@ -73,7 +82,10 @@ class InitiativeConfig(BaseModel):
     allow_groups: Annotated[
         bool,
         meta_field(
-            "主动群聊发言", "允许在近期活跃且已开启自动回复的群聊冒泡。", "initiative", order=207
+            "主动群聊发言",
+            "允许大厅在已开启自动回复且满足静默和间隔要求的群聊主动发言。",
+            "initiative",
+            order=207,
         ),
     ] = True
     group_silent_minutes: Annotated[

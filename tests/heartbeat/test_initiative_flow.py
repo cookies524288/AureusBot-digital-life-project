@@ -34,6 +34,7 @@ from aureus.heartbeat import (
 from aureus.heartbeat.context import CONTEXT_TEMPLATES
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
+from aureus.heartbeat.initiative_history import read_initiative_history
 from aureus.identity import Identity
 from aureus.mood import Mood
 from aureus.organs import (
@@ -507,7 +508,7 @@ async def test_initiative_result_finishes_after_repeated_beat_cancellation(
     assert state.pending_since is None and state.unanswered_streak == 0
 
 
-async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: Env) -> None:
+async def test_web_response_window_starts_at_confirmation(env: Env) -> None:
     rig = env.build(due_reminder=True)
     rig.heartbeat.attach_channel("web", rig.sent.append)
     env.organs.normal_plans = [PLAN, DECLINE]
@@ -523,6 +524,16 @@ async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: En
     await consider(env, rig)
     [sent] = rig.sent
     assert sent.channel == "web" and sent.confirm_platform_delivery is not None
+    assert not rig.records(EVENT_INITIATIVE_CONSIDERED)
+    assert rig.heartbeat._initiative.state.contacts_today == 0
+    submit(rig, channel="web")
+    await rig.heartbeat.beat()
+    await finish(rig)
+    assert rig.sent == [sent]
+    assert not rig.records(EVENT_INITIATIVE_RESULT)
+
+    sent.confirm_platform_delivery("8101")
+    await rig.heartbeat.flush_channel_records()
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     assert considered.metadata["sent"] is True
     feedback_id = considered.metadata["feedback_id"]
@@ -530,28 +541,25 @@ async def test_fast_answer_settles_feedback_before_platform_acknowledges(env: En
     assert expectation is not None and expectation.outcome is Outcome.UNKNOWN
     message_id = considered.metadata["message_id"]
     assert message_id == sent.timeline_id
-    assert all(
-        row.metadata.get("reply_id") != message_id for row in rig.records(EVENT_REPLY_DELIVERED)
-    )
-
-    submit(rig, channel="web")
-    await rig.heartbeat.beat()
-    await finish(rig)
-    assert rig.sent == [sent]
-    [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {"answered": True, "message_id": message_id}
-    settled = env.feedback.get(feedback_id)
-    assert settled is not None and settled.outcome is Outcome.SUCCESS
-
-    sent.confirm_platform_delivery("8101")
-    await rig.heartbeat.flush_channel_records()
     [receipt] = [
         row
         for row in rig.records(EVENT_REPLY_DELIVERED)
         if row.metadata.get("reply_id") == message_id
     ]
-    assert considered.id < result.id < receipt.id
-    assert rig.records(EVENT_INITIATIVE_RESULT) == [result]
+    assert receipt.id < considered.id
+    assert not rig.records(EVENT_INITIATIVE_RESULT)
+    restored = read_initiative_history(
+        rig.timeline, CALENDAR, env.clock.now(), rig.heartbeat._initiative.config
+    )
+    assert restored.message and restored.message.id == message_id
+    assert restored.answer_at is None
+    submit(rig, channel="web")
+    await rig.heartbeat.beat()
+    await finish(rig)
+    [result] = rig.records(EVENT_INITIATIVE_RESULT)
+    assert result.metadata == {"answered": True, "message_id": message_id}
+    settled = env.feedback.get(feedback_id)
+    assert settled is not None and settled.outcome is Outcome.SUCCESS
 
 
 async def test_queued_initiative_rechecks_handoff_generation(env: Env) -> None:
@@ -594,7 +602,7 @@ async def test_stop_while_recording_initiative_does_not_start_delivery(
 
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
     assert not rig.sent and considered.metadata["sent"] is False
-    assert rig.heartbeat._initiative.state.contacts_today == 1
+    assert rig.heartbeat._initiative.state.contacts_today == 0
     assert env.feedback.find_by_source(PROACTIVE_CONTACT, considered.metadata["message_id"]) is None
 
 
@@ -904,7 +912,7 @@ async def test_latest_user_channel_is_used(env: Env) -> None:
 
 
 @pytest.mark.parametrize("failure", ["disconnected", "sink", "halt"])
-async def test_send_failure_counts_only_if_a_message_was_recorded(env: Env, failure: str) -> None:
+async def test_send_failure_never_uses_the_contact_allowance(env: Env, failure: str) -> None:
     rig = env.build(due_reminder=True)
     await rig.exchange("你好")
     rig.sent.clear()
@@ -926,8 +934,8 @@ async def test_send_failure_counts_only_if_a_message_was_recorded(env: Env, fail
     assert record.metadata["sent"] is False and record.metadata["decided"] == "failed"
     if failure == "disconnected":
         assert record.metadata["failure"] == "通道不在了"
-    assert rig.heartbeat._initiative.state.contacts_today == int(failure == "sink")
-    assert (rig.heartbeat._initiative.state.pending_since is not None) is (failure == "sink")
+    assert rig.heartbeat._initiative.state.contacts_today == 0
+    assert rig.heartbeat._initiative.state.pending_since is None
     assert not rig.sent
 
 

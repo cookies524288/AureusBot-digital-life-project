@@ -580,15 +580,15 @@ Declared by [InitiativeConfig](../../aureus/common/config_social.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `initiative.allow_friends` | `boolean` | `true` | — | Editable / Restart | Proactive DMs to Friends Allow contact with high-affinity friends who have enabled auto-reply. |
-| `initiative.allow_groups` | `boolean` | `true` | — | Editable / Restart | Proactive Group-Chat Messages Allow posting in recently active groups with auto-reply enabled. |
+| `initiative.allow_groups` | `boolean` | `true` | — | Editable / Restart | Proactive Group-Chat Messages Allow the lobby to post in opted-in groups after silence and cooldown checks. |
 | `initiative.answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | Editable / Restart | Response Window (Hours) How long after proactive contact a reply counts as a response. |
-| `initiative.enabled` | `boolean` | `false` | — | Editable / Restart | Proactive Contact Allow proactive messages to multiple targets and conversations when bored. |
+| `initiative.enabled` | `boolean` | `false` | — | Editable / Restart | Proactive Contact Allow unsolicited lobby and background messages. Browsing and replies remain available. |
 | `initiative.friend_min_affinity` | `number` | `55.0` | minimum=0.0, maximum=100.0 | Editable / Restart | Minimum Friend Affinity Affinity required for proactive DMs to friends. |
 | `initiative.give_up_after` | `integer` | `3` | minimum=1 | Editable / Restart | Maximum Unanswered Contacts Stop trying after this many consecutive contacts receive no response. |
 | `initiative.group_cooldown_hours` | `number` | `6.0` | minimum=0.5, maximum=72.0 | Editable / Restart | Group-Contact Interval (Hours) Minimum interval between proactive messages in the same group. |
 | `initiative.group_silent_minutes` | `number` | `90.0` | minimum=5.0, maximum=1440.0 | Editable / Restart | Group Quiet Period (Minutes) Consider proactive posting only after a group has been quiet this long. |
 | `initiative.max_interval_hours` | `number` | `48.0` | exclusiveMinimum=0 | Editable / Restart | Maximum Contact Interval (Hours) Maximum interval when adjusting contact frequency. |
-| `initiative.max_per_day` | `integer` | `6` | minimum=1, maximum=50 | Editable / Restart | Daily Contact Limit Maximum number of proactive contacts per day. |
+| `initiative.max_per_day` | `integer` | `6` | minimum=1, maximum=50 | Editable / Restart | Daily Contact Limit Count each contact on its first confirmed delivery per budget day. Halve when cautious. |
 | `initiative.min_interval_hours` | `number` | `1.0` | minimum=0.1, maximum=24.0 | Editable / Restart | Minimum Contact Interval (Hours) Minimum number of hours between proactive contacts. |
 | `initiative.share_findings_independently` | `boolean` | `true` | — | Editable / Restart | Share Exploration Findings Proactively Allow unshared exploration findings to independently trigger proactive contact. |
 | `initiative.share_reflection_independently` | `boolean` | `true` | — | Editable / Restart | Share Overnight Consolidation Proactively Allow unshared consolidation from last night to independently trigger proactive contact. |

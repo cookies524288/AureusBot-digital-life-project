@@ -1,6 +1,7 @@
 """用回环 OneBot、假时钟和假器官核对单次进程的测试群边界。"""
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from aureus.heartbeat import (
     MessageRoute,
     OutgoingMessage,
     Perception,
+    TrustLevel,
 )
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.timeline import ActorType
@@ -105,7 +107,8 @@ async def test_only_test_group_reaches_heartbeat_and_wire_after_reconnect(
 @pytest.mark.parametrize(
     ("test_only", "persistent", "bound", "sent"),
     [
-        (False, False, False, True),
+        (False, False, False, False),
+        (False, False, True, True),
         (True, False, False, False),
         (False, True, False, False),
         (False, True, True, True),
@@ -143,6 +146,7 @@ async def test_reflection_drives_initiative_but_private_send_obeys_scope(
             owner = replay.core.people.find("web", "local")
             assert owner and owner.is_user
             replay.core.people.bind_verified_account(owner, "qq", target.sender_id, None)
+            target = replace(target, trust=TrustLevel.VERIFIED_USER)
         monkeypatch.setattr(replay.core.heartbeat, "_last_user_contact", target)
         replay.planner.plan = {"reach_out": True, "intent": "问候", "reason": "分享沉淀"}
         started = await replay.core.heartbeat._maybe_start_initiative()
@@ -150,12 +154,16 @@ async def test_reflection_drives_initiative_but_private_send_obeys_scope(
         if sent:
             await replay.core.heartbeat.wait_for_thought()
             await replay.core.heartbeat.beat()
+            channel = replay.core.qq
+            assert channel is not None
+            await asyncio.gather(*channel._sending)
+            await replay.core.heartbeat.flush_channel_records()
+            assert replay.fake.messages.get_nowait()["user_id"] == "2100"
             [decision] = replay.records(EVENT_INITIATIVE_CONSIDERED)
             assert any(
                 "想到一个可分享的新点子" in reason for reason in decision.metadata["reasons"]
             )
             assert decision.metadata["sent"] is True
-            assert (await replay.fake.messages.get())["user_id"] == "2100"
         else:
             assert not replay.planner.calls and replay.fake.messages.empty()
 

@@ -61,6 +61,7 @@ def decide(
     has_channel: bool,
     thread_reasons: Sequence[str] = (),
     relationship_neglected: bool = False,
+    require_reason: bool = True,
 ) -> InitiativeDecision:
     """按 D76 的顺序把关；原因只来自社交读数和到期约定，不让器官编造。"""
     checks = (
@@ -89,6 +90,6 @@ def decide(
     reasons: list[str] = []
     reasons.extend(f"答应的事到期了：{item}" for item in due_items)
     reasons.extend(thread_reasons)
-    if not reasons:
+    if require_reason and not reasons:
         return InitiativeDecision(False, "没有要找的理由", ())
     return InitiativeDecision(True, "", tuple(reasons))

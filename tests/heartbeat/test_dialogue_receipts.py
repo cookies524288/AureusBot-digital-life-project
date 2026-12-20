@@ -10,7 +10,7 @@ from typing import Any, cast
 import pytest
 
 from aureus.channels.qq import QQChannel
-from aureus.common import FeedbackConfig, HeartbeatConfig, ManualClock, QQConfig
+from aureus.common import FeedbackConfig, HeartbeatConfig, InitiativeConfig, ManualClock, QQConfig
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.feedback import FeedbackStore, Outcome
 from aureus.feedback.store import SELF_TALK_CONTINUATION, STICKER_FOLLOWUP
@@ -51,8 +51,8 @@ async def send_followup(
 ) -> OutgoingMessage:
     if category == SELF_TALK_CONTINUATION:
         chat = heartbeat._conversation.chat_plugins
-        assert chat is not None and await chat.recheck("followup", source, 10)
-        clock.advance(timedelta(seconds=10))
+        assert chat is not None and await chat.recheck("followup", source, 300)
+        clock.advance(timedelta(seconds=300))
         await heartbeat.beat()
         await heartbeat.wait_for_thought()
         await heartbeat.beat()
@@ -106,6 +106,7 @@ async def test_qq_followup_observes_only_responses_after_confirmation(
         timezone=UTC,
         inbox_store=inbox,
         feedback=feedback,
+        initiative=InitiativeConfig(enabled=True, group_silent_minutes=5.0),
     )
     sent: list[OutgoingMessage] = []
     heartbeat.attach_channel("qq", sent.append, confirms_delivery=True)

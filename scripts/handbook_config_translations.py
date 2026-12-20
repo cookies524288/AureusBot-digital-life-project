@@ -686,10 +686,12 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "initiative.enabled.title": "Proactive Contact",
     "initiative.enabled.hint": (
-        "Allow proactive messages to multiple targets and conversations when bored."
+        "Allow unsolicited lobby and background messages. Browsing and replies remain available."
     ),
     "initiative.max_per_day.title": "Daily Contact Limit",
-    "initiative.max_per_day.hint": "Maximum number of proactive contacts per day.",
+    "initiative.max_per_day.hint": (
+        "Count each contact on its first confirmed delivery per budget day. Halve when cautious."
+    ),
     "initiative.min_interval_hours.title": "Minimum Contact Interval (Hours)",
     "initiative.min_interval_hours.hint": "Minimum number of hours between proactive contacts.",
     "initiative.allow_friends.title": "Proactive DMs to Friends",
@@ -698,7 +700,7 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "initiative.allow_groups.title": "Proactive Group-Chat Messages",
     "initiative.allow_groups.hint": (
-        "Allow posting in recently active groups with auto-reply enabled."
+        "Allow the lobby to post in opted-in groups after silence and cooldown checks."
     ),
     "initiative.answer_window_hours.title": "Response Window (Hours)",
     "initiative.answer_window_hours.hint": (

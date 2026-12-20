@@ -144,6 +144,7 @@ def delivery_callbacks(
     segment: int | None,
     *,
     on_confirm: Callable[[], Awaitable[None]] | None = None,
+    confirmation: Callable[[], DeliveryStamp] | None = None,
     on_failure: Callable[[], None] | None = None,
     on_rule_memory: Callable[[TimelineRecord], Awaitable[None]] | None = None,
     timing: RoundTiming | None = None,
@@ -198,6 +199,9 @@ def delivery_callbacks(
         if settled:
             return
         details = fields.copy()
+        if confirmation is not None and reply.metadata.get("initiative"):
+            stamp = confirmation()
+            details.update(confirmed_at=stamp.at.isoformat(), inbox_water=stamp.inbox_water)
         if platform_message_id:
             details["message_id"] = platform_message_id
         if timing is not None:

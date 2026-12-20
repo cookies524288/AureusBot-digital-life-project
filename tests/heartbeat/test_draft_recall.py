@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aureus.common import HeartbeatConfig, MemoryConfig
+from aureus.common import HeartbeatConfig, InitiativeConfig, MemoryConfig
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.conversation_round import _PendingJudgment, _SummaryRecallChangedError
 from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED, EVENT_REPLY_REFERENCE
@@ -357,6 +357,7 @@ async def test_entered_draft_rechecks_results_shown_in_previous_window(
     local = env.timeline.append("diary_written", "Salt observation", ActorType.ME)
     env.index_more()
     rig = env.build(heartbeat=HeartbeatConfig(planner_max_rounds=8))
+    rig._initiative.config = InitiativeConfig(enabled=True)
     rig.attach_channel("web", env.sent.append)
     actions = iter(
         [

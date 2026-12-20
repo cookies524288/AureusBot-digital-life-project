@@ -602,12 +602,12 @@ config_version = 1
 # 回复时上下文里最多列几条未完成的条目。
 # context_items = 5
 
-# 主动联系（D76、D338）：先由代码检查目标、由头与限额，再让规划器决定。
+# D437 covers unsolicited speech from the lobby and legacy private outreach.
 # 默认关闭。下面的值都是默认值。
 [initiative]
 # 主动联系的开关；扮演模式下始终关闭。
 # enabled = false
-# 每天最多主动发出几次，谨慎时减半、至少一次。
+# Count each contact once on first confirmed delivery per budget day. Caution halves the limit.
 # max_per_day = 6
 # 两次实际主动联系至少隔几小时；单个目标连续没回应时退避。
 # min_interval_hours = 1.0
@@ -619,6 +619,7 @@ config_version = 1
 # 只向开启自动回复的好友和群聊考虑主动发言。
 # allow_friends = true
 # friend_min_affinity = 55.0
+# Only lobby navigation can initiate group speech. Browsing and replies use their own settings.
 # allow_groups = true
 # group_silent_minutes = 90.0
 # group_cooldown_hours = 6.0

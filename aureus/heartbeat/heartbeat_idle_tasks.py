@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -20,8 +21,13 @@ from aureus.heartbeat.nightly_material import NightlySources
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     Perception,
+    TrustLevel,
 )
-from aureus.heartbeat.proactive_candidates import ProactiveCandidate, platform_candidates
+from aureus.heartbeat.proactive_candidates import (
+    ProactiveCandidate,
+    TargetKind,
+    platform_candidates,
+)
 from aureus.heartbeat.social_observer import social_scope
 from aureus.mood import MoodReading
 from aureus.organs import (
@@ -47,7 +53,7 @@ async def _maybe_start_initiative(self: Heartbeat, *, forced_reasons: tuple[str,
     try:
         if not await _initiative_residence_ready(self, now):
             return False
-        candidates = await _collect_candidates(self, now)
+        candidates = await _collect_candidates(self)
         if not candidates:
             return False
         reflection = (
@@ -135,37 +141,141 @@ async def _initiative_residence_ready(self: Heartbeat, now: datetime) -> bool:
 
 def initiative_route_allowed(self: Heartbeat, key: ConversationKey) -> bool:
     """当前渠道、平台账号范围和会话设置须同时允许发言。"""
-    return (
-        key.platform in self._sinks
-        and self._session_enabled(key)
-        and (key.kind == "local" or self._platform_route_allowed(key))
+    return self._navigation.allows(key)
+
+
+@dataclass(frozen=True)
+class ContactPermit:
+    """The verified target and the guard repeated during channel handoff."""
+
+    target_key: str
+    person_id: int | None
+    current: Callable[[], bool]
+
+
+async def authorize_contact(
+    self: Heartbeat, target: Perception, person_id: int | None
+) -> ContactPermit | None:
+    """Check live policy after planning, leaving browsing and genuine replies alone."""
+    tracker = self._initiative
+    key = social_scope(target)
+    config = tracker.config
+    generation = self._initiative_handoff_generation
+    now = self._clock.now()
+    if (
+        not tracker.can_consider
+        or not tracker.global_ready(now)
+        or not initiative_route_allowed(self, key)
+        or key.temporary_group_id is not None
+    ):
+        return None
+    kind: TargetKind
+    owner = target.trust is TrustLevel.VERIFIED_USER
+    people = self._people
+    inbox = self._platform_inbox
+    through = 0
+    neglected = False
+    if key.kind == "group":
+        if inbox is None or not config.allow_groups:
+            return None
+        last = await asyncio.to_thread(inbox.store.last_incoming, key)
+        if last is None or now - last.timestamp < timedelta(minutes=config.group_silent_minutes):
+            return None
+        through = last.id
+        kind, person_id = "group", None
+    else:
+        kind = "user" if owner else "friend"
+        person = (
+            await asyncio.to_thread(people.find, key.platform, key.recipient_id)
+            if people is not None
+            else None
+        )
+        if person is None:
+            if not (owner and person_id is None and key.kind == "local"):
+                return None
+        elif person.id != person_id or person.is_user != owner:
+            return None
+        if not owner:
+            affinity = self._affinity
+            if (
+                not config.allow_friends
+                or person_id is None
+                or people is None
+                or await asyncio.to_thread(people.is_robot, person_id)
+                or affinity is None
+                or await asyncio.to_thread(affinity.current, person_id) < config.friend_min_affinity
+            ):
+                return None
+        ledger = self._social_ledger
+        if ledger is not None and person_id is not None:
+            stats = await asyncio.to_thread(ledger.interaction, person_id)
+            neglected = stats.neglect >= ledger.config.neglect_initiative_block_at
+    candidate = ProactiveCandidate(kind, target, person_id, key.recipient_id)
+    mood = await self._async_read_mood(person_id, viewer_is_user=kind == "user", strict=True)
+    if self._cortisol is not None and await asyncio.to_thread(self._cortisol.should_defer, now):
+        return None
+    decision = self._proactive.contact_decision(
+        now,
+        candidate,
+        self._reading,
+        mood,
+        self._current_strategy().effective_tier,
+        bool(
+            self._pending
+            or self._unanswered
+            or self._maintenance_paused
+            or self._halt_status.halted
+        ),
+        neglected,
+        planned=True,
     )
+    if not tracker.consider(decision):
+        return None
+
+    def current() -> bool:
+        if (
+            tracker.config != config
+            or self._initiative_handoff_generation != generation
+            or not initiative_route_allowed(self, key)
+        ):
+            return False
+        if kind == "group":
+            return self._social_receipts.get(key).latest_incoming <= through
+        return True
+
+    return ContactPermit(candidate.target_key, person_id, current) if current() else None
 
 
-async def _collect_candidates(self: Heartbeat, now: datetime) -> list[ProactiveCandidate]:
+async def _collect_candidates(self: Heartbeat) -> list[ProactiveCandidate]:
     candidates: list[ProactiveCandidate] = []
     user = self._last_user_contact
     if (
         user is not None
+        and user.trust is TrustLevel.VERIFIED_USER
         and initiative_route_allowed(self, social_scope(user))
         and (
             user.route is None
             or (user.route.kind == "private" and user.route.temporary_group_id is None)
         )
     ):
-        person = self._people.find(user.channel, user.sender_id) if self._people else None
-        candidates.append(
-            ProactiveCandidate(
-                "user",
-                user,
-                person.id if person else None,
-                self._identity.user.name,
-            )
+        person = (
+            await asyncio.to_thread(self._people.find, user.channel, user.sender_id)
+            if self._people
+            else None
         )
+        if (person is not None and person.is_user) or (person is None and user.route is None):
+            candidates.append(
+                ProactiveCandidate(
+                    "user",
+                    user,
+                    person.id if person else None,
+                    self._identity.user.name,
+                )
+            )
     inbox = self._platform_inbox
     config = self._initiative.config
     affinities: dict[ConversationKey, int] = {}
-    if inbox is not None and (config.allow_friends or config.allow_groups):
+    if inbox is not None and config.allow_friends:
         conversations = await asyncio.to_thread(
             inbox.store.list_conversations,
             include_affinity=self._config.conversation_affinity_enabled,
@@ -176,7 +286,6 @@ async def _collect_candidates(self: Heartbeat, now: datetime) -> list[ProactiveC
         candidates.extend(
             await asyncio.to_thread(
                 platform_candidates,
-                now,
                 config,
                 conversations,
                 lambda key: initiative_route_allowed(self, key),
