@@ -764,6 +764,9 @@ TRANSLATIONS: dict[str, str] = {
         "without vocabulary changes. Use apply to allow similar-expression merges, persona "
         "filtering, jargon verification and emoji maintenance."
     ),
+    "language.curation_mode.choice.exact": "Merge exact duplicates only",
+    "language.curation_mode.choice.report": "Suggest changes only",
+    "language.curation_mode.choice.apply": "Apply extended maintenance",
     "language.expression_clusters_enabled.title": "Recall by Expression Cluster (表达方式簇)",
     "language.expression_clusters_enabled.hint": (
         "Group expressions by situation. Ordinary and vector recall each draw one eligible "

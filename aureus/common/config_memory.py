@@ -342,6 +342,11 @@ class LanguageConfig(BaseModel):
             "exact 仅自动合并完全重复项；report 仅生成建议；"
             "apply 允许额外执行相似表达合并、人设筛选、黑话复核和表情整理。",
             "language",
+            choice_labels={
+                "exact": "仅合并完全重复项",
+                "report": "仅生成建议",
+                "apply": "执行扩展整理",
+            },
             order=70,
         ),
     ] = "exact"

@@ -707,7 +707,8 @@ config_version = 1
 # 每日日记（D80）：失败当天不再试，不补写；与记忆开关相互独立。
 [language]
 # curation_enabled = true
-# curation_mode = "report"
+# curation_mode = "exact"
+# expression_clusters_enabled = true
 # curation_expression_similarity = 0.92
 # curation_persona_mode = "conservative"
 # curation_jargon_window_days = 14
