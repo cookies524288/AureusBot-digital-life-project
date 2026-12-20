@@ -370,6 +370,8 @@ async def test_automatic_knowledge_batches_respect_both_caps(
 async def test_knowledge_coverage_and_independent_semantic_reranking(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from threading import Event
+
     from aureus.core.embedding_progress import EmbeddingProgress, IndexProgress
     from aureus.core.model_runtime import EmbeddingSpaces
     from tests.heartbeat.test_index_building import _runtime
@@ -427,3 +429,21 @@ async def test_knowledge_coverage_and_independent_semantic_reranking(
     runtime.available_organs |= {"text_embedding"}
     assert (await read())["knowledge"].established == 0
     assert env.index.knowledge_coverage("first") == (1, 3)
+    started, release = Event(), Event()
+    coverage = env.index.knowledge_coverage
+
+    def delayed(space: str) -> tuple[int, int] | None:
+        counts = coverage(space)
+        started.set()
+        assert release.wait(5)
+        return counts
+
+    monkeypatch.setattr(env.index, "knowledge_coverage", delayed)
+    pending = asyncio.create_task(progress.read("text_embedding"))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        runtime.embedding_spaces = EmbeddingSpaces(text=((1, "first"),))
+    finally:
+        release.set()
+    assert await pending is None
+    assert (await read())["knowledge"].established == 1

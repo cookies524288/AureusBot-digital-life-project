@@ -1,7 +1,7 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 
 import { ApiError } from './api'
-import { learningResourceKeys, queryKeys } from './query'
+import { coverageKeys, learningResourceKeys, queryKeys } from './query'
 import { THEME_PACK_QUERY_KEY } from './theme-pack'
 import type { LiveEvent } from './ws'
 
@@ -16,12 +16,14 @@ const memoryKeys: readonly QueryKey[] = [
   queryKeys.memoryOperations,
 ]
 
+const modelKeys = [queryKeys.models, queryKeys.organs, coverageKeys.emoji, queryKeys.prompts, queryKeys.overview]
+
 const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
   ['power', [queryKeys.overview, queryKeys.monitor]],
   ['config', [queryKeys.config, queryKeys.qzoneStatus, queryKeys.overview]],
   ['theme-packs', [THEME_PACK_QUERY_KEY]],
-  ['models', [queryKeys.models, queryKeys.prompts, queryKeys.overview]],
-  ['organs', [queryKeys.organs, queryKeys.prompts, queryKeys.overview]],
+  ['models', modelKeys],
+  ['organs', modelKeys],
   ['keys', [queryKeys.keys, queryKeys.models, queryKeys.overview]],
   ['persona', [queryKeys.persona, queryKeys.overview]],
   ['prompts', [queryKeys.prompts, queryKeys.overview]],
@@ -49,7 +51,7 @@ const topicKeys = new Map<string, readonly QueryKey[]>([
 const learningEventKeys = new Map<string, readonly QueryKey[]>([
   ['language', languageKeys],
   ['expression', [learningResourceKeys.expression]],
-  ['emoji', [learningResourceKeys.emoji]],
+  ['emoji', [learningResourceKeys.emoji, coverageKeys.organs]],
 ])
 
 function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
@@ -105,6 +107,16 @@ export function createLiveQueryUpdates(client: QueryClient) {
   function onEvent(event: LiveEvent) {
     const keys = resolveEventKeys(event)
     if (!keys) return
+    if (keys === modelKeys || event.topic === 'resync') {
+      // A response from the previous model generation must never populate a new snapshot.
+      for (const queryKey of Object.values(coverageKeys)) {
+        for (const query of client.getQueryCache().findAll({ queryKey, type: 'active' })) {
+          if (query.state.error instanceof ApiError && [401, 403].includes(query.state.error.status)) continue
+          changedDuringRead.delete(query.queryHash)
+          query.reset()
+        }
+      }
+    }
     for (const queryKey of keys) {
       for (const query of client.getQueryCache().findAll({ queryKey })) {
         if (query.state.fetchStatus === 'fetching') changedDuringRead.add(query.queryHash)

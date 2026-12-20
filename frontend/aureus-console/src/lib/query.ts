@@ -50,6 +50,11 @@ export const learningResourceKeys = {
   jargon: [...queryKeys.learning, 'jargon'],
 } as const
 
+export const coverageKeys = {
+  organs: [...queryKeys.organs, 'index'],
+  emoji: [...learningResourceKeys.emoji, 'coverage'],
+} as const
+
 export function createConsoleQueryClient() {
   return new QueryClient({
     queryCache: new QueryCache({
