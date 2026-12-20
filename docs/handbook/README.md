@@ -23,7 +23,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Order expression and jargon pages by time | [Backend · State and Source Records](backend.md#state-and-source-records) · [Frontend · Requests and Caching](frontend.md#requests-and-caching) | `WorkbenchOrder`, `page_order`, `workbench_expression_page`, `workbench_jargon_page` |
 | Preserve verified QQ intake for nightly review | [Backend · State and Source Records](backend.md#state-and-source-records) | `inbox_heard`, `async_note_heard`, `heard_messages` |
 | Verify the private chat history and typing routes | [Backend · Web and Observability](backend.md#web-and-observability) | `register_chat_routes`, `history_message_key` |
-| Check nightly diary and persona evidence | [Backend · Behavior](behavior.md#behavioral-regulation) | `NightlySources`, `prepare_diary`, `evidence_inbox_ids` |
+| Check nightly diary and persona evidence | [Backend · Behavior](behavior.md#behavioral-regulation) | `NightlySources`, `prepare_diary`, `evidence_inbox_ids`, `valid_citations`, `persona_evidence_check` |
 | Inspect old session messages, adjust chat pacing, or extend planner tools | [Backend · Behavior and Activity](behavior.md) | `EffectiveActivity`, `stimulus_action`, `relieve` |
 | Trace emotional judgment from a Planner action to private state changes | [Backend · Planner Tools](behavior.md#planner-tools) · [Settings](config.md#judge) | `judgment`, `others`, `toward_me`, `judge_allowed` |
 | Trace temporary empathy to a retained message | [Behavioral Regulation](behavior.md#behavioral-regulation) | `EmpathyFocus`, `HormoneTrigger.source_kind`, `source_record_id`, `stranger_affinity` |
