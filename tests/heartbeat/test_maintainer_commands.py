@@ -42,6 +42,31 @@ def test_only_standalone_text_matches() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.qq_integration
+async def test_cl27_archive_only_owner_quote_cannot_interrupt_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        core, host = replay.core, replay.core.heartbeat
+        owner = core.people.find("web", "local")
+        assert owner is not None and core.qq and core.inbox_store
+        core.people.bind_verified_account(owner, "qq", str(OWNER), None)
+        preemptions: list[bool] = []
+        monkeypatch.setattr(host, "_preempt_inbox", lambda: preemptions.append(True))
+        host._wake.clear()
+        quote = [{"type": "reply", "data": {"id": "98"}}]
+        await core.qq._receive(event(99, OWNER, "", message=quote))
+        key = ConversationKey("qq", str(ACCOUNT), "private", str(OWNER))
+        saved = core.inbox_store.find_platform_message(key, "99", archived_command=True)
+        assert saved and saved.direction == "archived" and saved.perception.quoted_message_id == "98"
+        assert not host._wake.is_set() and not preemptions and replay.accepted.empty()
+        await core.qq._receive(event(100, OWNER, "/help"))
+        assert len(host._pending) == 1 and not preemptions
+        await core.qq._receive(event(101, OWNER, "在吗"))
+        assert preemptions == [True] and replay.accepted.qsize() == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.qq_integration
 async def test_qq_only_bound_sender_in_viewed_group_and_private_chat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
