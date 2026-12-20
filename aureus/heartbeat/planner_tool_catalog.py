@@ -846,21 +846,21 @@ def planner_tools(
                     ),
                 )
             )
-        if options.lobby_exploration:
+    if options.lobby_exploration:
 
-            def explore(arguments: _Arguments) -> NavigationRequest:
-                assert isinstance(arguments, _ExploreArguments)
-                return LobbyAction("exploration", arguments.topic, arguments.open_loop_id)
+        def explore(arguments: _Arguments) -> NavigationRequest:
+            assert isinstance(arguments, _ExploreArguments)
+            return LobbyAction("exploration", arguments.topic, arguments.open_loop_id)
 
-            tools.append(
-                PlannerTool(
-                    "start_exploration",
-                    "按当前已有兴趣主题启动一次自主探索。",
-                    _ExploreArguments,
-                    explore,
-                    category="lobby",
-                )
+        tools.append(
+            PlannerTool(
+                "start_exploration",
+                "按当前已有兴趣主题启动一次自主探索。",
+                _ExploreArguments,
+                explore,
+                category="lobby",
             )
+        )
     if options.lobby_qzone:
         tools.append(
             PlannerTool(

@@ -302,7 +302,7 @@ async def dispatch_planner_tools[Recall](
         duplicate_call_limit=1,
         max_error_retries=0,
     )
-    tool_time_used = 0.0
+    tool_time_used = continuation.tool_seconds if continuation else 0.0
 
     def budget_expired() -> bool:
         return loop_config.budget_seconds > 0 and tool_time_used >= loop_config.budget_seconds
@@ -940,11 +940,15 @@ async def dispatch_planner_tools[Recall](
             except TimeoutError:
                 if tool_timeout is None or not tool_timeout.expired():
                     raise
-                if evidence[-1] is not requested:
+                settled = evidence[-1] is not requested
+                if not settled:
+                    record_tool_status(name, finish_tool, "failed", "工具时间预算已用完")
+                for pending_call in selected[index + 1 :]:
+                    mark_not_run(pending_call, "工具时间预算已用完")
+                if settled:
                     # Do not repeat a settled action when recording it exhausted the budget.
                     evidence.append(PlannerAction("planner", "failed", "记录工具结果时预算已用完"))
                     return None, None
-                record_tool_status(name, finish_tool, "failed", "工具时间预算已用完")
                 await _record_tool("failed", "工具时间预算已用完")
                 break
             finally:
@@ -1014,5 +1018,10 @@ async def dispatch_planner_tools[Recall](
     for round_number in range(start_round, loop_config.max_rounds + 1):
         outcome = await dispatch_round(round_number)
         if outcome is not None:
+            # The final handler (including navigation) is timed in its finally clause.
+            plan, recalled = outcome
+            if plan is not None and plan.continuation is not None:
+                carry = replace(plan.continuation, tool_seconds=tool_time_used)
+                return replace(plan, continuation=carry), recalled
             return outcome
     return None, None

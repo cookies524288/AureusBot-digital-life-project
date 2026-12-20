@@ -505,23 +505,37 @@ async def test_viewport_latest_counts_toward_each_round_limit(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("delegation", [True, False])
 async def test_lobby_exploration_hands_off_after_planner_task_releases_slot(
+    delegation: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class LobbyOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             assert request.context["task"] == "lobby"
-            assert "start_exploration" in {tool.name for tool in request.tools}
+            names = {tool.name for tool in request.tools}
+            assert "start_exploration" in names
+            assert ("subagent" in names) is delegation
             return OrganResponse(
                 request.organ_id,
                 "",
                 tool_calls=(ToolCall("start_exploration", "explore", {"topic": "天文"}),),
             )
 
-    rig = make_rig([], tmp_path, None, organs=LobbyOrgans(None))
+    rig = make_rig(
+        [],
+        tmp_path,
+        None,
+        organs=LobbyOrgans(None),
+        config=HeartbeatConfig(planner_subagent_enabled=delegation),
+    )
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
+    heart._conversation._capabilities.exploration_available = lambda: False
+    assert "start_exploration" not in {
+        tool.name for tool in heart._conversation.planning.lobby_tool_definitions(())
+    }
     heart._conversation._capabilities.exploration_available = lambda: True
     started: list[str | None] = []
 

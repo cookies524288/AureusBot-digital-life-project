@@ -19,6 +19,7 @@ from aureus.heartbeat.planner_tools import (
     dispatch_planner_tools,
     planner_tools,
 )
+from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
@@ -41,7 +42,7 @@ async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
 
     async def call(request: OrganRequest) -> OrganResponse:
         requests.append(request)
-        calls = (_query("slow"),) if len(requests) == 1 else ()
+        calls = (_query("slow"), _query("later"), _REPLY) if len(requests) == 1 else ()
         return OrganResponse("planner", "", tool_calls=calls)
 
     async def retrieve(_words, _limit):
@@ -72,8 +73,122 @@ async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
     )
     assert timing.tools_snapshot()[0]["status"] == "failed"
     assert timing.tools_snapshot()[0]["reason"] == "工具时间预算已用完"
-    assert [a.status for a in actions if a.action == "query_memory"] == ["requested", "failed"]
+    assert [(a.action, a.status) for a in actions if a.action != "planner"] == [
+        ("query_memory", "requested"),
+        ("query_memory", "failed"),
+        ("query_memory", "not_run"),
+        ("reply", "not_run"),
+    ]
+    assert [(s["action"], s["status"], s["reason"]) for s in timing.tools_snapshot()[1:]] == [
+        ("query_memory", "not_run", "工具时间预算已用完"),
+        ("reply", "not_run", "工具时间预算已用完"),
+    ]
     activity.assert_awaited_once_with("query_memory", "failed", ANY, ANY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [20.0, 0.0])
+async def test_tool_seconds_survive_window_transitions(monkeypatch, budget: float) -> None:
+    now = 0.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    timeouts = []
+    timeout = asyncio.timeout
+
+    def track_timeout(seconds):
+        timeouts.append(seconds)
+        return timeout(seconds)
+
+    monkeypatch.setattr(asyncio, "timeout", track_timeout)
+    calls = iter(
+        (
+            ToolCall(
+                "enter_conversation",
+                "open",
+                {"platform": "web", "kind": "private", "recipient_id": "local"},
+            ),
+            _query("first"),
+            ToolCall("leave_conversation", "leave", {}),
+            ToolCall("stop", "stop", {}),
+        )
+    )
+    requests = []
+
+    async def call(request):
+        nonlocal now
+        now += 60
+        requests.append({tool.name for tool in request.tools})
+        return OrganResponse("planner", "", tool_calls=(next(calls),))
+
+    async def navigate(_request):
+        nonlocal now
+        now += 15
+        return Plan(False, "", None, "切换")
+
+    async def retrieve(_words, _limit):
+        nonlocal now
+        now += 10
+        return "查询", None
+
+    async def run(lobby, carry):
+        return await dispatch_planner_tools(
+            OrganRequest("planner", "测试"),
+            planner_tools(PlannerToolOptions(recall=True))
+            + navigation_tools(("web",), lobby=lobby),
+            call,
+            retrieve,
+            subagent_dispatch=SubagentDispatch(continuation=carry, navigate=navigate),
+            loop_config=PlannerToolLoopConfig(budget_seconds=budget),
+        )
+
+    enter, _ = await run(True, PlannerContinuation())
+    assert enter and enter.continuation
+    assert enter.continuation.tool_seconds == (15 if budget else 0)
+    if budget:
+        # Expiry restricts the next model call to a terminal action.
+        calls = iter((_query("first"), ToolCall("stop", "stop", {})))
+    leave, _ = await run(False, enter.continuation)
+    assert leave
+    if budget:
+        assert timeouts == [20, 5]
+        assert "query_memory" not in requests[-1]
+        calls = iter((ToolCall("stop", "new", {}),))
+        await run(True, PlannerContinuation())
+        assert timeouts[-1] == 20 and "query_memory" in requests[-1]
+    else:
+        assert leave.continuation
+        await run(True, leave.continuation)
+        assert not timeouts and "query_memory" in requests[-1]
+
+
+@pytest.mark.asyncio
+async def test_settled_transition_timeout_does_not_replay_or_omit_siblings() -> None:
+    calls = (ToolCall("scroll_page", "page", {"direction": "older"}), _query("next"), _REPLY)
+    activity = asyncio.Event()
+    actions = []
+    navigate = AsyncMock(return_value="旧页")
+
+    async def hold(*args):
+        await activity.wait()
+
+    recorder = AsyncMock(side_effect=hold)
+    result = await dispatch_planner_tools(
+        OrganRequest("planner", "测试"),
+        planner_tools(PlannerToolOptions(recall=True)) + navigation_tools((), lobby=False),
+        AsyncMock(return_value=OrganResponse("planner", "", tool_calls=calls)),
+        AsyncMock(),
+        actions=actions,
+        subagent_dispatch=SubagentDispatch(navigate=navigate, record_activity=recorder),
+        loop_config=PlannerToolLoopConfig(budget_seconds=0.01),
+    )
+    assert result == (None, None)
+    navigate.assert_awaited_once()
+    recorder.assert_awaited_once()
+    assert [(a.action, a.status) for a in actions if a.status != "requested"] == [
+        ("scroll_page", "completed"),
+        ("query_memory", "not_run"),
+        ("reply", "not_run"),
+        ("planner", "failed"),
+    ]
 
 
 @pytest.mark.asyncio
