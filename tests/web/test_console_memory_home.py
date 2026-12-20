@@ -360,7 +360,7 @@ window.memoryStatus = 403;
             + INPUT
             + """
 await wait(() => text('合成主页错误 403') && !dialog() && !rows().length, '主页撤权清资料和草稿');
-window.deniedCount = reads().length;
+window.deniedCount = memoryCalls.length;
 """,
         )
         service.live.publish(LiveEvent("resync"))
@@ -368,7 +368,13 @@ window.deniedCount = reads().length;
             browser,
             CONTROLS
             + """
-await sleep(400); if (reads().length !== deniedCount) throw Error('撤权自动重读');
+await sleep(400);
+// Resync refreshes the shell's pronoun and active theme even on a denied page.
+const synced = memoryCalls.slice(deniedCount)
+  .map(call => call.method + ' ' + call.path + call.search).sort();
+if (synced.length !== 2 || synced[0] !== 'GET /api/status' ||
+    synced[1] !== 'GET /api/theme-packs/active')
+  throw Error('Unexpected requests after denial');
 mainLink('/memory/transfer').click(); await wait(() => heading('导入导出'), '离开撤权主页');
 link('/memory').click(); await wait(() => text('合成主页错误 403'), '重进仍撤权');
 if (text('段落原文') || text('合成未保存草稿')) throw Error('重进复活撤权资料');
