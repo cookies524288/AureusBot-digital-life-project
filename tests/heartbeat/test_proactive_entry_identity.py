@@ -16,6 +16,7 @@ from aureus.agenda import AgendaStore, InterestStore
 from aureus.common import (
     AgendaConfig,
     HeartbeatConfig,
+    InitiativeConfig,
     InterestsConfig,
     ManualClock,
     PeopleConfig,
@@ -117,6 +118,7 @@ def _make_env(
     *,
     organs: ProactiveOrgans | None = None,
     config: HeartbeatConfig | None = None,
+    initiative: InitiativeConfig | None = None,
     split_reply_enabled: bool = False,
     typing_delay_enabled: bool = False,
 ) -> ProactiveEnv:
@@ -228,6 +230,7 @@ def _make_env(
             }
         ),
         config=hb_config,
+        initiative=initiative or InitiativeConfig(enabled=True, friend_min_affinity=0),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         timezone=UTC,
@@ -872,7 +875,7 @@ async def test_h02_3_inflight_friend_rebind_preserves_delivery_and_blocks_settle
 
 async def test_h02_4_fresh_unread_preserves_intake_and_in_reply_to(tmp_path: Path) -> None:
     organs = ProactiveOrgans(on_plan=_reply_and_stop())
-    env = _make_env(tmp_path, organs=organs)
+    env = _make_env(tmp_path, organs=organs, initiative=InitiativeConfig())
     try:
         msg = _append_inbox(
             env,
@@ -894,6 +897,7 @@ async def test_h02_4_fresh_unread_preserves_intake_and_in_reply_to(tmp_path: Pat
         reply_msgs = [r for r in _reply_records(env) if r.actor_type.value == "me"]
         assert reply_msgs
         assert reply_msgs[-1].metadata.get("in_reply_to_inbox_ids") == [msg.id]
+        assert not reply_msgs[-1].metadata.get("initiative")
         assert env.social.interaction(env.friend_id).unanswered_outbound_streak == 1
     finally:
         await env.heartbeat.shut_down()

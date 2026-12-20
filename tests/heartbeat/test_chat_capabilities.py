@@ -73,6 +73,20 @@ async def test_wait_and_followup_share_one_pending_slot(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("answered", [False, True])
+async def test_wait_preserves_pending_reply_status_across_restart(
+    tmp_path: Path, answered: bool
+) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "db", clock)
+    source = received(inbox)
+    assert await plugins(inbox, clock).recheck("wait", source, 5, answered=answered)
+    clock.advance(timedelta(seconds=5))
+    due = await plugins(inbox, clock).take_due()
+    assert due and due[0].unsolicited is answered
+
+
+@pytest.mark.asyncio
 async def test_new_message_write_runs_in_worker_and_keeps_event_loop_responsive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

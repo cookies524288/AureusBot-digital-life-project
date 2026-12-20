@@ -8,6 +8,7 @@ from aureus.heartbeat import events
 from aureus.heartbeat.inbox_contact import InitiativeContacts
 from aureus.heartbeat.inbox_projection import effective_message_time
 from aureus.heartbeat.initiative import USER_TARGET, InitiativeState
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -53,9 +54,65 @@ def read_initiative_history(
     config: InitiativeConfig,
     target_key: str = USER_TARGET,
 ) -> InitiativeHistory:
-    """消息就是联系凭据；考虑记录只用于恢复上次考虑的时刻（D78）。"""
+    """Recover pre-outbox contacts and confirmed deliveries under D437."""
     histories = read_initiative_histories(timeline, calendar, now, config)
     return histories.get(target_key, InitiativeHistory(InitiativeState()))
+
+
+def _confirmed_messages(timeline: TimelineDatabase) -> list[TimelineRecord]:
+    """Skip failed drafts without letting them evict earlier successful contacts."""
+    confirmed: list[TimelineRecord] = []
+    before: int | None = None
+    receipts: dict[int, TimelineRecord] = {}
+    while len(confirmed) < _RESTORE_LIMIT:
+        drafts = timeline.query(
+            TimelineQuery(
+                event_type=events.EVENT_MESSAGE,
+                actor_type=ActorType.ME,
+                metadata={"initiative": True},
+                latest=True,
+                before_id=before,
+                limit=_RESTORE_LIMIT,
+            )
+        )
+        if not drafts:
+            break
+        for receipt in reversed(
+            timeline.query(
+                TimelineQuery(
+                    event_type=events.EVENT_REPLY_DELIVERED,
+                    metadata={"initiative": True},
+                    since_id=drafts[0].id,
+                    before_id=before,
+                    limit=-1,
+                )
+            )
+        ):
+            receipts[receipt.metadata["reply_id"]] = receipt
+        for draft in reversed(drafts):
+            receipt = receipts.get(draft.id)
+            if receipt is None:
+                # Pre-outbox records were direct sends. Their original evidence remains valid.
+                if not draft.metadata.get(INTERNAL_REPLY_RECORD):
+                    confirmed.append(draft)
+                continue
+            stamp = receipt.metadata.get("confirmed_at")
+            confirmed.append(
+                draft.model_copy(
+                    update={
+                        "timestamp": datetime.fromisoformat(stamp) if stamp else receipt.timestamp,
+                        "metadata": {
+                            **draft.metadata,
+                            "inbox_water": receipt.metadata.get("inbox_water"),
+                            "receipt_id": receipt.id,
+                        },
+                    }
+                )
+            )
+        if len(drafts) < _RESTORE_LIMIT:
+            break
+        before = drafts[0].id
+    return list(reversed(confirmed[:_RESTORE_LIMIT]))
 
 
 def read_initiative_histories(
@@ -66,15 +123,7 @@ def read_initiative_histories(
     contacts: InitiativeContacts | None = None,
 ) -> dict[str, InitiativeHistory]:
     """Restore the same bounded window for all targets, including quiet conversations."""
-    messages = timeline.query(
-        TimelineQuery(
-            event_type=events.EVENT_MESSAGE,
-            actor_type=ActorType.ME,
-            metadata={"initiative": True},
-            latest=True,
-            limit=_RESTORE_LIMIT,
-        )
-    )
+    messages = _confirmed_messages(timeline)
     results = timeline.query(
         TimelineQuery(event_type=events.EVENT_INITIATIVE_RESULT, latest=True, limit=_RESTORE_LIMIT)
     )
@@ -83,10 +132,7 @@ def read_initiative_histories(
             event_type=events.EVENT_INITIATIVE_CONSIDERED, latest=True, limit=_RESTORE_LIMIT
         )
     )
-    last_send = next(
-        (entry.timestamp for entry in reversed(considered) if entry.metadata.get("sent") is True),
-        None,
-    )
+    last_send = messages[-1].timestamp if messages else None
     day = calendar.day_of(now)
     count = sum(calendar.day_of(message.timestamp) == day for message in messages)
     if len(messages) == _RESTORE_LIMIT and calendar.day_of(messages[0].timestamp) == day:
@@ -180,7 +226,9 @@ def _history_for(
             and (
                 (latest and latest.timestamp > sent.timestamp)
                 or any(
-                    a.id > sent.id and effective_message_time(a) >= sent.timestamp for a in answers
+                    a.id > sent.metadata.get("receipt_id", sent.id)
+                    and effective_message_time(a) >= sent.timestamp
+                    for a in answers
                 )
             )
         ):
@@ -191,7 +239,8 @@ def _history_for(
         response_times = [
             effective_message_time(a)
             for a in answers
-            if a.id > message.id and effective_message_time(a) >= message.timestamp
+            if a.id > message.metadata.get("receipt_id", message.id)
+            and effective_message_time(a) >= message.timestamp
         ]
         if contacts and (first := contacts.inbox_contact(now, target_key, message, latest=False)):
             response_times.append(max(first.timestamp, message.timestamp))
@@ -202,14 +251,7 @@ def _history_for(
             last_considered_at=considered[-1].timestamp if considered else None,
             unanswered_streak=streak,
             pending_since=pending[-1].timestamp if pending else None,
-            last_sent_at=next(
-                (
-                    entry.timestamp
-                    for entry in reversed(considered)
-                    if entry.metadata.get("sent") is True
-                ),
-                None,
-            ),
+            last_sent_at=targets[-1].timestamp if targets else None,
             last_skipped_at=(
                 considered[-1].timestamp
                 if considered and considered[-1].metadata.get("decided") in ("skip", "failed")

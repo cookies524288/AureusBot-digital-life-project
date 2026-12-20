@@ -106,7 +106,7 @@ async def _outreach(
     draft = rig.timeline.get(rig.sent[0].timeline_id)
     assert draft is not None and draft.metadata["initiative"]
     assert any(reflection.content in reason for reason in draft.metadata["reasons"])
-    assert heart._initiative.state.contacts_today == 1
+    assert heart._initiative.state.contacts_today == 0
     return rig, store, ledger
 
 
@@ -129,7 +129,7 @@ def _not_sent(env: Env, rig: Rig, ledger: Mock) -> None:
     assert not rig.records(EVENT_INITIATIVE_RESULT)
     assert rig.heartbeat._initiative.state.pending_since is None
     assert rig.heartbeat._initiative.state.last_sent_at is None
-    assert rig.heartbeat._initiative.state.contacts_today == 1
+    assert rig.heartbeat._initiative.state.contacts_today == 0
     ledger.note_interaction.assert_not_awaited()
 
 

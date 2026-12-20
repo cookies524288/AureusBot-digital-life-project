@@ -24,6 +24,7 @@ from aureus.heartbeat.initiative import USER_TARGET, InitiativeDecision, Initiat
 from aureus.heartbeat.initiative_history import InitiativeHistory, read_initiative_histories
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planning import InitiativePlan
+from aureus.heartbeat.reply_outbox import PartReceipt, ReceiptTail
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, DeliveryStamp
 from aureus.organs import OrganResponse
 from aureus.timeline import (
@@ -36,9 +37,7 @@ from aureus.timeline import (
 
 logger = logging.getLogger(__name__)
 
-InitiativeSend = Callable[
-    [Perception, TimelineRecord, Callable[[DeliveryStamp | None], None], Callable[[], None]], None
-]
+InitiativeSend = Callable[[Perception, TimelineRecord, PartReceipt], None]
 
 
 class InitiativeTracker:
@@ -65,6 +64,7 @@ class InitiativeTracker:
         self._day: date | None = None
         self._messages: dict[str, dict[int, TimelineRecord]] = {}
         self._targets: dict[str, InitiativeState] = {}
+        self._awaiting_receipt = False
         self._last_send: datetime | None = None
         self._restored = False
         self._contacts: InitiativeContacts | None = None
@@ -78,7 +78,7 @@ class InitiativeTracker:
     @property
     def can_consider(self) -> bool:
         """这一拍已恢复历史且没有读写失败时才允许考虑。"""
-        return self.enabled and self._restored and not self.failed
+        return self.enabled and self._restored and not self.failed and not self._awaiting_receipt
 
     def _read(self, now: datetime) -> dict[str, InitiativeHistory]:
         return read_initiative_histories(
@@ -86,6 +86,8 @@ class InitiativeTracker:
         )
 
     def _adopt(self, now: datetime, histories: dict[str, InitiativeHistory]) -> None:
+        self._targets.clear()
+        self._messages.clear()
         self.state = histories[USER_TARGET].state
         self._last_send = histories[USER_TARGET].last_send
         for key, history in histories.items():
@@ -191,16 +193,16 @@ class InitiativeTracker:
             },
         )
 
-    def _note_recorded(self, message: TimelineRecord, *, wait_for_receipt: bool = False) -> None:
-        """Charge the attempt at append time even if delivery later fails (D78)."""
-        count = self.state.contacts_today
+    def _note_recorded(self, message: TimelineRecord) -> None:
+        """Charge a confirmed contact in its actual delivery budget day (D437)."""
         day = self._calendar.day_of(message.timestamp)
-        if self._day != day:
-            count = 0
-            self._day = day
-        self.state = replace(self.state, contacts_today=count + 1)
-        if not wait_for_receipt:
-            self._wait_for_answer(message)
+        current_day = self._calendar.day_of(self._clock.now()) if self._clock else day
+        count = self.state.contacts_today if current_day == self._day else 0
+        self._day = current_day
+        self.state = replace(self.state, contacts_today=count + int(day == current_day))
+        self._last_send = message.timestamp
+        self._update_target(target_key(message.metadata), last_sent_at=message.timestamp)
+        self._wait_for_answer(message)
 
     def _wait_for_answer(self, message: TimelineRecord) -> None:
         key = target_key(message.metadata)
@@ -236,21 +238,6 @@ class InitiativeTracker:
             )
         except Exception:
             self.failed = True
-            logger.exception("主动联系的考虑记录没写进去，不补记")
-
-    def _record_considered_sync(self, metadata: dict[str, Any]) -> None:
-        """同步清理外发队列时保留现有的失败留痕。"""
-        self._note_retry_cooldown(metadata)
-        self.failed = True
-        try:
-            self._timeline.append(
-                event_type=EVENT_INITIATIVE_CONSIDERED,
-                content="考虑主动联系：" + "；".join(metadata["reasons"]),
-                actor_type=ActorType.ME,
-                visibility=VisibilityScope.PRIVATE,
-                metadata=metadata,
-            )
-        except Exception:
             logger.exception("主动联系的考虑记录没写进去，不补记")
 
     def _note_retry_cooldown(self, metadata: dict[str, Any]) -> None:
@@ -305,43 +292,14 @@ class InitiativeTracker:
                     },
                 )
                 metadata["message_id"] = message.id
-                wait_for_receipt = target.channel == "qq"
-                self._note_recorded(message, wait_for_receipt=wait_for_receipt)
-
-                immediate: bool | None = None
-                sending = True
-
-                def finish(*, sent: bool, stamp: DeliveryStamp | None = None) -> None:
-                    nonlocal immediate
-                    if sending:
-                        immediate = sent
-                    elif sent or wait_for_receipt:
-
-                        async def write_result() -> None:
-                            task = asyncio.create_task(
-                                self._write_delivery_result(message, metadata, sent, stamp),
-                                name="aureus-initiative-delivery",
-                            )
-                            await wait_for_cleanup(task)
-
-                        defer(write_result)
-                    else:
-                        self._record_considered_sync(self._delivery_details(metadata, False, None))
-
-                send(
-                    target,
-                    message,
-                    lambda stamp: finish(sent=True, stamp=stamp),
-                    lambda: finish(sent=False),
-                )
-                sending = False
+                receipt = self.delivery_receipts(message, metadata, len(parts), defer)
+                send(target, message, receipt)
             except Exception:
+                self._awaiting_receipt = False
                 self.failed = True
                 logger.exception("主动联系没能发出，这一拍不再主动")
                 failure = "主动联系读写状态失败"
             else:
-                if immediate is not None:
-                    await self._write_delivery_result(message, metadata, immediate)
                 return message.id
         decided = "skip" if plan is not None and not plan.reach_out and not failure else "failed"
         await self.record_considered(
@@ -355,31 +313,49 @@ class InitiativeTracker:
         )
         return None
 
-    async def _write_delivery_result(
+    def delivery_receipts(
         self,
         message: TimelineRecord,
         metadata: dict[str, Any],
-        sent: bool,
-        stamp: DeliveryStamp | None = None,
-    ) -> None:
-        if sent:
-            if stamp is not None:
-                # This is only the live window. Keep the persisted attempt unchanged.
-                now = stamp.at
-                self._wait_for_answer(
+        remaining: int,
+        defer: Callable[[Callable[[], Awaitable[None]]], None],
+    ) -> PartReceipt:
+        """Hold one global slot until a first success or the final rejection."""
+        self._awaiting_receipt = True
+        metadata = {**metadata, "message_id": message.id}
+
+        def receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
+            nonlocal remaining
+            if not remaining:
+                return None
+            if not accepted:
+                remaining -= 1
+                if not remaining:
+                    self._awaiting_receipt = False
+                    defer(
+                        lambda: self.record_considered(
+                            self._delivery_details(metadata, False, None)
+                        )
+                    )
+                return None
+            remaining = 0
+
+            async def confirmed(stamp: DeliveryStamp) -> None:
+                self._awaiting_receipt = False
+                self._note_recorded(
                     message.model_copy(
                         update={
-                            "timestamp": now,
+                            "timestamp": stamp.at,
                             "metadata": {**message.metadata, "inbox_water": stamp.inbox_water},
                         }
                     )
                 )
-            else:
-                now = self._clock.now() if self._clock is not None else message.timestamp
-            self._last_send = now
-            self._update_target(target_key(metadata), last_sent_at=now)
-        feedback_id = await self._record_expectation(message) if sent else None
-        await self.record_considered(self._delivery_details(metadata, sent, feedback_id))
+                feedback_id = await self._record_expectation(message)
+                await self.record_considered(self._delivery_details(metadata, True, feedback_id))
+
+            return confirmed
+
+        return receipt
 
     def _delivery_details(
         self, metadata: dict[str, Any], sent: bool, feedback_id: int | None

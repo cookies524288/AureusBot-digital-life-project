@@ -99,6 +99,7 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         for item in queued
         if item.session_scope == first.session_scope
         and item.conversation_key == first.conversation_key
+        and item.unsolicited == first.unsolicited
     )
     callbacks = await current_task_results(
         candidates, self._conversation.recall.require_continuation
@@ -128,7 +129,14 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         actor_type=ActorType.SYSTEM,
         visibility=VisibilityScope.PRIVATE,
         content="后台子代理已返回。",
-        metadata={"is_subagent_callback": True},
+        metadata={
+            "is_subagent_callback": True,
+            **(
+                {"unsolicited_callback": True, "person_id": first.person_id}
+                if first.unsolicited
+                else {}
+            ),
+        },
     )
     internal = [_Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)]
     job = replace(

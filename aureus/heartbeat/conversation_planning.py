@@ -612,7 +612,7 @@ class ConversationPlanning:
                 f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
                 "不重复上次答复；可以沉默，不能自行再排回看。"
             )
-            if timed and timed.note:
+            if timed and timed.kind == "reminder" and timed.note:
                 volatile_sections.append("意图：" + json.dumps(timed.note, ensure_ascii=False))
         if trace and trace.owner_nudge:
             trace.used_platform_history = True
@@ -857,6 +857,15 @@ class ConversationPlanning:
                         task.task[:_TASK_SUMMARY_CHARS],
                         work,
                         sources=sources,
+                        unsolicited=bool(
+                            (job.navigation_opened and not job.has_inbound_source)
+                            or (timed and timed.unsolicited)
+                            or any(
+                                message.metadata.get("unsolicited_callback")
+                                for message in job.messages
+                            )
+                        ),
+                        person_id=job.person_id,
                     )
                 except ValueError as error:
                     return json.dumps(

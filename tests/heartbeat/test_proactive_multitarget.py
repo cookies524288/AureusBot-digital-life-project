@@ -5,14 +5,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aureus.common import BodyConfig, HeartbeatConfig, InitiativeConfig, MoodConfig
-from aureus.heartbeat import MessageKind, Perception, TrustLevel
+from aureus.common import BodyConfig, HeartbeatConfig, InitiativeConfig
+from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.perception import MessageRoute
-from aureus.hormones import HormoneKind, HormoneTrigger
-from aureus.mood import Mood
-from aureus.organs import assemble_messages
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, env, finish
 
@@ -21,8 +18,7 @@ __all__ = ["env"]
 pytestmark = pytest.mark.asyncio
 
 
-async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: Env) -> None:
-    mood = Mood(MoodConfig())
+async def test_quiet_group_never_uses_the_legacy_scheduler(env: Env) -> None:
     rig = env.build(
         body=BodyConfig(sleep_enabled=False),
         heartbeat=HeartbeatConfig(
@@ -31,7 +27,6 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
             focus_working_memory_enabled=False,
         ),
         policy=InitiativeConfig(enabled=True, allow_friends=False),
-        mood=mood,
     )
     heartbeat = rig.heartbeat
     env.people.meet("qq", "allowed", "同号联系人")
@@ -66,47 +61,14 @@ async def test_quiet_group_without_bound_user_uses_online_authorized_route(env: 
     await heartbeat.beat()
     assert not heartbeat.is_thinking
     env.clock.advance(timedelta(minutes=90))
-    user = env.people.user_accounts()[0]
-    person = env.people.find(*user)
-    assert person is not None
-    reason = "来自绑定用户私聊的情绪原由"
-    mood.add_triggers(
-        [
-            HormoneTrigger(
-                HormoneKind.JOY,
-                0.6,
-                env.clock.now(),
-                person.id,
-                reason,
-                1,
-                VisibilityScope.USER_ONLY,
-            ),
-        ],
-        env.clock.now(),
-    )
-    assert await heartbeat._maybe_start_initiative(forced_reasons=("约好和群友讨论新活动",))
-    assert heartbeat.is_thinking
-    await finish(rig)
-    await heartbeat._flush_deferred_records()
+    assert not await heartbeat._maybe_start_initiative(forced_reasons=("约好和群友讨论新活动",))
+    assert not heartbeat.is_thinking
+    assert not rig.sent
     interaction.note_interaction.assert_not_awaited()
-    [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]
-    assert sent.route is not None and sent.route.recipient_id == "allowed"
-    plan, reply = [
-        request
+    assert not any(
+        request.context.get("task") in {"initiative_plan", "initiative_reply"}
         for request in env.organs.requests
-        if request.context.get("task") in {"initiative_plan", "initiative_reply"}
-    ]
-    for request in (plan, reply):
-        system, prompt = assemble_messages(request)
-        assert "不要向对方透露" in request.system_suffix
-        assert system["content"].endswith(request.system_suffix)
-        assert "不要向对方透露" not in prompt["content"]
-    assert "群聊" in reply.prompt
-    assert reason in "\n".join(
-        request.system_context + "\n" + str(request.prompt) for request in env.organs.requests
     )
-    [message] = [record for record in rig.records("message") if record.metadata.get("initiative")]
-    assert message.metadata["to_user"] is False and message.visibility is VisibilityScope.GROUP
 
 
 async def test_unshared_reflection_can_trigger_once_after_restart(env: Env) -> None:

@@ -59,6 +59,8 @@ class SubagentTaskRecord:
     tool_calls: int = 0
     result_summary: str = ""
     sources: _DelegatedRecall | None = field(default=None, repr=False, compare=False)
+    unsolicited: bool = False
+    person_id: int | None = None
 
 
 async def current_task_results(
@@ -107,6 +109,8 @@ class SubagentManager:
         work: Callable[[], Awaitable[SubagentToolResult[Recall]]],
         *,
         sources: _DelegatedRecall | None = None,
+        unsolicited: bool = False,
+        person_id: int | None = None,
     ) -> SubagentTaskRecord:
         """派发一项后台任务，超限或失权时返回可解释的拒绝。"""
         if not self.allows(destination):
@@ -123,6 +127,8 @@ class SubagentManager:
             "running",
             self._clock.now(),
             sources=sources,
+            unsolicited=unsolicited,
+            person_id=person_id,
         )
         self._records[task_id] = record
         task = asyncio.create_task(self._run(record, work), name=f"aureus-subagent-{task_id}")

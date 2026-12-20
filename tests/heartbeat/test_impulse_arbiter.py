@@ -9,7 +9,7 @@ import pytest
 from alembic import command
 
 from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
-from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common import HeartbeatConfig, InitiativeConfig, ManualClock
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.impulse_arbiter import ImpulseArbiter, ImpulseKind, ImpulseSignals
@@ -117,6 +117,7 @@ async def test_selected_open_loop_closes_only_after_delivered(
         ),
     )
     heart = rig.heartbeat
+    heart._initiative.config = InitiativeConfig(enabled=True)
     heart.update_available_organs(frozenset({"planner", "replyer"}))
     store = OpenLoopStore(path, heart._clock)
     heart._open_loop_runtime = OpenLoopRuntime(store)
@@ -215,6 +216,7 @@ async def test_association_only_completes_matching_confirmed_message(
         ),
     )
     heart = rig.heartbeat
+    heart._initiative.config = InitiativeConfig(enabled=True)
     heart.update_available_organs(frozenset({"planner", "replyer"}))
     store = OpenLoopStore(path, heart._clock)
     runtime = heart._open_loop_runtime = OpenLoopRuntime(store)

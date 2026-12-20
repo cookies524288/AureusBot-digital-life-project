@@ -98,6 +98,8 @@ class ProactiveCoordinator:
             finding_to_share(now) if any(c.target_kind == "user" for c in candidates) else None
         )
         for candidate in candidates:
+            if candidate.target_kind == "group":
+                continue
             mood = await read_mood(candidate.person_id, candidate.target_kind == "user")
             row = await self._score_candidate(
                 now,
@@ -124,11 +126,7 @@ class ProactiveCoordinator:
         )
         if not tracker.consider(InitiativeDecision(True, "", candidate.reasons)):
             return None
-        whom = (
-            f"群聊「{candidate.display_name}」冒泡"
-            if candidate.target_kind == "group"
-            else f"{candidate.display_name}聊天"
-        )
+        whom = f"{candidate.display_name}聊天"
         note = f"【主动联系】这是你主动找{whom}，不是在回复。原因：{'；'.join(candidate.reasons)}。"
         return _InitiativeJob(
             conversation=await build_conversation(
@@ -197,19 +195,6 @@ class ProactiveCoordinator:
                     for thread in threads
                     if thread.expires_at <= now + THREAD_URGENT_IN
                 )
-        state = self._tracker.target_state(candidate.target_key, now)
-        group = candidate.target_kind == "group"
-        actual_interval = (
-            timedelta(hours=config.group_cooldown_hours)
-            if group
-            else next_interval(state.unanswered_streak, config)
-        )
-        if state.last_sent_at is not None and now - state.last_sent_at < actual_interval:
-            return None
-        if state.last_skipped_at is not None and now - state.last_skipped_at < timedelta(
-            minutes=config.skip_cooldown_minutes
-        ):
-            return None
         reasons = forced_reasons + thread_reasons
         if candidate.target_kind != "user":
             finding = reflection = None
@@ -217,25 +202,16 @@ class ProactiveCoordinator:
             reasons += (f"前几天查到：{finding.text}（来自网页《{finding.page_title}》）",)
         if reflection is not None and config.share_reflection_independently:
             reasons += (f"昨晚有一段还没分享的沉淀：{reflection.content}",)
-        decision = decide(
-            now=now,
-            config=config,
-            state=replace(
-                state,
-                last_considered_at=None,
-                contacts_today=self._tracker.state.contacts_today,
-                unanswered_streak=0 if group else state.unanswered_streak,
-                pending_since=None if group else state.pending_since,
-            ),
-            due_items=[f"#{item.id} {item.content}" for item in due],
-            effective_tier=effective_tier,
-            night=reading.sleep.night if reading is not None else False,
-            halted=False,
-            busy=busy,
-            cautious=mood.cautious if mood is not None else False,
-            has_channel=True,
-            thread_reasons=reasons,
-            relationship_neglected=neglected,
+        decision = self.contact_decision(
+            now,
+            candidate,
+            reading,
+            mood,
+            effective_tier,
+            busy,
+            neglected,
+            due_items=tuple(f"#{item.id} {item.content}" for item in due),
+            reasons=reasons,
         )
         if not decision.allowed:
             self._tracker.consider(decision)
@@ -261,6 +237,57 @@ class ProactiveCoordinator:
             agenda_state,
             tuple(item.id for item in due),
             bool(thread_reasons),
+        )
+
+    def contact_decision(
+        self,
+        now: datetime,
+        candidate: ProactiveCandidate,
+        reading: BodyReading | None,
+        mood: MoodReading | None,
+        effective_tier: EnergyTier | None,
+        busy: bool,
+        neglected: bool,
+        *,
+        due_items: tuple[str, ...] = (),
+        reasons: tuple[str, ...] = (),
+        planned: bool = False,
+    ) -> InitiativeDecision:
+        """Share hard limits with the lobby, which has already chosen an action."""
+        config = self._tracker.config
+        state = self._tracker.target_state(candidate.target_key, now)
+        group = candidate.target_kind == "group"
+        actual_interval = (
+            timedelta(hours=config.group_cooldown_hours)
+            if group
+            else next_interval(state.unanswered_streak, config)
+        )
+        if state.last_sent_at is not None and now - state.last_sent_at < actual_interval:
+            return InitiativeDecision(False, "距离上次主动发言还不够久", ())
+        if state.last_skipped_at is not None and now - state.last_skipped_at < timedelta(
+            minutes=config.skip_cooldown_minutes
+        ):
+            return InitiativeDecision(False, "距离上次考虑还不够久", ())
+        return decide(
+            now=now,
+            config=config,
+            state=replace(
+                state,
+                last_considered_at=None,
+                contacts_today=self._tracker.state.contacts_today,
+                unanswered_streak=0 if group else state.unanswered_streak,
+                pending_since=None if group else state.pending_since,
+            ),
+            due_items=due_items,
+            effective_tier=effective_tier,
+            night=reading.sleep.night if reading is not None else False,
+            halted=False,
+            busy=busy,
+            cautious=mood.cautious if mood is not None else False,
+            has_channel=True,
+            thread_reasons=reasons,
+            relationship_neglected=neglected,
+            require_reason=not planned,
         )
 
     async def run(self, job: _InitiativeJob) -> _ThoughtOutcome:
@@ -361,8 +388,6 @@ class ProactiveCoordinator:
 
 
 def _opening(job: _InitiativeJob) -> str:
-    if job.target_kind == "group":
-        return "用适合群聊的轻松开场自然冒泡，不要把它当成和用户的私聊。"
     if job.target_kind == "friend":
         return "按你与这位好友的关系自然开场，不要把好友当成绑定用户。"
     return ""

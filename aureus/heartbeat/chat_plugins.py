@@ -67,6 +67,11 @@ class PendingChat:
     note: str
     due: float
 
+    @property
+    def unsolicited(self) -> bool:
+        """Waiting for an unanswered original remains a reply opportunity."""
+        return self.kind == "followup" or (self.kind == "wait" and self.note == "answered")
+
     @classmethod
     def from_row(cls, row: Row) -> "PendingChat":
         """将收件箱数据库中的登记还原成会话范围。"""
@@ -368,24 +373,34 @@ class ChatPluginTools:
             return int(cast(int, cursor.lastrowid)), due
 
     async def recheck(
-        self, kind: Literal["wait", "followup"], source: Perception, seconds: int
+        self,
+        kind: Literal["wait", "followup"],
+        source: Perception,
+        seconds: int,
+        *,
+        answered: bool = False,
     ) -> bool:
         """只给仍是最新来信的原件登记一次回看。"""
         async with self._timed_lock:
-            due = await asyncio.to_thread(self._recheck, kind, source, seconds)
+            due = await asyncio.to_thread(self._recheck, kind, source, seconds, answered=answered)
             if due is not None:
                 self._next_due = min(self._next_due, due)
             return due is not None
 
     def _recheck(
-        self, kind: Literal["wait", "followup"], source: Perception, seconds: int
+        self,
+        kind: Literal["wait", "followup"],
+        source: Perception,
+        seconds: int,
+        *,
+        answered: bool = False,
     ) -> float | None:
         if not self.config.chat_rechecks_enabled or not 1 <= seconds <= 300 or source.route is None:
             return None
         key = ConversationKey.from_perception(source)
         latest = self.inbox.last_incoming(key)
         if latest and latest.perception.route == source.route:
-            result = self._add(kind, source, key, "", seconds)
+            result = self._add(kind, source, key, "answered" if answered else "", seconds)
             if result is not None:
                 return result[1]
         return None

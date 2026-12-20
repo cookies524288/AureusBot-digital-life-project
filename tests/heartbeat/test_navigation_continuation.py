@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from aureus.attention import WorkingMemory
-from aureus.common import HeartbeatConfig, HormonesConfig, MoodConfig
+from aureus.common import HeartbeatConfig, HormonesConfig, InitiativeConfig, MoodConfig
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.conversation import _ThoughtOutcome
 from aureus.heartbeat.conversation_round import _Heard, _Thought
@@ -114,6 +114,7 @@ async def test_entered_delivery_records_post_delivery_effects_and_skips_virtual_
     rig = make_rig([], tmp_path, None, enabled=False)
     host = rig.heartbeat
     host.attach_channel("web", rig.sent.append, confirms_delivery=True)
+    rig.heartbeat._initiative.config = InitiativeConfig(enabled=True)
     try:
         target = host._navigation._destination(WEB_KEY)
         record = TimelineRecord(

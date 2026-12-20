@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
 from typing import Literal
 
 from aureus.common import InitiativeConfig
@@ -61,47 +60,37 @@ def group_target(scope: ConversationKey) -> str:
 
 
 def platform_candidates(
-    now: datetime,
     config: InitiativeConfig,
     conversations: Iterable[InboxConversation],
     allowed: Callable[[ConversationKey], bool],
     people: PeopleDirectory | None,
     last_incoming: Callable[[ConversationKey], InboxMessage | None],
 ) -> list[ProactiveCandidate]:
-    """只考虑已有真实收件箱记录且授权的普通私聊和群聊。"""
+    """Only the lobby may initiate group speech (D437)."""
+    if not config.allow_friends or people is None:
+        return []
     result = []
-    silent = timedelta(minutes=config.group_silent_minutes)
     for conversation in conversations:
         key = conversation.key
-        if not allowed(key) or key.temporary_group_id is not None:
+        if key.kind != "private" or key.temporary_group_id is not None or not allowed(key):
             continue
         original = last_incoming(key)
         if original is None:
             continue
-        if key.kind == "group" and config.allow_groups:
-            if now - original.timestamp < silent:
-                continue
-            kind, person_id = "group", None
-        elif key.kind == "private" and config.allow_friends and people is not None:
-            person = people.find(key.platform, key.recipient_id)
-            if person is None or person.is_user or people.is_robot(person.id):
-                continue
-            kind, person_id = "friend", person.id
-        else:
+        person = people.find(key.platform, key.recipient_id)
+        if person is None or person.is_user or people.is_robot(person.id):
             continue
         result.append(
             ProactiveCandidate(
-                kind,
+                "friend",
                 replace(
                     original.perception,
                     sender_id=key.recipient_id,
-                    visibility=(
-                        VisibilityScope.GROUP if kind == "group" else VisibilityScope.PRIVATE
-                    ),
+                    visibility=VisibilityScope.PRIVATE,
                     trust=TrustLevel.VERIFIED_CONTACT,
                     route=MessageRoute(key.account_id, key.kind, key.recipient_id, ""),
                 ),
-                person_id,
+                person.id,
                 conversation.name,
             )
         )

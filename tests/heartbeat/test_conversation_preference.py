@@ -113,7 +113,7 @@ async def test_priority_and_unread_stay_ahead_of_conversation_affinity(tmp_path:
 @pytest.mark.parametrize(
     ("enabled", "owner_turns", "threshold", "cooldown", "due", "expected"),
     [
-        (True, 1, 55, False, False, "group"),
+        (True, 1, 55, False, False, "owner"),
         (True, 1, 30, False, False, "friend"),
         (True, 4, 30, False, False, "owner"),
         (True, 1, 55, True, False, "owner"),
@@ -154,7 +154,9 @@ async def test_real_outreach_respects_reasons_gates_and_affinity(
     )
     env.people.ensure_user("Owner", [("qq", "owner")])
     env.people.meet("qq", "friend")
-    heart._last_user_contact = _exchange(store, "owner", owner_turns, kind="private")
+    heart._last_user_contact = replace(
+        _exchange(store, "owner", owner_turns, kind="private"), trust=TrustLevel.VERIFIED_USER
+    )
     friend = _exchange(store, "friend", 3, kind="private")
     group = _exchange(store, "group", 2)
     for first in (heart._last_user_contact, friend, group):
@@ -169,7 +171,7 @@ async def test_real_outreach_respects_reasons_gates_and_affinity(
         AffinityBook(path, env.clock, PeopleConfig(), CALENDAR, min_confidence=0.5)
     ) as book:
         book.open()
-        heart._proactive._affinity = book
+        heart._affinity = heart._proactive._affinity = book
         assert await heart._maybe_start_initiative(forced_reasons=("Discuss the next event",))
         await finish(rig)
     [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]

@@ -35,7 +35,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_REFERENCE,
 )
 from aureus.heartbeat.heartbeat_flow import expression
-from aureus.heartbeat.heartbeat_idle_tasks import initiative_route_allowed
+from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
 from aureus.heartbeat.heartbeat_routing import (
     _conversation_of,
 )
@@ -291,6 +291,10 @@ def _send_reply_part(
                 self._clock.now(), inbox.store.committed_message_id() if inbox else None
             )
 
+    def confirmation() -> DeliveryStamp:
+        assert stamp is not None
+        return stamp
+
     async def confirmed() -> None:
         assert stamp is not None
         if isinstance(part, EmojiReplyPart) and self._dialogue_feedback is not None:
@@ -328,6 +332,7 @@ def _send_reply_part(
         content,
         segment,
         on_confirm=confirmed,
+        confirmation=confirmation,
         on_rule_memory=self._record_focus_rule_message,
         on_failure=failed if on_receipt else None,
         timing=timing,
@@ -739,23 +744,30 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
         return
     target = job.destination
     permission = self._permissions.check(ACTION_REPLY_TO_USER)
-    if target is not None and not initiative_route_allowed(self, social_scope(target)):
-        target = None
+    permit = None
+    failure = permission.reason if not permission.allowed else ""
+    if target is not None and outcome.response is not None and permission.allowed:
+        permit = await authorize_contact(self, target, job.conversation.person_id)
+        if permit is None or permit.target_key != job.target_key or not outcome.reply_segments:
+            failure = (
+                "通道不在了"
+                if target.channel not in self._sinks
+                else "主动联系条件未满足，未投递。"
+            )
+            target = None
     was_stopping = self._stop_requested
-    handoff_generation = self._initiative_handoff_generation
 
     def send(
         destination: Perception,
         record: TimelineRecord,
-        after_delivery: Callable[[DeliveryStamp | None], None],
-        after_failure: Callable[[], None],
+        settle: PartReceipt,
     ) -> None:
         if self._stop_requested and not was_stopping:
-            after_failure()
+            for index in range(1, len(outcome.reply_segments) + 1):
+                settle(index, False)
             return
 
-        def delivered(stamp: DeliveryStamp | None = None) -> None:
-            after_delivery(stamp)
+        def delivered(stamp: DeliveryStamp) -> None:
             if job.finding_id is not None or job.reflection_id is not None:
 
                 async def mark_shared() -> None:
@@ -764,7 +776,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
                             self._exploration.mark_shared,
                             job.finding_id,
                             record.id,
-                            stamp.at if stamp else self._clock.now(),
+                            stamp.at,
                         )
                         await self._open_loop_runtime.shared_finding(self, job.finding_id)
                     await self._timeline.async_append(
@@ -815,39 +827,24 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
 
             self._defer_record(note)
 
-        # The first confirmed text counts once. A rejected part cannot rule out
-        # another in-flight part when stop_segments_on_failure is disabled.
-        remaining = len(outcome.reply_segments)
-
         def receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
-            nonlocal remaining
-            if segment is None or not remaining:
+            first = settle(segment, accepted)
+            if first is None:
                 return None
-            if not accepted:
-                remaining -= 1
-                if not remaining:
-                    after_failure()
-                return None
-            remaining = 0
 
             async def confirmed(stamp: DeliveryStamp) -> None:
+                await first(stamp)
                 delivered(stamp)
 
             return confirmed
 
-        qq = destination.channel == "qq"
         self._deliver_reply(
             destination,
             record,
             outcome.reply_segments,
-            None if qq else delivered,
-            None if qq else after_failure,
             options=ReplyDeliveryOptions(
-                on_receipt=receipt if qq else None,
-                can_deliver=lambda: (
-                    self._initiative_handoff_generation == handoff_generation
-                    and initiative_route_allowed(self, social_scope(destination))
-                ),
+                on_receipt=receipt,
+                can_deliver=lambda: permit is not None and permit.current(),
             ),
         )
 
@@ -856,7 +853,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
         outcome,
         target,
         send,
-        permission.reason if not permission.allowed else "",
+        failure,
         self._defer_record,
     )
 

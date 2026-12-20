@@ -24,12 +24,17 @@ from aureus.heartbeat.conversation import (
     _Thought,
     _ThoughtOutcome,
 )
-from aureus.heartbeat.conversation_round import _RoundTrace, _SummaryRecallChangedError
+from aureus.heartbeat.conversation_round import (
+    _is_proactive_entry,
+    _RoundTrace,
+    _SummaryRecallChangedError,
+)
 from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
+from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
 from aureus.heartbeat.heartbeat_lifecycle import (
     _Phase,
 )
@@ -68,6 +73,7 @@ from aureus.heartbeat.reply_outbox import (
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
     PLANNED_REPLY_EMOJI,
+    DeliveryStamp,
 )
 from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.social_observer import social_scope
@@ -375,6 +381,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         rest_navigation()
         self._record_interrupted_round(thought, "回看已被新来信替代或叮嘱已失效，不投递。")
         return
+    timed = trace.timed_chat if trace else None
+    unsolicited = (
+        _is_proactive_entry(selected.record)
+        or bool(timed and timed.unsolicited)
+        or selected.record.metadata.get("unsolicited_callback") is True
+    )
     if thought.start_background_images is not None:
         thought.start_background_images()
     used_platform_history = trace is not None and trace.used_platform_history
@@ -443,7 +455,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         return
     if outcome.response is None and outcome.emoji is None and outcome.qq_action is None:
         rest_navigation()
-        if outcome.notice and not callback:
+        if outcome.notice and not callback and not unsolicited:
             self._deliver(target, outcome.notice, MessageKind.NOTICE)
         self._navigation.leave_idle_conversation()
         return
@@ -458,7 +470,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         # 器官已经返回了，但此刻不允许说话：这句话不进时间线（它没有说出口）。
         logger.warning("回复被权限检查拦下：%s", reply_permission.reason)
         await self._record_round_delivery_block(thought, "回复权限检查未通过，未投递。")
-        if not callback and not entered:
+        if not callback and not entered and not unsolicited:
             self._deliver(
                 target,
                 f"{reply_permission.reason}。这条消息已经记下，没有回复。",
@@ -466,6 +478,14 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             )
         self._navigation.leave_idle_conversation()
         return
+    permit = None
+    if unsolicited:
+        permit = await authorize_contact(self, target, person_id)
+        if permit is None:
+            rest_navigation()
+            await self._record_round_delivery_block(thought, "主动联系条件未满足，未投递。")
+            self._navigation.leave_idle_conversation()
+            return
     if self._config.focus_working_memory_enabled:
         await self._focus_memory.record_rule_items(
             (selected.record,),
@@ -555,21 +575,49 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             message_type=target.route.kind,
             temporary_group_id=target.route.temporary_group_id,
         )
-    reply_record = await self._timeline.async_append(
-        event_type=EVENT_MESSAGE,
-        content=text,
-        actor_type=ActorType.ME,
-        visibility=target.visibility,
-        metadata=metadata,
-    )
+    contact_receipt: PartReceipt | None = None
+    if permit is not None:
+        contact_details = {
+            "initiative_target": permit.target_key,
+            "person_id": permit.person_id,
+            "reasons": ["自主决定发言"],
+        }
+        reply_record = await self._initiative.record_message(
+            text,
+            target.visibility,
+            {
+                **metadata,
+                **contact_details,
+            },
+        )
+        contact_receipt = self._initiative.delivery_receipts(
+            reply_record,
+            contact_details,
+            len(segments)
+            + int(outcome.emoji is not None or (outcome.qq_action is not None and not segments)),
+            self._defer_record,
+        )
+    else:
+        reply_record = await self._timeline.async_append(
+            event_type=EVENT_MESSAGE,
+            content=text,
+            actor_type=ActorType.ME,
+            visibility=target.visibility,
+            metadata=metadata,
+        )
     acknowledged = False
     graceful_local_delivery = (
-        not callback and self._phase is _Phase.STOPPING and target_key is None and residence is None
+        not callback
+        and permit is None
+        and self._phase is _Phase.STOPPING
+        and target_key is None
+        and residence is None
     )
 
     def route_permitted() -> bool:
         return (
-            (not callback or allows_subagent(self, target))
+            (permit is None or permit.current())
+            and (not callback or allows_subagent(self, target))
             and (residence is None or (inbox is not None and inbox.permits(residence)))
             and (target_key is None or inbox is None or inbox.allows(target_key))
             and self.allows_emoji_delivery()
@@ -640,7 +688,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         scheduled = False
         if can_deliver():
             if wait_seconds:
-                scheduled = await _wait_in_conversation(self, target, wait_seconds, trace)
+                scheduled = await _wait_in_conversation(
+                    self, target, wait_seconds, trace, answered=True
+                )
             elif (chat := self._conversation.chat_plugins) is not None:
                 scheduled = await chat.recheck("followup", target, followup_seconds)
         if not scheduled:
@@ -739,6 +789,20 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             release_idle_after_receipt()
         return tail
 
+    def settle(segment: int | None, accepted: bool) -> ReceiptTail | None:
+        contact = contact_receipt(segment, accepted) if contact_receipt is not None else None
+        reply = after_receipt(segment, accepted)
+        if contact is None:
+            return reply
+        if reply is None:
+            return contact
+
+        async def both(stamp: DeliveryStamp) -> None:
+            await contact(stamp)
+            await reply(stamp)
+
+        return both
+
     if metadata.get("boredom_navigation"):
         self._navigation.boredom_reply_id = reply_record.id
     self._deliver_reply(
@@ -752,7 +816,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             quote_mode=outcome.quote_mode,
             inbox_message_id=outcome.inbox_message_id,
             can_deliver=None if graceful_local_delivery else can_deliver,
-            on_receipt=after_receipt,
+            on_receipt=settle,
             on_platform_receipt=correction_receipt,
             timing=trace.timing if trace is not None else None,
         ),
@@ -764,11 +828,13 @@ async def _wait_in_conversation(
     target: Perception,
     seconds: int,
     trace: _RoundTrace | None,
+    *,
+    answered: bool = False,
 ) -> bool:
     if trace is not None and trace.is_timed_recheck:
         return False
     if target.route is None or not target.route.message_id:
         return self._navigation.wait_conversation(social_scope(target), seconds)
     if (chat := self._conversation.chat_plugins) is not None:
-        return await chat.recheck("wait", target, seconds)
+        return await chat.recheck("wait", target, seconds, answered=answered)
     return False
