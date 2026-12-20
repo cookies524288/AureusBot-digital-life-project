@@ -59,9 +59,11 @@ export interface components {
       "time": string;
     };
     "EditRequest": {
+      "expected_accounts"?: (Array<components["schemas"]["AccountRequest"]>) | (null);
       "facts"?: (components["schemas"]["FactsRequest"]) | (null);
       "locks"?: (components["schemas"]["LocksRequest"]) | (null);
       "password"?: (string) | (null);
+      "revoke_accounts"?: Array<components["schemas"]["AccountRequest"]>;
       "text"?: components["schemas"]["TextRequest"];
       "user"?: (components["schemas"]["UserRequest"]) | (null);
     };

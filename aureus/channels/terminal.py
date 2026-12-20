@@ -13,6 +13,8 @@ import threading
 from collections.abc import Callable
 from typing import Protocol
 
+from aureus.common.web_identity import TERMINAL_CHANNEL_NAME as CHANNEL_NAME
+from aureus.common.web_identity import TERMINAL_USER_ID
 from aureus.heartbeat import (
     MessageKind,
     OutgoingMessage,
@@ -23,10 +25,6 @@ from aureus.heartbeat import (
 from aureus.heartbeat.maintainer_commands import command_help, match_command_text
 
 logger = logging.getLogger(__name__)
-
-CHANNEL_NAME = "terminal"
-# 终端在本机运行，坐在键盘前的就是用户本人（identity.example.toml：终端默认就是你）。
-TERMINAL_USER_ID = "local"
 
 COMMAND_HELP = "/help"
 COMMAND_STATE = "/state"

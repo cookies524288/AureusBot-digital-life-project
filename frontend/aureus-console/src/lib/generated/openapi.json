@@ -330,6 +330,21 @@
         "additionalProperties": false,
         "description": "一次修改：没写的部分保持原样。改身份事实和不变人格时要带上当前密码。",
         "properties": {
+          "expected_accounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccountRequest"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Accounts"
+          },
           "facts": {
             "anyOf": [
               {
@@ -361,6 +376,14 @@
               }
             ],
             "title": "Password"
+          },
+          "revoke_accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountRequest"
+            },
+            "maxItems": 20,
+            "title": "Revoke Accounts",
+            "type": "array"
           },
           "text": {
             "$ref": "#/components/schemas/TextRequest"

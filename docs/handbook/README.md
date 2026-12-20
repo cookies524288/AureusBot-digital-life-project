@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Review or revoke owner access and diagnose an account conflict | [Owner grants](backend.md#state-and-source-records) · [Persona](frontend.md#pages-and-routing) · [HTTP](http.md) | `PeopleDirectory.sync_user`, `owner_grants`, `expected_accounts`, `revoke_accounts`, `OwnerAccounts`, `0028_owner_grants` |
 | Trace relationship evidence and reply timing | [Behavior](behavior.md#incoming-messages-and-delivery) | `SocialLedger.note_interaction`, `SocialLedger.tone_edge`, `SocialObserver`, `reply_social_context` |
 | Check person profile freshness and attribution | [Behavior](behavior.md#incoming-messages-and-delivery) | `ProfileRefresh.visible`, `profile_refresh.pending`, `MemoryHit.first_person`, `reply_people_history` |
 | Change the shared frame, desktop title bar or maximized bounds, restore the tray window or rebuild the Windows launcher | [Shared console](frontend.md#pages-and-routing) · [Windows host](backend.md#web-and-observability) · [Build](frontend.md#verification-and-release) | `--console-frame`, `--mat-nav-bg`, `DesktopTitleBar`, `DesktopBridge`, `connectDesktop`, `SourceLicenseDialog`, `folder`, `minimize`, `maximize`, `restore`, `DesktopWindow`, `DesktopRuntime`, `LauncherWindow`, `build-launcher.ps1` |

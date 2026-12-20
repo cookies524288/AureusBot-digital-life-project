@@ -1,4 +1,4 @@
-import { Button, IconButton } from '../../ui'
+import { Button, IconButton, Inline } from '../../ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
@@ -6,8 +6,8 @@ import { ApiError } from '../../lib/api'
 import { getAuth, updateBotPronoun } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
-import { baselineFields, baselineWrite, editField, finishReceipt, growthKeys, growthLayers, personaDraftKey,
-  personaKey, personaWriteKey, readPersona, writePersona, type BaselineFields, type Drafts, type EditTarget } from './persona-data'
+import { baselineFields, baselineWrite, editBaseline, editField, finishReceipt, growthKeys, growthLayers, personaDraftKey,
+  personaKey, personaWriteKey, readPersona, revokeOwner, writePersona, type BaselineFields, type Drafts, type EditTarget } from './persona-data'
 import { BaselineEditor, LayerEditor, LockEditor } from './persona-editors'
 import '../console-pages.css'
 import './persona.css'
@@ -112,6 +112,7 @@ export default function PersonaPage() {
   const fields = original && { ...original, ...drafts.baseline }
   const locks = settings && { ...settings.locks, ...drafts.locks }
   const canEdit = !busy && !drafts.receipt
+  const staleAccounts = drafts.accountBase && JSON.stringify(drafts.accountBase) !== JSON.stringify(settings?.layers.facts.user.accounts)
   return <section className="persona-page" aria-labelledby="persona-heading">
     <header className="console-page-header"><h1 id="persona-heading">人设</h1>
       {drafts.receipt || query.error
@@ -140,15 +141,29 @@ export default function PersonaPage() {
           write: () => writePersona('/locks/restore-default', { layer }) })}
         onSave={() => request({ confirmation: '确定要保存人设锁定的修改吗？', success: '锁定已保存。', target: { section: 'locks' },
           write: () => writePersona('', { locks }) })} />
-      <BaselineEditor fields={fields} originalGender={original.gender} pronoun={settings.bot_pronoun} password={password}
+      {staleAccounts &&
+        <Inline><span role="alert">手动账号已在其他页面变更。</span>
+          <Button type="button" onClick={() => change(previous => editBaseline(previous, 'accounts', original.accounts, original, settings.layers.facts.user.accounts))}>
+            放弃账号草稿并读取最新列表
+          </Button></Inline>}
+      <BaselineEditor grants={settings.owner_grants} onRevoke={account => {
+        try {
+          const payload = revokeOwner(settings.layers.facts.user, account, password)
+          request({ confirmation: '确认移除 ' + account.platform + ':' + account.id + ' 的全部主人授权和旧关联？立即生效，保留聊天历史。恢复时需重新授权。',
+            success: '已移除该账号的主人授权和旧关联。', target: { section: 'baseline' }, write: () => writePersona('', payload) })
+        } catch (failure) { setError(errorText(failure)) }
+      }} fields={fields} originalGender={original.gender} pronoun={settings.bot_pronoun} password={password}
         changed={(Object.keys(fields) as (keyof BaselineFields)[]).some(key => fields[key] !== original[key])}
-        onChange={(key, value) => change(previous => ({ ...previous, baseline: editField(previous.baseline, key, value, original) }))}
+        onChange={(key, value) => change(previous => editBaseline(previous, key, value, original, settings.layers.facts.user.accounts))}
         onPassword={setPassword} onSave={event => {
           event.preventDefault()
           try {
+            if (staleAccounts) {
+              throw new Error('其他页面已修改手动账号。请先还原账号列表，再重新编辑。')
+            }
             const payload = baselineWrite(fields, original, password)
             request({ confirmation: '确定要保存设定的修改吗？', success: '设定已保存。', target: { section: 'baseline' },
-              write: () => writePersona('', payload) })
+              write: () => writePersona('', { ...payload, expected_accounts: drafts.accountBase ?? settings.layers.facts.user.accounts }) })
           } catch (failure) { setError(errorText(failure)) }
         }} />
     </fieldset>}

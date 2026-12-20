@@ -472,6 +472,8 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
                 ),
                 name="timeline.append",
             )
+            publish_console("persona")
+            publish_console("people")
             return {"account_id": account_id}
 
         @app.delete("/api/qq-link")

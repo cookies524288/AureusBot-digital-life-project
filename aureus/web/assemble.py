@@ -117,7 +117,9 @@ def open_web(
         channel = WebChannel(core.heartbeat)
         core.heartbeat.attach_channel(WEB_CHANNEL_NAME, channel.show)
         settings = SettingsService(
-            editor=IdentityEditor(core.paths.identity_file, core.identity_history),
+            editor=IdentityEditor(
+                core.paths.identity_file, core.identity_history, people=core.people
+            ),
             history=core.identity_history,
             heartbeat=core.heartbeat,
             auth=auth,
