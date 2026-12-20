@@ -8,6 +8,9 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| DQ16 · Protect owner input during priority overflow | D453 | [R33](tasks/R33.md) |
+| DQ17 · Budget each complete planning request | D454 | [R41](tasks/R41.md) |
+| QQ merged forwards in bot context | D452 | [R32](tasks/R32.md) |
 | DQ10 · Keep acquired memory available when producers stop | D445 | [R24](tasks/R24.md) · [R25](tasks/R25.md) |
 | DQ11 · Keep muted experience eligible for reflection | D446 | [R31](tasks/R31.md) |
 | DQ12 · Automatically merge exact duplicates only | D447 | [R27](tasks/R27.md) · [R28](tasks/R28.md) |
@@ -324,3 +327,15 @@ The maintainer chose B. Allow valid reflection notes as optional background for 
 ### D451 · Expression clusters · Recall one eligible variant per usage cluster (2026-12-20)
 
 Use the Chinese console term 表达方式簇. Group interchangeable expressions by usage and situation, preserving different meanings of identical text. Rank relevant clusters for the current context and draw one eligible member per selected cluster per request. Preserve distinct variants, speaker and relevance cues, exclusions, evidence, authorization, budgets and usage accounting for actual selections only. Integrate ordinary and vector recall with the existing cluster infrastructure. Provide a control to disable clustered recall. Keep local usage grouping available without new model calls or additional embedding permissions. Clustering changes selection, never vocabulary ownership. See [R28](tasks/R28.md).
+
+### D452 · Fold QQ merged forwards and read them on demand (2026-12-20)
+
+Supersedes the automatic expansion of merged forwards in bot context under D371. Several long forwards can crowd out the current conversation. Show a forward marker and the first five characters of the first inner message followed by an ellipsis by default. Keep the outer message and its arrival order. Let Planner explicitly open a selected forward through a tool. Delimit the quoted block at both ends and clearly identify it as separate from the current group conversation. Preserve original author attribution, source validity and permission checks. Avoid blocking ordinary messages on remote expansion. See [R32](tasks/R32.md) for the planned behavior and offline checks. Implementation is pending.
+
+### D453 · DQ16 · Protect owner input during priority overflow (2026-12-20)
+
+This refines D145 because a cursor can advance past an unseen owner message during a burst. Retain each verified owner message until a planning opportunity while authorized, fresh, uncleared and unwithdrawn. Use bounded batches, combining consecutive input when appropriate. The Planner remains free to stay silent. Apply this across cursor advances, including residence, handoff and debounce. Trust in a group does not confer owner priority. Rotate remaining priority capacity across conversations, sampling newer direct mentions, replies and special contacts first, then display in chronological order. Other overflow stays in history without an unbounded queue. Preserve the ordinary recent window (default 15), current expiry (default 30 minutes) and final-receipt handoff without an added wait. See [R33](tasks/R33.md).
+
+### D454 · DQ17 · Budget each complete planning request (2026-12-20)
+
+History trimming alone misses viewport content and later tool exchanges. A cumulative allowance would penalize later decisions. Estimate the complete assembled input at each Planner dispatch, including tools, dynamic state, pages, briefs and prior exchanges. Apply the same per-request policy independently to delegated planning. Protect identity, rules, current input, legal targets and evidence needed for the decision. Deduplicate first, shorten older pages and low-relevance background, and provide marked, resumable previews of long tool results. Preserve D434 prefixes, coherent tool pairs, original evidence and D452 boundaries. Treat planner_context_max_tokens (default 12,000) as a target. Record the reason when essentials alone exceed it. Respect the actual available model input window after output reservation. Split oversized bodies into explicitly marked readable parts at that boundary. Never silently discard the question. Reuse estimates and avoid additional model calls on normal turns. See [R41](tasks/R41.md).

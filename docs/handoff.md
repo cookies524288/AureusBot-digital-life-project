@@ -11,6 +11,12 @@
 - The [follow-up ledger](core-audit-tracker.md#follow-up-ledger) covers R7–R15 through `4aebd15b`. Preserve shared memory, the non-disclosure reminder and original task audit under D432. Both D433 clear commands retain audit originals. Revalidate selected evidence through draft adoption. An approved exchange can still read its result without creating an independent copy in tool activity.
 - At `018f6904`, all **1,992** selected cases passed in one run across 135 files, including synthetic OneBot loopback and the fixed public bundle reference. No skips or exclusions. All 84 changed Python files passed Ruff and Pyright. The 11 import contracts, handbook export and document checks passed. See [reproduction and results](core-audit-tracker.md#integrated-follow-up-review). GitHub automatic checks were skipped by configuration.
 
+## Round 3 planning
+
+- [Static lifecycle audit](conversation-lifecycle-audit.md) on main at `b5ae91c3` identified CL01–CL27. [R32–R41](conversation-lifecycle-tracker.md) are authorized. Integrate reviewed changes serially on main.
+- [R32](tasks/R32.md) records D452 for folded QQ forwards, a five-character first-message preview and explicit bounded reading with quote separators. Keep admission ordered and avoid waiting for resource resolution. Compare normal-turn latency and operation counts across all packets.
+- [DQ16 and DQ17](conversation-lifecycle-questions.md) were approved as C. D453 protects verified owner admission and D454 budgets each full planning request. Preserve previous acceptance records below.
+
 ## Implementation and acceptance
 
 - [R23–R31 observations](memory-learning-tracker.md#maintainer-observation) await the maintainer's normal restart. Migration 0027 preserves language maintenance across short sessions. The default `exact` policy merges verified duplicates. Each selected expression cluster supplies one random valid style. Without vectors only normalized situations are grouped. Console display remains permission-gated.
