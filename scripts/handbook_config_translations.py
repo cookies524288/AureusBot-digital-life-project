@@ -440,7 +440,8 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "time.timezone.title": "Time Zone",
     "time.timezone.hint": (
-        "Local time zone for night hours and budgets. A null value follows the Aureus host."
+        "Fixed UTC offsets for night hours and budgets ignore daylight saving time. "
+        "A null value follows the Aureus host. Existing IANA names retain regional rules."
     ),
     "time.day_start_hour.title": "Day Start Hour",
     "time.day_start_hour.hint": (

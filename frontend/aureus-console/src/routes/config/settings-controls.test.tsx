@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 import { configDependencyReason, parseConfigValue, type ConfigData, type ConfigField } from './config-data'
-import { FieldControl, FieldHelp, modelRequirement } from './settings-controls'
+import { FieldHelp } from './field-help'
+import { FieldControl, modelRequirement } from './settings-controls'
 import { encodeRows, type SettingsRow } from './structured-values'
 import { automaticKeys, editDraft, emptyDraft, removeFields } from './runtime-draft'
 import { modes, numericHint } from './value-modes'
@@ -14,14 +15,15 @@ function setting(key: string, original: unknown = 45) {
     original, defaultValue: 45, canRestore: true } as ConfigField
 }
 
-test('Help is a separate non-submitting button even with the setting disabled', () => {
+test('The setting name opens its tooltip independently of a disabled control', () => {
   const onChange = vi.fn()
   const field = { ...setting('vision.enabled', true), schema: { type: 'boolean' } }
   const markup = renderToStaticMarkup(<form><FieldControl field={field} raw={undefined} isQQ={false} dependencyReason="已关闭" onChange={onChange} />
     <FieldHelp id="test-help" title="测试项">帮助信息</FieldHelp></form>)
   expect(markup).toMatch(/disabled=""[^>]*checked=""/)
-  expect(markup).toMatch(/<button[^>]*aria-label="查看测试项帮助"[^>]*type="button"/)
-  expect(markup).toContain('aria-controls="test-help"')
+  expect(markup).toMatch(/<button[^>]*aria-describedby="test-help"[^>]*type="button"[^>]*>测试项<\/button>/)
+  expect(markup).toMatch(/role="tooltip" popover="auto">.*帮助信息/)
+  expect(markup).not.toContain('收起帮助')
   expect(onChange).not.toHaveBeenCalled()
 })
 

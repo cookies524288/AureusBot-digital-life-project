@@ -161,7 +161,50 @@ def test_load_timezone_knows_iana_names() -> None:
     assert load_timezone("Asia/Shanghai") == SHANGHAI
 
 
-@pytest.mark.parametrize("name", ["Mars/Base", "not a zone", "../etc"])
+@pytest.mark.parametrize(
+    ("name", "minutes"),
+    [
+        ("UTC-12:00", -720),
+        ("UTC-9:30", -570),
+        ("UTC-8:00", -480),
+        ("UTC-3:30", -210),
+        ("UTC+0:00", 0),
+        ("UTC+5:30", 330),
+        ("UTC+5:45", 345),
+        ("UTC+8:00", 480),
+        ("UTC+14:00", 840),
+    ],
+)
+def test_fixed_offsets_keep_the_local_month_boundary_in_both_seasons(
+    name: str, minutes: int
+) -> None:
+    offset = timedelta(minutes=minutes)
+    calendar = BudgetCalendar(load_timezone(name))
+    for month in (1, 7):
+        first = datetime(2026, month, 1, 4, tzinfo=UTC) - offset
+        before = first - timedelta(microseconds=1)
+        assert first.astimezone(calendar.timezone).utcoffset() == offset
+        assert calendar.month_bounds(before)[1] == calendar.month_bounds(first)[0] == first
+        assert calendar.day_of(first) == date(2026, month, 1)
+        assert calendar.day_of(before) == date(2026, month, 1) - timedelta(days=1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Mars/Base",
+        "not a zone",
+        "../etc",
+        "UTC+08:00",
+        "UTC-0:00",
+        "UTC+8:0",
+        "UTC-12:30",
+        "UTC+14:15",
+        "UTC+5:15",
+        "UTC+8:60",
+        "UTC+8:00 ",
+    ],
+)
 def test_load_timezone_rejects_bad_names_without_echoing_them(name: str) -> None:
     with pytest.raises(ValueError, match="IANA") as caught:
         load_timezone(name)

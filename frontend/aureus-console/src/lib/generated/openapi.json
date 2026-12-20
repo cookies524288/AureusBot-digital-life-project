@@ -5302,7 +5302,7 @@
     },
     "/api/config/timezones": {
       "get": {
-        "description": "Offer named zones from the host's installed database, not browser offsets.",
+        "description": "Offer the calendar's supported fixed UTC offsets in ascending order.",
         "operationId": "timezones_api_config_timezones_get",
         "responses": {
           "200": {

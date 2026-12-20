@@ -91,12 +91,16 @@ await wait(() => button('聊天与回复')?.getAttribute('aria-current') === 'tr
             browser,
             """
 const input = document.querySelector('#cf-search');
-const summaries = [...document.querySelectorAll('.full-config-settings .cfg-tech summary')];
+const names = [...document.querySelectorAll(
+  '.cfg-field .qq-setting-name:has(.cfg-tech) .qq-setting-term')];
 return {type:input.type,name:input.name,autocomplete:input.autocomplete,
   form:input.form?.getAttribute('role'),
   mountedPasswords:document.querySelectorAll('input[type=password]').length,
-  labels:summaries.map(summary=>[summary.textContent.trim(),summary.getAttribute('aria-label'),
-    getComputedStyle(summary).listStyleType])};
+  labels:names.map(name=> {
+    const tooltip = document.getElementById(name.getAttribute('aria-describedby'));
+    return [name.textContent.trim(),tooltip.role,tooltip.querySelector('code').textContent,
+            tooltip.getClientRects().length];
+  })};
 """,
         )
         assert isinstance(search_contract, dict)
@@ -106,22 +110,22 @@ return {type:input.type,name:input.name,autocomplete:input.autocomplete,
         assert search_contract["form"] == "search"
         assert search_contract["mountedPasswords"] == 0
         assert search_contract["labels"] and all(
-            not text and label == "技术信息" and marker == "disclosure-closed"
-            for text, label, marker in search_contract["labels"]
+            name and role == "tooltip" and key and visible == 0
+            for name, role, key, visible in search_contract["labels"]
         )
-        toggle = _evaluate(
+        _evaluate(
             browser,
             """
-const summary = await wait(() => {
-  const node = document.querySelector('.full-config-settings .cfg-tech summary');
+const name = await wait(() => {
+  const node = document.querySelector('.cfg-field .qq-setting-name .qq-setting-term');
   return node && !node.closest('[inert]') && node;
-}, '技术信息可交互');
-summary.click();
-summary.focus();
-return {open:summary.parentElement.open,marker:getComputedStyle(summary).listStyleType};
+}, 'setting name');
+name.focus();
+if (!document.querySelector('.setting-help:popover-open')) name.click();
+await wait(() => document.querySelector('.setting-help:popover-open .cfg-tech code')?.innerText,
+ 'technical key inside tooltip');
 """,
         )
-        assert toggle == {"open": True, "marker": "disclosure-open"}
         browser.command(
             "Input.dispatchKeyEvent",
             type="keyDown",
@@ -135,8 +139,8 @@ return {open:summary.parentElement.open,marker:getComputedStyle(summary).listSty
         )
         _evaluate(
             browser,
-            "await wait(() => !document.querySelector('.full-config-settings .cfg-tech').open,"
-            " '空格折叠技术信息');",
+            "await wait(() => !document.querySelector('.setting-help:popover-open'),"
+            " 'Space dismisses the tooltip');",
         )
         side, body = cast(
             list[float],
@@ -344,7 +348,7 @@ window.fetch=(input,init)=>{
         assert browser.evaluate("document.querySelector('.full-config-head-row') !== null")
 
 
-def test_non_qq_fields_keep_original_dom(tmp_path: Path) -> None:
+def test_non_qq_fields_keep_switch_and_tip(tmp_path: Path) -> None:
     with (
         app_fixture(tmp_path) as (api_origin, _, _),
         source_console(api_origin, tmp_path / "source") as source_origin,
@@ -362,16 +366,16 @@ const input = await wait(() => document.querySelector(
 const row = input.closest('.qq-setting-row');
 return { parent:input.parentElement.tagName, parentClass:input.parentElement.className,
   nameTag:row.firstElementChild.firstElementChild.tagName,
-  hint:row.querySelector('p')?.id, tooltip:row.querySelector('.qq-setting-help'),
+  hint:row.querySelector('[id$="-hint"]')?.id, tooltip:row.querySelector('[role="tooltip"]')?.id,
   tag:row.querySelector('.qq-setting-tag'), qqTrack:row.querySelector('.qq-config-track') };
 """,
         )
         assert result == {
             "parent": "LABEL",
             "parentClass": "ui-switch",
-            "nameTag": "LABEL",
+            "nameTag": "BUTTON",
             "hint": "config-setting-heartbeat.split_reply_enabled-hint",
-            "tooltip": None,
+            "tooltip": "config-setting-heartbeat.split_reply_enabled-help",
             "tag": None,
             "qqTrack": None,
         }

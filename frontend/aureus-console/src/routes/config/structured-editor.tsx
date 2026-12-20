@@ -69,7 +69,6 @@ export function StructuredEditor({ id, name, raw, onChange, disabled, groups }: 
         onChange={event => event.target.value === 'all' ? setConfirm(true) : change([''])}>
         <option value="all">所有好友</option><option value="listed">仅列表内好友</option>
       </Select>
-      <p>空列表允许所有好友。扩大范围请明确选择“所有好友”。</p>
       {confirm && <ConfirmDialog open title="允许所有好友？" message="将清空好友限制。其他互动权限仍然生效。"
         onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); change([]) }} />}
     </Stack>}

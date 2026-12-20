@@ -27,33 +27,108 @@ def test_disabled_help_is_independent(tmp_path: Path, built_console: None, width
         _navigate(
             browser, "/config?focus=heartbeat.planner_subagent_async_enabled", location="/config"
         )
-        _evaluate(
+        point = _evaluate(
             browser,
             """
 const child = await wait(() => document.getElementById(
   'config-setting-heartbeat.planner_subagent_async_enabled'), 'dependent field');
 const row = child.closest('.qq-setting-row');
-const help = row.querySelector('button[aria-controls]');
-const note = document.getElementById(help.getAttribute('aria-controls'));
-if (!child.disabled || !child.getAttribute('aria-describedby').includes('-dependency'))
-  throw Error('Missing disabled explanation');
-const initial = child.checked;
-for (const theme of ['light', 'dark']) {
-  document.documentElement.dataset.theme = theme;
-  await wait(() => {
-    help.focus();
-    return document.activeElement === help;
-  }, 'route is no longer inert and keyboard can reach help');
-  help.click();
-  await wait(() => !note.hidden && note.innerText && note.offsetWidth > 0, 'open help');
-  if (row.scrollWidth > row.clientWidth + 1) throw Error('Help overflows');
-  note.querySelector('button').focus();
-  note.querySelector('button').dispatchEvent(new KeyboardEvent(
-    'keydown', { bubbles: true, key: 'Escape' }));
-  await wait(() => note.hidden && document.activeElement === help, 'close and return focus');
-}
-if (child.checked !== initial || row.innerText.includes('放弃本项修改'))
-  throw Error('Draft created');
+const help = row.querySelector('.qq-setting-term');
+const note = document.getElementById(help.getAttribute('aria-describedby'));
+if (!child.disabled || !child.getAttribute('aria-describedby').includes('-dependency')
+    || !note.querySelector('[id$="-dependency"]') || note.getClientRects().length)
+  throw Error('Expected disabled explanation in closed tooltip');
+await wait(() => !help.closest('[inert]'), 'route ready');
+help.scrollIntoView({block: 'center', behavior: 'instant'});
+await sleep(100);
+const rect = help.getBoundingClientRect();
+return {x:rect.x+rect.width/2, y:rect.y+rect.height/2,
+        height:row.offsetHeight, checked:child.checked};
+""",
+        )
+        assert isinstance(point, dict)
+        before = point.pop("height")
+        checked = point.pop("checked")
+        check_tip = """
+const tip = await wait(() => document.querySelector('.setting-help:popover-open'), 'tip');
+const box = tip.getBoundingClientRect();
+if (!tip.innerText.includes('heartbeat.planner_subagent_async_enabled') || box.left < 0 ||
+    box.right > innerWidth || box.bottom > innerHeight || box.top < 0 || !box.width ||
+    tip.scrollWidth > tip.clientWidth + 1) throw Error('Incomplete or clipped explanation');
+return tip.closest('.qq-setting-row').offsetHeight;
+"""
+        for theme in ("light", "dark"):
+            browser.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+            if width == 375:
+                browser.command("Emulation.setTouchEmulationEnabled", enabled=True)
+                browser.command("Input.dispatchTouchEvent", type="touchStart", touchPoints=[point])
+                browser.command("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+            else:
+                browser.command("Input.dispatchMouseEvent", type="mouseMoved", **point)
+            assert _evaluate(browser, check_tip) == before
+            if width == 375:
+                browser.command("Input.dispatchTouchEvent", type="touchStart", touchPoints=[point])
+                browser.command("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+            else:
+                browser.command("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+            _evaluate(
+                browser,
+                "await wait(() => !document.querySelector(':popover-open'), 'dismiss tooltip');",
+            )
+            for event in ("keyDown", "keyUp"):
+                browser.command(
+                    "Input.dispatchKeyEvent",
+                    type=event,
+                    key="Shift",
+                    code="ShiftLeft",
+                    windowsVirtualKeyCode=16,
+                )
+            _evaluate(
+                browser,
+                """
+const term = document.getElementById('config-setting-heartbeat.planner_subagent_async_enabled')
+  .closest('.qq-setting-row').querySelector('.qq-setting-term');
+term.blur();
+term.focus();
+""",
+            )
+            assert _evaluate(browser, check_tip) == before
+            for event in ("keyDown", "keyUp"):
+                browser.command(
+                    "Input.dispatchKeyEvent",
+                    type=event,
+                    key="Escape",
+                    code="Escape",
+                    windowsVirtualKeyCode=27,
+                )
+            assert (
+                _evaluate(
+                    browser,
+                    """
+await wait(() => !document.querySelector(':popover-open'), 'dismiss with Escape');
+if (!document.activeElement.matches('.qq-setting-term') || text('放弃本项修改'))
+  throw Error('Lost focus or created draft');
+return document.getElementById('config-setting-heartbeat.planner_subagent_async_enabled').checked;
+""",
+                )
+                == checked
+            )
+        _evaluate(
+            browser,
+            "document.activeElement.blur();"
+            "document.querySelector('[popovertarget$=async_enabled-help]').focus();",
+        )
+        for event in ("keyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent", type=event, key="Tab", code="Tab", windowsVirtualKeyCode=9
+            )
+        _evaluate(
+            browser,
+            """
+await wait(() => document.activeElement.matches('.setting-help button'), 'prerequisite link');
+document.activeElement.click();
+await wait(() => document.activeElement.id === 'config-setting-heartbeat.planner_subagent_enabled',
+  'prerequisite field');
 """,
         )
         assert not fixture.config_writes
@@ -64,62 +139,123 @@ def test_remote_zone_dropdown(tmp_path: Path, built_console: None) -> None:
         app_fixture(tmp_path) as (origin, fixture, _),
         _console_browser(tmp_path / "browser", origin, 375, 820) as browser,
     ):
+        assert fixture.service
+        with fixture.service.paths.runtime_config_file.open("a", encoding="utf-8") as file:
+            file.write('[time]\ntimezone = "Pacific/Chatham"\n')
         browser.command("Emulation.setTimezoneOverride", timezoneId="America/New_York")
         _navigate(browser, "/config")
         _form(browser, GOOD)
         _evaluate(browser, "await wait(() => document.querySelector('#cf-search'), 'settings');")
         path = "/config?focus=time.timezone"
-        _navigate(browser, path, location="/config")
-        _evaluate(
-            browser,
-            """
-const select = await wait(() => document.querySelector('select[aria-label="时区"]:enabled'),
-  'host time zones');
-if (select.value || !select.selectedOptions[0].text.includes('运行 Aureus 的电脑'))
-  throw Error('Default must be host time');
-if (select.options[1].text !== '中国 · 上海') throw Error('Missing city name');
-await wait(() => {select.focus(); return document.activeElement === select}, 'keyboard focus');
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+const originalFetch = window.fetch;
+window.fetch = (request, options) => {
+  const url = new URL(request instanceof Request ? request.url : request, location.origin);
+  if (url.pathname === '/api/config/timezones' && !sessionStorage.getItem('available'))
+    return Promise.resolve(Response.json({detail:'offline'}, {status:503}));
+  return originalFetch(request, options);
+};
 """,
         )
-        for key, code, number in (
-            # The first down arrow opens the picker on the selected host row.
-            ("ArrowDown", "ArrowDown", 40),
-            ("ArrowDown", "ArrowDown", 40),
-            ("Enter", "Enter", 13),
-        ):
+        _navigate(browser, path, location="/config")
+        controls = """
+const picker = () => document.querySelector('select[aria-label="时区"]');
+const saved = async expected => {
+  const zone = async () => (await (await fetch('/api/config')).json()).config.time.timezone;
+  for (let i=0; i<50 && await zone() !== expected; i++) await sleep(60);
+  if (await zone() !== expected) throw Error('Zone not saved: ' + expected);
+};
+"""
+        _evaluate(
+            browser,
+            controls
+            + """
+await wait(() => button('重新读取时区'), 'Unavailable list');
+const select = picker();
+if (!select.disabled || select.value !== 'Pacific/Chatham') throw Error('Lost previous region');
+sessionStorage.setItem('available', '1');
+button('重新读取时区').click();
+await wait(() => !select.disabled, 'Retry list');
+if (select.value !== 'Pacific/Chatham') throw Error('Implicit zone change');
+const offsets = [...select.options].filter(option => !option.disabled);
+const minutes = offsets.map(option => {
+  const match = /^UTC([+-])([0-9]+):([0-9]{2})$/.exec(option.text);
+  if (!match || option.text !== option.value) throw Error('Non-offset choice');
+  return (match[1] === '-' ? -1 : 1) * (Number(match[2])*60 + Number(match[3]));
+});
+if (minutes.some((m, i) => i && m <= minutes[i-1]) || minutes[0] !== -720 ||
+    minutes.at(-1) !== 840) throw Error('Bad zone order or bounds');
+for (const value of ['UTC-8:00','UTC+0:00','UTC+5:30','UTC+5:45','UTC+8:00'])
+  if (!offsets.some(option => option.value === value)) throw Error('Missing ' + value);
+""",
+        )
+        assert not fixture.config_writes
+
+        def press(key: str, number: int) -> None:
             for event in ("keyDown", "keyUp"):
                 browser.command(
                     "Input.dispatchKeyEvent",
                     type=event,
                     key=key,
-                    code=code,
+                    code=key,
                     windowsVirtualKeyCode=number,
                 )
+
+        for key, number, expected in (("Home", 36, "UTC-12:00"), ("End", 35, "UTC+14:00")):
+            _evaluate(
+                browser,
+                controls
+                + """
+await wait(() => { picker()?.focus(); return document.activeElement === picker() }, 'Focus');
+""",
+            )
+            press("ArrowDown", 40)
+            _evaluate(
+                browser,
+                controls
+                + """
+await wait(() => picker().matches(':open'), 'Open picker');
+if ([...picker().options].some(option => option.disabled && option.getClientRects().length))
+  throw Error('Non-choice visible in picker');
+""",
+            )
+            press(key, number)
+            press("Enter", 13)
+            _evaluate(browser, controls + f"await saved('{expected}');")
+            _navigate(browser, path, location="/config")
+            _evaluate(
+                browser,
+                controls
+                + f"await wait(() => picker()?.value === '{expected}' && !picker().disabled,"
+                + "'Saved offset after reload');",
+            )
         _evaluate(
             browser,
-            """
-await wait(() => document.querySelector('select[aria-label="时区"]').value === 'Asia/Shanghai',
-  'keyboard selection');
-const zone = async () => (await (await fetch('/api/config')).json()).config.time.timezone;
-for (let i=0; i<50 && await zone() !== 'Asia/Shanghai'; i++) await sleep(60);
-if (await zone() !== 'Asia/Shanghai') throw Error('Not saved');
+            controls
+            + """
+picker().value = 'UTC+5:45';
+picker().dispatchEvent(new Event('change', {bubbles:true}));
+await saved('UTC+5:45');
 """,
         )
         _navigate(browser, path, location="/config")
         _evaluate(
             browser,
-            """
-const select = await wait(() => document.querySelector('select[aria-label="时区"]:enabled'),
-  'reloaded list');
-if (select.value !== 'Asia/Shanghai') throw Error('Saved zone lost');
-select.value = '';
-select.dispatchEvent(new Event('change', { bubbles:true }));
-const zone = async () => (await (await fetch('/api/config')).json()).config.time.timezone;
-for (let i=0; i<50 && await zone() !== null; i++) await sleep(60);
-if (await zone() !== null) throw Error('Host choice was not cleared');
+            controls
+            + """
+await wait(() => picker()?.value === 'UTC+5:45' && !picker().disabled, 'Fractional zone');
+document.querySelector('[aria-label="恢复时区默认值"]').click();
+(await wait(() => button('确认恢复'), 'Reset confirmation')).click();
+await saved(null);
+await wait(() => picker().value === '', 'Host time');
+const host = picker().selectedOptions[0];
+if (!host.disabled || !host.hidden || !host.text.includes('运行电脑'))
+  throw Error('Host time should be display only');
 """,
         )
-        assert len(fixture.config_writes) == 2
+        assert len(fixture.config_writes) == 4
 
 
 def test_recall_and_curation_preserve_custom_settings(tmp_path: Path, built_console: None) -> None:
@@ -144,8 +280,12 @@ def test_recall_and_curation_preserve_custom_settings(tmp_path: Path, built_cons
             """
 const select = await wait(() => document.getElementById('config-setting-memory.recall_enabled'),
   'retrieval selector');
-await wait(() => select.closest('.qq-setting-row').innerText.includes('可另附'),
+const name = select.closest('.qq-setting-row').querySelector('.qq-setting-term');
+await wait(() => !name.closest('[inert]'), 'settings active');
+name.click();
+await wait(() => document.querySelector('.setting-help:popover-open')?.innerText.includes('可另附'),
   'independent brief profile status');
+name.click();
 if (select.value !== 'custom') throw Error('Changed custom state');
 if (document.documentElement.scrollWidth > innerWidth) throw Error('Settings overflow');
 """,

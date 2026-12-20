@@ -7,13 +7,13 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from typing import Annotated, Any
-from zoneinfo import available_timezones
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import ValidationError
 from tomlkit.exceptions import TOMLKitError
 
 from aureus.common import ConfigError
+from aureus.common.budget_calendar import FIXED_TIMEZONES
 from aureus.common.vault import ENTRY_ID_PATTERN, MAX_SECRET_CHARS, VaultError
 from aureus.core.model_runtime import ModelRuntime
 from aureus.organs import (
@@ -542,8 +542,8 @@ def register_config_routes(
 
     @app.get("/api/config/timezones")
     async def timezones(_token: Annotated[str, Depends(require_active)]) -> list[str]:
-        """Offer named zones from the host's installed database, not browser offsets."""
-        return sorted(await asyncio.to_thread(available_timezones))
+        """Offer the calendar's supported fixed UTC offsets in ascending order."""
+        return list(FIXED_TIMEZONES)
 
     @app.get("/api/config", response_model=RuntimeConfigResponse, response_model_exclude_unset=True)
     async def view_config(_token: Annotated[str, Depends(require_active)]) -> dict[str, Any]:

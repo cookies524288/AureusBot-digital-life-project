@@ -1,8 +1,8 @@
 import { SpeechPreview, TypoCorrection } from './speech-preview'
-import { BodyTopic } from './body-settings'
+import { FieldHelp } from './field-help'
 import { QzoneSettingsRows } from './qzone-settings'
 import { OwnerVerification, type Challenge } from './owner-verification'
-import { Badge, Button, Inline, Input, ScrollEdge, Select, Stack } from '../../ui'
+import { Button, Inline, Input, ScrollEdge, Select, Stack } from '../../ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -24,7 +24,7 @@ import { ResetPreview, resetValue, type ResetReview } from './reset-preview'
 import { draftRoot, editDraft, emptyDraft, globalDraft, invalidateRelated, qqDraft, removeFields, requiresReview,
   runtimeEditor, type Draft, type Entry } from './runtime-draft'
 import { modelsOptions } from '../models/models-data'
-import { fieldId, FieldHelp, renderControls } from './settings-controls'
+import { fieldId, renderControls } from './settings-controls'
 import './settings.css'
 
 export { FieldControl } from './settings-controls'
@@ -381,7 +381,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       {full ? <div className="full-config-workarea cfg-layout">
         <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
           <form className="qq-settings-search-area cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}>
-            <label className="cfg-search-label" htmlFor="cf-search">搜索设置</label>
+            <label className="ui-sr-only" htmlFor="cf-search">搜索设置</label>
             <Input id="cf-search" ref={searchInput} type="search" name="settings-search" autoComplete="off" disabled={busy} value={search}
               aria-label="搜索设置" aria-controls="cf-search-results" placeholder="搜索设置"
               onChange={event => setSearch(event.target.value)} />
@@ -420,7 +420,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
               </div>}
               <div className="card">
                 <div className="card-head cfg-section-head">
-                  <div><h3>{section?.[1]}</h3><p className="muted">{section?.[2]}</p></div>
+                  <h3><FieldHelp id="config-section-help" title={section?.[1] ?? '设置'}>{section?.[2]}。普通设置自动保存，重启后使用新值。</FieldHelp></h3>
                   {returnTo && <Button size="sm" onClick={() => selectSection(returnTo)}>返回{destinations.find(([key]) => key === returnTo)?.[1]}</Button>}
                   {sections.some(([, group]) => [...group.normal, ...group.advanced].some(field => field.canRestore && !data.protected_resets?.includes(field.key))) &&
                     <Button size="sm" type="button" disabled={saving} onClick={() => void perform(() => previewReset('section'))}>恢复本分区普通偏好</Button>}
@@ -434,43 +434,38 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
                   <div className="cfg-fields">
                     {selected === 'basics' && <div className="qq-setting-row cfg-field">
                       <div className="qq-setting-name">
-                        <label htmlFor={fieldId(fontField.key)}>{fontField.title}</label>{' '}
-                        <FieldHelp id="config-font-help" title={fontField.title}>{fontField.hint}</FieldHelp>
-                        <Badge>立即生效</Badge>
-                        <p id="config-font-hint">{fontField.hint}</p>
-                        <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{fontField.key}</code></details>
+                        <FieldHelp id="config-font-help" title={fontField.title}>
+                          <span id="config-font-hint">{fontField.hint}</span>
+                          <span className="cfg-tech"><code className="mono cfg-path">{fontField.key}</code></span>
+                        </FieldHelp>
                       </div>
                       <div className="qq-setting-control">
-                        <Select id={fieldId(fontField.key)} aria-describedby="config-font-hint" value={font}
+                        <Select id={fieldId(fontField.key)} aria-label={fontField.title} aria-describedby="config-font-hint" value={font}
                           onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}>
                           <option value="pixel">全部像素（默认）</option><option value="mixed">混合</option><option value="system">全部系统</option></Select>
-                        <Button type="button" size="sm" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</Button>
+                        <Button type="button" size="sm" className="qq-setting-restore" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</Button>
                         {previousFont && <Button size="sm" type="button" onClick={() => updateFont(previousFont)}>撤销字体修改</Button>}
                       </div>
                     </div>}
                     {sections.map(([group, { normal, advanced }]) => <section key={group} className="cfg-topic" aria-label={group}>
-                      <h4>{group}</h4>
-                      {selected === 'body' && <BodyTopic keys={normal.map(field => field.key)} fields={fields}
-                        pending={data.pending_runtime ?? {}} roleplay={data.roleplay_mode} locate={locate} />}
-                      {group === '网页登录与保护' && <p>按填写值，每个来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次，锁定 {String(value('web.login_lockout_seconds'))} 秒。成功登录会清空该来源的失败记录。</p>}
-                      {group === '器官调用保护' && <p>{value('safety.runaway_guard_enabled')
+                      <h4>{group === '网页登录与保护' ? <FieldHelp id="login-help" title={group}>
+                        按填写值，每个来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次，锁定 {String(value('web.login_lockout_seconds'))} 秒。成功登录会清空该来源的失败记录。
+                      </FieldHelp> : group === '器官调用保护' ? <FieldHelp id="guard-help" title={group}>{value('safety.runaway_guard_enabled')
                         ? `按填写值，每个器官单独限频。连续失败 ${value('safety.max_consecutive_failures')} 次后，该器官暂停 ${value('safety.failure_pause_seconds')} 秒。`
-                        : '按填写值，器官和模型测试均不限频，连续失败也不会暂停。月度额度和并发限制仍有效。'}</p>}
-                      {group === '模型测试频率' && <p>测试共用独立的每分钟次数，不占用器官的名额，也不会因连续失败暂停。测试仍可能产生费用。</p>}
+                        : '按填写值，器官和模型测试均不限频，连续失败也不会暂停。月度额度和并发限制仍有效。'}</FieldHelp>
+                        : group === '模型测试频率' ? <FieldHelp id="test-help" title={group}>测试共用独立的每分钟次数，不占用器官的名额，也不会因连续失败暂停。测试仍可能产生费用。</FieldHelp> : group}</h4>
                       {normal.some(field => field.key === 'speech_rules.groups') && <SpeechPreview fields={fields} draft={draft.values} />}
                       {normal.some(field => field.key === 'chinese_typo.enabled') && <TypoCorrection fields={fields} draft={draft.values} change={updateFields} />}
                       {normal.map(renderFullField)}
                       {advanced.length > 0 && <details className="cfg-advanced">
                         <summary>{advanced.every(field => field.readonly) ? '查看诊断信息' : '高级选项'}（{advanced.length}）</summary>
-                        {advanced.some(field => field.readonly) && <p>仅供查看。部署参数请在数据目录的 config/aureus.toml 对应分区修改，保存后重启。</p>}
                         {advanced.map(renderFullField)}
                       </details>}
                     </section>)}
                   </div>
                   {selected === 'basics' && <AppearancePanel />}
                   {selected === 'advanced' && <section className="cfg-topic" aria-label="全站维护">
-                    <h4>全站维护</h4>
-                    <p>先预览变更范围，再输入当前网页密码。不会重置本机外观。</p>
+                    <h4><FieldHelp id="restore-help" title="全站维护">先预览变更范围，再输入当前网页密码。不会重置本机外观。</FieldHelp></h4>
                     <Inline>
         <Button type="button" disabled={controlsBlocked || !data} onClick={() => void perform(() => previewReset('ordinary'))}>恢复全站普通偏好</Button>
         <Button type="button" variant="danger" disabled={controlsBlocked || !data} onClick={() => void perform(() => previewReset('protected'))}>恢复受保护设置</Button>
@@ -504,7 +499,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
         {selected === 'qq' && <section className="qq-settings-page">
         {qqGroups.map(({ key: group, title, description, fields: groupFields }) => <section key={group} className="qq-settings-group"
           data-qq-group={group} aria-label={title}>
-          <h2>{title}</h2><p>{description}</p>
+          <h2><FieldHelp id={`qq-group-${group}-help`} title={title}>{description}</FieldHelp></h2>
           {group === 'qzone' ? <QzoneSettingsRows fields={groupFields} render={renderField} />
             : <>
               <div className="qq-settings-grid">{groupFields.filter(field => !scenarioFor(field).advanced).map(renderField)}</div>
@@ -536,7 +531,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       </div>}
     </>}
     <div className="config-feedback">
-      <p>普通设置自动保存，重启后使用新值。{confirmation && '有需要核对的变更，请确认后保存。'}</p>
+      {confirmation && <p>有需要核对的变更，请确认后保存。</p>}
       {draft.failed && <p role="alert">{draft.failed}</p>}
       {draft.receipt && !message && <p role="status">{draft.receipt}</p>}
       {draft.undo && <Button size="sm" disabled={controlsBlocked} onClick={undo}>撤销上次修改</Button>}

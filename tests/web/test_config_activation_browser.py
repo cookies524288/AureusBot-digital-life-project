@@ -31,7 +31,15 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
         _form(browser, GOOD)
         activate(browser, "模型与用量")
         _evaluate(
-            browser, "await wait(() => text('每个器官单独限频') && text('测试共用独立'), 'guard');"
+            browser,
+            """
+for (const [id, hint] of [['guard-help','每个器官单独限频'], ['test-help','测试共用独立']]) {
+  const trigger = await wait(() => document.querySelector('[popovertarget="'+id+'"]'), 'guard');
+  trigger.click();
+  await wait(() => text(hint), 'guard help');
+  trigger.click();
+}
+""",
         )
         reset = "恢复每个器官每分钟调用上限默认值"
         activate(browser, reset)
@@ -50,7 +58,15 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
         for tab, label in (("模型与用量", reset), ("平台与权限", "恢复登录有效期（天）默认值")):
             if tab != "模型与用量":
                 activate(browser, tab)
-                _evaluate(browser, "await wait(() => text('来源 IP 在 300 秒内'), 'login rule');")
+                _evaluate(
+                    browser,
+                    """
+const name = await wait(() => document.querySelector('[popovertarget=login-help]'), 'login');
+name.click();
+await wait(() => text('来源 IP 在 300 秒内'), 'login rule');
+name.click();
+""",
+                )
             activate(browser, label)
             assert browser.evaluate("document.querySelector('dialog[open] input').value === ''")
             settings_value(browser, "当前网页密码", GOOD)
@@ -72,7 +88,7 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
             browser,
             "await wait(() => document.querySelector('[aria-label=时区]:enabled'), 'zones');",
         )
-        settings_value(browser, "时区", "")
+        settings_value(browser, "时区", "UTC+8:00")
         _evaluate(
             browser,
             "await wait(() => text('配置已保存（改了 1 项）') && text('未保存 0 项'), 'zones');",
@@ -82,9 +98,21 @@ def test_single_reset_owns_confirmation_and_preserves_other_drafts(
         _evaluate(browser, "await wait(() => text('放弃未保存修改'), 'review'); await sleep(620);")
         activate(browser, "继续编辑")
         assert fixture.config_writes[-1][1] == {
-            "changes": {"time": {"timezone": None}},
+            "changes": {"time": {"timezone": "UTC+8:00"}},
             "expected": {"time.timezone": "UTC"},
             "confirm_retention": False,
+        }
+        # Return to the running host clock before isolating the next setting's restart flag.
+        activate(browser, "恢复时区默认值")
+        activate(browser, "确认恢复")
+        _evaluate(
+            browser,
+            "await wait(() => document.querySelector('[aria-label=时区]').value === '' && "
+            "text('未保存 1 项'), 'host clock restored without losing the draft');",
+        )
+        assert fixture.config_writes[-1][1] == {
+            "field": "time.timezone",
+            "expected": {"time.timezone": "UTC+8:00"},
         }
         settings_value(browser, "样本保留期（天）", "0")
         activate(browser, "聊天与回复")

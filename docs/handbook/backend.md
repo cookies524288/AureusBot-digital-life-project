@@ -90,7 +90,7 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ### Host time zones and session edits
 
-[GET /api/config/timezones](../../aureus/web/config_api.py) returns the sorted named zones installed on the Aureus host. It requires an active session. Enumeration runs off the event loop. A missing value for `time.timezone` uses host time. Send a name such as `Asia/Shanghai` or null via the normal settings write. Preserve `day_start_hour` and apply the [budget calendar](../../aureus/common/budget_calendar.py) after restart. Browser time does not determine the saved value.
+[GET /api/config/timezones](../../aureus/web/config_api.py) requires an active session and returns the 40 keys of `FIXED_TIMEZONES` in ascending minute order, from `UTC-12:00` to `UTC+14:00`. The [calendar resolver](../../aureus/common/budget_calendar.py) accepts these exact strings without seasonal changes. Existing IANA names keep their regional rules. A missing value for `time.timezone` uses host time. Send a fixed offset such as `UTC+5:45` or reset to null via the normal settings write. Preserve `day_start_hour` and apply the [budget calendar](../../aureus/common/budget_calendar.py) after restart. Browser time does not determine the saved value.
 
 [Session settings](../../aureus/web/session_settings_api.py) accept an optional previous settings object in `expected`. An edited note can supply `expected_content` with its previous text. The [store](../../aureus/heartbeat/session_notes.py) compares the expectation inside the transaction and rejects conflicts with HTTP 409. Existing callers may omit the expectation. Preserve the distinction between the automatic note lock and the fixed manual prompt.
 

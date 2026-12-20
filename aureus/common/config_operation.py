@@ -95,12 +95,13 @@ class TimeConfig(BaseModel):
     # 严格类型，理由同 SafetyConfig。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    # IANA 时区名，比如 "Asia/Shanghai"。不写就用这台电脑设置的时区。
+    # Fixed UTC offset, legacy IANA name or the host zone when omitted.
     timezone: Annotated[
         str | None,
         meta_field(
             "时区",
-            "夜间作息与预算按所选地区的当地时间计算。跟随电脑时以运行 Aureus 的电脑为准。",
+            "夜间作息与预算按所选时间计算。固定偏移不随夏令时变化。"
+            "跟随电脑时以运行 Aureus 的电脑为准。",
             "time",
             order=249,
         ),

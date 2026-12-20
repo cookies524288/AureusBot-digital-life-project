@@ -8,7 +8,8 @@
 返回的起止仍然是 UTC。时区不给就用这台电脑设置的时区，夏令时由系统规则处理。
 """
 
-from datetime import UTC, date, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
+from types import MappingProxyType
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aureus.common.clock import ensure_aware
@@ -19,18 +20,28 @@ DEFAULT_DAY_START_HOUR = 4
 _HOURS_PER_DAY = 24
 _DECEMBER = 12
 
+# Include fractional daylight offsets as fixed choices. No choice follows a DST rule.
+_FRACTIONAL_HOURS = (-9.5, -3.5, -2.5, 3.5, 4.5, 5.5, 5.75, 6.5, 8.75, 9.5, 10.5, 12.75, 13.75)
+_OFFSET_MINUTES = sorted(int(hour * 60) for hour in (*range(-12, 15), *_FRACTIONAL_HOURS))
+FIXED_TIMEZONES = MappingProxyType(
+    {
+        f"UTC{'-' if minutes < 0 else '+'}{abs(minutes) // 60}:{abs(minutes) % 60:02d}": timezone(
+            timedelta(minutes=minutes)
+        )
+        for minutes in _OFFSET_MINUTES
+    }
+)
+
 
 def load_timezone(name: str) -> tzinfo:
-    """按名字（比如 Asia/Shanghai）取时区。
-
-    Raises:
-        ValueError: 没有这个时区。
-    """
+    """Resolve a fixed console offset or a regional name from an existing file."""
+    if name in FIXED_TIMEZONES:
+        return FIXED_TIMEZONES[name]
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, OSError):
         # 为什么不回显名字：名字来自配置文件，和其他配置错误一样只指出字段，不带填进去的值。
-        raise ValueError("不认识这个时区名，要写 IANA 名字，比如 Asia/Shanghai") from None
+        raise ValueError("请选择列表中的固定 UTC 偏移，或使用有效的 IANA 时区名。") from None
 
 
 class BudgetCalendar:

@@ -9,6 +9,7 @@ import {
   selectThemePack, THEME_PACK_API, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState, type ThemePack,
 } from '../../lib/theme-pack'
 import { Button, IconButton, ButtonGroup, ConfirmDialog, Field, FilePicker, FormRow, NoticeSurface, Select } from '../../ui'
+import { FieldHelp } from './field-help'
 import { DesignGallery } from '../../ui/gallery/DesignGallery'
 
 export function AppearancePanel() {
@@ -75,9 +76,11 @@ export function AppearancePanel() {
   }
 
   return <section className="cfg-appearance" aria-label="外观与材质">
-    <h4>外观与材质</h4>
-    <p>字体、浅色或深色主题和排版密度立即保存在当前浏览器。材质包由服务端保存，所有设备共用。</p>
-    <FormRow label="排版密度" htmlFor={densityId} description="调整页面、卡片与条目的留白。">
+    <h4><FieldHelp id="appearance-help" title="外观与材质">
+      字体、浅色或深色主题和排版密度立即保存在当前浏览器。密度可调整页面、卡片与条目的留白。材质包由服务端保存，所有设备共用。
+      {selected?.description && <p>{selected.description}</p>}
+    </FieldHelp></h4>
+    <FormRow label="排版密度" htmlFor={densityId}>
       <Select id={densityId} value={density} onChange={event => { setPreviousDensity(density); applyDensity(event.currentTarget.value as Density) }}>
         {Object.entries(densityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </Select>
@@ -95,7 +98,6 @@ export function AppearancePanel() {
         {!selected && <option value="" disabled>当前包不可用</option>}
         {catalog.data.packs.map(pack => <option key={pack.id} value={pack.id}>{pack.name}</option>)}
       </Select></Field>
-      {selected?.description && <p>{selected.description}</p>}
       <ButtonGroup aria-label="管理当前材质包">
         <Button disabled={busy || activeId === BUILTIN_THEME_PACK} onClick={() => void perform(() => selectPack(BUILTIN_THEME_PACK))}>恢复默认材质</Button>
         {previousPack && catalog.data.packs.some(pack => pack.id === previousPack) && <Button disabled={busy} onClick={() => void perform(() => selectPack(previousPack))}>撤销材质修改</Button>}

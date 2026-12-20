@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react'
-
-import { Badge, Button, Input, Select, Stack, Switch, Textarea } from '../../ui'
+import { FieldHelp } from './field-help'
+import { BodyTopic } from './body-settings'
+import { Button, Input, Select, Stack, Switch, Textarea } from '../../ui'
 import type { ModelsView } from '../models/models-data'
 import { configDependencyReason, configDisplayValue, configFieldEffect, configSection, dependencyKeys, type ConfigData, type ConfigField } from './config-data'
 import { GroupSelect, StructuredEditor } from './structured-editor'
@@ -12,22 +12,6 @@ import { memoryControl, memoryDescription } from './memory-settings'
 import { activityDescription } from './activity-settings'
 
 export const fieldId = (key: string) => `config-setting-${key}`
-
-export function FieldHelp({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const trigger = useRef<HTMLButtonElement>(null)
-  function close() { setOpen(false); trigger.current?.focus() }
-  return <span className="config-help" onKeyDown={event => {
-    if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close() }
-  }}>
-    <Button ref={trigger} type="button" size="sm" variant="ghost" aria-label={`查看${title}帮助`}
-      aria-controls={id} aria-expanded={open} onClick={() => open ? close() : setOpen(true)}>帮助</Button>
-    <span hidden={!open} id={id}>
-      {children}
-      <Button type="button" size="sm" onClick={close}>收起帮助</Button>
-    </span>
-  </span>
-}
 
 export function FieldControl({ field, raw, onChange, error, dependencyReason, groups = [] }: {
   field: ConfigField; raw: string | boolean | undefined; onChange: (raw: string | boolean) => void
@@ -61,17 +45,16 @@ export function FieldControl({ field, raw, onChange, error, dependencyReason, gr
     min={field.schema.minimum ?? field.schema.exclusiveMinimum} max={field.schema.maximum ?? field.schema.exclusiveMaximum}
     value={raw === undefined && Array.isArray(field.original) ? field.original.join(', ') : value}
     onChange={event => onChange(event.target.value)} />
-  if (!numeric) return input
+  if (!numeric || !options) return input
   return <Stack gap="xs">
     {input}
-    {options && <div className="config-modes">{Object.entries(options.labels).map(([stored, label]) =>
+    <div className="config-modes">{Object.entries(options.labels).map(([stored, label]) =>
       <Button type="button" size="sm" key={stored} disabled={attributes.disabled} aria-pressed={stored === value}
-        onClick={() => onChange(stored)}>{label}</Button>)}</div>}
-    <small>{numericHint(field, value)}</small>
+        onClick={() => onChange(stored)}>{label}</Button>)}</div>
   </Stack>
 }
 
-const inlineHints: Record<string, string> = {
+const settingHints: Record<string, string> = {
   'memory.recall_enabled': '切换模式会同步修改规划前自动召回，后者也影响简略画像。多人同时发言时跳过针对本人的回忆提示。工作记忆、共享范围与后台索引不变。',
   'memory.heuristic_recall_enabled': '控制自然联想和简略画像。简略画像还需开启回复参考人物资料且画像条数大于零，可独立于长期检索使用。',
   'language.curation_mode': '仅影响定期整理。扩展检查可能调用模型并产生费用，关闭后保留已选方式。',
@@ -126,50 +109,55 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
     const active = pending && Object.hasOwn(pending, field.key)
     const model = modelRequirement(field.key, models)
     const groups = (draft.values['speech_rules.groups'] ?? (data && configSection(data.config, 'speech_rules').groups) ?? []) as Group[]
-    const hint = inlineHints[field.key] ?? field.hint
-    const example = replyExample(field.key, fields, draft.values)
+    const hint = settingHints[field.key] ?? field.hint
+    const example = replyExample(field.key, fields, draft.values, models)
     const activity = data && activityDescription(field.key, data, draft.values, models)
     const memory = memoryDescription(field.key, fields, draft.values, pending, models)
+    const range = field.schema.type === 'integer' || field.schema.type === 'number'
+      ? numericHint(field, String(draft.raw[field.key] ?? field.original ?? '')) : ''
+    const live = ['body.energy_enabled', 'feedback.enabled', 'judge.enabled'].includes(field.key) &&
+      <BodyTopic keys={[field.key]} fields={fields} pending={pending ?? {}} roleplay={data?.roleplay_mode} locate={locate} />
     const warning = data?.retention_warnings?.[field.key]
     return <div key={field.key} className={`qq-setting-row${full || isQQ ? ' cfg-field' : ''}`}>
       <div className="qq-setting-name">
-        <label htmlFor={field.readonly ? undefined : id}>{field.title}</label>{' '}
-        <Badge>{effect}</Badge>{' '}
-        <FieldHelp id={`${id}-help`} title={field.title}>
-          {hint} {field.readonlyReason ?? (field.readonly ? '此项只读。' : `适用于服务器，${effect}。停用前提不会清除已保存的值。`)}
-          {field.key === 'heartbeat.reply_review_window_seconds' && '例如设置 60 秒，首次回复结果返回超过一分钟再被驳回时，就不再继续重试。'}
-          {field.canRestore && '可恢复默认值。'}
+        <FieldHelp id={`${id}-help`} title={field.title} live={live}>
+          <span id={`${id}-hint`}>{hint} {field.readonlyReason} {warning} {range}</span>
+          {dependencyReason && <p id={`${id}-dependency`}>{dependencyReason}</p>}
+          {field.key === 'heartbeat.reply_review_window_seconds' && <p>例如设置 60 秒，首次回复结果返回超过一分钟再被驳回时，就不再继续重试。</p>}
+          {field.key === 'time.timezone' && Boolean(field.original) && <p>已保存时区：{String(field.original)}</p>}
+          {field.key === 'qzone.allowed_friend_account_ids' && <p>空列表允许所有好友。扩大范围请明确选择“所有好友”。</p>}
+          {field.key === 'heartbeat.chat_meme_glossary' && <p>在数据目录的 config/aureus.toml 中编辑。</p>}
+          {field.source && <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p>}
+          {field.readonly && <p>仅供查看。部署参数请在数据目录的 config/aureus.toml 对应分区修改，保存后重启。</p>}
+          {example && <p>{example}</p>}
+          {activity && <p>{activity}</p>}
+          {memory && <p>{memory}</p>}
+          {model && <p>{model} <a href="/organs">查看模型分工</a></p>}
+          {parentPending && <p>前提有待重启的更改。当前运行仍使用原值。</p>}
+          <p>{effect}</p>
+          <span className="cfg-tech"><code className="mono cfg-path">{field.key}</code></span>
+          {parents.map(parent => <Button key={parent.key} type="button" size="sm" onClick={() => locate(parent)}>
+            查看{parent.title}</Button>)}
         </FieldHelp>
-        <p id={`${id}-hint`}>{hint} {field.readonlyReason} {warning}</p>
-        {example && <p>{example}</p>}
-        {activity && <p>{activity}</p>}
-        {memory && <p>{memory}</p>}
-        {model && <p>{model} <a href="/organs">查看模型分工</a></p>}
-        {parentPending && <p>前提有待重启的更改。当前运行仍使用原值。</p>}
-        {parents.map(parent => <Button key={parent.key} type="button" size="sm" onClick={() => locate(parent)}>
-          查看{parent.title}</Button>)}
-        <details className="cfg-tech"><summary aria-label="技术信息" /><code className="mono cfg-path">{field.key}</code></details>
       </div>
       <div className={`qq-setting-control${full && isQQ ? ' cfg-control' : ''}`}>
         {field.key === 'heartbeat.chat_meme_glossary'
-          ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条 · 在数据目录的 config/aureus.toml 中编辑</p>
-          : field.source ? <div id={id} tabIndex={-1}><span>{String(field.original)}</span>
-            <p>开发默认值 {String(field.defaultValue)} · 来源：{field.source}</p></div>
+          ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条</p>
+          : field.source ? <div id={id} tabIndex={-1}>{String(field.original)}</div>
           : field.readonly ? <div id={id} tabIndex={-1}>
             <FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
           : memoryControl(field, id, fields, draft.values, updateFields)
             ?? planningControl(field, id, fields, draft.values, models, updateFields) ?? <FieldControl field={field} groups={groups} raw={draft.raw[field.key]} isQQ={isQQ} error={error} dependencyReason={dependencyReason}
             onChange={raw => updateField(field, raw)} />}
+        {field.canRestore && <Button size="sm" className="qq-setting-restore"
+          type="button" disabled={Boolean(dependencyReason || draft.pending)} aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</Button>}
         {active && <details className="config-pending">
           <summary>待重启，查看差异</summary>
           <p>当前运行值为 {configDisplayValue(field, pending[field.key])}</p>
           <p>已保存值为 {configDisplayValue(field, field.original)}</p>
         </details>}
-        {dependencyReason && <p id={`${id}-dependency`}>{dependencyReason}</p>}
         {error && <p id={`${id}-error`} role="alert">{error}</p>}
         {Object.hasOwn(draft.raw, field.key) && <Button type="button" size="sm" onClick={() => discardField(field)}>放弃本项修改</Button>}
-        {field.canRestore && <Button size="sm" className={isQQ ? 'qq-setting-restore' : undefined}
-          type="button" disabled={Boolean(dependencyReason || draft.pending)} aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</Button>}
       </div>
     </div>
   }

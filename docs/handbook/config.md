@@ -327,7 +327,7 @@ Declared by [TimeConfig](../../aureus/common/config_operation.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `time.day_start_hour` | `integer` | `4` | minimum=0, maximum=23 | Editable / Restart | Day Start Hour Reset daily limits at this local hour and monthly limits at that hour on the first day of the month, independently of sleep. |
-| `time.timezone` | `string / null` | `null` | string(minLength=1) | Editable / Restart | Time Zone Local time zone for night hours and budgets. A null value follows the Aureus host. |
+| `time.timezone` | `string / null` | `null` | string(minLength=1) | Editable / Restart | Time Zone Fixed UTC offsets for night hours and budgets ignore daylight saving time. A null value follows the Aureus host. Existing IANA names retain regional rules. |
 
 ## snapshots
 

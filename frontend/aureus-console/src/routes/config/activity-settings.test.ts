@@ -21,9 +21,8 @@ test('Exploration needs its own search service and running summarizer', () => {
   expect(explorationStatus(enabled, ready, { applied_organs: ['summarizer'] } as ModelsView)).toContain('尚未测试')
 })
 
-test('Existing uncommon names survive unavailable preferred options', () => {
-  expect(zoneOptions([], 'Pacific/Chatham')[0].name).toBe('Pacific/Chatham')
-  expect(zoneOptions(['Europe/London', 'Asia/Shanghai'], 'Asia/Shanghai')[0]).toEqual({
-    name: 'Asia/Shanghai', label: '中国 · 上海',
-  })
+test('Only fixed UTC offsets are selectable, in the order supplied by the calendar', () => {
+  const offsets = ['UTC-12:00', 'UTC-8:00', 'UTC-3:30', 'UTC+0:00', 'UTC+5:45', 'UTC+8:00', 'UTC+14:00']
+  expect(zoneOptions(['', 'Pacific/Chatham', 'UTC', ...offsets, 'Asia/Shanghai'])).toEqual(offsets)
+  expect(zoneOptions([])).toEqual([])
 })

@@ -18,21 +18,16 @@ export function planningControl(
   change: (entries: Entry[]) => void,
 ) {
   const value = (name: string) => draft[name] ?? fields.find(item => item.key === name)?.original
-  const attributes = { id, 'aria-describedby': id + '-hint' }
+  const attributes = { id, 'aria-label': field.title, 'aria-describedby': id + '-hint' }
   if (field.key === 'heartbeat.planner_subagent_organ') {
     const selected = String(value(field.key) ?? '')
     const available = models?.applied_organs
     const names = new Set([...(available ?? []), ...Object.keys(models?.config.organs ?? {}).filter(key => models?.eligible_models[key]?.length)])
     if (selected) names.add(selected)
-    const active = selected || models?.planner_organ || 'planner'
-    return <>
-      <Select {...attributes} value={selected} onChange={e => change([[field, e.target.value]])}>
-        <option value="">沿用规划器</option>
-        {[...names].map(name => <option key={name} value={name}>{name}</option>)}
-      </Select>
-      <p>{!value('heartbeat.planner_subagent_enabled') ? '已选择关闭委派，保留模型设置。'
-        : !available ? '运行中的分工未知。' : available.includes(active) ? '所选分工已接管。' : '所选分工当前不可用，请检查模型分工。'}</p>
-    </>
+    return <Select {...attributes} value={selected} onChange={e => change([[field, e.target.value]])}>
+      <option value="">沿用规划器</option>
+      {[...names].map(name => <option key={name} value={name}>{name}</option>)}
+    </Select>
   }
   if (!['heartbeat.planner_message_steering', 'heartbeat.planner_steering_max_interrupts'].includes(field.key)) return null
   const countField = fields.find(item => item.key === 'heartbeat.planner_steering_max_interrupts')
@@ -40,7 +35,7 @@ export function planningControl(
   const count = Number(value(countField.key))
   const mode = planningMode(Boolean(value('heartbeat.planner_message_steering')), count)
   if (field === countField) {
-    if (mode !== 'interrupt') return <p {...attributes} tabIndex={-1}>当前模式不打断，保留上限 {count} 次。</p>
+    if (mode !== 'interrupt') return <span {...attributes} tabIndex={-1}>{count} 次（未启用）</span>
     return <Select {...attributes} value={count} onChange={e => change([[field, e.target.value]])}>
       {Array.from({ length: countField.schema.maximum ?? 20 }, (_, i) => <option key={i} value={i+1}>{i+1} 次</option>)}
     </Select>
@@ -59,9 +54,15 @@ export function planningControl(
 
 const waits: Record<string, [number, number, number]> = { off: [0, 0, 0], fast: [1, 3, 1], natural: [2, 5, 2], steady: [4, 7, 4] }
 
-export function replyExample(key: string, fields: ConfigField[], draft: Values) {
+export function replyExample(key: string, fields: ConfigField[], draft: Values, models?: ModelsView) {
   const value = (name: string) => draft[name] ?? fields.find(item => item.key === name)?.original
   const number = (name: string) => Number(value('heartbeat.' + name))
+  if (key === 'heartbeat.planner_subagent_organ') {
+    if (!value('heartbeat.planner_subagent_enabled')) return '已选择关闭委派，保留模型设置。'
+    if (!models?.applied_organs) return '运行中的分工未知。'
+    const active = String(value(key) || models.planner_organ || 'planner')
+    return models.applied_organs.includes(active) ? '所选分工已接管。' : '所选分工当前不可用，请检查模型分工。'
+  }
   if (key === 'heartbeat.reply_review_max_vetoes') {
     const cap = number('reply_review_max_vetoes')
     const at = number('reply_review_escalate_at')
