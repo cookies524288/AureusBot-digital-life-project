@@ -554,6 +554,7 @@ def test_heard_upgrade_never_infers_intake_from_read_cursor(
     paths = AureusPaths(tmp_path / "home")
     paths.data_dir.mkdir(parents=True)
     previous, revision = "0025_qq_sender_nickname", "0026_inbox_heard"
+    monkeypatch.setattr(migrations, "target_version", lambda: revision)
     migrations._upgrade_database(paths.database_file, previous)
     with closing(_database(paths)) as database, database:
         database.execute("""
@@ -588,6 +589,37 @@ def test_heard_upgrade_never_infers_intake_from_read_cursor(
     command.upgrade(config, revision)
     assert current_version(paths) == revision
     assert _database_snapshot(paths.database_file) == {**before, **HEARD_OBJECTS}
+
+
+def test_maintenance_migration_preserves_standalone_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    previous, revision = "0026_inbox_heard", "0027_language_maintenance"
+    monkeypatch.setattr(migrations, "target_version", lambda: revision)
+    migrations._upgrade_database(paths.database_file, previous)
+    before = _database_snapshot(paths.database_file)
+    result = prepare_database(paths, ManualClock(NOW))
+    assert (result.from_version, result.to_version) == (previous, revision)
+    assert result.backup_path and _database_snapshot(result.backup_path) == before
+    assert _database_snapshot(paths.database_file).keys() - before.keys() == {
+        ("table", "language_maintenance")
+    }
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.downgrade(config, previous)
+    assert _database_snapshot(paths.database_file) == before
+    with closing(_database(paths)) as database, database:
+        database.execute(POST_BASELINE_OBJECTS[("table", "language_maintenance")])
+        database.execute(
+            "INSERT INTO language_maintenance(id,started_at) VALUES(1,?)", (NOW.isoformat(),)
+        )
+    command.upgrade(config, revision)
+    with closing(_database(paths)) as database:
+        assert database.execute("SELECT started_at FROM language_maintenance").fetchone() == (
+            NOW.isoformat(),
+        )
 
 
 def test_heard_upgrade_rejects_an_unrecognized_table(tmp_path: Path) -> None:

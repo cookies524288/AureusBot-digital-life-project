@@ -4,6 +4,8 @@
 
 ## Pages and Routing
 
+The [curation report](../../frontend/aureus-console/src/routes/memory/curation-reports.tsx) separates applied changes from suggestions. Scan counts describe the candidate pool. Review counts describe evaluated entries.
+
 The [outer frame color](../../frontend/aureus-console/src/ui/tokens.css) is `--console-frame`. The navigation and desktop title bar both use `--mat-nav-bg`, which inherits that color by default. Keep the collapsed navigation and title bar flush with the outer frame. The expanded sidebar can draw its own edge over the content.
 
 The desktop window and direct browser visits use one [Vite entry](../../frontend/aureus-console/src/main.tsx) and the same host URL. Change a page once and rebuild the console for both. The [desktop adapter](../../frontend/aureus-console/src/lib/desktop.ts) exposes `DesktopBridge` only when both the host marker and WebView2 transport exist. Keep platform-specific communication here. [DesktopTitleBar](../../frontend/aureus-console/src/DesktopTitleBar.tsx) sits above the router, including on the login page. [Shell styles](../../frontend/aureus-console/src/shell.css) reserve its height and let the native window handle dragging and double-clicks on blank space.

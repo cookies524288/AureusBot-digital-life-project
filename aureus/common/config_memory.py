@@ -319,13 +319,22 @@ class LanguageConfig(BaseModel):
         bool,
         meta_field(
             "定期整理学习条目",
-            "合并重复表达与黑话，停用无释义且从未进入回复参考的学习条目；不删除，可恢复。",
+            "默认仅合并用法和内容完全相同的表达与黑话，保留原件可恢复。相似、人设和闲置问题只建议。",
             "language",
             order=67,
         ),
     ] = True
     curation_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
-    curation_mode: Annotated[Literal["report", "apply"], FILE_ONLY_FIELD] = "report"
+    curation_mode: Annotated[
+        Literal["exact", "report", "apply"],
+        meta_field(
+            "学习整理方式",
+            "exact 仅自动合并完全重复项；report 仅生成建议；"
+            "apply 允许额外执行相似表达合并、人设筛选、黑话复核和表情整理。",
+            "language",
+            order=70,
+        ),
+    ] = "exact"
     curation_expression_similarity: Annotated[float, FILE_ONLY_FIELD] = Field(
         default=0.92, ge=0.7, le=0.99
     )
@@ -350,7 +359,7 @@ class LanguageConfig(BaseModel):
         int,
         meta_field(
             "每批学习整理上限",
-            "每次维护最多停用的条目总数，由表达和黑话共享，余下留到后续批次。",
+            "每次自动合并完全重复项的总上限，也是每类轮换复核的批次上限。",
             "language",
             order=69,
         ),

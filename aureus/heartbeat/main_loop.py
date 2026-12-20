@@ -376,7 +376,7 @@ class Heartbeat:
                 robot=people.is_robot_account if people is not None else None,
                 emoji=emoji_store,
             )
-            if language is not None and self._language_config.curation_enabled
+            if language is not None
             else None
         )
         self._language_maintenance = (
