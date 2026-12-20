@@ -19,6 +19,7 @@ from aureus.heartbeat.emoji_recognition import (
     prepare_emoji_image,
 )
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, record_source_kind
+from aureus.heartbeat.inbox_queries import authored_text, has_embedded_quotation
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.identity import Identity
 from aureus.memory import EmojiStore, ExpressionVectorIndex, LanguageKind, LanguageStore
@@ -318,7 +319,9 @@ class LanguageCuration:
     ) -> list[TimelineRecord]:
         if source == "inbox" and self.inbox is not None:
             records = [
-                inbox_message_to_record(message)
+                inbox_message_to_record(message).model_copy(
+                    update={"content": authored_text(message.perception)}
+                )
                 for message in self.inbox.list_messages(route, limit=CURATION_MESSAGE_LIMIT)
                 if message.direction == "incoming"
             ]
@@ -346,7 +349,13 @@ class LanguageCuration:
             if cutoff <= record.timestamp <= now
             and _group_route(record) == route
             and self._human_group_message(record)
-            and (source == "inbox" or "inbox_message_id" not in record.metadata)
+            and (
+                source == "inbox"
+                or (
+                    "inbox_message_id" not in record.metadata
+                    and not has_embedded_quotation(record.content)
+                )
+            )
         ]
 
     def _jargon_rechecks(self) -> None:

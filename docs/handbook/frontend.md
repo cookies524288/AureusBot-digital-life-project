@@ -4,6 +4,8 @@
 
 ## Pages and Routing
 
+The [expression cluster view](../../frontend/aureus-console/src/routes/learning/expression/expression-operations.tsx) shows authorized current variants grouped by usage, with local situation grouping before indexing and semantic comparisons when matching vectors exist. Grants affect display independently of recall. The cluster recall switch is in language settings.
+
 The [curation report](../../frontend/aureus-console/src/routes/memory/curation-reports.tsx) separates applied changes from suggestions. Scan counts describe the candidate pool. Review counts describe evaluated entries.
 
 The [outer frame color](../../frontend/aureus-console/src/ui/tokens.css) is `--console-frame`. The navigation and desktop title bar both use `--mat-nav-bg`, which inherits that color by default. Keep the collapsed navigation and title bar flush with the outer frame. The expanded sidebar can draw its own edge over the content.

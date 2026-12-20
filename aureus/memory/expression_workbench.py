@@ -15,7 +15,7 @@ from aureus.memory.language_import import (
     imported_checked_sql,
 )
 from aureus.memory.language_matching import LanguageEntry
-from aureus.memory.language_online import EvidenceCheck
+from aureus.memory.language_online import EvidenceCheck, ObservationCheck, observed_support
 from aureus.memory.learning_workbench_ids import (
     WorkbenchOrder,
     _page_parameters,
@@ -164,7 +164,10 @@ def _prepare_catalog(connection: Connection) -> None:
 
 
 def current_expressions(
-    connection: Connection, selected: Sequence[LanguageEntry], check: EvidenceCheck | None
+    connection: Connection,
+    selected: Sequence[LanguageEntry],
+    check: EvidenceCheck | None,
+    observed: ObservationCheck | None = None,
 ) -> list[LanguageEntry]:
     """Return only exact, still usable choices, preserving their original ranking."""
     _prepare_catalog(connection)
@@ -174,6 +177,12 @@ def current_expressions(
     current = set()
     for row in rows:
         key = row["entry_key"]
+        if (
+            key.startswith('["observed",')
+            and observed
+            and not observed_support(connection, key, observed)
+        ):
+            continue
         if key.startswith("online:") and check is not None:
             sources = connection.execute(
                 """SELECT scope, source_key, record_id FROM language_online_evidence

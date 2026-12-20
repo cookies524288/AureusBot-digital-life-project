@@ -46,6 +46,7 @@ from aureus.memory.language_matching import (
 from aureus.memory.language_online import (
     ONLINE_BATCH_SIZE,
     ONLINE_SCHEMA,
+    ObservationCheck,
     online_entries,
 )
 from aureus.memory.learning_workbench_ids import SCHEMA as WORKBENCH_SCHEMA
@@ -343,6 +344,7 @@ class LanguageSqlStore(SqliteStoreBase):
         self._old_source_scope = old_source_scope
         self._clock = clock or SystemClock()
         self._allows_learning_source: Callable[[str], bool] | None = None
+        self.observed_original_current: ObservationCheck | None = None
         self.learning_evidence_available: Callable[[str, str, int, Connection], bool] | None = None
         self.learning_evidence_current: Callable[[str, str, int, Connection], bool] | None = None
         # Robot marks gate collection, without suppressing previously learned terms (D167).
@@ -603,7 +605,7 @@ class LanguageSqlStore(SqliteStoreBase):
     def _catalog_entries(
         self, connection: Connection, kind: LanguageKind, *, include_disabled: bool = False
     ) -> list[LanguageEntry]:
-        entries = self._read_entries(connection, kind)
+        entries = self._read_entries(connection, kind, include_disabled=include_disabled)
         edits = {
             row["entry_key"]: row for row in connection.execute("SELECT * FROM language_edits")
         }
@@ -742,11 +744,13 @@ class LanguageSqlStore(SqliteStoreBase):
             original=(entry.text, entry.detail, entry.example),
         )
 
-    def _read_entries(self, connection: Connection, kind: LanguageKind) -> list[LanguageEntry]:
+    def _read_entries(
+        self, connection: Connection, kind: LanguageKind, *, include_disabled: bool
+    ) -> list[LanguageEntry]:
         minimum = MIN_JARGON_EVIDENCE if kind == LanguageKind.JARGON else 1
         rows = connection.execute(
             """SELECT entry.id, entry.text, entry.detail, entry.example,
-                      observation.record_id, observation.speaker
+                      observation.record_id, observation.speaker, observation.source_key
                FROM language_entries AS entry
                JOIN language_evidence AS evidence ON evidence.entry_id = entry.id
                JOIN language_observations AS observation USING (source_key)
@@ -756,7 +760,13 @@ class LanguageSqlStore(SqliteStoreBase):
         )
         entries: list[LanguageEntry] = []
         for entry_id, group in groupby(rows, key=lambda row: row["id"]):
-            evidence = list(group)
+            evidence = [
+                row
+                for row in group
+                if include_disabled
+                or self.observed_original_current is None
+                or self.observed_original_current(row["source_key"], row["record_id"], connection)
+            ]
             if len(evidence) >= minimum:
                 first = evidence[0]
                 entries.append(

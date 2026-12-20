@@ -51,6 +51,17 @@ CREATE TABLE IF NOT EXISTS language_jargon_support (
 """
 
 type EvidenceCheck = Callable[[str, str, int, Connection], bool]
+type ObservationCheck = Callable[[str, int, Connection], bool]
+
+
+def observed_support(connection: Connection, entry_key: str, check: ObservationCheck) -> int:
+    """Count only current originals for a selected historical observation."""
+    rows = connection.execute(
+        """SELECT source_key, record_id FROM language_evidence
+           JOIN language_observations USING(source_key) WHERE entry_id=?""",
+        (json.loads(entry_key)[1],),
+    )
+    return sum(check(key, number, connection) for key, number in rows)
 
 
 @dataclass(frozen=True)

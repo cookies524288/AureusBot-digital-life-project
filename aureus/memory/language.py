@@ -817,7 +817,9 @@ class LanguageStore(LanguageWorkbenchStore):
     ) -> str:
         """生成规划与回复的黑话参考，按统一库的高频词加权。"""
         with closing(open_connection(self._path, read_only=True)) as connection:
-            entries = jargon_candidates(connection, texts, self.learning_evidence_current)
+            entries = jargon_candidates(
+                connection, texts, self.learning_evidence_current, self.observed_original_current
+            )
             if not entries:
                 return ""
             frequencies = imported_frequencies(connection)
@@ -852,7 +854,9 @@ class LanguageStore(LanguageWorkbenchStore):
     def jargon_current(self, selected: Sequence[LanguageEntry]) -> bool:
         """Recheck only the terms supplied to this conversation."""
         with closing(open_connection(self._path, read_only=True)) as connection:
-            return selected_jargon_current(connection, selected, self.learning_evidence_current)
+            return selected_jargon_current(
+                connection, selected, self.learning_evidence_current, self.observed_original_current
+            )
 
     def expression_reference(
         self,
@@ -861,13 +865,17 @@ class LanguageStore(LanguageWorkbenchStore):
         avoid: tuple[str, ...],
         speaker: str,
         *,
+        clustered: bool = True,
+        local_groups: Mapping[LanguageEntry, str] | None = None,
         conversation_key: str | None = None,
         selected_keys: list[str] | None = None,
         selected_entries: list[LanguageEntry] | None = None,
     ) -> str:
         """生成 Replyer 的情景表达参考。"""
         entries = self.expression_candidates(conversation_key)
-        matches = select_expressions(entries, topic, intent, avoid, None)
+        matches = select_expressions(
+            entries, topic, intent, avoid, speaker, clustered=clustered, local_groups=local_groups
+        )
         reference = format_language(matches, jargon=False)
         if reference and selected_keys is not None:
             selected_keys.extend(entry.entry_key for entry in matches)
@@ -881,7 +889,9 @@ class LanguageStore(LanguageWorkbenchStore):
             return []
         with closing(open_connection(self._path, read_only=True)) as connection:
             connection.execute("BEGIN")
-            return current_expressions(connection, selected, self.learning_evidence_current)
+            return current_expressions(
+                connection, selected, self.learning_evidence_current, self.observed_original_current
+            )
 
     def expression_candidates(self, conversation_key: str | None) -> list[LanguageEntry]:
         """返回全局表达候选；兼容旧调用传入的会话参数。"""

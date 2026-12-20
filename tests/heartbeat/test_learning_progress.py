@@ -567,5 +567,191 @@ async def test_legacy_pointer_must_match_original_group_and_sender(
         proposals.append(LanguageProposal(LanguageKind.EXPRESSION, text, "testing", (record.id,)))
     core.language.observe(samples, proposals)
     assert [entry.text for entry in curation._entries()] == ["valid"]
+    assert [entry.text for entry in core.language.expression_pool()] == ["valid"]
     core.inbox_store.mark_recalled(GROUP, "1")
     assert not curation._entries()
+    assert not core.language.expression_pool()
+
+
+@pytest.mark.parametrize("mode", ["report", "apply"])
+async def test_authored_jargon_only(rig: tuple[Core, ManualClock], mode: str) -> None:
+    from aureus.heartbeat.perception import MessageComponent
+
+    core, _ = rig
+    curator = core.heartbeat._language_curation
+    store, inbox = core.language, core.inbox_store
+    assert curator and store and inbox
+    curator.config = LanguageConfig(curation_mode="report" if mode == "report" else "apply")
+    samples = [add(core, i) for i in range(1, 5)]
+    store.observe(
+        samples,
+        [LanguageProposal(LanguageKind.JARGON, "GG", "okay", tuple(s.record_id for s in samples))],
+    )
+
+    def inject(i: int, authored: str) -> None:
+        assert inbox.add(
+            Perception(
+                "qq",
+                f"sender-{i}",
+                f"{authored} GG embedded",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                source_message_id=f"42:{i}",
+                route=MessageRoute("42", "group", "10", str(i)),
+                components=(
+                    MessageComponent("text", 0, text=authored),
+                    MessageComponent("card", 1, text="GG"),
+                ),
+            )
+        )
+
+    inject(5, "look")
+    inject(6, "")
+    curator._jargon_rechecks()
+    with closing(open_connection(store.database_path)) as conn:
+        report = conn.execute("SELECT items FROM curation_runs WHERE kind='jargon'").fetchone()
+        [result] = json.loads(report[0])
+        assert (result["evidence_count"], result["passed"]) == ("1", "False")
+        state = conn.execute("SELECT passed FROM jargon_verification_state").fetchall()
+        assert [r[0] for r in state] == ([0] if mode == "apply" else [])
+    inject(7, "GG")
+    curator.config = LanguageConfig(curation_mode="report")
+    if mode == "report":
+        curator._jargon_rechecks()
+        with closing(open_connection(store.database_path)) as conn:
+            [result] = json.loads(
+                conn.execute(
+                    "SELECT items FROM curation_runs WHERE kind='jargon' ORDER BY rowid DESC"
+                ).fetchone()[0]
+            )
+            assert (result["evidence_count"], result["passed"]) == ("2", "True")
+
+
+@pytest.mark.parametrize("change", ["optout", "robot", "withdraw", "current"])
+async def test_curation_commit_eligibility(rig: tuple[Core, ManualClock], change: str) -> None:
+    core, _ = rig
+    store, inbox = core.language, core.inbox_store
+    curator = core.heartbeat._language_curation
+    assert store and inbox and curator
+    person = core.people.meet("qq", "friend")
+    sample = add(core, 1)
+    store.observe([sample], [])
+    store.observe_extraction(
+        LanguageKind.EXPRESSION,
+        SCOPE,
+        [sample],
+        {sample.record_id: sample.content},
+        [LanguageProposal(LanguageKind.EXPRESSION, "GG", "friendly", (sample.record_id,))],
+    )
+
+    async def judge(request: OrganRequest) -> OrganResponse:
+        if change == "optout":
+            store.set_learning_source_filter(lambda _: False)
+        if change == "robot":
+            assert core.people.mark_robot(
+                person.id, by="maintainer", verified=True, reason="synthetic"
+            )
+        if change == "withdraw":
+            inbox.mark_recalled(GROUP, "1")
+        return OrganResponse(request.organ_id, '{"reject":[0]}')
+
+    curator.config = LanguageConfig(curation_mode="apply")
+    curator.call = judge
+    curator.has_judge = True
+    assert await curator.run() == (0, int(change == "current"))
+    assert bool(store.expression_pool()) == (change in ("optout", "robot"))
+
+
+async def test_curation_rechecks_merge_survivor(rig: tuple[Core, ManualClock]) -> None:
+    core, _ = rig
+    store, curator = core.language, core.heartbeat._language_curation
+    assert store and curator
+    person = core.people.meet("qq", "second")
+    samples = [add(core, 1), add(core, 2, sender="second")]
+    store.observe(
+        samples,
+        [
+            LanguageProposal(LanguageKind.EXPRESSION, "GG", f"usage {i}", (s.record_id,))
+            for i, s in enumerate(samples)
+        ],
+    )
+    source, keep = sorted(curator._entries(), key=lambda entry: entry.detail)
+    assert curator._current([source, keep])
+    assert core.people.mark_robot(person.id, by="maintainer", verified=True, reason="synthetic")
+    assert curator._current([source])
+    assert not store.curate_expression(source, keep, current=curator._current)
+    assert sorted(store.expression_pool(), key=lambda entry: entry.detail) == [source, keep]
+
+
+async def test_legacy_observed_sources(rig: tuple[Core, ManualClock]) -> None:
+    core, _ = rig
+    store, inbox = core.language, core.inbox_store
+    assert store and inbox
+    samples = [add(core, i) for i in range(1, 6)]
+    ids = tuple(s.record_id for s in samples)
+    store.observe(
+        samples,
+        [
+            LanguageProposal(LanguageKind.EXPRESSION, "GG", "greet", ids[:2]),
+            LanguageProposal(LanguageKind.JARGON, "GG", "good game", ids),
+        ],
+    )
+    while core.timeline.get_latest_id() < ids[-1]:
+        core.timeline.append(
+            "message", "GG", ActorType.PERSON, "unrelated", VisibilityScope.GROUP, {}
+        )
+    expressions = store.expression_pool()
+    terms = []
+    assert store.jargon_reference(["GG"], selected_entries=terms)
+    assert len(expressions) == 1
+    inbox.mark_recalled(GROUP, "1")
+    assert store.current_expressions(expressions) == expressions and store.jargon_current(terms)
+    inbox.mark_recalled(GROUP, "2")
+    assert not store.current_expressions(expressions) and not store.jargon_current(terms)
+    assert not store.expression_reference("greet", "", (), "")
+    assert not store.jargon_reference(["GG"])
+    assert store.entries(LanguageKind.JARGON, include_disabled=True)
+
+
+async def test_partial_learning_status(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, clock = rig
+    heart = core.heartbeat
+    assert core.language
+    for i in range(1, 11):
+        add(core, i)
+    tasks: list[str] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        task = request.context["task"]
+        tasks.append(task)
+        if task == "learn_jargon":
+            return OrganResponse(
+                request.organ_id,
+                json.dumps(
+                    [{"id": item["id"], "content": "GG"} for item in learning_samples(request)]
+                ),
+            )
+        return OrganResponse(request.organ_id, "{")
+
+    monkeypatch.setattr(heart, "_call_organ", call)
+    heart._language_learners.pop((SCOPE, LanguageKind.EXPRESSION))
+    learner = heart._language_learners[SCOPE, LanguageKind.JARGON]
+    heart._maybe_learn_language()
+    await heart.wait_for_thought()
+    assert "jargon_inference_with_context" in tasks
+    assert not len(learner.pending)
+    await heart._collect_finished_thought()
+    status = str(heart.language_learning_status()["status"])
+    assert "候选已提取" in status and "等待新证据" in status and "样本保留" not in status
+    clock.advance(LEARNING_COOLDOWN)
+    heart._maybe_learn_language()
+    assert tasks.count("learn_jargon") == 1
+    for i in range(11, 21):
+        add(core, i)
+    heart._language_learners.pop((SCOPE, LanguageKind.EXPRESSION))
+    heart._maybe_learn_language()
+    await heart.wait_for_thought()
+    assert tasks.count("learn_jargon") == 2
+    assert tasks.count("jargon_inference_with_context") == 2

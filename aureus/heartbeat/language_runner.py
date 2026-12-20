@@ -122,6 +122,7 @@ class TrimmedLearner:
     pending: PendingLearningBuffer[LanguageSample]
     next_at: datetime | None = None
     running: bool = False
+    awaiting_meaning: bool = False
 
     async def batch(self, store: LanguageStore) -> list[LanguageSample]:
         """Check the full queue before applying either the threshold or expression limit."""
@@ -261,6 +262,66 @@ def learning_evidence_available(
         return key in (sample.source_key, sample.previous_source_key)
     except (ValueError, TypeError, RecursionError):
         return False
+
+
+def observed_original_current(
+    timeline: TimelineDatabase,
+    key: str,
+    record_id: int,
+    connection: sqlite3.Connection,
+) -> bool:
+    """Resolve legacy observed evidence within its original ID namespace (D415)."""
+    record = None
+    if key.startswith("inbox:"):
+        if key != f"inbox:{record_id}":
+            return False
+        identifier = record_id
+    else:
+        record = timeline.get(record_id, connection=connection)
+        if (
+            record is None
+            or record.event_type != EVENT_MESSAGE
+            or record.actor_type
+            not in (
+                ActorType.USER,
+                ActorType.PERSON,
+            )
+        ):
+            return False
+        if key.startswith("["):
+            sample = language_sample(
+                record, record.metadata.get("source_message_id"), _record_language_scope(record)
+            )
+            if key not in (sample.source_key, sample.previous_source_key):
+                return False
+        elif key not in (f"timeline:{record_id}", f"t:{record_id}"):
+            return False
+        identifier = record.metadata.get("inbox_message_id")
+        if identifier is None:
+            return True
+    if type(identifier) is not int:
+        return False
+    original = InboxStore.read_original(connection, identifier)
+    if (
+        original is None
+        or original.direction != "incoming"
+        or not authored_text(original.perception)
+    ):
+        return False
+    if record is None:
+        return True
+    return (
+        record.actor_id == original.perception.sender_id
+        and record.content == original.perception.content
+        and record.visibility == original.perception.visibility
+        and record.metadata.get("channel") == original.conversation.platform
+        and record.metadata.get("message_type") == original.conversation.kind
+        and record.metadata.get("account_id") == original.conversation.account_id
+        and record.metadata.get("recipient_id") == original.conversation.recipient_id
+        and record.metadata.get("temporary_group_id") == original.conversation.temporary_group_id
+        and original.perception.route is not None
+        and record.metadata.get("message_id") == original.perception.route.message_id
+    )
 
 
 def learning_evidence_current(
@@ -447,6 +508,7 @@ async def learn_language(
     expression_quality: ExpressionQuality | None = None,
     kinds: Sequence[LanguageKind] = tuple(LanguageKind),
     minimum: int | None = None,
+    learner: TrimmedLearner | None = None,
 ) -> bool:
     """独立抽取表达和候选黑话，并只对同会话的有效来源推断。"""
     try:
@@ -486,8 +548,12 @@ async def learn_language(
                 minimum,
             )
             successful = successful and extracted
+            if learner is not None and attempts:
+                learner.awaiting_meaning = True
             for attempt in attempts:
                 successful = (await _infer(store, organ, call_if_allowed, attempt)) and successful
+            if learner is not None and successful:
+                learner.awaiting_meaning = False
         if successful:
             await asyncio.to_thread(store.merge_frequency_terms, conversation_key, samples)
         return successful
