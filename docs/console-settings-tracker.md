@@ -288,10 +288,20 @@ The busy-group replay in `tests/heartbeat/test_busy_group_debounce.py` submits 1
 
 This replay shows no additional reads or organ calls on its ordinary path. It cannot predict live latency or establish a speedup. Authorized QQ groups can incur a current role lookup. Default-off groups skip it.
 
+## Maintainer follow-up
+
+[Decisions D471–D473](10-decisions.md#d471--manual-sticker-registration-and-setting-tooltips-2026-12-20) supersede the original presentation and time-zone choices above. The acceptance baseline is `2626e1955`.
+
+- R56 (`b105385f6`) separates incoming semantics from outgoing eligibility. Repeated receipt and reload leave a newly recognized sticker unregistered. An exact note can supply meaning before registration. A similar match or old note still requires registration. The counted toolbar selector, manual checkmark and ban cross use separate actions. A blocked registration never clears the ban or overwrites a prior review.
+- R66 (`f2e87f905`) drops the two auxiliary memory panels without mounting their data requests. R67 and R66 (`51f68250d`) restore compact model and persona views. R68 (`ff52ef74d`) removes instructions above the prompt editor and shortens repeated guidance in platform, learning, profile, organ and plugin views. Model names expand diagnostics. Active probe progress, cost warnings and owner confirmations remain available.
+- R58 and R63 (`d79a55f8`) restore setting-name tooltips, align controls and list 40 fixed UTC offsets in numeric order. Restoring defaults returns to host time. Existing regional zones retain their own seasonal rules until changed. Both keyboard and touch can inspect help without writing configuration.
+- The main session ran 780 distinct backend tests in three selections (198, 42 and 540). The browser runs passed 114 cases across 23 files. The old reset fixture selected a removed empty option. The correction exercises fixed-offset selection and a separate reset while a different field still has a draft. All 34 changed Python files passed Ruff, formatting and Pyright. All 11 import contracts held. OpenAPI, handbook and documentation checks passed. No personal content or external service was used.
+- D77 approved at `ec45767f` with package `ea5c8137b`. The narrow sticker label was clipped on the first pass. After shortening it, a 375 px browser displayed the full status. Eight affected browser cases passed again. The final independent build passed 484 Vitest cases, type and UI checks and matched all 154 release files. The host served both runtime asset URLs referenced by Vite. Live observation remains separate.
+
 ## Maintainer observation
 
 Live observation remains pending. Restart the root `Aureus.exe` once and use disposable examples.
 
-- Search an old field name, inspect disabled help, change a harmless value, undo and reopen. Check that an invalid draft survives navigation. Select a time zone by city or keep the host default.
+- Search an old field name, inspect disabled help, change a harmless value, undo and reopen. Check that an invalid draft survives navigation. Select a fixed UTC offset, or restore the host default. Existing named zones retain their original rules.
 - Inspect group management with default-off grants and the reset preview. Cancel without granting access. Review a sample sticker and check that approval cannot clear a ban or remove manual tags.
 - Check the retrieval mode, active models and expected charges without starting a paid operation. Compare saved and active indicators after restart. Report any labels that still require knowledge of the underlying flags.
