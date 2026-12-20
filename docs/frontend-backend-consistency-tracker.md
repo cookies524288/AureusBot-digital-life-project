@@ -2,7 +2,7 @@
 
 [Audit](frontend-backend-consistency-audit.md) · [Approved decisions](frontend-backend-consistency-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `8814e399` · Implementation authorized. **10/12 tasks integrated, 31/38 findings accepted, 10/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
+Baseline `8814e399` · Implementation authorized. **11/12 tasks integrated, 33/38 findings accepted, 11/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
 
 ## Task register
 
@@ -10,13 +10,13 @@ Each packet owns its listed findings. Work is isolated by packet. Reconcile shar
 
 | Task | Wave | Scope | P0 / P1 / P2 / P3 | Policy | Owner | Status | Implementation / integration | D77 | Live |
 |---|---:|---|---|---|---|---|---|---|---|
-| [R42](tasks/R42.md) | 1 | Owner grants and consistent identity edits | 2 / 0 / 0 / 0 | [DQ18](frontend-backend-consistency-questions.md#dq18) | R42 agent | Integrated | 37012a70 / b4932599 | Approved | Pending |
+| [R42](tasks/R42.md) | 1 | Owner grants and consistent identity edits | 2 / 0 / 0 / 0 | [DQ18](frontend-backend-consistency-questions.md#dq18) | R42 agent | Integrated | 37012a70 / b4932599 · 7a01e5c0 / 2ba783f7 | Approved | Pending |
 | [R43](tasks/R43.md) | 1 | Startup compatibility and QQ credential activation | 0 / 2 / 0 / 0 | — | R43 agent | Integrated | a8f8d409 + dccdc5ba / 98f5499e | Approved | Pending |
 | [R44](tasks/R44.md) | 1 | Plugin startup and disable ordering | 0 / 1 / 0 / 0 | — | R44 agent | Integrated | 0ebd946c / 8225cc3d | Approved | Pending |
 | [R45](tasks/R45.md) | 1 | Runtime field policy, structured values and defaults | 0 / 3 / 1 / 0 | — | R45 agent | Integrated | 0181939b + 7240394b / d5b93e76 | Approved | Pending |
 | [R46](tasks/R46.md) | 2 | Settings forms and truthful activation receipts | 0 / 1 / 2 / 0 | — | R46 agent | Integrated | 235e79b1 / 5f5b61fa | Approved | Pending |
 | [R47](tasks/R47.md) | 2 | Working memory, public drafts and learning intake | 0 / 2 / 0 / 0 | [DQ19](frontend-backend-consistency-questions.md#dq19) | R47 agent | Integrated | 5b6ab780 + 3a817867 / 87fd4bc1 | Approved | Pending |
-| [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R42 agent | Review | da3d9524 / 54db0b34 | UI review | — |
+| [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R48 agent | Integrated | da3d9524 + b400c309 / dd3bf996 | Approved | Pending |
 | [R49](tasks/R49.md) | 2 | Incoming sticker matching, cooldowns and index pacing | 0 / 1 / 2 / 0 | [DQ22](frontend-backend-consistency-questions.md#dq22) | R49 agent | Integrated | 080de69a / 065bb72d | Approved | Pending |
 | [R50](tasks/R50.md) | 2 | Initiative response windows and configuration guidance | 0 / 0 / 1 / 1 | [DQ23](frontend-backend-consistency-questions.md#dq23) | R50 agent | Integrated | 254ad7a2 + aa7760a4 / d499e9fc | Approved | Pending |
 | [R51](tasks/R51.md) | 3 | Applied model capabilities, tools and vector coverage | 0 / 1 / 4 / 0 | — | R43 agent | In progress | — / — | Pending | — |
@@ -36,7 +36,7 @@ Use the linked acceptance section for case names, observed results and revision-
 | [FC05](frontend-backend-consistency-audit.md#fc05) | P1 | A stale discovery list can start a disabled plugin | [R44](tasks/R44.md#fc05-acceptance) | — | Accepted | [0ebd946c](tasks/R44.md#acceptance-review) | Approved |
 | [FC06](frontend-backend-consistency-audit.md#fc06) | P1 | Reset-all can erase file-only overrides | [R45](tasks/R45.md#fc06-acceptance) | — | Accepted | [0181939b + 7240394b](tasks/R45.md#acceptance-review) | Approved |
 | [FC07](frontend-backend-consistency-audit.md#fc07) | P1 | Qzone drafts can still read working memory with the main switch off | [R47](tasks/R47.md#fc07-acceptance) | [DQ19](frontend-backend-consistency-questions.md#dq19) | Accepted | [5b6ab780 + 3a817867](tasks/R47.md#acceptance-review) | Approved |
-| [FC08](frontend-backend-consistency-audit.md#fc08) | P2 | The removal switch describes a permission but gates history | [R48](tasks/R48.md#fc08-acceptance) | [DQ20](frontend-backend-consistency-questions.md#dq20) | Open | — | Pending |
+| [FC08](frontend-backend-consistency-audit.md#fc08) | P2 | The removal switch describes a permission but gates history | [R48](tasks/R48.md#fc08-acceptance) | [DQ20](frontend-backend-consistency-questions.md#dq20) | Accepted | [da3d9524 + b400c309](tasks/R48.md#acceptance-review) | Approved |
 | [FC09](frontend-backend-consistency-audit.md#fc09) | P1 | Local learning can starve with both memory switches off | [R47](tasks/R47.md#fc09-acceptance) | [DQ19](frontend-backend-consistency-questions.md#dq19) | Accepted | [5b6ab780 + 3a817867](tasks/R47.md#acceptance-review) | Approved |
 | [FC10](frontend-backend-consistency-audit.md#fc10) | P1 | Five editable rule fields are rejected on save | [R45](tasks/R45.md#fc10-acceptance) | — | Accepted | [0181939b + 7240394b](tasks/R45.md#acceptance-review) | Approved |
 | [FC11](frontend-backend-consistency-audit.md#fc11) | P1 | Rule bindings can survive a reset and invalidate the remaining file | [R45](tasks/R45.md#fc11-acceptance) | — | Accepted | [0181939b + 7240394b](tasks/R45.md#acceptance-review) | Approved |
@@ -46,7 +46,7 @@ Use the linked acceptance section for case names, observed results and revision-
 | [FC15](frontend-backend-consistency-audit.md#fc15) | P2 | A sticky global restart flag misstates activation | [R46](tasks/R46.md#fc15-acceptance) | — | Accepted | [235e79b1](tasks/R46.md#acceptance-review) | Approved |
 | [FC16](frontend-backend-consistency-audit.md#fc16) | P1 | A stale organ drawer can overwrite a newer model binding | [R52](tasks/R52.md#fc16-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC17](frontend-backend-consistency-audit.md#fc17) | P2 | Lock-only persona edits miss cross-window notifications | [R52](tasks/R52.md#fc17-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
-| [FC18](frontend-backend-consistency-audit.md#fc18) | P2 | The memory result cap has no identified live reader | [R48](tasks/R48.md#fc18-acceptance) | [DQ21](frontend-backend-consistency-questions.md#dq21) | Open | — | Pending |
+| [FC18](frontend-backend-consistency-audit.md#fc18) | P2 | The memory result cap has no identified live reader | [R48](tasks/R48.md#fc18-acceptance) | [DQ21](frontend-backend-consistency-questions.md#dq21) | Accepted | [da3d9524 + b400c309](tasks/R48.md#acceptance-review) | Approved |
 | [FC19](frontend-backend-consistency-audit.md#fc19) | P1 | Inbound sticker matching depends on outgoing selection | [R49](tasks/R49.md#fc19-acceptance) | — | Accepted | [080de69a](tasks/R49.md#acceptance-review) | Approved |
 | [FC20](frontend-backend-consistency-audit.md#fc20) | P2 | Sticker cooldown changes weights rather than enforcing the advertised minimum | [R49](tasks/R49.md#fc20-acceptance) | [DQ22](frontend-backend-consistency-questions.md#dq22) | Accepted | [080de69a](tasks/R49.md#acceptance-review) | Approved |
 | [FC21](frontend-backend-consistency-audit.md#fc21) | P2 | The response window excludes group contacts | [R50](tasks/R50.md#fc21-acceptance) | [DQ23](frontend-backend-consistency-questions.md#dq23) | Accepted | [254ad7a2 + aa7760a4](tasks/R50.md#acceptance-review) | Approved |
@@ -107,7 +107,7 @@ Joint checks use synthetic fixtures and complementary subsystem tests. Each revi
 
 Start with manual A and B plus a separately verified link. Remove B, change a lock in a second tab and attempt a conflicting reassignment. Compare directory authority, profile, versions, both views and a fresh reconstruction. Preserve Web and terminal grants.
 
-Status: Reviewed · [b4932599](tasks/R42.md#acceptance-review) · Main session · Private trust and contact selection reflect manual removal and independent verification after reopen. Concurrent and cold conflicts keep the original version and authority. Lock event delivery is covered separately in J11.
+Status: Reviewed · [b4932599](tasks/R42.md#acceptance-review) · Main session · Private trust and contact selection reflect manual removal and independent verification after reopen. Concurrent and cold conflicts keep the original version and authority. Lock event delivery is covered separately in J11. The [structure re-review](tasks/R42.md#integrated-re-review) passed 273 cases.
 
 ### J02
 
@@ -155,7 +155,7 @@ Status: Reviewed · [87fd4bc1](tasks/R47.md#acceptance-review) · Main session �
 
 Apply the two approved policies independently. Change retrieval limits, disable and restore a synthetic entry, permanently remove it, rebuild indexes and reopen. Compare history, automatic recall, tool results, protected rows and UI labels.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [dd3bf996](tasks/R48.md#acceptance-review) · Main session · Verified migration 0029, disable and restore across reopen, original chat retention, exclusion of deleted sources after index rebuild, stale work and independent budgets at obsolete limits 1 and 20. Reviewed the narrow and wide Chromium checks, including the last recoverable entry and revoked access.
 
 ### J08
 
