@@ -82,6 +82,10 @@ class NoteRejectedError(ValueError):
     """注意事项未被修改。"""
 
 
+class SessionConflictError(ValueError):
+    """A maintainer edit was based on stale settings or note content."""
+
+
 class SessionSettingsStore(SqliteStoreBase):
     """在共享写队列持久化会话规则，Bot 和维护者操作共用审计。"""
 
@@ -181,12 +185,21 @@ class SessionSettingsStore(SqliteStoreBase):
             )
         return settings, notes, audit
 
-    async def set_settings(self, scope: str, settings: SessionSettings) -> None:
+    async def set_settings(
+        self, scope: str, settings: SessionSettings, *, expected: SessionSettings | None = None
+    ) -> None:
         """仅维护者通过此入口修改优先级最高的会话规则。"""
         if len(settings.manual_prompt) > MANUAL_PROMPT_LIMIT:
             raise ValueError("人工固定提示词过长。")
 
         def change(conn: Connection) -> SessionSettings:
+            if expected is not None:
+                row = conn.execute(
+                    "SELECT * FROM session_settings WHERE scope_key=?", (scope,)
+                ).fetchone()
+                current = SessionSettings.from_row(row) if row else SessionSettings()
+                if current != expected:
+                    raise SessionConflictError("会话设置已变更，请核对最新内容后再保存。")
             conn.execute(
                 "INSERT INTO session_settings(scope_key, enabled, manual_prompt, notes_locked, "
                 "learning_enabled, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
@@ -351,7 +364,14 @@ class SessionSettingsStore(SqliteStoreBase):
             )
             raise
 
-    async def change(self, scope: str, note: NoteChange, *, bot: bool = False) -> int:
+    async def change(
+        self,
+        scope: str,
+        note: NoteChange,
+        *,
+        bot: bool = False,
+        expected_content: str | None = None,
+    ) -> int:
         """修改、审计和时间线原子提交。回退恢复选中操作的旧内容。"""
         actor = "bot" if bot else "user"
         result = 0
@@ -381,6 +401,8 @@ class SessionSettingsStore(SqliteStoreBase):
                 "SELECT content FROM session_notes WHERE scope_key=? AND id=?", (scope, target)
             ).fetchone()
             before = previous[0] if previous else None
+            if expected_content is not None and before != expected_content:
+                raise SessionConflictError("注意事项已变更，请核对最新内容后再保存。")
             if note.action in ("remove", "update") and previous is None:
                 raise NoteRejectedError("该会话没有这条注意事项。")
             if note.action == "add":

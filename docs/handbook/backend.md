@@ -88,6 +88,12 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 | Agenda, interests, and diary | `agenda` owns schedules, interests, open loops, and discoveries. Completed activities may produce effective-activity evidence. `DiaryBook.write` creates daily files; the caller determines when to write and which timeline event to emit. | [Agenda](../../aureus/agenda/store.py) · [Open loops](../../aureus/agenda/open_loops.py) · [Interests](../../aureus/agenda/interests.py) · [Diary](../../aureus/memory/diary.py) · [Activity completion criteria](behavior.md) |
 | Heartbeat, attention, and emotion | `heartbeat` schedules work and `attention` allocates context; `body` calculates body readings, `feedback` records expectations and outcomes, and `hormones` and `mood` regulate short-term emotions and slower-changing moods, respectively. See the behavior handbook for their switches, tools, and reply paths. | [Behavior and activity](behavior.md) · [Body signals](../04-body-signals.md) |
 
+### Host time zones and session edits
+
+[GET /api/config/timezones](../../aureus/web/config_api.py) returns the sorted named zones installed on the Aureus host. It requires an active session. Enumeration runs off the event loop. A missing value for `time.timezone` uses host time. Send a name such as `Asia/Shanghai` or null via the normal settings write. Preserve `day_start_hour` and apply the [budget calendar](../../aureus/common/budget_calendar.py) after restart. Browser time does not determine the saved value.
+
+[Session settings](../../aureus/web/session_settings_api.py) accept an optional previous settings object in `expected`. An edited note can supply `expected_content` with its previous text. The [store](../../aureus/heartbeat/session_notes.py) compares the expectation inside the transaction and rejects conflicts with HTTP 409. Existing callers may omit the expectation. Preserve the distinction between the automatic note lock and the fixed manual prompt.
+
 ## Web and Observability
 
 [Timeline notifications](../../aureus/web/server.py) publish a cursor-free `timeline` event with the event type and an empty `chat` notification for visible private input and receipts when Web incremental updates are disabled. These notifications keep ordinary reads current without carrying message content. Incremental mode retains its visible delivery chain and scoped QQ receipts.

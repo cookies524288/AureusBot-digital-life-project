@@ -21,7 +21,7 @@ class InitiativeConfig(BaseModel):
         bool,
         meta_field(
             "主动联系",
-            "控制大厅和后台的主动发言。关闭后仍可浏览会话和回复来信。",
+            "开启后可主动联系符合条件的主人。关闭好友和群聊选项仍可联系主人；关闭总开关仍可浏览和回复来信。",
             "initiative",
             order=199,
         ),
@@ -47,7 +47,7 @@ class InitiativeConfig(BaseModel):
         float,
         meta_field(
             "最长联系间隔（小时）",
-            "调整联系频率时，间隔最多延长到多少小时。",
+            "私聊连续未获回应时，等待间隔逐次翻倍，最多延长到这里。",
             "initiative",
             order=202,
         ),
@@ -332,13 +332,18 @@ class AgendaConfig(BaseModel):
     max_open_per_person: Annotated[
         int,
         meta_field(
-            "每人待办上限", "同一个人名下最多同时保留多少条未完成事项。", "agenda", order=195
+            "每人待办上限",
+            "同一个人的未完成事项达到上限时，新的承诺不会记入日程。",
+            "agenda",
+            order=195,
         ),
     ] = Field(default=20, ge=1)
     # 到期时间最远能定在几天后；更远的只丢掉时间，条目照记。
     max_due_days: Annotated[
         int,
-        meta_field("最远到期日（天）", "新事项的截止日期最远能定在多少天后。", "agenda", order=196),
+        meta_field(
+            "最远到期日（天）", "更远的承诺仍会记录，但不保存截止时间。", "agenda", order=196
+        ),
     ] = Field(default=90, ge=1)
     # 到期后再过几天还没交代，就算过期（承诺失败）。
     expire_grace_days: Annotated[
@@ -356,7 +361,13 @@ class InterestsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     enabled: Annotated[
-        bool, meta_field("兴趣管理", "是否允许记录和调整兴趣。", "interests", order=205)
+        bool,
+        meta_field(
+            "兴趣管理",
+            "可以只记录和调整兴趣。开启自主探索前须先开启此项，关闭前请先停止探索。",
+            "interests",
+            order=205,
+        ),
     ] = False
     max_active: Annotated[
         int, meta_field("活跃兴趣上限", "同时可以保留多少个活跃兴趣。", "interests", order=206)
@@ -372,7 +383,13 @@ class ExplorationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     enabled: Annotated[
-        bool, meta_field("自主探索", "是否允许围绕兴趣主动查找资料。", "exploration", order=208)
+        bool,
+        meta_field(
+            "自主探索",
+            "空闲时可向搜索服务发送兴趣关键词、读取外部网页，并调用总结模型，可能产生费用。",
+            "exploration",
+            order=208,
+        ),
     ] = False
     # 固定使用 summarizer 器官（D107）。
     organ: ClassVar[str] = "summarizer"

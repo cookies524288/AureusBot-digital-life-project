@@ -78,11 +78,23 @@ class TimeConfig(BaseModel):
 
     # IANA 时区名，比如 "Asia/Shanghai"。不写就用这台电脑设置的时区。
     timezone: Annotated[
-        str | None, meta_field("时区", "程序按哪个地区的当地时间运行。", "time", order=249)
+        str | None,
+        meta_field(
+            "时区",
+            "夜间作息与预算按所选地区的当地时间计算。跟随电脑时以运行 Aureus 的电脑为准。",
+            "time",
+            order=249,
+        ),
     ] = Field(default=None, min_length=1)
     # 一天从当地几点开始；每月 1 日的这个时刻算新的一个月。
     day_start_hour: Annotated[
-        int, meta_field("换日时间", "每天从几点开始算新的一天。", "time", order=250)
+        int,
+        meta_field(
+            "换日时间",
+            "按所选时区的当地整点重置每日额度，每月 1 日同一时间重置月额度。睡眠开关不改变换日。",
+            "time",
+            order=250,
+        ),
     ] = Field(default=DEFAULT_DAY_START_HOUR, ge=0, le=23)
 
     @field_validator("timezone")

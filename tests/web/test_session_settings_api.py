@@ -58,6 +58,21 @@ def test_session_settings_crud_and_rollback(
             response = client.put(endpoint + "/settings", headers=origin, json=settings)
             assert response.status_code == 200 and not store.enabled(scope)
             assert callback_threads == [core.thread.ident]
+            stale = dict(settings, expected={**settings, "notes_locked": False})
+            assert client.put(endpoint + "/settings", headers=origin, json=stale).status_code == 409
+            assert callback_threads == [core.thread.ident]
+            confirmed = dict(settings, expected=settings, notes_locked=False)
+            assert (
+                client.put(endpoint + "/settings", headers=origin, json=confirmed).status_code
+                == 200
+            )
+            assert not store.snapshot(scope)[0].notes_locked
+            confirmed = dict(settings, expected={**settings, "notes_locked": False})
+            assert (
+                client.put(endpoint + "/settings", headers=origin, json=confirmed).status_code
+                == 200
+            )
+            assert store.snapshot(scope)[0].notes_locked
             assert response.json()["moderation"] == "off"
             grant = {"level": "mute", "expected": "off"}
             url = endpoint + "/moderation"
@@ -85,7 +100,10 @@ def test_session_settings_crud_and_rollback(
             )
             assert response.status_code == 200
             note = f"{endpoint}/notes/{response.json()['id']}"
-            assert client.put(note, headers=origin, json={"content": "更新"}).status_code == 200
+            edit = {"content": "更新", "expected_content": "人工笔记"}
+            assert client.put(note, headers=origin, json=edit).status_code == 200
+            assert client.put(note, headers=origin, json=edit).status_code == 409
+            assert "固定规则" in store.prompt(scope) and "更新" in store.prompt(scope)
             audit_id = client.get(endpoint + "/settings").json()["audit"][0]["id"]
             assert (
                 client.post(

@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from typing import Annotated, Any
+from zoneinfo import available_timezones
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import ValidationError
@@ -507,6 +508,11 @@ def register_config_routes(
                 raise HTTPException(404, detail="没有这个密钥。")
             notify("keys")
             return receipt
+
+    @app.get("/api/config/timezones")
+    async def timezones(_token: Annotated[str, Depends(require_active)]) -> list[str]:
+        """Offer named zones from the host's installed database, not browser offsets."""
+        return sorted(await asyncio.to_thread(available_timezones))
 
     @app.get("/api/config", response_model=RuntimeConfigResponse, response_model_exclude_unset=True)
     async def view_config(_token: Annotated[str, Depends(require_active)]) -> dict[str, Any]:

@@ -158,7 +158,13 @@ class BodyConfig(BaseModel):
 
     # 睡眠（D57）：夜间时段，当地时间；开始大于结束表示跨过午夜（比如 23 到 7）。
     sleep_enabled: Annotated[
-        bool, meta_field("睡眠节律", "是否采用夜间作息。", "body", order=134)
+        bool,
+        meta_field(
+            "睡眠节律",
+            "夜间放慢检查节奏，不影响预算换日。跨午夜时将开始时间设在结束时间之后。",
+            "body",
+            order=134,
+        ),
     ] = True
     night_start_hour: Annotated[
         int, meta_field("夜间开始时间", "每天几点开始夜间作息。", "body", order=135)
@@ -168,7 +174,13 @@ class BodyConfig(BaseModel):
     ] = Field(default=7, ge=0, le=23)
     # 夜里定时拍的间隔；只会比白天慢，不会更快。有新消息时照样马上醒来。
     night_tick_interval_seconds: Annotated[
-        float, meta_field("夜间心跳间隔（秒）", "夜里每隔多少秒检查一次待办。", "body", order=137)
+        float,
+        meta_field(
+            "夜间心跳间隔（秒）",
+            "夜间采用此值和普通心跳间隔中较长的一个。新消息仍可唤醒。",
+            "body",
+            order=137,
+        ),
     ] = Field(default=300.0, ge=1)
 
     # 身体信号样本（D64）：心跳每隔一段时间把当时的读数记一行，观察台画曲线靠它。

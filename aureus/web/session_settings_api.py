@@ -15,6 +15,7 @@ from aureus.heartbeat.session_notes import (
     NoteAction,
     NoteChange,
     NoteRejectedError,
+    SessionConflictError,
     SessionSettings,
     SessionSettingsStore,
 )
@@ -29,6 +30,12 @@ class SettingsBody(BaseModel):
     manual_prompt: str = Field(max_length=MANUAL_PROMPT_LIMIT)
     notes_locked: bool
     learning_enabled: bool = False
+
+
+class SettingsUpdate(SettingsBody):
+    """The console includes its original snapshot with each autosave."""
+
+    expected: SettingsBody | None = None
 
 
 class SessionLearningBody(BaseModel):
@@ -51,6 +58,7 @@ class NoteBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     content: str
+    expected_content: str | None = None
     reason: str = Field(default="维护者调整会话注意事项", max_length=300)
 
 
@@ -107,11 +115,17 @@ def register_session_settings_routes(
         try:
 
             async def apply_note() -> int:
-                changed = await service.change(scope, NoteChange(action, content, note_id, reason))
+                changed = await service.change(
+                    scope,
+                    NoteChange(action, content, note_id, reason),
+                    expected_content=body.expected_content if body else None,
+                )
                 on_change(key)
                 return changed
 
             changed = await bridge.call(apply_note, name="session_settings.change_note")
+        except SessionConflictError as error:
+            raise HTTPException(409, str(error)) from error
         except NoteRejectedError as error:
             raise HTTPException(422, str(error)) from error
         return {"id": changed}
@@ -158,16 +172,26 @@ def register_session_settings_routes(
 
     @app.put("/api/sessions/{scope_key}/settings")
     async def save(
-        scope_key: str, body: SettingsBody, request: Request, token: Annotated[str, Depends(ready)]
+        scope_key: str,
+        body: SettingsUpdate,
+        request: Request,
+        token: Annotated[str, Depends(ready)],
     ) -> dict:
         authorize(request, token)
         key = get_key(scope_key)
 
         async def apply_settings() -> None:
-            await service.set_settings(scope_key, SessionSettings(**body.model_dump()))
+            await service.set_settings(
+                scope_key,
+                SessionSettings(**body.model_dump(exclude={"expected"})),
+                expected=SessionSettings(**body.expected.model_dump()) if body.expected else None,
+            )
             on_change(key)
 
-        await bridge.call(apply_settings, name="session_settings.save")
+        try:
+            await bridge.call(apply_settings, name="session_settings.save")
+        except SessionConflictError as error:
+            raise HTTPException(409, str(error)) from error
         return await read(scope_key, token)
 
     @app.patch("/api/sessions/{scope_key}/settings")

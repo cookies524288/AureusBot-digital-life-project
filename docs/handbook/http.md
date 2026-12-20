@@ -2,7 +2,7 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 198 paths and 229 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 199 paths and 230 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
@@ -30,6 +30,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `POST /api/config/restore-default` | `restore_runtime_default_api_config_restore_default_post` | — | `application/json` `object` | 200 `application/json` `RuntimeRestoreResponse` |
 | `POST /api/config/restore-defaults` | `restore_runtime_defaults_api_config_restore_defaults_post` | — | `application/json` `object` | 200 `application/json` `RuntimeRestoreAllResponse` |
 | `POST /api/config/restore-defaults/preview` | `preview_runtime_defaults_api_config_restore_defaults_preview_post` | — | `application/json` `object` | 200 `application/json` `RuntimeResetPreview` |
+| `GET /api/config/timezones` | `timezones_api_config_timezones_get` | — | — | 200 `application/json` `array<string>` |
 
 ## crash
 

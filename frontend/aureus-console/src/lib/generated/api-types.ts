@@ -344,6 +344,7 @@ export interface components {
     };
     "NoteBody": {
       "content": string;
+      "expected_content"?: (string) | (null);
       "reason"?: string;
     };
     "OkResponse": {
@@ -607,6 +608,13 @@ export interface components {
       "manual_prompt": string;
       "notes_locked": boolean;
     };
+    "SettingsUpdate": {
+      "enabled": boolean;
+      "expected"?: (components["schemas"]["SettingsBody"]) | (null);
+      "learning_enabled"?: boolean;
+      "manual_prompt": string;
+      "notes_locked": boolean;
+    };
     "SpecialChange": {
       "special": boolean;
     };
@@ -811,6 +819,10 @@ export interface ApiEndpoints {
     };
     bodyContent: "application/json";
     response: components["schemas"]["RuntimeResetPreview"];
+    responseContent: "application/json";
+  };
+  "GET /api/config/timezones": {
+    response: Array<string>;
     responseContent: "application/json";
   };
   "POST /api/crash/ack": {
@@ -1904,7 +1916,7 @@ export interface ApiEndpoints {
     path: {
       "scope_key": string;
     };
-    body: components["schemas"]["SettingsBody"];
+    body: components["schemas"]["SettingsUpdate"];
     bodyContent: "application/json";
     response: Record<string, unknown>;
     responseContent: "application/json";

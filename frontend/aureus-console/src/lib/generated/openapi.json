@@ -2247,6 +2247,17 @@
             "title": "Content",
             "type": "string"
           },
+          "expected_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Content"
+          },
           "reason": {
             "default": "维护者调整会话注意事项",
             "maxLength": 300,
@@ -3903,6 +3914,47 @@
         "title": "SettingsBody",
         "type": "object"
       },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "description": "The console includes its original snapshot with each autosave.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingsBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "learning_enabled": {
+            "default": false,
+            "title": "Learning Enabled",
+            "type": "boolean"
+          },
+          "manual_prompt": {
+            "maxLength": 1500,
+            "title": "Manual Prompt",
+            "type": "string"
+          },
+          "notes_locked": {
+            "title": "Notes Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "manual_prompt",
+          "notes_locked"
+        ],
+        "title": "SettingsUpdate",
+        "type": "object"
+      },
       "SpecialChange": {
         "additionalProperties": false,
         "description": "显式设置目标值，而非猜测按钮点击前的状态。",
@@ -5172,6 +5224,29 @@
           }
         },
         "summary": "Preview Runtime Defaults"
+      }
+    },
+    "/api/config/timezones": {
+      "get": {
+        "description": "Offer named zones from the host's installed database, not browser offsets.",
+        "operationId": "timezones_api_config_timezones_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Timezones Api Config Timezones Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Timezones"
       }
     },
     "/api/crash/ack": {
@@ -12399,7 +12474,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SettingsBody"
+                "$ref": "#/components/schemas/SettingsUpdate"
               }
             }
           },
