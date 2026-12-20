@@ -24,7 +24,9 @@ def _safe_items(kind: str, payload: str) -> list[dict[str, str | int]]:
         if not isinstance(item, dict):
             continue
         reason = item.get("reason")
-        if kind in ("expression", "emoji") and reason == "duplicate":
+        if kind in ("expression", "jargon") and reason in ("exact", "unused"):
+            summaries.append({"outcome": reason})
+        elif kind in ("expression", "emoji") and reason == "duplicate":
             summaries.append({"outcome": "duplicate"})
         elif kind == "expression" and reason == "persona":
             summaries.append({"outcome": "persona"})

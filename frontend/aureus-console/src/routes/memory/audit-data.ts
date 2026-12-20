@@ -38,7 +38,7 @@ export function readCorrections(page: number, signal: AbortSignal) {
 }
 
 export type CurationOutcome =
-  | { outcome: 'duplicate' | 'persona' | 'enriched' }
+  | { outcome: 'duplicate' | 'persona' | 'enriched' | 'exact' | 'unused' }
   | { outcome: 'passed' | 'failed'; evidence_count: number }
 
 export interface CurationReport {
