@@ -45,6 +45,7 @@ from aureus.heartbeat.inbox_attention import (
 )
 from aureus.heartbeat.inbox_projection import effective_message_time, record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.maintainer_commands import local_maintainer
 from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime, prompt_text
 from aureus.heartbeat.perception import (
     MessageKind,
@@ -177,11 +178,18 @@ def _handoff_candidate(
     """只用现有未答队列选择获准且仍为高优先级的另一会话。"""
     return self._unanswered.peek_first(
         lambda heard: (
-            (key := _platform_key(heard)) is not None
-            and key != active
-            and inbox.allows(key)
-            and self._session_enabled(key)
-            and inbox.is_priority(heard.perception)
+            (
+                local_maintainer(heard.perception)
+                and heard.perception.channel in self._sinks
+                and self._session_enabled(social_scope(heard.perception))
+            )
+            or (
+                (key := _platform_key(heard)) is not None
+                and key != active
+                and inbox.allows(key)
+                and self._session_enabled(key)
+                and inbox.is_priority(heard.perception)
+            )
         )
     )
 
@@ -237,25 +245,37 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
             return
         if not (handed_off or navigation_opened) and await self._batch_wait_remaining() > 0:
             return
-    if (
-        batch
-        and self._config.inbox_stale_message_seconds > 0
-        and all(record_source_kind(item.record) == "inbox" for item in batch)
-    ):
-        latest = max(effective_message_time(item.record) for item in batch)
-        if (self._clock.now() - latest).total_seconds() > self._config.inbox_stale_message_seconds:
+    stale_after = self._config.inbox_stale_message_seconds
+    if batch and stale_after:
+        now = self._clock.now()
+        stale = {
+            item.handle
+            for item in batch
+            if (record_source_kind(item.record) == "inbox" or local_maintainer(item.perception))
+            and (now - effective_message_time(item.record)).total_seconds() > stale_after
+        }
+        if stale:
             reason = "消息已过期，不再作为新消息回复"
             await self._timeline.async_append(
                 EVENT_PLANNING_INTERRUPTED,
                 reason,
                 ActorType.SYSTEM,
                 visibility=batch[-1].perception.visibility,
-                metadata={"reason": reason, **reply_sources(item.record for item in batch)},
+                metadata={
+                    "reason": reason,
+                    **reply_sources(item.record for item in batch if item.handle in stale),
+                },
             )
-            self._unanswered.remove(queued)
-            return
+            self._unanswered.remove([item for item in queued if item.handle in stale])
+            batch = [item for item in batch if item.handle not in stale]
     if not batch or (not (handed_off or navigation_opened) and self._debounce_remaining(batch) > 0):
         return
+    if len(batch) > 1 and inbox is not None and _platform_key(batch[-1]) is not None:
+        # Rebuild before any page, caption, attachment or candidate is selected.
+        batch = await self._conversation.context.available_candidates(batch)
+        if not batch:
+            self._unanswered.remove(queued)
+            return
     if not self._session_enabled(social_scope(batch[-1].perception)):
         self._unanswered.remove(queued)
         return
@@ -272,23 +292,35 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         self._clear_planner_restarts(residence.conversation)
         self._unanswered.remove(queued)
         return
-    if handed_off and inbox is not None and key is not None:
-        residence = inbox.handoff(key)
-        batch = [replace(heard, residence=residence) for heard in batch]
+    if handed_off and inbox is not None:
+        if key is None:
+            inbox.suspend()
+        else:
+            residence = inbox.handoff(key)
+            batch = [replace(heard, residence=residence) for heard in batch]
     elif inbox is not None and inbox.residence is not None and residence is None:
         if self._residence_waiting_for_delivery():
             # 旧驻留还有分段在打字：先让它发完，下一拍再切换，别丢掉正在投递的回复。
             return
         self._interrupt_inbox(inbox, "会话已切换，原批次未投递。")
-    if self._config.working_memory_enabled and (
-        key is not None or self._working_memory is not None
-    ):
-        # 最新 capacity 条进本轮上下文，更早的丢弃出上下文（D146）。
-        # 丢弃只移出上下文，不删除时间线/收件箱原件，引用或 planner 查历史仍能取回。
+    if (
+        self._config.working_memory_enabled
+        and (key is not None or self._working_memory is not None)
+    ) or any(item.priority is Priority.USER for item in batch):
         capacity = self._config.working_memory_capacity
         if len(batch) > capacity:
-            trimmed = batch[:-capacity]
-            batch = batch[-capacity:]
+            # Only owner overflow survives this batch. Newer contact rows fill free slots.
+            owners = [item.handle for item in batch if item.priority is Priority.USER]
+            delayed = set(owners[capacity:])
+            selected = set(owners[:capacity])
+            for item in reversed(batch):
+                if len(selected) == capacity:
+                    break
+                selected.add(item.handle)
+            retained = selected | delayed
+            trimmed = [item for item in batch if item.handle not in retained]
+            batch = [item for item in batch if item.handle in selected]
+            queued = [item for item in queued if item.handle not in delayed]
     # 先组装材料再出队：组装出错时（比如读不了时间线），这些消息还留在队里。
     debouncer = self._debouncers.get(key) if key is not None else None
     timing = RoundTiming(

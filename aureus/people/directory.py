@@ -566,6 +566,24 @@ class PeopleDirectory:
             )
             return (person, entries[0]) if entries else None
 
+    def account_bindings(
+        self, platform: str, account_ids: Sequence[str]
+    ) -> dict[str, tuple[int, bool]]:
+        """Resolve one incoming batch without loading profiles or issuing per-row queries."""
+        if not account_ids:
+            return {}
+        placeholders = ",".join("?" for _ in account_ids)
+        with read_only_connection(self._db_path, opener=open_connection) as conn:
+            rows = conn.execute(
+                "SELECT account_id, person_id, people.kind FROM accounts "
+                "JOIN people ON people.id = accounts.person_id "
+                f"WHERE platform = ? AND account_id IN ({placeholders})",
+                (platform, *account_ids),
+            )
+            return {
+                account: (identifier, kind == PersonKind.USER) for account, identifier, kind in rows
+            }
+
     def contact_ids_for_accounts(self, platform: str, account_ids: Sequence[str]) -> dict[str, int]:
         """按真实平台账号复核当前联系人归属，不读取画像或展开关联。"""
         if not account_ids:

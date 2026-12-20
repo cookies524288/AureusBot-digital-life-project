@@ -423,7 +423,9 @@ class ConversationFlow:
                 key = job.history_route
                 job.round_trace.history_stamp = key, self.inbox_store.history_revision(key)
             if job.target_candidates:
-                if not all(self.source_available(heard) for heard in job.target_candidates):
+                if len(await self.context.available_candidates(job.target_candidates)) != len(
+                    job.target_candidates
+                ):
                     return _ThoughtOutcome(declined=True)
                 known = {
                     row.metadata["inbox_message_id"]

@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -146,6 +146,7 @@ class InboxAttention:
         mention_pull_enabled: bool,
         idle_before_reading_seconds: float = _DEFAULT_IDLE_BEFORE_READING_SECONDS,
         people_attention: PeopleAttention | None = None,
+        stale_message_seconds: float = 0,
     ) -> None:
         self.store = store
         self._timeline = timeline
@@ -154,6 +155,8 @@ class InboxAttention:
         self._user_accounts = frozenset(user_accounts)
         self._enabled = enabled
         self.read_limit = read_limit
+        self._stale_after = timedelta(seconds=stale_message_seconds)
+        self._last_priority_route: ConversationKey | None = None
         self._residence_window = timedelta(seconds=residence_seconds) if residence_seconds else None
         self._mention_pull_enabled = mention_pull_enabled
         self._suspended: list[SuspendedResidence] = []
@@ -299,13 +302,19 @@ class InboxAttention:
         person = self._people.find(perception.channel, perception.sender_id)
         return person is not None and person.id in self.special_ids()
 
-    def handoff(self, target: ConversationKey) -> InboxResidence:
-        """在回复边界暂存原驻留，临时会话拥有独立投递资格。"""
+    def suspend(self) -> None:
+        """Save the original identity and deadline even if the next input is local."""
         assert self.residence is not None and self._staying
         self._suspended.append(
             SuspendedResidence(self.residence, self.residence_started_at, self.deadline)
         )
+        self.interrupt()
+
+    def handoff(self, target: ConversationKey) -> InboxResidence:
+        """Open a temporary platform residence with separate delivery eligibility."""
+        self.suspend()
         self.residence = InboxResidence(target, self.read_limit)
+        self._staying = True
         self._residence_started_at = self._clock.now()
         self.renew(self._residence_started_at)
         return self.residence
@@ -340,7 +349,7 @@ class InboxAttention:
         in_flight_ids: set[int] | frozenset[int] = frozenset(),
         min_timestamp: datetime | None = None,
     ) -> PriorityBatch:
-        """先收绑定用户，再按到达次序收其他优先来信（D149）。"""
+        """Keep an owner-safe cursor and rotate fresh non-owner priorities (D453)."""
         bound: dict[str, set[str]] = defaultdict(set)
         special: dict[str, set[str]] = defaultdict(set)
         users = self._people.user_accounts() if self._people is not None else self._user_accounts
@@ -348,8 +357,8 @@ class InboxAttention:
             bound[platform].add(account_id)
         for platform, account_id in self._special_accounts():
             special[platform].add(account_id)
-        identity: dict[int, InboxMessage] = {}
-        mentions: dict[int, InboxMessage] = {}
+        identity: list[InboxMessage] = []
+        mentions: dict[ConversationKey, deque[InboxMessage]] = defaultdict(deque)
         through: dict[ConversationKey, int] = {}
         for item in await asyncio.to_thread(self.store.list_unread_conversations):
             if item.key == self.active_conversation or not self.allows(item.key):
@@ -369,14 +378,28 @@ class InboxAttention:
             through[item.key] = item.last_message_id
             for row in rows:
                 if row.perception.sender_id in owners:
-                    identity[row.id] = row
+                    identity.append(row)
                 else:
-                    mentions[row.id] = row
-        ordered = [
-            *sorted(identity.values(), key=lambda row: row.id),
-            *sorted(mentions.values(), key=lambda row: row.id),
-        ]
-        return PriorityBatch(ordered[:_PRIORITY_LIMIT], through)
+                    mentions[item.key].append(row)
+        identity.sort(key=lambda row: row.id)
+        # The extra owner row bounds the recent window too. No later row is handed
+        # off before this gap, so a subsequent read cannot replay a newer message.
+        for delayed in identity[_PRIORITY_LIMIT:]:
+            key = delayed.conversation
+            through[key] = min(through[key], delayed.id - 1)
+        selected = identity[:_PRIORITY_LIMIT]
+        routes = deque(mentions)
+        if self._last_priority_route in routes:
+            routes.rotate(-routes.index(self._last_priority_route) - 1)
+        fresh: list[InboxMessage] = []
+        while routes and len(selected) + len(fresh) < _PRIORITY_LIMIT:
+            key = routes.popleft()
+            fresh.append(mentions[key].popleft())
+            self._last_priority_route = key
+            if mentions[key]:
+                routes.append(key)
+        selected.extend(sorted(fresh, key=lambda row: row.id))
+        return PriorityBatch(selected, through)
 
     def _attention_page(
         self,
@@ -390,13 +413,14 @@ class InboxAttention:
         """按页过滤已在途的未读；身份匹配的行排在最前。"""
         messages: list[InboxMessage] = []
         after: tuple[int, int] | None = None
-        while len(messages) < _PRIORITY_LIMIT:
-            remaining = _PRIORITY_LIMIT - len(messages)
+        while len(messages) < _PRIORITY_LIMIT + 1:
+            remaining = _PRIORITY_LIMIT + 1 - len(messages)
             rows = self.store.list_attention_unread(
                 key,
                 owners,
                 special_senders=special,
                 after=after,
+                newest_contacts=True,
                 limit=remaining,
                 through=through,
                 min_timestamp=min_timestamp,
@@ -435,6 +459,39 @@ class InboxAttention:
         groups = [item for item in conversations if item.key.kind == "group"]
         return private[:_CANDIDATE_LIMIT] + groups[:_CANDIDATE_LIMIT]
 
+    async def _window(self, key: ConversationKey, limit: int) -> tuple[list[InboxMessage], int]:
+        """Read an immutable boundary before entry, residence or debounce takes ownership."""
+        recent = await asyncio.to_thread(self.store.latest_unread, key, limit)
+        if not recent:
+            return [], 0
+        through = recent[-1].id
+        if len(recent) < limit:
+            return recent, through
+        accounts = self._people.user_accounts() if self._people is not None else self._user_accounts
+        owners = {account for platform, account in accounts if platform == key.platform}
+        special = {
+            account for platform, account in self._special_accounts() if platform == key.platform
+        }
+        cutoff = self._clock.now() - self._stale_after if self._stale_after else None
+        priority = await asyncio.to_thread(
+            self.store.list_attention_unread,
+            key,
+            owners,
+            special_senders=special,
+            through=through,
+            limit=limit + 1,
+            min_timestamp=cutoff,
+            newest_contacts=True,
+        )
+        chosen = {row.id: row for row in priority[:limit]}
+        if len(priority) > limit and priority[limit].perception.sender_id in owners:
+            through = priority[limit - 1].id
+        for row in reversed(recent):
+            if len(chosen) == limit:
+                break
+            chosen.setdefault(row.id, row)
+        return sorted(chosen.values(), key=lambda row: row.id), through
+
     async def read_selection(
         self,
         selection: InboxSelection,
@@ -444,11 +501,7 @@ class InboxAttention:
         allow_empty: bool = False,
         on_enter: Callable[[list[InboxMessage]], None] | None = None,
     ) -> list[InboxMessage]:
-        """复验选择与路由权限，读取最新一批并清空该会话未读后才占住会话（D145）。
-
-        入场条数仍不超过 inbox_read_limit；实际读最新 min(count, 上限) 条，
-        更早的未读一并标已读丢弃，不再逐条追赶（D145 第五条）。
-        """
+        """Confirm only the admitted snapshot and retain owner overflow (D453)."""
         key = selection.conversation
         if (
             not self._enabled
@@ -460,7 +513,7 @@ class InboxAttention:
         ):
             return []
         previous = self.residence
-        messages = await asyncio.to_thread(self.store.latest_unread, key, selection.count)
+        messages, through = await self._window(key, selection.count)
         if (
             (not messages and not allow_empty)
             or self.residence is not previous
@@ -478,7 +531,7 @@ class InboxAttention:
                 on_enter(messages)
             await wait_for_cleanup(
                 asyncio.create_task(
-                    asyncio.to_thread(self.store.confirm_read_through, key, messages[-1].id)
+                    asyncio.to_thread(self.store.confirm_read_through, key, through)
                 )
             )
         return messages
@@ -502,30 +555,27 @@ class InboxAttention:
         )
 
     async def active_messages(self, *, now: datetime) -> list[InboxMessage]:
-        """读取当前停留会话最新的至多 inbox_read_limit 条未读，并清空该会话未读（D145）。
-
-        入场时规划器选的条数只管「进入哪个会话」，后续补读固定按 inbox_read_limit
-        取最新一批；更早没读到的直接标已读丢弃，不堆积（D145 取代 D116 第三、四条）。
-        """
+        """Use the normal read limit after entry. Never clear past delayed owner input."""
         residence = self.residence
         if not self._staying or residence is None or not self.permits(residence):
             return []
-        messages = await asyncio.to_thread(
-            self.store.read_latest_and_clear, residence.conversation, limit=self.read_limit
-        )
+        messages, through = await self._window(residence.conversation, self.read_limit)
+        if not messages or not self.permits(residence):
+            return []
+        await asyncio.to_thread(self.store.confirm_read_through, residence.conversation, through)
         if not self.permits(residence):
             return []
-        if messages:
-            self.renew(now)
+        self.renew(now)
         return messages
 
     async def debounce_messages(self, key: ConversationKey) -> list[InboxMessage]:
-        """尚未驻留的优先来信读最新一批并清空该会话未读（D145）。"""
+        """Apply the same snapshot policy while a conversation is waiting for debounce."""
         if not self.allows(key):
             return []
-        messages = await asyncio.to_thread(
-            self.store.read_latest_and_clear, key, limit=self.read_limit
-        )
+        messages, through = await self._window(key, self.read_limit)
+        if not messages or not self.allows(key):
+            return []
+        await asyncio.to_thread(self.store.confirm_read_through, key, through)
         return messages if self.allows(key) else []
 
     async def apply_plan(

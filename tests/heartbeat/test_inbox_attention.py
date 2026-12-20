@@ -2182,7 +2182,7 @@ async def test_priority_messages_put_identity_before_old_mentions(tmp_path: Path
         result = (await attention.priority_messages()).messages
         assert result[0].id == owner.id
         assert len(result) == 20
-        assert {row.id for row in result[1:]} == {row.id for row in mentions[:19]}
+        assert {row.id for row in result[1:]} == {row.id for row in mentions[-19:]}
     finally:
         timeline.close()
 

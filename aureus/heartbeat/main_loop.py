@@ -301,6 +301,7 @@ class Heartbeat:
                 ((account.platform, account.id) for account in identity.user.accounts),
                 enabled=config.inbox_attention_enabled and not config.roleplay_mode,
                 read_limit=config.inbox_read_limit,
+                stale_message_seconds=config.inbox_stale_message_seconds,
                 clock=clock,
                 residence_seconds=config.inbox_residence_seconds,
                 mention_pull_enabled=config.mention_pull_enabled,

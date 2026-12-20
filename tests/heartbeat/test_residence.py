@@ -1036,3 +1036,248 @@ async def test_residence_ends_immediately_when_access_is_lost(
         await heart.beat()
         assert inbox.residence is None and inbox.deadline is None
         assert clock.now() < current.timestamp + WINDOW
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["valid", "expired", "revoked", "disabled", "unverified"])
+async def test_cl01_lifecycle(tmp_path: Path, status: str) -> None:
+    organs = Organs()
+    organs.response = "第一段。///第二段。"
+    config = immediate_config(
+        typing_delay_enabled=True,
+        typing_jitter_min_seconds=4,
+        typing_jitter_max_seconds=4,
+        priority_handoff_enabled=status != "disabled",
+    )
+    async with running_heart(tmp_path, config, organs, confirms_delivery=True) as (
+        heart,
+        store,
+        clock,
+        sent,
+    ):
+        heart.attach_channel("web", sent.append, confirms_delivery=True)
+        current = save(store, "current", "原会话", mentioned=True)
+        heart.on_inbox_message(current)
+        await finish_round(heart)
+        inbox = active_inbox(heart)
+        original = inbox.residence
+        assert original and inbox.active_conversation == current.conversation
+        assert heart.submit(
+            Perception(
+                "web",
+                "local",
+                "网页来信",
+                VisibilityScope.USER_ONLY,
+                TrustLevel.UNVERIFIED if status == "unverified" else TrustLevel.VERIFIED_USER,
+            )
+        )
+        await heart.beat()
+        assert len(organs.plans) == 1
+        assert sent[0].confirm_delivery
+        sent[0].confirm_delivery()
+        clock.advance(timedelta(seconds=30))
+        await heart.beat()
+        assert [msg.channel for msg in sent] == ["qq", "qq"]
+        assert len(organs.plans) == 1
+        assert sent[1].confirm_delivery
+        sent[1].confirm_delivery()
+        organs.stay = None
+        organs.response = "已收到。"
+        if status in ("disabled", "unverified"):
+            await heart.beat()
+            assert not heart.is_thinking and not inbox.has_suspended
+            assert inbox.active_conversation == current.conversation
+            return
+        heart.on_inbox_message(save(store, "current", "仍有群友继续讨论"))
+        await finish_round(heart)
+        assert len(organs.plans) == 2
+        assert "网页来信" in organs.plans[-1].prompt
+        assert [item.channel for item in sent] == ["qq", "qq", "web"]
+        assert inbox.has_suspended and inbox.active_conversation is None
+        deadline = clock.now() + WINDOW
+        clock.advance(timedelta(seconds=5))
+        await heart.beat()
+        assert inbox.has_suspended and not heart.is_thinking
+        if status == "revoked":
+            heart.set_inbox_route_filter(lambda key: key != current.conversation)
+        elif status == "expired":
+            clock.advance(WINDOW)
+        assert sent[-1].confirm_delivery
+        sent[-1].confirm_delivery()
+        await heart.beat()
+        assert not inbox.has_suspended
+        if status == "valid":
+            assert inbox.residence is original and inbox.deadline == deadline
+        else:
+            assert inbox.active_conversation is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["priority", "entry", "debounce", "resident"])
+async def test_dq16_owner_overflow_retains_every_owner_once(tmp_path: Path, path: str) -> None:
+    organs = Organs()
+    organs.reply = False
+    organs.stay = None
+    config = immediate_config(working_memory_capacity=7, working_memory_retain=2)
+    async with running_heart(tmp_path, config, organs) as (heart, store, clock, _):
+        inbox = active_inbox(heart)
+        room = "burst"
+        key = ConversationKey("qq", "bot", "group", room)
+        if path == "resident":
+            save(store, room, "history")
+            await inbox.read_selection(InboxSelection(key, 1), now=clock.now())
+        owners = [save(store, room, f"owner-{n:02d}!", sender="owner") for n in range(53)]
+        others = [save(store, room, f"rest-{n}", mentioned=n == 0) for n in range(16)]
+        if path == "priority":
+            for _ in range(3):
+                await heart._take_inbox_priority(inbox)
+                await heart._take_in_perceptions()
+            assert not store.list_unread(key)
+            assert [row.record.id for row in heart._unanswered] == [m.id for m in owners + others]
+            for _ in range(12):
+                if not heart._unanswered and not heart.is_thinking:
+                    break
+                await finish_round(heart)
+            planned = []
+            for request in organs.plans:
+                identifiers = request.context["in_reply_to_inbox_ids"]
+                assert len(identifiers) <= 7
+                for row in owners:
+                    if row.id in identifiers:
+                        assert row.perception.content in request.prompt
+                        planned.append(row.id)
+            assert planned == [m.id for m in owners]
+        else:
+            readings = []
+            for _ in range(10):
+                if not store.list_unread(key):
+                    break
+                if path == "debounce":
+                    rows = await inbox.debounce_messages(key)
+                elif path == "entry" and not readings:
+                    rows = await inbox.read_selection(InboxSelection(key, 3), now=clock.now())
+                else:
+                    rows = await inbox.active_messages(now=clock.now())
+                assert 0 < len(rows) <= inbox.read_limit
+                readings.extend(row.id for row in rows)
+            assert not store.list_unread(key)
+            assert readings == sorted(set(readings))
+            assert readings[: len(owners)] == [m.id for m in owners]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mentions", [20, 21])
+async def test_dq16_priority_rotation_and_late_arrival(tmp_path: Path, mentions: int) -> None:
+    async with running_heart(tmp_path, immediate_config(), Organs()) as (heart, store, _, _):
+        inbox = active_inbox(heart)
+        addressed = [save(store, "burst", str(i), mentioned=True) for i in range(mentions)]
+        recent = [save(store, "burst", str(i + mentions)) for i in range(15)]
+        await heart._take_inbox_priority(inbox)
+        got = [row.id for _, row in heart._pending if row]
+        assert got == [row.id for row in addressed[-20:] + recent]
+        assert not store.list_unread(addressed[0].conversation)
+        for room in ("A", "B"):
+            for n in range(21):
+                save(store, room, f"{room}-{n}", mentioned=True)
+        selected = (await inbox.priority_messages()).messages
+        for room in ("A", "B"):
+            assert [
+                row.perception.content for row in selected if row.conversation.recipient_id == room
+            ] == [f"{room}-{n}" for n in range(11, 21)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "phase",
+    ["debounce", "all", "preparation", "empty-preparation", "dispatched", "expiry", "revoked"],
+)
+async def test_cl04_lifecycle(tmp_path: Path, phase: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    organs = Organs()
+    organs.stay = None
+    if phase == "dispatched":
+        organs.wait = asyncio.Event()
+    config = HeartbeatConfig(planner_message_steering=False, split_reply_enabled=False)
+    async with running_heart(tmp_path, config, organs) as (heart, store, clock, sent):
+        first = save(store, "current", "stale-secret", sender="owner")
+        heart.on_inbox_message(first)
+        await heart.beat()
+        assert not sent and not organs.plans
+        if phase == "expiry":
+            clock.advance(timedelta(seconds=config.inbox_stale_message_seconds + 1))
+        second = save(store, "current", "current-question", sender="visitor", mentioned=True)
+        heart.on_inbox_message(second)
+        key = first.conversation
+        if phase in ("debounce", "all"):
+            store.mark_recalled(key, "stale-secret")
+            if phase == "all":
+                store.mark_recalled(key, "current-question")
+        elif phase in ("preparation", "empty-preparation"):
+            build = heart._reply_job
+
+            async def withdraw_during_build(batch: Any) -> Any:
+                job = await build(batch)
+                store.mark_recalled(key, "stale-secret")
+                if phase == "empty-preparation":
+                    store.mark_recalled(key, "current-question")
+                return job
+
+            monkeypatch.setattr(heart, "_reply_job", withdraw_during_build)
+        elif phase == "revoked":
+            heart.set_inbox_route_filter(lambda route: route != key)
+        clock.advance(timedelta(seconds=10))
+        await heart.beat()
+        if phase == "dispatched":
+            assert organs.wait is not None
+            await asyncio.wait_for(organs.entered.wait(), timeout=3)
+            store.mark_recalled(key, "stale-secret")
+            organs.wait.set()
+        for _ in range(3):
+            await heart.wait_for_thought()
+            await heart.beat()
+        if phase in ("all", "revoked", "empty-preparation"):
+            assert not organs.plans and not sent
+            return
+        [request] = organs.plans
+        if phase == "dispatched":
+            assert not sent
+            return
+        assert request.context["in_reply_to_inbox_ids"] == [second.id]
+        if phase != "expiry":
+            assert "stale-secret" not in request.prompt
+        assert "current-question" in request.prompt
+        [reply] = sent
+        assert reply.route == second.perception.route
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [1, 20])
+async def test_admission_reads_are_batched(
+    tmp_path: Path, size: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    organs = Organs()
+    organs.reply = False
+    organs.stay = None
+    async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, _):
+        reads = []
+        marks = []
+        find = store.find_platform_messages
+        mark = store.async_mark_read
+
+        def capture(keys: Any) -> Any:
+            keys = tuple(keys)
+            reads.append(len(keys))
+            return find(keys)
+
+        async def confirm(ids: Any) -> None:
+            marks.append(len(ids))
+            await mark(ids)
+
+        monkeypatch.setattr(store, "find_platform_messages", capture)
+        monkeypatch.setattr(store, "async_mark_read", confirm)
+        for n in range(size):
+            save(store, "burst", f"msg-{n}", mentioned=True)
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert len(organs.plans) == 1
+        assert marks == [size]
+        assert reads == ([1] if size == 1 else [20, 20])

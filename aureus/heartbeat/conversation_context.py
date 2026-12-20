@@ -52,7 +52,7 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.inbox_media import InboxMedia
 from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.language_runner import local_language_scope
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.people_context import (
@@ -784,8 +784,37 @@ class ConversationContext:
             and perception.visibility is VisibilityScope.USER_ONLY
         )
 
-    def source_available(self, heard: _Heard) -> bool:
-        """原件被撤回、被清理或路由失权后，不再交付本轮建议。"""
+    async def available_candidates(self, batch: Sequence[_Heard]) -> list[_Heard]:
+        """Validate an admitted route in bounded reads, including current account ownership."""
+        store = self.inbox_store
+        keys = tuple(
+            (ConversationKey.from_perception(item.perception), item.perception.route.message_id)
+            for item in batch
+            if "inbox_message_id" in item.record.metadata and item.perception.route is not None
+        )
+        if not keys or store is None:
+            return [item for item in batch if self.source_available(item)]
+        originals = await asyncio.to_thread(store.find_platform_messages, keys)
+        bindings = None
+        if self._people is not None:
+            accounts = tuple(dict.fromkeys(item.perception.sender_id for item in batch))
+            bindings = await asyncio.to_thread(
+                self._people.account_bindings, keys[0][0].platform, accounts
+            )
+        return [
+            item
+            for item in batch
+            if self.source_available(item, originals=originals, bindings=bindings)
+        ]
+
+    def source_available(
+        self,
+        heard: _Heard,
+        *,
+        originals: dict[tuple[ConversationKey, str], InboxMessage] | None = None,
+        bindings: dict[str, tuple[int, bool]] | None = None,
+    ) -> bool:
+        """Check the same authority and original constraints for batch and individual reads."""
         if _is_proactive_entry(heard.record):
             return self._proactive_source_available(heard)
         if heard.record.metadata.get("qq_social_notice") == "reaction":
@@ -805,17 +834,22 @@ class ConversationContext:
         ):
             return False
         if self._people is not None:
-            person = self._people.find(key.platform, heard.perception.sender_id)
-            if (person.id if person else None) != _person_id_of(heard.record):
+            if bindings is None:
+                person = self._people.find(key.platform, heard.perception.sender_id)
+                binding = (person.id, person.is_user) if person else None
+            else:
+                binding = bindings.get(heard.perception.sender_id)
+            if (binding[0] if binding else None) != _person_id_of(heard.record):
                 return False
             if heard.perception.trust is TrustLevel.VERIFIED_USER and not (
-                person
-                and person.is_user
-                and key.kind == "private"
-                and key.temporary_group_id is None
+                binding and binding[1] and key.kind == "private" and key.temporary_group_id is None
             ):
                 return False
-        row = self.inbox_store.find_platform_message(key, route.message_id)
+        row = (
+            self.inbox_store.find_platform_message(key, route.message_id)
+            if originals is None
+            else originals.get((key, route.message_id))
+        )
         return (
             row is not None
             and row.id == heard.record.metadata["inbox_message_id"]
