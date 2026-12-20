@@ -253,13 +253,13 @@ Keep initiative.enabled off by default. Apply target access, friend opt-in and a
 
 A diary is optional context. Each mutable persona proposal must have independently eligible, relevant evidence still valid at adoption. A mixed diary may describe events from ineligible sources. An unrelated identifier cannot authorize a change. See [R17](tasks/R17.md).
 
-Preserve D81 review timing, D296 opt-ins, original authorship, confirmed segments and existing trust rules. Separate background from citable support throughout prompt, validation and adoption. Require a checkable connection to the proposed change. Recheck live permissions and originals. Allow an independently supported sibling proposal. Record only supported changes through the owning subsystem.
+Preserve D81 review timing, D296 opt-ins, original authorship, confirmed segments and existing trust rules. Separate background from citable support throughout prompt, validation and adoption. Require a checkable connection to the proposed change. Recheck live permissions and originals. Keep D81's single proposal per review. Compare each substantive edit with its cited originals in the existing judge pass, without showing the diary or proposed rationale. If immutable conflict checks are disabled, a proposed change still needs an optional evidence check. Without affirmative support, leave the layer unchanged. Record only supported changes through the owning subsystem.
 
 ### D439 · DQ04 · Mood continuity across switches and restart (2026-12-20)
 
 Disabling a hormone stops new stimuli. Existing mood effects decay naturally over elapsed time. Restore the full eight-half-life window so traffic volume cannot change mood or caution after restart. Preserve D436 temporary empathy eligibility. See [R18](tasks/R18.md).
 
-Apply the same cutoff, order, clock, stress and caution hysteresis on both paths. Default window is 48 hours. Preserve the difference between disabled current hormone concentration and an earlier mood contribution. Read bounded time ranges without blocking the heartbeat or a fixed row ceiling.
+Apply the same cutoff, order, clock, stress and caution hysteresis on both paths. Default window is 48 hours. Preserve the difference between disabled current hormone concentration and an earlier mood contribution. Read bounded time ranges without blocking the heartbeat or a fixed row ceiling. The two caution thresholds leave an interval where the last state matters. Persist only baseline transitions as private events and keep observations read-only. Old histories without a transition start from the previous default.
 
 ### D440 · DQ06/DQ07 · Model-visible tool history (2026-12-20)
 
@@ -275,7 +275,7 @@ Use existing consolidation_enabled, energy, optional budget, source permission a
 
 ### D442 · DQ02 · Autonomous reflection (2026-12-20)
 
-An idle Aureus may reflect on new eligible experience at any hour. Do not depend on diary completion or a night session. Count actual reflection organ calls, including unsuccessful calls, across restart. Avoid invented offline activity, daily catch-up and self-triggered work. See [R21](tasks/R21.md).
+This supersedes the timing rules of D299 and D304 while preserving source checks and abstraction. An idle Aureus may reflect on new eligible experience at any hour. Do not depend on diary completion or a night session. Count actual reflection organ calls, including unsuccessful calls, across restart. Avoid invented offline activity, daily catch-up and self-triggered work. See [R21](tasks/R21.md).
 
 Retain nightly_reflection_enabled and the 160-character body limit. Expose configurable positive daily limit (3 per 04:00 budget day), elapsed cooldown (4 hours) and lookback (24 hours) with validation and Chinese settings and status. Reuse scheduling and optional budget. Accept traceable conversations, exploration, outcomes, diary and consolidation with current permissions checked through publication and use. Never count a scan. Prevent duplicate material, self-reflection, repeated open loops and sharing. Use real timestamps and refresh the next eligible context. Apply R16 to sharing. Keep diary 22:00–04:00 and persona timing intact.
 
