@@ -1,5 +1,6 @@
 """大厅工具通过实际心跳打开零未读会话并返回。"""
 
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,9 +25,108 @@ from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.pseudo_cli import ViewportPage, render_conversation_cli
 from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
-from aureus.safety import EmergencyStop, PermissionChecker
+from aureus.safety import CallRejectedError, EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", [False, True])
+@pytest.mark.parametrize("ending", ["stop", "wait", "leave", "lobby", "hop_limit", "terminal_wait"])
+async def test_cl13_cl21_lifecycle(tmp_path: Path, ending: str, review: bool) -> None:
+    """Run both paths through a real dispatch, continuation, adoption and next beat."""
+    tasks: list[str] = []
+
+    class ReviewingOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            task = request.context["task"]
+            tasks.append(task)
+            if task == "reply":
+                tag = re.search(r"<(reply_review_[0-9a-f]{32})>", request.prompt)
+                assert tag is not None
+                return OrganResponse("replyer", f"<{tag[1]}>现在不合适</{tag[1]}>")
+            if task == "lobby":
+                assert request.tool_history[-1].calls[-1].name == "leave_conversation"
+                return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "end", {}),))
+            assert task == "plan"
+            if "定时回看，并非新来信" in request.prompt:
+                assert "wait" not in {tool.name for tool in request.tools}
+                actions = (ToolCall("stop", "end", {}),)
+            elif review and len(tasks) == 1:
+                actions = (ToolCall("reply", "veto", {"monologue": "先说句话。"}),)
+            elif ending == "stop":
+                actions = (ToolCall("stop", "stop", {}),)
+            elif ending == "wait":
+                actions = (ToolCall("wait", "wait", {"seconds": 7}),)
+            else:
+                actions = (
+                    ToolCall("leave_conversation", "leave", {"open_lobby": ending != "leave"}),
+                )
+                if ending == "terminal_wait":
+                    actions += (ToolCall("wait", "after", {"seconds": 8}),)
+            return OrganResponse("planner", "", tool_calls=actions)
+
+    rig = make_rig([], tmp_path, None, organs=ReviewingOrgans(None))
+    heart = rig.heartbeat
+    nav = heart._navigation
+    clock = heart._clock
+    assert isinstance(clock, ManualClock)
+    heart.attach_channel("web", rig.sent.append)
+    try:
+        nav.pending_entry = EnterPlatformConversation(
+            PlatformConversationEntry(WEB_KEY, "网页"), 12
+        )
+        if ending == "hop_limit":
+            nav.hops = heart._config.planner_max_lobby_hops
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        initial = ["plan", "reply", "plan"] if review else ["plan"]
+        if ending == "wait":
+            assert nav.conversation_wait and nav.remaining() == 7
+            clock.advance(timedelta(seconds=7))
+            await heart.beat()
+            initial.append("plan")
+        if ending == "lobby":
+            initial.append("lobby")
+        if ending == "terminal_wait":
+            assert nav.lobby_due and nav.remaining() == 8
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert tasks == initial and not rig.sent
+        assert nav.current is nav.pending_lobby is nav.continuation is nav.conversation_wait is None
+        assert (nav.lobby_due is not None) == (ending == "terminal_wait")
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [True, False])
+async def test_failed_review_never_applies_abandoned_reply(tmp_path: Path, invalid: bool) -> None:
+    class FailedReview(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.organ_id == "replyer":
+                self.requests.append(request)
+                tag = re.search(r"<(reply_review_[0-9a-f]{32})>", request.prompt)
+                assert tag
+                body = "" if invalid else "请重新考虑。"
+                return OrganResponse("replyer", f"<{tag[1]}>{body}</{tag[1]}>")
+            if self.requests:
+                self.requests.append(request)
+                raise CallRejectedError("planner", "模拟拒绝")
+            return await super().call(request)
+
+    rig = make_rig([], tmp_path, None, organs=FailedReview(None))
+    try:
+        await rig.exchange("需要回答吗？")
+        assert len(rig.organs.requests) == (2 if invalid else 3)
+        assert not rig.sent and not rig.heartbeat._navigation.conversation_wait
+    finally:
+        await rig.heartbeat.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
 
 
 @pytest.mark.asyncio
