@@ -687,7 +687,7 @@ class ConversationFlow:
                 job.round_trace.suggestion = SuggestionSnapshot.from_plan(revised)
             revised = _require_conflict_reply(job, revised)
             if revised is None or not revised.should_reply:
-                return _ThoughtOutcome(declined=True, reference_plan=revised)
+                return _ThoughtOutcome(declined=True, plan=revised, reference_plan=revised)
             decision = revised
             outcome = await reply(
                 decision, recalled, allow_review=veto < self._config.reply_review_max_vetoes

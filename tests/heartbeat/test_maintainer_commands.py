@@ -57,7 +57,9 @@ async def test_cl27_archive_only_owner_quote_cannot_interrupt_work(
         await core.qq._receive(event(99, OWNER, "", message=quote))
         key = ConversationKey("qq", str(ACCOUNT), "private", str(OWNER))
         saved = core.inbox_store.find_platform_message(key, "99", archived_command=True)
-        assert saved and saved.direction == "archived" and saved.perception.quoted_message_id == "98"
+        assert (
+            saved and saved.direction == "archived" and saved.perception.quoted_message_id == "98"
+        )
         assert not host._wake.is_set() and not preemptions and replay.accepted.empty()
         await core.qq._receive(event(100, OWNER, "/help"))
         assert len(host._pending) == 1 and not preemptions

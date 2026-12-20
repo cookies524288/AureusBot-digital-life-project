@@ -699,9 +699,7 @@ class PlannerNavigation:
                 if continuation.terminal_wait:
                     self.wait(continuation.terminal_wait)
                 return
-            if continuation or (
-                navigation.open_lobby and self.hops < host._config.planner_max_lobby_hops
-            ):
+            if navigation.open_lobby and self.hops < host._config.planner_max_lobby_hops:
                 self.hops += 1
                 self.open_lobby("你退出了上一个会话。")
             else:
