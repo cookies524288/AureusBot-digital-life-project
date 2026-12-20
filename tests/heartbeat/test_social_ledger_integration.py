@@ -17,7 +17,19 @@ from tests.prompt_assertions import dialogue_text
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "mode", ["unverified", "quote", "owner_group", "withdrawn", "racing", "valid"]
+    "mode",
+    [
+        "unverified",
+        "quote",
+        "owner_group",
+        "withdrawn",
+        "racing",
+        "valid",
+        "forward",
+        "card",
+        "reply",
+        "mixed",
+    ],
 )
 async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
     from aureus.common import HeartbeatConfig
@@ -45,6 +57,19 @@ async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
     calls = []
 
     def send(sender: str, ref: str, *, quote: str | None = None) -> Perception:
+        from aureus.heartbeat.perception import MessageComponent
+
+        components = ()
+        if ref == "one" and mode in {"forward", "card", "reply", "mixed"}:
+            components = (
+                MessageComponent(
+                    "card" if mode == "card" else "reply" if mode == "reply" else "forward",
+                    0,
+                    text="比赛转发内容",
+                ),
+            )
+            if mode == "mixed":
+                components += (MessageComponent("text", 1, text="亲口说的"),)
         return Perception(
             "qq",
             sender,
@@ -53,6 +78,7 @@ async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
             TrustLevel.VERIFIED_CONTACT if room else TrustLevel.UNVERIFIED,
             MessageRoute("bot", key.kind, key.recipient_id, ref),
             quoted_message_id=quote,
+            components=components,
         )
 
     class Organs:
@@ -94,7 +120,9 @@ async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
     heart.set_inbox_route_filter(lambda candidate: candidate == key)
     heart.wake_up()
     try:
-        await ledger.note_interaction(source.id, outbound=True)
+        await ledger.note_interaction(
+            source.id, outbound=True, at=clock.now(), inbox_order=store.committed_message_id()
+        )
         old = await ledger.add_thread(source.id, "先前话题", "m1", key.language_scope_key())
         store.add_delivered(send("bot", "sent"), sender_name="助手")
         first = store.add(send("owner" if owner else "friend", "one", quote="sent"))
@@ -113,10 +141,43 @@ async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
         if mode == "withdrawn":
             store.mark_recalled(key, "one")
         await observer.observe(key, messages, lambda k: k == key)
+        if mode in {"forward", "card", "reply", "mixed"}:
+            assert "当前消息one" not in calls[0].prompt and "比赛转发内容" not in calls[0].prompt
+            assert ("亲口说的" in calls[0].prompt) == (mode == "mixed")
+            assert bool(ledger.edges(source.id)) == (mode == "mixed")
+            return
         if mode == "valid":
             assert [thread.topic for thread in ledger.open_threads(source.id)] == ["准备比赛"]
             assert len(ledger.edges(source.id)) == 1
             assert "inbox:" in calls[0].prompt.split("\n", 1)[0]
+            scope = key.language_scope_key()
+            peer = people.find("qq", "other")
+            assert peer
+            pair = {source.id, peer.id}
+            [thread] = ledger.open_threads(source.id)
+            assert ledger.tone_edge(source.id, pair, scope)
+            assert ledger.tone_edge(source.id, {source.id}, scope) is None
+            assert ledger.tone_edge(source.id, pair, "unrelated") is None
+            assert "准备比赛" in format_social_context(ledger, source.id, scope, None)
+            from aureus.common.sqlite import write_transaction
+
+            with write_transaction(path, operation="test.archive") as conn:
+                store.archive_chat_window(conn, key, second.id, 2)
+            assert ledger.open_threads(source.id) == (thread,)
+            store.mark_recalled(key, "one")
+            assert ledger.tone_edge(source.id, pair, scope) is None
+            assert ledger.open_threads(source.id) == ()
+            assert "准备比赛" not in format_social_context(ledger, source.id, scope, None)
+            assert not ledger.social_current([thread], None)
+            await observer.observe(key, messages, lambda k: k == key)
+            assert "准备比赛" not in calls[-1].prompt
+            with ledger.read_connection() as conn:
+                assert (
+                    conn.execute(
+                        "SELECT status FROM person_threads WHERE id=?", (thread.id,)
+                    ).fetchone()[0]
+                    == "open"
+                )
         else:
             assert [thread.topic for thread in ledger.open_threads(source.id)] == ["先前话题"]
             assert not ledger.edges(source.id)
@@ -417,7 +478,10 @@ async def test_heartbeat_keeps_social_and_recall_budgets_independent(ledger_rig,
 
 
 @pytest.mark.asyncio
-async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person(ledger_rig):
+@pytest.mark.parametrize("relation", ["friendly", "banter", "conflict", "stale"])
+async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person(
+    ledger_rig, relation
+):
     from datetime import UTC
 
     from aureus.common import BudgetCalendar, HeartbeatConfig
@@ -475,6 +539,39 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
     )
     heartbeat.attach_channel("qq", lambda _: None)
     heartbeat.wake_up()
+    from aureus.heartbeat.inbox_store import InboxStore
+
+    store = InboxStore(db, clock)
+    sources = []
+    for name in ("甲", "乙"):
+        row = store.add(
+            Perception(
+                "qq",
+                name,
+                name + "原话",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", "prior-" + name),
+            )
+        )
+        assert row
+        sources.append("inbox:" + str(row.id))
+    SocialObserver(ledger, clock, Organs().call, inbox=store, people=people)
+    assert await ledger.note_edge(
+        known["甲"],
+        known["乙"],
+        "friendly" if relation == "stale" else relation,
+        0.9,
+        ",".join(sources),
+    )
+    if relation == "stale":
+        from aureus.common.sqlite import write_transaction
+
+        with write_transaction(db, operation="test.edge_age") as conn:
+            conn.execute(
+                "UPDATE person_social_edges SET updated_at=?",
+                ((clock.now() - timedelta(days=90)).isoformat(),),
+            )
     try:
         for number, name in enumerate(("甲", "乙", "丙", "陌生人", "丙")):
             clock.advance(timedelta(seconds=1))
@@ -509,6 +606,12 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
         )
         assert "【当前对象的关系记录】" in dialogue_text(replyer)
         assert "乙最临期线头" in dialogue_text(replyer) and "乙尚早线头" in dialogue_text(replyer)
+        assert "群友关系观察" not in planner.prompt
+        assert ("群友关系观察" in dialogue_text(replyer)) == (relation != "stale")
+        if relation != "stale":
+            assert {"friendly": "相处友好", "banter": "在开玩笑", "conflict": "有过分歧"}[
+                relation
+            ] in dialogue_text(replyer)
         assert "甲最临期线头" not in dialogue_text(replyer) and "丙最临期线头" not in dialogue_text(
             replyer
         )

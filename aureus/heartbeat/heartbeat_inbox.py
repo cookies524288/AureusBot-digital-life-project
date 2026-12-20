@@ -519,8 +519,16 @@ async def _take_in_perceptions(
                     and await asyncio.to_thread(inbox.is_direct_contact, perception)
                 )
             ):
-                await observer.ledger.note_interaction(person.id, outbound=False)
-            observer.note(key, person.id, record)
+                await observer.ledger.note_interaction(
+                    person.id,
+                    outbound=False,
+                    at=(inbox_message.received_at or inbox_message.timestamp)
+                    if inbox_message
+                    else record.timestamp,
+                    inbox_order=inbox_message.id if inbox_message else None,
+                )
+            if text:
+                observer.note(key, person.id, record.model_copy(update={"content": text}))
         priority = self._reply_priority(perception, person)
         if priority is None:
             if not self._session_enabled(social_scope(perception)):

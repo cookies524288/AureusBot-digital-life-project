@@ -143,3 +143,31 @@ async def test_linked_accounts_aggregate_and_reconciliation_needs_positive_strea
     assert not ledger.interaction(linked, 40).reconciliation
     await ledger.note_judge(linked, positive=False)
     assert not ledger.interaction(person, 30).reconciliation
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", [None, 4, 6])
+async def test_delayed_inbox_does_not_answer_a_future_receipt(ledger_rig, order):
+    from datetime import timedelta
+
+    ledger, people, clock, _ = ledger_rig
+    a = people.meet("qq", "a").id
+    b = people.meet("qq", "b").id
+    assert people.link_person_account(a, "qq", "b")
+    sent = clock.now()
+    for n in (2, 1, 0):
+        await ledger.note_interaction(
+            a, outbound=True, at=sent - timedelta(seconds=n), inbox_order=5
+        )
+    clock.advance(timedelta(minutes=5))
+    await ledger.note_interaction(b, outbound=False, at=sent - timedelta(minutes=5), inbox_order=4)
+    assert ledger.interaction(a).unanswered_outbound_streak == 3
+    assert ledger.interaction(b).recent_reply_rate == 0
+    await ledger.note_interaction(b, outbound=False, at=sent, inbox_order=order)
+    assert ledger.interaction(a).unanswered_outbound_streak == (0 if order == 6 else 3)
+    for _ in range(2):
+        await ledger.note_interaction(
+            b, outbound=False, at=sent + timedelta(seconds=1), inbox_order=6
+        )
+    assert ledger.interaction(a).unanswered_outbound_streak == 0
+    assert ledger.interaction(b).recent_reply_rate == pytest.approx(1 / 3)

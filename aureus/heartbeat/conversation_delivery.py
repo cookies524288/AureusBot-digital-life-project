@@ -650,7 +650,7 @@ class ConversationDelivery:
                 volatile_working_context=join_prompt(
                     [
                         job.activity_context,
-                        job.social_context,
+                        await self._context.reply_social_context(job, recall),
                     ]
                 ),
                 recall=recall_text,

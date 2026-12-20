@@ -41,6 +41,7 @@ from aureus.heartbeat.conversation_round import (
     _profile_proactive_target,
     _profile_speaker,
     _ReplyJob,
+    _RoundRecall,
     _RoundTrace,
 )
 from aureus.heartbeat.downtime import Downtime
@@ -77,6 +78,7 @@ from aureus.organs import (
     OrganRequest,
     join_prompt,
 )
+from aureus.people.social_ledger import TopicThread
 from aureus.timeline import (
     TimelineQuery,
     TimelineRecord,
@@ -193,6 +195,51 @@ class ConversationContext:
             history = sorted((*history, *pending), key=lambda record: record.id)[-limit:]
         material = await memory.describe_context(focus=experiences)
         return history, material, tuple(record.id for record in experiences)
+
+    async def reply_social_context(self, job: _ReplyJob, recall: _RoundRecall) -> str:
+        """Add a tentative group hint after target selection, within the social budget."""
+        for thread in job.social_threads:
+            if thread not in recall.social_threads:
+                recall.social_threads.append(thread)
+        ledger = self._social_ledger
+        key = job.history_route
+        if (
+            ledger is None
+            or self._people is None
+            or job.person_id is None
+            or key is None
+            or key.kind != "group"
+        ):
+            return job.social_context
+        participants = {
+            pid
+            for record in (*job.history, *job.messages)
+            if record_route(record) == key and (pid := _person_id_of(record)) is not None
+        }
+        participants.update(
+            pid
+            for candidate in job.target_candidates
+            if record_route(candidate.record) == key
+            and (pid := _person_id_of(candidate.record)) is not None
+        )
+        edge = await asyncio.to_thread(
+            ledger.tone_edge, job.person_id, participants, job.session_scope
+        )
+        if edge is None:
+            return job.social_context
+        other = edge.person_a_id if job.person_id == edge.person_b_id else edge.person_b_id
+        person = await asyncio.to_thread(self._people.get, other)
+        if person is None:
+            return job.social_context
+        label = {"banter": "在开玩笑", "friendly": "相处友好", "conflict": "有过分歧"}[
+            edge.relation_kind
+        ]
+        name = " ".join(person.name.split())[:32]
+        hint = f"\n【群友关系观察】当前对象与{name}近期可能{label}。仅供理解语气，不当作事实转述。"
+        if len(job.social_context) + len(hint) > ledger.config.social_ledger_budget_chars:
+            return job.social_context
+        recall.social_hint = (job.session_scope, edge)
+        return job.social_context + hint
 
     async def reply_people_history(
         self, record: TimelineRecord, person_id: int, route: ConversationKey | None, limit: int
@@ -433,6 +480,7 @@ class ConversationContext:
         history_route = ConversationKey.from_perception(target) if target.route else None
         route_key = history_route.language_scope_key() if history_route is not None else None
         social_context = ""
+        social_threads: list[TopicThread] = []
         if self._social_ledger is not None and person_id is not None:
             social_context = await asyncio.to_thread(
                 format_social_context,
@@ -440,6 +488,7 @@ class ConversationContext:
                 person_id,
                 social_scope(target).language_scope_key(),
                 self._affinity,
+                social_threads,
             )
         session_scope = social_scope(target).language_scope_key()
         session_context = (
@@ -469,6 +518,7 @@ class ConversationContext:
             working_context=working_context,
             activity_context=frozen_history.activity_context if frozen_history is not None else "",
             social_context=social_context,
+            social_threads=tuple(social_threads),
             inbox_attention=inbox_attention,
             can_quote=can_quote,
             history_route=history_route,

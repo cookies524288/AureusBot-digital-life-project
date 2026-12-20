@@ -75,6 +75,7 @@ class SocialLedger(SqliteStoreBase):
     ) -> None:
         super().__init__(database, write_queue=writer)
         self._clock, self.config, self._people = clock, config, people
+        self.inbox_authors: Callable[[Connection, Sequence[int], str], dict[int, int]] | None = None
 
     def _now(self) -> datetime:
         return self._clock.now().astimezone(UTC)
@@ -151,6 +152,8 @@ class SocialLedger(SqliteStoreBase):
             rows = _rows_for(
                 conn, "person_threads", ids, "AND status = 'open' ORDER BY expires_at, id"
             )
+            valid = self._verified_threads(conn, rows)
+            rows = [row for row in rows if row["id"] in valid]
             for row in rows:
                 if (row["topic"], row["evidence_ref"], row["source_scope"]) == (
                     topic,
@@ -224,6 +227,7 @@ class SocialLedger(SqliteStoreBase):
             values = _rows_for(
                 conn, "person_threads", ids, "AND status = 'open' ORDER BY expires_at, id"
             )
+            valid = self._verified_threads(conn, values)
         now = self._now()
         return tuple(
             TopicThread(
@@ -237,9 +241,42 @@ class SocialLedger(SqliteStoreBase):
                 expires,
             )
             for row in values
-            if (source_scope is None or row["source_scope"] == source_scope)
+            if row["id"] in valid
+            and (source_scope is None or row["source_scope"] == source_scope)
             and (expires := datetime.fromisoformat(row["expires_at"])) > now
         )
+
+    def threads_current(self, conn: Connection, entries: Sequence[TopicThread]) -> bool:
+        """Reject an observation based on a topic that changed during the model call."""
+        if not entries:
+            return True
+        rows = conn.execute(
+            "SELECT * FROM person_threads WHERE id IN (SELECT value FROM json_each(?)) "
+            "AND status = 'open' AND expires_at > ?",
+            (json.dumps([item.id for item in entries]), self._now().isoformat()),
+        ).fetchall()
+        return len(self._verified_threads(conn, rows)) == len(entries)
+
+    def _verified_threads(self, conn: Connection, rows: Sequence[Row]) -> set[int]:
+        """Keep the audit row, excluding inbox threads whose original or binding vanished."""
+        valid = set()
+        pending: dict[str, list[tuple[int, int, int]]] = {}
+        for row in rows:
+            ref = row["evidence_ref"]
+            if not ref.startswith("inbox:"):
+                # Timeline originals are append-only and have a different ID space.
+                valid.add(row["id"])
+            elif ref[6:].isdecimal():
+                pending.setdefault(row["source_scope"], []).append(
+                    (row["id"], int(ref[6:]), row["person_id"])
+                )
+        if self.inbox_authors is not None:
+            for scope, items in pending.items():
+                owners = self.inbox_authors(conn, [key for _, key, _ in items], scope)
+                for thread_id, key, pid in items:
+                    if owners.get(key) in self._people.linked_person_ids(pid, connection=conn):
+                        valid.add(thread_id)
+        return valid
 
     async def expire_threads(self) -> None:
         """由心跳队列结案已经到期的线头。"""
@@ -256,9 +293,16 @@ class SocialLedger(SqliteStoreBase):
             WritePriority.BACKGROUND,
         )
 
-    async def note_interaction(self, person_id: int, *, outbound: bool) -> None:
-        """记录实际开口或收信，同一回应最多结算最近一次开口。"""
-        now = self._now()
+    async def note_interaction(
+        self,
+        person_id: int,
+        *,
+        outbound: bool,
+        at: datetime | None = None,
+        inbox_order: int | None = None,
+    ) -> None:
+        """Use receipt time and inbox high water rather than delayed processing order."""
+        now = at.astimezone(UTC) if at is not None else self._now()
         timestamp = now.isoformat()
 
         def change(conn: Connection) -> None:
@@ -277,7 +321,7 @@ class SocialLedger(SqliteStoreBase):
             )
             if outbound:
                 samples = _samples(own)
-                samples.append((now.timestamp(), False))
+                samples.append((now.timestamp(), False, inbox_order))
                 _save_samples(
                     conn,
                     own["person_id"],
@@ -292,17 +336,26 @@ class SocialLedger(SqliteStoreBase):
                 return
             conn.execute(
                 "UPDATE person_interaction_stats SET last_inbound_at = ?, "
-                "updated_at = ? WHERE person_id = ?",
-                (timestamp, timestamp, person_id),
+                "updated_at = ? WHERE person_id = ? AND "
+                "(last_inbound_at IS NULL OR last_inbound_at < ?)",
+                (timestamp, timestamp, person_id, timestamp),
             )
-            if latest is not None and (samples := _samples(latest)) and not samples[-1][1]:
-                samples[-1] = (samples[-1][0], True)
-                _save_samples(conn, latest["person_id"], samples, 0, timestamp)
-                conn.execute(
-                    "UPDATE person_interaction_stats SET last_bidirectional_at = ? "
-                    "WHERE person_id = ?",
-                    (timestamp, person_id),
-                )
+            if latest is None or not (samples := _samples(latest)) or samples[-1][1]:
+                return
+            sent, _, water = samples[-1]
+            if now.timestamp() < sent:
+                return
+            if water is not None and inbox_order is not None:
+                if inbox_order <= water:
+                    return
+            elif now.timestamp() == sent and at is not None:
+                return
+            samples[-1] = (sent, True, water)
+            _save_samples(conn, latest["person_id"], samples, 0, timestamp)
+            conn.execute(
+                "UPDATE person_interaction_stats SET last_bidirectional_at = ? WHERE person_id = ?",
+                (timestamp, person_id),
+            )
             conn.executemany(
                 "UPDATE person_interaction_stats SET unanswered_outbound_streak = 0 "
                 "WHERE person_id = ?",
@@ -342,7 +395,9 @@ class SocialLedger(SqliteStoreBase):
         with self.read_connection() as conn:
             ids = self._people.linked_person_ids(person_id, connection=conn)
             rows = _rows_for(conn, "person_interaction_stats", ids)
-        samples = sorted(sample for row in rows for sample in _samples(row))[-_REPLY_WINDOW:]
+        samples = sorted((sample for row in rows for sample in _samples(row)), key=lambda s: s[0])[
+            -_REPLY_WINDOW:
+        ]
         answered = sum(sample[1] for sample in samples)
         rate = answered / len(samples) if len(samples) >= _MIN_REPLY_SAMPLES else None
         now = self._now()
@@ -416,6 +471,43 @@ class SocialLedger(SqliteStoreBase):
 
         return await self._write("edge", change, WritePriority.BACKGROUND)
 
+    def tone_edge(self, person_id: int, participants: set[int], scope: str) -> SocialEdge | None:
+        """Return one fresh observation supported by two authors in the current group."""
+        if not self.inbox_authors or not participants.difference({person_id}):
+            return None
+        cutoff = self._now() - timedelta(days=self.config.thread_default_ttl_days)
+        for edge in self.edges(person_id):
+            pair = {edge.person_a_id, edge.person_b_id}
+            if (
+                not pair <= participants
+                or person_id not in pair
+                or edge.updated_at < cutoff
+                or not edge.strength
+            ):
+                continue
+            refs = edge.evidence_ref.split(",")
+            ids = [int(ref[6:]) for ref in refs if ref.startswith("inbox:") and ref[6:].isdecimal()]
+            if len(ids) != 2 or len(refs) != 2:
+                continue
+            with self.read_connection() as conn:
+                if set(self.inbox_authors(conn, ids, scope).values()) == pair:
+                    return edge
+        return None
+
+    def social_current(
+        self, threads: Sequence[TopicThread], hint: tuple[str, SocialEdge] | None
+    ) -> bool:
+        """Recheck the exact thread and relationship evidence shown before adoption."""
+        if any(
+            thread not in self.open_threads(thread.person_id, source_scope=thread.source_scope)
+            for thread in threads
+        ):
+            return False
+        if hint is None:
+            return True
+        scope, edge = hint
+        return self.tone_edge(edge.person_a_id, {edge.person_a_id, edge.person_b_id}, scope) == edge
+
     def edges(self, person_id: int) -> tuple[SocialEdge, ...]:
         """返回关联组对外的关系边。"""
         with self.read_connection() as conn:
@@ -448,12 +540,20 @@ def _latest_judge(rows: Sequence[Row]) -> Row | None:
     )
 
 
-def _samples(row: Row) -> list[tuple[float, bool]]:
-    return [(stamp, answered) for stamp, answered in json.loads(row["reply_samples"])]
+def _samples(row: Row) -> list[tuple[float, bool, int | None]]:
+    # Earlier samples predate the persisted confirmation watermark.
+    return [
+        (stamp, answered, order[0] if order else None)
+        for stamp, answered, *order in json.loads(row["reply_samples"])
+    ]
 
 
 def _save_samples(
-    conn: Connection, person_id: int, samples: list[tuple[float, bool]], streak: int, timestamp: str
+    conn: Connection,
+    person_id: int,
+    samples: list[tuple[float, bool, int | None]],
+    streak: int,
+    timestamp: str,
 ) -> None:
     window = samples[-_REPLY_WINDOW:]
     rate = (

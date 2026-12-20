@@ -887,6 +887,12 @@ class ConversationRecall:
             batches = (*batches, *current.retained)
             jargon = (*jargon, *current.jargon)
             history_ids.update(current.history_ids)
+            if current.social_threads or current.social_hint:
+                ledger = self._context._social_ledger
+                if ledger is None or not await asyncio.to_thread(
+                    ledger.social_current, current.social_threads, current.social_hint
+                ):
+                    raise _SummaryRecallChangedError
             if current.reply_profile is not None:
                 profile = current.reply_profile
                 if profile.rendered != await self._context.reply_people_history(

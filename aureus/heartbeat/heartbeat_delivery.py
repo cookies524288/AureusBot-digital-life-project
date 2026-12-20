@@ -603,7 +603,9 @@ def _after_reply_delivery(
         if not _proactive_settlement_authorized(self, heard, person_id):
             return
         if ledger is not None:
-            await ledger.note_interaction(person_id, outbound=True)
+            await ledger.note_interaction(
+                person_id, outbound=True, at=stamp.at, inbox_order=stamp.inbox_water
+            )
         if self._stop_requested or plan is None:
             return
         if not _proactive_settlement_authorized(self, heard, person_id):
@@ -828,7 +830,9 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
             async def note() -> None:
                 person = await asyncio.to_thread(directory.find, *_conversation_of(destination))
                 if person is not None and person.id == recipient:
-                    await ledger.note_interaction(person.id, outbound=True)
+                    await ledger.note_interaction(
+                        person.id, outbound=True, at=stamp.at, inbox_order=stamp.inbox_water
+                    )
 
             self._defer_record(note)
 
