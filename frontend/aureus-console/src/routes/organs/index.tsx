@@ -61,7 +61,7 @@ export default function OrgansPage() {
     setDialog(next)
     setReceipt(undefined)
     try {
-      const result = await runActiveRequest(() => queueModelsEdit(client, data.config, bindOrgan(next.name, () => value)), 'save')
+      const result = await runActiveRequest(() => queueModelsEdit(client, data.config, bindOrgan(next.name, () => value, current.value)), 'save')
       if (!live()) return
       void client.invalidateQueries({ queryKey: queryKeys.overview })
       setReceipt({ restart: result.reply.restart_required, changed: result.reply.changed, name: next.name })

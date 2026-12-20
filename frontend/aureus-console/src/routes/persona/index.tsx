@@ -140,7 +140,7 @@ export default function PersonaPage() {
         onRestore={layer => request({ success: '已恢复默认。', target: { section: 'locks', layer },
           write: () => writePersona('/locks/restore-default', { layer }) })}
         onSave={() => request({ confirmation: '确定要保存人设锁定的修改吗？', success: '锁定已保存。', target: { section: 'locks' },
-          write: () => writePersona('', { locks }) })} />
+          write: () => writePersona('', { locks, expected_locks: settings.locks }) })} />
       {staleAccounts &&
         <Inline><span role="alert">手动账号已在其他页面变更。</span>
           <Button type="button" onClick={() => change(previous => editBaseline(previous, 'accounts', original.accounts, original, settings.layers.facts.user.accounts))}>

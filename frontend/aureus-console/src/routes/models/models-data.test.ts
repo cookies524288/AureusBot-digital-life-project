@@ -91,3 +91,26 @@ test('空映射可按服务端默认值首次绑定已注册器官，任意拼�
   expect(data.config.organs.planner).toEqual(puts[0].draft.organs.planner)
   client.clear()
 })
+
+
+test('抽屉打开后页面已刷新，旧绑定或旧温度不能覆盖新值，其他器官的编辑不受影响', async () => {
+  const before = base.organs.fixture
+  for (const changed of [{ models: ['other'] }, { temperature: 0.5 }]) {
+    const fresh = structuredClone(base)
+    Object.assign(fresh.organs.fixture, changed)
+    const { client, puts } = controlled(fresh)
+    const edit = bindOrgan('fixture', organ => ({ ...organ, temperature: 0.3 }), before)
+    await expect(queueModelsEdit(client, fresh, edit)).rejects.toBeInstanceOf(ModelsConflict)
+    expect(puts).toHaveLength(0)
+    client.clear()
+  }
+  const refreshed = structuredClone(base)
+  refreshed.organs.planner = { ...before, models: [] }
+  const { client, puts } = controlled(refreshed)
+  const save = queueModelsEdit(client, refreshed, bindOrgan('fixture', o => ({ ...o, temperature: 0.3 }), before))
+  await vi.waitFor(() => expect(puts).toHaveLength(1))
+  expect(puts[0].draft.organs.planner.models).toEqual([])
+  puts[0].reply()
+  await save
+  client.clear()
+})

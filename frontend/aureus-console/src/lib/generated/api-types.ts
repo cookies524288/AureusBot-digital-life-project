@@ -60,6 +60,7 @@ export interface components {
     };
     "EditRequest": {
       "expected_accounts"?: (Array<components["schemas"]["AccountRequest"]>) | (null);
+      "expected_locks"?: (components["schemas"]["LocksRequest"]) | (null);
       "facts"?: (components["schemas"]["FactsRequest"]) | (null);
       "locks"?: (components["schemas"]["LocksRequest"]) | (null);
       "password"?: (string) | (null);

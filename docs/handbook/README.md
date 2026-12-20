@@ -6,6 +6,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 |---|---|---|
 | Review or revoke owner access and diagnose an account conflict | [Owner grants](backend.md#state-and-source-records) · [Persona](frontend.md#pages-and-routing) · [HTTP](http.md) | `PeopleDirectory.sync_user`, `owner_grants`, `expected_accounts`, `revoke_accounts`, `OwnerAccounts`, `0028_owner_grants` |
 | Trace relationship evidence and reply timing | [Behavior](behavior.md#incoming-messages-and-delivery) | `SocialLedger.note_interaction`, `SocialLedger.tone_edge`, `SocialObserver`, `reply_social_context` |
+| Reconcile simultaneous model and persona edits | [Web and Observability](backend.md#web-and-observability) · [Console](frontend.md#pages-and-routing) | `expected_config`, `expected_locks`, `locks_changed`, `queueModelsEdit` |
 | Check pending runtime settings before a model reload | [Runtime and Extensions](backend.md#runtime-and-extensions) | `validate_model_pair`, `first_chunk_timeout`, `planner_subagent_organ` |
 | Trace QQ credential rotation and reconnect timing | [Runtime and Extensions](backend.md#runtime-and-extensions) · [Console](frontend.md#pages-and-routing) | `KeyResolver`, `qq.token_key`, `qq_reconnect_required`, `OneBotTransport` |
 | Check person profile freshness and attribution | [Behavior](behavior.md#incoming-messages-and-delivery) | `ProfileRefresh.visible`, `profile_refresh.pending`, `MemoryHit.first_person`, `reply_people_history` |

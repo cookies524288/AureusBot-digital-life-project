@@ -345,6 +345,16 @@
             ],
             "title": "Expected Accounts"
           },
+          "expected_locks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocksRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "facts": {
             "anyOf": [
               {

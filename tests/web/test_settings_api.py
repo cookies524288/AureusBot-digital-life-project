@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
+from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.identity import (
     Identity,
     IdentityEditor,
@@ -100,7 +101,9 @@ class Rig:
             heartbeat=self.heartbeat,
             auth=auth,
         )
+        self.live = LiveEventHub()
         app = create_app(
+            live_events=self.live,
             config=config,
             auth=auth,
             sessions=self.sessions,
@@ -537,3 +540,22 @@ def test_settings_apply_off_loop(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> N
     assert response.status_code == 200
     assert [name for name, _ident in threads] == ["editor"]
     assert threads[0][1] != loop_thread
+
+
+def test_lock_events_merge_stale_independent_edits_without_persona_versions(rig: Rig) -> None:
+    rig.log_in()
+    before = rig.client.get("/api/settings").json()
+    events: list[LiveEvent] = []
+    rig.live.subscribe(events.append)
+    expected = before["locks"]
+    for layer in expected:
+        body = {"locks": expected | {layer: True}, "expected_locks": expected}
+        assert rig.client.put("/api/settings", json=body).json() == {"changed": []}
+        assert rig.client.put("/api/settings", json=body).json() == {"changed": []}
+    updated = rig.client.get("/api/settings").json()
+    assert all(updated["locks"].values()) and updated["history"] == before["history"]
+    assert events == [LiveEvent("console", {"section": "persona"})] * 3
+    assert rig.client.post(
+        "/api/settings/locks/restore-default", json={"layer": "mutable"}
+    ).is_success
+    assert events == [LiveEvent("console", {"section": "persona"})] * 4
