@@ -16,7 +16,7 @@ from aureus.heartbeat.planner_navigation import ListConversations, ListPlatformC
 from aureus.heartbeat.proactive_candidates import group_target
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import AffinityBook
-from aureus.timeline import VisibilityScope
+from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, env, finish
 from tests.heartbeat.test_judging_flow import CALENDAR
 from tests.heartbeat.test_residence import Organs, running_heart, save
@@ -115,6 +115,7 @@ async def test_priority_and_unread_stay_ahead_of_conversation_affinity(tmp_path:
     [
         (True, 1, 55, False, False, "owner"),
         (True, 1, 30, False, False, "friend"),
+        (True, 2, 30, False, False, "friend"),
         (True, 4, 30, False, False, "owner"),
         (True, 1, 55, True, False, "owner"),
         (True, 1, 30, False, True, "owner"),
@@ -154,9 +155,7 @@ async def test_real_outreach_respects_reasons_gates_and_affinity(
     )
     env.people.ensure_user("Owner", [("qq", "owner")])
     env.people.meet("qq", "friend")
-    heart._last_user_contact = replace(
-        _exchange(store, "owner", owner_turns, kind="private"), trust=TrustLevel.VERIFIED_USER
-    )
+    heart._last_user_contact = _exchange(store, "owner", owner_turns, kind="private")
     friend = _exchange(store, "friend", 3, kind="private")
     group = _exchange(store, "group", 2)
     for first in (heart._last_user_contact, friend, group):
@@ -164,6 +163,16 @@ async def test_real_outreach_respects_reasons_gates_and_affinity(
     await heart.beat()
     assert not heart.is_thinking
     env.clock.advance(timedelta(minutes=90))
+    if expected == "friend" and owner_turns == 2:
+        # A stale owner address must neither suppress the eligible friend nor share owner reasons.
+        heart._last_user_contact = friend
+        rig.timeline.append(
+            "nightly_reflection",
+            "主人专属分享",
+            ActorType.ME,
+            visibility=VisibilityScope.PRIVATE,
+            metadata={"day": env.clock.now().date().isoformat()},
+        )
     if cooldown:
         key = group_target(ConversationKey.from_perception(group))
         heart._initiative._update_target(key, last_sent_at=env.clock.now())
@@ -176,3 +185,13 @@ async def test_real_outreach_respects_reasons_gates_and_affinity(
         await finish(rig)
     [sent] = [item for item in rig.sent if item.kind is MessageKind.REPLY]
     assert sent.route is not None and sent.route.recipient_id == expected
+
+    if expected == "friend":
+        [draft] = [r for r in rig.records("message") if r.metadata.get("initiative")]
+        assert draft.metadata["initiative_target"].startswith("friend:")
+        assert draft.metadata["reasons"] == ["Discuss the next event"]
+        assert not draft.metadata["to_user"]
+        assert sent.confirm_delivery
+        sent.confirm_delivery()
+        await heart.flush_channel_records()
+        assert not rig.records("proactive_shared")

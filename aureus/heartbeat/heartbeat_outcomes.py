@@ -480,7 +480,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         self._navigation.leave_idle_conversation()
         return
     permit = None
-    if unsolicited:
+    native_contact = trace.native_contact_current if trace else None
+    if unsolicited and native_contact is None:
         permit = await authorize_contact(self, target, person_id)
         if permit is None:
             rest_navigation()
@@ -617,7 +618,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
 
     def route_permitted() -> bool:
         return (
-            (permit is None or permit.current())
+            (native_contact is None or native_contact())
+            and (permit is None or permit.current())
             and (not callback or allows_subagent(self, target))
             and (residence is None or (inbox is not None and inbox.permits(residence)))
             and (target_key is None or inbox is None or inbox.allows(target_key))

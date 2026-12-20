@@ -47,6 +47,7 @@ from aureus.heartbeat.inbox_projection import (
 from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.maintainer_commands import execute_command, match_command
+from aureus.heartbeat.native_contact import guard_native_contact
 from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
@@ -743,6 +744,8 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     ):
         await release_if_unowned(item.target, generation=recheck_generation)
         return
+    if item.unsolicited:
+        job = guard_native_contact(self, job, heard.perception)
     thought_slot.start(
         self,
         self._conversation._think(job),
