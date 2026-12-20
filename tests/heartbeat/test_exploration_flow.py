@@ -23,6 +23,7 @@ from aureus.common import (
     ExplorationConfig,
     HeartbeatConfig,
     InitiativeConfig,
+    RuntimeConfig,
 )
 from aureus.common.sqlite import write_transaction
 from aureus.core.migrations import _alembic_config
@@ -211,10 +212,19 @@ async def test_lobby_resumes_after_exploration_is_recorded(
     assert env.search.calls == [("天文", 5)]
 
 
+@pytest.mark.parametrize("legacy_limit", [1, 20])
 async def test_idle_exploration_records_start_fetches_second_page_and_saves_finding(
     env: ExplorationEnv,
+    legacy_limit: int,
 ) -> None:
-    rig = env.exploring()
+    config = RuntimeConfig.model_validate(
+        {
+            "memory": {"max_results": legacy_limit},
+            "exploration": {"enabled": True},
+            "interests": {"enabled": True},
+        }
+    )
+    rig = env.exploring(config=config.exploration)
     tracker = rig.heartbeat._exploration
     await rig.heartbeat.beat()
     [started] = rig.records("exploration_started")

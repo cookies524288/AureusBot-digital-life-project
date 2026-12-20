@@ -7,12 +7,12 @@ import { runActiveRequest } from '../../lib/wait'
 import { profileTime } from './profile-data'
 import {
   categories, changeLifecycle, factHash, historyPageSize, isGuided, lifecycleHistory, lifecycleLabels,
-  readableText, readSummary, sourceKey, sourceLabel, textMemoryKey, writeMemory,
+  readableText, readSummary, removable, removalHint, sourceKey, sourceLabel, textMemoryKey, writeMemory,
   type MemorySource, type TextMemory,
 } from './text-data'
 import './text-editor.css'
 
-export type TextEditorTarget = { id: string; action: 'detail' | 'correct' | 'remove' | 'restore' }
+export type TextEditorTarget = { id: string; action: 'detail' | 'correct' | 'restore' }
 type EditorMode = TextEditorTarget['action'] | 'history'
 type Run = <Value>(operation: (signal: AbortSignal) => Promise<Value>, apply: (result: Value) => void) => void
 type Change = (message?: string) => void
@@ -33,7 +33,7 @@ function Details({ item }: { item: TextMemory }) {
   return <>
     <p className="console-text-full">{readableText(item.text, category) || '暂无正文'}</p>
     <Inline>
-      {item.is_removed && <Badge tone="warn">已移除</Badge>}
+      {item.is_removed && <Badge tone="warn">旧版停用</Badge>}
       <Badge>{item.is_enabled ? '已启用' : '已停用'}</Badge>
       <Badge tone={item.is_recallable ? 'ok' : 'neutral'}>{item.is_recallable ? '参与召回' : '未参与召回'}</Badge>
       {item.status === 'superseded' && <Badge>已更正</Badge>}
@@ -51,8 +51,8 @@ function Details({ item }: { item: TextMemory }) {
   </>
 }
 
-function DetailActions({ item, seeGraph, choose, close }: {
-  item: TextMemory; seeGraph?: (search: string) => void; choose: (mode: EditorMode) => void; close: () => void
+function DetailActions({ item, seeGraph, choose, close, remove }: {
+  item: TextMemory; seeGraph?: (search: string) => void; choose: (mode: EditorMode) => void; close: () => void; remove: () => void
 }) {
   const term = [item.actor_label, item.person_key, readableText(item.text, item.labels[0])]
     .map(value => value?.trim().split(/\s+/)[0])
@@ -67,7 +67,7 @@ function DetailActions({ item, seeGraph, choose, close }: {
     </Inline>
     <Inline gap="xs">
       {item.is_removed ? <Button variant="primary" onClick={() => choose('restore')}>恢复</Button> : <>
-        <Button onClick={() => choose('remove')}>删除</Button>
+        <Button disabled={!removable(item)} title={removalHint} onClick={remove}>永久移除</Button>
         <Button variant="primary" onClick={() => choose('correct')}>编辑</Button>
       </>}
     </Inline>
@@ -100,8 +100,8 @@ function History({ source, run, busy, changed }: { source: MemorySource; run: Ru
   </>
 }
 
-export function TextEditor({ action, item, close, changed, openGraph }: {
-  action: TextEditorTarget['action']; item: TextMemory; close: () => void; changed: Change; openGraph?: (search: string) => void
+export function TextEditor({ action, item, close, changed, openGraph, remove }: {
+  action: TextEditorTarget['action']; item: TextMemory; close: () => void; changed: Change; remove: () => void; openGraph?: (search: string) => void
 }) {
   const editFormId = useId()
   const body = useRef<HTMLDivElement>(null)
@@ -153,20 +153,20 @@ export function TextEditor({ action, item, close, changed, openGraph }: {
     })
   }
   const type = item.kind === 'summary' ? '会话总结事实' : categories[item.labels[0]]
-  const label = { correct: '编辑记忆', remove: '删除记忆', restore: '恢复记忆', history: '纠错历史', detail: `${type}详情` }[mode]
+  const label = { correct: '编辑记忆', restore: '恢复记忆', history: '纠错历史', detail: `${type}详情` }[mode]
   const nested = action === 'detail' && mode !== 'detail'
   function choose(next: EditorMode) { setError(''); setMode(next) }
   const actions = detailed && (mode === 'detail'
-    ? <DetailActions item={detailed} seeGraph={openGraph} close={close} choose={choose} />
+    ? <DetailActions item={detailed} seeGraph={openGraph} close={close} choose={choose} remove={remove} />
     : <>
       <Button disabled={busy} onClick={nested ? () => choose('detail') : close}>{nested ? '返回详情' : '取消'}</Button>
       {mode === 'correct' && <Button type="submit" form={editFormId} variant="primary"
         disabled={busy || !value.trim() || value === original}>保存</Button>}
-      {(mode === 'remove' || mode === 'restore') &&
-        <Button variant={mode === 'remove' ? 'danger' : 'primary'} disabled={busy}
+      {mode === 'restore' &&
+        <Button variant="primary" disabled={busy}
           onClick={() => run(signal => writeMemory(detailed, mode, signal), () => {
-            changed(mode === 'remove' ? '记忆已删除' : '记忆已恢复'); close()
-          })}>{mode === 'remove' ? '确认删除' : '确认恢复'}</Button>}
+            changed('已撤销旧版停用'); close()
+          })}>确认恢复</Button>}
     </>)
   return <Dialog open title={label} className="console-text-dialog" dismissible={!busy} onOpenChange={close}
     headerAction={<IconButton icon="close" label="关闭" variant="ghost" disabled={busy} onClick={close} />}
@@ -185,8 +185,8 @@ export function TextEditor({ action, item, close, changed, openGraph }: {
               <Field label="记忆正文"><Textarea ref={editor} required maxLength={20000} rows={8} value={value} disabled={busy}
                 onChange={event => setDraft(event.currentTarget.value)} /></Field>
             </form>}
-            {(mode === 'remove' || mode === 'restore') && <>
-              <p>{mode === 'remove' ? '删除后将停止召回，可在“已移除”中恢复。' : '恢复后沿用这条记忆原有的启停设置。'}</p>
+            {mode === 'restore' && <>
+              <p>恢复后沿用这条记忆原有的启停设置。</p>
               <p className="console-text-full">{original}</p>
             </>}
             {mode === 'history' && detailed.source && <History source={detailed.source} run={run} busy={busy} changed={changed} />}

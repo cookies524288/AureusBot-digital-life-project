@@ -285,6 +285,40 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ConfirmedMemory": {
+        "additionalProperties": false,
+        "description": "Identity and version from the visible text catalog.",
+        "properties": {
+          "entry_id": {
+            "exclusiveMaximum": 9.223372036854776e+18,
+            "exclusiveMinimum": 0.0,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "live",
+              "history",
+              "summary",
+              "summary_delta"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "removal_version": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Removal Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "entry_id",
+          "removal_version"
+        ],
+        "title": "ConfirmedMemory",
+        "type": "object"
+      },
       "ContentLevel": {
         "enum": [
           "knowledge",
@@ -2399,6 +2433,39 @@
           "reply_reference"
         ],
         "title": "OverviewResponse",
+        "type": "object"
+      },
+      "PermanentRemoval": {
+        "additionalProperties": false,
+        "description": "Explicit intent, selected count and original versions must all be present.",
+        "properties": {
+          "action": {
+            "const": "permanently_remove",
+            "title": "Action",
+            "type": "string"
+          },
+          "confirmed_count": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Confirmed Count",
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedMemory"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "confirmed_count",
+          "targets"
+        ],
+        "title": "PermanentRemoval",
         "type": "object"
       },
       "PlannerToolGroup": {
@@ -10990,6 +11057,48 @@
           }
         },
         "summary": "Read Operations"
+      }
+    },
+    "/api/resources/memory/permanent-removal": {
+      "post": {
+        "operationId": "permanently_remove_memory_api_resources_memory_permanent_removal_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermanentRemoval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Permanently Remove Memory Api Resources Memory Permanent Removal Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Permanently Remove Memory"
       }
     },
     "/api/resources/memory/recall-tuning/apply": {

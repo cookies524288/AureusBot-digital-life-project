@@ -1,12 +1,15 @@
 """记忆的维护者覆盖和可重建全文索引。"""
 
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from sqlite3 import Connection
 from typing import Literal
 
+from aureus.common.memory_exclusions_schema import DISABLE_LEGACY, EXCLUSIONS_SCHEMA
 from aureus.common.sqlite import write_transaction
 from aureus.memory.message_boundary import is_message_source, is_non_memory_event
+from aureus.memory.removal_operations import append_removal_operation
 from aureus.memory.sparse import keyword_conditions, ranked_matches
 
 type MemoryKind = Literal["history", "live"]
@@ -44,6 +47,14 @@ def open_edits(connection: Connection) -> None:
             )
         if (
             connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='memory_exclusions'"
+            ).fetchone()
+            is None
+        ):
+            connection.execute(EXCLUSIONS_SCHEMA)
+            connection.execute(DISABLE_LEGACY)
+        if (
+            connection.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name = 'memory_edits_fts'"
             ).fetchone()
             is None
@@ -78,6 +89,7 @@ def write_edit(
     entry_id: int,
     text: str | None,
     is_enabled: bool | None,
+    now: datetime,
 ) -> bool:
     """原子保存维护者覆盖，返回有没有找到原来索引的条目。"""
     if text is not None:
@@ -97,6 +109,13 @@ def write_edit(
     with write_transaction(db_path, operation="memory.update_resource") as connection:
         if connection.execute(target, (entry_id,)).fetchone() is None:
             return False
+        if kind == "live" and is_enabled is not None:
+            prior = connection.execute(
+                "SELECT is_enabled FROM memory_edits WHERE kind='live' AND entry_id=?",
+                (entry_id,),
+            ).fetchone()
+            if is_enabled != (prior is None or bool(prior[0])):
+                append_removal_operation(connection, not is_enabled, now, [entry_id])
         connection.execute(
             """INSERT INTO memory_edits(kind, entry_id, edited_content, is_enabled)
                VALUES (?, ?, ?, coalesce(?, 1))

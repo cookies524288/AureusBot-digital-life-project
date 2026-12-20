@@ -5,7 +5,7 @@ const endpoint = '/api/resources/memory'
 export const auditPageSize = 12
 
 export interface AuditPage<Item> { enabled: boolean; items: Item[]; total: number; next_offset: number | null }
-export interface RemovalRecord { kind: 'remove' | 'restore'; changed: number; occurred_at: string }
+export interface RemovalRecord { kind: 'remove' | 'restore' | 'permanent'; changed: number; occurred_at: string }
 
 export const eventNames = {
   profile_created: '画像创建', profile_updated: '画像更新', profile_snapshot: '画像快照',

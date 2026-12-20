@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { Badge, Button, IconButton, ScrollEdge, SearchField, Select, Switch } from '../../ui'
+import { Badge, Button, ConfirmDialog, IconButton, ScrollEdge, SearchField, Select, Switch } from '../../ui'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
@@ -11,7 +11,7 @@ import { Pager } from '../../ui/Pager'
 import { profileTime } from './profile-data'
 import { TextEditor, type TextEditorTarget } from './text-editor'
 import {
-  browseText, categories, factHash, memoryId, readableText, recallScopes, sourceLabel, textCatalogKey, textMemoryKey,
+  browseText, categories, factHash, memoryId, permanentlyRemove, readableText, removable, removalHint, recallScopes, sourceLabel, textCatalogKey, textMemoryKey,
   textPageSize, writeMemory,
   type TextMemory, type TextSelection,
 } from './text-data'
@@ -31,12 +31,17 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
   const [draft, setDraft] = useState('')
   const [selection, setSelection] = useState(initialSelection)
   const [target, setTarget] = useState<TextEditorTarget>()
+  const [checked, setChecked] = useState<TextMemory[]>([])
+  const [confirmation, setConfirmation] = useState<TextMemory[]>([])
   const [receipt, setReceipt] = useState('')
   const queryKey = [...textCatalogKey, selection] as const
   const result = useQuery({ queryKey, queryFn: ({ signal }) => browseText(selection, signal) })
   const denied = result.error instanceof ApiError && [401, 403, 409].includes(result.error.status)
   const data = denied ? undefined : result.data
   const items = data?.items ?? []
+  const visible = (item: TextMemory) => items.some(row =>
+    memoryId(row) === memoryId(item) && row.removal_version === item.removal_version)
+  const selected = checked.filter(visible)
   const current = target && items.find(item => memoryId(item) === target.id)
   const pages = Math.ceil((data?.total ?? 0) / textPageSize)
   const pendingSearch = draft.trim() !== selection.search
@@ -49,6 +54,8 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
   useEffect(() => {
     if (!denied) return
     setTarget(undefined)
+    setChecked([])
+    setConfirmation([])
     const active = client.getQueryCache().find({ queryKey, exact: true })
     client.removeQueries({ queryKey: textMemoryKey, predicate: query => query !== active })
     active?.setState({ data: undefined, dataUpdatedAt: 0 })
@@ -60,6 +67,8 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
 
   function select(next: TextSelection) {
     setTarget(undefined)
+    setChecked([])
+    setConfirmation([])
     setReceipt('')
     if (list.current) list.current.scrollTop = 0
     if (Object.keys(next).every(key => next[key as keyof TextSelection] === selection[key as keyof TextSelection])) {
@@ -72,6 +81,7 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
   }
 
   async function changed(message?: string) {
+    setChecked([])
     if (message) setReceipt(message)
     await Promise.all([
       client.invalidateQueries({ queryKey: textMemoryKey }),
@@ -101,6 +111,9 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
           variant={selection.scope === scope ? 'primary' : 'ghost'} aria-pressed={selection.scope === scope}
           onClick={() => search({ scope: scope as TextSelection['scope'] })}>{label}</Button>)}
       </div>
+      {selected.length > 0 && <Button title={removalHint} onClick={() => setConfirmation(selected)}>
+        永久移除所选 {selected.length} 条
+      </Button>}
       <div className="console-text-counts" role="status">
         {pendingSearch && <span className="console-text-pending" title={selection.search}>
           {selection.search ? `仍显示“${selection.search}”的结果` : '关键词尚未查询'}
@@ -123,10 +136,16 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
       {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
       {data?.enabled && !data.total && <EmptyState
         title={selection.scope === 'removed' && !selection.search && !selection.category
-          ? '没有已移除的文字记忆' : '没有符合条件的文字记忆'}
+          ? '没有旧版停用的文字记忆' : '没有符合条件的文字记忆'}
         description={filtered ? '调整筛选条件，或重置后重新查看。' : '可以查看全部记忆，或先在私聊里聊几句。'}
       />}
-      {items.map(item => <TextCard key={memoryId(item)} item={item} changed={changed} open={action => {
+      {items.map(item => <TextCard key={memoryId(item)} item={item} changed={changed}
+        checked={selected.some(row => memoryId(row) === memoryId(item))} remove={() => setConfirmation([item])}
+        check={value => setChecked(previous => {
+          const others = previous.filter(row => visible(row) && memoryId(row) !== memoryId(item))
+          return value ? [...others, item] : others
+        })}
+        open={action => {
         setReceipt(''); setTarget({ id: memoryId(item), action })
       }} />)}
     </div></ScrollEdge>
@@ -139,11 +158,40 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
       onPageChange={page => select({ ...selection, page: page - 1 })}
     />}</div>
     {!denied && current && target && <TextEditor key={target.id} action={target.action} item={current} openGraph={openGraph}
+      remove={() => { setTarget(undefined); setConfirmation([current]) }}
       close={() => setTarget(undefined)} changed={changed} />}
+    {confirmation.length > 0 && !denied && <RemovalDialog items={confirmation}
+      stale={!confirmation.every(visible)} close={() => setConfirmation([])} changed={message => {
+        if (message) client.removeQueries({ queryKey: textMemoryKey, type: 'inactive' })
+        return changed(message)
+      }} />}
   </section>
 }
 
-function TextCard({ item, open, changed }: {
+function RemovalDialog({ items, stale, close, changed }: {
+  items: TextMemory[]; stale: boolean; close: () => void; changed: (message?: string) => Promise<void>
+}) {
+  const mutation = useMutation({
+    mutationFn: () => permanentlyRemove(items, new AbortController().signal),
+    onSuccess: async () => { close(); await changed('已永久移除所选 ' + items.length + ' 条记忆') },
+    onError: () => changed(),
+  })
+  const label = '永久移除 ' + items.length + ' 条记忆'
+  return <ConfirmDialog open danger title={label} confirmLabel={stale ? '返回核对' : '确认' + label}
+    pending={mutation.isPending} onConfirm={() => stale ? close() : mutation.mutate()} onCancel={close}
+    message={stale ? <p role="alert">所选记忆已变化，请重新核对。</p> : <>
+      <p>{removalHint}</p>
+      <p>保留原始聊天、时间线和操作记录。同一来源不会重新生成这些记忆。</p>
+      {items.some(item => item.kind === 'summary') && <p>包含所选事实的会话摘要也将移除，其他事实保留。</p>}
+      <ol className="console-text-selection">{items.map(item => <li key={memoryId(item)}>
+        {categories[item.labels[0]]} · {readableText(item.text, item.labels[0]) || sourceLabel(item.source)}
+      </li>)}</ol>
+      {mutation.error && <p role="alert">{mutation.error.message}</p>}
+    </>} />
+}
+
+function TextCard({ item, open, changed, checked, check, remove }: {
+  checked: boolean; check: (value: boolean) => void; remove: () => void
   item: TextMemory; open: (action: TextEditorTarget['action']) => void; changed: (message?: string) => Promise<void>
 }) {
   const toggle = useMutation({
@@ -157,7 +205,7 @@ function TextCard({ item, open, changed }: {
   const actor = fact && factHash(item.actor_label?.trim()) ? null : item.actor_label
   const summary = readableText(item.text, category) || (fact && item.status === 'superseded' ? '已更正的事实' : '暂无正文')
   const source = item.source?.instance ?? '本地经历'
-  const status = item.is_removed ? '已移除' : !item.is_enabled ? '已停用' : !item.is_recallable ? '未参与召回' : ''
+  const status = item.is_removed ? '旧版停用' : !item.is_enabled ? '已停用' : !item.is_recallable ? '未参与召回' : ''
   return <article className="ui-card console-text-card" data-memory-id={memoryId(item)}>
     <button className="ui-nav-item console-text-read" type="button" aria-haspopup="dialog"
       disabled={toggle.isPending} onClick={() => open('detail')}>
@@ -172,10 +220,15 @@ function TextCard({ item, open, changed }: {
     </button>
     <div className="console-text-card-actions">
       {item.is_removed ? <Button size="sm" onClick={() => open('restore')}>恢复</Button> : <>
-        <Switch aria-label="启用记忆" title={item.is_enabled ? '停用记忆' : '启用记忆'}
-          checked={item.is_enabled} disabled={toggle.isPending} onChange={() => toggle.mutate()} />
+        <Button size="sm" variant={checked ? 'primary' : 'ghost'} title="选择此记忆，核对后批量永久移除"
+          aria-pressed={checked} disabled={!removable(item) || toggle.isPending} onClick={() => check(!checked)}>
+          {checked ? '已选' : '选择'}
+        </Button>
+        <span title={item.is_enabled ? '停用召回，保留正文，可随时恢复' : '恢复召回，重新使用这条记忆'}>
+          <Switch aria-label="启用记忆" checked={item.is_enabled} disabled={toggle.isPending} onChange={() => toggle.mutate()} />
+        </span>
         <IconButton size="sm" label="编辑记忆" icon="edit" disabled={toggle.isPending} onClick={() => open('correct')} />
-        <IconButton size="sm" label="删除记忆" icon="trash" disabled={toggle.isPending} onClick={() => open('remove')} />
+        <IconButton size="sm" label="永久移除记忆" title={removalHint} icon="trash" disabled={toggle.isPending || !removable(item)} onClick={remove} />
       </>}
     </div>
     {toggle.error && <p role="alert">{toggle.error.message}</p>}

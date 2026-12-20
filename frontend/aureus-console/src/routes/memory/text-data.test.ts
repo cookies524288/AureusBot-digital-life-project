@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
 import {
-  browseText, changeLifecycle, displayText, isGuided, previewLifecycle, readSummary, setTextRemoved,
+  permanentlyRemove, browseText, changeLifecycle, displayText, isGuided, previewLifecycle, readSummary, setTextRemoved,
   readableText, sourceKey, updateText, writeMemory, categories, type MemorySource, type TextMemory,
 } from './text-data'
 
@@ -75,7 +75,7 @@ test('展示去来源前缀但不篡改原文；事实、关系、情景和会�
 })
 
 
-test('三类卡片通过现有写入接口编辑启停和删除', async () => {
+test('旧版移除仍走可逆接口', async () => {
   const fetch = transport()
   const signal = new AbortController().signal
   expect(Object.keys(categories)).toEqual(['paragraphs', 'episodes', 'fact_claims'])
@@ -88,6 +88,25 @@ test('三类卡片通过现有写入接口编辑启停和删除', async () => {
   await writeMemory(fact, 'correct', signal, '已修订事实')
   expect(fetch.mock.calls.at(-2)![0]).toBe('/api/resources/memory/maintenance/preview')
   expect(fetch.mock.lastCall![0]).toBe('/api/resources/memory/maintenance/plan/apply')
+})
+
+test('永久移除使用单独的请求，核对数量与版本，不降级调用旧接口', async () => {
+  const fetch = transport()
+  const signal = new AbortController().signal
+  await expect(permanentlyRemove([item], signal)).rejects.toThrow('重新核对')
+  const versioned = { ...item, removal_version: 'a'.repeat(64) }
+  await expect(permanentlyRemove([{ ...versioned, is_protected: true }], signal)).rejects.toThrow('重新核对')
+  expect(fetch).not.toHaveBeenCalled()
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({changed: 2})))
+  await permanentlyRemove([versioned, { ...versioned, entry_id: 8 }], signal)
+  expect(fetch.mock.lastCall![0]).toBe('/api/resources/memory/permanent-removal')
+  expect(fetch.mock.lastCall![1].method).toBe('POST')
+  expect(JSON.parse(fetch.mock.lastCall![1].body)).toEqual({
+    action: 'permanently_remove', confirmed_count: 2,
+    targets: [7, 8].map(entry_id => ({ kind: 'history', entry_id, removal_version: versioned.removal_version })),
+  })
+  await expect(permanentlyRemove([versioned], signal)).rejects.toThrow('移除数量不符')
+  expect(fetch).toHaveBeenCalledTimes(2)
 })
 
 test('运行时段落走生命周期维护', async () => {

@@ -173,8 +173,6 @@ def test_memory_diary_defaults_and_example(
     [
         ("memory", "enabled", "1"),
         ("memory", "recall_enabled", '"true"'),
-        ("memory", "max_results", "0"),
-        ("memory", "max_results", "21"),
         ("memory", "index_batch", "0"),
         ("memory", "index_batch", "5001"),
         ("memory", "index_batch", "true"),
@@ -208,7 +206,7 @@ def test_memory_and_diary_switches_are_independent(tmp_path: Path) -> None:
 def test_memory_config_defaults() -> None:
     memory = MemoryConfig()
     assert memory.max_recall_chars == 4000
-    assert memory.max_results == 6
+    assert "max_results" not in memory.model_dump()
     assert memory.heuristic_max_results == 5
     assert memory.query_default_limit == 8
     assert PeopleConfig().history_in_reply_limit == 5
@@ -217,7 +215,6 @@ def test_memory_config_defaults() -> None:
 @pytest.mark.parametrize(
     ("section", "field"),
     [
-        ("memory", "max_results"),
         ("memory", "heuristic_max_results"),
         ("memory", "query_default_limit"),
         ("people", "history_in_reply_limit"),
@@ -232,12 +229,17 @@ def test_memory_limit_bounds_are_validated(
     assert field in error_message_of(paths)
 
 
-def test_saved_max_results_still_wins(tmp_path: Path) -> None:
-    """旧配置里显式的 max_results 继续生效，其余两项采用新默认值（D118）。"""
+@pytest.mark.parametrize("limit", [1, 20])
+def test_retired_memory_options_leave_other_limits_unchanged(tmp_path: Path, limit: int) -> None:
     paths = AureusPaths(tmp_path)
-    write_runtime_config(paths, "[memory]\nmax_results = 9\n")
+    write_runtime_config(
+        paths, f"[memory]\nmax_results = {limit}\nremoval_operations_enabled = false\n"
+    )
+    before = paths.runtime_config_file.read_bytes()
     memory = load_runtime_config(paths).memory
-    assert memory.max_results == 9
+    assert memory == MemoryConfig()
+    assert "removal_operations_enabled" not in memory.model_dump()
+    assert paths.runtime_config_file.read_bytes() == before
     assert (memory.heuristic_max_results, memory.query_default_limit) == (5, 8)
 
 

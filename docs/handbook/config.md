@@ -653,13 +653,11 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.knowledge_vector_backfill_batch` | `integer` | `32` | minimum=1, maximum=200 | Hidden / Restart | — |
 | `memory.knowledge_vector_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `memory.max_recall_chars` | `integer` | `4000` | minimum=100, maximum=20000 | Editable / Restart | Multi-Query Retrieval Character Limit Planner shares this character limit across multiple memory queries (100–20,000). Automatic recall has a separate limit of 900 characters or this setting, whichever is smaller. Both modes keep only complete entries that fit. |
-| `memory.max_results` | `integer` | `6` | minimum=1, maximum=20 | Editable / Restart | Memory Retrieval Limit Maximum number of relevant memories retrieved at once. |
 | `memory.query_default_limit` | `integer` | `8` | minimum=1, maximum=20 | Editable / Restart | Default Query-Tool Result Count Default result count when Planner queries memory without specifying a count; range 1–20. |
 | `memory.recall_enabled` | `boolean` | `true` | — | Editable / Restart | Memory retrieval for replies Whether to search for relevant old memories before replying. |
 | `memory.recall_feedback_enabled` | `boolean` | `true` | — | Editable / Restart | Manual recall feedback Rate the memory basis for a delivered reply. Marking it useful raises its future ranking; marking it not useful lowers the ranking. |
 | `memory.reinforcement_enabled` | `boolean` | `true` | — | Editable / Restart | Long-Term Memory Decay and Reinforcement A long-term memory counts as recalled when it actually enters Planner's input, even if there is no reply this round. Recollection resets its timer and slows decay. |
 | `memory.reinforcement_max_half_life_days` | `number` | `180.0` | minimum=30.0, maximum=730.0 | Editable / Restart | Maximum Half-Life After Reinforcement (Days) Each recollection adds half the base duration to the half-life, up to this configured number of days. Depends on `memory.reinforcement_enabled`. |
-| `memory.removal_operations_enabled` | `boolean` | `true` | — | Editable / Restart | Allow Reversible Removal of Memory Material Whether removal and restoration operations are available for memory material; this does not delete original records. |
 | `memory.rerank_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `memory.rrf_graph_weight` | `number` | `0.15` | minimum=0, maximum=1 | Hidden / Restart | — |
 | `memory.rrf_k` | `integer` | `60` | minimum=1, maximum=200 | Hidden / Restart | — |

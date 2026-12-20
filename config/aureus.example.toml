@@ -664,9 +664,6 @@ config_version = 1
 # heuristic_recall_enabled = true  # 规划前按本轮回忆提示词检索，与防抖并行
 # graph_recall_enabled = true  # 将已发布迁移图中的有向关系作为内部回复材料
 # recall_feedback_enabled = true    # 人工评价已投递回复的召回依据，按有用/无用调整排序
-# removal_operations_enabled = true # 记录本地文字记忆的移除和恢复；不影响批量维护
-# 普通检索与融合后的最终条数，1～20。
-# max_results = 6
 # Memories and facts share this automatic recall limit (1–20). Brief profiles count separately.
 # heuristic_max_results = 5
 # 当前会话已认识人物的画像条数，0～5；0 关闭。

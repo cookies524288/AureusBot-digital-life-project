@@ -131,6 +131,8 @@ HIDDEN_CONFIG = frozenset(
         "persona_growth.organ",
         "language.learning_enabled",
         "memory.heuristic_fact_max_results",
+        "memory.removal_operations_enabled",
+        "memory.max_results",
     }
 )
 NO_DEFAULT_CONFIG = frozenset({"exploration.search_endpoint"})

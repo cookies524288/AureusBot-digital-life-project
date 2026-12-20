@@ -228,7 +228,8 @@ def _source_is_memory(conn: sqlite3.Connection, reference: str) -> bool:
     if prefix == "timeline" and separator:
         return (
             conn.execute(
-                "SELECT 1 FROM timeline WHERE id = ? "
+                "SELECT 1 FROM timeline WHERE id = ? AND NOT EXISTS ("
+                "SELECT 1 FROM memory_exclusions WHERE kind='live' AND entry_id=timeline.id) "
                 f"AND NOT ({is_non_memory_event('event_type')})",
                 (identifier,),
             ).fetchone()

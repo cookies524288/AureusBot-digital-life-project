@@ -17,6 +17,7 @@ interface MemoryState { is_enabled: boolean; is_removed: boolean; is_frozen?: bo
 export interface TextMemory extends MemoryState {
   kind: 'history' | 'live' | 'summary' | 'summary_delta'
   entry_id: number
+  removal_version?: string
   labels: [Category]
   text: string
   original_text?: string | null
@@ -29,12 +30,12 @@ export interface TextMemory extends MemoryState {
   is_recallable: boolean
 }
 
-export const recallScopes = { enabled: '参与召回', disabled: '未参与召回', all: '全部', removed: '已移除' } as const
+export const recallScopes = { enabled: '参与召回', disabled: '未参与召回', all: '全部', removed: '旧版停用' } as const
 export interface TextSelection { search: string; category: Category | ''; scope: keyof typeof recallScopes; page: number }
 interface TextPage { enabled: boolean; items: TextMemory[]; total: number; counts: Partial<Record<Category, number>>; next_offset: number | null }
 export const lifecycleLabels = {
   correct: '修正正文', enable: '恢复召回', disable: '停用召回', freeze: '冻结关系',
-  unfreeze: '解除冻结', protect: '保护关系', unprotect: '解除保护', remove: '移除', restore: '恢复',
+  unfreeze: '解除冻结', protect: '保护关系', unprotect: '解除保护', remove: '旧版停用', restore: '撤销旧版停用',
 } as const
 export type LifecycleAction = keyof typeof lifecycleLabels
 export interface LifecyclePlan {
@@ -95,6 +96,21 @@ export function setTextRemoved(items: TextMemory[], removed: boolean, signal: Ab
   return apiData<{ changed: number }>(`${root}/batch`, {
     ...jsonPost({ targets: items.map(ordinaryTarget), removed }), method: 'PATCH', signal,
   })
+}
+
+export const removalHint = '永久移除正文、编辑记录和检索副本，无法恢复。只想停止召回，请使用停用开关。'
+
+export function removable(item: TextMemory) {
+  return !!item.removal_version && !item.is_frozen && !item.is_protected && (item.kind !== 'summary' || item.status === 'active')
+}
+
+export async function permanentlyRemove(items: TextMemory[], signal: AbortSignal) {
+  if (!items.length || !items.every(removable)) throw new Error('请刷新后重新核对所选记忆。')
+  const targets = items.map(item => ({ ...ordinaryTarget(item), removal_version: item.removal_version }))
+  const result = await apiData<{ changed: number }>(root + '/permanent-removal', {
+    ...jsonPost({ action: 'permanently_remove', confirmed_count: targets.length, targets }), signal,
+  })
+  if (result.changed !== targets.length) throw new Error('移除数量不符，请刷新核对。')
 }
 
 export function previewLifecycle(source: MemorySource, action: LifecycleAction, text: string | undefined, signal: AbortSignal) {

@@ -55,11 +55,12 @@ from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError
 from aureus.web.emoji_package_api import register_emoji_package_routes
 from aureus.web.emoji_requests import EmojiReplacementConfirm, EmojiReviewUpdate, EmojiUpdate
+from aureus.web.memory_removal_api import MAX_BATCH, register_permanent_removal
 from aureus.web.picture_api import register_picture_routes
 from aureus.web.request_timing import request_stage
 
 DEFAULT_SIZE = 30
-MAX_SIZE = 100
+MAX_SIZE = MAX_BATCH
 _ATTACHMENT = re.compile(r"attachments/([a-f0-9]{64})")
 _REPLACEMENT_TTL = 300
 _REPLACEMENT_SUGGESTION_LIMIT = 30
@@ -191,6 +192,7 @@ def register_resource_routes(
     """
     review_clock = clock if clock is not None else SystemClock()
     register_emoji_package_routes(app, require_ready, same_origin, emojis)
+    register_permanent_removal(app, require_ready, memory, same_origin, can_show_summary, on_change)
     replacement_key = token_bytes(32)
 
     def replacement_token(
@@ -721,7 +723,7 @@ def register_resource_routes(
         limit: Annotated[int, Query(ge=1, le=MAX_SIZE)] = DEFAULT_SIZE,
     ) -> dict[str, Any]:
         if removed and kind != "all":
-            raise HTTPException(422, "请在统一文字记忆目录查看已移除项。")
+            raise HTTPException(422, "请在统一文字记忆目录查看旧版停用项。")
         if kind == "all":
             try:
                 rows, total, counts = (

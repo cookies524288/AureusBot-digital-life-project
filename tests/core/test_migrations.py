@@ -1710,6 +1710,8 @@ def test_open_core_upgrades_historical_memory_edits_without_losing_row(
                 "SELECT " + ", ".join(columns) + " FROM memory_edits"
             ).fetchone()
             actual_row = dict(zip(columns, values, strict=True))
+        if expected_row.get("is_removed"):
+            expected_row.update(is_enabled=0, is_removed=0)
         assert all(actual_row[name] == value for name, value in expected_row.items()), layout_name
         assert all(
             actual_row[name] == 0
@@ -2331,3 +2333,26 @@ def test_vital_signs_migration_keeps_older_body_samples(
             "SELECT fatigue_level, night, focus, inbox_count, social_battery, circadian_vitality,"
             " global_boredom FROM body_samples"
         ).fetchone() == (0.5, 1, "合成记录", 2, None, None, None)
+
+
+def test_memory_exclusions_upgrade_without_losing_old_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.upgrade(config, "0028_owner_grants")
+    with closing(_database(paths)) as conn, conn:
+        conn.executemany(
+            "INSERT INTO memory_edits(kind,entry_id,edited_content,is_removed) VALUES (?,9,?,1)",
+            [(kind, kind + " synthetic edit") for kind in ("summary", "summary_delta", "live")],
+        )
+    command.upgrade(config, "0029_memory_exclusions")
+    with closing(_database(paths)) as conn:
+        assert conn.execute("SELECT count(*) FROM memory_exclusions").fetchone() == (0,)
+        assert conn.execute(
+            "SELECT edited_content,is_enabled,is_removed FROM memory_edits ORDER BY kind"
+        ).fetchall() == [
+            (kind + " synthetic edit", 0, 0) for kind in ("live", "summary", "summary_delta")
+        ]

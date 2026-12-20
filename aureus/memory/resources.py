@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -269,7 +270,33 @@ def _text_resource(
             "text": text,
             "original_text": original,
         }
+    revision = connection.execute(
+        "SELECT revision FROM memory_edits WHERE kind=? AND entry_id=?", (row["kind"], entry_id)
+    ).fetchone()
+    parent = None
+    if row["kind"] == "summary":
+        # A fact confirmation also authorizes clearing its dependent paragraph.
+        parent = connection.execute(
+            """SELECT d.id, d.summary, e.revision
+               FROM memory_summary_facts f JOIN memory_summary_deltas d ON d.id=f.delta_id
+               LEFT JOIN memory_edits e ON e.kind='summary_delta' AND e.entry_id=d.id
+               WHERE f.id=?""",
+            (entry_id,),
+        ).fetchone()
+    version = sha256(
+        json.dumps(
+            [
+                dict(row),
+                resource,
+                revision[0] if revision else None,
+                tuple(parent) if parent else None,
+            ],
+            default=str,
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
     return resource | {
+        "removal_version": version,
         "kind": row["kind"],
         "entry_id": entry_id,
         "labels": [row["category"]],
@@ -284,8 +311,6 @@ def set_resources_removed(
     targets: Sequence[tuple[MemoryKind, int]],
     removed: bool,
     now: datetime,
-    *,
-    record_operation: bool,
 ) -> bool:
     """仅更改找到且仍在预期列表中的条目；选中内容已变化则整批不写。"""
     if not targets or len(set(targets)) != len(targets):
@@ -319,8 +344,40 @@ def set_resources_removed(
                    revision = revision + 1""",
             [(kind, entry_id, removed) for kind, entry_id in targets],
         )
-        if record_operation:
-            append_removal_operation(
-                connection, removed, now, [row[0] for row in matched if row[0] is not None]
-            )
+        append_removal_operation(
+            connection, removed, now, [row[0] for row in matched if row[0] is not None]
+        )
     return True
+
+
+def confirmed_resource(
+    conn: sqlite3.Connection,
+    kind: str,
+    entry_id: int,
+    version: str,
+    now: datetime,
+    access: tuple[ScopeCheck, EvidenceCheck] | None,
+) -> sqlite3.Row | None:
+    """Recheck the displayed record, permissions and protection inside the write lock."""
+    row = conn.execute(
+        _TEXT_CATALOG
+        + """
+        SELECT * FROM catalog
+        WHERE kind=:kind AND entry_id=:entry AND category IN ('paragraphs','fact_claims','episodes')
+          AND (kind!='live' OR original_id IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM memory_lifecycle_relations flags
+              WHERE flags.source_key = catalog.source_key
+              AND (flags.is_frozen OR flags.is_protected))
+        """,
+        {
+            "kind": kind,
+            "entry": entry_id,
+            "now": now.timestamp(),
+            "paragraphs": json.dumps([entry_id]) if kind == "summary_delta" else "[]",
+            "summaries": json.dumps([[entry_id, "active"]]) if kind == "summary" else "[]",
+        },
+    ).fetchone()
+    if row is None:
+        return None
+    item = _text_resource(conn, row, access)
+    return row if item and item["removal_version"] == version else None

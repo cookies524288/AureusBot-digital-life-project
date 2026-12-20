@@ -1045,8 +1045,9 @@ async def test_legacy_planning_switch_does_not_skip_recall(env: MemoryEnv) -> No
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tables", [("paragraphs",), ("fact_claims",), ("episodes", "fact_claims")])
+@pytest.mark.parametrize("legacy_limit", [1, 20])
 async def test_automatic_recall_shares_five_slots_by_default(
-    env: MemoryEnv, tables: tuple[str, ...]
+    env: MemoryEnv, legacy_limit: int, tables: tuple[str, ...]
 ) -> None:
     env.organs.keywords = None
     records = [
@@ -1058,7 +1059,7 @@ async def test_automatic_recall_shares_five_slots_by_default(
         for i in range(7)
     ]
     env.index.publish(records)
-    await env.exchange(env.build(MemoryConfig()))
+    await env.exchange(env.build(MemoryConfig.model_validate({"max_results": legacy_limit})))
     [(_, _, limit)] = env.index.searches
     assert limit == 5 * 3
     plan, reply = map(dialogue_text, env.organs.requests)
@@ -1216,8 +1217,15 @@ async def test_heartbeat_impression_prefetch_gates_actual_recall(
 
 
 @pytest.mark.asyncio
-async def test_query_tool_defaults_to_eight_hits(env: MemoryEnv) -> None:
-    await env.exchange(env.build())
+@pytest.mark.parametrize("legacy_limit", [1, 20])
+async def test_query_tool_defaults_to_eight_hits(env: MemoryEnv, legacy_limit: int) -> None:
+    await env.exchange(
+        env.build(
+            MemoryConfig.model_validate(
+                {"max_results": legacy_limit, "heuristic_recall_enabled": False}
+            )
+        )
+    )
     [(_, _, limit)] = env.index.searches
     assert limit == 8 * 3
     [query] = [tool for tool in env.organs.requests[0].tools if tool.name == "query_memory"]
@@ -1231,9 +1239,18 @@ async def test_query_tool_defaults_to_eight_hits(env: MemoryEnv) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("limit", [2, 0, 21])
-async def test_query_tool_respects_explicit_limit(env: MemoryEnv, limit: int) -> None:
+@pytest.mark.parametrize("legacy_limit", [1, 20])
+async def test_query_tool_respects_explicit_limit(
+    env: MemoryEnv, legacy_limit: int, limit: int
+) -> None:
     env.organs.limit = limit
-    await env.exchange(env.build())
+    await env.exchange(
+        env.build(
+            MemoryConfig.model_validate(
+                {"max_results": legacy_limit, "heuristic_recall_enabled": False}
+            )
+        )
+    )
     if 1 <= limit <= 20:
         [(_, _, actual)] = env.index.searches
         assert actual == limit * 3
@@ -1435,8 +1452,9 @@ async def test_group_speaker_brief_and_topic_survive_scrolling(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("legacy_limit", [1, 20])
 async def test_people_history_keeps_five_hits(
-    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+    env: MemoryEnv, legacy_limit: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     limits: list[int | None] = []
 
@@ -1446,7 +1464,7 @@ async def test_people_history_keeps_five_hits(
 
     monkeypatch.setattr(env.people, "history_for", spy)
     env.organs.keywords = None
-    await env.exchange(env.build(MemoryConfig(max_results=9)))
+    await env.exchange(env.build(MemoryConfig.model_validate({"max_results": legacy_limit})))
     assert limits == [5]
 
 
@@ -1604,7 +1622,8 @@ async def test_index_switch_and_failure_stop_without_disabling_search(
 
 
 @pytest.mark.asyncio
-async def test_rrf_fusion_and_optional_reranker_ordering(env: MemoryEnv) -> None:
+@pytest.mark.parametrize("legacy_limit", [1, 20])
+async def test_rrf_fusion_and_optional_reranker_ordering(env: MemoryEnv, legacy_limit: int) -> None:
     def source(key: str) -> MemorySource:
         return MemorySource("synthetic", "memory", "paragraphs", (key,))
 
@@ -1614,7 +1633,11 @@ async def test_rrf_fusion_and_optional_reranker_ordering(env: MemoryEnv) -> None
             HistoricalMemory(source("second"), "上个月绘制合成星图"),
         ]
     )
-    rig = env.build()
+    rig = env.build(
+        MemoryConfig.model_validate(
+            {"max_results": legacy_limit, "heuristic_recall_enabled": False}
+        )
+    )
     conversation = rig._conversation
 
     async def search() -> list[MemoryHit] | None:

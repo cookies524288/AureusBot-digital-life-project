@@ -219,9 +219,15 @@ def put_history_record(conn: sqlite3.Connection, record: HistoricalMemory) -> in
     result = conn.execute(
         """
         INSERT INTO memory_history (
-            source_key, content, actor_label, person_key, recorded_at, time_precision,
+            id, source_key, content, actor_label, person_key, recorded_at, time_precision,
             status, valid_from, valid_to, evidence, received_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) SELECT max(coalesce((SELECT max(id) FROM memory_history),0),
+                     coalesce((SELECT max(entry_id) FROM memory_exclusions
+                               WHERE kind='history'),0))+1,
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM memory_exclusions WHERE kind='history' AND source_key=?
+          )
         ON CONFLICT(source_key) DO UPDATE SET
             (content, actor_label, person_key, recorded_at, time_precision,
              status, valid_from, valid_to, evidence, received_at) =
@@ -248,6 +254,7 @@ def put_history_record(conn: sqlite3.Connection, record: HistoricalMemory) -> in
             _epoch(record.valid_to),
             json.dumps([asdict(item) for item in record.evidence], ensure_ascii=False),
             _epoch(record.received_at),
+            record.source.encode(),
         ),
     )
     return result.rowcount

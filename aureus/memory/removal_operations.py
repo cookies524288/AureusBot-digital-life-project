@@ -14,7 +14,9 @@ from aureus.timeline import VisibilityScope
 
 _VISIBLE_OPERATIONS = """
     WITH visible_operations AS (
-        SELECT operation.id, operation.removed, operation.occurred_at, count(*) AS changed
+        SELECT operation.id, operation.removed, operation.occurred_at, count(*) AS changed,
+          EXISTS (SELECT 1 FROM memory_exclusions e WHERE e.kind='live'
+            AND e.entry_id=target.value AND e.operation_id=operation.id) AS permanent
         FROM memory_removal_operations operation
         JOIN json_each(operation.record_ids) target
         JOIN timeline original ON original.id = target.value
@@ -28,7 +30,7 @@ _VISIBLE_OPERATIONS = """
 class MemoryRemovalOperation:
     """一次批量操作在指定可见范围内的摘要。"""
 
-    kind: Literal["remove", "restore"]
+    kind: Literal["remove", "restore", "permanent"]
     occurred_at: datetime
     changed: int
 
@@ -47,14 +49,15 @@ def open_removal_operations(connection: sqlite3.Connection) -> None:
 
 def append_removal_operation(
     connection: sqlite3.Connection, removed: bool, now: datetime, record_ids: Sequence[int]
-) -> None:
+) -> int | None:
     """随维护标记一起提交；仅为可关联原件的本地成员保存定位键。"""
     if record_ids:
-        connection.execute(
+        return connection.execute(
             "INSERT INTO memory_removal_operations(removed, occurred_at, record_ids) "
             "VALUES (?, ?, ?)",
             (removed, now.timestamp(), json.dumps(record_ids)),
-        )
+        ).lastrowid
+    return None
 
 
 def browse_removal_operations(
@@ -70,13 +73,15 @@ def browse_removal_operations(
         ).fetchone()[0]
         rows = conn.execute(
             _VISIBLE_OPERATIONS
-            + "SELECT removed, occurred_at, changed FROM visible_operations "
+            + "SELECT removed, occurred_at, changed, permanent FROM visible_operations "
             + "ORDER BY occurred_at DESC, id DESC LIMIT :limit OFFSET :offset",
             params,
         )
         return [
             MemoryRemovalOperation(
-                "remove" if removed else "restore", datetime.fromtimestamp(stamp, UTC), changed
+                "permanent" if permanent else "remove" if removed else "restore",
+                datetime.fromtimestamp(stamp, UTC),
+                changed,
             )
-            for removed, stamp, changed in rows
+            for removed, stamp, changed, permanent in rows
         ], total

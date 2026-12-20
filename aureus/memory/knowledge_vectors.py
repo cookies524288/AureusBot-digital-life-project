@@ -99,6 +99,35 @@ def store_vectors(
     dimension = len(vectors[0])
     if any(len(vector) != dimension for vector in vectors):
         raise ValueError("知识向量的维度不一致")
+
+    def current(item: KnowledgeItem) -> bool:
+        # A background embedding may finish after the source was permanently removed.
+        if item.kind == "candidate":
+            return (
+                connection.execute(
+                    "SELECT 1 FROM memory_candidates WHERE fingerprint=?", item.memory.source.key
+                ).fetchone()
+                is not None
+            )
+        if item.kind in ("summary", "fact"):
+            return (
+                connection.execute(
+                    "SELECT 1 FROM memory_exclusions WHERE kind=? AND entry_id=?",
+                    (
+                        "summary" if item.kind == "fact" else "summary_delta",
+                        *item.memory.source.key,
+                    ),
+                ).fetchone()
+                is None
+            )
+        return (
+            item.kind != "history"
+            or connection.execute(
+                "SELECT 1 FROM memory_exclusions WHERE kind='history' AND source_key=?", (item.key,)
+            ).fetchone()
+            is None
+        )
+
     connection.executemany(
         """INSERT INTO memory_knowledge_vectors VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(embedding_space, item_kind, item_key) DO UPDATE SET
@@ -114,6 +143,7 @@ def store_vectors(
                 updated_at,
             )
             for item, v in zip(items, vectors, strict=True)
+            if current(item)
         ),
     )
 

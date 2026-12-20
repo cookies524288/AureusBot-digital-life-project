@@ -40,6 +40,7 @@
 }
 .console-text-pending, .console-text-receipt { color: var(--gold); }
 .console-text-error, .console-text-card [role='alert'] { color: var(--danger); overflow-wrap: anywhere; }
+.console-text-selection { max-height: 35vh; overflow: auto; overflow-wrap: anywhere; }
 .console-text-viewport { min-height: 10rem; }
 .console-text-list {
   display: grid;
