@@ -816,6 +816,13 @@ async def test_batch_removal_suppresses_real_recall_without_changing_original_st
         recycle = client.get(endpoint, params={**params, "removed": True}).json()
         assert recycle["total"] == 4
         assert all(not item["is_recallable"] for item in recycle["items"])
+        assert {item["text"] for item in recycle["items"]} == set(selected)
+        recovery = client.get(
+            endpoint, params={**params, "removed": True, "recoverable_only": True}
+        ).json()
+        assert recovery["total"] == 3 and recovery["has_legacy_removals"]
+        assert recovery["counts"] == {"paragraphs": 3}
+        assert {item["text"] for item in recovery["items"]} == set(selected[:3])
         await env.exchange(rig)
         _assert_query_material(env, absent=selected)
         metadata = env.records("message")[-1].metadata

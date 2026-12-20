@@ -55,6 +55,7 @@ export function browseText(
 ) {
   const query = new URLSearchParams({ q: search.trim(), kind: 'all', category, removed: String(scope === 'removed'),
     recall: scope === 'all' || scope === 'removed' ? '' : scope, offset: String(page * textPageSize), limit: String(textPageSize) })
+  if (scope === 'removed') query.set('recoverable_only', 'true')
   return apiData<TextPage>(`${root}?${query}`, { signal })
 }
 
