@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic, sleep
@@ -141,6 +142,7 @@ class PluginBackendHost:
         self._lock = threading.RLock()
         self._lifecycle = threading.RLock()
         self._startup_complete = threading.Event()
+        self._disabled_during_startup: set[str] = set()
         self._startup_thread: threading.Thread | None = None
         self._running = False
         self._closed = False
@@ -184,6 +186,12 @@ class PluginBackendHost:
         self._catalog_pool.shutdown(wait=True, cancel_futures=True)
         self._http.close()
 
+    @contextmanager
+    def state_change(self) -> Iterator[None]:
+        """Serialize a controller's authorization write and host action with activation."""
+        with self._lifecycle:
+            yield
+
     def enable(self, plugin_id: str) -> bool:
         """插件被确认/启用后启动后端；找不到合法包时返回 False。"""
         with self._lifecycle:
@@ -210,6 +218,9 @@ class PluginBackendHost:
     def disable(self, plugin_id: str) -> None:
         """停止插件后端并取消它的定时任务。"""
         with self._lifecycle:
+            # Marketplace removal and updates stop the host before changing the files.
+            if not self._startup_complete.is_set():
+                self._disabled_during_startup.add(plugin_id)
             record = self._records.get(plugin_id)
             if record is None:
                 return
@@ -258,9 +269,17 @@ class PluginBackendHost:
     def _load_initial_plugins(self) -> None:
         try:
             for spec in self._discover_specs():
-                self._start_spec(spec)
+                with self._lifecycle:
+                    plugin_id = spec.plugin_id
+                    if plugin_id in self._disabled_during_startup or plugin_id in self._records:
+                        continue
+                    if spec.source == "user" and self._spec_for(plugin_id) != spec:
+                        continue
+                    self._start_spec(spec)
         finally:
-            self._startup_complete.set()
+            with self._lifecycle:
+                self._disabled_during_startup.clear()
+                self._startup_complete.set()
 
     def _discover_specs(self) -> list[PluginBackendSpec]:
         specs: list[PluginBackendSpec] = []
