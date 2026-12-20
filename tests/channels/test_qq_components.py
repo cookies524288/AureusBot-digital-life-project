@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from websockets.asyncio.server import serve
 
-from aureus.channels.onebot import decode_poke_notice
+from aureus.channels.onebot import decode_poke_notice, read_message_segments
 from aureus.channels.qq import QQChannel
 from aureus.channels.qq_inbox import describe_poke
 from aureus.channels.qq_rich import forward_summary
@@ -74,6 +74,26 @@ def test_poke_and_forward_use_the_original_speaker(
     )
     assert f"{expected}：原件[图片·附件 1]" in forward_summary([node], attachments)
     assert attachments[0].forward_sender == expected
+
+
+@pytest.mark.parametrize(
+    ("first", "preview"),
+    [
+        ("今天下午一起散步", "今天下午一"),
+        ("短！", "短！"),
+        ("", ""),
+        ([segment("image", file="img")], "[图片]"),
+        ([segment("forward", content=[segment("node", content="内部不能暴露")])], "[转发]"),
+        ([segment("text", text="前，"), segment("text", text="后。小岛")], "前，后。小"),
+    ],
+)
+def test_cl02_preview_uses_only_first_node(first: object, preview: str) -> None:
+    nodes = [segment("node", nickname="作者", content=first), segment("node", content="第二条")]
+    card = segment("forward", content=nodes)
+    body, _, _, _, _ = read_message_segments(
+        [segment("text", text="前"), card, card, segment("text", text="后")], str(ACCOUNT)
+    )
+    assert body == "前" + f"[合并转发] {preview}…" * 2 + "后"
 
 
 def test_forward_name_budget_keeps_the_primary_and_closes_shortened_aliases() -> None:

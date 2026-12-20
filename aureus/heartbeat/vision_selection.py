@@ -72,11 +72,12 @@ def visible_images(
         except sqlite3.Error:
             logger.warning("视觉原件快照复核失败，已跳过")
             continue
-        if (
-            snapshot is not None
-            and (snapshot[0].route, snapshot[0].sender_id, snapshot[0].visibility, snapshot[1])
-            == (item.source.route, item.source.sender_id, item.source.visibility, item.attachment)
-        ):
+        if snapshot is not None and (
+            snapshot[0].route,
+            snapshot[0].sender_id,
+            snapshot[0].visibility,
+            snapshot[1],
+        ) == (item.source.route, item.source.sender_id, item.source.visibility, item.attachment):
             result.append(item.image)
     return tuple(result)
 
@@ -145,7 +146,7 @@ async def select_vision_images(
             ):
                 continue
             for position, attachment in reversed(tuple(enumerate(source.attachments))):
-                if attachment.kind != "image" or attachment.is_emoji:
+                if attachment.kind != "image" or attachment.is_emoji or attachment.forward_sender:
                     continue
                 if not permits(key):
                     return ()
@@ -177,9 +178,6 @@ async def select_vision_images(
                     f"{sender} / {record.timestamp.isoformat(timespec='minutes')}"
                     f" · 来信 m{record.id}"
                 )
-                if attachment.forward_sender:
-                    origin = f"转发引文 · {attachment.forward_sender} · 附件 {position + 1}"
-                    label = f"{origin} / {label}"
                 selected.append(
                     SelectedImage(
                         VisionImage(payload, kind, record.id, label),

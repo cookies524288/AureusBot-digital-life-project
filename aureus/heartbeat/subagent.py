@@ -37,6 +37,7 @@ _DELEGATE = frozenset(
         "query_memory",
         "tool_search",
         "read_platform_history",
+        "read_merged_forward",
         "propose_platform_history_cleanup",
         "chat_lookup",
         "manage_session_notes",

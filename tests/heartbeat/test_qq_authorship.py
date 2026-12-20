@@ -64,7 +64,9 @@ def test_summary_uses_only_the_authors_own_comment(rig: Rig, segment: object, co
         ],
     )
     row = rig.inbox.add(source, sender_name="阿青")
-    assert row is not None and _OTHER in row.perception.content
+    assert row is not None
+    assert _OTHER in (row.perception.components[0].text or "")
+    assert (_OTHER in row.perception.content) is (segment == _CARD)
     rig.add("m2", "上下文")
     window = rig.window()
     with pytest.raises(ValueError, match="证据片段"):
@@ -96,7 +98,8 @@ def test_legacy_mixed_fact_requires_value_in_the_actual_comment(rig: Rig) -> Non
     window = rig.window()
     # Reproduce the old projection without modifying the original.
     old = replace(
-        window, messages=(replace(window.messages[0], content=source.content), window.messages[1])
+        window,
+        messages=(replace(window.messages[0], content=_OTHER + source.content), window.messages[1]),
     )
     delta = parse_delta(_answer("晴桂巷", _OTHER), old)
     assert rig.index.commit_summary(old, delta, lambda *_: True)

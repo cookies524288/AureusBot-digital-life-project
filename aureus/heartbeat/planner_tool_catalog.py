@@ -38,7 +38,12 @@ from aureus.heartbeat.planner_slimming import (
     SearchPlannerTools,
 )
 from aureus.heartbeat.planning import Plan, parse_plan_data, robot_reason
-from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS, HistoryBoundary, HistoryQuery
+from aureus.heartbeat.platform_history import (
+    MAX_HISTORY_ROWS,
+    ForwardRead,
+    HistoryBoundary,
+    HistoryQuery,
+)
 from aureus.heartbeat.qq_native_tools import (
     QQ_NATIVE_NAMES,
     QQ_NATIVE_TOOLS,
@@ -85,6 +90,7 @@ _TOOL_NAMES = (
             "stop",
             "query_memory",
             "read_platform_history",
+            "read_merged_forward",
             "propose_platform_history_cleanup",
             "robot_mark",
             "chat_lookup",
@@ -301,6 +307,12 @@ class _HistoryBoundary(_Arguments):
     id: int = Field(ge=1, le=2**63 - 1)
 
 
+class _ForwardArguments(_ToolArguments):
+    inbox_id: int = Field(ge=1, le=2**63 - 1, description="合并转发的收件箱编号或历史原件 id。")
+    card: int = Field(default=1, ge=1, description="同一条消息中的第几张合并转发，从 1 开始。")
+    offset: int = Field(default=0, ge=0, description="继续时沿用上一页返回的 offset。")
+
+
 class _HistoryArguments(_ToolArguments):
     days: int = Field(default=0, ge=0, le=3650, description="最近多少天的聊天记录，0 表示不限。")
     limit: int = Field(default=5, ge=1, le=MAX_HISTORY_ROWS, description="最多返回多少条旧消息。")
@@ -334,6 +346,7 @@ class PlannerToolOptions:
     stay_in_conversation: bool = False
     quote_source: bool = False
     platform_history: bool = False
+    merged_forward: bool = False
     platform_cleanup: bool = False
     target_record_ids: tuple[int, ...] = ()
     default_reply_target: int | None = None
@@ -407,6 +420,12 @@ def _robot(arguments: _Arguments) -> Plan:
 def _query(arguments: _Arguments) -> _MemoryQuery:
     assert isinstance(arguments, _QueryArguments)
     return _MemoryQuery(tuple(dict.fromkeys(arguments.keywords)), arguments.limit)
+
+
+def _forward(arguments: _Arguments) -> HistoryQuery:
+    assert isinstance(arguments, _ForwardArguments)
+    page = ForwardRead(arguments.inbox_id, arguments.card, arguments.offset)
+    return HistoryQuery(1, None, None, forward=page)
 
 
 def _history(arguments: _Arguments) -> HistoryQuery:
@@ -718,6 +737,15 @@ def planner_tools(
                 category="memory",
             )
         )
+    if options.platform_history or options.merged_forward:
+        tools.append(
+            PlannerTool(
+                "read_merged_forward",
+                "展开本会话一张 QQ 合并转发。只作引用，转发内作者不是当前会话的回复对象。",
+                _ForwardArguments,
+                _forward,
+            )
+        )
     if options.platform_history:
         tools.append(
             PlannerTool(
@@ -785,7 +813,8 @@ def planner_tools(
         tools = [
             tool
             for tool in tools
-            if tool.name in {"reply", "stop", "wait", "robot_mark", "query_memory"}
+            if tool.name
+            in {"reply", "stop", "wait", "robot_mark", "query_memory", "read_merged_forward"}
         ]
         tools.append(
             PlannerTool(

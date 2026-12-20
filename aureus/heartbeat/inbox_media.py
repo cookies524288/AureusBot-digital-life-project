@@ -242,6 +242,8 @@ class InboxMedia:
             shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
             additions: list[str] = []
             for position, item in enumerate(attachments):
+                if item.forward_sender and source.perception.has_shared_content:
+                    continue
                 if position in shown or item.kind not in ("image", "file"):
                     continue
                 if (
@@ -333,6 +335,8 @@ class InboxMedia:
             shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
             additions: list[str] = []
             for position, item in enumerate(attachments):
+                if item.forward_sender and source.perception.has_shared_content:
+                    continue
                 if lookups >= max_recall:
                     break
                 if (
@@ -460,7 +464,7 @@ class InboxMedia:
         notes: list[str] = []
         rendered_positions: list[int] = []
         for position, attachment in enumerate(source.attachments):
-            if position in shown:
+            if position in shown or attachment.forward_sender:
                 continue
             image = attachment.kind == "image"
             is_emoji = image and source.channel == "qq" and attachment.is_emoji

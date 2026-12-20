@@ -18,6 +18,7 @@ from aureus.common.sqlite import (
     WriteTiming,
     add_write_timing_observer,
     remove_write_timing_observer,
+    write_transaction,
 )
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.core.runtime import open_core
@@ -41,6 +42,106 @@ pytestmark = pytest.mark.qq_integration
 class Receiver:
     def submit(self, perception: Perception) -> bool:
         pytest.fail("持久化收件时，通道没有直接提交到旧心跳收件队列")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["resolve", "clear", "recall", "disconnect", "revoke"])
+async def test_cl02_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    path = tmp_path / "order.db"
+    store = InboxStore(path, clock)
+    admitted: list[InboxMessage] = []
+    channel = QQChannel(
+        QQConfig(account_id=str(ACCOUNT)),
+        None,
+        Receiver(),
+        lambda _: False,
+        inbox_store=store,
+        clock=clock,
+        on_inbox_message=admitted.append,
+        bot_names=lambda: ("小绿",),
+    )
+    started, release = asyncio.Event(), asyncio.Event()
+    monkeypatch.setattr(channel._transport, "socket", object())
+    calls: list[str] = []
+
+    async def fetch(socket: object, action: str, params: dict[str, str]) -> dict[str, object]:
+        assert action == "get_forward_msg"
+        calls.append(params["id"])
+        started.set()
+        await release.wait()
+        return {"messages": [{"nickname": "甲", "content": "小绿你好呀" + "后续" * 5000}]}
+
+    monkeypatch.setattr(channel._transport, "call", fetch)
+    card = {"type": "forward", "data": {"id": "same"}}
+    outer = {"type": "text", "data": {"text": "看看这个"}}
+    payload = event(31, 2200, "", group=GROUP, group_name="测试", message=[card, outer, card])
+    await channel._receive(payload)
+    await asyncio.wait_for(started.wait(), 3)
+    await channel._receive(payload)
+    await channel._receive(event(32, 2200, "怎么看", group=GROUP))
+    first, second = admitted
+    assert first.id < second.id and first.perception.content == "[合并转发] …看看这个[合并转发] …"
+    key = first.conversation
+    if case == "clear":
+        with write_transaction(path, operation="test.clear") as database:
+            assert store.archive_chat_window(database, key, second.id, 1) == {first.id}
+    if case == "recall":
+        store.mark_recalled(key, "31")
+    if case == "disconnect":
+        monkeypatch.setattr(channel._transport, "socket", object())
+    if case == "revoke":
+        monkeypatch.setattr(channel, "_allows_route", lambda _: False)
+    release.set()
+    await asyncio.gather(*channel._fetching.values())
+    assert calls == ["same"] and admitted == [first, second]
+    latest = store.find_platform_message(key, "31")
+    if case in {"clear", "recall"}:
+        assert latest is None
+        return
+    assert latest and latest.id == first.id and latest.status == "unread"
+    assert not latest.perception.mentioned
+    if case == "resolve":
+        assert latest.perception.content == "[合并转发] 小绿你好呀…看看这个[合并转发] 小绿你好呀…"
+    else:
+        assert latest == first
+
+
+@pytest.mark.asyncio
+async def test_cl02_manual_fourth_card_does_not_reopen_the_other_cards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    store = InboxStore(tmp_path / "cards.db", clock)
+    channel = QQChannel(
+        QQConfig(account_id=str(ACCOUNT)),
+        None,
+        Receiver(),
+        lambda _: True,
+        inbox_store=store,
+        clock=clock,
+    )
+    monkeypatch.setattr(channel._transport, "socket", object())
+    calls: list[str] = []
+
+    async def fetch(socket: object, action: str, params: dict[str, str]) -> dict[str, object]:
+        calls.append(params["id"])
+        return {"messages": [{"nickname": "甲", "message": params["id"] + "完整内容"}]}
+
+    monkeypatch.setattr(channel._transport, "call", fetch)
+    cards = [{"type": "forward", "data": {"id": str(i)}} for i in range(1, 6)]
+    await channel._receive(event(33, 2200, "", message=cards))
+    await asyncio.gather(*channel._fetching.values())
+    assert calls == ["1", "2", "3"]
+    key = ConversationKey("qq", str(ACCOUNT), "private", "2200")
+    row = store.find_platform_message(key, "33")
+    assert row is not None
+    await channel.read_merged_forward(row, 3)
+    assert calls == ["1", "2", "3", "4"]
+    updated = store.find_platform_message(key, "33")
+    assert updated and updated.id == row.id
+    assert updated.perception.content.endswith("[合并转发] 4完整内容…[合并转发] …")
+    assert updated.perception.components[3].text == "甲：4完整内容"
 
 
 @pytest.mark.asyncio

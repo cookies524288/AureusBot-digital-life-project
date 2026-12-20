@@ -95,6 +95,7 @@ WITH candidates AS (
     FROM inbox_messages m JOIN json_each(m.attachments) attachment
     WHERE m.direction = 'incoming' AND {USER_VISIBLE_INBOX_MESSAGE}
     AND attachment.type = 'array' AND attachment.value ->> '$[0]' = 'image'
+    AND coalesce(attachment.value ->> '$[4]', '') = ''
     AND json_type(attachment.value, '$[1]') = 'text' AND attachment.value ->> '$[1]' <> ''
 )
 SELECT c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, v.space, COUNT(*)
@@ -296,6 +297,7 @@ class InboxImageIndex:
                     FROM inbox_messages m JOIN json_each(m.attachments) attachment
                     WHERE m.direction = 'incoming' AND {USER_VISIBLE_INBOX_MESSAGE}
                     AND attachment.type = 'array' AND attachment.value ->> '$[0]' = 'image'
+                    AND coalesce(attachment.value ->> '$[4]', '') = ''
                     AND json_type(attachment.value, '$[1]') = 'text'
                     AND attachment.value ->> '$[1]' <> ''
                     AND m.conversation_id IN (

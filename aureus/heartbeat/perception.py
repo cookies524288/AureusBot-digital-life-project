@@ -102,6 +102,7 @@ class MessageComponent:
     count: int | None = None
     forward_id: str | None = None
     attachment_indices: tuple[int, ...] | None = None
+    forward_preview: str | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +154,10 @@ def mentions_bot(perception: Perception, names: Sequence[str]) -> bool:
     if perception.mentioned:
         return True
     content = perception.content.casefold()
+    if perception.has_shared_content:
+        content = " ".join(
+            part.text or "" for part in perception.components if part.kind == "text"
+        ).casefold()
     for raw_name in names:
         name = raw_name.strip()
         if not name:

@@ -698,7 +698,9 @@ def open_core(
                 gallery=gallery,
             )
             heartbeat.attach_qzone(qzone)
-            heartbeat.set_inbox_route_filter(qq.allows_inbox_conversation)
+            heartbeat.set_inbox_route_filter(
+                qq.allows_inbox_conversation, resolve_forward=qq.read_merged_forward
+            )
             heartbeat._navigation.register_qq(
                 runtime.qq.account_id,
                 qq.list_available_groups,
