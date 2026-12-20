@@ -8,6 +8,14 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| DQ10 · Keep acquired memory available when producers stop | D445 | [R24](tasks/R24.md) · [R25](tasks/R25.md) |
+| DQ11 · Keep muted experience eligible for reflection | D446 | [R31](tasks/R31.md) |
+| DQ12 · Automatically merge exact duplicates only | D447 | [R27](tasks/R27.md) · [R28](tasks/R28.md) |
+| DQ13 · Withhold superseded automatic profiles | D448 | [R29](tasks/R29.md) |
+| DQ14 · Use group relationships as conversational context | D449 | [R30](tasks/R30.md) |
+| DQ15 · Use reflection as background for persona review | D450 | [R31](tasks/R31.md) |
+| Expression clusters · Recall one eligible variant per usage cluster | D451 | [R28](tasks/R28.md) |
+| Previously acquired memories and later permission changes | D444 | [Round 2 scope](memory-learning-audit.md#ml01) |
 | DQ01 · Autonomous speech and M05 | D437 | [R16](tasks/R16.md) |
 | DQ03 · Independent persona evidence | D438 | [R17](tasks/R17.md) |
 | DQ04 · Mood continuity across switches and restart | D439 | [R18](tasks/R18.md) |
@@ -284,3 +292,35 @@ Retain nightly_reflection_enabled and the 160-character body limit. Expose confi
 Keep confidence indirect through expectation error and mood. Adoption makes a reply an independent action. Recheck selected memory until adoption. Its later change alone does not cancel a queued first part or later parts. This preserves the approved delivery contract while retaining D433 controls. See [R22](tasks/R22.md).
 
 For each category use the last 50 known results. Below 10, shrink toward 0.5. Keep missing data distinct from low confidence. Add no direct action penalty or ranking override. Preserve permission and original-message checks, clear cancellation and confirmed receipts. Prefer behavioral regression coverage without production changes.
+
+### D444 · Preserve acquired memories after later permission changes (2026-12-20)
+
+The maintainer closed [ML01](memory-learning-audit.md#ml01) without a repair. A later change to platform permissions does not retroactively invalidate memories already acquired. Preserve continuity under D432. R23 covers capacity only. This decision grants no new access to a platform and does not change original withdrawal, explicit memory edits or removal, D433 clearing, or D443 delivery rules. See the subsequent [Round 2 decisions](memory-learning-questions.md).
+
+### D445 · DQ10 · Keep acquired memory available when producers stop (2026-12-20)
+
+The maintainer chose A. Turning off consolidation or extraction stops the corresponding new work. Keep previously acquired valid facts and summaries eligible for keyword, vector, graph, explicit and reflection reads under the same evidence rules. Otherwise a different query route alone can change what Aureus knows. Preserve withdrawal, edits, D433, D444 and independent recall controls. See [R24](tasks/R24.md) and [R25](tasks/R25.md).
+
+### D446 · DQ11 · Keep muted experience eligible for reflection (2026-12-20)
+
+The maintainer chose A. D298 mute suppresses automatic replies. Allow already admitted new experience from a muted conversation to contribute directly and through derived material to reflection under the same applicable platform, source and learning rules. Do not enable new platform access, automatic replies or unsolicited contact. Retain D442 limits. This avoids routing identical experiences differently. See [R31](tasks/R31.md).
+
+### D447 · DQ12 · Automatically merge exact duplicates only (2026-12-20)
+
+The maintainer chose B. By default, automatic vocabulary maintenance may merge verified exact local duplicates while preserving provenance, human protection, restoration and reversibility. Identical wording with distinct situations or meanings must stay separate. Report near matches, persona judgments and inactivity without automatically suppressing them. Keep explicit report-only mode read-only and distinguish proposals from applied changes. Preserve explicitly selected legacy modes within their documented authority. This narrows D296 to protect expressive variation. See [R27](tasks/R27.md) and [R28](tasks/R28.md).
+
+### D448 · DQ13 · Withhold superseded automatic profiles (2026-12-20)
+
+The maintainer chose A. When automatic correction supersedes a supporting fact, withhold the entire affected automatic profile from current model context until a valid replacement is available. Other valid facts remain usable. Show the pending state without presenting stale text as current. Retain history, explicit rollback and D301 manual protection. Existing attribution cannot safely isolate individual stale sentences. See [R29](tasks/R29.md).
+
+### D449 · DQ14 · Use group relationships as conversational context (2026-12-20)
+
+The maintainer chose B. Provide a small, bounded set of relevant, fresh and traceable observations between people for interpreting tone. Present them as uncertain context. Exclude withdrawn, misattributed and unsupported observations. Do not turn them into Aureus affinity, recipient selection or proactive scores. A recent interaction may be unrepresentative. Preserve D302 budgets and D432. See [R30](tasks/R30.md).
+
+### D450 · DQ15 · Use reflection as background for persona review (2026-12-20)
+
+The maintainer chose B. Allow valid reflection notes as optional background for interpreting eligible experiences. Like diary material under D438, notes provide no independent evidence or authority. Require eligible independent primary evidence and the judge. A diary and reflection of one event do not multiply its weight. Revalidate selected sources and preserve identity, immutable layers, manual locks and history. This lets experience inform growth without self-confirmation. See [R31](tasks/R31.md).
+
+### D451 · Expression clusters · Recall one eligible variant per usage cluster (2026-12-20)
+
+Use the Chinese console term 表达方式簇. Group interchangeable expressions by usage and situation, preserving different meanings of identical text. Rank relevant clusters for the current context and draw one eligible member per selected cluster per request. Preserve distinct variants, speaker and relevance cues, exclusions, evidence, authorization, budgets and usage accounting for actual selections only. Integrate ordinary and vector recall with the existing cluster infrastructure. Provide a control to disable clustered recall. Keep local usage grouping available without new model calls or additional embedding permissions. Clustering changes selection, never vocabulary ownership. See [R28](tasks/R28.md).
