@@ -330,7 +330,7 @@ Use the Chinese console term 表达方式簇. Group interchangeable expressions 
 
 ### D452 · Fold QQ merged forwards and read them on demand (2026-12-20)
 
-Supersedes the automatic expansion of merged forwards in bot context under D371. Several long forwards can crowd out the current conversation. Show a forward marker and the first five characters of the first inner message followed by an ellipsis by default. Keep the outer message and its arrival order. Let Planner explicitly open a selected forward through a tool. Delimit the quoted block at both ends and clearly identify it as separate from the current group conversation. Preserve original author attribution, source validity and permission checks. Avoid blocking ordinary messages on remote expansion. See [R32](tasks/R32.md) for the planned behavior and offline checks. Implementation is pending.
+Supersedes the automatic expansion of merged forwards in bot context under D371. Several long forwards can crowd out the current conversation. Show a forward marker and the first five characters of the first inner message followed by an ellipsis by default. Keep the outer message and its arrival order. Let Planner explicitly open a selected forward through a tool. Delimit the quoted block at both ends and clearly identify it as separate from the current group conversation. Preserve original author attribution, source validity and permission checks. Avoid blocking ordinary messages on remote expansion. See [R32](tasks/R32.md) for the behavior and offline checks.
 
 ### D453 · DQ16 · Protect owner input during priority overflow (2026-12-20)
 

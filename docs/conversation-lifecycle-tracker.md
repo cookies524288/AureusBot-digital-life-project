@@ -2,13 +2,13 @@
 
 [Audit report](conversation-lifecycle-audit.md) · [Policy questions](conversation-lifecycle-questions.md) · [Roadmap](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `b5ae91c3` · 2026-12-20 · Implementation authorized. **2/10 tasks integrated, 4/27 findings accepted, 2/12 joint scenarios run, 0 open questions.** D452 defines the revised CL02 requirement. Offline evidence below. Live observation pending.
+Baseline `b5ae91c3` · 2026-12-20 · Implementation authorized. **4/10 tasks integrated, 9/27 findings accepted, 4/12 joint scenarios run, 0 open questions.** D452 defines the revised CL02 requirement. Offline evidence below. Live observation pending.
 
 ## Task register
 
 | Task | Scope | P1 / P2 / P3 | Wave | Owner | Status | Implementation / integration | D77 | Live |
 |---|---|---|---|---|---|---|---|---|
-| [R32](tasks/R32.md) | QQ intake order and folded merged forwards | 1 / 0 / 1 | 1 | QQ | In Progress | — | Pending | Pending |
+| [R32](tasks/R32.md) | QQ intake order and folded merged forwards | 1 / 0 / 1 | 1 | QQ | Complete | ba1e4414 + 2a3bf99d / 13fbfe91 | Passed | Pending |
 | [R33](tasks/R33.md) | Priority handoff and batch admission | 2 / 0 / 0 | 2 | Attention | In Progress | — | Pending | Pending |
 | [R34](tasks/R34.md) | Candidate identity, order and visible targets | 1 / 1 / 0 | 1 | Attention | Complete | e1fd4855 / d6b5628a | Passed | Pending |
 | [R35](tasks/R35.md) | Snapshot validity across pages and continuations | 1 / 1 / 0 | 2 | Evidence | In Progress | — | Pending | Pending |
@@ -16,7 +16,7 @@ Baseline `b5ae91c3` · 2026-12-20 · Implementation authorized. **2/10 tasks int
 | [R37](tasks/R37.md) | Clear boundaries through final delivery | 1 / 2 / 0 | 3 | Delivery | In Progress | — | Pending | Pending |
 | [R38](tasks/R38.md) | QQ mentions, queue rejection and receipt settlement | 1 / 1 / 0 | 1 | Delivery | Complete | 8c4bb94c / 783adc57 | Passed | Pending |
 | [R39](tasks/R39.md) | Review decisions, window ownership and prompt continuity | 0 / 5 / 0 | 4 | Review | In Progress | — | Pending | Pending |
-| [R40](tasks/R40.md) | Reminder commits, recheck windows and wake scheduling | 0 / 3 / 0 | 2 | Delivery | In Progress | — | Pending | Pending |
+| [R40](tasks/R40.md) | Reminder commits, recheck windows and wake scheduling | 0 / 3 / 0 | 2 | Delivery | Complete | 0dd6bc4a + 8588067f / 5defc3da | Passed | Pending |
 | [R41](tasks/R41.md) | Tool budgets, capability switches and execution evidence | 0 / 2 / 1 | 3 | Planning | In Progress | — | Pending | Pending |
 
 Waves are a suggested sequence. Start R32, R34 and R38 together. Follow with R33, R35 and R40, then R36, R37 and R41. Finish R39 after shared navigation and prompt contracts stabilize. Coordinate common files before parallel edits. The main session reviews and merges runnable increments serially.
@@ -28,7 +28,7 @@ Waves are a suggested sequence. Start R32, R34 and R38 together. Follow with R33
 | Finding | Priority | Observed gap | Owner packet | Status | Evidence / revision |
 |---|---|---|---|---|---|
 | [CL01](conversation-lifecycle-audit.md#cl01) | P1 | Web owner input can wait behind renewable QQ residence | [R33](tasks/R33.md#self-check) | Open | — |
-| [CL02](conversation-lifecycle-audit.md#cl02) | P1 | Merged forwards can arrive late, disappear or cross a clear | [R32](tasks/R32.md#self-check) | Open | — |
+| [CL02](conversation-lifecycle-audit.md#cl02) | P1 | Merged forwards can arrive late, disappear or cross a clear | [R32](tasks/R32.md#self-check) | Accepted | [D77](tasks/R32.md#acceptance-review) · ba1e4414 + 2a3bf99d / 13fbfe91 |
 | [CL03](conversation-lifecycle-audit.md#cl03) | P1 | Inbox and timeline IDs can select the wrong speaker | [R34](tasks/R34.md#self-check) | Accepted | [D77](tasks/R34.md#acceptance-review) · e1fd4855 / d6b5628a |
 | [CL04](conversation-lifecycle-audit.md#cl04) | P1 | One withdrawn candidate can discard valid siblings | [R33](tasks/R33.md#self-check) | Open | — |
 | [CL05](conversation-lifecycle-audit.md#cl05) | P1 | A stale page can be paired with a newer revision | [R35](tasks/R35.md#self-check) | Open | — |
@@ -44,16 +44,16 @@ Waves are a suggested sequence. Start R32, R34 and R38 together. Follow with R33
 | [CL15](conversation-lifecycle-audit.md#cl15) | P2 | Reply candidate guidance depends on emotional judgment | [R34](tasks/R34.md#self-check) | Accepted | [D77](tasks/R34.md#acceptance-review) · e1fd4855 / d6b5628a |
 | [CL16](conversation-lifecycle-audit.md#cl16) | P2 | Mixed-sender target rebuilding loses pending intentions | [R39](tasks/R39.md#self-check) | Open | — |
 | [CL17](conversation-lifecycle-audit.md#cl17) | P2 | Autonomous task callbacks can use the user-reply energy exemption | [R36](tasks/R36.md#self-check) | Open | — |
-| [CL18](conversation-lifecycle-audit.md#cl18) | P2 | A committed reminder can be absent from the wake schedule | [R40](tasks/R40.md#self-check) | Open | — |
-| [CL19](conversation-lifecycle-audit.md#cl19) | P2 | An invalidated recheck can retain an idle window | [R40](tasks/R40.md#self-check) | Open | — |
-| [CL20](conversation-lifecycle-audit.md#cl20) | P2 | A due recheck can cause repeated zero-delay beats | [R40](tasks/R40.md#self-check) | Open | — |
+| [CL18](conversation-lifecycle-audit.md#cl18) | P2 | A committed reminder can be absent from the wake schedule | [R40](tasks/R40.md#self-check) | Accepted | [D77](tasks/R40.md#acceptance-review) · 0dd6bc4a + 8588067f / 5defc3da |
+| [CL19](conversation-lifecycle-audit.md#cl19) | P2 | An invalidated recheck can retain an idle window | [R40](tasks/R40.md#self-check) | Accepted | [D77](tasks/R40.md#acceptance-review) · 0dd6bc4a + 8588067f / 5defc3da |
+| [CL20](conversation-lifecycle-audit.md#cl20) | P2 | A due recheck can cause repeated zero-delay beats | [R40](tasks/R40.md#self-check) | Accepted | [D77](tasks/R40.md#acceptance-review) · 0dd6bc4a + 8588067f / 5defc3da |
 | [CL21](conversation-lifecycle-audit.md#cl21) | P2 | A continuation can override an explicit lobby exit | [R39](tasks/R39.md#self-check) | Open | — |
 | [CL22](conversation-lifecycle-audit.md#cl22) | P2 | Tool time resets when a plan changes windows | [R41](tasks/R41.md#self-check) | Open | — |
 | [CL23](conversation-lifecycle-audit.md#cl23) | P2 | Disabling delegation removes independent lobby exploration | [R41](tasks/R41.md#self-check) | Open | — |
 | [CL24](conversation-lifecycle-audit.md#cl24) | P2 | Legacy proactive private speech omits configured instructions | [R39](tasks/R39.md#self-check) | Open | — |
 | [CL25](conversation-lifecycle-audit.md#cl25) | P3 | A rejected background dispatch is recorded as completed | [R36](tasks/R36.md#self-check) | Open | — |
 | [CL26](conversation-lifecycle-audit.md#cl26) | P3 | Mid-tool timeout omits unexecuted sibling actions | [R41](tasks/R41.md#self-check) | Open | — |
-| [CL27](conversation-lifecycle-audit.md#cl27) | P3 | Archive-only QQ input can preempt background work | [R32](tasks/R32.md#self-check) | Open | — |
+| [CL27](conversation-lifecycle-audit.md#cl27) | P3 | Archive-only QQ input can preempt background work | [R32](tasks/R32.md#self-check) | Accepted | [D77](tasks/R32.md#acceptance-review) · ba1e4414 + 2a3bf99d / 13fbfe91 |
 
 Use one row per finding and keep the original ID through rework. Update the packet self-check and this ledger together. For each transition record the owner, actual revision, offline evidence, remaining limitations and D77 outcome. Track Planned → In Progress → Ready for Review → Changes Requested or Complete. Complete requires recorded review and integration. Keep runtime observations separate.
 
@@ -69,7 +69,7 @@ Respect the maintainer's request to minimize additional delay. No numerical serv
 
 | Packet | Baseline / candidate | Timing and counts | Review |
 |---|---|---|---|
-| R32.L | — | Unmeasured | Pending |
+| R32.L | b5ae91c3 / ba1e4414 + 2a3bf99d / 13fbfe91 | Six inline cards with 1 / 12 / 120 nodes each yielded 83 / 83 / 83 prompt characters instead of 1,409 / 14,144 / 14,144. Decode medians for 100 runs were 0.077 / 0.529 / 7.387 ms versus 0.071 / 0.443 / 0.433. At 120 nodes p95 rose from 0.484 to 9.335 ms because originals beyond node 12 are now retained. Decoding uses a worker and ordered admission still pays local parsing time. Later messages do not wait for a resource lookup. | Reviewed |
 | R33.L | — | Unmeasured | Pending |
 | R34.L | b5ae91c3 / e1fd4855 / d6b5628a | The handle map and arrival ordinal are in memory. Current target guidance is dynamic, with no extra organ call, read or delay. | Reviewed |
 | R35.L | — | Unmeasured | Pending |
@@ -77,7 +77,7 @@ Respect the maintainer's request to minimize additional delay. No numerical serv
 | R37.L | — | Unmeasured | Pending |
 | R38.L | b5ae91c3 / 8c4bb94c / 783adc57 | E09 used zero sends for a rejected mention, one for a valid follow-up and two for two independent drafts. The in-memory checks add no remote calls or receipt waits. | Reviewed |
 | R39.L | — | Unmeasured | Pending |
-| R40.L | — | Unmeasured | Pending |
+| R40.L | b5ae91c3 / 0dd6bc4a + 8588067f / 5defc3da | One forced beat made zero due reads while delivery was pending. An independent 10 ms deadline remained eligible. Either receipt outcome woke the scheduler for one due read. No polling or extra synchronous writes. | Reviewed |
 | R41.L | — | Unmeasured | Pending |
 
 ### Local comparison protocol
@@ -99,7 +99,7 @@ Use synthetic inputs and controlled async scheduling. No live accounts, private 
 | Case | Lead | End-to-end check | Result / evidence |
 |---|---|---|---|
 | E01 | [R33](tasks/R33.md) | Sustain QQ traffic, submit an owner Web message, finish the split reply and resume only a valid original residence. | Pending |
-| E02 | [R32](tasks/R32.md) | Hold forward A while question B arrives. Verify ordered admission, compact previews under a burst and one bounded manual read. Repeat with disconnect and clear. | Pending |
+| E02 | [R32](tasks/R32.md) | Hold forward A while question B arrives. Verify ordered admission, compact previews under a burst and one bounded manual read. Repeat with disconnect and clear. | [Passed](tasks/R32.md#acceptance-review) · ba1e4414 + 2a3bf99d / 13fbfe91 |
 | E03 | [R33](tasks/R33.md) | Withdraw one debounced input. Verify one planning opportunity for each surviving batch and no stale content. | Pending |
 | E04 | [R34](tasks/R34.md) | Mix ordinary group text with pokes and reactions using colliding IDs. Check order, actual target, quote and judgment ownership. | [Passed](tasks/R34.md#acceptance-review) · e1fd4855 / d6b5628a |
 | E05 | [R35](tasks/R35.md) | Read a page, withdraw a row before planning and inspect requests with and without working memory. Repeat through a saved lobby action. | Pending |
@@ -108,7 +108,7 @@ Use synthetic inputs and controlled async scheduling. No live accounts, private 
 | E08 | [R39](tasks/R39.md) | Veto, decide to wait and reach the deadline. Check one real recheck and correct window release. Repeat with explicit exit. | Pending |
 | E09 | [R38](tasks/R38.md) | Generate a proactive @ with no cleaned text. Check failed settlement and the next eligible contact. Compare legitimate repeated mentions. | [Passed](tasks/R38.md#acceptance-review) · 8c4bb94c / 783adc57 |
 | E10 | [R37](tasks/R37.md) | Hold Web handoff across clear and release it. Repeat at legacy outreach and QQ correction boundaries. Confirm only valid deliveries settle. | Pending |
-| E11 | [R40](tasks/R40.md) | Cancel during reminder creation. Advance the clock through a held receipt. Verify durable schedule consistency, no busy loop and prompt wake-up. | Pending |
+| E11 | [R40](tasks/R40.md) | Cancel during reminder creation. Advance the clock through a held receipt. Verify durable schedule consistency, no busy loop and prompt wake-up. | [Passed](tasks/R40.md#acceptance-review) · 0dd6bc4a + 8588067f / 5defc3da |
 | E12 | [R41](tasks/R41.md) | Exhaust a continuous tool budget across screens. Verify skipped actions, final decision and independent capability switches. | Pending |
 
 ## Integrated review
