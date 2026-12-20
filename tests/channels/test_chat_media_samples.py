@@ -102,6 +102,17 @@ def install_media_server(
                 bot.connections.put_nowait(remote)
             elif action == "get_group_info":
                 await bot.send(remote, **envelope, data={"group_name": "合成群"})
+            elif action == "get_group_member_info":
+                assert params == {
+                    "group_id": str(GROUP),
+                    "user_id": str(ACCOUNT),
+                    "no_cache": True,
+                }
+                await bot.send(
+                    remote,
+                    **envelope,
+                    data={"group_id": str(GROUP), "user_id": ACCOUNT, "role": "member"},
+                )
             elif action == "get_msg":
                 assert params == {"message_id": str(group_message["message_id"])}
                 verified = {**media, "data": {**media["data"], "url": platform_url}}
