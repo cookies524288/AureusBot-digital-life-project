@@ -290,13 +290,14 @@ class MemorySummaryIndex(MemoryIndexStore):
             summaries, facts = previous_summary(conn, scope, check) if check else ((), ())
             return cursor, summaries, facts
 
-    def _commit_summary(
+    def commit_summary_in_transaction(
         self,
         conn: sqlite3.Connection,
         window: SummaryWindow,
         delta: SummaryDelta,
         check_window: WindowCheck,
     ) -> int | None:
+        """Revalidate and advance one window in the caller's transaction."""
         check = self.summary_evidence
         if check is None:
             return None
@@ -315,7 +316,7 @@ class MemorySummaryIndex(MemoryIndexStore):
         self, window: SummaryWindow, delta: SummaryDelta, check_window: WindowCheck
     ) -> int | None:
         with write_transaction(self._db_path, operation="memory.commit_summary") as conn:
-            return self._commit_summary(conn, window, delta, check_window)
+            return self.commit_summary_in_transaction(conn, window, delta, check_window)
 
     def commit_summary(
         self, window: SummaryWindow, delta: SummaryDelta, check_window: WindowCheck
@@ -342,7 +343,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             self._write_queue.submit(
                 "memory.commit_summary",
                 WritePriority.BACKGROUND,
-                lambda conn: self._commit_summary(conn, window, delta, check_window),
+                lambda conn: self.commit_summary_in_transaction(conn, window, delta, check_window),
             )
         )
 

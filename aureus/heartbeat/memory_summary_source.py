@@ -246,6 +246,13 @@ class PlatformSummarySource:
         last = messages[-1].received_at or messages[-1].timestamp
         return tuple(map(_material, messages)), messages[0].timestamp, last
 
+    def current_window(self, window: SummaryWindow) -> bool:
+        """Recheck the selected originals after sharing the slot with foreground intake."""
+        with self.index.read_connection() as connection:
+            return self.index.summary_cursor(
+                connection, window.scope
+            ) == window.start and self.check_window(connection, window)
+
     def check_window(self, connection: Connection, window: SummaryWindow) -> bool:
         """在提交事务内确认仍是同一批当前获准原件。"""
         # A new arrival during extraction invalidates a quiet tail, even if its prefix survives.

@@ -212,14 +212,20 @@ class MemoryConfig(BaseModel):
     ] = Field(default=200, ge=1, le=5000)
     consolidation_enabled: Annotated[
         bool,
-        meta_field("后台记忆整理", "允许在后台整理之前尚未处理的记忆记录。", "memory", order=232),
+        meta_field(
+            "后台记忆整理",
+            "空闲时整理积压记忆。夜间照常整理，白天每次一批，成功后至少间隔 1 小时，"
+            "重启不重置。关闭睡眠节律时沿用白天规则。",
+            "memory",
+            order=232,
+        ),
     ] = True
     consolidation_batch: Annotated[
         int,
         meta_field(
             "记忆整理批量条数",
             "每批后台整理最多读取的候选记录数。会话消息不足一批时，"
-            "连续 1 小时没有新消息后，也可在夜间空闲时整理。",
+            "连续 1 小时没有新消息后也可整理。非会话记忆需满一批。",
             "memory",
             order=233,
         ),

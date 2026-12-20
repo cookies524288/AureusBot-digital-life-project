@@ -282,7 +282,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         self._memory_consolidator.finish(outcome, self._clock.now())
         if outcome.completed:
             self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
-            self._nightly.queue_reflection(recalled=outcome.reflection_material)
+            if outcome.reflection_material:
+                self._nightly.queue_reflection(recalled=outcome.reflection_material)
         return
     if isinstance(outcome, growth.PersonaReviewOutcome):
         await wait_for_cleanup(
