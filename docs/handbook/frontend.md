@@ -46,6 +46,9 @@ When adding a static page, register its lazy component in the route tree, add it
 
 ## Requests and Caching
 
+[RoundFlow](../../frontend/aureus-console/src/routes/overview.tsx) is shared by overview and inbox activity. [Delivery summaries](../../frontend/aureus-console/src/routes/delivery-summary.ts) group visible receipts by reply ID, count numbered segments once and retain separate non-text actions. Missing identity, conflicting receipts and gaps are inconclusive. Restart reconciliation marks outstanding parts as failed. The original receipts stay on the timeline.
+
+
 Expression and jargon use `sort_by=time` or `time_asc` for activity, `created` or `created_asc` for creation. [The API](../../aureus/web/learning_workbench_api.py) sorts across the full selection. Keep creation and activity labels distinct and explain that the activity order uses creation for entries without activity.
 
 [GET /api/timeline](../../aureus/web/timeline_api.py) returns `window_start`, the inclusive UTC timestamp used by the server for `hours`. [mergeTimelinePages](../../frontend/aureus-console/src/routes/timeline-data.ts) uses the later boundary when combining pages, including incremental refreshes. Preserve microseconds, the newest summary and the reader's position. Expiry only affects the displayed list.
