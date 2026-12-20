@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { configFieldEffect, configFields, configGroups, visibleConfigTabs, nestedChanges, parseConfigValue, searchConfig, type ConfigData } from './config-data'
+import { configDisplayValue, configReceipt, configFieldEffect, configFields, configGroups, visibleConfigTabs, nestedChanges, parseConfigValue, searchConfig, type ConfigData } from './config-data'
 
 test('心跳设置从元数据读取子代理开关和器官名', () => {
   const dispatchHint = '给 Planner 提供 subagent 工具：把自包含的查询或整理任务交给子代理，子代理在独立上下文里多轮调用被授权的工具，只把结论交还给 Planner。'
@@ -151,4 +151,39 @@ test('规则组与会话绑定能一起提交、清空并恢复工厂默认值',
   }
   expect(parseConfigValue(bindings, '[]').error).toBeTruthy()
   expect(parseConfigValue(groups, '{}').error).toBeTruthy()
+})
+
+test('空字符串与移除可选覆盖分别提交，必填值不能清空', () => {
+  const meta = { title: '合成字段', hint: '', tab: 'heartbeat' }
+  const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
+    exists: true, readonly: [], password_sections: ['safety'], no_default: ['exploration.search_endpoint'],
+    config: { heartbeat: { planner_subagent_organ: 'vlm', inbox_read_limit: 12 },
+      exploration: { search_endpoint: 'https://example.test' }, time: { timezone: 'UTC' },
+      safety: { monthly_token_limit: 10 } },
+    schema: { properties: {
+      heartbeat: { properties: {
+        planner_subagent_organ: { type: 'string', default: '', 'x-aureus-meta': meta },
+        inbox_read_limit: { type: 'integer', default: 15, 'x-aureus-meta': meta },
+      } },
+      exploration: { properties: { search_endpoint: { type: 'string', default: '', 'x-aureus-meta': meta } } },
+      time: { properties: { timezone: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null, 'x-aureus-meta': meta } } },
+      safety: { properties: { monthly_token_limit: { anyOf: [{ type: 'integer' }, { type: 'null' }], default: null, 'x-aureus-meta': meta } } },
+    } },
+  }
+  const fields = configFields(data)
+  const changed = Object.fromEntries(fields.filter(field => field.key !== 'heartbeat.inbox_read_limit')
+    .map(field => [field.key, parseConfigValue(field, '').value]))
+  expect(nestedChanges(changed)).toEqual({ heartbeat: { planner_subagent_organ: '' },
+    exploration: { search_endpoint: '' }, time: { timezone: null }, safety: { monthly_token_limit: null } })
+  expect(fields.find(field => field.key === 'exploration.search_endpoint')?.canRestore).toBe(false)
+  expect(parseConfigValue(fields.find(field => field.key === 'heartbeat.inbox_read_limit')!, '').error).toBeTruthy()
+  expect(configDisplayValue(fields[0], '')).toBe('空白')
+  expect(configDisplayValue(fields[0], null)).toBe('未指定')
+})
+
+test('当前操作的反馈区分无改动、与运行值一致及等待重启', () => {
+  expect(configReceipt('已保存', false, false)).toBe('设置没有变化。')
+  expect(configReceipt('已保存', true, false)).toBe('已保存，与当前运行值一致。')
+  expect(configReceipt('已恢复默认', true, true)).toBe('已恢复默认，重启后生效。')
 })

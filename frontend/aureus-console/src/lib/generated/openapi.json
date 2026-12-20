@@ -3251,6 +3251,11 @@
             "title": "Password Sections",
             "type": "array"
           },
+          "pending_runtime": {
+            "additionalProperties": true,
+            "title": "Pending Runtime",
+            "type": "object"
+          },
           "readonly": {
             "items": {
               "type": "string"

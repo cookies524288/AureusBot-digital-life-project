@@ -31,7 +31,7 @@ export interface ModelsView {
 }
 export type Rename = ['providers' | 'models', string, string]
 export type ModelsEdit = (current: ModelsConfig, registered?: Pick<ModelsView, 'builtin_organs' | 'defaults'>) => { config: ModelsConfig; rename?: Rename }
-interface WriteReply { ok: true; restart_required: boolean; warnings: string[] }
+interface WriteReply { ok: true; changed: boolean; restart_required: boolean; warnings: string[] }
 export const modelsKey = ['models', 'config'] as const
 export const modelsOptions = queryOptions({ queryKey: modelsKey, queryFn: ({ signal }) =>
   apiData<ModelsView>('/api/models', { signal }) })

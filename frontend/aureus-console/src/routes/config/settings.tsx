@@ -12,7 +12,7 @@ import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
 import { ThemeToggle } from '../../Shell'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
-import { accessDenied, challengeKey, changeConfigValue, configDependencyReason, configError, configFieldEffect, configFields, configGroups, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig, visibleConfigTabs } from './config-data'
+import { accessDenied, challengeKey, changeConfigValue, configDependencyReason, configDisplayValue, configError, configReceipt, configFieldEffect, configFields, configGroups, configKey, configOptions, configSection, fontField, nestedChanges, parseConfigValue, searchConfig, visibleConfigTabs } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
 import { configSectionGroups } from './fields'
 import { AppearancePanel } from './AppearancePanel'
@@ -88,12 +88,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [restart, setRestart] = useState(false)
+  const pendingCount = Object.keys(data?.pending_runtime ?? {}).length
   const [restoreAll, setRestoreAll] = useState(false)
   const [restoreTarget, setRestoreTarget] = useState<ConfigField>()
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const restoreDialog = useRef<HTMLDialogElement>(null)
   const password = useRef<HTMLInputElement>(null)
+  const resetPassword = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
@@ -152,10 +153,9 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   )
   const count = Object.keys(draft.raw).length
   const invalid = Object.keys(draft.errors).length > 0
-  // 完整设置页只在草稿实际改动了受保护分区时才提示输入密码，避免仅浏览标签误报。
-  const needsPassword = Boolean(data?.password_sections.some(name => full
-    ? Object.keys(draft.values).some(key => key.startsWith(`${name}.`))
-    : fields.some(field => field.section === name && !field.readonly && field.tab === selected)))
+  const needsPassword = Boolean(data?.password_sections.some(name =>
+    Object.keys(draft.values).some(key => key.startsWith(name + '.'))))
+  const protectedReset = restoreTarget && data?.password_sections.includes(restoreTarget.section)
   const qqConfig = data && configSection(data.config, 'qq')
 
   function updateFont(next: 'mixed' | 'pixel' | 'system', restore = false) {
@@ -206,32 +206,32 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   async function save() {
     if (!data || invalid || !Object.keys(draft.values).length) return
     const currentSession = getAuth()
+    if (needsPassword && !password.current?.reportValidity()) return
     const result = await typedPut('/api/config', { changes: nestedChanges(draft.values), password: takePassword() })
     if (getAuth() !== currentSession) return
     updateDraft(emptyDraft())
-    setRestart(result.restart_required)
     invalidateRelated()
     try {
       await query.refetch({ throwOnError: true })
     } finally {
-      if (getAuth() === currentSession) setMessage(`配置已保存（改了 ${result.changed.length} 项），重启后生效。`)
+      if (getAuth() === currentSession) setMessage(configReceipt('配置已保存（改了 ' + result.changed.length + ' 项）', result.changed.length > 0, result.restart_required))
     }
   }
 
-  async function restoreField(field: ConfigField) {
+  async function restoreField(field: ConfigField, confirmation?: string) {
     if (!data) return
     const currentSession = getAuth()
     const result = await typedPost('/api/config/restore-default',
-      { field: field.key, password: data.password_sections.includes(field.section) ? takePassword() : undefined })
+      { field: field.key, password: confirmation })
     if (getAuth() !== currentSession) return
     client.setQueryData<ConfigData>(configKey, current => current && { ...current,
       config: changeConfigValue(current.config, field, result.value) })
     const next = { raw: { ...draft.raw }, values: { ...draft.values }, errors: { ...draft.errors } }
     delete next.raw[field.key]; delete next.values[field.key]; delete next.errors[field.key]
     updateDraft(next)
-    setRestart(result.restart_required)
     invalidateRelated()
-    setMessage(result.changed ? '已恢复默认，重启后生效。' : '已使用默认值。')
+    setMessage(configReceipt('已恢复默认', result.changed, result.restart_required))
+    await query.refetch({ throwOnError: true })
   }
 
   async function confirmRestore(event: FormEvent<HTMLFormElement>) {
@@ -250,11 +250,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       client.removeQueries({ queryKey: draftRoot })
       setDraft(emptyDraft())
       updateFont('pixel', true)
-      setRestart(result.restart_required)
       invalidateRelated()
-      setMessage(result.changed.length ? '已恢复全部可恢复运行设置，重启后生效。' : '已恢复默认设置。')
+      setMessage(configReceipt('已恢复全部可恢复运行设置', result.changed.length > 0, result.restart_required))
       restoreDialog.current?.close()
       setRestoreAll(false)
+      await query.refetch({ throwOnError: true })
     })
   }
 
@@ -312,6 +312,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
           <FieldControl field={field} raw={undefined} isQQ={isQQ} onChange={() => undefined} /></div>
         : <FieldControl field={field} raw={draft.raw[field.key]} isQQ={isQQ} error={error} dependencyReason={dependencyReason}
           onChange={raw => updateField(field, raw)} />}
+      {data?.pending_runtime && Object.hasOwn(data.pending_runtime, field.key) && <details className="config-pending">
+        <summary>待重启，查看差异</summary>
+        <p>当前运行值为 {configDisplayValue(field, data.pending_runtime[field.key])}</p>
+        <p>已保存值为 {configDisplayValue(field, field.original)}</p>
+      </details>}
       {dependencyReason && <p id={`${id}-dependency`}>{dependencyReason}</p>}
       {error && <p id={`${id}-error`} role="alert">{error}</p>}
       {field.canRestore && <Button size="sm" className={isQQ ? 'qq-setting-restore' : undefined}
@@ -464,7 +469,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             <Stack className="config-detail-stack">
               {needsPassword && <div className="banner config-toolbar">
                 你改动了「安全」或「网页」里的项，要输入当前密码：
-                <label className="config-password-field"><span className="config-password-label">当前网页密码</span><Input ref={password} type="password" aria-label="当前网页密码"
+                <label className="config-password-field"><span className="config-password-label">当前网页密码</span><Input ref={password} required type="password" aria-label="当前网页密码"
                   placeholder="当前密码" autoComplete="current-password" disabled={busy} /></label>
               </div>}
               <div className="card">
@@ -576,14 +581,14 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         </section>}
       </fieldset>
       <footer className="qq-settings-save"><span role="status">未保存 {count} 项</span>
-        {needsPassword && <label>当前网页密码<Input type="password" ref={password} autoComplete="current-password" disabled={busy} /></label>}
+        {needsPassword && <label>当前网页密码<Input type="password" required ref={password} autoComplete="current-password" disabled={busy} /></label>}
         <Button type="button" disabled={busy || !count} onClick={discard}>放弃修改</Button>
         <Button type="button" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存设置</Button></footer>
       </div>
       </div>}
     </>}
     <div className="config-feedback">
-      {restart && <p role="status">配置已写入；重启程序后生效。</p>}
+      {pendingCount > 0 && <p role="status">全站有 {pendingCount} 项已保存的设置与当前运行值不同，重启后生效。</p>}
       {message && <p role="status">{message}</p>}
       {!restoreAll && error && <p role="alert">{error}</p>}
     </div>
@@ -606,7 +611,10 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     <ConfirmDialog
       open={Boolean(restoreTarget)}
       title="恢复默认设置"
-      message={restoreTarget ? `确定要将「${restoreTarget.title}」恢复为默认值吗？未保存的该项草稿会被丢弃。` : undefined}
+      message={restoreTarget && <>
+        <p>确定要将「{restoreTarget.title}」恢复为默认值吗？未保存的该项草稿会被丢弃。</p>
+        {protectedReset && <label>当前网页密码<Input ref={resetPassword} required type="password" autoComplete="current-password" disabled={busy} /></label>}
+      </>}
       confirmLabel="确认恢复"
       cancelLabel="取消"
       danger
@@ -614,8 +622,11 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       onCancel={() => setRestoreTarget(undefined)}
       onConfirm={() => {
         const target = restoreTarget
+        if (protectedReset && !resetPassword.current?.reportValidity()) return
+        const confirmation = protectedReset ? resetPassword.current?.value : undefined
+        if (resetPassword.current) resetPassword.current.value = ''
         setRestoreTarget(undefined)
-        if (target) void perform(() => restoreField(target))
+        if (target) void perform(() => restoreField(target, confirmation))
       }}
     />
     <ConfirmDialog

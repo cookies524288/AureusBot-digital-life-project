@@ -28,7 +28,7 @@ function controlled(config = base) {
     const { config } = JSON.parse(String(options.body)) as { config: ModelsConfig }
     return new Promise<Response>(resolve => puts.push({ draft: config, reply: (status = 200) => {
       if (status === 200) disk = config
-      resolve(Response.json({ ok: status === 200, restart_required: false, warnings: [] }, { status }))
+      resolve(Response.json({ ok: status === 200, changed: true, restart_required: false, warnings: [] }, { status }))
     } }))
   }))
   return { client, puts, changeDisk: (next: ModelsConfig) => { disk = next }, failRead: () => { denyReads = true } }

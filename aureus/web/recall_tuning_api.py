@@ -278,4 +278,8 @@ def register_recall_tuning_routes(
         if on_change is not None:
             on_change("recall_tuning")
         response.headers.update(_NO_STORE)
-        return {"ok": True, "saved": body.candidate, "restart_required": config.restart_required}
+        return {
+            "ok": True,
+            "saved": body.candidate,
+            "restart_required": body.candidate != config.runtime.memory.query_default_limit,
+        }

@@ -128,6 +128,7 @@ export function parseConfigValue(field: ConfigField, raw: string | boolean): { v
     return ids.some(id => !/^(?:0|[1-9][0-9]{0,9})$/.test(id))
       ? { error: '每个表情 ID 须为 1–10 位数字，不含多余前导零。' } : { value: ids }
   }
+  if (!text && field.canRestore && field.defaultValue === null) return { value: null }
   if (field.key === 'speech_rules.active' || field.key === 'qzone.bot_work_directory') return { value: text }
   if (field.schema.type === 'object') {
     try {
@@ -150,8 +151,11 @@ export function parseConfigValue(field: ConfigField, raw: string | boolean): { v
     const value = choices.find(choice => String(choice) === raw)
     return value === undefined ? { error: '请选择可用的设置值。' } : { value }
   }
-  if (field.schema.type !== 'number' && field.schema.type !== 'integer') return { value: text ? raw : field.original }
-  if (!text) return field.original == null ? { value: field.original } : { error: '请填写数字。' }
+  if (field.schema.type !== 'number' && field.schema.type !== 'integer') {
+    if (text) return { value: raw }
+    return field.defaultValue === '' ? { value: '' } : { error: '请填写这一项。' }
+  }
+  if (!text) return { error: '请填写数字。' }
   const value = Number(text)
   const schema = field.schema
   if (!Number.isFinite(value) || (schema.type === 'integer' && !Number.isInteger(value)) ||
@@ -174,4 +178,16 @@ export function nestedChanges(changes: Record<string, unknown>) {
 export function changeConfigValue(config: ConfigData['config'], field: ConfigField, value: unknown) {
   return field.section ? { ...config, [field.section]: { ...configSection(config, field.section), [field.field]: value } }
     : { ...config, [field.field]: value }
+}
+
+export function configDisplayValue(field: ConfigField, value: unknown): string {
+  if (value == null) return '未指定'
+  if (value === '') return '空白'
+  if (typeof value === 'boolean') return value ? '开启' : '关闭'
+  return field.choiceLabels?.[String(value)] ?? (typeof value === 'object' ? JSON.stringify(value) : String(value))
+}
+
+export function configReceipt(action: string, changed: boolean, restart: boolean): string {
+  if (!changed) return '设置没有变化。'
+  return action + (restart ? '，重启后生效。' : '，与当前运行值一致。')
 }

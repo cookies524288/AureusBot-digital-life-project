@@ -540,16 +540,17 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 },
                 "web": {"qq_avatars_enabled": False},
             }
-            settings_value(browser, "当前网页密码", GOOD)
             _evaluate(
                 browser,
                 "document.querySelector('button[aria-label=\"恢复平台会话 QQ 头像默认值\"]')"
                 ".click(); await wait(() => document.querySelector('dialog[open]'),"
                 " 'field restore dialog');",
             )
+            settings_value(browser, "当前网页密码", GOOD)
             activate(browser, "确认恢复")
             _evaluate(
-                browser, "await wait(() => text('已恢复默认，重启后生效。'), 'field restore');"
+                browser,
+                "await wait(() => text('已恢复默认，与当前运行值一致。'), 'field restore');",
             )
             assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is True
             activate(browser, "打开配置文件夹")
@@ -1047,7 +1048,7 @@ await wait(() => names.every((name, index) => {{
                 activate(browser, "确认恢复")
                 _evaluate(
                     browser,
-                    "await wait(() => text('已恢复默认，重启后生效。'), 'cooldown restoration');",
+                    "await wait(() => text('已恢复默认，与当前运行值一致。'), 'restored');",
                 )
                 assert fixture.config_writes[-1] == (
                     "/api/config/restore-default",

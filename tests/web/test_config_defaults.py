@@ -84,7 +84,7 @@ def test_runtime_restore_removes_only_that_override_and_restart_reads_new_defaul
     assert rig.client.post(RUNTIME_RESTORE, json={"field": field}).json() == {
         "value": HeartbeatConfig().tick_interval_seconds,
         "changed": True,
-        "restart_required": True,
+        "restart_required": False,
     }
     raw = path.read_text(encoding="utf-8")
     assert "# 显式覆盖" in raw
@@ -144,7 +144,7 @@ def test_inbox_read_limit_saves_and_restores_for_restart(rig: ConfigRig) -> None
 
     restored = client.post(RUNTIME_RESTORE, json={"field": "heartbeat.inbox_read_limit"})
     assert restored.status_code == 200
-    assert restored.json() == {"value": 15, "changed": True, "restart_required": True}
+    assert restored.json() == {"value": 15, "changed": True, "restart_required": False}
     assert tomllib.loads(path.read_text(encoding="utf-8"))["heartbeat"] == {
         "recent_message_limit": 27,
     }
@@ -208,7 +208,7 @@ def test_language_and_memory_restore_preserves_other_overrides(rig: ConfigRig, f
     assert changes[section].pop(name) != default
     restored = client.post(RUNTIME_RESTORE, json={"field": field})
     assert restored.status_code == 200
-    assert restored.json() == {"value": default, "changed": True, "restart_required": True}
+    assert restored.json() == {"value": default, "changed": True, "restart_required": False}
     assert tomllib.loads(path.read_text(encoding="utf-8")) == changes
     page_config = client.get("/api/config").json()["config"]
     loaded = load_runtime_config(rig.paths).model_dump()
@@ -245,7 +245,7 @@ def test_legacy_recall_settings_share_one_control(rig: ConfigRig, edit_first: bo
         assert load_runtime_config(rig.paths).memory.heuristic_max_results == 6
         assert retired not in tomllib.loads(path.read_text(encoding="utf-8"))["memory"]
     restored = client.post(RUNTIME_RESTORE, json={"field": "memory.heuristic_max_results"})
-    assert restored.json() == {"value": 5, "changed": True, "restart_required": True}
+    assert restored.json() == {"value": 5, "changed": True, "restart_required": False}
     assert tomllib.loads(path.read_text(encoding="utf-8"))["memory"] == {"query_default_limit": 9}
     assert load_runtime_config(rig.paths).memory.heuristic_max_results == 5
 
@@ -369,7 +369,7 @@ def test_restore_all_requires_password_and_honors_the_shared_limit(
 
     with monkeypatch.context() as context:
         context.setattr(rig.sessions, "touch", reject_touch)
-        assert rig.client.get("/api/config").status_code == 200
+        assert rig.client.get("/api/config").json()["pending_runtime"] == {"log_level": "INFO"}
         for body in ({}, {"password": "wrong"}, {"password": "wrong"}):
             response = rig.client.post(RUNTIME_RESTORE_ALL, json=body)
             assert response.status_code == 403
@@ -384,7 +384,7 @@ def test_restore_all_requires_password_and_honors_the_shared_limit(
         == 429
     )
     assert path.read_bytes() == before
-    assert not rig.service.restart_required
+    assert rig.service.restart_required  # The file already differed before the denied requests.
 
 
 def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
@@ -422,7 +422,8 @@ def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
         "safety.max_calls_per_minute",
         "web.session_days",
     ]
-    assert data["restart_required"] is True
+    assert data["restart_required"] is False
+    assert rig.service.restart_required  # The search endpoint remains a pending override.
     assert data["config"] == rig.client.get("/api/config").json()["config"]
     assert "advance_biomodel" not in data["config"]["heartbeat"]
     assert data["config"]["log_level"] == RuntimeConfig().log_level

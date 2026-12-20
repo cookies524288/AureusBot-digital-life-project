@@ -273,6 +273,7 @@ class RuntimeConfigResponse(BaseModel):
     no_default: list[str]
     chat_meme_glossary_count: int
     biochemical_sources: dict[str, str]
+    pending_runtime: dict[str, Any] = Field(default_factory=dict)
 
 
 class RuntimePasswordRequest(BaseModel):

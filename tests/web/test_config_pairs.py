@@ -1,5 +1,6 @@
 """R43 regression tests for cross-file constraints and reload ordering."""
 
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,9 @@ import pytest
 
 from aureus.common import HeartbeatConfig, RuntimeConfig, load_runtime_config
 from aureus.core.runtime import _build_organ_bus
+from aureus.heartbeat.subagent import SubagentConfig
 from aureus.organs import KeyResolver
+from aureus.web.config_files import ConfigService
 from tests.web.config_rig import ConfigRig
 from tests.web.test_timeline_api import GOOD
 
@@ -126,6 +129,81 @@ def test_restores_validate_pair_before_replace(rig: ConfigRig, all_fields: bool)
         "[organs.planner]\nmodels = []\n[organs.replyer]\nmodels = []\n", encoding="utf-8"
     )
     result = rig.client.post(route, json=body)
-    assert result.status_code == 200 and result.json()["restart_required"]
+    assert result.status_code == 200 and not result.json()["restart_required"]
     assert load_runtime_config(rig.paths).heartbeat.thought_deadline_seconds == 180
     assert "planner" in _cold_registration(rig)
+
+
+def test_j05_operation_receipts_and_running_values_survive_navigation(rig: ConfigRig) -> None:
+    client = rig.client
+    assert client.get("/api/config").json()["pending_runtime"] == {}
+    changes = {"log_level": "DEBUG", "web": {"session_days": 12}}
+    edited = client.put("/api/config", json={"changes": changes, "password": GOOD})
+    assert edited.json()["restart_required"]
+    reverted = client.put("/api/config", json={"changes": {"log_level": "INFO"}})
+    assert reverted.json()["changed"] == ["log_level"] and not reverted.json()["restart_required"]
+    assert client.get("/api/overview").json()["restart_required"]
+    models = _models(21)
+    hot = client.put("/api/models", json={"config": models})
+    assert hot.json()["changed"] and not hot.json()["restart_required"]
+    assert rig.models.bus.is_registered("vlm")
+    repeated = client.put("/api/models", json={"config": models})
+    assert not repeated.json()["changed"] and not repeated.json()["restart_required"]
+    view = client.get("/api/config").json()
+    assert view["pending_runtime"] == {"web.session_days": rig.service.runtime.web.session_days}
+    assert view["config"]["web"]["session_days"] == 12
+    cold = ConfigService(rig.paths, load_runtime_config(rig.paths))
+    assert cold.view_runtime()["pending_runtime"] == {} and not cold.restart_required
+    assert cold.runtime.web.session_days == 12
+
+    reset = "/api/config/restore-default"
+    body = {"field": "web.session_days"}
+    assert client.post(reset, json={**body, "password": "wrong"}).status_code == 403
+    assert client.get("/api/config").json()["pending_runtime"] == view["pending_runtime"]
+    result = client.post(reset, json={**body, "password": GOOD})
+    assert result.json()["changed"] and not result.json()["restart_required"]
+    assert not client.get("/api/overview").json()["restart_required"]
+    assert client.get("/api/config").json()["pending_runtime"] == {}
+
+
+def test_explicit_blank_inheritance_and_removing_nullable_overrides(rig: ConfigRig) -> None:
+    client = rig.client
+    assert client.put("/api/models", json={"config": _models(21)}).status_code == 200
+    prior = {
+        "heartbeat": {"planner_subagent_organ": "vlm"},
+        "exploration": {"search_provider": "searxng", "search_endpoint": "https://example.test"},
+        "safety": {"monthly_token_limit": 500},
+        "time": {"timezone": "UTC"},
+    }
+    assert client.put("/api/config", json={"changes": prior, "password": GOOD}).status_code == 200
+    path = rig.paths.runtime_config_file
+    before = path.read_bytes()
+    clear = {
+        "heartbeat": {"planner_subagent_organ": ""},
+        "exploration": {"search_endpoint": ""},
+        "safety": {"monthly_token_limit": None},
+        "time": {"timezone": None},
+    }
+    assert client.put("/api/config", json={"changes": clear}).status_code == 403
+    assert client.put("/api/config", json={"changes": clear, "password": GOOD}).status_code == 422
+    assert path.read_bytes() == before
+    clear["exploration"]["search_provider"] = "none"
+    result = client.put("/api/config", json={"changes": clear, "password": GOOD})
+    assert result.status_code == 200 and not result.json()["restart_required"]
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert "timezone" not in raw.get("time", {})
+    assert "monthly_token_limit" not in raw.get("safety", {})
+    assert raw["exploration"]["search_endpoint"] == ""
+    assert raw["heartbeat"]["planner_subagent_organ"] == ""
+    cold = load_runtime_config(rig.paths)
+    assert cold.time.timezone is None and cold.safety.monthly_token_limit is None
+    assert SubagentConfig.from_planner(cold.heartbeat).organ_id == "planner"
+    assert not client.get("/api/config").json()["pending_runtime"]
+    assert client.put("/api/config", json={"changes": clear}).json()["changed"] == []
+    assert client.put("/api/config", json={"changes": {"log_level": None}}).status_code == 422
+    assert (
+        client.post(
+            "/api/config/restore-default", json={"field": "exploration.search_endpoint"}
+        ).status_code
+        == 422
+    )

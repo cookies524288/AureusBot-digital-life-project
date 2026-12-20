@@ -375,7 +375,12 @@ def test_edit_one_model_preserves_other_entries_and_comments(rig: ConfigRig) -> 
     config["models"][0]["identifier"] = "changed-id"
     response = rig.client.put("/api/models", json={"config": config})
     assert response.status_code == 200
-    assert response.json() == {"ok": True, "restart_required": False, "warnings": []}
+    assert response.json() == {
+        "ok": True,
+        "changed": True,
+        "restart_required": False,
+        "warnings": [],
+    }
     text = rig.paths.models_config_file.read_text(encoding="utf-8")
     assert ORIGINAL.split("[[models]]")[0] in text
     assert ORIGINAL.split("[[models]]")[2] in text
@@ -439,7 +444,12 @@ def test_unchanged_submission_does_not_write_or_set_restart_flag(rig: ConfigRig)
     config = saved_config(rig)
     before = rig.paths.models_config_file.stat().st_mtime_ns
     response = rig.client.put("/api/models", json={"config": config})
-    assert response.json() == {"ok": True, "restart_required": False, "warnings": []}
+    assert response.json() == {
+        "ok": True,
+        "changed": False,
+        "restart_required": False,
+        "warnings": [],
+    }
     assert rig.paths.models_config_file.stat().st_mtime_ns == before
     assert rig.paths.models_config_file.read_bytes() == ORIGINAL.encode("utf-8")
 
@@ -473,11 +483,11 @@ def test_reordering_keeps_each_unchanged_table_and_can_remove_all_entries(rig: C
     assert saved["organs"]["replyer"]["models"] == []
 
 
-def test_save_uses_the_current_file_and_an_unchanged_save_keeps_restart_required(
+def test_model_save_and_noop_do_not_inherit_a_pending_runtime_edit(
     rig: ConfigRig,
 ) -> None:
     config = saved_config(rig)
-    rig.service.restart_required = True  # 模型热重载不能清掉运行设置或密钥的重启提示。
+    rig.service.write_runtime({"log_level": "DEBUG"})
     rig.paths.models_config_file.write_bytes(
         (ORIGINAL + "\n# 文件刚刚新增的注释\n").encode("utf-8")
     )
@@ -485,7 +495,8 @@ def test_save_uses_the_current_file_and_an_unchanged_save_keeps_restart_required
     assert rig.client.put("/api/models", json={"config": config}).status_code == 200
     assert "# 文件刚刚新增的注释" in rig.paths.models_config_file.read_text(encoding="utf-8")
     before = rig.paths.models_config_file.stat().st_mtime_ns
-    assert rig.client.put("/api/models", json={"config": config}).json()["restart_required"] is True
+    assert not rig.client.put("/api/models", json={"config": config}).json()["restart_required"]
+    assert rig.service.restart_required
     assert rig.paths.models_config_file.stat().st_mtime_ns == before
 
 
@@ -571,7 +582,8 @@ def test_failed_reload_preserves_the_file_active_organs_and_restart_flag(
     rig.models.apply(original)
     bus = rig.models.bus
     registered = dict(bus._organs)
-    rig.service.restart_required = restart_required
+    if restart_required:
+        rig.service.write_runtime({"log_level": "DEBUG"})
     updates: list[frozenset[str]] = []
     rig.models.on_reload = updates.append
     writes: list[ModelsConfig] = []
