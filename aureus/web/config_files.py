@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import tomllib
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping, MutableMapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, get_args
@@ -43,6 +43,20 @@ from aureus.organs.model_config import (
     ProviderConfig,
 )
 from aureus.organs.topology import organ_connections
+
+from .config_reset import (
+    DUEL_COOLDOWN,
+    FOLLOWUP_COOLDOWN,
+    RETENTION_WARNINGS,
+    RETIRED_OVERRIDES,
+    RuntimeConflictError,
+    check_expected,
+    field_value,
+    normalize_debounce,
+    protected_reset,
+    remove_overrides,
+    reset_snapshot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -137,9 +151,10 @@ HIDDEN_CONFIG = frozenset(
 )
 NO_DEFAULT_CONFIG = frozenset({"exploration.search_endpoint"})
 _WRITABLE_FIELDS = _RUNTIME_FIELDS.keys() - HIDDEN_CONFIG - set(READONLY_CONFIG)
-_STRUCTURED_FIELDS: dict[str, TypeAdapter[Any]] = {
+_VALIDATED_FIELDS: dict[str, TypeAdapter[Any]] = {
     key: TypeAdapter(_RUNTIME_FIELDS[key].rebuild_annotation())
     for key in (
+        *RETENTION_WARNINGS,
         "style_guard.policy_error_patterns",
         "style_guard.rules",
         "speech_rules.groups",
@@ -148,13 +163,6 @@ _STRUCTURED_FIELDS: dict[str, TypeAdapter[Any]] = {
         "heartbeat.qq_reaction_allowed_ids",
         "qzone.allowed_friend_account_ids",
     )
-}
-FOLLOWUP_COOLDOWN = "qq_emoji_followup_cooldown_seconds"
-DUEL_COOLDOWN = "qq_emoji_duel_cooldown_seconds"
-_RETIRED_OVERRIDES = {
-    "heartbeat.planner_steering_max_interrupts": "inbox_debounce_max_restarts",
-    "heartbeat.priority_handoff_enabled": "idle_priority_handoff_enabled",
-    "memory.heuristic_max_results": "heuristic_fact_max_results",
 }
 MODEL_ENTRY_TYPES = {"providers": ProviderConfig, "models": ModelConfig, "organs": OrganConfig}
 ModelRename = tuple[str, str, str]
@@ -226,24 +234,15 @@ def _runtime_schema() -> dict[str, Any]:
     return schema
 
 
-def _normalize_debounce(table: MutableMapping[str, Any], keys: set[str]) -> None:
-    # D142. A single old switch can supply both values. Keep the unedited sibling.
-    if keys.isdisjoint({"heartbeat.message_debounce_mode", "heartbeat.planner_message_steering"}):
-        return
-    if table.pop("inbox_debounce_enabled", None) is False:
-        table.setdefault("message_debounce_mode", "off")
-        table.setdefault("planner_message_steering", False)
-
-
 def check_runtime_value(key: str, value: Any) -> None:
     """Validate Web input before equality checks or conversion to TOML."""
     if key not in _RUNTIME_FIELDS:
         raise ConfigError("不认识这项配置。")
     if value is None and key in _WRITABLE_FIELDS and _RUNTIME_FIELDS[key].default is None:
         return
-    if key in _STRUCTURED_FIELDS:
+    if key in _VALIDATED_FIELDS:
         try:
-            _STRUCTURED_FIELDS[key].validate_json(json.dumps(value), strict=True)
+            _VALIDATED_FIELDS[key].validate_json(json.dumps(value), strict=True)
         except ValidationError as error:
             raise ConfigError(f"{key} 格式无效，请检查各项的名称、类型和内容。") from error
         return
@@ -627,6 +626,10 @@ class ConfigService:
             "biochemical_sources": BIOCHEMICAL_SOURCES,
             "no_default": sorted(NO_DEFAULT_CONFIG),
             "password_sections": list(PASSWORD_SECTIONS),
+            "protected_resets": sorted(
+                key for key in _runtime_restore_fields() if protected_reset(key)
+            ),
+            "retention_warnings": RETENTION_WARNINGS,
         }
 
     def activate_theme_pack(self, pack_id: str) -> None:
@@ -648,10 +651,25 @@ class ConfigService:
             }
         )
 
-    def changed_runtime(self, changes: dict[str, Any]) -> dict[str, Any]:
+    def changed_runtime(
+        self,
+        changes: dict[str, Any],
+        expected: dict[str, Any] | None = None,
+        confirm_retention: bool = False,
+    ) -> dict[str, Any]:
         """按当前文件的有效值去掉没变的字段；布尔不能冒充整数。"""
         _, config = self.read_runtime()
         current = _visible_runtime_values(config)
+        keys = set(runtime_field_names(changes)) & _WRITABLE_FIELDS
+        check_expected(current, keys, expected)
+        for key in keys & RETENTION_WARNINGS.keys():
+            new = field_value(changes, key)
+            if (
+                type(new) in (int, float)
+                and new < field_value(current, key)
+                and (not confirm_retention or expected is None)
+            ):
+                raise RuntimeConflictError(RETENTION_WARNINGS[key] + "请先确认缩短保留范围。")
         changed: dict[str, Any] = {}
 
         def same(before: Any, after: Any) -> bool:
@@ -678,6 +696,7 @@ class ConfigService:
         changes: dict[str, Any],
         *,
         check_current: Callable[[RuntimeConfig], None] | None = None,
+        expected: dict[str, Any] | None = None,
     ) -> None:
         """写入提交的覆盖并保留其它设置的有效值；成功后记录字段名并提示重启。"""
         check_biochemical_write(changes)
@@ -686,15 +705,18 @@ class ConfigService:
             raise ConfigError("这项配置不能在网页中修改。")
 
         def edit(document: TOMLDocument) -> None:
-            if check_current is not None:
-                check_current(validate_runtime_config(document.unwrap(), "aureus.toml"))
+            if expected is not None or check_current is not None:
+                current = validate_runtime_config(document.unwrap(), "aureus.toml")
+                check_expected(_visible_runtime_values(current), keys, expected)
+                if check_current is not None:
+                    check_current(current)
             for name, value in changes.items():
                 if isinstance(value, dict):
                     if not isinstance(document.get(name), Mapping):
                         document[name] = tomlkit.table()
                     table = document[name]
                     if name == "heartbeat":
-                        _normalize_debounce(table, keys)
+                        normalize_debounce(table, keys)
                     if (
                         name == "heartbeat"
                         and FOLLOWUP_COOLDOWN in value
@@ -708,7 +730,7 @@ class ConfigService:
                             table.pop(field, None)
                         else:
                             table[field] = item
-                        if legacy := _RETIRED_OVERRIDES.get(f"{name}.{field}"):
+                        if legacy := RETIRED_OVERRIDES.get(f"{name}.{field}"):
                             table.pop(legacy, None)
                 else:
                     document[name] = value
@@ -721,57 +743,67 @@ class ConfigService:
         self._compare_runtime(config)
         logger.info("网页修改运行配置：%s", "、".join(runtime_field_names(changes)))
 
-    def restore_runtime(self, key: str) -> tuple[Any, bool]:
-        """恢复单项运行配置，返回有效值及文件是否有改动。"""
+    def restore_runtime(self, key: str, expected: dict[str, Any] | None = None) -> tuple[Any, bool]:
+        """Restore one override after checking its displayed value."""
         check_biochemical_write([key])
         if key not in _runtime_restore_fields():
             raise ConfigError("这项设置没有可恢复的默认值。")
-        section, separator, field = key.rpartition(".")
-        config, changed = self._restore_runtime_fields({key})
-        return (config[section] if separator else config)[field], bool(changed)
+        if protected_reset(key) and expected is None:
+            raise RuntimeConflictError("请核对受保护设置的当前值后再恢复。")
+        config, changed = self._restore_runtime_fields({key}, expected=expected)
+        return field_value(config, key), bool(changed)
 
-    def restore_all_runtime(self) -> tuple[dict[str, Any], list[str]]:
-        """一次移除设置页可恢复的运行覆盖，返回页面有效值与实际移除的字段。"""
-        return self._restore_runtime_fields(_runtime_restore_fields())
+    @staticmethod
+    def _reset_keys(fields: list[str] | None, protected: bool) -> set[str]:
+        eligible = {key for key in _runtime_restore_fields() if protected_reset(key) == protected}
+        return eligible if fields is None else eligible.intersection(fields)
 
-    def _restore_runtime_fields(self, keys: set[str]) -> tuple[dict[str, Any], list[str]]:
+    def preview_runtime_reset(self, fields: list[str] | None, protected: bool) -> dict[str, Any]:
+        """Dry-run the same TOML edit as confirmation, including legacy overrides."""
+        keys = self._reset_keys(fields, protected)
+        try:
+            document = tomlkit.parse(self.paths.runtime_config_file.read_bytes().decode("utf-8"))
+        except FileNotFoundError:
+            document = tomlkit.document()
+        running = _visible_runtime_values(self.runtime)
+        snapshot = reset_snapshot(document, keys, running)
+        before = _visible_runtime_values(validate_runtime_config(document.unwrap(), "aureus.toml"))
+        removed = remove_overrides(document, keys)
+        after = _visible_runtime_values(
+            self._validate_runtime_pair(document.unwrap(), "恢复默认后的配置")
+        )
+        changes = [
+            {
+                "key": key,
+                "before": field_value(before, key),
+                "after": field_value(after, key),
+                "running": field_value(running, key),
+            }
+            for key in sorted(keys)
+            if key in removed or field_value(before, key) != field_value(after, key)
+        ]
+        return {"snapshot": snapshot, "changes": changes}
+
+    def restore_all_runtime(
+        self, fields: list[str] | None, protected: bool, snapshot: str
+    ) -> tuple[dict[str, Any], list[str]]:
+        """Apply only a reviewed set of ordinary or protected overrides."""
+        return self._restore_runtime_fields(self._reset_keys(fields, protected), snapshot=snapshot)
+
+    def _restore_runtime_fields(
+        self, keys: set[str], *, snapshot: str | None = None, expected: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any], list[str]]:
         changed: list[str] = []
-        default = RuntimeConfig().heartbeat.qq_emoji_duel_cooldown_seconds
 
         def edit(document: TOMLDocument) -> None:
-            heartbeat = document.get("heartbeat")
-            if isinstance(heartbeat, MutableMapping):
-                _normalize_debounce(heartbeat, keys)
-            for key in sorted(keys):
-                section, _, field = key.rpartition(".")
-                table = document.get(section) if section else document
-                if not isinstance(table, MutableMapping):
-                    continue
-                legacy = _RETIRED_OVERRIDES.get(key)
-                if legacy and legacy in table:
-                    del table[legacy]
-                    if field not in table:
-                        changed.append(key)
-                if (
-                    key == f"heartbeat.{DUEL_COOLDOWN}"
-                    and f"heartbeat.{FOLLOWUP_COOLDOWN}" not in keys
-                    and table.get(FOLLOWUP_COOLDOWN, default) != default
-                ):
-                    if table.get(DUEL_COOLDOWN) != default:
-                        table[DUEL_COOLDOWN] = default
-                        changed.append(key)
-                    continue
-                if field in table:
-                    if (
-                        key == f"heartbeat.{FOLLOWUP_COOLDOWN}"
-                        and f"heartbeat.{DUEL_COOLDOWN}" not in keys
-                    ):
-                        if DUEL_COOLDOWN not in table and table[field] != default:
-                            table[DUEL_COOLDOWN] = table[field]
-                        elif table.get(DUEL_COOLDOWN) == default:
-                            del table[DUEL_COOLDOWN]
-                    del table[field]
-                    changed.append(key)
+            if snapshot is not None and snapshot != reset_snapshot(
+                document, keys, _visible_runtime_values(self.runtime)
+            ):
+                raise RuntimeConflictError("预览已失效，请重新查看变更范围。")
+            if expected is not None:
+                current = validate_runtime_config(document.unwrap(), "aureus.toml")
+                check_expected(_visible_runtime_values(current), keys, expected)
+            changed.extend(remove_overrides(document, keys))
 
         config = apply_toml_edit(
             self.paths.runtime_config_file,

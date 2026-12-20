@@ -67,6 +67,12 @@ def test_account_link_expiry_revocation_and_conflict(tmp_path: Path) -> None:
         with pytest.raises(PeopleError):
             asyncio.run(link.confirm("session"))
 
+        old = link.issue_preview("session", "2000")
+        new = link.issue_preview("session", "2100")
+        assert link.receive("2100", str(new["command"]), is_direct=True)
+        with pytest.raises(PeopleError, match="已更换"):
+            asyncio.run(link.confirm("session", challenge_id=str(old["challenge_id"])))
+        assert directory.find("qq", "2100") is None
         code = link.issue("session", "2000")
         contact = directory.meet("qq", "2000")
         link.receive("2000", f"{LINK_COMMAND} {code}", is_direct=True)

@@ -619,37 +619,9 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             )
             _evaluate(browser, "await wait(() => text('未保存 0 项'), 'discard confirmed');")
             assert len(fixture.config_writes) == observed
-            settings_value(browser, "随机贴表情白名单", "76, 65")
-            observed = len(fixture.config_writes)
-            activate(browser, "恢复全部默认设置（全站）")
-            _evaluate(
-                browser,
-                "await wait(() => document.querySelector('dialog[open]') && "
-                "text('范围涵盖全站运行配置，不仅限于 QQ。'),"
-                "'full restore scope');",
+            assert not browser.evaluate(
+                "document.querySelector('.inbox-qq-settings').innerText.includes('恢复全站')"
             )
-            activate(browser, "取消")
-            assert len(fixture.config_writes) == observed
-            assert (
-                browser.evaluate(
-                    "document.querySelector('[aria-label=\"随机贴表情白名单\"]').value"
-                )
-                == "76, 65"
-            )
-            _evaluate(browser, "localStorage.setItem('aureus-font','system');")
-            activate(browser, "恢复全部默认设置（全站）")
-            _form(browser, GOOD)
-            _evaluate(
-                browser,
-                "await wait(() => !document.querySelector('dialog[open]') && "
-                "text('已恢复全部可恢复运行设置'), 'confirmed full restore');",
-            )
-            result = fixture.service.view_runtime()["config"]
-            assert result["log_level"] == "INFO"
-            assert result["qq"]["account_id"] == "9000"
-            assert result["qq"]["allowed_group_id"] == "1000"
-            assert browser.evaluate("localStorage.getItem('aureus-font')") is None
-            assert browser.evaluate("document.documentElement.dataset.font") == "pixel"
             assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
             screenshot = browser.command("Page.captureScreenshot", format="png")
             (tmp_path / f"qq-settings-{width}.png").write_bytes(
@@ -1250,8 +1222,11 @@ if (pane.clientHeight < pane.closest('.inbox-thread').clientHeight / 2 ||
 review.click();
 const input = await wait(() => document.querySelector('.inbox-retention dialog:modal input'),
   'cleanup preview');
-if (!input.labels[0].innerText.includes('当前网页密码') || !text('原件水位 10') ||
-    !text('2 条本地收发原件') || !text('1 项关联图片向量')) throw Error('incomplete preview');
+if (!input.labels[0].innerText.includes('当前网页密码') ||
+    !text('永久删除 2 条本地收发原件') || !text('从图片搜索移除 1 项') ||
+    !text('保留时间线') || !text('不会撤回 QQ')) throw Error('incomplete preview');
+document.querySelector('.inbox-retention dialog details').open = true;
+if (!text('原件水位 10') || !text('1 项关联图片向量')) throw Error('missing details');
 input.value = 'synthetic-cancel';
 button('取消').click();
 await wait(() => !document.querySelector('.inbox-retention input'), 'cancel clears password');

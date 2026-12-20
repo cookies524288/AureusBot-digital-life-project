@@ -481,23 +481,29 @@ action_timeout_seconds = 0.4
             issued = await web.post(link_path, json=request, headers=headers)
             assert issued.status_code == 200
             assert issued.headers["Cache-Control"] == "no-store"
+            assert issued.json()["effect"] == "new"
+            reviewed = {"challenge_id": issued.json()["challenge_id"]}
             command = issued.json()["command"]
             confirm_path = f"{link_path}/confirm"
-            assert (await web.post(confirm_path, headers=headers)).status_code == 409
+            assert (await web.post(confirm_path, headers=headers, json=reviewed)).status_code == 409
             await fake.send(remote, **event(105, 2401, command))
             await fake.send(remote, **event(106, 2400, command, group=GROUP))
             await fake.send(remote, **event(107, 2400, command))
             async with httpx.AsyncClient(base_url=url, trust_env=False) as second:
-                assert (await second.post(confirm_path, headers=headers)).status_code == 401
+                assert (
+                    await second.post(confirm_path, headers=headers, json=reviewed)
+                ).status_code == 401
                 await login(second)
-                assert (await second.post(confirm_path, headers=headers)).status_code == 409
+                assert (
+                    await second.post(confirm_path, headers=headers, json=reviewed)
+                ).status_code == 409
             async with asyncio.timeout(5):
                 while (
-                    confirmed := await web.post(confirm_path, headers=headers)
+                    confirmed := await web.post(confirm_path, headers=headers, json=reviewed)
                 ).status_code == 409:
                     await asyncio.sleep(0.02)
             assert confirmed.json() == request
-            assert (await web.post(confirm_path, headers=headers)).status_code == 409
+            assert (await web.post(confirm_path, headers=headers, json=reviewed)).status_code == 409
             assert (
                 await web.post(link_path, json={"account_id": "2100"}, headers=headers)
             ).status_code == 409

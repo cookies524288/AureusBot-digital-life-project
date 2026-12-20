@@ -180,12 +180,17 @@ async def test_verified_qq_recalls_imported_person_after_restart(
             remote = await fake.connections.get()
             await login(web)
             issued = await web.post("/api/qq-link", json={"account_id": "2100"}, headers=headers)
+            assert issued.json()["effect"] == "transfer"
             assert issued.status_code == 200, issued.text
             command = issued.json()["command"]
             await fake.send(remote, **event(10, 2100, command, time=int(NOW.timestamp())))
             async with asyncio.timeout(5):
                 while (
-                    confirmed := await web.post("/api/qq-link/confirm", headers=headers)
+                    confirmed := await web.post(
+                        "/api/qq-link/confirm",
+                        headers=headers,
+                        json={"challenge_id": issued.json()["challenge_id"]},
+                    )
                 ).status_code == 409:
                     await asyncio.sleep(0.02)
             assert confirmed.json() == {"account_id": "2100"}

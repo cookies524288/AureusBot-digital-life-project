@@ -162,7 +162,8 @@ export default function PersonaPage() {
               throw new Error('其他页面已修改手动账号。请先还原账号列表，再重新编辑。')
             }
             const payload = baselineWrite(fields, original, password)
-            request({ confirmation: '确定要保存设定的修改吗？', success: '设定已保存。', target: { section: 'baseline' },
+            request({ confirmation: fields.accounts === original.accounts ? '确定要保存设定的修改吗？'
+                : '确认将手动主人账号改为「' + (fields.accounts.trim() || '空') + '」？新增账号将立即获得主人权限。移除手动授权不会撤销独立的私聊验证。' , success: '设定已保存。', target: { section: 'baseline' },
               write: () => writePersona('', { ...payload, expected_accounts: drafts.accountBase ?? settings.layers.facts.user.accounts }) })
           } catch (failure) { setError(errorText(failure)) }
         }} />

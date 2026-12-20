@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -103,6 +104,20 @@ class ConfigRig:
 
     def log_in(self, password: str = GOOD) -> None:
         assert self.client.post("/api/login", json={"password": password}).status_code == 200
+
+    def reviewed_reset(
+        self, *, protected: bool = False, fields: list[str] | None = None
+    ) -> dict[str, Any]:
+        scope = {"fields": fields, "protected": protected}
+        result = self.client.post("/api/config/restore-defaults/preview", json=scope)
+        assert result.status_code == 200, result.text
+        return {**scope, "snapshot": result.json()["snapshot"], "password": GOOD}
+
+    def reviewed_field(self, key: str) -> dict[str, Any]:
+        current = self.client.get("/api/config").json()["config"]
+        section, _, field = key.rpartition(".")
+        value = (current[section] if section else current)[field]
+        return {"field": key, "password": GOOD, "expected": {key: value}}
 
     def close(self) -> None:
         self.sessions.close()

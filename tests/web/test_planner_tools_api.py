@@ -158,8 +158,6 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
             "reply",
             "qq_react",
             "qq_open_private_chat",
-            "qq_group_ban",
-            "qq_group_kick",
         }
         assert "mention_target" in group_tools["reply"]["parameters"]["properties"]
         assert {tool["name"] for tool in groups["qq_private"]} == {

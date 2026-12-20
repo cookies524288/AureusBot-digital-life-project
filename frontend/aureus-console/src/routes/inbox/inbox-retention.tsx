@@ -81,9 +81,12 @@ export function InboxRetention({ entry, refreshThread }: { entry: Conversation; 
       <Stack>
         <p>QQ 账号 {entry.key.account_id} · {entry.key.kind === 'group' ? '群' : '私聊'} {entry.key.recipient_id}
           {entry.key.temporary_group_id && `（临时群 ${entry.key.temporary_group_id}）`} · {preview.cutoff.slice(0, 10)} 之前（不含当天）</p>
-        <p>可删除：{preview.originals} 条本地收发原件、{preview.image_vectors} 项关联图片向量。</p>
-        <p>仅从本会话平台视图移除：{preview.timeline_only} 条旧时间线记录。时间线与迁入备份仍保留，不撤回 QQ 服务器消息。其他原件仍使用的媒体不删除。</p>
-        <p className="inbox-muted">会话已读水位 {preview.read_water} · 原件水位 {preview.inbox_water} · 旧来源水位 {preview.timeline_water}。近期收到及只有平台时间、无法确认本地收录日期的记录不清理。</p>
+        <p>永久删除 {preview.originals} 条本地收发原件，从图片搜索移除 {preview.image_vectors} 项关联图片。</p>
+        <p>仅在本会话隐藏 {preview.timeline_only} 条旧时间线记录。保留时间线、迁入备份、其他记忆和仍被别的原件使用的媒体，不会撤回 QQ 服务器上的消息。</p>
+        <p>未读、新到和无法确认本地收录日期的记录不会清理。</p>
+        <details><summary>查看本次清理的技术范围</summary>
+          <p>会话已读水位 {preview.read_water} · 原件水位 {preview.inbox_water} · 旧来源水位 {preview.timeline_water} · {preview.image_vectors} 项关联图片向量</p>
+        </details>
         {canConfirm ? <form id={formId} onSubmit={event => void confirm(event)}>
           <Field label="确认清理的当前网页密码">
             <Input name="password" type="password" autoComplete="current-password" required disabled={pending} maxLength={256} />

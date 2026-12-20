@@ -21,6 +21,7 @@ class _Challenge:
     expires_at: datetime
     original_contact: int | None
     sources: tuple[str, ...]
+    challenge_id: str
     verified: bool = False
 
 
@@ -53,9 +54,36 @@ class AccountLink:
             raise PeopleError("这个 QQ 账号已经有档案，无法自动关联。")
         code = secrets.token_urlsafe(16)
         self._pending = _Challenge(
-            session, account_id, code, self._clock.now() + LINK_LIFETIME, contact, sources
+            session,
+            account_id,
+            code,
+            self._clock.now() + LINK_LIFETIME,
+            contact,
+            sources,
+            secrets.token_urlsafe(16),
         )
         return code
+
+    def issue_preview(self, session: str, account_id: str) -> dict[str, str | int]:
+        """Bind the displayed authority and transfer decision to this challenge."""
+        code = self.issue(session, account_id)
+        pending = self._pending
+        assert pending is not None
+        return {
+            "account_id": account_id,
+            "challenge_id": pending.challenge_id,
+            "command": f"{LINK_COMMAND} {code}",
+            "expires_in": int(LINK_LIFETIME.total_seconds()),
+            "effect": (
+                "legacy"
+                if "legacy" in pending.sources
+                else "transfer"
+                if pending.original_contact is not None
+                else "manual"
+                if "profile" in pending.sources
+                else "new"
+            ),
+        }
 
     def receive(self, account_id: str, text: str, *, is_direct: bool) -> bool:
         """消化验证码消息，让它不进入经历、模型上下文和聊天回复"""
@@ -76,11 +104,13 @@ class AccountLink:
             pending.verified = True
         return True
 
-    async def confirm(self, session: str) -> str:
+    async def confirm(self, session: str, *, challenge_id: str | None = None) -> str:
         """由发起绑定的有效会话确认后写入账号映射，返回已绑定账号"""
         pending = self._active()
         if pending is None or pending.session != session or not pending.verified:
             raise PeopleError("当前会话没有通过 QQ 验证的绑定请求。")
+        if challenge_id is not None and challenge_id != pending.challenge_id:
+            raise PeopleError("验证请求已更换，请重新核对主人账号。")
         user = self._directory.find(*self._web_account)
         if user is None or not user.is_user:
             raise PeopleError("当前网页登录账号无法确认用户身份。")
@@ -92,7 +122,8 @@ class AccountLink:
             pending.original_contact,
             expected_sources=pending.sources,
         )
-        self._pending = None
+        if self._pending is pending:
+            self._pending = None
         return pending.account_id
 
     def revoke(self, session: str) -> None:

@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from aureus.common.qq_moderation import Moderation
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.session_notes import (
     MANUAL_PROMPT_LIMIT,
@@ -35,6 +36,14 @@ class SessionLearningBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     learning_enabled: bool
+
+
+class ModerationBody(BaseModel):
+    """Explicit, snapshot-bound authorization for a single QQ group."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    level: Moderation
+    expected: Moderation
 
 
 class NoteBody(BaseModel):
@@ -113,7 +122,39 @@ def register_session_settings_routes(
         settings, notes, audit = await asyncio.to_thread(service.snapshot, scope_key)
         if not active(token):
             raise HTTPException(401, "请先登录。")
-        return {**asdict(settings), "notes": notes, "audit": audit}
+        return {
+            **asdict(settings),
+            "notes": notes,
+            "audit": audit,
+            "moderation": service.moderation(scope_key),
+        }
+
+    @app.put("/api/sessions/{scope_key}/moderation")
+    async def grant_moderation(
+        scope_key: str,
+        body: ModerationBody,
+        request: Request,
+        token: Annotated[str, Depends(ready)],
+    ) -> dict:
+        authorize(request, token)
+        key = get_key(scope_key)
+        if (
+            key.platform != "qq"
+            or key.kind != "group"
+            or key.temporary_group_id
+            or not key.account_id
+        ):
+            raise HTTPException(422, "群管理仅可用于 QQ 群聊。")
+
+        async def apply_grant() -> None:
+            await service.set_moderation(scope_key, body.level, body.expected)
+            on_change(key)
+
+        try:
+            await bridge.call(apply_grant, name="session_settings.moderation")
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+        return await read(scope_key, token)
 
     @app.put("/api/sessions/{scope_key}/settings")
     async def save(

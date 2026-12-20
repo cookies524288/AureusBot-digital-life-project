@@ -19,6 +19,7 @@ from websockets.exceptions import WebSocketException
 from aureus.common import Clock, QQConfig, SystemClock
 from aureus.common.async_cleanup import finish_after, wait_for_cleanup
 from aureus.common.image_signatures import image_mime as _image_mime
+from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat import (
     MessageKind,
@@ -93,6 +94,7 @@ class QQChannel:
         allows_emoji_asset: Callable[[str], bool] | None = None,
         record_emoji_use: Callable[[str], None] | None = None,
         allows_emoji_delivery: Callable[[], bool] | None = None,
+        moderation: Callable[[str], Moderation] = lambda _: "off",
         bot_names: Callable[[], Sequence[str]] = lambda: (),
     ) -> None:
         self._test_group = test_group
@@ -111,6 +113,7 @@ class QQChannel:
         self._allows_emoji_asset = allows_emoji_asset
         self._record_emoji_use = record_emoji_use
         self._allows_emoji_delivery = allows_emoji_delivery
+        self.moderation = moderation
         self._bot_names = bot_names
 
         def connection_token() -> str | None:
@@ -233,15 +236,6 @@ class QQChannel:
     async def _receive(self, payload: dict[str, Any]) -> None:
         notice = payload.get("post_type") == "notice"
         account = self._config.account_id
-        if (
-            notice
-            and payload.get("notice_type") == "group_admin"
-            and account_id(payload.get("self_id")) == account
-            and account_id(payload.get("user_id")) == account
-            and (admin_group := account_id(payload.get("group_id"))) is not None
-        ):
-            self._directory.invalidate_group_admin(admin_group)
-            return
         if notice:
             perception = (
                 decode_poke_notice(payload, account)
@@ -850,6 +844,16 @@ class QQChannel:
                 or (action is not None and not self._config.chat_actions_enabled)
             ):
                 raise OneBotError("连接、原件或权限已失效")
+            if (
+                action is not None
+                and action.kind in {"group_ban", "group_kick"}
+                and not allows_moderation(
+                    self.moderation(key.language_scope_key()),
+                    action.kind,
+                    action.reject_add_request,
+                )
+            ):
+                raise OneBotError("本群尚未授予此管理权限。")
             if action is not None and action.kind == "send_asset":
                 if route.message_id and original(route.message_id).perception.has_shared_content:
                     raise OneBotError("转发或卡片里的引文不是当前发件人的素材请求")
@@ -1020,15 +1024,14 @@ class QQChannel:
                         original(action.source_message_id).perception.sender_id != target
                     ):
                         raise OneBotError("动作对象不是消息来源")
+                    target_role = await self.desktop.member_role(
+                        socket, key, target, require_other=True
+                    )
                     bot_role = await self.desktop.member_role(
                         socket, key, key.account_id, require_other=False
                     )
                     if bot_role not in {"owner", "admin"}:
-                        self._directory.invalidate_group_admin(key.recipient_id)
                         raise OneBotError("当前账号不是本群管理员，没有权限执行此操作。")
-                    target_role = await self.desktop.member_role(
-                        socket, key, target, require_other=True
-                    )
                     if target_role == "owner" or (target_role == "admin" and bot_role != "owner"):
                         raise OneBotError("没有权限对群主或管理员执行此操作。")
                     if action.kind == "group_ban":

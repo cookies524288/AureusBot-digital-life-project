@@ -204,10 +204,7 @@ def test_plus_one_target_supports_face_and_image_and_rejects_broken_streaks(tmp_
         )
     target = plus_one_target(store, key, vis)
     assert (
-        target is not None
-        and target.kind == "face"
-        and target.value == "14"
-        and target.count == 2
+        target is not None and target.kind == "face" and target.value == "14" and target.count == 2
     )
 
     # Image streak
@@ -387,7 +384,7 @@ def test_group_moderation_tools_gated_by_group_admin() -> None:
         return {
             t.name
             for t in planner_tools(
-                PlannerToolOptions(qq_conversation=conv, qq_group_admin=admin)  # type: ignore[arg-type]
+                PlannerToolOptions(qq_conversation=conv, qq_group_admin=admin, qq_moderation="kick")  # type: ignore[arg-type]
             )
         }
 
@@ -477,6 +474,18 @@ async def test_group_ban_and_kick_execution_and_validation(tmp_path: Path) -> No
         "Aureus",
     )
 
+    refused = await group.run(
+        QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="2100", duration_seconds=600))
+    )
+    assert isinstance(refused, QQNativeResult) and refused.status == "rejected" and not sent
+    group = replace(group, platform=replace(platform, moderation=lambda _: "kick"))
+    denied = await group.run(
+        QQNativeRequest(
+            "qq_group_kick", QQGroupKickArguments(user_id="2100", reject_add_request=True)
+        )
+    )
+    assert isinstance(denied, QQNativeResult) and denied.status == "rejected" and not sent
+    group = replace(group, platform=replace(platform, moderation=lambda _: "kick_reject"))
     ban_res = await group.run(
         QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="2100", duration_seconds=600))
     )
@@ -515,9 +524,7 @@ async def test_group_ban_and_kick_execution_and_validation(tmp_path: Path) -> No
 
 
 def test_normalize_group_moderation_arguments() -> None:
-    ban = normalize_tool_arguments(
-        "qq_group_ban", {"user_id": 2100, "duration_seconds": "180"}
-    )
+    ban = normalize_tool_arguments("qq_group_ban", {"user_id": 2100, "duration_seconds": "180"})
     assert ban == {"user_id": "2100", "duration_seconds": 180}
 
     kick = normalize_tool_arguments(

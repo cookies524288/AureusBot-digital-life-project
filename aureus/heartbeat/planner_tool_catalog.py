@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from aureus.common.limits import MAX_INTEREST_CHARS
+from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_arguments import (
@@ -47,6 +48,8 @@ from aureus.heartbeat.platform_history import (
 from aureus.heartbeat.qq_native_tools import (
     QQ_NATIVE_NAMES,
     QQ_NATIVE_TOOLS,
+    QQGroupKickArguments,
+    QQMemberArguments,
     QQNativeName,
     QQNativeRequest,
 )
@@ -357,6 +360,7 @@ class PlannerToolOptions:
     qq_conversation: Literal["group", "private"] | None = None
     qq_plus_one: bool = False
     qq_group_admin: bool = False
+    qq_moderation: Moderation = "off"
     session_notes: bool = False
     qq_profile_like: bool = False
     qzone_browse: bool = False
@@ -887,12 +891,20 @@ def planner_tools(
             PlannerTool(
                 tool.name,
                 tool.description,
-                tool.arguments,
+                QQMemberArguments
+                if tool.name == "qq_group_kick" and options.qq_moderation == "kick"
+                else tool.arguments,
                 partial(_qq_native, tool.name),
             )
             for tool in QQ_NATIVE_TOOLS
             if (not tool.group_only or options.qq_conversation == "group")
-            and (not tool.admin_only or options.qq_group_admin)
+            and (
+                not tool.admin_only
+                or (
+                    options.qq_group_admin
+                    and allows_moderation(options.qq_moderation, tool.name.removeprefix("qq_"))
+                )
+            )
             and (tool.name != "qq_send_like" or options.qq_profile_like)
             and (tool.name != "qq_plus_one" or options.qq_plus_one)
         )
@@ -914,6 +926,8 @@ def planner_tools(
 
 def _qq_native(name: QQNativeName, arguments: _Arguments) -> QQNativeRequest:
     assert isinstance(arguments, _ToolArguments)
+    if name == "qq_group_kick" and type(arguments) is QQMemberArguments:
+        arguments = QQGroupKickArguments.model_validate(arguments.model_dump())
     return QQNativeRequest(name, arguments)
 
 

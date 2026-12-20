@@ -1127,6 +1127,11 @@ async def test_group_moderation_role_gating_and_execution(
 ) -> None:
     clock = ManualClock(START)
     async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        grants = replay.core.heartbeat.session_settings
+        assert grants is not None
+        scope = KEY.language_scope_key()
+        assert grants.moderation(scope) == "off"
+        await grants.set_moderation(scope, "kick_reject", "off")
         # 1. Bot is regular member -> tools not exposed
         peer.roles = {str(ACCOUNT): "member", str(SENDER): "member"}
         await replay.receive(event(7801, SENDER, "hello", group=GROUP))
@@ -1134,7 +1139,7 @@ async def test_group_moderation_role_gating_and_execution(
         first_tools = {tool.name for tool in replay.planner.calls[-1][1].tools}
         assert {"qq_group_ban", "qq_group_kick"}.isdisjoint(first_tools)
 
-        # 2. Bot promoted to admin -> send group_admin notice to invalidate cache
+        # 2. Bot promoted to admin. Discovery must use the live role.
         await replay.fake.send(
             replay.remote,
             post_type="notice",
@@ -1219,3 +1224,18 @@ async def test_group_moderation_role_gating_and_execution(
             duration_seconds=60,
         )
         assert "没有权限" in failed
+
+        # Demotion during target lookup must block transport without a notice.
+        peer.failure = ""
+        peer.on_member = lambda: peer.roles.update({str(ACCOUNT): "member"})
+        before = len(peer.writes)
+        await replay.receive(event(7808, SENDER, "role", group=GROUP))
+        detail = await native_step(
+            replay, "qq_group_ban", "failed", user_id=str(SENDER), duration_seconds=30
+        )
+        assert "不是本群管理员" in detail and len(peer.writes) == before
+        await replay.receive(event(7809, SENDER, "lost", group=GROUP))
+        await replay.step()
+        assert {"qq_group_ban", "qq_group_kick"}.isdisjoint(
+            tool.name for tool in replay.planner.calls[-1][1].tools
+        )

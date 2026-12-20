@@ -50,7 +50,7 @@ test('详情优先显示最新分平台画像、关联方向及人物线索，�
 test('真人、主人、机器人与只读权限渲染不同操作，保存期间禁用编辑', () => {
   expect(renderEditor(person)).toContain('加入特别关心')
   expect(renderEditor({ ...person, special: true })).toContain('移出特别关心')
-  expect(renderEditor({ ...person, is_user: true })).toContain('主人账号只能通过验证码绑定')
+  expect(renderEditor({ ...person, is_user: true })).toContain('主人账号可手动授权或通过 QQ 私聊验证')
   expect(renderEditor({ ...person, is_user: true })).not.toMatch(/<button|关联平台/)
   const robot = renderEditor({ ...person, is_robot: true })
   expect(robot).toContain('验证机器人')

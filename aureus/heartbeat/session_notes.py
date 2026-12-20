@@ -11,6 +11,7 @@ from sqlite3 import Connection, Row
 from typing import Literal
 
 from aureus.common import Clock, HeartbeatConfig, SqliteStoreBase
+from aureus.common.qq_moderation import Moderation
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.heartbeat.events import EVENT_SESSION_NOTE_CHANGED
 from aureus.heartbeat.planning import first_json_object
@@ -95,6 +96,9 @@ class SessionSettingsStore(SqliteStoreBase):
         super().__init__(path, write_queue=writer)
         self._clock, self.config, self._timeline = clock, config, timeline
         with self.read_connection() as conn:
+            self._moderation: dict[str, Moderation] = dict(
+                conn.execute("SELECT scope_key, level FROM qq_moderation")
+            )
             self._muted = frozenset(
                 row[0]
                 for row in conn.execute("SELECT scope_key FROM session_settings WHERE NOT enabled")
@@ -106,6 +110,35 @@ class SessionSettingsStore(SqliteStoreBase):
                 )
             )
         self.on_change: Callable[[str, SessionSettings], None] | None = None
+
+    def moderation(self, scope: str) -> Moderation:
+        """Read the committed grant without database work on the dispatch path."""
+        return self._moderation.get(scope, "off")
+
+    async def set_moderation(self, scope: str, level: Moderation, expected: Moderation) -> None:
+        """Keep grants separate from autosaved session fields (D462)."""
+
+        def change(conn: Connection) -> Moderation:
+            row = conn.execute(
+                "SELECT level FROM qq_moderation WHERE scope_key=?", (scope,)
+            ).fetchone()
+            if (row[0] if row else "off") != expected:
+                raise ValueError("群管理授权已变更，请重新核对。")
+            conn.execute(
+                "INSERT INTO qq_moderation VALUES (?, ?) ON CONFLICT(scope_key) "
+                "DO UPDATE SET level=excluded.level",
+                (scope, level),
+            )
+            return level
+
+        def applied(saved: Moderation) -> None:
+            self._moderation[scope] = saved
+
+        await asyncio.wrap_future(
+            self._submit_write(
+                "session.moderation", WritePriority.USER, change, after_commit=applied
+            )
+        )
 
     def enabled(self, scope: str) -> bool:
         """入队与投递使用已提交的静音快照。"""

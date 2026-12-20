@@ -530,7 +530,7 @@ class ConversationPlanning:
         plus_one = await asyncio.to_thread(native.plus_one_target) if native is not None else None
         group_admin = (
             await native.is_group_admin()
-            if native is not None and key and key.kind == "group"
+            if native is not None and native.moderation() != "off"
             else False
         )
         platform = self._capabilities.qzone
@@ -554,6 +554,7 @@ class ConversationPlanning:
             ),
             qq_plus_one=plus_one is not None,
             qq_group_admin=group_admin,
+            qq_moderation=native.moderation() if group_admin and native else "off",
             qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
         )
         tools = planner_tools(options, slimming=True)

@@ -680,6 +680,9 @@ def open_core(
                 allows_emoji_asset=emoji_store.allows_send,
                 record_emoji_use=emoji_store.record_use,
                 allows_emoji_delivery=heartbeat.allows_emoji_delivery,
+                moderation=heartbeat.session_settings.moderation
+                if heartbeat.session_settings
+                else lambda _: "off",
                 bot_names=heartbeat.bot_names,
             )
             qq.archive_command = lambda source: match_command(source) is not None
@@ -724,6 +727,7 @@ def open_core(
                 (OneBotError, DesktopError, DirectoryUnavailableError),
                 qzone.profile_like_receipt,
                 qq.is_group_admin,
+                qq.moderation,
             )
             heartbeat.enable_qq_actions(runtime.qq.chat_actions_enabled)
             heartbeat.set_chat_group_reader(qq.list_groups, is_owner=is_qq_owner)

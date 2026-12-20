@@ -4,6 +4,8 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Review group moderation and authorization | [QQ tools](behavior.md#planner-tools) · [Storage](backend.md#state-and-source-records) · [HTTP](http.md) | `0030_qq_moderation`, `ModerationBody`, `SessionSettingsStore.set_moderation`, `allows_moderation`, `reject_add_request` |
+| Verify owner access, reset scope and retention warnings | [Console](frontend.md#authorization-and-reset) · [HTTP](http.md) | `OwnerVerification`, `challenge_id`, `GroupModeration`, `ResetPreview`, `protected_reset`, `RETENTION_WARNINGS`, `preview_runtime_reset` |
 | Trace the last dispatched Planner request | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `DispatchRecorder`, `RequestOrigin`, `request_source`, `request_started_at`, `request_status` |
 | Check maintenance pause and acknowledge an abnormal exit | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `maintenance_paused`, `RecoveryNotice`, `useLastCrash`, `acknowledgeCrash` |
 | Inspect per-reply delivery progress | [Console request handling](frontend.md#requests-and-caching) | `RoundFlow`, `deliverySummaries`, `reply_id`, `segment_total` |

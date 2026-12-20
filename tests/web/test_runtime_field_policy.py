@@ -162,16 +162,29 @@ def test_j04_hidden_overrides_group_dependencies_and_legacy_reset(rig: ConfigRig
     before = path.read_bytes()
     invalid = {"log_level": "DEBUG", "speech_rules": {"active": "missing"}}
     assert rig.client.put(_API, json={"changes": invalid}).status_code == 422
-    rejected = rig.client.post(_RESET, json={"field": "speech_rules.groups"})
+    rejected = rig.client.post(
+        _RESET,
+        json={
+            "field": "speech_rules.groups",
+            "password": GOOD,
+            "expected": {"speech_rules.groups": initial["speech_rules"]["groups"]},
+        },
+    )
     assert rejected.status_code == 422 and "不存在的组" in rejected.json()["detail"]
     assert rig.client.post(_RESET, json={"field": "web.session_days"}).status_code == 403
     assert path.read_bytes() == before and not rig.service.restart_required
-    restored = rig.client.post(_RESET, json={"field": "web.session_days", "password": GOOD})
+    restored = rig.client.post(_RESET, json=rig.reviewed_field("web.session_days"))
     assert (
         restored.status_code == 200 and restored.json()["value"] == defaults["web"]["session_days"]
     )
     _check_rules(load_runtime_config(rig.paths), "事")
-    restored = rig.client.post(_RESET_ALL, json={"password": GOOD})
+    ordinary = rig.client.post(_RESET_ALL, json=rig.reviewed_reset())
+    assert ordinary.status_code == 200
+    ordinary_config = load_runtime_config(rig.paths)
+    assert ordinary_config.chinese_typo.error_rate == RuntimeConfig().chinese_typo.error_rate
+    assert ordinary_config.chinese_typo.blacklist == ("事",)
+    assert apply_style_guard("hello", ordinary_config.style_guard).text == "事"
+    restored = rig.client.post(_RESET_ALL, json=rig.reviewed_reset(protected=True))
     assert restored.status_code == 200, restored.text
     readback = rig.client.get(_API).json()["config"]
     assert restored.json()["config"] == readback
@@ -191,7 +204,7 @@ def test_single_binding_reset_keeps_active_group_and_rules(rig: ConfigRig) -> No
     assert rig.client.put(_API, json={"changes": _rule_changes("事")}).status_code == 200
     schema = rig.client.get(_API).json()["schema"]
     assert schema["$defs"]["SpeechRulesConfig"]["properties"]["bindings"]["default"] == {}
-    response = rig.client.post(_RESET, json={"field": "speech_rules.bindings"})
+    response = rig.client.post(_RESET, json=rig.reviewed_field("speech_rules.bindings"))
     assert response.status_code == 200 and response.json()["value"] == {}
     config = load_runtime_config(rig.paths)
     assert not config.speech_rules.bindings and len(config.speech_rules.groups) == 2
@@ -226,7 +239,7 @@ def test_debounce_edits_and_resets_keep_unedited_successors(rig: ConfigRig, layo
             expected[field] = defaults[field]
             assert load_runtime_config(rig.paths).heartbeat.model_dump() == expected
             assert rig.client.get(_API).json()["config"]["heartbeat"][field] == defaults[field]
-            response = rig.client.post(_RESET_ALL, json={"password": GOOD})
+            response = rig.client.post(_RESET_ALL, json=rig.reviewed_reset())
             assert response.status_code == 200, response.text
             assert load_runtime_config(rig.paths).heartbeat.model_dump() == defaults
             assert tomllib.loads(path.read_text(encoding="utf-8")).get("heartbeat", {}) == {}

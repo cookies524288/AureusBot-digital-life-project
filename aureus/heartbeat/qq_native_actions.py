@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.heartbeat.chat_play import PlusOneTarget, plus_one_target
 from aureus.heartbeat.dialogue_format import qq_record_author
 from aureus.heartbeat.events import EVENT_MESSAGE
@@ -54,6 +55,7 @@ class QQNativePlatform:
         Callable[[str, int, frozenset[str], Callable[[], bool]], Awaitable[QQNativeResult]] | None
     ) = None
     is_group_admin: Callable[[str], Awaitable[bool]] | None = None
+    moderation: Callable[[str], Moderation] = lambda _: "off"
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,12 @@ class QQNativeConversation:
     def plus_one_target(self) -> PlusOneTarget | None:
         """Return the current streak eligible for the QQ +1 repeat button, if any."""
         return plus_one_target(self.store, self.key, self.visibility)
+
+    def moderation(self) -> Moderation:
+        """Read the grant for this exact account and group."""
+        if self.key.kind != "group":
+            return "off"
+        return self.platform.moderation(self.key.language_scope_key())
 
     async def is_group_admin(self) -> bool:
         """Return whether the connected bot account is admin or owner in this group."""
@@ -128,6 +136,12 @@ class QQNativeConversation:
                 return await self._like(args)
             if request.name == "qq_plus_one" and isinstance(args, QQPlusOneArguments):
                 return await self._plus_one()
+            if request.name in ("qq_group_kick", "qq_group_ban") and not allows_moderation(
+                self.moderation(),
+                request.name.removeprefix("qq_"),
+                isinstance(args, QQGroupKickArguments) and args.reject_add_request,
+            ):
+                return QQNativeResult("rejected", "本群尚未授予此管理权限。")
             action = await self._action(request)
             if not self.authorized():
                 return QQNativeResult("rejected", "当前会话已失去 QQ 动作权限。")

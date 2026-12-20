@@ -2065,6 +2065,33 @@
         "title": "MemoryUpdate",
         "type": "object"
       },
+      "Moderation": {
+        "enum": [
+          "off",
+          "mute",
+          "kick",
+          "kick_reject"
+        ],
+        "type": "string"
+      },
+      "ModerationBody": {
+        "additionalProperties": false,
+        "description": "Explicit, snapshot-bound authorization for a single QQ group.",
+        "properties": {
+          "expected": {
+            "$ref": "#/components/schemas/Moderation"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Moderation"
+          }
+        },
+        "required": [
+          "level",
+          "expected"
+        ],
+        "title": "ModerationBody",
+        "type": "object"
+      },
       "MonitorIssueResponse": {
         "description": "同一类问题的公开汇总信息。",
         "properties": {
@@ -2443,6 +2470,22 @@
           "reply_reference"
         ],
         "title": "OverviewResponse",
+        "type": "object"
+      },
+      "OwnerConfirmation": {
+        "description": "Confirm the reviewed account and transfer, even across multiple tabs.",
+        "properties": {
+          "challenge_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Challenge Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge_id"
+        ],
+        "title": "OwnerConfirmation",
         "type": "object"
       },
       "PermanentRemoval": {
@@ -3371,12 +3414,26 @@
             "title": "Pending Runtime",
             "type": "object"
           },
+          "protected_resets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Protected Resets",
+            "type": "array"
+          },
           "readonly": {
             "items": {
               "type": "string"
             },
             "title": "Readonly",
             "type": "array"
+          },
+          "retention_warnings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Retention Warnings",
+            "type": "object"
           },
           "schema": {
             "$ref": "#/components/schemas/RuntimeSchemaNode"
@@ -3505,6 +3562,54 @@
           "tab"
         ],
         "title": "RuntimeFieldMetadata",
+        "type": "object"
+      },
+      "RuntimeResetChange": {
+        "description": "One reviewed override and its activation baseline.",
+        "properties": {
+          "after": {
+            "title": "After"
+          },
+          "before": {
+            "title": "Before"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running"
+          }
+        },
+        "required": [
+          "key",
+          "before",
+          "after",
+          "running"
+        ],
+        "title": "RuntimeResetChange",
+        "type": "object"
+      },
+      "RuntimeResetPreview": {
+        "description": "Reviewed effective changes and the matching confirmation token.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeResetChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "snapshot": {
+            "title": "Snapshot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot",
+          "changes"
+        ],
+        "title": "RuntimeResetPreview",
         "type": "object"
       },
       "RuntimeRestoreAllResponse": {
@@ -4822,6 +4927,23 @@
                     "title": "Changes",
                     "type": "object"
                   },
+                  "confirm_retention": {
+                    "default": false,
+                    "title": "Confirm Retention",
+                    "type": "boolean"
+                  },
+                  "expected": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": true,
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Expected"
+                  },
                   "password": {
                     "anyOf": [
                       {
@@ -4868,6 +4990,18 @@
               "schema": {
                 "description": "一项要恢复默认值的配置路径。",
                 "properties": {
+                  "expected": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": true,
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Expected"
+                  },
                   "field": {
                     "title": "Field",
                     "type": "string"
@@ -4916,8 +5050,22 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "配置操作的可选确认密码，缺失和非字符串仍按未提供处理。",
+                "description": "The review token binds a batch operation to its source and scope.",
                 "properties": {
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Fields"
+                  },
                   "password": {
                     "anyOf": [
                       {
@@ -4928,9 +5076,21 @@
                       }
                     ],
                     "title": "Password"
+                  },
+                  "protected": {
+                    "default": false,
+                    "title": "Protected",
+                    "type": "boolean"
+                  },
+                  "snapshot": {
+                    "title": "Snapshot",
+                    "type": "string"
                   }
                 },
-                "title": "RuntimePasswordRequest",
+                "required": [
+                  "snapshot"
+                ],
+                "title": "RuntimeResetRequest",
                 "type": "object"
               }
             }
@@ -4950,6 +5110,68 @@
           }
         },
         "summary": "Restore Runtime Defaults"
+      }
+    },
+    "/api/config/restore-defaults/preview": {
+      "post": {
+        "operationId": "preview_runtime_defaults_api_config_restore_defaults_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "A section supplies its member keys. An omitted list selects the site.",
+                "properties": {
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Fields"
+                  },
+                  "password": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Password"
+                  },
+                  "protected": {
+                    "default": false,
+                    "title": "Protected",
+                    "type": "boolean"
+                  }
+                },
+                "title": "RuntimeResetScope",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeResetPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preview Runtime Defaults"
       }
     },
     "/api/crash/ack": {
@@ -8100,6 +8322,23 @@
     "/api/qq-link/confirm": {
       "post": {
         "operationId": "confirm_link_api_qq_link_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OwnerConfirmation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -8114,6 +8353,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Confirm Link"
@@ -11783,6 +12032,57 @@
           }
         },
         "summary": "Restart"
+      }
+    },
+    "/api/sessions/{scope_key}/moderation": {
+      "put": {
+        "operationId": "grant_moderation_api_sessions__scope_key__moderation_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope_key",
+            "required": true,
+            "schema": {
+              "title": "Scope Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Grant Moderation Api Sessions  Scope Key  Moderation Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grant Moderation"
       }
     },
     "/api/sessions/{scope_key}/notes": {

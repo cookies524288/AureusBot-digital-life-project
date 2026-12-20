@@ -51,8 +51,6 @@ from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.session_notes import normalize_session_scope
 from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.people import (
-    LINK_COMMAND,
-    LINK_LIFETIME,
     PeopleError,
 )
 from aureus.timeline import (
@@ -133,6 +131,12 @@ SESSION_COOKIE = "aureus_session"
 SECONDS_PER_DAY = 86400
 # 可条件请求复用的共用资源；其余共用资源仍是 no-store。
 REVALIDATED_SHARED_ASSETS = frozenset({"ark-pixel.woff2", "organ-tile.png"})
+
+
+class OwnerConfirmation(BaseModel):
+    """Confirm the reviewed account and transfer, even across multiple tabs."""
+
+    challenge_id: str = Field(min_length=1, max_length=64)
 
 
 class QQLinkRequest(BaseModel):
@@ -451,23 +455,26 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             response: Response,
         ) -> dict[str, str | int]:
             try:
-                code = await bridge.run(
-                    lambda: links.issue(token, body.account_id), name="qq_link.issue"
+                preview = await bridge.run(
+                    lambda: links.issue_preview(token, body.account_id), name="qq_link.issue"
                 )
             except PeopleError as error:
                 raise HTTPException(409, detail=str(error)) from None
             response.headers["Cache-Control"] = "no-store"
-            return {
-                "command": f"{LINK_COMMAND} {code}",
-                "expires_in": int(LINK_LIFETIME.total_seconds()),
-            }
+            return preview
 
         @app.post("/api/qq-link/confirm")
         async def confirm_link(
             token: Annotated[str, Depends(require_link_session)],
+            body: OwnerConfirmation | None = None,
         ) -> dict[str, str]:
             try:
-                account_id = await bridge.call(lambda: links.confirm(token), name="qq_link.confirm")
+                if body is None:
+                    raise PeopleError("请核对并确认授予此账号主人权限。")
+                account_id = await bridge.call(
+                    lambda: links.confirm(token, challenge_id=body.challenge_id),
+                    name="qq_link.confirm",
+                )
             except PeopleError as error:
                 raise HTTPException(409, detail=str(error)) from None
             await bridge.call(

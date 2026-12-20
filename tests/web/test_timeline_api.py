@@ -592,14 +592,16 @@ async def test_qq_link_confirmation_keeps_http_responsive_until_audit_commit(
             confirm_path = "/api/qq-link/confirm"
             assert (await client.post(confirm_path, headers=headers)).status_code == 409
 
-            async def verify_challenge(account_id: str) -> None:
+            async def verify_challenge(account_id: str) -> dict[str, str]:
                 challenge = await client.post(
                     "/api/qq-link", json={"account_id": account_id}, headers=headers
                 )
                 assert challenge.is_success
                 assert links.receive(account_id, challenge.json()["command"], is_direct=True)
 
-            await verify_challenge("2000")
+                return {"challenge_id": challenge.json()["challenge_id"]}
+
+            reviewed = await verify_challenge("2000")
             assert (await client.post(confirm_path)).status_code == 403
 
             writing, held, release = Event(), Event(), Event()
@@ -620,7 +622,9 @@ async def test_qq_link_confirmation_keeps_http_responsive_until_audit_commit(
             with monkeypatch.context() as patch:
                 patch.setattr(timeline_module, "write_transaction", trace_write)
                 holder = asyncio.create_task(asyncio.to_thread(hold_gate))
-                confirmation = asyncio.create_task(client.post(confirm_path, headers=headers))
+                confirmation = asyncio.create_task(
+                    client.post(confirm_path, headers=headers, json=reviewed)
+                )
                 try:
                     assert await asyncio.to_thread(held.wait, 3)
                     assert (await asyncio.wait_for(client.get("/api/status"), 2)).is_success
@@ -642,8 +646,8 @@ async def test_qq_link_confirmation_keeps_http_responsive_until_audit_commit(
                     BEGIN SELECT RAISE(ABORT, 'synthetic timeline failure'); END
                 """)
             assert people.find("qq", "2000") == user
-            await verify_challenge("2001")
-            failure = await client.post(confirm_path, headers=headers)
+            reviewed = await verify_challenge("2001")
+            failure = await client.post(confirm_path, headers=headers, json=reviewed)
             assert failure.status_code == 500
             assert rig.timeline.query(query) == [event]
             assert people.find("qq", "2001") == user

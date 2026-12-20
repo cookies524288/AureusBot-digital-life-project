@@ -274,6 +274,8 @@ class RuntimeConfigResponse(BaseModel):
     chat_meme_glossary_count: int
     biochemical_sources: dict[str, str]
     pending_runtime: dict[str, Any] = Field(default_factory=dict)
+    protected_resets: list[str] = Field(default_factory=list)
+    retention_warnings: dict[str, str] = Field(default_factory=dict)
 
 
 class RuntimePasswordRequest(BaseModel):
@@ -292,12 +294,44 @@ class RuntimeEditRequest(RuntimePasswordRequest):
     """按运行配置节提交的改动。"""
 
     changes: dict[str, Any]
+    expected: dict[str, Any] | None = None
+    confirm_retention: bool = False
+
+
+class RuntimeResetScope(RuntimePasswordRequest):
+    """A section supplies its member keys. An omitted list selects the site."""
+
+    fields: list[str] | None = None
+    protected: bool = False
+
+
+class RuntimeResetRequest(RuntimeResetScope):
+    """The review token binds a batch operation to its source and scope."""
+
+    snapshot: str
+
+
+class RuntimeResetChange(BaseModel):
+    """One reviewed override and its activation baseline."""
+
+    key: str
+    before: Any
+    after: Any
+    running: Any
+
+
+class RuntimeResetPreview(BaseModel):
+    """Reviewed effective changes and the matching confirmation token."""
+
+    snapshot: str
+    changes: list[RuntimeResetChange]
 
 
 class RuntimeRestoreRequest(RuntimePasswordRequest):
     """一项要恢复默认值的配置路径。"""
 
     field: str
+    expected: dict[str, Any] | None = None
 
 
 class RuntimeEditResponse(OkResponse):

@@ -2,7 +2,7 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 196 paths and 227 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 198 paths and 229 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
@@ -29,6 +29,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `PUT /api/config` | `edit_config_api_config_put` | — | `application/json` `object` | 200 `application/json` `RuntimeEditResponse` |
 | `POST /api/config/restore-default` | `restore_runtime_default_api_config_restore_default_post` | — | `application/json` `object` | 200 `application/json` `RuntimeRestoreResponse` |
 | `POST /api/config/restore-defaults` | `restore_runtime_defaults_api_config_restore_defaults_post` | — | `application/json` `object` | 200 `application/json` `RuntimeRestoreAllResponse` |
+| `POST /api/config/restore-defaults/preview` | `preview_runtime_defaults_api_config_restore_defaults_preview_post` | — | `application/json` `object` | 200 `application/json` `RuntimeResetPreview` |
 
 ## crash
 
@@ -193,7 +194,7 @@ A response shown as “unspecified” means the contract does not describe its s
 |---|---|---|---|---|
 | `DELETE /api/qq-link` | `revoke_link_api_qq_link_delete` | — | — | 200 `application/json` `map<string, boolean>` |
 | `POST /api/qq-link` | `issue_link_api_qq_link_post` | — | `application/json` `QQLinkRequest` | 200 `application/json` `map<string, string / integer>` |
-| `POST /api/qq-link/confirm` | `confirm_link_api_qq_link_confirm_post` | — | — | 200 `application/json` `map<string, string>` |
+| `POST /api/qq-link/confirm` | `confirm_link_api_qq_link_confirm_post` | — | Optional `application/json` `OwnerConfirmation / null` | 200 `application/json` `map<string, string>` |
 
 ## qq
 
@@ -296,13 +297,14 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
+| `PUT /api/sessions/{scope_key}/moderation` | `grant_moderation_api_sessions__scope_key__moderation_put` | path `scope_key` `string` | `application/json` `ModerationBody` | 200 `application/json` `object` |
 | `POST /api/sessions/{scope_key}/notes` | `add_api_sessions__scope_key__notes_post` | path `scope_key` `string` | `application/json` `NoteBody` | 200 `application/json` `object` |
 | `POST /api/sessions/{scope_key}/notes/rollback` | `rollback_api_sessions__scope_key__notes_rollback_post` | path `scope_key` `string` | `application/json` `RollbackBody` | 200 `application/json` `object` |
 | `DELETE /api/sessions/{scope_key}/notes/{note_id}` | `remove_api_sessions__scope_key__notes__note_id__delete` | path `scope_key` `string`, path `note_id` `integer` | — | 200 `application/json` `object` |
 | `PUT /api/sessions/{scope_key}/notes/{note_id}` | `update_api_sessions__scope_key__notes__note_id__put` | path `scope_key` `string`, path `note_id` `integer` | `application/json` `NoteBody` | 200 `application/json` `object` |
 | `GET /api/sessions/{scope_key}/settings` | `read_api_sessions__scope_key__settings_get` | path `scope_key` `string` | — | 200 `application/json` `object` |
 | `PATCH /api/sessions/{scope_key}/settings` | `update_learning_api_sessions__scope_key__settings_patch` | path `scope_key` `string` | `application/json` `SessionLearningBody` | 200 `application/json` `SessionLearningBody` |
-| `PUT /api/sessions/{scope_key}/settings` | `save_api_sessions__scope_key__settings_put` | path `scope_key` `string` | `application/json` `SettingsBody` | 200 `application/json` `object` |
+| `PUT /api/sessions/{scope_key}/settings` | `save_api_sessions__scope_key__settings_put` | path `scope_key` `string` | `application/json` `SettingsUpdate` | 200 `application/json` `object` |
 
 ## settings
 

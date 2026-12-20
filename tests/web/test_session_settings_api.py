@@ -28,7 +28,7 @@ def test_session_settings_crud_and_rollback(
 ) -> None:
     path = tmp_path / "aureus.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
-    command.upgrade(_alembic_config(), "0011_session_learning_switch")
+    command.upgrade(_alembic_config(), "head")
     rig = Rig(tmp_path)
     writer = DatabaseWriteQueue(path)
     store = SessionSettingsStore(path, rig.clock, HeartbeatConfig(), writer, rig.timeline)
@@ -58,6 +58,28 @@ def test_session_settings_crud_and_rollback(
             response = client.put(endpoint + "/settings", headers=origin, json=settings)
             assert response.status_code == 200 and not store.enabled(scope)
             assert callback_threads == [core.thread.ident]
+            assert response.json()["moderation"] == "off"
+            grant = {"level": "mute", "expected": "off"}
+            url = endpoint + "/moderation"
+            assert client.put(url, json=grant).status_code == 403
+            assert client.put(url, headers=origin, json=grant).json()["moderation"] == "mute"
+            assert client.put(url, headers=origin, json=grant).status_code == 409
+            other = ConversationKey("qq", "bot", "group", "other").language_scope_key()
+            assert store.moderation(other) == "off"
+            assert client.put(endpoint + "/settings", headers=origin, json=settings).is_success
+            reopened = SessionSettingsStore(
+                path, rig.clock, HeartbeatConfig(), writer, rig.timeline
+            )
+            assert reopened.moderation(scope) == "mute"
+            private = ConversationKey("qq", "bot", "private", "test").language_scope_key()
+            assert (
+                client.put(
+                    "/api/sessions/" + quote(private, safe="") + "/moderation",
+                    headers=origin,
+                    json=grant,
+                ).status_code
+                == 422
+            )
             response = client.post(
                 endpoint + "/notes", headers=origin, json={"content": "人工笔记"}
             )

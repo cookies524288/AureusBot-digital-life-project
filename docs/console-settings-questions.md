@@ -150,6 +150,8 @@ Runtime edits use drafts, single restores write immediately and other pages mix 
 - **Option A** — Preserve the current timing with stronger receipts and warnings.
 - **Option B** — Stage ordinary configuration edits and restores until Save. Label immediate actions, browser-local previews and irreversible operations separately.
 
+- **Option C** — Automatically persist valid changes and allow undo for reversible edits.
+
 **Original recommendation** — Prefer the second option. Keep independent note and settings drafts, avoid overwriting concurrent values and distinguish persistence from activation.
 
 **DQ32 · C · D469** — Autosave all eligible settings including session notes and ordering. Submit valid toggles and choices immediately and coalesce text or number edits. Keep invalid or failed input recoverable. Prevent stale writes, isolate scopes, distinguish saved from active and offer undo for reversible changes. Sensitive grants, credential changes, broad resets and irreversible actions still require explicit confirmation. Saving must not initiate paid work.
@@ -164,6 +166,8 @@ Capability probes and extraction can issue several requests. Import approval com
 
 - **Option A** — Always require an explicit confirmation for each invocation.
 - **Option B** — Show planned work, destination and possible cost before first use or batch execution, with explicit actions for subsequent operations.
+
+- **Option C** — Keep the cost notice visible and execute on click without additional billing prompts.
 
 **Original recommendation** — Prefer the second option with visible disclosures on every relevant action. Confirm again when scope changes materially. Keep previews local and preserve existing gateway controls.
 

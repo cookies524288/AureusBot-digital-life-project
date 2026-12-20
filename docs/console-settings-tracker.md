@@ -2,7 +2,7 @@
 
 [Audit](console-settings-audit.md) · [Questions](console-settings-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `2c10bac7d`. **0/15 tasks integrated, 0/50 findings accepted, 10/10 policy questions resolved and 0/15 joint scenarios verified.** Severity totals follow the item labels, 4 P0, 28 P1 and 18 P2. All implementation and acceptance evidence is pending.
+Baseline `2c10bac7d`. **0/15 tasks integrated, 0/50 findings accepted, 10/10 policy questions resolved and 0/15 joint scenarios verified.** Severity totals follow the item labels, 4 P0, 28 P1 and 18 P2. Focused reviews precede the integrated D77 verdict.
 
 **Confirmed addition** — [UX36](console-settings-audit.md#ux36) belongs to [R63](tasks/R63.md#ux36). Select a time zone from a dropdown without typing a standard identifier. Keep host time, valid existing zones and calendar rules. Track this under J10, separate from the ten policy choices.
 
@@ -12,19 +12,19 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 
 | Task | Scope | P0 / P1 / P2 | Questions | Owner | Status | Implementation / integration | D77 | Live |
 |---|---|---|---|---|---|---|---|---|
-| [R54](tasks/R54.md) | QQ moderation and owner grants | 2 / 0 / 0 | [DQ25](console-settings-questions.md#dq25) | Main review | Authorized | — / — | Pending | Pending |
-| [R55](tasks/R55.md) | Reset scope and data retention | 1 / 1 / 1 | [DQ25](console-settings-questions.md#dq25), [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | Main review | Authorized | — / — | Pending | Pending |
-| [R56](tasks/R56.md) | Sticker integrity and recoverable learning records | 1 / 2 / 0 | [DQ28](console-settings-questions.md#dq28) | Main review | Authorized | — / — | Pending | Pending |
-| [R57](tasks/R57.md) | Settings navigation and discovery | 0 / 1 / 2 | [DQ24](console-settings-questions.md#dq24) | Main review | Authorized | — / — | Pending | Pending |
-| [R58](tasks/R58.md) | Shared help, value editors and prerequisites | 0 / 4 / 0 | [DQ24](console-settings-questions.md#dq24) | Main review | Authorized | — / — | Pending | Pending |
-| [R59](tasks/R59.md) | Drafts, activation and session editing | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | Main review | Authorized | — / — | Pending | Pending |
-| [R60](tasks/R60.md) | Qzone permissions, pacing and status | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ27](console-settings-questions.md#dq27) | Main review | Authorized | — / — | Pending | Pending |
+| [R54](tasks/R54.md) | QQ moderation and owner grants | 2 / 0 / 0 | [DQ25](console-settings-questions.md#dq25) | qq5 | Focused review passed | — / — | Pending | Pending |
+| [R55](tasks/R55.md) | Reset scope and data retention | 1 / 1 / 1 | [DQ25](console-settings-questions.md#dq25), [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | settings5 | Focused review passed | — / — | Pending | Pending |
+| [R56](tasks/R56.md) | Sticker integrity and recoverable learning records | 1 / 2 / 0 | [DQ28](console-settings-questions.md#dq28) | learn5 | In Progress | — / — | Pending | Pending |
+| [R57](tasks/R57.md) | Settings navigation and discovery | 0 / 1 / 2 | [DQ24](console-settings-questions.md#dq24) | settings5 | Assigned | — / — | Pending | Pending |
+| [R58](tasks/R58.md) | Shared help, value editors and prerequisites | 0 / 4 / 0 | [DQ24](console-settings-questions.md#dq24) | learn5 | Assigned | — / — | Pending | Pending |
+| [R59](tasks/R59.md) | Drafts, activation and session editing | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ32](console-settings-questions.md#dq32) | settings5 | Assigned | — / — | Pending | Pending |
+| [R60](tasks/R60.md) | Qzone permissions, pacing and status | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26), [DQ27](console-settings-questions.md#dq27) | qq5 | Assigned | — / — | Pending | Pending |
 | [R61](tasks/R61.md) | Session permissions, usage limits and Web protection | 0 / 2 / 1 | [DQ26](console-settings-questions.md#dq26) | Main review | Authorized | — / — | Pending | Pending |
 | [R62](tasks/R62.md) | Reply timing, attention, review and tool limits | 0 / 2 / 4 | — | Main review | Authorized | — / — | Pending | Pending |
 | [R63](tasks/R63.md) | Proactive behavior, exploration, agenda and time zones | 0 / 3 / 1 | — | Main review | Authorized | — / — | Pending | Pending |
 | [R64](tasks/R64.md) | Body, mood and usage context | 0 / 1 / 2 | — | Main review | Authorized | — / — | Pending | Pending |
-| [R65](tasks/R65.md) | Speaking rules, typo controls and sticker interactions | 0 / 2 / 1 | [DQ29](console-settings-questions.md#dq29), [DQ31](console-settings-questions.md#dq31) | Main review | Authorized | — / — | Pending | Pending |
-| [R66](tasks/R66.md) | Memory, learning, people and daily review | 0 / 5 / 1 | [DQ30](console-settings-questions.md#dq30), [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | Main review | Authorized | — / — | Pending | Pending |
+| [R65](tasks/R65.md) | Speaking rules, typo controls and sticker interactions | 0 / 2 / 1 | [DQ29](console-settings-questions.md#dq29), [DQ31](console-settings-questions.md#dq31) | qq5 | Assigned | — / — | Pending | Pending |
+| [R66](tasks/R66.md) | Memory, learning, people and daily review | 0 / 5 / 1 | [DQ30](console-settings-questions.md#dq30), [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | learn5 | Assigned | — / — | Pending | Pending |
 | [R67](tasks/R67.md) | Model assignments, credentials and call disclosures | 0 / 1 / 1 | [DQ32](console-settings-questions.md#dq32), [DQ33](console-settings-questions.md#dq33) | Main review | Authorized | — / — | Pending | Pending |
 | [R68](tasks/R68.md) | Prompt templates, plugins and integrated review | 0 / 0 / 2 | — | Main review | Authorized | — / — | Pending | Pending |
 
@@ -40,10 +40,10 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 
 | Finding | Priority | Scope | Task and acceptance | Joint check | Status | Evidence / revision |
 |---|---|---|---|---|---|---|
-| [UX01](console-settings-audit.md#ux01) | P0 | QQ chat actions also expose moderation | [R54](tasks/R54.md#ux01) | [J01](#j01) | Open | — |
-| [UX02](console-settings-audit.md#ux02) | P0 | A global reset can broaden permissions and remove limits | [R55](tasks/R55.md#ux02) | [J02](#j02) | Open | — |
+| [UX01](console-settings-audit.md#ux01) | P0 | QQ chat actions also expose moderation | [R54](tasks/R54.md#ux01) | [J01](#j01) | Focused review | [Review](tasks/R54.md#acceptance-review) |
+| [UX02](console-settings-audit.md#ux02) | P0 | A global reset can broaden permissions and remove limits | [R55](tasks/R55.md#ux02) | [J02](#j02) | Focused review | [Review](tasks/R55.md#acceptance-review) |
 | [UX03](console-settings-audit.md#ux03) | P0 | Selecting pending recognition can erase sticker tags | [R56](tasks/R56.md#ux03) | [J03](#j03) | Open | — |
-| [UX04](console-settings-audit.md#ux04) | P0 | QQ verification grants owner authority | [R54](tasks/R54.md#ux04) | [J01](#j01) | Open | — |
+| [UX04](console-settings-audit.md#ux04) | P0 | QQ verification grants owner authority | [R54](tasks/R54.md#ux04) | [J01](#j01) | Focused review | [Review](tasks/R54.md#acceptance-review) |
 | [UX05](console-settings-audit.md#ux05) | P1 | Internal subsystem names dominate navigation | [R57](tasks/R57.md#ux05) | [J04](#j04) | Open | — |
 | [UX06](console-settings-audit.md#ux06) | P1 | Help is hidden behind interactive labels | [R58](tasks/R58.md#ux06) | [J05](#j05) | Open | — |
 | [UX07](console-settings-audit.md#ux07) | P1 | Configured and effective availability diverge | [R58](tasks/R58.md#ux07) | [J05](#j05) | Open | — |
@@ -59,7 +59,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX17](console-settings-audit.md#ux17) | P1 | Minute limits apply separately to each organ | [R61](tasks/R61.md#ux17) | [J08](#j08) | Open | — |
 | [UX18](console-settings-audit.md#ux18) | P2 | Qzone permission labels resemble live readiness | [R60](tasks/R60.md#ux18) | [J07](#j07) | Open | — |
 | [UX19](console-settings-audit.md#ux19) | P2 | Pinned instructions and editable notes lack role labels | [R59](tasks/R59.md#ux19) | [J06](#j06) | Open | — |
-| [UX20](console-settings-audit.md#ux20) | P2 | Retention previews hide the outcome behind technical terms | [R55](tasks/R55.md#ux20) | [J02](#j02) | Open | — |
+| [UX20](console-settings-audit.md#ux20) | P2 | Retention previews hide the outcome behind technical terms | [R55](tasks/R55.md#ux20) | [J02](#j02) | Focused review | [Review](tasks/R55.md#acceptance-review) |
 | [UX21](console-settings-audit.md#ux21) | P2 | Login and diagnostic controls obscure units and scope | [R61](tasks/R61.md#ux21) | [J08](#j08) | Open | — |
 | [UX22](console-settings-audit.md#ux22) | P1 | Fast response defaults to streaming without interruption | [R62](tasks/R62.md#ux22) | [J09](#j09) | Open | — |
 | [UX23](console-settings-audit.md#ux23) | P1 | Proactive contact hides the owner case | [R63](tasks/R63.md#ux23) | [J10](#j10) | Open | — |
@@ -67,7 +67,7 @@ Each finding has one accountable packet. Use the packet link for the full eviden
 | [UX25](console-settings-audit.md#ux25) | P1 | Autonomous exploration can be configured but unavailable | [R63](tasks/R63.md#ux25) | [J10](#j10) | Open | — |
 | [UX26](console-settings-audit.md#ux26) | P1 | The unread selection limit also advances read state | [R62](tasks/R62.md#ux26) | [J09](#j09) | Open | — |
 | [UX27](console-settings-audit.md#ux27) | P1 | Speech rules mix formatting with failure handling | [R65](tasks/R65.md#ux27) | [J12](#j12) | Open | — |
-| [UX28](console-settings-audit.md#ux28) | P1 | Lower retention values can permanently prune data | [R55](tasks/R55.md#ux28) | [J02](#j02) | Open | — |
+| [UX28](console-settings-audit.md#ux28) | P1 | Lower retention values can permanently prune data | [R55](tasks/R55.md#ux28) | [J02](#j02) | Focused review | [Review](tasks/R55.md#acceptance-review) |
 | [UX29](console-settings-audit.md#ux29) | P1 | Agenda limits have different consequences | [R63](tasks/R63.md#ux29) | [J10](#j10) | Open | — |
 | [UX30](console-settings-audit.md#ux30) | P2 | Mention alerts and scheduling are separate | [R62](tasks/R62.md#ux30) | [J09](#j09) | Open | — |
 | [UX31](console-settings-audit.md#ux31) | P2 | Review controls permit an unreachable escalation | [R62](tasks/R62.md#ux31) | [J09](#j09) | Open | — |
@@ -139,7 +139,7 @@ These J numbers are local to Round 5. Record the fixture, expected and observed 
 
 Authorize one group, revoke its live role, then remove one of two owner grant sources. Both the tool list and the delivery path must match the resulting authority.
 
-Status: Not run · Evidence pending.
+Focused review · [R54](tasks/R54.md#acceptance-review) · Migration 0030 starts all groups off. Inspected discovery, role checks, scoped snapshots and the last dispatch guard. The native replay denies execution on role loss and omits the tools after revocation. Session tests cover a stale grant, a second group and reopen. Link tests bind confirmation to its preview and retain independent D455 sources. The main session reran 170 migration, owner and busy-group cases and 182 combined grant, action, timeline and reset cases. Both selections passed.
 
 ### J02
 
@@ -147,7 +147,7 @@ Status: Not run · Evidence pending.
 
 Preview a restricted site with two dirty forms and a lower storage target. Cancel once, then change the baseline and verify stale confirmation cannot widen the operation.
 
-Status: Not run · Evidence pending.
+Focused review · [R55](tasks/R55.md#acceptance-review) · Reviewed the actual reset filter and the snapshot check inside the file edit. Returned for protection of vision and profile context and strict validation of retention values. The J02 API cases preserve friend restrictions, disabled posting, budgets, privacy choices, unrelated overrides and retention across reload. Changed scope, stale state or a bad password cannot write. The preview component covers two dirty editors. The implementer passed 186 backend cases and 14 focused UI tests. The main combined 182-case run passed after correction.
 
 ### J03
 

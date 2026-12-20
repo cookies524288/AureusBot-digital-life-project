@@ -310,6 +310,11 @@ export interface components {
       "kind": components["schemas"]["MemoryKind"];
       "text"?: (string) | (null);
     };
+    "Moderation": "off" | "mute" | "kick" | "kick_reject";
+    "ModerationBody": {
+      "expected": components["schemas"]["Moderation"];
+      "level": components["schemas"]["Moderation"];
+    };
     "MonitorIssueResponse": {
       "category": string;
       "count": number;
@@ -372,6 +377,9 @@ export interface components {
       "version": string;
       "vital_signs"?: (components["schemas"]["VitalSignsSnapshot"]) | (null);
       "working_memory_capacity": (number) | (null);
+    };
+    "OwnerConfirmation": {
+      "challenge_id": string;
     };
     "PermanentRemoval": {
       "action": "permanently_remove";
@@ -519,7 +527,9 @@ export interface components {
       "no_default": Array<string>;
       "password_sections": Array<string>;
       "pending_runtime"?: Record<string, unknown>;
+      "protected_resets"?: Array<string>;
       "readonly": Array<string>;
+      "retention_warnings"?: Record<string, string>;
       "schema": components["schemas"]["RuntimeSchemaNode"];
     };
     "RuntimeEditResponse": {
@@ -539,6 +549,16 @@ export interface components {
       "tab": string;
       "title": string;
     } & Record<string, unknown>;
+    "RuntimeResetChange": {
+      "after": unknown;
+      "before": unknown;
+      "key": string;
+      "running": unknown;
+    };
+    "RuntimeResetPreview": {
+      "changes": Array<components["schemas"]["RuntimeResetChange"]>;
+      "snapshot": string;
+    };
     "RuntimeRestoreAllResponse": {
       "changed": Array<string>;
       "config": Record<string, unknown>;
@@ -754,6 +774,8 @@ export interface ApiEndpoints {
   "PUT /api/config": {
     body: {
       "changes": Record<string, unknown>;
+      "confirm_retention"?: boolean;
+      "expected"?: (Record<string, unknown>) | (null);
       "password"?: (string) | (null);
     };
     bodyContent: "application/json";
@@ -762,6 +784,7 @@ export interface ApiEndpoints {
   };
   "POST /api/config/restore-default": {
     body: {
+      "expected"?: (Record<string, unknown>) | (null);
       "field": string;
       "password"?: (string) | (null);
     };
@@ -771,10 +794,23 @@ export interface ApiEndpoints {
   };
   "POST /api/config/restore-defaults": {
     body: {
+      "fields"?: (Array<string>) | (null);
       "password"?: (string) | (null);
+      "protected"?: boolean;
+      "snapshot": string;
     };
     bodyContent: "application/json";
     response: components["schemas"]["RuntimeRestoreAllResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/config/restore-defaults/preview": {
+    body: {
+      "fields"?: (Array<string>) | (null);
+      "password"?: (string) | (null);
+      "protected"?: boolean;
+    };
+    bodyContent: "application/json";
+    response: components["schemas"]["RuntimeResetPreview"];
     responseContent: "application/json";
   };
   "POST /api/crash/ack": {
@@ -1253,6 +1289,8 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "POST /api/qq-link/confirm": {
+    body?: (components["schemas"]["OwnerConfirmation"]) | (null);
+    bodyContent: "application/json";
     response: Record<string, string>;
     responseContent: "application/json";
   };
@@ -1799,6 +1837,15 @@ export interface ApiEndpoints {
   };
   "POST /api/restart": {
     response: Record<string, string>;
+    responseContent: "application/json";
+  };
+  "PUT /api/sessions/{scope_key}/moderation": {
+    path: {
+      "scope_key": string;
+    };
+    body: components["schemas"]["ModerationBody"];
+    bodyContent: "application/json";
+    response: Record<string, unknown>;
     responseContent: "application/json";
   };
   "POST /api/sessions/{scope_key}/notes": {

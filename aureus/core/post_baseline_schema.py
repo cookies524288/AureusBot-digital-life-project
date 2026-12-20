@@ -11,6 +11,7 @@ from aureus.common.inbox_message_schema import (
 from aureus.common.language_maintenance_schema import LANGUAGE_MAINTENANCE_SCHEMA
 from aureus.common.memory_exclusions_schema import EXCLUSIONS_SCHEMA
 from aureus.common.owner_grants_schema import OWNER_GRANTS_SCHEMA
+from aureus.common.qq_moderation import MODERATION_SCHEMA
 from aureus.core.open_loops_schema import INTERNAL_THOUGHT_OBJECTS
 
 LEGACY_FOCUS_TABLES = {
@@ -30,6 +31,7 @@ LEGACY_FOCUS_TABLES = {
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **HEARD_OBJECTS,
     ("table", "memory_exclusions"): EXCLUSIONS_SCHEMA,
+    ("table", "qq_moderation"): MODERATION_SCHEMA,
     ("table", "owner_grants"): OWNER_GRANTS_SCHEMA,
     ("table", "language_maintenance"): LANGUAGE_MAINTENANCE_SCHEMA,
     **MEDIA_OBJECTS,

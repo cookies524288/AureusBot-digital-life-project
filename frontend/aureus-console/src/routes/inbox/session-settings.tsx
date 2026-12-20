@@ -5,12 +5,13 @@ import { apiData, jsonPost } from '../../lib/api'
 import { learningResourceKeys, queryKeys } from '../../lib/query'
 import { Badge, Button, ConfirmDialog, Dialog, Disclosure, Field, IconButton, Inline, ListRow, NoticeSurface, Stack, Switch, Textarea } from '../../ui'
 import { isAccessDenied, queryErrorMessage, type Conversation } from './inbox-data'
+import { GroupModeration, type Moderation } from './group-moderation'
 import './session-settings.css'
 
 type Settings = { enabled: boolean; manual_prompt: string; notes_locked: boolean; learning_enabled: boolean }
 type Note = { id: number; content: string; source: string }
 type Audit = { id: number; action: string; before_content: string | null; after_content: string | null }
-type Snapshot = Settings & { notes: Note[]; audit: Audit[] }
+type Snapshot = Settings & { moderation: Moderation; notes: Note[]; audit: Audit[] }
 export function sessionSettingsPath(key: Conversation['key']) {
   const scope = JSON.stringify([key.platform, key.account_id, key.kind, key.recipient_id, key.temporary_group_id ?? ''])
   return `/api/sessions/${encodeURIComponent(scope)}`
@@ -23,10 +24,10 @@ export function SessionSettingsDialog({ conversation, open, onOpenChange, title 
   conversation: Conversation['key']; open: boolean; onOpenChange: (open: boolean) => void; title?: string
 }) {
   const path = sessionSettingsPath(conversation)
-  return open && <SessionEditor key={path} path={path} title={title} close={() => onOpenChange(false)} />
+  return open && <SessionEditor conversation={conversation} key={path} path={path} title={title} close={() => onOpenChange(false)} />
 }
 
-function SessionEditor({ path, title, close }: { path: string; title: string; close: () => void }) {
+function SessionEditor({ conversation, path, title, close }: { conversation: Conversation['key']; path: string; title: string; close: () => void }) {
   const client = useQueryClient()
   const queryKey = [...queryKeys.sessionSettings, path]
   const query = useQuery({ queryKey, staleTime: 0, gcTime: 0,
@@ -120,6 +121,20 @@ function SessionEditor({ path, title, close }: { path: string; title: string; cl
             <Button type="submit" variant="primary" disabled={blocked}>保存设置</Button>
           </Inline>
         </form>
+        {conversation.platform === 'qq' && conversation.kind === 'group' && <GroupModeration
+          key={snapshot.moderation} account={conversation.account_id} group={conversation.recipient_id}
+          saved={snapshot.moderation} blocked={blocked} save={async level => {
+            setBusy(true)
+            setError(undefined)
+            try {
+              await apiData(path + '/moderation', { ...jsonPost({ level, expected: snapshot.moderation }), method: 'PUT' })
+            } catch (failure) {
+              setError(failure)
+            } finally {
+              await query.refetch()
+              setBusy(false)
+            }
+          }} />}
         <h3>会话注意事项</h3>
         {!snapshot.notes.length && <p className="session-empty">暂无会话注意事项</p>}
         {!!snapshot.notes.length && <ul>{snapshot.notes.map(item => <ListRow key={item.id}>

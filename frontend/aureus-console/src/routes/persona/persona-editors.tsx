@@ -98,7 +98,8 @@ export function BaselineEditor({ grants, onRevoke, fields, originalGender, prono
         <label>生日<Input placeholder="YYYY-MM-DD" value={fields.birthday} onChange={event => onChange('birthday', event.target.value)} /></label>
         <label>{pronoun}怎么称呼你<Input autoComplete="off" value={fields.userName} onChange={event => onChange('userName', event.target.value)} /></label>
       </Grid>
-      <div className="persona-account-field">
+      <div className="persona-account-field" id="owner-accounts">
+        <p>手动添加并确认保存会立即授予主人权限。也可到<a href="/config?focus=qq.account_id">QQ 设置进行私聊验证</a>。</p>
         <div className="persona-field-label"><label htmlFor="persona-accounts">你的账号</label>
           <span id="persona-accounts-hint" className="persona-field-hint">手动列表，每行一个，格式为 平台:账号（如 qq:10000）</span></div>
         <Textarea id="persona-accounts" rows={3} aria-describedby="persona-accounts-hint" value={fields.accounts}

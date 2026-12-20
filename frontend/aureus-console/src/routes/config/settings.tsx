@@ -1,3 +1,4 @@
+import { OwnerVerification, type Challenge } from './owner-verification'
 import { Badge, Button, Inline, Input, ScrollEdge, Select, Stack, Textarea, Switch } from '../../ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
@@ -16,6 +17,7 @@ import { accessDenied, challengeKey, changeConfigValue, configDependencyReason, 
 import type { ConfigData, ConfigField } from './config-data'
 import { configSectionGroups } from './fields'
 import { AppearancePanel } from './AppearancePanel'
+import { ResetPreview, resetValue, type ResetReview } from './reset-preview'
 import './settings.css'
 
 const draftRoot = ['config', 'draft'] as const
@@ -24,7 +26,8 @@ const qqDraft = [...draftRoot, 'qq'] as const
 const fieldId = (key: string) => `config-setting-${key}`
 interface Draft { raw: Record<string, string | boolean>; values: Record<string, unknown>; errors: Record<string, string> }
 const emptyDraft = (): Draft => ({ raw: {}, values: {}, errors: {} })
-interface Challenge { command: string; expires_in: number }
+
+
 
 export function FieldControl({ field, raw, onChange, isQQ, error, dependencyReason }: {
   field: ConfigField; raw: string | boolean | undefined; onChange: (raw: string | boolean) => void
@@ -89,10 +92,10 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const pendingCount = Object.keys(data?.pending_runtime ?? {}).length
-  const [restoreAll, setRestoreAll] = useState(false)
+  const [review, setReview] = useState<ResetReview>()
+  const [reviewRetention, setReviewRetention] = useState(false)
   const [restoreTarget, setRestoreTarget] = useState<ConfigField>()
   const [discardConfirm, setDiscardConfirm] = useState(false)
-  const restoreDialog = useRef<HTMLDialogElement>(null)
   const password = useRef<HTMLInputElement>(null)
   const resetPassword = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -102,9 +105,6 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   useEffect(() => {
     if (heading.current) return focusAfterRouteEntrance(heading.current)
   }, [])
-  useEffect(() => {
-    if (restoreAll) restoreDialog.current?.showModal()
-  }, [restoreAll])
   useEffect(() => {
     if (!located) return
     const target = document.getElementById(fieldId(located))
@@ -155,7 +155,10 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const invalid = Object.keys(draft.errors).length > 0
   const needsPassword = Boolean(data?.password_sections.some(name =>
     Object.keys(draft.values).some(key => key.startsWith(name + '.'))))
-  const protectedReset = restoreTarget && data?.password_sections.includes(restoreTarget.section)
+  const protectedReset = restoreTarget && (data?.password_sections.includes(restoreTarget.section)
+    || data?.protected_resets?.includes(restoreTarget.key))
+  const reductions = fields.filter(field => data?.retention_warnings?.[field.key]
+    && Number(draft.values[field.key]) < Number(field.original))
   const qqConfig = data && configSection(data.config, 'qq')
 
   function updateFont(next: 'mixed' | 'pixel' | 'system', restore = false) {
@@ -203,11 +206,15 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     void client.invalidateQueries({ queryKey: queryKeys.persona })
   }
 
-  async function save() {
+  async function save(confirmed = false) {
     if (!data || invalid || !Object.keys(draft.values).length) return
     const currentSession = getAuth()
     if (needsPassword && !password.current?.reportValidity()) return
-    const result = await typedPut('/api/config', { changes: nestedChanges(draft.values), password: takePassword() })
+    if (reductions.length && !confirmed) { setReviewRetention(true); return }
+    setReviewRetention(false)
+    const expected = Object.fromEntries(fields.filter(field => field.key in draft.values).map(field => [field.key, field.original]))
+    const result = await typedPut('/api/config', { changes: nestedChanges(draft.values), expected,
+      confirm_retention: confirmed, password: takePassword() })
     if (getAuth() !== currentSession) return
     updateDraft(emptyDraft())
     invalidateRelated()
@@ -222,7 +229,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     if (!data) return
     const currentSession = getAuth()
     const result = await typedPost('/api/config/restore-default',
-      { field: field.key, password: confirmation })
+      { field: field.key, expected: { [field.key]: field.original }, password: confirmation })
     if (getAuth() !== currentSession) return
     client.setQueryData<ConfigData>(configKey, current => current && { ...current,
       config: changeConfigValue(current.config, field, result.value) })
@@ -234,28 +241,29 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     await query.refetch({ throwOnError: true })
   }
 
-  async function confirmRestore(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const confirmedPassword = new FormData(form).get('password')
-    if (typeof confirmedPassword !== 'string' || !confirmedPassword) return
-    form.reset()
-    await perform(async () => {
-      const currentSession = getAuth()
-      const result = await typedPost('/api/config/restore-defaults', { password: confirmedPassword })
-      if (getAuth() !== currentSession || !data) return
-      await client.cancelQueries({ queryKey: configKey, exact: true })
-      if (getAuth() !== currentSession) return
-      client.setQueryData(configKey, { ...data, config: result.config })
-      client.removeQueries({ queryKey: draftRoot })
-      setDraft(emptyDraft())
-      updateFont('pixel', true)
-      invalidateRelated()
-      setMessage(configReceipt('已恢复全部可恢复运行设置', result.changed.length > 0, result.restart_required))
-      restoreDialog.current?.close()
-      setRestoreAll(false)
-      await query.refetch({ throwOnError: true })
-    })
+  async function previewReset(scope: 'ordinary' | 'protected' | 'section') {
+    if (!data || !full) return
+    const currentSession = getAuth()
+    const request = { protected: scope === 'protected',
+      fields: scope === 'section' ? fields.filter(field => field.tab === selected).map(field => field.key) : undefined }
+    const preview = await typedPost('/api/config/restore-defaults/preview', request)
+    if (getAuth() !== currentSession) return
+    const title = scope === 'section' ? '恢复本分区普通偏好' : scope === 'ordinary' ? '恢复全站普通偏好' : '恢复全站受保护设置'
+    setReview({ ...preview, title, scope: request })
+  }
+
+  async function confirmRestore(password: string) {
+    if (!review || !data) return
+    const currentSession = getAuth()
+    const result = await typedPost('/api/config/restore-defaults', { ...review.scope, snapshot: review.snapshot, password })
+    if (getAuth() !== currentSession) return
+    await client.cancelQueries({ queryKey: configKey, exact: true })
+    if (getAuth() !== currentSession) return
+    client.setQueryData(configKey, { ...data, config: result.config })
+    invalidateRelated()
+    setMessage(configReceipt('已恢复核对过的设置', result.changed.length > 0, result.restart_required))
+    setReview(undefined)
+    await query.refetch({ throwOnError: true })
   }
 
   function discard() {
@@ -274,12 +282,13 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
 
   async function finishLink(confirm: boolean) {
     const currentSession = getAuth()
+    if (!challenge) return
     const result = confirm
-      ? await apiData<{ account_id: string }>('/api/qq-link/confirm', { method: 'POST' })
+      ? await apiData<{ account_id: string }>('/api/qq-link/confirm', jsonPost({ challenge_id: challenge.challenge_id }))
       : await apiData<{ ok: boolean }>('/api/qq-link', { method: 'DELETE' })
     if (getAuth() !== currentSession) return
     client.setQueryData(challengeKey, null)
-    setMessage('account_id' in result ? `已绑定 QQ 账号 ${result.account_id}` : '验证码已撤销。')
+    setMessage('account_id' in result ? `已授予主人权限 · QQ ${result.account_id}` : '验证码已撤销。')
   }
 
   function locate(match: { key: string; tab: string }) {
@@ -408,7 +417,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
         <Button type="button" disabled={busy} onClick={() => void perform(async () => {
           await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
         })}>打开配置文件夹</Button>
-        <Button type="button" variant="danger" disabled={busy || !data} onClick={() => { setError(''); setRestoreAll(true) }}>恢复默认设置</Button>
+        <Button type="button" disabled={busy || !data} onClick={() => void perform(() => previewReset('ordinary'))}>恢复全站普通偏好</Button>
+        <Button type="button" variant="danger" disabled={busy || !data} onClick={() => void perform(() => previewReset('protected'))}>恢复受保护设置</Button>
         <Button type="button" disabled={busy || (!count && !invalid)} onClick={discard}>放弃修改</Button>
         <Button type="button" variant="primary" disabled={busy || invalid || !Object.keys(draft.values).length} onClick={() => void perform(save)}>保存</Button>
       </Inline>
@@ -424,7 +434,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       {!full && <div className="qq-settings-toolbar"><Button type="button" disabled={busy} onClick={() => void perform(async () => {
         await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
       })}>打开配置文件夹</Button>
-        <Button type="button" disabled={busy} onClick={() => { setError(''); setRestoreAll(true) }}>恢复全部默认设置（全站）</Button></div>}
+      </div>}
       {full ? <div className="full-config-workarea cfg-layout">
         <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
           <form className="qq-settings-search-area cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}>
@@ -476,6 +486,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                 <div className="card-head cfg-section-head">
                   <div><h3>{selected === 'qq' ? 'QQ 设置' : section?.[1] ?? ''}</h3>
                     <div className="mono cfg-path">{selected}</div></div>
+                  <Button size="sm" type="button" onClick={() => void perform(() => previewReset('section'))}>恢复本分区普通偏好</Button>
                 </div>
                 {selected === 'qq' ? <>
                   <section className="cfg-qq-summary" aria-label="QQ 通道状态"><h4>通道状态</h4>
@@ -495,13 +506,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                     {group === 'connection' && session.data?.qq_link && !session.error
                       && <section className="qq-settings-link" aria-label="QQ 账号关联">
                       <h3>QQ 账号关联</h3>
-                      <p>绑定本人的 QQ 账号。在网页生成验证码后，到 QQ 私聊本助手并发送验证命令。</p>
-                      <form className="row" onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<Input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
-                        <Button type="submit" >生成验证码</Button></form>
-                      {challenge && <div><label>到 QQ 私聊发送的验证命令<Input readOnly value={challenge.command} /></label>
-                        <p>验证码有效期 {challenge.expires_in} 秒（通常为 5 分钟）。到 QQ 私聊发送后，再回网页确认。</p>
-                        <Button type="button" variant="primary" onClick={() => void perform(() => finishLink(true))}>确认已发送</Button>
-                        <Button type="button" onClick={() => void perform(() => finishLink(false))}>撤销验证码</Button></div>}
+                      <OwnerVerification challenge={challenge} issue={linkAccount}
+                finish={confirm => void perform(() => finishLink(confirm))} />
                     </section>}
                   </section>)}
                 </> : <section className="cfg-section-body" aria-label={section?.[1]}>
@@ -568,13 +574,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
             <h3>QQ 账号关联</h3>
             {session.error && <p role="alert">{configError(session.error)}</p>}
             {session.data?.qq_link && !session.error ? <>
-              <p>绑定本人的 QQ 账号。在网页生成验证码后，到 QQ 私聊本助手并发送验证命令。</p>
-              <form onSubmit={event => void linkAccount(event)}><label>本人的 QQ 号<Input name="account_id" inputMode="numeric" pattern="[1-9][0-9]{0,19}" required /></label>
-                <Button type="submit">生成验证码</Button></form>
-              {challenge && <div><label>到 QQ 私聊发送的验证命令<Input readOnly value={challenge.command} /></label>
-                <p>验证码有效期 {challenge.expires_in} 秒（通常为 5 分钟）。到 QQ 私聊发送后，再回网页确认。</p>
-                <Button type="button" onClick={() => void perform(() => finishLink(true))}>确认已发送</Button>
-                <Button type="button" onClick={() => void perform(() => finishLink(false))}>撤销验证码</Button></div>}
+              <OwnerVerification challenge={challenge} issue={linkAccount}
+                finish={confirm => void perform(() => finishLink(confirm))} />
             </> : !session.isPending && !session.error && <p>当前会话未开放 QQ 账号关联。</p>}
           </section>}
         </section>)}
@@ -590,29 +591,20 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
     <div className="config-feedback">
       {pendingCount > 0 && <p role="status">全站有 {pendingCount} 项已保存的设置与当前运行值不同，重启后生效。</p>}
       {message && <p role="status">{message}</p>}
-      {!restoreAll && error && <p role="alert">{error}</p>}
+      {!review && error && <p role="alert">{error}</p>}
     </div>
-    {restoreAll && <dialog closedby={busy ? 'closerequest' : 'any'} ref={restoreDialog} className="ui-dialog" aria-labelledby="qq-restore-title" aria-describedby="qq-restore-scope"
-      onCancel={event => { if (busy) event.preventDefault() }} onClose={() => setRestoreAll(false)}>
-      <div className="ui-dialog-head"><h2 id="qq-restore-title">恢复全部默认设置（全站）</h2></div>
-      <div id="qq-restore-scope" className="ui-dialog-body">
-        <p>全部已保存的可恢复运行设置将恢复为默认值，重启后生效；此浏览器的界面字体会立即恢复为默认像素体，未保存的修改会丢弃。范围涵盖全站运行配置，不仅限于 QQ。</p>
-        <p>只读项、没有默认值的设置、账户凭据和绑定、人设、密钥、模型及其它页面的配置和数据均保留。</p>
-      </div>
-      <form onSubmit={event => void confirmRestore(event)} className="ui-dialog-body">
-        <label>当前密码<Input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
-        {error && <p role="alert">{error}</p>}
-        <div className="ui-dialog-actions">
-          <Button type="button" disabled={busy} autoFocus onClick={() => { restoreDialog.current?.close(); setRestoreAll(false) }}>取消</Button>
-          <Button type="submit" variant="danger" disabled={busy}>确认恢复全部默认</Button>
-        </div>
-      </form>
-    </dialog>}
+    {review && data && <ResetPreview data={data} review={review} pending={busy} error={error}
+      drafts={[['全站设置', client.getQueryData<Draft>(globalDraft)?.raw ?? {}], ['QQ 设置', client.getQueryData<Draft>(qqDraft)?.raw ?? {}]]}
+      onCancel={() => { setReview(undefined); setError('') }} onConfirm={password => void perform(() => confirmRestore(password))} />}
+    <ConfirmDialog open={reviewRetention} title="缩短数据保留范围" danger
+      message={reductions.map(field => <p key={field.key}>{field.title} · {String(field.original)} → {String(draft.values[field.key])}。{data?.retention_warnings?.[field.key]}</p>)}
+      confirmLabel="确认缩短并保存" onCancel={() => setReviewRetention(false)} onConfirm={() => perform(() => save(true))} />
     <ConfirmDialog
       open={Boolean(restoreTarget)}
       title="恢复默认设置"
       message={restoreTarget && <>
-        <p>确定要将「{restoreTarget.title}」恢复为默认值吗？未保存的该项草稿会被丢弃。</p>
+        <p>恢复「{restoreTarget.title}」· {resetValue(restoreTarget, restoreTarget.original)} → {resetValue(restoreTarget, restoreTarget.defaultValue)}。重启后使用恢复值。未保存的该项草稿会被丢弃。</p>
+        {data?.retention_warnings?.[restoreTarget.key] && <p>{data.retention_warnings[restoreTarget.key]}</p>}
         {protectedReset && <label>当前网页密码<Input ref={resetPassword} required type="password" autoComplete="current-password" disabled={busy} /></label>}
       </>}
       confirmLabel="确认恢复"

@@ -120,7 +120,7 @@ export function PersonEditor({ person, editing, pending, save }: {
       onCancel={() => setReview(undefined)} onConfirm={async () => {
         if (review && await save({ kind: 'profile-refresh', personId: person.person_id, ...review })) setReview(undefined)
       }} />}
-    <section className="ui-panel"><h3>跨平台关联</h3>{person.is_user ? <p>主人账号只能通过验证码绑定。</p> : <>
+    <section className="ui-panel"><h3>跨平台关联</h3>{person.is_user ? <p>主人账号可手动授权或通过 QQ 私聊验证。请到<a href="/persona#owner-accounts">人设 · 主人账号</a>查看授权来源或撤销权限。</p> : <>
       {person.links.length === 0 && <p>暂无关联账号。</p>}
       {person.links.map((link, index) => {
         const unique = counts.get(accountKey(link)) === 1

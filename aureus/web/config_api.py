@@ -9,6 +9,7 @@ from functools import partial
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import ValidationError
 from tomlkit.exceptions import TOMLKitError
 
 from aureus.common import ConfigError
@@ -36,6 +37,9 @@ from .api_contracts import (
     RuntimeEditRequest,
     RuntimeEditResponse,
     RuntimePasswordRequest,
+    RuntimeResetPreview,
+    RuntimeResetRequest,
+    RuntimeResetScope,
     RuntimeRestoreAllResponse,
     RuntimeRestoreRequest,
     RuntimeRestoreResponse,
@@ -43,6 +47,7 @@ from .api_contracts import (
 from .auth import LoginLockedError, LoginRejectedError, WebAuth, is_loopback
 from .config_files import (
     HIDDEN_CONFIG,
+    NO_DEFAULT_CONFIG,
     PASSWORD_SECTIONS,
     READONLY_CONFIG,
     BiochemicalWriteError,
@@ -54,6 +59,7 @@ from .config_files import (
     models_require_password,
     runtime_field_names,
 )
+from .config_reset import RuntimeConflictError, protected_reset
 from .core_bridge import Bridge, SameLoopBridge
 
 # 无实测依据：远超常见密钥长度，只为挡住超大的录入请求（D84）。
@@ -80,6 +86,8 @@ def _translate_errors(service: ConfigService) -> Iterator[None]:
         raise HTTPException(403, detail="密码不对。") from None
     except BiochemicalWriteError as error:
         raise HTTPException(403, detail=str(error)) from None
+    except RuntimeConflictError as error:
+        raise HTTPException(409, detail=str(error)) from None
     except ConfigError as error:
         raise HTTPException(422, detail=str(error)) from None
     except VaultError as error:
@@ -109,6 +117,13 @@ def _request_contract(model: type[RuntimePasswordRequest]) -> dict[str, Any]:
             "content": {"application/json": {"schema": model.model_json_schema()}},
         }
     }
+
+
+def _runtime_request[T: RuntimePasswordRequest](model: type[T], raw: dict[str, Any]) -> T:
+    try:
+        return model.model_validate(raw, strict=True)
+    except ValidationError:
+        raise HTTPException(422, detail="请核对修改范围和预览信息。") from None
 
 
 async def _confirm(auth: WebAuth, body: dict[str, Any], request: Request) -> None:
@@ -169,7 +184,11 @@ async def _confirm_runtime_edit(
             403,
             detail="这一项只能在本机直接编辑 config/aureus.toml。",
         )
-    if any(name.split(".")[0] in PASSWORD_SECTIONS for name in names):
+    if any(name.split(".")[0] in PASSWORD_SECTIONS for name in names) or (
+        isinstance(body, RuntimeRestoreRequest)
+        and body.field not in NO_DEFAULT_CONFIG
+        and protected_reset(body.field)
+    ):
         await _confirm(auth, {"password": body.password}, request)
 
 
@@ -507,14 +526,16 @@ def register_config_routes(
             raw = await _body(request)
             if not isinstance(raw.get("changes"), dict):
                 raise HTTPException(422, detail="提交的配置改动必须是对象。")
-            body = RuntimeEditRequest.model_validate(raw)
+            body = _runtime_request(RuntimeEditRequest, raw)
             changes = _runtime_changes(body.changes)
             async with service.write_lock:
-                changed = await asyncio.to_thread(service.changed_runtime, changes)
+                changed = await asyncio.to_thread(
+                    service.changed_runtime, changes, body.expected, body.confirm_retention
+                )
                 names = runtime_field_names(changed)
                 await _confirm_runtime_edit(names, auth, body, request)
                 if changed:
-                    await asyncio.to_thread(service.write_runtime, changed)
+                    await asyncio.to_thread(service.write_runtime, changed, expected=body.expected)
                     notify("config")
             return {
                 "ok": True,
@@ -535,10 +556,12 @@ def register_config_routes(
             field = raw.get("field")
             if not isinstance(field, str):
                 raise HTTPException(422, detail="需要指定一项要恢复默认的设置。")
-            body = RuntimeRestoreRequest.model_validate(raw)
+            body = _runtime_request(RuntimeRestoreRequest, raw)
             async with service.write_lock:
                 await _confirm_runtime_edit([field], auth, body, request)
-                value, changed = await asyncio.to_thread(service.restore_runtime, field)
+                value, changed = await asyncio.to_thread(
+                    service.restore_runtime, field, body.expected
+                )
                 if changed:
                     notify("config")
             return {
@@ -548,18 +571,36 @@ def register_config_routes(
             }
 
     @app.post(
+        "/api/config/restore-defaults/preview",
+        response_model=RuntimeResetPreview,
+        openapi_extra=_request_contract(RuntimeResetScope),
+    )
+    async def preview_runtime_defaults(
+        request: Request, _token: Annotated[str, Depends(require_active)]
+    ) -> dict[str, Any]:
+        with _translate_errors(service):
+            scope = _runtime_request(RuntimeResetScope, await _body(request))
+            async with service.write_lock:
+                return await asyncio.to_thread(
+                    service.preview_runtime_reset, scope.fields, scope.protected
+                )
+
+    @app.post(
         "/api/config/restore-defaults",
         response_model=RuntimeRestoreAllResponse,
-        openapi_extra=_request_contract(RuntimePasswordRequest),
+        openapi_extra=_request_contract(RuntimeResetRequest),
     )
     async def restore_runtime_defaults(
         request: Request, _token: Annotated[str, Depends(require_active)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
-            body = RuntimePasswordRequest.model_validate(await _body(request))
+            raw = await _body(request)
             async with service.write_lock:
-                await _confirm(auth, {"password": body.password}, request)
-                config, changed = await asyncio.to_thread(service.restore_all_runtime)
+                await _confirm(auth, raw, request)
+                body = _runtime_request(RuntimeResetRequest, raw)
+                config, changed = await asyncio.to_thread(
+                    service.restore_all_runtime, body.fields, body.protected, body.snapshot
+                )
                 if changed:
                     notify("config")
             return {

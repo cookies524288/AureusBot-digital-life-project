@@ -52,7 +52,7 @@ def test_learning_defaults_preserve_explicit_values_until_restored(rig: ConfigRi
     for path, (old, default) in fields.items():
         section, name = path.split(".")
         assert load_runtime_config(rig.paths).model_dump()[section][name] == old
-        restored = rig.client.post(RUNTIME_RESTORE, json={"field": path})
+        restored = rig.client.post(RUNTIME_RESTORE, json=rig.reviewed_field(path))
         assert restored.json()["value"] == default
         assert load_runtime_config(rig.paths).model_dump()[section][name] == default
 
@@ -202,7 +202,7 @@ def test_language_and_memory_restore_preserves_other_overrides(rig: ConfigRig, f
     defaults = RuntimeConfig().model_dump()
     default = defaults[section][name]
     assert changes[section].pop(name) != default
-    restored = client.post(RUNTIME_RESTORE, json={"field": field})
+    restored = client.post(RUNTIME_RESTORE, json=rig.reviewed_field(field))
     assert restored.status_code == 200
     assert restored.json() == {"value": default, "changed": True, "restart_required": False}
     assert tomllib.loads(path.read_text(encoding="utf-8")) == changes
@@ -353,9 +353,7 @@ def test_restore_permissions_unknown_keys_and_invalid_result_keep_files(rig: Con
     assert rig.client.post(RUNTIME_RESTORE, json={"field": "identity.name"}).status_code == 422
     assert runtime.read_bytes() == before
     assert (
-        rig.client.post(
-            RUNTIME_RESTORE, json={"field": "web.session_days", "password": GOOD}
-        ).status_code
+        rig.client.post(RUNTIME_RESTORE, json=rig.reviewed_field("web.session_days")).status_code
         == 200
     )
     assert tomllib.loads(runtime.read_text(encoding="utf-8"))["web"] == {"port": 30000}
@@ -394,9 +392,7 @@ def test_restore_all_requires_password_and_honors_the_shared_limit(
         response = rig.client.post(RUNTIME_RESTORE_ALL, json={"password": GOOD})
         assert response.status_code == 429 and "Retry-After" in response.headers
     assert (
-        rig.client.post(
-            RUNTIME_RESTORE, json={"field": "web.session_days", "password": GOOD}
-        ).status_code
+        rig.client.post(RUNTIME_RESTORE, json=rig.reviewed_field("web.session_days")).status_code
         == 429
     )
     assert path.read_bytes() == before
@@ -426,7 +422,7 @@ def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
         b"[safety]\nmax_calls_per_minute = 21\n"
     )
     response = rig.client.post(
-        RUNTIME_RESTORE_ALL, json={"password": GOOD, "changes": {"web": {"port": 12345}}}
+        RUNTIME_RESTORE_ALL, json={**rig.reviewed_reset(), "changes": {"web": {"port": 12345}}}
     )
     assert response.status_code == 200
     data = response.json()
@@ -435,8 +431,6 @@ def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
         "hormones.joy_enabled",
         "log_level",
         "mood.enabled",
-        "safety.max_calls_per_minute",
-        "web.session_days",
     ]
     assert data["restart_required"] is False
     assert rig.service.restart_required  # The search endpoint remains a pending override.
@@ -446,7 +440,7 @@ def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
     assert data["config"]["heartbeat"]["inbox_read_limit"] == HeartbeatConfig().inbox_read_limit
     text = paths.runtime_config_file.read_text(encoding="utf-8")
     raw = tomllib.loads(text)
-    assert raw.pop("safety", {}) == {}
+    assert raw.pop("safety") == {"max_calls_per_minute": 21}
     assert raw == {
         "config_version": 1,
         "heartbeat": {"advance_biomodel": True, "plan_organ": "old"},
@@ -454,7 +448,7 @@ def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
         "hormones": {"anger_half_life_seconds": 731.0},
         "mood": {"half_life_seconds": 18000.0},
         "exploration": {"search_endpoint": "https://search.example.test"},
-        "web": {"port": 30000},
+        "web": {"port": 30000, "session_days": 12},
     }
     assert "# keep this note" in text and "# keep this comment" in text
     assert "anger_half_life_seconds = 731.0 # keep duration" in text
@@ -464,7 +458,7 @@ def test_restore_all_removes_only_settings_overrides(rig: ConfigRig) -> None:
 
 
 def test_restore_all_with_nothing_to_restore_does_not_create_a_file(rig: ConfigRig) -> None:
-    response = rig.client.post(RUNTIME_RESTORE_ALL, json={"password": GOOD})
+    response = rig.client.post(RUNTIME_RESTORE_ALL, json=rig.reviewed_reset())
     assert response.status_code == 200
     assert response.json()["changed"] == []
     assert response.json()["restart_required"] is False
@@ -482,7 +476,7 @@ def test_restore_all_disk_failure_keeps_every_override(
         raise OSError("synthetic replacement error")
 
     monkeypatch.setattr("aureus.common.toml_edit.os.replace", fail_replace)
-    response = rig.client.post(RUNTIME_RESTORE_ALL, json={"password": GOOD})
+    response = rig.client.post(RUNTIME_RESTORE_ALL, json=rig.reviewed_reset())
     assert response.status_code == 500
     assert path.read_bytes() == before
     assert not rig.service.restart_required
@@ -565,3 +559,94 @@ def test_legacy_settings_hidden_and_not_writable(
     assert client.post(RUNTIME_RESTORE, json={"field": f"{section}.{field}"}).status_code == 403
     assert path.read_bytes() == before
     assert not rig.service.restart_required
+
+
+def test_j02_preview_binds_scope_and_keeps_protections(rig: ConfigRig) -> None:
+    path = rig.paths.runtime_config_file
+    path.write_text(
+        'log_level = "DEBUG"\n[safety]\nmonthly_token_limit = 500\n'
+        '[qzone]\npost_enabled = false\nallowed_friend_account_ids = ["100123"]\n'
+        "[snapshots]\nmax_total_megabytes = 2048\n[vision]\nenabled = false\n"
+        "[people]\nhistory_in_reply_enabled = false\n[qq]\nchat_actions_enabled = false\n"
+        "[body]\nsample_retention_days = 90\nsleep_enabled = false\n",
+        encoding="utf-8",
+    )
+    before = path.read_bytes()
+    preview = RUNTIME_RESTORE_ALL + "/preview"
+    site = rig.client.post(preview, json={}).json()
+    assert {row["key"] for row in site["changes"]} == {"log_level", "body.sleep_enabled"}
+    section = rig.reviewed_reset(fields=["log_level", "safety.monthly_token_limit"])
+    protected = rig.reviewed_reset(protected=True)
+    changes = {
+        row["key"]: row
+        for row in rig.client.post(preview, json={"protected": True}).json()["changes"]
+    }
+    assert changes["safety.monthly_token_limit"]["after"] is None
+    assert changes["snapshots.max_total_megabytes"]["before"] == 2048
+    assert changes["qzone.allowed_friend_account_ids"]["before"] == ["100123"]
+    assert changes["qzone.post_enabled"]["before"] is False
+    assert path.read_bytes() == before
+    for body, status in (
+        ({"password": GOOD}, 422),
+        ({**section, "password": "wrong"}, 403),
+        ({**section, "fields": None}, 409),
+        ({**section, "protected": True}, 409),
+    ):
+        assert rig.client.post(RUNTIME_RESTORE_ALL, json=body).status_code == status
+        assert path.read_bytes() == before
+    applied = rig.client.post(RUNTIME_RESTORE_ALL, json=section)
+    assert applied.json()["changed"] == ["log_level"]
+    assert applied.json()["config"]["body"]["sleep_enabled"] is False
+    baseline = path.read_bytes()
+    assert rig.client.post(RUNTIME_RESTORE_ALL, json=protected).status_code == 409
+    assert path.read_bytes() == baseline
+    reviewed = rig.reviewed_reset(protected=True, fields=["snapshots.max_total_megabytes"])
+    assert rig.client.post(RUNTIME_RESTORE_ALL, json=reviewed).json()["changed"] == [
+        "snapshots.max_total_megabytes"
+    ]
+    cold = load_runtime_config(rig.paths)
+    assert cold.safety.monthly_token_limit == 500 and not cold.qzone.post_enabled
+    assert cold.body.sample_retention_days == 90 and not cold.qq.chat_actions_enabled
+    assert cold.qzone.allowed_friend_account_ids == ("100123",)
+
+
+def test_retention_needs_review_and_expected_values(rig: ConfigRig) -> None:
+    path = rig.paths.runtime_config_file
+    key = "body.sample_retention_days"
+    path.write_text(
+        "[body]\nsample_retention_days = 50\nsample_enabled = false\n", encoding="utf-8"
+    )
+    before = path.read_bytes()
+    body = {"changes": {"body": {"sample_retention_days": 10}}}
+    for params in (
+        {},
+        {"confirm_retention": True},
+        {"expected": {key: 50}},
+        {"confirm_retention": True, "expected": {key: 51}},
+    ):
+        assert rig.client.put("/api/config", json={**body, **params}).status_code == 409
+    for value in ("10", True, 0, 1.5):
+        assert (
+            rig.client.put(
+                "/api/config", json={"changes": {"body": {"sample_retention_days": value}}}
+            ).status_code
+            == 422
+        )
+    reset = rig.reviewed_field(key)
+    assert rig.client.post(RUNTIME_RESTORE, json={"field": key}).status_code == 403
+    assert (
+        rig.client.post(RUNTIME_RESTORE, json={"field": key, "password": GOOD}).status_code == 409
+    )
+    assert path.read_bytes() == before
+    confirmed = {**body, "expected": {key: 50}, "confirm_retention": True}
+    assert rig.client.put("/api/config", json=confirmed).status_code == 200
+    assert rig.client.post(RUNTIME_RESTORE, json=reset).status_code == 409
+    assert load_runtime_config(rig.paths).body.sample_retention_days == 10
+    assert (
+        rig.client.put(
+            "/api/config", json={"changes": {"body": {"sample_retention_days": 20}}}
+        ).status_code
+        == 200
+    )
+    assert rig.client.post(RUNTIME_RESTORE, json=rig.reviewed_field(key)).status_code == 200
+    assert load_runtime_config(rig.paths).body.sample_retention_days == 30

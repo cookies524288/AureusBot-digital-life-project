@@ -121,7 +121,7 @@ def test_restores_validate_pair_before_replace(rig: ConfigRig, all_fields: bool)
     path.write_text("[heartbeat]\nthought_deadline_seconds = 30\n", encoding="utf-8")
     before = path.read_bytes()
     route = "/api/config/restore-defaults" if all_fields else "/api/config/restore-default"
-    body = {"password": GOOD} if all_fields else {"field": "heartbeat.thought_deadline_seconds"}
+    body = rig.reviewed_reset() if all_fields else {"field": "heartbeat.thought_deadline_seconds"}
     rig.paths.models_config_file.write_text("[[providers]]", encoding="utf-8")
     assert rig.client.post(route, json=body).status_code == 422
     assert path.read_bytes() == before and not rig.service.restart_required
@@ -157,7 +157,7 @@ def test_j05_operation_receipts_and_running_values_survive_navigation(rig: Confi
     assert cold.runtime.web.session_days == 12
 
     reset = "/api/config/restore-default"
-    body = {"field": "web.session_days"}
+    body = rig.reviewed_field("web.session_days")
     assert client.post(reset, json={**body, "password": "wrong"}).status_code == 403
     assert client.get("/api/config").json()["pending_runtime"] == view["pending_runtime"]
     result = client.post(reset, json={**body, "password": GOOD})
