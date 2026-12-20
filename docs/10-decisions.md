@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Fixed UTC offset selection | D473 | [R63](tasks/R63.md) |
 | Compact model, persona and memory pages | D472 | [R67](tasks/R67.md) · [R66](tasks/R66.md) |
 | Manual sticker registration and setting tooltips | D471 | [R56](tasks/R56.md) · [R58](tasks/R58.md) |
 | DQ24 · Scenario navigation | D461 | [R57](tasks/R57.md) |
@@ -429,3 +430,7 @@ Clarify D465 after maintainer review. Automatic recognition supplies meaning for
 ### D472 · Compact model, persona and memory pages (2026-12-20)
 
 Show the setting name and controls in each row. Move explanatory copy, timing, ranges and technical keys to the original compact hover tooltip, with focus and touch access. Keep actual errors and pending changes visible. Align section headings and reset actions for wide and narrow screens. See [R58](tasks/R58.md). Restore the pre-audit density of the model and persona pages at the maintainer's request. Keep diagnostics available on demand, one short fee notice before paid actions, actual progress and errors, automatic lock saves and explicit permission confirmation. Remove both expandable maintenance panels from memory flow and transfer. The panels added unrelated tasks to those pages. Preserve server operations and existing data. Remove the prompt-page subtitle and instructional disclosure and trim redundant static copy on other pages while preserving actionable feedback. See [R68](tasks/R68.md). This supersedes the panel placement in 3.238. See [R66](tasks/R66.md) and [R67](tasks/R67.md).
+
+### D473 · Fixed UTC offset selection (2026-12-20)
+
+Supersede R63's city picker. Show fixed UTC offsets in numeric order, including fractional offsets, without a region catalog. Store the chosen fixed offset so its sign and minutes apply year-round. Retain null for host time and honor existing named zones and their daylight-saving rules until explicitly changed. Never convert a saved region to today's offset when loading the editor. See [R63](tasks/R63.md).
