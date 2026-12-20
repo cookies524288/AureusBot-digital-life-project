@@ -583,6 +583,9 @@ class ConversationPlanning:
             recall.social_threads.extend(
                 t for t in job.social_threads if t not in recall.social_threads
             )
+        # A review must render the last page reached by this round's scrolls.
+        if review_reason and job.viewport is not None and job.viewport.page is not None:
+            job = replace(job, viewport_page=job.viewport.page)
         page_text = ""
         if job.viewport_page is not None and job.viewport_render is not None:
             screen = job.viewport_render(job.viewport_page, job.navigation_title, visible_tools)

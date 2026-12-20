@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
 from aureus.attention import WorkingMemory
 from aureus.body import EnergyTier
 from aureus.common import HeartbeatConfig, JudgeConfig, ManualClock
@@ -21,12 +22,13 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MessageComponent, MessageRoute
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from tests.agenda.test_open_loops import database as database
 from tests.prompt_assertions import dialogue_text
 
 _REVIEW_REASON = "这个说法像通知，改成一句口语"
@@ -303,6 +305,166 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
 def test_review_window_default_is_sixty_seconds() -> None:
     assert HeartbeatConfig().reply_review_window_seconds == 60
     assert HeartbeatConfig(reply_review_window_seconds=300).reply_review_window_seconds == 300
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("scroll_again", "accepted"), [(False, True), (True, False)])
+async def test_cl14_cl16_lifecycle(
+    database: Path, tmp_path: Path, scroll_again: bool, accepted: bool
+) -> None:
+    from tests.heartbeat.test_main_loop import make_identity
+
+    clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    key = ConversationKey("qq", "bot", "group", "home")
+    scope = key.language_scope_key()
+    loops = OpenLoopStore(database, clock)
+    intent = loops.add(
+        OpenLoopDraft(
+            "问问键盘修好了吗",
+            "follow_up",
+            "reflection",
+            target_scope=scope,
+            intent="ask",
+            thought_record_id=1,
+        )
+    )
+    other = loops.add(
+        OpenLoopDraft(
+            "别群专属意图",
+            "share",
+            "reflection",
+            target_scope=replace(key, recipient_id="other").language_scope_key(),
+            intent="say",
+            thought_record_id=2,
+        )
+    )
+    assert intent and other
+    plans: list[OrganRequest] = []
+    replies: list[OrganRequest] = []
+    pages: list[tuple[int, str]] = []
+
+    class ReviewPages:
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            screen = heart.pseudo_cli_snapshot()
+            assert screen is not None
+            pages.append((heart._navigation.page_index, screen.body_text))
+            if request.organ_id == "planner":
+                plans.append(request)
+                direction = {1: "older"}
+                if scroll_again:
+                    direction.update({3: "older", 4: "newer", 5: "latest"})
+                if len(plans) in direction:
+                    action = ToolCall(
+                        "scroll_page", f"page{len(plans)}", {"direction": direction[len(plans)]}
+                    )
+                else:
+                    targets = request.context["in_reply_to_inbox_ids"]
+                    assert len(targets) == 2
+                    action = ToolCall(
+                        "reply",
+                        f"reply{len(plans)}",
+                        {
+                            "target_record_id": targets[int(bool(replies))],
+                            "open_loop_id": intent.id,
+                            "monologue": "问一下进度。",
+                        },
+                    )
+                return OrganResponse("planner", "", tool_calls=(action,))
+            assert request.organ_id == "replyer"
+            replies.append(request)
+            if len(replies) == 1:
+                tag = re.search(r"<(reply_review_[0-9a-f]{32})>", request.prompt)
+                assert tag
+                return OrganResponse("replyer", f"<{tag[1]}>换个人问</{tag[1]}>")
+            return OrganResponse("replyer", "对了///键盘修好了吗？")
+
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=ReviewPages(),
+        identity=make_identity(),
+        config=HeartbeatConfig(
+            message_debounce_mode="off",
+            viewport_page_size=10,
+            viewport_max_page_hops=4,
+            focus_working_memory_enabled=False,
+            typing_delay_enabled=False,
+            split_reply_enabled=True,
+            short_reply_skip_split_max_chars=0,
+        ),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    heart._open_loop_runtime.store = loops
+    sent: list[OutgoingMessage] = []
+    heart.attach_channel("qq", sent.append, confirms_delivery=True)
+    heart.wake_up()
+    base = Perception("qq", "bot", "旧页", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT)
+    try:
+        for i in range(28):
+            store.add_delivered(
+                replace(
+                    base,
+                    content=f"历史样本{i:02}",
+                    route=MessageRoute("bot", "group", "home", str(i)),
+                ),
+                sender_name="bot",
+            )
+        for name in ("alpha", "beta"):
+            row = store.add(
+                replace(
+                    base,
+                    sender_id=name,
+                    content=f"{name}的提问",
+                    route=MessageRoute("bot", "group", "home", name),
+                )
+            )
+            assert row
+            heart._submit_inbox([row])
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert len(plans) == (6 if scroll_again else 3) and len(replies) == 2
+        assert "历史样本13" in dialogue_text(plans[2])
+        assert "本轮来信记录序号：29、30。" in dialogue_text(plans[2])
+        for request in (*plans, *replies):
+            assert "问问键盘修好了吗" in dialogue_text(request)
+            assert "别群专属意图" not in dialogue_text(request)
+        for request, name in zip(replies, ("alpha", "beta"), strict=True):
+            assert f"qq:{name}" in request.system_suffix
+            assert f"{name}的提问" in request.prompt.split("[本轮锁定回复的目标消息]")[-1]
+        assert [index for index, _ in pages] == [0, 1, 1, 1] + (
+            [2, 1, 0, 0] if scroll_again else [1]
+        )
+        for index, text in pages:
+            assert f"历史样本{(23, 13, 3)[index]:02}" in text
+        assert "历史样本13" in replies[0].prompt
+        assert ("历史样本13" in replies[1].prompt) != scroll_again
+        await heart.beat()
+        [first] = sent
+        assert first.route and first.route.message_id == "beta" and first.confirm_delivery
+        first.confirm_delivery()
+        await heart.beat()
+        await heart.flush_channel_records()
+        _, second = sent
+        assert loops.list_active(scope=scope) == (intent,)
+        if accepted:
+            assert second.confirm_delivery
+            second.confirm_delivery()
+            second.confirm_delivery()
+        else:
+            assert second.report_delivery_failure
+            second.report_delivery_failure("未送达")
+        await heart.flush_channel_records()
+        assert bool(loops.list_active(scope=scope)) != accepted
+        assert other in loops.list_active(all_scopes=True)
+    finally:
+        await heart.shut_down()
+        timeline.close()
 
 
 @pytest.mark.asyncio
