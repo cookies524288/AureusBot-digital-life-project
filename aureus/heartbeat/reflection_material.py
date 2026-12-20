@@ -76,6 +76,21 @@ class ReflectionMaterial:
                     return None
         elif kind not in _EXPERIENCES or row.actor_type is not ActorType.ME:
             return None
+        elif kind == events.EVENT_INITIATIVE_RESULT:
+            # The receipt for sharing a note must not become the next reason to reflect.
+            # An actual reply is eligible through its own incoming original.
+            identifier = row.metadata.get("message_id")
+            if type(identifier) is int and any(
+                receipt.metadata.get("reflection_id") is not None
+                for receipt in self.timeline.query(
+                    TimelineQuery(
+                        event_type=events.EVENT_PROACTIVE_SHARED,
+                        actor_type=ActorType.ME,
+                        metadata={"message_id": identifier},
+                    )
+                )
+            ):
+                return None
         elif kind == events.EVENT_EXPLORATION_RESULT:
             if row.metadata.get("outcome") == "found":
                 entry = memory_entry(row, people=None, findings=self.findings)
