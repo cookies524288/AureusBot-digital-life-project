@@ -23,6 +23,7 @@ from aureus.memory import (
     LanguageSample,
     LanguageStore,
     MemoryIndex,
+    language_matching,
 )
 from aureus.memory.emoji import EmojiStore
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
@@ -127,7 +128,7 @@ def test_learning_resources_filter_and_page_real_observations(tmp_path: Path) ->
 
 @pytest.mark.parametrize("kind", [LanguageKind.JARGON, LanguageKind.EXPRESSION])
 def test_learning_browse_combines_explicit_conversation_and_filters(
-    tmp_path: Path, kind: LanguageKind
+    tmp_path: Path, kind: LanguageKind, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database = tmp_path / "language.db"
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
@@ -182,6 +183,13 @@ def test_learning_browse_combines_explicit_conversation_and_filters(
             )
     initial = language.entries(kind, include_disabled=True)
 
+    def draw(pool: list[language_matching.LanguageEntry]) -> language_matching.LanguageEntry:
+        # Hold the draw constant so only the browse operation can change the comparison.
+        assert sorted(entry.text for entry in pool) == sorted(["群内", "共享", "另一群", "旧资料"])
+        return next(entry for entry in pool if entry.text == "共享")
+
+    monkeypatch.setattr(language_matching, "choice", draw)
+
     def references() -> list[str]:
         return [
             language.jargon_reference(["群内 共享 另一群 未映射 旧资料"], conversation_key=key)
@@ -193,6 +201,13 @@ def test_learning_browse_combines_explicit_conversation_and_filters(
         ]
 
     before = references()
+    if kind == LanguageKind.EXPRESSION:
+        assert all(reference.count("共享") == 1 for reference in before)
+        assert not any(
+            text in reference
+            for reference in before
+            for text in ("旧资料", "群内", "另一群", "未映射", "其他用途", "停用", "待审")
+        )
 
     async def require_ready() -> str:
         return "test"
