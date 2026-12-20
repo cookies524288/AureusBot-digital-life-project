@@ -470,3 +470,42 @@ describe('翻页与权限、会话代号隔离', () => {
     expect(accessRevoked(new ApiError(503, '核心正忙'))).toBe(false);
   });
 });
+
+
+test.each([2000, 2001])('静默期间新增 %i 条后以有界批次自动追到最新记录', async count => {
+  const client = createConsoleQueryClient();
+  const options = timelineOptions(client, { hours: 24, types: 'message' });
+  client.setQueryData(options.queryKey, page([1]));
+  const fetch = vi.fn(async (path: string) => {
+    const params = new URL(path, 'http://local').searchParams;
+    expect(params.get('types')).toBe('message');
+    if (!params.has('since_id')) return Response.json(page([count + 1]));
+    const start = Number(params.get('since_id')) + 1;
+    const end = Math.min(count + 1, start + 99);
+    const ids = Array.from({length: end - start + 1}, (_, i) => i + start);
+    return Response.json(page(ids, { has_more: end < count + 1 }));
+  });
+  vi.stubGlobal('fetch', fetch);
+  const result = await client.fetchQuery({ ...options, staleTime: 0 });
+  expect(result.records.map(item => item.id)).toEqual(Array.from({length: count + 1}, (_, i) => i + 1));
+  expect(result.has_more).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(count === 2000 ? 20 : 22);
+  client.clear();
+});
+
+test('非增量时间线重新读取最新窗口，保留筛选，禁止沿用旧游标', async () => {
+  const client = createConsoleQueryClient();
+  const options = timelineOptions(client, { hours: 1, types: 'message' });
+  client.setQueryData(options.queryKey, page([1]));
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ must_change_password: false, incremental_updates: false }))
+    .mockResolvedValueOnce(Response.json(page([3])))
+    .mockResolvedValueOnce(Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  await refreshAuth();
+  const result = await client.fetchQuery({ ...options, staleTime: 0 });
+  expect(fetch.mock.calls[1][0]).not.toContain('since_id');
+  expect(result.records.map(item => item.id)).toEqual([3]);
+  await logout();
+  client.clear();
+});

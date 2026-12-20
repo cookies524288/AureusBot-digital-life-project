@@ -2,7 +2,7 @@
 
 [Audit](frontend-backend-consistency-audit.md) · [Approved decisions](frontend-backend-consistency-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `8814e399` · Implementation authorized. **6/12 tasks integrated, 14/38 findings accepted, 6/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
+Baseline `8814e399` · Implementation authorized. **10/12 tasks integrated, 31/38 findings accepted, 10/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
 
 ## Task register
 
@@ -16,12 +16,12 @@ Each packet owns its listed findings. Work is isolated by packet. Reconcile shar
 | [R45](tasks/R45.md) | 1 | Runtime field policy, structured values and defaults | 0 / 3 / 1 / 0 | — | R45 agent | Integrated | 0181939b + 7240394b / d5b93e76 | Approved | Pending |
 | [R46](tasks/R46.md) | 2 | Settings forms and truthful activation receipts | 0 / 1 / 2 / 0 | — | R46 agent | Integrated | 235e79b1 / 5f5b61fa | Approved | Pending |
 | [R47](tasks/R47.md) | 2 | Working memory, public drafts and learning intake | 0 / 2 / 0 / 0 | [DQ19](frontend-backend-consistency-questions.md#dq19) | R47 agent | Integrated | 5b6ab780 + 3a817867 / 87fd4bc1 | Approved | Pending |
-| [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R42 agent | In progress | — / — | Pending | — |
-| [R49](tasks/R49.md) | 2 | Incoming sticker matching, cooldowns and index pacing | 0 / 1 / 2 / 0 | [DQ22](frontend-backend-consistency-questions.md#dq22) | R43 agent | In progress | — / — | Pending | — |
-| [R50](tasks/R50.md) | 2 | Initiative response windows and configuration guidance | 0 / 0 / 1 / 1 | [DQ23](frontend-backend-consistency-questions.md#dq23) | R44 agent | In progress | — / — | Pending | — |
-| [R51](tasks/R51.md) | 3 | Applied model capabilities, tools and vector coverage | 0 / 1 / 4 / 0 | — | — | Planned | — / — | Pending | — |
-| [R52](tasks/R52.md) | 3 | Concurrent editing and live console synchronization | 0 / 2 / 4 / 2 | — | — | Planned | — / — | Pending | — |
-| [R53](tasks/R53.md) | 3 | Delivery receipts, model input and recovery visibility | 0 / 1 / 2 / 1 | — | — | Planned | — / — | Pending | — |
+| [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R42 agent | Review | da3d9524 / 54db0b34 | UI review | — |
+| [R49](tasks/R49.md) | 2 | Incoming sticker matching, cooldowns and index pacing | 0 / 1 / 2 / 0 | [DQ22](frontend-backend-consistency-questions.md#dq22) | R49 agent | Integrated | 080de69a / 065bb72d | Approved | Pending |
+| [R50](tasks/R50.md) | 2 | Initiative response windows and configuration guidance | 0 / 0 / 1 / 1 | [DQ23](frontend-backend-consistency-questions.md#dq23) | R50 agent | Integrated | 254ad7a2 + aa7760a4 / d499e9fc | Approved | Pending |
+| [R51](tasks/R51.md) | 3 | Applied model capabilities, tools and vector coverage | 0 / 1 / 4 / 0 | — | R43 agent | In progress | — / — | Pending | — |
+| [R52](tasks/R52.md) | 3 | Concurrent editing and live console synchronization | 0 / 2 / 4 / 2 | — | R52 agent | Integrated | 2044b585 + 082868ab + 57e1dd27 / 588ff0fc | Approved | Pending |
+| [R53](tasks/R53.md) | 3 | Delivery receipts, model input and recovery visibility | 0 / 1 / 2 / 1 | — | R53 agent | Integrated | a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4 / 55419ec4 | Approved | Pending |
 
 ## Finding ledger
 
@@ -44,29 +44,29 @@ Use the linked acceptance section for case names, observed results and revision-
 | [FC13](frontend-backend-consistency-audit.md#fc13) | P2 | Legacy debounce settings can reappear after reset | [R45](tasks/R45.md#fc13-acceptance) | — | Accepted | [0181939b + 7240394b](tasks/R45.md#acceptance-review) | Approved |
 | [FC14](frontend-backend-consistency-audit.md#fc14) | P2 | Clearing an optional input can restore its previous value | [R46](tasks/R46.md#fc14-acceptance) | — | Accepted | [235e79b1](tasks/R46.md#acceptance-review) | Approved |
 | [FC15](frontend-backend-consistency-audit.md#fc15) | P2 | A sticky global restart flag misstates activation | [R46](tasks/R46.md#fc15-acceptance) | — | Accepted | [235e79b1](tasks/R46.md#acceptance-review) | Approved |
-| [FC16](frontend-backend-consistency-audit.md#fc16) | P1 | A stale organ drawer can overwrite a newer model binding | [R52](tasks/R52.md#fc16-acceptance) | — | Open | — | Pending |
-| [FC17](frontend-backend-consistency-audit.md#fc17) | P2 | Lock-only persona edits miss cross-window notifications | [R52](tasks/R52.md#fc17-acceptance) | — | Open | — | Pending |
+| [FC16](frontend-backend-consistency-audit.md#fc16) | P1 | A stale organ drawer can overwrite a newer model binding | [R52](tasks/R52.md#fc16-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
+| [FC17](frontend-backend-consistency-audit.md#fc17) | P2 | Lock-only persona edits miss cross-window notifications | [R52](tasks/R52.md#fc17-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC18](frontend-backend-consistency-audit.md#fc18) | P2 | The memory result cap has no identified live reader | [R48](tasks/R48.md#fc18-acceptance) | [DQ21](frontend-backend-consistency-questions.md#dq21) | Open | — | Pending |
-| [FC19](frontend-backend-consistency-audit.md#fc19) | P1 | Inbound sticker matching depends on outgoing selection | [R49](tasks/R49.md#fc19-acceptance) | — | Open | — | Pending |
-| [FC20](frontend-backend-consistency-audit.md#fc20) | P2 | Sticker cooldown changes weights rather than enforcing the advertised minimum | [R49](tasks/R49.md#fc20-acceptance) | [DQ22](frontend-backend-consistency-questions.md#dq22) | Open | — | Pending |
-| [FC21](frontend-backend-consistency-audit.md#fc21) | P2 | The response window excludes group contacts | [R50](tasks/R50.md#fc21-acceptance) | [DQ23](frontend-backend-consistency-questions.md#dq23) | Open | — | Pending |
-| [FC22](frontend-backend-consistency-audit.md#fc22) | P2 | Index scheduling can exceed the advertised batch and spacing | [R49](tasks/R49.md#fc22-acceptance) | — | Open | — | Pending |
+| [FC19](frontend-backend-consistency-audit.md#fc19) | P1 | Inbound sticker matching depends on outgoing selection | [R49](tasks/R49.md#fc19-acceptance) | — | Accepted | [080de69a](tasks/R49.md#acceptance-review) | Approved |
+| [FC20](frontend-backend-consistency-audit.md#fc20) | P2 | Sticker cooldown changes weights rather than enforcing the advertised minimum | [R49](tasks/R49.md#fc20-acceptance) | [DQ22](frontend-backend-consistency-questions.md#dq22) | Accepted | [080de69a](tasks/R49.md#acceptance-review) | Approved |
+| [FC21](frontend-backend-consistency-audit.md#fc21) | P2 | The response window excludes group contacts | [R50](tasks/R50.md#fc21-acceptance) | [DQ23](frontend-backend-consistency-questions.md#dq23) | Accepted | [254ad7a2 + aa7760a4](tasks/R50.md#acceptance-review) | Approved |
+| [FC22](frontend-backend-consistency-audit.md#fc22) | P2 | Index scheduling can exceed the advertised batch and spacing | [R49](tasks/R49.md#fc22-acceptance) | — | Accepted | [080de69a](tasks/R49.md#acceptance-review) | Approved |
 | [FC23](frontend-backend-consistency-audit.md#fc23) | P1 | A bound organ may have no usable route | [R51](tasks/R51.md#fc23-acceptance) | — | Open | — | Pending |
 | [FC24](frontend-backend-consistency-audit.md#fc24) | P2 | Editors offer parameters ignored by non-chat adapters | [R51](tasks/R51.md#fc24-acceptance) | — | Open | — | Pending |
 | [FC25](frontend-backend-consistency-audit.md#fc25) | P2 | The Planner tool directory omits conditional tools | [R51](tasks/R51.md#fc25-acceptance) | — | Open | — | Pending |
 | [FC26](frontend-backend-consistency-audit.md#fc26) | P2 | The memory reranking indicator uses the wrong capability | [R51](tasks/R51.md#fc26-acceptance) | — | Open | — | Pending |
 | [FC27](frontend-backend-consistency-audit.md#fc27) | P2 | Sticker coverage can report completion for a partial persistent index | [R51](tasks/R51.md#fc27-acceptance) | — | Open | — | Pending |
-| [FC28](frontend-backend-consistency-audit.md#fc28) | P1 | The incremental update switch changes only part of synchronization | [R52](tasks/R52.md#fc28-acceptance) | — | Open | — | Pending |
-| [FC29](frontend-backend-consistency-audit.md#fc29) | P2 | QQ and Qzone panels can retain an outdated snapshot | [R52](tasks/R52.md#fc29-acceptance) | — | Open | — | Pending |
-| [FC30](frontend-backend-consistency-audit.md#fc30) | P2 | Resync can leave typing stuck after a lost round event | [R52](tasks/R52.md#fc30-acceptance) | — | Open | — | Pending |
-| [FC31](frontend-backend-consistency-audit.md#fc31) | P2 | A large timeline backlog can stop short of the newest record | [R52](tasks/R52.md#fc31-acceptance) | — | Open | — | Pending |
-| [FC32](frontend-backend-consistency-audit.md#fc32) | P1 | A segment receipt can incorrectly finalize the entire reply | [R53](tasks/R53.md#fc32-acceptance) | — | Open | — | Pending |
-| [FC33](frontend-backend-consistency-audit.md#fc33) | P2 | The pseudo CLI can show an unsent request or a mismatched timestamp | [R53](tasks/R53.md#fc33-acceptance) | — | Open | — | Pending |
-| [FC34](frontend-backend-consistency-audit.md#fc34) | P3 | Maintenance pause can leave a cancelled task labeled current | [R53](tasks/R53.md#fc34-acceptance) | — | Open | — | Pending |
-| [FC35](frontend-backend-consistency-audit.md#fc35) | P2 | Crash recovery is invisible on the Web home page | [R53](tasks/R53.md#fc35-acceptance) | — | Open | — | Pending |
-| [FC36](frontend-backend-consistency-audit.md#fc36) | P3 | Prompt groups can lag a model reassignment | [R52](tasks/R52.md#fc36-acceptance) | — | Open | — | Pending |
-| [FC37](frontend-backend-consistency-audit.md#fc37) | P3 | Shared appearance and pronoun changes can be missed | [R52](tasks/R52.md#fc37-acceptance) | — | Open | — | Pending |
-| [FC38](frontend-backend-consistency-audit.md#fc38) | P3 | Generated scope guidance contradicts QQ routing | [R50](tasks/R50.md#fc38-acceptance) | — | Open | — | Pending |
+| [FC28](frontend-backend-consistency-audit.md#fc28) | P1 | The incremental update switch changes only part of synchronization | [R52](tasks/R52.md#fc28-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
+| [FC29](frontend-backend-consistency-audit.md#fc29) | P2 | QQ and Qzone panels can retain an outdated snapshot | [R52](tasks/R52.md#fc29-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
+| [FC30](frontend-backend-consistency-audit.md#fc30) | P2 | Resync can leave typing stuck after a lost round event | [R52](tasks/R52.md#fc30-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
+| [FC31](frontend-backend-consistency-audit.md#fc31) | P2 | A large timeline backlog can stop short of the newest record | [R52](tasks/R52.md#fc31-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
+| [FC32](frontend-backend-consistency-audit.md#fc32) | P1 | A segment receipt can incorrectly finalize the entire reply | [R53](tasks/R53.md#fc32-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
+| [FC33](frontend-backend-consistency-audit.md#fc33) | P2 | The pseudo CLI can show an unsent request or a mismatched timestamp | [R53](tasks/R53.md#fc33-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
+| [FC34](frontend-backend-consistency-audit.md#fc34) | P3 | Maintenance pause can leave a cancelled task labeled current | [R53](tasks/R53.md#fc34-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
+| [FC35](frontend-backend-consistency-audit.md#fc35) | P2 | Crash recovery is invisible on the Web home page | [R53](tasks/R53.md#fc35-acceptance) | — | Accepted | [a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4](tasks/R53.md#acceptance-review) | Approved |
+| [FC36](frontend-backend-consistency-audit.md#fc36) | P3 | Prompt groups can lag a model reassignment | [R52](tasks/R52.md#fc36-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
+| [FC37](frontend-backend-consistency-audit.md#fc37) | P3 | Shared appearance and pronoun changes can be missed | [R52](tasks/R52.md#fc37-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
+| [FC38](frontend-backend-consistency-audit.md#fc38) | P3 | Generated scope guidance contradicts QQ routing | [R50](tasks/R50.md#fc38-acceptance) | — | Accepted | [254ad7a2 + aa7760a4](tasks/R50.md#acceptance-review) | Approved |
 
 ## Design dependencies
 
@@ -147,7 +147,7 @@ Status: Reviewed · [5f5b61fa](tasks/R46.md#acceptance-review) · Main session �
 
 Load all four legacy combinations with new permitted and denied samples across Web, terminal and QQ. Compare chat, lobby, public Qzone drafts, withdrawal, learner intake and UI. Check old acquired material survives.
 
-Status: Reviewed · [87fd4bc1](tasks/R47.md#acceptance-review) · Main session · All four obsolete switch combinations preserve authorized learning across restart. Chat, lobby and Qzone use the active path. Withdrawal cancels the stale draft. Web batches of 50 then 10 retain their actual bodies even on ten-row pages.
+Status: Reviewed · [87fd4bc1](tasks/R47.md#acceptance-review) · Main session · All four obsolete switch combinations preserve authorized learning across restart. Chat, lobby and Qzone use the active path. Withdrawal cancels the stale draft. Web batches of 50 then 10 retain their actual bodies even on ten-row pages. Re-reviewed after f8a610ee kept supplemental text off explicitly selected older pages. All 61 targeted checks passed.
 
 ### J07
 
@@ -163,7 +163,7 @@ Status: Not run · Evidence — · Reviewer —
 
 Use a cold library and only incoming matching, then enable outgoing selection. Build mixed indexes while a message arrives. Compare batch sizes and times, cooldown behavior and the two coverage views before and after route replacement.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [065bb72d](tasks/R49.md#acceptance-review) · Main session · Cold image matching works without enabling outgoing selection. Deterministic weight tests cover one or multiple choices and zero seconds. Five productive batches ran at 0, 5, 10, 15 and 20 seconds with conversation work during the pause. Coverage comparison continues in J10.
 
 ### J09
 
@@ -171,7 +171,7 @@ Status: Not run · Evidence — · Reviewer —
 
 Set a private override, recover pending group and private contacts and settle at the exact boundaries. Review generated scope guidance against actual group and owner checks. Verify no effect on the separate D437 cooldown.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [d499e9fc](tasks/R50.md#acceptance-review) · Main session · Verified 48 boundary variants with one and six hours, before, exactly at and after expiry, delayed observation and recovery. Older pending group records keep six hours and private records use the private setting. Checked routing guidance separately.
 
 ### J10
 
@@ -187,7 +187,7 @@ Status: Not run · Evidence — · Reviewer —
 
 Keep two clients editing and reading. Interleave a binding and temperature edit, lock change, lost round events, QQ reconnect, shared appearance change and a 2,001-row gap. Check both update modes, a scope change and convergence after idle.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [588ff0fc](tasks/R52.md#acceptance-review) · Main session · Reviewed two-client conflicts and lock-only edits, both cursor modes, 2,000/2,001 rows, resync without disconnect and reconnect with shared appearance. Chromium verified prompt draft preservation. The literal focus scene changes route in preview, with no matching template in the editable catalog.
 
 ### J12
 
@@ -195,7 +195,7 @@ Status: Not run · Evidence — · Reviewer —
 
 Dispatch A, deny B and change the current view. Deliver two of three segments, fail the third, then pause. Check both pages and the matching request origin. Simulate a sanitized recovery summary and failed then successful confirmation.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [55419ec4](tasks/R53.md#acceptance-review) · Main session · Both views distinguished 1/3 in progress, 2/3 plus failure, pending stickers and incomplete history. Denial preserved the previous dispatch origin until clearing. Combined Chromium and component evidence covered pause, independent shutdown, sanitized recovery and a failed then successful acknowledgement.
 
 ## Integrated review
 

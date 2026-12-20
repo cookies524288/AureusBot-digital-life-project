@@ -45,13 +45,18 @@ def test_qq_status_is_read_only_private_and_uncached(rig: ConfigRig) -> None:
     assert rig.client.post("/api/qq/status").status_code == 405
 
 
-def test_qq_status_without_qq_channel_is_disconnected(tmp_path: Path) -> None:
+def test_qq_status_without_qq_channel_is_unavailable(tmp_path: Path) -> None:
     rig = ConfigRig(tmp_path)
     try:
         rig.log_in()
         response = rig.client.get("/api/qq/status")
 
         assert response.status_code == 200
-        assert response.json() == {"enabled": False, "connected": False, "last_error": None}
+        assert response.json() == {
+            "available": False,
+            "enabled": False,
+            "connected": False,
+            "last_error": None,
+        }
     finally:
         rig.close()

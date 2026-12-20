@@ -560,7 +560,7 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
             ),
             viewport_render=self._navigation.render_page,
             viewport_navigate=self._navigation.navigate_page,
-            viewport_record_context=self._navigation.record_model_context,
+            viewport_record_context=self._navigation.dispatch.prepare,
             focus_target_records=tuple(heard.record for heard in job.target_candidates),
         )
         self._navigation.review_page(page)

@@ -529,6 +529,9 @@ class PseudoCliSnapshotResponse(BaseModel):
     status_bar: str
     full_screen_text: str
     model_context_text: str
+    request_source: str = ""
+    request_started_at: datetime | None = None
+    request_status: Literal["completed", "failed", "cancelled"] | None = None
     tools_by_category: dict[str, list[PseudoCliToolResponse]]
     working_memory: PseudoCliWorkingMemoryResponse
     layers: list[str] = Field(default_factory=list)

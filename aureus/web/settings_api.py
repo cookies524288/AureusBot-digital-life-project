@@ -104,6 +104,7 @@ class EditRequest(_Strict):
     facts: FactsRequest | None = None
     user: UserRequest | None = None
     locks: LocksRequest | None = None
+    expected_locks: LocksRequest | None = None
     revoke_accounts: list[AccountRequest] = Field(default_factory=list, max_length=MAX_ACCOUNTS)
     expected_accounts: list[AccountRequest] | None = Field(default=None, max_length=MAX_ACCOUNTS)
     password: str | None = Field(default=None, max_length=MAX_PASSWORD_LENGTH)
@@ -131,6 +132,11 @@ class EditRequest(_Strict):
             facts=facts,
             user=user,
             locks=locks,
+            expected_locks=(
+                PersonaLocks(**self.expected_locks.model_dump())
+                if self.expected_locks is not None
+                else None
+            ),
             revoke_accounts=tuple((a.platform, a.id) for a in self.revoke_accounts),
             expected_accounts=None
             if self.expected_accounts is None
@@ -206,7 +212,7 @@ def register_settings_routes(
             )
         except errors as error:
             raise _http_error(error) from None
-        if result.changed_layers or body.revoke_accounts:
+        if result.changed_layers or result.locks_changed or body.revoke_accounts:
             notify()
             if body.user is not None and on_change is not None:
                 on_change("people")
@@ -238,5 +244,6 @@ def register_settings_routes(
             )
         except errors as error:
             raise _http_error(error) from None
-        notify()
+        if result.locks_changed:
+            notify()
         return {"value": getattr(result.identity.persona.locks, body.layer.value)}

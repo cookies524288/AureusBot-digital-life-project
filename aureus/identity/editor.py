@@ -63,6 +63,7 @@ class IdentityEdit:
     facts: Facts | None = None  # 身份事实：名字、昵称、性别、生日
     user: User | None = None  # 用户的称呼和账号，和身份事实记在同一层
     locks: PersonaLocks | None = None  # 三层的锁定开关
+    expected_locks: PersonaLocks | None = None
     restore_lock: IdentityLayer | None = None
     revoke_accounts: tuple[tuple[str, str], ...] = ()
     expected_accounts: tuple[tuple[str, str], ...] | None = None
@@ -84,6 +85,7 @@ class IdentityEditResult:
     identity: Identity  # 此刻生效的身份
     changed_layers: tuple[IdentityLayer, ...]  # 内容真的变了的层；锁定开关不记版本，不在其中
     up_to_version_id: int  # 记到了哪个版本；时间线记录里写它，醒来时就不会重复通知
+    locks_changed: bool = False
 
 
 class IdentityEditor:
@@ -101,7 +103,17 @@ class IdentityEditor:
         if edit.revoke_accounts and (self.people is None or edit.user is None):
             raise IdentityEditError("撤销账号授权需要同时提交手动账号列表。")
 
+        previous_locks = None
+
         def update(document: TOMLDocument) -> None:
+            nonlocal previous_locks
+            if edit.locks is not None or edit.restore_lock is not None:
+                try:
+                    previous_locks = PersonaLocks.model_validate(
+                        _table(document, "persona").get("locks", {})
+                    )
+                except ValidationError as error:
+                    raise IdentityValidationError(error) from error
             if edit.expected_accounts is not None:
                 current = _table(document, "user").get("accounts", [])
                 if (
@@ -133,7 +145,13 @@ class IdentityEditor:
             changes = self._history.user_changes_after(before, connection=conn)
             layers = tuple(dict.fromkeys(change.layer for change in changes))
             up_to = changes[-1].id if changes else before
-            return IdentityEditResult(effective, layers, up_to)
+            return IdentityEditResult(
+                effective,
+                layers,
+                up_to,
+                locks_changed=previous_locks is not None
+                and previous_locks != effective.persona.locks,
+            )
 
         rollback: bytes | None = None
         try:
@@ -175,7 +193,7 @@ def _apply_to_document(document: Any, edit: IdentityEdit) -> None:
             # 和模板一样写成三引号多行字符串；首尾空白不算内容（见 history.file_contents）。
             persona[layer.value] = tomlkit.string(content.strip() + "\n", multiline=True)
         if edit.locks is not None:
-            _apply_locks(persona, edit.locks)
+            _apply_locks(persona, edit.locks, edit.expected_locks)
         if edit.restore_lock is not None:
             name = edit.restore_lock.value
             if name not in _LOCKABLE_LAYERS:
@@ -196,7 +214,7 @@ def _apply_to_document(document: Any, edit: IdentityEdit) -> None:
         user["accounts"] = _accounts_array(edit.user)
 
 
-def _apply_locks(persona: Any, locks: PersonaLocks) -> None:
+def _apply_locks(persona: Any, locks: PersonaLocks, expected: PersonaLocks | None) -> None:
     table = persona.get("locks")
     try:
         current = PersonaLocks.model_validate(table if table is not None else {})
@@ -204,6 +222,8 @@ def _apply_locks(persona: Any, locks: PersonaLocks) -> None:
         raise IdentityValidationError(error) from error
     for name in _LOCKABLE_LAYERS:
         value = getattr(locks, name)
+        if expected is not None and value == getattr(expected, name):
+            continue
         if value != getattr(current, name):
             if table is None:
                 table = tomlkit.table()

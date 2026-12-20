@@ -2,6 +2,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query'
 
 import { ApiError } from './api'
 import { learningResourceKeys, queryKeys } from './query'
+import { THEME_PACK_QUERY_KEY } from './theme-pack'
 import type { LiveEvent } from './ws'
 
 const REFRESH_DELAY_MS = 250
@@ -17,9 +18,10 @@ const memoryKeys: readonly QueryKey[] = [
 
 const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
   ['power', [queryKeys.overview, queryKeys.monitor]],
-  ['config', [queryKeys.config, queryKeys.overview]],
-  ['models', [queryKeys.models, queryKeys.overview]],
-  ['organs', [queryKeys.organs, queryKeys.overview]],
+  ['config', [queryKeys.config, queryKeys.qzoneStatus, queryKeys.overview]],
+  ['theme-packs', [THEME_PACK_QUERY_KEY]],
+  ['models', [queryKeys.models, queryKeys.prompts, queryKeys.overview]],
+  ['organs', [queryKeys.organs, queryKeys.prompts, queryKeys.overview]],
   ['keys', [queryKeys.keys, queryKeys.models, queryKeys.overview]],
   ['persona', [queryKeys.persona, queryKeys.overview]],
   ['prompts', [queryKeys.prompts, queryKeys.overview]],
@@ -32,14 +34,15 @@ const inboxKeys = [[...queryKeys.timeline, 'overview-recent'], queryKeys.inbox, 
 const languageKeys = [learningResourceKeys.jargon, learningResourceKeys.expression]
 const sessionKeys = [...inboxKeys, queryKeys.sessionSettings, ...languageKeys]
 
+const timelineKeys = [queryKeys.timeline, queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]
 const topicKeys = new Map<string, readonly QueryKey[]>([
-  ['timeline', [queryKeys.timeline, queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]],
+  ['timeline', timelineKeys],
   ['inbox', inboxKeys],
   ['round', [queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]],
   ['viewport', [[...queryKeys.monitor, 'pseudo-cli']]],
   ['resources', memoryKeys],
   ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.sessionSettings, queryKeys.monitor,
-    queryKeys.config, queryKeys.models, queryKeys.organs, queryKeys.keys, queryKeys.persona,
+    queryKeys.config, queryKeys.qzoneStatus, THEME_PACK_QUERY_KEY, queryKeys.models, queryKeys.organs, queryKeys.keys, queryKeys.persona,
     queryKeys.prompts, queryKeys.people, queryKeys.plugins, queryKeys.learning, ...memoryKeys]],
 ])
 
@@ -50,6 +53,12 @@ const learningEventKeys = new Map<string, readonly QueryKey[]>([
 ])
 
 function resolveEventKeys(event: LiveEvent): readonly QueryKey[] | undefined {
+  if (event.topic === 'timeline') {
+    const type = (event.data as { event_type?: unknown } | undefined)?.event_type
+    if (type === 'qzone_action' || type === 'qzone_feed_read') {
+      return [...timelineKeys, queryKeys.qqStatus, queryKeys.qzoneStatus]
+    }
+  }
   if (event.topic === 'inbox' && (event.data as { session_settings?: unknown } | undefined)?.session_settings === true) {
     return sessionKeys
   }

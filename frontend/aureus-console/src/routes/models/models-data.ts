@@ -73,7 +73,7 @@ export function queueModelsEdit(client: QueryClient, base: ModelsConfig, edit: M
       checkSession()
       if (!sameModelsValue(fresh.config, current.expected)) throw new ModelsConflict()
       const { config, rename } = edit(structuredClone(fresh.config), fresh)
-      const reply = await apiData<WriteReply>('/api/models', { ...jsonPost({ config, rename }), method: 'PUT' })
+      const reply = await apiData<WriteReply>('/api/models', { ...jsonPost({ config, rename, expected_config: fresh.config }), method: 'PUT' })
       checkSession()
       try {
         const next = await reread()
@@ -141,12 +141,14 @@ export function removeModelEntry(section: 'providers' | 'models', before: Provid
   }
 }
 
-export function bindOrgan(name: string, change: (organ: Organ) => Organ): ModelsEdit {
+export function bindOrgan(name: string, change: (organ: Organ) => Organ, before?: Organ): ModelsEdit {
   return (config, registered) => {
     const current = Object.hasOwn(config.organs, name) ? config.organs[name] : undefined
     if (!current && !registered?.builtin_organs.includes(name)) throw new ModelsConflict('找不到要绑定的器官。')
     const defaults = registered?.defaults.organs
     const organ: Organ = current ?? { models: [], strategy: 'sequential', temperature: null, max_tokens: null, reasoning_effort: null, ...defaults }
+    // A background refresh may have replaced the page data while the drawer was open.
+    if (before && !sameModelsValue(before, organ)) throw new ModelsConflict()
     config.organs[name] = change(organ)
     return { config }
   }

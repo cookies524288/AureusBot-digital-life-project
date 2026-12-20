@@ -105,12 +105,14 @@ theme.click(); await wait(() => links()?.media === 'all', '浅色恢复');
 (await wait(() => button('安装材质包'), '安装按钮可操作')).click();
 const select = await wait(() => {
   const field = themePackSelect();
-  return field && [...field.options].some(option => option.value === 'candidate') && field;
+  return field && !field.disabled &&
+    [...field.options].some(option => option.value === 'candidate') && field;
 }, '安装成功');
 select.value = 'candidate'; select.dispatchEvent(new Event('change', {bubbles:true}));
 await wait(() => getComputedStyle(document.querySelector('.ui-gallery-group')).backgroundColor
   === 'rgb(218, 188, 52)', '激活与画廊同步');
-document.querySelector('[aria-label="删除材质包 陶瓷材质"]').click();
+(await wait(() => document.querySelector('[aria-label="删除材质包 陶瓷材质"]:enabled'),
+  '激活回读完成')).click();
 const confirm = await wait(() => button('确认删除'), '确认删除');
 confirm.click();
 await wait(() => themePackSelect()?.value === 'builtin-warm-paper', '删除启用包恢复默认');

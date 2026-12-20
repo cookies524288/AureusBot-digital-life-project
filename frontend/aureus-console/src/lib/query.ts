@@ -10,6 +10,8 @@ export const queryKeys = {
   sessionSettings: ['session-settings'],
   monitor: ['monitor'],
   config: ['config'],
+  qqStatus: ['config', 'qq-status'],
+  qzoneStatus: ['qzone', 'status'],
   models: ['models'],
   organs: ['organs'],
   keys: ['keys'],
@@ -23,6 +25,24 @@ export const queryKeys = {
   memoryFlow: ['memory', 'flow'],
   memoryOperations: ['memory', 'operations'],
 } as const
+
+type StatusQuery = { state: { error: Error | null } }
+
+function canReadStatus(query: StatusQuery) {
+  const error = query.state.error
+  return !(error instanceof ApiError && [401, 403].includes(error.status))
+}
+
+export const platformStatusRefresh = {
+  staleTime: 0,
+  refetchOnWindowFocus: canReadStatus,
+  refetchInterval: (query: StatusQuery): number | false => canReadStatus(query) ? 10_000 : false,
+  refetchIntervalInBackground: false,
+}
+
+export function platformStatusSignal(signal: AbortSignal) {
+  return AbortSignal.any([signal, AbortSignal.timeout(5_000)])
+}
 
 export const learningResourceKeys = {
   emoji: [...queryKeys.learning, 'emoji'],

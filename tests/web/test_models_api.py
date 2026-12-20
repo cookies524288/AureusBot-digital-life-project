@@ -862,3 +862,22 @@ def test_retained_model_capabilities_and_inactive_settings_round_trip(rig: Confi
     assert after["config"]["organs"] == config["organs"]
     assert after["config"]["models"][-1] == config["models"][-1]
     assert after["config"]["organs"]["vlm"]["models"] == ["second", "first"]
+
+
+def test_delayed_model_put_cannot_replace_new_binding(rig: ConfigRig) -> None:
+    base = saved_config(rig)
+    other = rig.client.get("/api/models").json()["config"]
+    other["organs"]["replyer"]["models"] = ["second"]
+    assert rig.client.put("/api/models", json={"config": other, "expected_config": base}).is_success
+    newer = rig.client.get("/api/models").json()["config"]
+    stale = base | {"organs": {"replyer": base["organs"]["replyer"] | {"temperature": 0.4}}}
+    assert (
+        rig.client.put("/api/models", json={"config": stale, "expected_config": base}).status_code
+        == 409
+    )
+    assert rig.client.get("/api/models").json()["config"] == newer
+    fresh = newer | {"organs": {"replyer": newer["organs"]["replyer"] | {"temperature": 0.4}}}
+    assert rig.client.put(
+        "/api/models", json={"config": fresh, "expected_config": newer}
+    ).is_success
+    assert rig.client.get("/api/models").json()["config"] == fresh

@@ -24,7 +24,13 @@ from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.pseudo_cli import ViewportPage, render_conversation_cli
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
+from aureus.organs import (
+    OrganCallCancelled,
+    OrganRequest,
+    OrganResponse,
+    ToolCall,
+    assemble_messages,
+)
 from aureus.safety import CallRejectedError, EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
@@ -508,6 +514,74 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
         unsubscribe()
         await heart.shut_down()
         timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_j12_dispatched_request_survives_denial_until_clear_or_revocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make_rig([], tmp_path, None, enabled=False)
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    navigation = heart._navigation
+    clock = heart._clock
+    assert isinstance(clock, ManualClock)
+    navigation.current = PlatformConversationEntry(WEB_KEY, "web")
+    first_page = ViewportPage("room A", 0, 2, False, True, 0, None, ())
+    navigation.render_page(first_page, "A", ())
+
+    async def run(prompt: str, failure: BaseException | None = None) -> None:
+        async def call(_request: OrganRequest) -> OrganResponse:
+            if failure:
+                raise failure
+            return OrganResponse("planner", "done")
+
+        await heart._conversation.recall.call_with_recall(
+            OrganRequest("planner", prompt),
+            call,
+            set(),
+            set(),
+            prepare_context=navigation.dispatch.prepare,
+        )
+
+    try:
+        await run("first request")
+        original = heart.pseudo_cli_snapshot()
+        assert original and original.request and original.request.status == "completed"
+        assert "room A" in original.request.source
+        clock.advance(timedelta(minutes=2))
+        navigation.render_page(replace(first_page, scope_label="room B", page_index=1), "B", ())
+        with pytest.raises(CallRejectedError):
+            await run("denied", CallRejectedError("planner", "denied"))
+        with pytest.raises(OrganCallCancelled):
+            await run("cancelled", OrganCallCancelled([]))
+        current = heart.pseudo_cli_snapshot()
+        assert current and current.title_bar == "B" and current.request == original.request
+        assert current.model_context_text == "first request"
+        late = navigation.dispatch.prepare(OrganRequest("planner", "late"))
+        assert late
+        with pytest.raises(CallRejectedError):
+            await run("sent failure", CallRejectedError("planner", "audit", sent=True))
+        late("completed")
+        current = heart.pseudo_cli_snapshot()
+        assert current and current.request and current.model_context_text == "sent failure"
+        assert current.request.started_at == clock.now() and "room B" in current.request.source
+        assert current.request.status == "failed"
+        await run("new request")
+        with monkeypatch.context() as patch:
+            patch.setattr(navigation, "allows", lambda _key: False)
+            current = heart.pseudo_cli_snapshot()
+            assert current and not current.model_context_text and current.request is None
+        late = navigation.dispatch.prepare(OrganRequest("planner", "cleared"))
+        assert late
+        await navigation.refresh_after_clear(WEB_KEY)
+        late("completed")
+        current = heart.pseudo_cli_snapshot()
+        assert current and not current.model_context_text and current.request is None
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
 
 
 @pytest.mark.asyncio

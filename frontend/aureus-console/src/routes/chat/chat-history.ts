@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, apiData } from '../../lib/api';
-import { getAuth } from '../../lib/auth';
+import { getAuth, incrementalUpdates } from '../../lib/auth';
 import { mergeEntries, storedEntry, type ChatEntry, type ChatRecord } from './chat-state';
 
 const pageSize = 50;
@@ -31,6 +31,7 @@ export async function latestHistory(signal: AbortSignal): Promise<ChatHistory> {
 
 export async function recoverHistory(current: ChatHistory, signal: AbortSignal): Promise<ChatHistory> {
   if (current.readingOlder) return current;
+  if (!incrementalUpdates()) return latestHistory(signal);
   // 重连/增量补拉包含用户消息与回复，避免仅拉回复导致用户消息长期缺失。
   const records = await readHistory(signal, { since_id: String(current.cursor), limit: String(recoveryLimit + 1) });
   if (records.length > recoveryLimit) return latestHistory(signal);

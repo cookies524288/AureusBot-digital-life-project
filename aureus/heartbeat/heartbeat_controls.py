@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aureus.common.async_cleanup import wait_for_cleanup
@@ -129,6 +130,9 @@ def set_maintenance_paused(self: Heartbeat, paused: bool) -> None:
     # 先停推送，再取消进行中的回复：取消时写的记录也不该推给网页。
     self._update_live_pause()
     if paused:
+        # Paused beats cannot replace the last activity snapshot before resume.
+        if self._cognitive_state is not None:
+            self._cognitive_state = replace(self._cognitive_state, current_task="")
         _cancel_focus_tasks(self)
         self._navigation.rest()
         discard_subagent_callbacks(self)

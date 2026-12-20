@@ -62,6 +62,7 @@ class ConsoleService:
     timeline: TimelineDatabase
     live: LiveEventHub
     shutdown_requested: Event
+    heartbeat: FakeHeartbeat
 
 
 def _bind_browser_listener(listener: socket.socket) -> None:
@@ -83,6 +84,7 @@ def _console_service(
     ready_password: bool,
     incremental_updates: bool = True,
     allow_shutdown: bool = False,
+    crash_summary_path: Path | None = None,
     resource_language: LanguageStore | None = None,
     resource_emojis: EmojiStore | None = None,
     plugins_dir: Path | None = None,
@@ -114,6 +116,9 @@ def _console_service(
             clock=clock,
             live_events=live,
             request_shutdown=shutdown_requested.set if allow_shutdown else None,
+            crash_summary_path=crash_summary_path,
+            maintenance_paused=lambda: heartbeat.maintenance_paused,
+            set_maintenance_paused=heartbeat.set_maintenance_paused,
             resource_language=resource_language,
             resource_emojis=resource_emojis,
             plugins_dir=plugins_dir,
@@ -133,7 +138,9 @@ def _console_service(
                         "控制台 HTTP 测试服务未启动"
                     )
                     sleep(0.01)
-                yield ConsoleService(origin, sessions, timeline, live, shutdown_requested)
+                yield ConsoleService(
+                    origin, sessions, timeline, live, shutdown_requested, heartbeat
+                )
             finally:
                 server.should_exit = True
                 thread.join(timeout=5)
@@ -639,7 +646,7 @@ window.fetch = async (input, options) => {
         metadata:{sender_name:'合成好友'}},
       {id:11,time:'2026-11-29T12:00:01+08:00',actor:'system',actor_id:'',round_id:10,
         event_type:'reply_delivery_failed',content:'合成未送达',visibility:'user_only',
-        channel:'qq',metadata:{in_reply_to:[10]}}
+        channel:'qq',metadata:{in_reply_to:[10],reply_id:9,segment:1,segment_total:1}}
     ],
     since_id:10,next_before_id:null,summary:{all:''},has_more:false,
     context:{message_limit:5,boundary_id:null,working_memory:false}
@@ -672,7 +679,7 @@ const expected = ['收到消息','判断','规划','内心独白','向量召回'
   '表达选择','生成回复','其它','投递'];
 if (JSON.stringify(labels) !== JSON.stringify(expected)) throw Error('活动阶段顺序不符：' + labels);
 const detail = flow.innerText;
-for (const value of ['我想先安慰，然后问问她。','查询记忆','0.8 秒','合成其它']) {
+for (const value of ['我想先安慰，然后问问她。','查询记忆','0.8 秒','其它模型']) {
   if (!detail.includes(value)) throw Error('调用详情缺少：' + value);
 }
 if (detail.includes('完成')) throw Error('调用行不应展示完成状态词');

@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
+from aureus.heartbeat.pseudo_cli_context import RequestOrigin
 from tests.web.test_timeline_api import Rig
 
 
@@ -45,6 +46,7 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
             pending_newer_count=0,
             model_context_text="完整 Planner 上下文\n状态与视野",
             layers=("大厅", "QQ", "测试群"),
+            request=RequestOrigin("earlier", datetime(2026, 12, 7, tzinfo=UTC), "failed", None),
         )
         rig.heartbeat.pseudo_memory = {
             "summary": "记住了约定",
@@ -75,6 +77,10 @@ def test_pseudo_cli_returns_model_screen_and_focus_memory(tmp_path) -> None:
         assert payload["full_screen_text"] == rig.heartbeat.pseudo_snapshot.full_screen_text
         assert payload["model_context_text"] == rig.heartbeat.pseudo_snapshot.model_context_text
         assert payload["layers"] == ["大厅", "QQ", "测试群"]
+        assert payload["request_source"] == "earlier"
+        assert payload["request_started_at"].startswith("2026-12-07")
+        assert payload["updated_at"].startswith("2026-12-08")
+        assert payload["request_status"] == "failed"
         assert payload["tools_by_category"]["窗口与翻页"] == [
             {"name": "scroll_page", "brief": "翻页"}
         ]

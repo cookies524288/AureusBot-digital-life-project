@@ -594,7 +594,12 @@ class ConversationDelivery:
                 job.messages,
                 job.user_name,
                 self._timezone,
-                displayed=job.viewport.page.messages if job.viewport.page else (),
+                # An explicit scroll replaces the admitted page for Replyer.
+                displayed=(
+                    job.viewport_page.messages
+                    if job.viewport_page is not None and job.viewport.page is job.viewport_page
+                    else None
+                ),
             )
             if job.viewport is not None
             else job.messages
