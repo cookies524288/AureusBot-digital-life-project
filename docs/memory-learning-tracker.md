@@ -2,7 +2,7 @@
 
 [Audit and code evidence](memory-learning-audit.md) · [Approved decisions](memory-learning-questions.md) · [Phase 3 roadmap](08-roadmap.md) · [D77 process](tasks/README.md)
 
-Baseline `531f4173` · 2026-12-20 · Implementation assigned. **17/24 repairs accepted**, 9 packets, 48 individual checks, 9 decision checks and 12 joint scenarios. ML01 remains excluded under D444.
+Baseline `531f4173` · 2026-12-20 · Implementation assigned. **22/24 repairs accepted**, 9 packets, 48 individual checks, 9 decision checks and 12 joint scenarios. ML01 remains excluded under D444.
 
 ## Packet assignments
 
@@ -15,8 +15,8 @@ Use this page as the shared status record. The task files carry technical eviden
 | [R25](tasks/R25.md) | Retrieval paths and evidence validity | [ML06](memory-learning-audit.md#ml06), [ML07](memory-learning-audit.md#ml07), [ML08](memory-learning-audit.md#ml08) | 1 / 2 / 0 | codex/round2-memory | Complete | `ef98aa91` / `4b96eb23` | Pending |
 | [R26](tasks/R26.md) | Recall feedback and reinforcement | [ML09](memory-learning-audit.md#ml09) | 1 / 0 / 0 | codex/round2-memory | Complete | `cadd01d4` / `f0bad652` | Pending |
 | [R27](tasks/R27.md) | Language maintenance schedule and coverage | [ML10](memory-learning-audit.md#ml10), [ML11](memory-learning-audit.md#ml11) | 0 / 2 / 0 | codex/round2-language | Complete | `ebad3189` / `890ee8da` | Pending |
-| [R28](tasks/R28.md) | Expression selection and jargon evidence | [ML12](memory-learning-audit.md#ml12), [ML13](memory-learning-audit.md#ml13), [ML14](memory-learning-audit.md#ml14), [ML15](memory-learning-audit.md#ml15), [ML16](memory-learning-audit.md#ml16) | 1 / 3 / 1 | codex/round2-language | In Progress | — | — |
-| [R29](tasks/R29.md) | People, identity links and profile renewal | [ML17](memory-learning-audit.md#ml17), [ML18](memory-learning-audit.md#ml18), [ML19](memory-learning-audit.md#ml19), [ML20](memory-learning-audit.md#ml20) | 3 / 1 / 0 | codex/round2-social | Complete | `ab71cb93` / `e8111807` | Pending |
+| [R28](tasks/R28.md) | Expression selection and jargon evidence | [ML12](memory-learning-audit.md#ml12), [ML13](memory-learning-audit.md#ml13), [ML14](memory-learning-audit.md#ml14), [ML15](memory-learning-audit.md#ml15), [ML16](memory-learning-audit.md#ml16) | 1 / 3 / 1 | codex/round2-language | Complete | `2f6736e9` / `a494fe89` | Pending |
+| [R29](tasks/R29.md) | People, identity links and profile renewal | [ML17](memory-learning-audit.md#ml17), [ML18](memory-learning-audit.md#ml18), [ML19](memory-learning-audit.md#ml19), [ML20](memory-learning-audit.md#ml20) | 3 / 1 / 0 | codex/round2-social | Complete | `ab71cb93` / `e8111807`, `663ed192` / `8a6d6287` | Pending |
 | [R30](tasks/R30.md) | Social observation and response accounting | [ML21](memory-learning-audit.md#ml21), [ML22](memory-learning-audit.md#ml22), [ML23](memory-learning-audit.md#ml23) | 1 / 2 / 0 | codex/round2-social | Complete | `e6602273` / `143b232f` | Pending |
 | [R31](tasks/R31.md) | Reflection validity and interest evidence | [ML24](memory-learning-audit.md#ml24), [ML25](memory-learning-audit.md#ml25) | 1 / 0 / 1 | codex/round2-social | In Progress | — | — |
 
@@ -42,17 +42,17 @@ Follow each ML link for the trigger and source ranges. The two suffixes refer to
 | [ML09](memory-learning-audit.md#ml09) | High | [R26](tasks/R26.md) | Timeline ratings leave an audit event but no ranking weight | Pass | Pass | `cadd01d4` | Main · D77 approved |
 | [ML10](memory-learning-audit.md#ml10) | Medium | [R27](tasks/R27.md) | Daily shutdown can prevent language maintenance indefinitely | Pass | Pass | `ebad3189` | Main · D77 approved |
 | [ML11](memory-learning-audit.md#ml11) | Medium | [R27](tasks/R27.md) | Bounded maintenance repeatedly reviews the same entries | Pass | Pass | `ebad3189` | Main · D77 approved |
-| [ML12](memory-learning-audit.md#ml12) | Medium | [R28](tasks/R28.md) | Ordinary expression selection loses the speaker | — | — | — | Pending |
-| [ML13](memory-learning-audit.md#ml13) | Medium | [R28](tasks/R28.md) | Jargon rechecks count forwarded text as personal use | — | — | — | Pending |
-| [ML14](memory-learning-audit.md#ml14) | High | [R28](tasks/R28.md) | Automatic curation can modify an expression after learning eligibility changes | — | — | — | Pending |
-| [ML15](memory-learning-audit.md#ml15) | Medium | [R28](tasks/R28.md) | Legacy observed vocabulary can outlive all supporting originals | — | — | — | Pending |
-| [ML16](memory-learning-audit.md#ml16) | Low | [R28](tasks/R28.md) | Failure status implies an unavailable same-batch retry | — | — | — | Pending |
-| [ML17](memory-learning-audit.md#ml17) | High | [R29](tasks/R29.md) | Replyer-only person material is absent from adoption checks | Pass | Pass | `ab71cb93` | Main · D77 approved |
+| [ML12](memory-learning-audit.md#ml12) | Medium | [R28](tasks/R28.md) | Ordinary expression selection loses the speaker | Pass | Pass | `2f6736e9` | Main · D77 approved |
+| [ML13](memory-learning-audit.md#ml13) | Medium | [R28](tasks/R28.md) | Jargon rechecks count forwarded text as personal use | Pass | Pass | `2f6736e9` | Main · D77 approved |
+| [ML14](memory-learning-audit.md#ml14) | High | [R28](tasks/R28.md) | Automatic curation can modify an expression after learning eligibility changes | Pass | Pass | `2f6736e9` | Main · D77 approved |
+| [ML15](memory-learning-audit.md#ml15) | Medium | [R28](tasks/R28.md) | Legacy observed vocabulary can outlive all supporting originals | Pass | Pass | `2f6736e9` | Main · D77 approved |
+| [ML16](memory-learning-audit.md#ml16) | Low | [R28](tasks/R28.md) | Failure status implies an unavailable same-batch retry | Pass | Pass | `2f6736e9` | Main · D77 approved |
+| [ML17](memory-learning-audit.md#ml17) | High | [R29](tasks/R29.md) | Replyer-only person material is absent from adoption checks | Pass | Pass | `ab71cb93`, `663ed192` | Main · D77 approved |
 | [ML18](memory-learning-audit.md#ml18) | High | [R29](tasks/R29.md) | Linked accounts can select the oldest same-platform automatic profile | Pass | Pass | `ab71cb93` | Main · D77 approved |
-| [ML19](memory-learning-audit.md#ml19) | High | [R29](tasks/R29.md) | First-person recall can retain another person's facts after unlinking | Pass | Pass | `ab71cb93` | Main · D77 approved |
+| [ML19](memory-learning-audit.md#ml19) | High | [R29](tasks/R29.md) | First-person recall can retain another person's facts after unlinking | Pass | Pass | `ab71cb93`, `663ed192` | Main · D77 approved |
 | [ML20](memory-learning-audit.md#ml20) | Medium | [R29](tasks/R29.md) | A manual fact edit can hide an automatic profile indefinitely | Pass | Pass | `ab71cb93` | Main · D77 approved |
 | [ML21](memory-learning-audit.md#ml21) | High | [R30](tasks/R30.md) | Social observation can attribute forwarded material to the sender | Pass | Pass | `e6602273` | Main · D77 approved |
-| [ML22](memory-learning-audit.md#ml22) | Medium | [R30](tasks/R30.md) | A pending thread survives withdrawal of its evidence | Pass | Pass | `e6602273` | Main · D77 approved |
+| [ML22](memory-learning-audit.md#ml22) | Medium | [R30](tasks/R30.md) | A pending thread survives withdrawal of its evidence | Pass | Pass | `e6602273`, `663ed192` | Main · D77 approved |
 | [ML23](memory-learning-audit.md#ml23) | Medium | [R30](tasks/R30.md) | Delayed inbox processing can credit a response before delivery | Pass | Pass | `e6602273` | Main · D77 approved |
 | [ML24](memory-learning-audit.md#ml24) | High | [R31](tasks/R31.md) | An ordinary reply can retain a stale reflection through adoption | — | — | — | Pending |
 | [ML25](memory-learning-audit.md#ml25) | Low | [R31](tasks/R31.md) | Interest changes lose direction and source identity in later use | — | — | — | Pending |
