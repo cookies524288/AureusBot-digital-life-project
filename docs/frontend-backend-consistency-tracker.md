@@ -2,7 +2,7 @@
 
 [Audit](frontend-backend-consistency-audit.md) · [Approved decisions](frontend-backend-consistency-questions.md) · [Phase 3](08-roadmap.md#L350) · [Handoff](handoff.md)
 
-Baseline `8814e399` · Implementation authorized. **11/12 tasks integrated, 33/38 findings accepted, 11/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
+Baseline `8814e399` · Implementation authorized. **12/12 tasks integrated, 38/38 findings accepted, 12/12 joint checks run, 6/6 decisions approved.** Offline results are recorded below. Live observation is separate. Priority counts are 2 P0, 14 P1, 18 P2 and 4 P3.
 
 ## Task register
 
@@ -19,7 +19,7 @@ Each packet owns its listed findings. Work is isolated by packet. Reconcile shar
 | [R48](tasks/R48.md) | 2 | Memory removal semantics and retrieval limits | 0 / 0 / 2 / 0 | [DQ20](frontend-backend-consistency-questions.md#dq20), [DQ21](frontend-backend-consistency-questions.md#dq21) | R48 agent | Integrated | da3d9524 + b400c309 / dd3bf996 | Approved | Pending |
 | [R49](tasks/R49.md) | 2 | Incoming sticker matching, cooldowns and index pacing | 0 / 1 / 2 / 0 | [DQ22](frontend-backend-consistency-questions.md#dq22) | R49 agent | Integrated | 080de69a / 065bb72d | Approved | Pending |
 | [R50](tasks/R50.md) | 2 | Initiative response windows and configuration guidance | 0 / 0 / 1 / 1 | [DQ23](frontend-backend-consistency-questions.md#dq23) | R50 agent | Integrated | 254ad7a2 + aa7760a4 / d499e9fc | Approved | Pending |
-| [R51](tasks/R51.md) | 3 | Applied model capabilities, tools and vector coverage | 0 / 1 / 4 / 0 | — | R43 agent | In progress | — / — | Pending | — |
+| [R51](tasks/R51.md) | 3 | Applied model capabilities, tools and vector coverage | 0 / 1 / 4 / 0 | — | R51 agent | Integrated | 5cea7420 + a9aceed8 / e2302f54 | Approved | Pending |
 | [R52](tasks/R52.md) | 3 | Concurrent editing and live console synchronization | 0 / 2 / 4 / 2 | — | R52 agent | Integrated | 2044b585 + 082868ab + 57e1dd27 / 588ff0fc | Approved | Pending |
 | [R53](tasks/R53.md) | 3 | Delivery receipts, model input and recovery visibility | 0 / 1 / 2 / 1 | — | R53 agent | Integrated | a32ba7cc + 2039f661 + c80e6bf6 + 8ac4fdbe + b81f2ed4 / 55419ec4 | Approved | Pending |
 
@@ -51,11 +51,11 @@ Use the linked acceptance section for case names, observed results and revision-
 | [FC20](frontend-backend-consistency-audit.md#fc20) | P2 | Sticker cooldown changes weights rather than enforcing the advertised minimum | [R49](tasks/R49.md#fc20-acceptance) | [DQ22](frontend-backend-consistency-questions.md#dq22) | Accepted | [080de69a](tasks/R49.md#acceptance-review) | Approved |
 | [FC21](frontend-backend-consistency-audit.md#fc21) | P2 | The response window excludes group contacts | [R50](tasks/R50.md#fc21-acceptance) | [DQ23](frontend-backend-consistency-questions.md#dq23) | Accepted | [254ad7a2 + aa7760a4](tasks/R50.md#acceptance-review) | Approved |
 | [FC22](frontend-backend-consistency-audit.md#fc22) | P2 | Index scheduling can exceed the advertised batch and spacing | [R49](tasks/R49.md#fc22-acceptance) | — | Accepted | [080de69a](tasks/R49.md#acceptance-review) | Approved |
-| [FC23](frontend-backend-consistency-audit.md#fc23) | P1 | A bound organ may have no usable route | [R51](tasks/R51.md#fc23-acceptance) | — | Open | — | Pending |
-| [FC24](frontend-backend-consistency-audit.md#fc24) | P2 | Editors offer parameters ignored by non-chat adapters | [R51](tasks/R51.md#fc24-acceptance) | — | Open | — | Pending |
-| [FC25](frontend-backend-consistency-audit.md#fc25) | P2 | The Planner tool directory omits conditional tools | [R51](tasks/R51.md#fc25-acceptance) | — | Open | — | Pending |
-| [FC26](frontend-backend-consistency-audit.md#fc26) | P2 | The memory reranking indicator uses the wrong capability | [R51](tasks/R51.md#fc26-acceptance) | — | Open | — | Pending |
-| [FC27](frontend-backend-consistency-audit.md#fc27) | P2 | Sticker coverage can report completion for a partial persistent index | [R51](tasks/R51.md#fc27-acceptance) | — | Open | — | Pending |
+| [FC23](frontend-backend-consistency-audit.md#fc23) | P1 | A bound organ may have no usable route | [R51](tasks/R51.md#fc23-acceptance) | — | Accepted | [5cea7420 + a9aceed8](tasks/R51.md#acceptance-review) | Approved |
+| [FC24](frontend-backend-consistency-audit.md#fc24) | P2 | Editors offer parameters ignored by non-chat adapters | [R51](tasks/R51.md#fc24-acceptance) | — | Accepted | [5cea7420 + a9aceed8](tasks/R51.md#acceptance-review) | Approved |
+| [FC25](frontend-backend-consistency-audit.md#fc25) | P2 | The Planner tool directory omits conditional tools | [R51](tasks/R51.md#fc25-acceptance) | — | Accepted | [5cea7420 + a9aceed8](tasks/R51.md#acceptance-review) | Approved |
+| [FC26](frontend-backend-consistency-audit.md#fc26) | P2 | The memory reranking indicator uses the wrong capability | [R51](tasks/R51.md#fc26-acceptance) | — | Accepted | [5cea7420 + a9aceed8](tasks/R51.md#acceptance-review) | Approved |
+| [FC27](frontend-backend-consistency-audit.md#fc27) | P2 | Sticker coverage can report completion for a partial persistent index | [R51](tasks/R51.md#fc27-acceptance) | — | Accepted | [5cea7420 + a9aceed8](tasks/R51.md#acceptance-review) | Approved |
 | [FC28](frontend-backend-consistency-audit.md#fc28) | P1 | The incremental update switch changes only part of synchronization | [R52](tasks/R52.md#fc28-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC29](frontend-backend-consistency-audit.md#fc29) | P2 | QQ and Qzone panels can retain an outdated snapshot | [R52](tasks/R52.md#fc29-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
 | [FC30](frontend-backend-consistency-audit.md#fc30) | P2 | Resync can leave typing stuck after a lost round event | [R52](tasks/R52.md#fc30-acceptance) | — | Accepted | [2044b585 + 082868ab + 57e1dd27](tasks/R52.md#acceptance-review) | Approved |
@@ -179,7 +179,7 @@ Status: Reviewed · [d499e9fc](tasks/R50.md#acceptance-review) · Main session �
 
 Disable the only route, change capability and swap the vector space during a read. Compare the picker, runtime routing, fake requests, tool lists and learning and organ coverage. An old response cannot overwrite new state.
 
-Status: Not run · Evidence — · Reviewer —
+Status: Reviewed · [e2302f54](tasks/R51.md#acceptance-review) · Main session · Reviewed mixed and lost routes, retained inactive values, direct and delegated tools, independent reranking, capped selection and per-axis persistent coverage with QQ off. Delayed responses from a replaced space were discarded. The final console build passed all 436 Vitest cases including both pages and inactive views.
 
 ### J11
 
