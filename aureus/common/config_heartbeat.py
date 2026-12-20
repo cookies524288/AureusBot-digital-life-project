@@ -14,6 +14,7 @@ from aureus.common.config_types import (
 )
 
 MAX_REFLECTION_CALLS = 24
+DEFAULT_WORKING_MEMORY_CAPACITY = 50
 
 
 class HeartbeatConfig(HeartbeatPlanningConfig):
@@ -707,7 +708,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             "heartbeat",
             order=92,
         ),
-    ] = Field(default=50, ge=2, le=300)
+    ] = Field(default=DEFAULT_WORKING_MEMORY_CAPACITY, ge=2, le=300)
     # 每次整理后保留的近期原文条数；默认值随 D146 从 25 改为 20。
     working_memory_retain: Annotated[
         int,
