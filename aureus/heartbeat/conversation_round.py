@@ -182,10 +182,13 @@ class _RoundRecall:
             jargon=self.jargon.copy(),
             retained=self.retained,
             history_ids=self.history_ids.copy(),
+            local_ids=self.local_ids.copy(),
         )
+        child.track_input(job)
         previous = job.planner_continuation
         if previous is not None:
             child.history_ids.update(previous.history_ids)
+            child.local_ids.update(previous.local_ids)
         return child, _DelegatedRecall(
             job.session_scope,
             job.summary_scope,
@@ -194,6 +197,7 @@ class _RoundRecall:
             (*previous.jargon, *self.jargon) if previous else tuple(self.jargon),
             job.original_revision(),
             child.history_ids,
+            child.local_ids,
         )
 
     def include(self, source: _DelegatedRecall | None) -> None:
@@ -513,6 +517,7 @@ class _ReplyJob:
     has_inbound_source: bool = False
     judgment_instruction: str = ""
     subagent_callback_text: str = ""
+    callback_purpose: CallPurpose | None = None
     subagent_sources: tuple[_DelegatedRecall, ...] = field(default=(), repr=False)
     subagent_destination: Perception | None = None
     navigation_opened: bool = False
@@ -548,6 +553,8 @@ class _ReplyJob:
     @property
     def call_purpose(self) -> CallPurpose:
         """A timed recheck reuses an old message. Navigation can also bring fresh input."""
+        if self.callback_purpose is not None:
+            return self.callback_purpose
         if self.round_trace and self.round_trace.is_timed_recheck:
             return CallPurpose.OPTIONAL
         if self.navigation_opened and not self.has_inbound_source:

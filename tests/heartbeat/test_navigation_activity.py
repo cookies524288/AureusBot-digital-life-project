@@ -432,3 +432,38 @@ async def test_cl09_qq_uses_one_batch_for_both_pages(
             assert len(script.requests) == 1 and _MARKER in _history(script.requests[0])
         else:
             assert not script.requests
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+async def test_d454_original_fragment_in_lobby_requires_current_qq_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, withdraw: bool
+) -> None:
+    organs = Organs()
+    read = ToolCall(
+        "read_tool_result", "more", {"result_id": "result-1", "offset": 8000, "limit": 500}
+    )
+    script = NavigationOrgans(_LEAVE, read, _STOP)
+    monkeypatch.setattr(organs, "call", script.call)
+    config = immediate_config(working_memory_enabled=False, planner_input_limit_tokens=12000)
+    async with running_heart(tmp_path, config, organs) as (heart, store, _, _):
+        nav = heart._navigation
+        nav.register_qq("bot", _no_names, _no_names)
+        text = "前" * 8100 + _MARKER + "后" * 9900
+        latest = save(store, "room", text, mentioned=True)
+        heart.on_inbox_message(latest)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await _collect_finished_thought(heart)
+        carry = nav.continuation
+        assert carry and carry.result_store and carry.result_store.has_results
+        assert carry.history_ids == {latest.id}
+        assert _MARKER not in script.requests[0].prompt
+        script.requests.clear()
+        if withdraw:
+            store.mark_recalled(latest.conversation, text)
+        await heart.beat()
+        await heart.wait_for_thought()
+        if withdraw:
+            assert not script.requests
+        else:
+            assert len(script.requests) == 2 and _MARKER in _history(script.requests[1])

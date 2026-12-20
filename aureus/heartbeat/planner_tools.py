@@ -64,6 +64,7 @@ from aureus.heartbeat.session_notes import NoteChange
 from aureus.heartbeat.subagent_tools import (
     SubagentFinish,
     SubagentManagement,
+    SubagentRejectedError,
     SubagentRequest,
     SubagentToolResult,
     SubagentWebRequest,
@@ -953,6 +954,20 @@ async def dispatch_planner_tools[Recall](
                         else:
                             assert isinstance(result, _MemoryQuery)
                             fetched = await retrieve(result.keywords, result.limit)
+                    except SubagentRejectedError as error:
+                        reason = str(error)
+                        record_tool_status(name, finish_tool, "rejected", reason)
+                        await _record_tool("rejected", reason)
+                        query_calls.append(call)
+                        query_results.append(
+                            ToolResult(
+                                call.call_id,
+                                json.dumps(
+                                    {"status": "rejected", "detail": reason}, ensure_ascii=False
+                                ),
+                            )
+                        )
+                        continue
                     except CallRejectedError as error:
                         record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")
                         await _record_tool("rejected", str(error) or "安全网关拒绝查询")

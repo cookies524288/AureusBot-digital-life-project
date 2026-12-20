@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import sqlite3
 from dataclasses import replace
 from pathlib import Path
@@ -35,6 +36,10 @@ _DERIVED = "conclusion based on the earlier status"
         ("hard", True, True, False),
         ("soft", False, False, False),
         ("hard", True, False, False),
+        ("page", False, False, False),
+        ("page", True, True, False),
+        ("fragment", False, True, False),
+        ("fragment", True, False, False),
         ("outgoing", False, True, False),
         ("recall", False, True, False),
         ("none", False, True, True),
@@ -76,6 +81,11 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
                     started.set()
                     await release.wait()
                     return OrganResponse(request.organ_id, _DERIVED)
+                if change in {"page", "fragment"}:
+                    assert not request.tool_history and _ORIGINAL in request.prompt
+                    started.set()
+                    await release.wait()
+                    return OrganResponse(request.organ_id, _SUMMARY)
                 if not request.tool_history:
                     read = ToolCall("read_platform_history", "read", {"keyword": "selected"})
                     return OrganResponse(request.organ_id, "", tool_calls=(read,))
@@ -86,7 +96,24 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
                 await release.wait()
                 return OrganResponse(request.organ_id, _SUMMARY)
             parents.append(request)
-            if phase == "dispatch" and not request.tool_history:
+            if phase == "dispatch" and change == "fragment" and len(parents) == 1:
+                match = re.search(r"result_id=(result-\d+)", request.prompt)
+                assert match
+                action = ToolCall(
+                    "read_tool_result",
+                    "more",
+                    {"result_id": match[1], "offset": 8000, "limit": 500},
+                )
+            elif (
+                phase == "dispatch"
+                and change in {"page", "fragment"}
+                and len(parents) == (2 if change == "fragment" else 1)
+            ):
+                assert _ORIGINAL in (
+                    dialogue_text(request) if change == "page" else _history(request)
+                )
+                action = ToolCall("subagent", "direct", {"task": _ORIGINAL})
+            elif phase == "dispatch" and not request.tool_history:
                 action = ToolCall("subagent", "delegate", {"task": "inspect the earlier exchange"})
             elif phase == "status" and not request.tool_history:
                 action = ToolCall("subagent_status", "check", {"task_id": "sa-1"})
@@ -117,6 +144,8 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
             planner_subagent_enabled=True,
             planner_subagent_async_enabled=True,
             working_memory_enabled=working,
+            viewport_page_size=10,
+            planner_input_limit_tokens=12000 if change == "fragment" else None,
             working_memory_capacity=2,
             working_memory_retain=1,
         ),
@@ -151,11 +180,15 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
             key, "clear", "/clear_hard" if change == "hard" else "/clear_soft"
         )
         if change == "newer":
-            assert store.add(perception(KEY, "before", "earlier")) is not None
+            old = store.add(perception(KEY, "before", "earlier"))
+            assert old is not None
+            store.mark_read([old.id])
         boundary = archive_command() if change in {"newer", "empty"} else None
         if change == "legacy":
             record_legacy(timeline, KEY, "legacy", _ORIGINAL)
         text = "unrelated inbox row" if change == "legacy" else _ORIGINAL
+        if change == "fragment":
+            text = "前" * 8100 + _ORIGINAL + "后" * 9900
         original = perception(KEY, "source", text)
         if change == "outgoing":
             item = store.add_delivered(replace(original, sender_id="bot"), sender_name="bot")
@@ -175,9 +208,23 @@ async def test_delegated_history_checks_only_returned_inbox_originals(
             assert store.add(perception(key, "other", "elsewhere")) is not None
         if boundary is None:
             boundary = archive_command()
+        # Keep the control rows outside the visible page. Their only possible
+        # dependency is the explicit history query, including a legacy ID collision.
+        if change in {"other_ids", "newer", "legacy"}:
+            for i in range(10):
+                recent = store.add(perception(KEY, f"filler-{i}", f"latest {i}"))
+                assert recent is not None
+                store.mark_read([recent.id])
         heart.wake_up()
         await round_trip("dispatch", "look up the history")
-        assert len(parents) == 2
+        assert len(parents) == (3 if change == "fragment" else 2)
+        if change == "fragment":
+            assert _ORIGINAL not in parents[0].prompt
+        if change in {"other_ids", "newer", "legacy"}:
+            assert all(
+                word not in dialogue_text(parents[0])
+                for word in ("unrelated inbox row", "later", "earlier", _ORIGINAL)
+            )
         await asyncio.wait_for(started.wait(), timeout=3)
         manager = heart._subagent_manager
         assert manager is not None

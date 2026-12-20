@@ -670,6 +670,7 @@ async def test_draft_uses_only_selected_history_rows_before_adoption(
         heartbeat=HeartbeatConfig(
             message_debounce_mode="off",
             working_memory_enabled=False,
+            viewport_page_size=10,
             planner_subagent_async_enabled=True,
         ),
         subagent=delegated,
@@ -681,6 +682,11 @@ async def test_draft_uses_only_selected_history_rows_before_adoption(
     unrelated = store.add(perception(KEY, "other", "unrelated row"))
     assert selected is not None and unrelated is not None
     store.mark_read([selected.id, unrelated.id])
+    # Both comparison rows must stay off the parent's visible page (CL06).
+    for i in range(10):
+        recent = store.add(perception(KEY, f"filler-{i}", f"latest {i}"))
+        assert recent is not None
+        store.mark_read([recent.id])
     incoming = store.add(
         replace(
             perception(KEY, "now", "查阅之前的消息"),
@@ -718,6 +724,8 @@ async def test_draft_uses_only_selected_history_rows_before_adoption(
     rig.on_inbox_message(incoming)
     await rig.beat()
     await rig.wait_for_thought()
+    assert "unrelated row" not in dialogue_text(env.organs.requests[0])
+    assert "Cobalt original" not in dialogue_text(env.organs.requests[0])
     if delegated:
         await rig.beat()
         manager = rig._subagent_manager
