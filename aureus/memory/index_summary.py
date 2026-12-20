@@ -501,8 +501,10 @@ class MemorySummaryIndex(MemoryIndexStore):
             conn.execute("BEGIN")
             return summary_detail(conn, source, *access)
 
-    def recent_reflection_material(self) -> tuple[HistoricalMemory, ...]:
-        """取近 24 小时内当前获准、仍有原件的摘要和事实正文。"""
+    def recent_reflection_material(
+        self, *, hours: int = 24, encoded: Sequence[str] | None = None
+    ) -> tuple[HistoricalMemory, ...]:
+        """Read authorized recent material or recheck the specified originals after use."""
         allows, check = self.summary_scope_allowed, self.summary_evidence
         if allows is None or check is None:
             return ()
@@ -512,7 +514,15 @@ class MemorySummaryIndex(MemoryIndexStore):
             return tuple(
                 memory
                 for _, memory in knowledge_summaries(
-                    conn, check, allows, since=now - timedelta(hours=24), through=now
+                    conn,
+                    check,
+                    allows,
+                    since=now - timedelta(hours=hours) if encoded is None else None,
+                    through=now,
+                    sources=tuple(MemorySource.decode(item) for item in encoded)
+                    if encoded is not None
+                    else None,
+                    person_for_claim=self.summary_person_for_claim,
                 )
             )
 

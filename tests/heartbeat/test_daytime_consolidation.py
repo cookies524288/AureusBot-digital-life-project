@@ -40,7 +40,9 @@ class DayRig(MemoryEnv):
         self.ledger = Ledger(self.database, self.clock, calendar=self.calendar)
         self.ledger.open()
 
-    def wake(self, *, sleep: bool = True, night: int = 23, size: int = 1) -> Heartbeat:
+    def wake(
+        self, *, sleep: bool = True, night: int = 23, size: int = 1, reflect: bool = False
+    ) -> Heartbeat:
         body = Body(
             BodyConfig(sleep_enabled=sleep, night_start_hour=night, night_end_hour=7),
             1000,
@@ -51,7 +53,11 @@ class DayRig(MemoryEnv):
         )
         heart = self.build(
             MemoryConfig(consolidation_batch=size),
-            HeartbeatConfig(lobby_idle_wakeup_minutes=0, associative_thoughts_enabled=False),
+            HeartbeatConfig(
+                lobby_idle_wakeup_minutes=0,
+                associative_thoughts_enabled=False,
+                nightly_reflection_enabled=reflect,
+            ),
             body=body,
         )
         heart.attach_channel("web", self.sent.append)
@@ -412,3 +418,32 @@ async def test_cancel_while_queued_does_not_charge_or_advance(
     assert day.cursor() == 0 and not day.records(EVENT_DAYTIME_CONSOLIDATION)
     await cycle(heart)
     assert day.cursor() > 0 and len(day.records(EVENT_DAYTIME_CONSOLIDATION)) == 1
+
+
+async def test_daytime_batch_and_reflection_share_one_slot_and_empty_scan_yields(
+    day: DayRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def summarize(request: OrganRequest) -> OrganResponse:
+        day.organs.requests.append(request)
+        if request.context["task"] == "memory_consolidation":
+            return OrganResponse(request.organ_id, _EMPTY)
+        assert "白天练习" in request.prompt
+        return OrganResponse(request.organ_id, "继续练习。")
+
+    monkeypatch.setattr(day.organs, "call", summarize)
+    heart = day.wake(reflect=True)
+    first = day.add("白天练习")
+    await cycle(heart)
+    assert day.cursor() == first and not day.records("reflection_attempt")
+    await cycle(heart)
+    assert [r.context["task"] for r in day.organs.requests] == [
+        "memory_consolidation",
+        "nightly_reflection",
+    ]
+    assert len(day.records("nightly_reflection")) == 1
+    day.clock.advance(timedelta(hours=4))
+    day.add("白天练习二")
+    await heart.shut_down()
+    heart = day.wake(size=2, reflect=True)
+    await cycle(heart)
+    assert day.cursor() == first and len(day.records("nightly_reflection")) == 2

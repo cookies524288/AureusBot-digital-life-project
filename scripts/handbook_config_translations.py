@@ -726,9 +726,9 @@ TRANSLATIONS: dict[str, str] = {
     "initiative.share_findings_independently.hint": (
         "Allow unshared exploration findings to independently trigger proactive contact."
     ),
-    "initiative.share_reflection_independently.title": "Share Overnight Consolidation Proactively",
+    "initiative.share_reflection_independently.title": "Share Reflection Proactively",
     "initiative.share_reflection_independently.hint": (
-        "Allow unshared consolidation from last night to independently trigger proactive contact."
+        "Let recent unshared reflections trigger outreach under the usual contact limits."
     ),
     "initiative.skip_cooldown_minutes.title": "Reconsideration Interval (Minutes)",
     "initiative.skip_cooldown_minutes.hint": (

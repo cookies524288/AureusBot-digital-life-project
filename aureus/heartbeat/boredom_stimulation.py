@@ -46,7 +46,7 @@ _ACTION_LABELS = {
     EffectiveActivity.QZONE: "QQ 空间浏览或互动完成",
     EffectiveActivity.READ_INBOX: "翻阅收件箱",
     EffectiveActivity.DIARY: "写完日记",
-    EffectiveActivity.REFLECTION: "完成夜间沉淀",
+    EffectiveActivity.REFLECTION: "完成自主反思",
     EffectiveActivity.MEMORY_REMINISCE: "回看旧记忆",
     EffectiveActivity.OPEN_LOOP: "推进未完之事",
 }

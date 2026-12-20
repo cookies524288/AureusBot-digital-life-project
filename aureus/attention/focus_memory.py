@@ -144,7 +144,7 @@ class FocusMemory:
         self._checked_revision: tuple[int | None] | None = None
         self._selection_retry_at: datetime | None = None
         self._compact_lock = asyncio.Lock()
-        self._nightly_reflection = ""
+        self._nightly_reflection: str | Callable[[], Awaitable[str]] = ""
 
     def invalidate_pending(self) -> None:
         """Prevent work started before a maintainer clear from refilling the pool."""
@@ -348,8 +348,8 @@ class FocusMemory:
             self.store.add_activity, kind, summary, scope_label=scope_label, now=now
         )
 
-    def set_nightly_reflection(self, text: str) -> None:
-        """设置由夜间协作器校验过的白日沉淀。"""
+    def set_nightly_reflection(self, text: str | Callable[[], Awaitable[str]]) -> None:
+        """Resolve source-backed notes only when rendering the context."""
         self._nightly_reflection = text
 
     async def _revision(self) -> int | None:
@@ -377,13 +377,14 @@ class FocusMemory:
         return "", metadata.get("archive_id", latest["id"])
 
     async def summary(self) -> str:
-        """读取模型和观察页共用的夜间沉淀及滚动摘要。"""
+        """读取模型和观察页共用的自主反思及滚动摘要。"""
         rolling, _ = await self._summary_state(await self._revision())
-        if not self._nightly_reflection:
+        reflection = self._nightly_reflection
+        if callable(reflection):
+            reflection = await reflection()
+        if not reflection:
             return rolling
-        return "\n\n".join(
-            part for part in (f"【夜间沉淀】\n{self._nightly_reflection}", rolling) if part
-        )
+        return "\n\n".join(part for part in (f"【自主反思】\n{reflection}", rolling) if part)
 
     async def _focus_rows(self) -> list[dict[str, object]]:
         items = await self.timeline.async_read(self.store.items, 200)

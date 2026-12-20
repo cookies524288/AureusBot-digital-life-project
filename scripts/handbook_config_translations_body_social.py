@@ -588,10 +588,21 @@ TRANSLATIONS: dict[str, str] = {
     "在私聊中提醒区分已确认事实与猜测。": (
         "In private chats, remind the model to distinguish confirmed facts from guesses."
     ),
-    "夜间沉淀": "Overnight consolidation",
-    "在日记收尾后生成沉淀笔记，次日进入工作记忆。": (
-        "Generate a consolidation note after the diary is finished and add it to working "
-        "memory the next day."
+    "自主反思": "Autonomous reflection",
+    "有新经历且自然空闲时可反思，白天和夜间均可进行。": (
+        "Reflect on new experience during natural idle time, day or night."
+    ),
+    "每日反思上限": "Daily reflection limit",
+    "每个预算日最多调用几次反思模型，默认凌晨四点换日。": (
+        "Limit reflection calls per budget day. The day starts at 04:00 by default."
+    ),
+    "反思间隔（小时）": "Reflection cooldown (hours)",
+    "两次反思调用之间至少经过的时间，重启和换日不重置。": (
+        "Minimum elapsed time between calls, including restarts and budget day changes."
+    ),
+    "反思回顾时长（小时）": "Reflection lookback (hours)",
+    "只考虑最近这段时间内未用于反思的真实经历。": (
+        "Only consider unused experience from this recent interval."
     ),
     "自动引用较远的回复目标": "Automatically quote a more distant reply target",
     "只影响 auto；规划器显式 always/never 优先。不支持引用的通道和非文字动作不会引用。": (
@@ -755,9 +766,9 @@ TRANSLATIONS: dict[str, str] = {
     "允许尚未分享的探索收获独立触发主动联系。": (
         "Allow unshared exploration findings to independently trigger proactive contact."
     ),
-    "主动分享夜间沉淀": "Proactively share overnight consolidation",
-    "允许昨晚尚未分享的沉淀独立触发主动联系。": (
-        "Allow unshared consolidation from last night to independently trigger proactive contact."
+    "主动分享反思": "Proactively share reflection",
+    "允许近期尚未分享的反思独立触发主动联系，仍遵守主动联系限制。": (
+        "Let recent unshared reflections trigger outreach under the usual contact limits."
     ),
     "复评间隔（分钟）": "Reconsideration interval (minutes)",
     "规划器暂不开口后，到再次考虑同一目标的间隔。": (

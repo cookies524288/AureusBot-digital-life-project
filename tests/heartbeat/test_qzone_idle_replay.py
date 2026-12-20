@@ -564,6 +564,12 @@ async def test_public_write_visit_does_not_depend_on_browsing(
             ActorType.ME,
             metadata={"source_ids": [number + 1]},
         )
+    rig.timeline.append(
+        EVENT_NIGHTLY_REFLECTION,
+        "仅供工作记忆的反思",
+        ActorType.ME,
+        metadata={"source_ids": [], "evidence": {"timeline:1": "version"}},
+    )
     assert await platform.post_sources() == {
         record.id: f"[{record.timestamp.isoformat()}] {record.content}"
         for record in (diary, reflection)

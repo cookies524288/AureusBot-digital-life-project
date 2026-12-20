@@ -55,10 +55,10 @@ async def test_nightly_reflection_appears_in_working_memory_without_new_messages
     memory.restore()
     memory.note_nightly_reflection("读到一半，周五前继续。")
     context = await memory.describe_context(focus=())
-    assert "昨晚的整理所得" in context
+    assert "自主反思" in context
     assert "读到一半，周五前继续。" in context
     memory.note_nightly_reflection("")
-    assert "昨晚的整理所得" not in await memory.describe_context(focus=())
+    assert "自主反思" not in await memory.describe_context(focus=())
 
 
 @pytest.mark.parametrize("rig", [True], indirect=True)
@@ -67,7 +67,7 @@ async def test_nightly_reflection_appears_in_working_memory_without_new_messages
     [(1, False, ""), (23, False, ""), (23, True, ""), (23, False, "some"), (23, False, "all")],
 )
 @pytest.mark.asyncio
-async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_beat(
+async def test_consolidation_and_diary_remain_sources_across_midnight_and_restart(
     rig: Rig, night_start: int, overdraft: bool, revoked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig.add("m1", "我现在住在晴桂巷。")
@@ -123,17 +123,14 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
                 return OrganResponse("replyer", reply_text)
             assert request.context["task"] == "nightly_reflection"
             material = json.loads(request.prompt)
-            assert material["日记"] == "读了一半。" and material["未竟日程"] == ["周五前读完。"]
-            assert (
-                material["翻到的旧事"][0]
-                == "这轮复查了 2 条旧摘要、2 项旧事实，确认了 0 项新增或更正的事实。"
-            )
+            assert "读了一半。" in material["日记"] and material["未竟日程"] == ["周五前读完。"]
+            assert "这轮复查了" not in request.prompt
             if night_start == 23:
                 assert all(place in request.prompt for place in ("晴桂巷", "松园街"))
                 assert "我现在住在晴桂巷" not in request.prompt
                 assert "提炼高层次抽象收获" in request.system_context
             else:
-                assert len(material["翻到的旧事"]) == 5
+                assert len(material["翻到的旧事"]) == 4
             return OrganResponse("summarizer", reflection_text)
 
     def wake() -> tuple[Heartbeat, WorkingMemory]:
@@ -186,7 +183,7 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
         diary_day = calendar.day_of(rig.clock.now())
         assert (diary_folder / f"{diary_day}.md").read_text(encoding="utf-8") == "读了一半。"
         [record] = timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION))
-        assert record.metadata["day"] == "2026-11-24"
+        assert record.metadata["day"] == diary_day.isoformat()
         assert {MemorySource.decode(value).table for value in record.metadata["source_ids"]} == {
             "summary_deltas",
             "summary_facts",
@@ -194,7 +191,7 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
         assert len(set(record.metadata["source_ids"])) == 4
         assert record.visibility is VisibilityScope.PRIVATE
         assert record.content == reflection_text
-        assert "昨晚的整理所得" not in await memory.describe_context(focus=())
+        assert "自主反思" in await memory.describe_context(focus=())
         await heartbeat.shut_down()
         if night_start == 23:
             rig.clock.advance(timedelta(hours=2))
@@ -226,9 +223,9 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             heartbeat.update_available_organs(frozenset({"summarizer", "planner", "replyer"}))
             assert heartbeat.submit(incoming)
         await heartbeat.beat()
-        assert (reflection_text in await memory.describe_context(focus=())) is (revoked != "all")
+        assert (reflection_text in await memory.describe_context(focus=())) is (not revoked)
         summary = (await heartbeat.working_memory_summaries()).get("all", "")
-        assert (reflection_text in summary) is (revoked != "all")
+        assert (reflection_text in summary) is (not revoked)
         assert (await heartbeat.pseudo_cli_memory_snapshot())["summary"] == summary
         assert timeline.query(TimelineQuery(event_type=EVENT_NIGHTLY_REFLECTION)) == [record]
         if night_start == 23:
@@ -239,10 +236,11 @@ async def test_consolidation_feeds_one_reflection_per_night_and_first_morning_be
             for request in (planner, replyer):
                 prompt = dialogue_text(request)
                 assert incoming.content in prompt
-                assert prompt.count(record.content) == int(revoked != "all")
+                assert prompt.count(record.content) == int(not revoked)
                 assert record.content not in request.system_context
-                if revoked != "all":
-                    assert f"【夜间沉淀】\n{record.content}" in prompt
+                if not revoked:
+                    stamp = record.timestamp.isoformat(timespec="minutes")
+                    assert f"【自主反思】\n[{stamp}] {record.content}" in prompt
             [message] = sent
             assert message.content == reply_text
             assert record.content not in {

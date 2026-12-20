@@ -86,9 +86,7 @@ def test_consolidation_reports_categories_without_text(
     rig: Rig, reason: str, category: str
 ) -> None:
     now = rig.clock.now()
-    rejected = ConsolidationOutcome(
-        scope=rig.scope, reflection_material="private_note", reason=reason
-    )
+    rejected = ConsolidationOutcome(scope=rig.scope, reason=reason)
     rig.runner.finish(rejected, now)
     rig.runner.finish(ConsolidationOutcome(reason="idle"), now)
     status = rig.runner.describe(now)
@@ -195,7 +193,7 @@ async def test_duplicate_facts_advance_once_and_only_new_evidence_is_published(
     status = rig.runner.describe(rig.clock.now())
     assert "重复 1 项" in status and f"写入 {int(mixed)} 项" in status
     assert "City00" not in status and "NewTown" not in status
-    assert f"确认了 {int(mixed)} 项" in outcome.reflection_material
+    assert outcome.duplicates == 1
     assert rig.index.summary_reference(rig.scope)[0] == 2 * existing + 2
     assert rig.source.next_window(2) is None
     with closing(sqlite3.connect(rig.path)) as connection:

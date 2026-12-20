@@ -129,6 +129,7 @@ from aureus.heartbeat.live import LiveEventHub
 from aureus.heartbeat.memory_consolidation import MemoryConsolidator
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource, person_for_claim
 from aureus.heartbeat.nightly_coordinator import NightlyCoordinator
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     MessageRoute,
     MessageSink,
@@ -142,6 +143,7 @@ from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.quote_distance import QuoteReceipts
 from aureus.heartbeat.recall import MemoryTracker
+from aureus.heartbeat.reflection_runtime import ReflectionTracker
 from aureus.heartbeat.reply_outbox import (
     ReplyOutbox,
 )
@@ -512,17 +514,15 @@ class Heartbeat:
         calendar = calendar or BudgetCalendar(timezone)
         self._nightly = NightlyCoordinator(
             clock=clock,
-            timeline=timeline,
-            body=body,
-            calendar=calendar,
-            memory_index=memory,
-            working_memory=working_memory,
-            agenda=agenda,
             diary=diary,
             persona_growth=self._persona_growth,
             call=self._call_organ,
-            reflection_enabled=config.nightly_reflection_enabled,
         )
+        self._reflection = ReflectionTracker(self, calendar)
+        if self._working_memory is not None:
+            self._working_memory.note_nightly_reflection(self._reflection.context)
+        if config.focus_working_memory_enabled:
+            self._focus_memory.set_nightly_reflection(self._reflection.context)
         self._initiative = InitiativeTracker(
             initiative_config,
             timeline,
@@ -537,6 +537,7 @@ class Heartbeat:
             config,
             deps.social.open_loops,
         )
+        self._open_loop_runtime.current_reflections = self._reflection.current_loops
         self._cortisol = (
             CortisolTiming(cortisol, calendar.timezone, feedback)
             if cortisol is not None and cortisol.enabled and initiative_config.enabled
@@ -819,11 +820,9 @@ class Heartbeat:
         await self._deliver_due_typo_corrections()
         await self._flush_deferred_records()
         had_thought = self._thought is not None
+        was_replying = bool(self._thought and self._thought.replying_to)
         diary_running = bool(self._thought and self._thought.task.get_name() == "aureus-diary")
         await self._collect_finished_thought()
-        await self._nightly.refresh_reflection()
-        if self._config.focus_working_memory_enabled:
-            self._focus_memory.set_nightly_reflection(self._nightly.reflection_text)
         await self._flush_deferred_records()
         await self._collect_finished_judgments()
         await heartbeat_rounds.take_active_inbox(self, inbox)
@@ -846,16 +845,18 @@ class Heartbeat:
                 "aureus-qzone-visit",
                 ASSOCIATION_TASK,
                 heartbeat_learning.CONSOLIDATION_TASK,
+                REFLECTION_TASK,
             ) or (
                 name == WORKING_MEMORY_TASK
                 and any(self._is_bound_user(heard.perception) for heard in self._unanswered)
             ):
                 thought_slot.cancel(self, thought)
         await heartbeat_rounds.start_round_tasks(self)
-        self._maybe_start_nightly_reflection()
         if not diary_running:
             await self._maybe_start_persona_review()
         await self._maybe_consolidate_memory()
+        if not was_replying:
+            await self._reflection.maybe_start()
         self._maybe_refresh_profiles()
         self._associations.maybe_start(self)
         if self._social_observer is not None:
@@ -982,7 +983,6 @@ class Heartbeat:
     _language_due_at = heartbeat_learning._language_due_at
     _maybe_start_initiative = heartbeat_idle_tasks._maybe_start_initiative
     _maybe_start_exploration = heartbeat_idle_tasks._maybe_start_exploration
-    _maybe_start_nightly_reflection = heartbeat_idle_tasks._maybe_start_nightly_reflection
     _maybe_visit_qzone = heartbeat_idle_tasks._maybe_visit_qzone
     _maybe_start_diary = heartbeat_idle_tasks._maybe_start_diary
     _finish_persona_review = heartbeat_idle_tasks._finish_persona_review

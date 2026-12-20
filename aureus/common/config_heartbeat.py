@@ -13,6 +13,8 @@ from aureus.common.config_types import (
     drop_legacy_keys,
 )
 
+MAX_REFLECTION_CALLS = 24
+
 
 class HeartbeatConfig(HeartbeatPlanningConfig):
     """心跳的配置（aureus.toml 的 [heartbeat]，设计见 docs/10-decisions.md 的 D41）。"""
@@ -571,9 +573,39 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     nightly_reflection_enabled: Annotated[
         bool,
         meta_field(
-            "夜间沉淀", "在日记收尾后生成沉淀笔记，次日进入工作记忆。", "heartbeat", order=37
+            "自主反思", "有新经历且自然空闲时可反思，白天和夜间均可进行。", "heartbeat", order=37
         ),
     ] = True
+    reflection_daily_limit: Annotated[
+        int,
+        meta_field(
+            "每日反思上限",
+            "每个预算日最多调用几次反思模型，默认凌晨四点换日。",
+            "heartbeat",
+            depends_on="heartbeat.nightly_reflection_enabled",
+            order=38,
+        ),
+    ] = Field(default=3, ge=1, le=MAX_REFLECTION_CALLS)
+    reflection_cooldown_hours: Annotated[
+        float,
+        meta_field(
+            "反思间隔（小时）",
+            "两次反思调用之间至少经过的时间，重启和换日不重置。",
+            "heartbeat",
+            depends_on="heartbeat.nightly_reflection_enabled",
+            order=39,
+        ),
+    ] = Field(default=4.0, ge=0.25, le=168, allow_inf_nan=False)
+    reflection_lookback_hours: Annotated[
+        int,
+        meta_field(
+            "反思回顾时长（小时）",
+            "只考虑最近这段时间内未用于反思的真实经历。",
+            "heartbeat",
+            depends_on="heartbeat.nightly_reflection_enabled",
+            order=40,
+        ),
+    ] = Field(default=24, ge=1, le=168)
     quote_auto_enabled: Annotated[
         bool,
         meta_field(

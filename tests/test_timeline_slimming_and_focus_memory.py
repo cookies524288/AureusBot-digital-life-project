@@ -179,7 +179,7 @@ async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
         focus = FocusMemory(FocusMemoryStore(path), timeline, InboxStore(path, clock))
         focus.set_nightly_reflection("保留沉淀")
         summary, context = await focus.context()
-        assert summary == "【夜间沉淀】\n保留沉淀"
+        assert summary == "【自主反思】\n保留沉淀"
         [activity] = json.loads(context)["自我轨迹"]
         assert (activity["kind"], activity["summary"]) == ("tool", "保留轨迹")
         assert store.summaries() == summaries
@@ -189,7 +189,7 @@ async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
         assert [item["content"] for item in prompts[-1]["经历"]] == [messages[3].content]
         assert "保留轨迹" in prompts[-1]["自我轨迹"]
         assert "历史状态" not in prompts[-1]["自我轨迹"]
-        assert await focus.summary() == "【夜间沉淀】\n保留沉淀\n\n滚动摘要 3"
+        assert await focus.summary() == "【自主反思】\n保留沉淀\n\n滚动摘要 3"
     finally:
         timeline.close()
 

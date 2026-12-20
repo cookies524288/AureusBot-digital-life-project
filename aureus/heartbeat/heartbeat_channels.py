@@ -38,6 +38,7 @@ from aureus.heartbeat.memory_consolidation import (
 from aureus.heartbeat.memory_consolidation import (
     TASK as CONSOLIDATION_TASK,
 )
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     InboundQueueFullError,
     MessageRoute,
@@ -267,7 +268,7 @@ def submit(self: Heartbeat, perception: Perception) -> bool:
     if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
         raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
     self._pending.append((perception, None))
-    if self._thought and self._thought.task.get_name() == CONSOLIDATION_TASK:
+    if self._thought and self._thought.task.get_name() in (CONSOLIDATION_TASK, REFLECTION_TASK):
         thought_slot.cancel(self, self._thought)
     if command is not None:
         self._wake.set()

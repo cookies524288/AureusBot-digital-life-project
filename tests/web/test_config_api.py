@@ -818,3 +818,34 @@ def test_write_failure_preserves_bytes_and_restart_flag(
     assert rig.paths.runtime_config_file.read_bytes() == ORIGINAL.encode("utf-8")
     assert rig.service.restart_required is False
     assert list(rig.paths.config_dir.glob("*.tmp")) == []
+
+
+def test_reflection_controls_are_visible_validated_and_reloaded(rig: ConfigRig) -> None:
+    data = rig.client.get("/api/config").json()
+    fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
+    key = "nightly_reflection_enabled"
+    assert fields[key]["x-aureus-meta"]["title"] == "自主反思"
+    for name, default, minimum, maximum in (
+        ("reflection_daily_limit", 3, 1, 24),
+        ("reflection_cooldown_hours", 4, 0.25, 168),
+        ("reflection_lookback_hours", 24, 1, 168),
+    ):
+        field = fields[name]
+        assert data["config"]["heartbeat"][name] == default
+        assert (field["minimum"], field["maximum"]) == (minimum, maximum)
+        meta = field["x-aureus-meta"]
+        assert meta["tab"] == "heartbeat" and not meta["hidden"] and "反思" in meta["title"]
+        assert meta["effect"] == "restart" and meta["depends_on"] == "heartbeat." + key
+        for value in (0, maximum + 1):
+            response = rig.client.put("/api/config", json={"changes": {"heartbeat": {name: value}}})
+            assert response.status_code == 422
+    changes = {
+        key: False,
+        "reflection_daily_limit": 2,
+        "reflection_cooldown_hours": 0.5,
+        "reflection_lookback_hours": 7,
+    }
+    saved = rig.client.put("/api/config", json={"changes": {"heartbeat": changes}})
+    assert saved.status_code == 200 and saved.json()["restart_required"]
+    config = load_runtime_config(rig.paths).heartbeat
+    assert all(getattr(config, name) == value for name, value in changes.items())

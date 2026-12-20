@@ -28,7 +28,6 @@ from aureus.heartbeat.events import (
     EVENT_COGNITIVE_STATE,
     EVENT_SELF_CHECK,
 )
-from aureus.heartbeat.heartbeat_idle_tasks import REFLECTION_TASK
 from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
 from aureus.heartbeat.heartbeat_routing import _platform_key
 from aureus.heartbeat.inbox_attention import SELECTION_TASK
@@ -37,6 +36,7 @@ from aureus.heartbeat.live import (
     TOPIC_ROUND,
     LiveEvent,
 )
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
     MessageKind,
     TrustLevel,
@@ -74,7 +74,7 @@ TASK_INITIATIVE_GROUP = "主动群聊"
 TASK_INITIATIVE = "主动联系"
 TASK_DIARY = "写日记"
 TASK_PERSONA_REVIEW = "人设回顾"
-TASK_REFLECTION = "夜间反思"
+TASK_REFLECTION = "自主反思"
 TASK_EXPLORATION = "探索"
 TASK_QZONE = "浏览空间"
 TASK_LEARNING = "语言学习"
@@ -181,7 +181,7 @@ def _observe_thought(self: Heartbeat) -> _ObservedActivity:
     if name == "aureus-persona-review":
         return _ObservedActivity(TASK_PERSONA_REVIEW, "人设回顾")
     if name == REFLECTION_TASK:
-        return _ObservedActivity(TASK_REFLECTION, "夜间反思")
+        return _ObservedActivity(TASK_REFLECTION, "自主反思")
     if name == "aureus-exploration" or thought.exploration is not None:
         focus = "探索"
         if thought.exploration is not None:
@@ -319,6 +319,7 @@ def _describe_state(
     if activity.replying_count > 0:
         lines.append(f"正在想怎么回复 {activity.replying_count} 条消息。")
     lines.append(heartbeat_learning.describe_consolidation(self))
+    lines.append(self._reflection.describe())
     if self._language is not None:
         lines.append(f"语言学习：{self.language_learning_status()['status']}。")
     if self._halt_status.halted:

@@ -259,8 +259,12 @@ config_version = 1
 # reply_review_window_seconds = 60
 # 私聊回复提示区分已确认事实与猜测。
 # fact_boundary_guard_enabled = true
-# 日记收尾后生成沉淀笔记，次日进入工作记忆。
+# Reflect on unused experience during natural idle time, day or night.
 # nightly_reflection_enabled = true
+# Attempts per budget day (1–24), elapsed hours (0.25–168), recent hours (1–168).
+# reflection_daily_limit = 3
+# reflection_cooldown_hours = 4.0
+# reflection_lookback_hours = 24
 
 [attention_drift]
 # 回复器更容易被新鲜、好笑、反差强的细节吸引；只在最近消息有触发点时联想。
@@ -625,6 +629,7 @@ config_version = 1
 # group_cooldown_hours = 6.0
 # 允许尚未分享的收获独立触发主动发言。
 # share_findings_independently = true
+# A recent private note may prompt outreach under the usual contact limits.
 # share_reflection_independently = true
 # 规划器暂不开口后复评同一目标的等待时间。
 # skip_cooldown_minutes = 30.0

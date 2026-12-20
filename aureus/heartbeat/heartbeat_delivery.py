@@ -35,7 +35,7 @@ from aureus.heartbeat.events import (
     EVENT_REPLY_REFERENCE,
 )
 from aureus.heartbeat.heartbeat_flow import expression
-from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
+from aureus.heartbeat.heartbeat_idle_tasks import _reflection_to_share, authorize_contact
 from aureus.heartbeat.heartbeat_routing import (
     _conversation_of,
 )
@@ -746,6 +746,11 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
     permission = self._permissions.check(ACTION_REPLY_TO_USER)
     permit = None
     failure = permission.reason if not permission.allowed else ""
+    if job.reflection_id is not None:
+        reflection = await _reflection_to_share(self, self._clock.now())
+        if reflection is None or reflection.id != job.reflection_id:
+            target = None
+            failure = "反思来源或分享权限已变化"
     if target is not None and outcome.response is not None and permission.allowed:
         permit = await authorize_contact(self, target, job.conversation.person_id)
         if permit is None or permit.target_key != job.target_key or not outcome.reply_segments:
