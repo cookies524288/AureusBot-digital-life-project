@@ -7,8 +7,9 @@ import pytest
 
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
+from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.subagent_tools import SubagentToolResult
-from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs import CallPurpose, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_jargon_delivery import _enable
 from tests.heartbeat.test_jargon_delivery import learned as learned
@@ -122,7 +123,9 @@ async def test_completed_task_keeps_its_sources(
             callback.destination,
             "other",
             other_task,
+            purpose=callback.purpose,
         )
+        assert other.purpose == callback.purpose == CallPurpose.USER_REPLY
         await asyncio.wait_for(manager._tasks[other.task_id], timeout=3)
         assert len(heart._subagent_callbacks) == 2
     if stage in ("queued", "mixed"):
@@ -143,6 +146,7 @@ async def test_completed_task_keeps_its_sources(
     if multiple:
         assert (conclusion in dialogue_text(requests[0])) == (stage == "both")
         assert independent in dialogue_text(requests[0])
+        assert requests[0].purpose == callback.purpose
     else:
         assert conclusion in dialogue_text(requests[0])
     if stage == "callback":
@@ -247,12 +251,14 @@ async def test_delegated_audit_retains_only_independent_results(
     monkeypatch.setattr(env.organs, "call", call)
     await env.exchange(heart, content="GG" if source == "jargon" else "please investigate")
     assert len(parents) == 2
+    callback = None
     if background:
         manager = heart._subagent_manager
         assert manager is not None
         [pending] = manager._tasks.values()
         release.set()
         await asyncio.wait_for(pending, timeout=3)
+        [callback] = heart._subagent_callbacks
         phase = "callback"
         await heart.beat()
         await heart.wait_for_thought()
@@ -281,6 +287,7 @@ async def test_delegated_audit_retains_only_independent_results(
     assert store is not None
     activity = [row["summary"] for row in store.activities()]
     tools = ("subagent_status", "read_tool_result") if background else ("subagent",)
+    audits = []
     for tool in tools:
         [event] = [row for row in env.records(EVENT_TOOL_CALLED) if row.metadata["tool"] == tool]
         assert (
@@ -288,6 +295,22 @@ async def test_delegated_audit_retains_only_independent_results(
         )
         assert any(item.startswith(tool) and item.endswith(" -> 成功") for item in activity)
         assert all(start not in item and end not in item for item in activity)
+        audits.append(event)
         assert (end in event.content) == (not sourced)
         if sourced:
             assert start not in event.content
+
+    if background and not sourced:
+        assert callback is not None
+        original = callback.destination
+        ids = await clear_working_memory(heart, original, before_id=None, hard=False)
+        assert callback.sources and not ids.isdisjoint(callback.sources.local_ids)
+        phase = "status"
+        parents.clear()
+        await env.exchange(heart, content="check after clear")
+        [current] = parents
+        assert start not in dialogue_text(current) and end not in dialogue_text(current)
+        assert not current.tool_history and not heart._subagent_callbacks
+        assert audits and all(
+            env.timeline.get(row.id) == row and end in row.content for row in audits
+        )

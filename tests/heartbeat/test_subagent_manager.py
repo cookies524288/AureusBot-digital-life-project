@@ -578,9 +578,11 @@ async def test_callback_group_separates_purposes_for_same_destination(
     manager = heart._subagent_manager
     assert manager is not None
     purposes = [CallPurpose.OPTIONAL, CallPurpose.USER_REPLY]
-    for purpose in purposes:
-        manager.spawn(SCOPE, None, TARGET, "task", _finished, purpose=purpose)
-        await asyncio.sleep(0)
+    first = manager.spawn(SCOPE, None, TARGET, "task", _finished)
+    assert first.purpose == CallPurpose.OPTIONAL
+    await asyncio.sleep(0)
+    manager.spawn(SCOPE, None, TARGET, "task", _finished, purpose=CallPurpose.USER_REPLY)
+    await asyncio.sleep(0)
     await maybe_start_subagent_callback(heart)
     assert len(heart._subagent_callbacks) == 1
     await heart.wait_for_thought()
@@ -589,6 +591,7 @@ async def test_callback_group_separates_purposes_for_same_destination(
     await heart.beat()
     plans = [r for r in rig.organs.requests if SECRET in r.prompt]
     assert [r.purpose for r in plans] == purposes
+    assert not heart._subagent_callbacks
     assert "sa-2" not in plans[0].prompt and "sa-1" not in plans[1].prompt
 
 
