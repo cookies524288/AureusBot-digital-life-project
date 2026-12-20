@@ -563,18 +563,33 @@ window.fetch = async (input, options) => {
         _evaluate(
             browser,
             """
+const route = () => document.querySelector('.console-route');
+const skeleton = () => document.querySelector('.console-route-skeleton');
+const status = () => document.getElementById('console-wait-status');
+// Observe the actual D426 timer edge without changing its delay or the browser clock.
+const schedule = window.setTimeout;
+let waitingAtDeadline = false, revealedAtDeadline = false;
+window.setTimeout = function(callback, delay, ...args) {
+  if (delay !== 450) return schedule(callback, delay, ...args);
+  return schedule(function(...values) {
+    waitingAtDeadline = route().inert && route().hasAttribute('data-route-waiting')
+      && skeleton().hidden && status().hidden && window.consoleSlow.held === 1;
+    callback.apply(this, values);
+    revealedAtDeadline = !route().hasAttribute('data-route-waiting');
+  }, delay, ...args);
+};
 window.consoleSlow.holdNext = true;
 link('/timeline').click();
 await wait(() => location.pathname === '/timeline' && window.consoleSlow.held === 1,
   '慢首读没有开始');
-const route = () => document.querySelector('.console-route');
-const skeleton = () => document.querySelector('.console-route-skeleton');
-const status = () => document.getElementById('console-wait-status');
-await wait(() => status() && !status().hidden && /后端忙/.test(status().innerText),
-  '首读没有等待提示');
-if (!route().inert || !route().hasAttribute('data-route-waiting') || !skeleton().hidden) {
-  throw Error('首读未就绪时提前开始入场');
-}
+await wait(() => !route().hasAttribute('data-route-waiting') && !route().inert
+  && skeleton().hidden && heading('时间线') && text('正在读取时间线…'), '首读超时后未开放页面');
+window.setTimeout = schedule;
+if (!waitingAtDeadline) throw Error('首读未就绪时提前开始入场');
+if (!revealedAtDeadline) throw Error('到达入场等待上限后页面仍被遮挡');
+if (!status().hidden) throw Error('入场时过早显示后端忙');
+await wait(() => !status().hidden && /后端忙/.test(status().innerText), '首读没有等待提示');
+if (route().inert || !text('正在读取时间线…')) throw Error('等待提示阻塞了时间线');
 const initial = status().innerText;
 await sleep(1100);
 if (status().innerText === initial) throw Error('等待提示秒数没有递增');
