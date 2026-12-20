@@ -315,6 +315,16 @@ class LanguageConfig(BaseModel):
             order=236,
         ),
     ] = True
+    expression_clusters_enabled: Annotated[
+        bool,
+        meta_field(
+            "按表达方式簇召回",
+            "将相同使用情景的不同说法归为一簇。普通和向量召回时，每个相关簇随机取一条可用表达。"
+            "关闭后按单条召回。网页展示仍需逐条授权。",
+            "language",
+            order=236,
+        ),
+    ] = True
     cleanup_enabled: Annotated[
         bool,
         meta_field(

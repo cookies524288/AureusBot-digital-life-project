@@ -125,7 +125,7 @@ export function SelectedImportDialog({ chatId, close }: { chatId?: string; close
 export function ClusterGrantDialog({ entry, close }: { entry: Expression; close: () => void }) {
   const model = useClusterGrant(entry)
   const grant = model.grant.data
-  return <Dialog open title="表达簇展示授权" dismissible={!model.save.isPending} onOpenChange={close} actions={<>
+  return <Dialog open title="表达方式簇展示授权" dismissible={!model.save.isPending} onOpenChange={close} actions={<>
     <Button disabled={model.save.isPending} onClick={close}>关闭</Button>
     {grant?.granted && <Button loading={model.save.isPending} disabled={!model.password || model.grant.isFetching}
       onClick={() => model.save.mutate(null)}>撤回展示授权</Button>}
@@ -135,8 +135,8 @@ export function ClusterGrantDialog({ entry, close }: { entry: Expression; close:
     <Stack>
       <p>{entry.situation} · {entry.style}</p>
       {model.grant.isPending && <NoticeSurface>正在读取展示授权…</NoticeSurface>}
-      {grant?.enabled === false && <NoticeSurface>当前未接入表达簇展示授权。</NoticeSurface>}
-      {grant?.enabled && <NoticeSurface>{grant.granted ? '已允许在表达簇中展示。'
+      {grant?.enabled === false && <NoticeSurface>当前未接入表达方式簇展示授权。</NoticeSurface>}
+      {grant?.enabled && <NoticeSurface>{grant.granted ? '已允许在表达方式簇中展示。'
         : grant.version ? '当前未授权展示。' : '当前表达无法授权展示。'}</NoticeSurface>}
       {(grant?.version || grant?.granted) && <FormRow label="控制台密码"><Input type="password" autoComplete="current-password"
         disabled={model.save.isPending} value={model.password} onChange={event => model.setPassword(event.target.value)} /></FormRow>}

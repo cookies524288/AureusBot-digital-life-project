@@ -126,6 +126,7 @@ def _maybe_learn_language(self: Heartbeat) -> None:
             batch,
             conversation_key=learner.scope,
             kinds=(learner.kind,),
+            learner=learner,
             minimum=language_runner.MIN_LEARNING_MESSAGES,
             bot_names=self.bot_names(),
             expression_quality=(
@@ -137,6 +138,7 @@ def _maybe_learn_language(self: Heartbeat) -> None:
             ),
         )
 
+    learner.awaiting_meaning = False
     learner.next_at = now + language_runner.LEARNING_COOLDOWN
     thought_slot.start(
         self,
@@ -162,7 +164,7 @@ def _finish_language_task(
     if task.cancelled():
         result = "已取消，样本保留"
     elif error is not None:
-        logger.error("语言学习任务失败（%s）；保留样本供重试。", type(error).__name__)
+        logger.error("语言学习任务失败（%s）。", type(error).__name__)
         result = "失败，样本保留"
     elif task.result() is True:
         learner.pending.discard(batch)
@@ -172,6 +174,9 @@ def _finish_language_task(
         result = "有效样本不足" + ("，保留待学样本" if len(learner.pending) else "")
     else:
         result = "未完成，样本保留"
+    if learner.awaiting_meaning:
+        learner.pending.discard(batch)
+        result = "候选已提取，释义未完成，等待新证据"
     if self._language_learners.get((learner.scope, learner.kind)) is not learner:
         result = "会话学习关闭，队列已清空"
     self._language_last_status[learner.kind] = result

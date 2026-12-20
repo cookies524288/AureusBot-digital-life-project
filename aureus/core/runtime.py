@@ -85,6 +85,7 @@ from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.language_runner import (
     learning_evidence_available,
     learning_evidence_current,
+    observed_original_current,
     previous_language_scope,
 )
 from aureus.heartbeat.maintainer_commands import accept_qq_command, match_command
@@ -479,8 +480,10 @@ def open_core(
                 learning_evidence_available, timeline, inbox_store
             )
             language.learning_evidence_current = learning_evidence_current
+            language.observed_original_current = partial(observed_original_current, timeline)
             language.learning_input_current = partial(
-                learning_evidence_current, robot_sender=people.is_robot_account
+                learning_evidence_current,
+                robot_sender=people.is_robot_account,
             )
         emoji_store = EmojiStore(
             paths.database_file,

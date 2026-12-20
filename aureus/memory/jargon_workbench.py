@@ -24,7 +24,12 @@ from aureus.memory.language_matching import (
     message_text,
     normalize,
 )
-from aureus.memory.language_online import EvidenceCheck, jargon_support
+from aureus.memory.language_online import (
+    EvidenceCheck,
+    ObservationCheck,
+    jargon_support,
+    observed_support,
+)
 from aureus.memory.learning_workbench_ids import (
     WorkbenchOrder,
     _page_parameters,
@@ -230,7 +235,10 @@ def _prepare_catalog(connection: Connection) -> None:
 
 
 def jargon_candidates(
-    connection: Connection, texts: Sequence[str], check: EvidenceCheck | None
+    connection: Connection,
+    texts: Sequence[str],
+    check: EvidenceCheck | None,
+    observed: ObservationCheck | None = None,
 ) -> list[LanguageEntry]:
     """Load only fields used in ranking and rendering matching, available terms."""
     messages = [normalize(message_text(text)) for text in texts]
@@ -247,11 +255,14 @@ def jargon_candidates(
         _REFERENCE,
         {"import_table": JARGON_TABLE, "minimum_evidence": MIN_JARGON_EVIDENCE, "removed": False},
     )
-    return _available_entries(connection, rows, check)
+    return _available_entries(connection, rows, check, observed)
 
 
 def selected_jargon_current(
-    connection: Connection, selected: Sequence[LanguageEntry], check: EvidenceCheck | None
+    connection: Connection,
+    selected: Sequence[LanguageEntry],
+    check: EvidenceCheck | None,
+    observed: ObservationCheck | None = None,
 ) -> bool:
     """Check each exact displayed term and meaning, independently of later ranking."""
     expected = {(entry.entry_key, entry.text, entry.detail) for entry in selected}
@@ -265,17 +276,24 @@ def selected_jargon_current(
             **selected_parameters((entry.entry_key for entry in selected), JARGON_TABLE),
         },
     )
-    current = _available_entries(connection, rows, check)
+    current = _available_entries(connection, rows, check, observed)
     return expected == {(entry.entry_key, entry.text, entry.detail) for entry in current}
 
 
 def _available_entries(
-    connection: Connection, rows: Cursor, check: EvidenceCheck | None
+    connection: Connection,
+    rows: Cursor,
+    check: EvidenceCheck | None,
+    observed: ObservationCheck | None,
 ) -> list[LanguageEntry]:
     entries = []
     for row in rows:
         key = row["entry_key"]
         count = row["count"]
+        if key.startswith('["observed",') and observed:
+            count = observed_support(connection, key, observed)
+            if count < MIN_JARGON_EVIDENCE:
+                continue
         if key.startswith("online:"):
             count, supported = jargon_support(connection, int(key[7:]), check)
             if not supported and not row["edited"]:

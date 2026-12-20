@@ -479,6 +479,7 @@ class ConversationRecall:
     ) -> str:
         if self._capabilities._language is None or not self._can_recall_language():
             return ""
+        local_groups: dict[LanguageEntry, str] = {}
         if self._capabilities.expression_recall is not None:
             vector_reference = await self._capabilities.expression_recall.reference(
                 plan,
@@ -486,6 +487,7 @@ class ConversationRecall:
                 recheck=lambda: self._require_current_recall(job, recall),
                 selected_keys=selected_keys,
                 selected_entries=recall.expressions,
+                local_groups=local_groups,
                 context_hint="\n".join(
                     entry.text
                     for entry in self._feedback._recent_monologues(plan, job.session_scope)
@@ -504,6 +506,8 @@ class ConversationRecall:
                 intent,
                 plan.expression_avoid,
                 speaker_key(job.messages[-1]),
+                clustered=self._language_config.expression_clusters_enabled,
+                local_groups=local_groups,
                 conversation_key=job.language_scope_key,
                 selected_keys=selected_keys,
                 selected_entries=recall.expressions,

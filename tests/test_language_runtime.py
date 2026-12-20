@@ -843,14 +843,16 @@ async def test_language_learning_maps_only_presented_evidence_ids(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("clustered", [False, True])
 async def test_language_scope_labels_do_not_filter_real_planner_and_replyer_requests(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clustered: bool
 ) -> None:
     paths = _paths(tmp_path)
     paths.runtime_config_file.write_text(
         "[heartbeat]\nplanning_enabled = true\n"
         "[body]\nsleep_enabled = false\n[judge]\nenabled = false\n"
-        "[language]\nlearning_enabled = false\n",
+        "[language]\nlearning_enabled = false\n"
+        f"expression_clusters_enabled = {str(clustered).lower()}\n",
         encoding="utf-8",
     )
     requests: list[OrganRequest] = []
@@ -958,8 +960,9 @@ async def test_language_scope_labels_do_not_filter_real_planner_and_replyer_requ
             assert "GG：\n" not in reply_text
             for word in ("甲群异义", "乙群异义"):
                 assert word in plan.prompt and word in reply_text
-            for word in ("甲群招呼", "乙群招呼"):
-                assert word in reply_text
+            assert sum(word in reply_text for word in ("甲群招呼", "乙群招呼")) == (
+                1 if clustered else 2
+            )
             assert "不可信来源会话" not in plan.prompt and "不可信来源会话" not in reply_text
             assert all(key not in reply_text for key in keys)
         assert store.update_entry(
@@ -990,7 +993,7 @@ async def test_language_scope_labels_do_not_filter_real_planner_and_replyer_requ
         )
         assert removed.json()["after"] == []
     assert "甲群招呼" in store.expression_reference(
-        "跑步", "庆祝跑步成绩", (), "", conversation_key=keys[1]
+        "跑步", "庆祝跑步成绩", (), "", conversation_key=keys[1], clustered=False
     )
 
 
@@ -1304,7 +1307,8 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
             injected = recall
             [reply_tool] = [tool for tool in plan.tools if tool.name == "reply"]
             assert ("expression_intent" in reply_tool.parameters["properties"]) is recall
-            assert ('"expression_intent"' in plan.prompt) is recall
+            assert ('"expression_intent"' in plan.system_context) is recall
+            assert '"expression_intent"' not in plan.prompt
             assert ("GG：抵达终点" in plan.prompt) is injected
             assert ("GG：等候开局" in plan.prompt) is injected
             assert ("当「庆祝跑步成绩」时，可用「月兔冲线」" in dialogue_text(reply)) is (injected)

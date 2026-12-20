@@ -560,7 +560,10 @@ class LanguageWorkbenchStore(LanguageSqlStore):
         with write_transaction(self._path, operation="memory.language.set_removed") as connection:
             if allowed is not None and not allowed():
                 return False
-            if not set(keys) <= {entry.entry_key for entry in self._read_entries(connection, kind)}:
+            if not set(keys) <= {
+                entry.entry_key
+                for entry in self._read_entries(connection, kind, include_disabled=True)
+            }:
                 return False
             statement = (
                 "INSERT OR IGNORE INTO language_removed VALUES (?)"
@@ -618,7 +621,7 @@ class LanguageWorkbenchStore(LanguageSqlStore):
         with write_transaction(
             self._path, operation="memory.language.review_expressions"
         ) as connection:
-            entries = self._read_entries(connection, LanguageKind.EXPRESSION)
+            entries = self._read_entries(connection, LanguageKind.EXPRESSION, include_disabled=True)
             if not targets <= {entry.entry_key for entry in entries}:
                 return 0
             timestamp = recorded_at.isoformat()

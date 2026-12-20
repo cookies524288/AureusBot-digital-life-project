@@ -209,6 +209,11 @@ def attachment_placeholders(perception: Perception) -> list[str]:
     ]
 
 
+def has_embedded_quotation(text: str) -> bool:
+    """Legacy records without component boundaries cannot attribute these excerpts."""
+    return any(marker in text for marker in _SHARED_MARKERS)
+
+
 def authored_text(perception: Perception) -> str:
     """Keep original text runs separate across embedded QQ material (D419)."""
     if perception.channel != "qq":
@@ -217,7 +222,7 @@ def authored_text(perception: Perception) -> str:
         if (
             perception.content == " ".join(attachment_placeholders(perception))
             or perception.content == " ".join(legacy_attachment_placeholders(perception))
-            or any(marker in perception.content for marker in _SHARED_MARKERS)
+            or has_embedded_quotation(perception.content)
         ):
             return ""
         return perception.content
@@ -610,10 +615,15 @@ class InboxQueries:
     def get_message_by_id(self, identifier: int) -> InboxMessage | None:
         """按收件箱原件编号读取单条消息。"""
         with read_only_connection(self._path) as database:
-            row = database.execute(
-                f"{_MESSAGES} WHERE m.id = ? AND m.direction IN ('incoming', 'outgoing')",
-                (identifier,),
-            ).fetchone()
+            return self.read_original(database, identifier)
+
+    @staticmethod
+    def read_original(connection: Connection, identifier: int) -> InboxMessage | None:
+        """Resolve a stored original even when the channel itself is currently off."""
+        row = connection.execute(
+            f"{_MESSAGES} WHERE m.id = ? AND m.direction IN ('incoming', 'outgoing')",
+            (identifier,),
+        ).fetchone()
         return _message(row) if row is not None else None
 
     def get_messages_by_ids(
