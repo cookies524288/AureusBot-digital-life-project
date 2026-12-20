@@ -81,6 +81,7 @@ from aureus.organs import (
     join_prompt,
 )
 from aureus.people import Person
+from aureus.people.social_ledger import SocialEdge, TopicThread
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -131,6 +132,8 @@ class _ReplyProfile:
 class _RoundRecall:
     """Track sources that need revalidation throughout the conversation turn."""
 
+    social_threads: list[TopicThread] = field(default_factory=list, repr=False)
+    social_hint: tuple[str, SocialEdge] | None = field(default=None, repr=False)
     reply_profile: _ReplyProfile | None = field(default=None, repr=False)
     automatic: _Recall | None = None
     heuristic: HeuristicRecallResult | None = None
@@ -193,9 +196,19 @@ class _RoundRecall:
         history_ids = self.history_ids.copy()
         if previous:
             history_ids.update(previous.history_ids)
-        if not (retained or jargon or self.expressions or history_ids or self.reply_profile):
+        if not (
+            retained
+            or jargon
+            or self.expressions
+            or history_ids
+            or self.reply_profile
+            or self.social_threads
+            or self.social_hint
+        ):
             return None
         return _RoundRecall(
+            social_threads=self.social_threads.copy(),
+            social_hint=self.social_hint,
             reply_profile=self.reply_profile,
             retained=retained,
             jargon=jargon,
@@ -421,6 +434,7 @@ class _ReplyJob:
     planner_emotion_context: str = ""
     replyer_emotion_context: str = ""
     social_context: str = ""
+    social_threads: tuple[TopicThread, ...] = ()
     session_context: str = ""
     session_scope: str = ""
     scoped_thought_context: bool = False

@@ -566,6 +566,11 @@ class ConversationPlanning:
                 key.language_scope_key(),
                 self._affinity,
                 self._clock.now(),
+                recall.social_threads,
+            )
+        else:
+            recall.social_threads.extend(
+                t for t in job.social_threads if t not in recall.social_threads
             )
         page_text = ""
         if job.viewport_page is not None and job.viewport_render is not None:

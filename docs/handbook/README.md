@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Trace relationship evidence and reply timing | [Behavior](behavior.md#incoming-messages-and-delivery) | `SocialLedger.note_interaction`, `SocialLedger.tone_edge`, `SocialObserver`, `reply_social_context` |
 | Check person profile freshness and attribution | [Behavior](behavior.md#incoming-messages-and-delivery) | `ProfileRefresh.visible`, `profile_refresh.pending`, `MemoryHit.first_person`, `reply_people_history` |
 | Change the shared frame, desktop title bar or maximized bounds, restore the tray window or rebuild the Windows launcher | [Shared console](frontend.md#pages-and-routing) · [Windows host](backend.md#web-and-observability) · [Build](frontend.md#verification-and-release) | `--console-frame`, `--mat-nav-bg`, `DesktopTitleBar`, `DesktopBridge`, `connectDesktop`, `SourceLicenseDialog`, `folder`, `minimize`, `maximize`, `restore`, `DesktopWindow`, `DesktopRuntime`, `LauncherWindow`, `build-launcher.ps1` |
 | Inspect prompt-cache prefix stability, breakpoints, and dynamic ordering | [Backend · Runtime and Extensions](backend.md#runtime-and-extensions) · [Behavior](behavior.md#incoming-messages-and-delivery) | `OrganRequest.system_suffix`, `prompt_cache_key`, `tools_tag`, `build_plan_static_instructions`, `FocusMemory.tiered_context`, `reply_review_sentinel` |

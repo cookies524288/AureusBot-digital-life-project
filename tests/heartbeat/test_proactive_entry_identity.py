@@ -809,8 +809,14 @@ async def test_h02_3_mid_settlement_rebind_blocks_remaining_writes(tmp_path: Pat
     new_contact = env.people.meet("qq", "300005", "中途改绑者")
     original_note = env.social.note_interaction
 
-    async def note_then_rebind(person_id: int, *, outbound: bool) -> None:
-        await original_note(person_id, outbound=outbound)
+    async def note_then_rebind(
+        person_id: int,
+        *,
+        outbound: bool,
+        at: datetime | None = None,
+        inbox_order: int | None = None,
+    ) -> None:
+        await original_note(person_id, outbound=outbound, at=at, inbox_order=inbox_order)
         _rebind_account(env, "qq", OWNER_QQ, new_contact.id)
 
     env.social.note_interaction = note_then_rebind  # type: ignore[method-assign]

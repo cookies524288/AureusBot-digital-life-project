@@ -12,6 +12,7 @@ from sqlite3 import Connection
 from aureus.common import Clock
 from aureus.heartbeat.conversation_round import _profile_speaker
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, record_source_kind
+from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planning import first_json_object
@@ -87,6 +88,8 @@ class SocialObserver:
     ) -> None:
         self.ledger, self.clock, self._call = ledger, clock, call
         self._inbox, self._people = inbox, people
+        if inbox is not None and people is not None:
+            ledger.inbox_authors = self._inbox_authors
         self._groups: dict[ConversationKey, GroupBatch] = {}
         self._private: dict[ConversationKey, list[SocialMessage]] = {}
         self._task: asyncio.Task[None] | None = None
@@ -168,6 +171,27 @@ class SocialObserver:
         if self._task is not None:
             await asyncio.gather(self._task, return_exceptions=True)
 
+    def _inbox_authors(self, conn: Connection, ids: Sequence[int], scope: str) -> dict[int, int]:
+        """Validate durable social evidence independently of the working context clear."""
+        if self._inbox is None or self._people is None:
+            return {}
+        rows = self._inbox.get_messages_by_ids(ids, connection=conn, include_archived=True)
+        verified = {}
+        for identifier, row in rows.items():
+            key = row.conversation
+            if row.direction not in ("incoming", "archived") or key.language_scope_key() != scope:
+                continue
+            person = self._people.find(key.platform, row.perception.sender_id, connection=conn)
+            if (
+                person is not None
+                and authored_text(row.perception).strip()
+                and verified_social_speaker(
+                    inbox_message_to_record(row, person=person), key, person
+                )
+            ):
+                verified[identifier] = person.id
+        return verified
+
     def _current(
         self, key: ConversationKey, messages: Sequence[SocialMessage], conn: Connection
     ) -> list[SocialMessage]:
@@ -187,9 +211,12 @@ class SocialObserver:
             ):
                 continue
             person = self._people.find(key.platform, row.perception.sender_id, connection=conn)
-            record = inbox_message_to_record(row, person=person)
+            record = inbox_message_to_record(row, person=person).model_copy(
+                update={"content": authored_text(row.perception)}
+            )
             if (
                 person is not None
+                and record.content.strip()
                 and verified_social_speaker(record, key, person)
                 and SocialMessage.from_record(person.id, record) == message
             ):
@@ -224,7 +251,11 @@ class SocialObserver:
             return
 
         def current(conn: Connection) -> bool:
-            return allows(key) and len(self._current(key, messages, conn)) == len(messages)
+            return (
+                allows(key)
+                and len(self._current(key, messages, conn)) == len(messages)
+                and self.ledger.threads_current(conn, tuple(threads.values()))
+            )
 
         people = {message.person_id for message in messages}
         threads = {i: item for i, item in threads.items() if item.person_id in people}
@@ -290,10 +321,11 @@ class SocialObserver:
                 and type(thread_id) is int
                 and (item := threads.get(thread_id))
                 and item.person_id == evidence.person_id
-            ):
-                await self.ledger.close_thread(
+                and await self.ledger.close_thread(
                     item.person_id, item.id, fulfilled=True, source_scope=scope, current=current
                 )
+            ):
+                threads.pop(item.id)
         if key.kind != "group":
             return
         for row in _rows(result.get("edges")):
