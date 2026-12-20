@@ -105,3 +105,15 @@ describe('私聊历史查询和分页权限', () => {
     expect(client.getQueryData<ChatHistory>(chatHistoryKey)?.entries.map(entry => entry.id)).toEqual([10]);
   });
 });
+
+
+test.each([false, true])('恢复聊天遵循服务端增量模式 %s，用户消息和回执只显示一次', async enabled => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({must_change_password: false, incremental_updates: enabled}))
+    .mockResolvedValueOnce(Response.json([record(10), record(11, 'user'), record(12)]));
+  vi.stubGlobal('fetch', fetch);
+  await refreshAuth();
+  const result = await recoverHistory(history(10), signal());
+  expect(result.entries.map(item => item.id)).toEqual([10, 11, 12]);
+  expect(fetch.mock.calls[1][0].includes('since_id=10')).toBe(enabled);
+});

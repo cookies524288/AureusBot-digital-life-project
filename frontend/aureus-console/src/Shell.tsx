@@ -2,7 +2,7 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
-import { logout, refreshAuth, shutdown, useAuth } from './lib/auth'
+import { logout, refreshAuth, refreshBotPronoun, shutdown, useAuth } from './lib/auth'
 import { openTerminal, restartConsole } from './lib/console-actions'
 import { ConsoleLiveContext, createConsoleLive, type ConsoleLive } from './lib/console-live'
 import { desktopBridge } from './lib/desktop'
@@ -10,7 +10,7 @@ import { createLiveQueryUpdates } from './lib/live-query'
 import { queryClient } from './lib/query'
 import { openStartupShell } from './lib/startup'
 import { currentTheme, initializeTheme, subscribeTheme, toggleTheme } from './lib/theme'
-import { refreshThemePack, reportThemePackReadFailure, THEME_PACK_QUERY_KEY, themePackMessage, useThemePackState } from './lib/theme-pack'
+import { refreshThemePack, reportThemePackReadFailure, themePackMessage, useThemePackState } from './lib/theme-pack'
 import { getWaitMessage, hasInitialReads, runActiveRequest, subscribeInitialReads, subscribeWait } from './lib/wait'
 import type { LiveStatus } from './lib/ws'
 import { ToastHost } from './notices/ToastHost'
@@ -63,9 +63,11 @@ function LiveConnectionBridge({ liveSession }: { liveSession: ReturnType<typeof 
       onEvent(event) {
         updates.onEvent(event)
         const data = event.data as { section?: string } | null
-        if (event.topic === 'console' && data?.section === 'theme-packs') {
+        if (event.topic === 'resync' || (event.topic === 'console' && data?.section === 'theme-packs')) {
           void refreshThemePack().catch(reportThemePackReadFailure)
-          void queryClient.invalidateQueries({ queryKey: THEME_PACK_QUERY_KEY })
+        }
+        if (event.topic === 'resync' || (event.topic === 'console' && data?.section === 'persona')) {
+          void refreshBotPronoun().catch(() => pushToast('暂时无法更新称呼。', 'error'))
         }
       },
       onPasswordRequired: () => { void refreshAuth() },

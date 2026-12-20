@@ -821,3 +821,22 @@ def test_invalid_new_model_fields_are_rejected_without_writing(
     assert response.status_code == 422
     assert expected in response.json()["detail"]
     assert rig.paths.models_config_file.read_bytes() == ORIGINAL.encode("utf-8")
+
+
+def test_delayed_model_put_cannot_replace_new_binding(rig: ConfigRig) -> None:
+    base = saved_config(rig)
+    other = rig.client.get("/api/models").json()["config"]
+    other["organs"]["replyer"]["models"] = ["second"]
+    assert rig.client.put("/api/models", json={"config": other, "expected_config": base}).is_success
+    newer = rig.client.get("/api/models").json()["config"]
+    stale = base | {"organs": {"replyer": base["organs"]["replyer"] | {"temperature": 0.4}}}
+    assert (
+        rig.client.put("/api/models", json={"config": stale, "expected_config": base}).status_code
+        == 409
+    )
+    assert rig.client.get("/api/models").json()["config"] == newer
+    fresh = newer | {"organs": {"replyer": newer["organs"]["replyer"] | {"temperature": 0.4}}}
+    assert rig.client.put(
+        "/api/models", json={"config": fresh, "expected_config": newer}
+    ).is_success
+    assert rig.client.get("/api/models").json()["config"] == fresh

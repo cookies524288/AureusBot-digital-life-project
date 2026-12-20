@@ -353,6 +353,13 @@ def register_config_routes(
             submitted = validate_models_config(raw, "提交的模型配置")
             async with service.write_lock:
                 _, current = await asyncio.to_thread(service.read_models)
+                # Compare under the same write lock that covers validation and replacement.
+                if "expected_config" in body:
+                    expected = body["expected_config"]
+                    if expected != models_for_editing(current) or list(expected["organs"]) != list(
+                        current.organs
+                    ):
+                        raise HTTPException(409, "模型配置已被修改，请核对最新配置后再保存。")
                 submitted = submitted.model_copy(update={"config_version": current.config_version})
                 rename = _model_rename(body, current, submitted)
                 removed = set(current.organs) - set(submitted.organs)

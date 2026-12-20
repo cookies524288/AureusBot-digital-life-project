@@ -35,7 +35,7 @@ export default function ChatPage() {
   const channel = useChatChannel();
   const state = useSyncExternalStore(channel.subscribe, channel.getSnapshot);
   const history = useChatHistory(channel, state.revision);
-  const typing = useChatTyping(state.connected && !history.denied, state.typing);
+  const typing = useChatTyping(state.connected && !history.denied, state.typing, state.typingRevision);
   const pronoun = useBotPronoun();
   const text = useRef<HTMLTextAreaElement>(null);
   const readingOlder = history.data?.readingOlder ?? false;

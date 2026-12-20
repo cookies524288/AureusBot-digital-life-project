@@ -30,7 +30,6 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const media = inboxMediaSession
   const [settingsId, setSettingsId] = useState<string | null>(null)
   const [showSpace, setShowSpace] = useState(false)
-  const space = useQuery({ ...qzoneStatusOptions, enabled: showSpace })
   const catalog = isAccessDenied(query.error) ? undefined : query.data
   const settings = catalog?.conversations.find(entry => conversationId(entry) === settingsId)
   useInitialReadWait(query.isFetching, catalog !== undefined)
@@ -49,6 +48,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
   const selectedId = selected ? conversationId(selected) : null
   const missingSelection = chosen !== null && !selected && (catalog !== undefined || isAccessDenied(query.error))
   const showing = missingSelection ? 'desktop' : view
+  const space = useQuery({ ...qzoneStatusOptions, enabled: showSpace && showing === 'desktop' && !!catalog })
 
   useEffect(() => { if (isAccessDenied(query.error)) media.clear() }, [media, query.error])
   useEffect(() => { if (!settings) setSettingsId(null) }, [settings])
@@ -166,7 +166,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
         <h2>QQ 空间状态</h2>
         {space.isPending && <p role="status">正在读取 QQ 空间状态…</p>}
         {space.error && <p role="alert">{queryErrorMessage(space.error)}</p>}
-        {space.data && <QzoneStatusPanel status={space.data} />}
+        {space.data && !space.error && <QzoneStatusPanel status={space.data} />}
       </Panel>}
     </>}
     {catalog && showing !== 'desktop' && !groups.length && <p role="status">{showing === 'qq' && !catalog.enabled

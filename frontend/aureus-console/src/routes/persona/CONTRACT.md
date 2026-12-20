@@ -8,7 +8,7 @@
 
 ## Open Design or Wiring Acceptance
 
-- Concurrency continues to overwrite on save per D63. Do not add a version-conflict protocol or change post-write identity cleanup. Within the session, readback synchronizes `bot_pronoun` without changing session or clearing other-page caches. After switching sessions, late save receipts must not update old drafts, show old success notices, or trigger extra reads.
+- Text saves keep the D63 overwrite policy. Lock edits send the displayed baseline as `expected_locks` so untouched fields keep concurrent changes. Effective lock changes notify other clients without creating text history. Within the session, readback synchronizes `bot_pronoun` without changing session or clearing other-page caches. After switching sessions, late save receipts must not update old drafts, show old success notices, or trigger extra reads.
 
 ## Synthetic Acceptance
 

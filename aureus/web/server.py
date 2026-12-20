@@ -266,12 +266,20 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     def publish_timeline_event(record: TimelineRecord) -> None:
         """发布最小游标；聊天回执有独立的前一条序号，不能用全局序号判断遗漏。"""
         nonlocal last_chat_delivery
+        if not context.flags.incremental_updates_enabled:
+            # Ordinary reads still need a wakeup in other tabs. Do not send cursors.
+            live.publish(LiveEvent(TOPIC_TIMELINE, {"event_type": record.event_type}))
+            if record.visibility is VisibilityScope.USER_ONLY and (
+                record.event_type == EVENT_REPLY_DELIVERED
+                or (
+                    record.event_type == EVENT_MESSAGE
+                    and INTERNAL_REPLY_RECORD not in record.metadata
+                )
+            ):
+                live.publish(LiveEvent(TOPIC_CHAT))
+            return
         live.publish(LiveEvent(TOPIC_TIMELINE, {"id": record.id, "event_type": record.event_type}))
-        if (
-            context.flags.incremental_updates_enabled
-            and record.event_type == EVENT_REPLY_DELIVERED
-            and record.metadata.get("channel") == "qq"
-        ):
+        if record.event_type == EVENT_REPLY_DELIVERED and record.metadata.get("channel") == "qq":
             fields = {
                 "platform": "qq",
                 "account_id": record.metadata.get("account_id"),
@@ -282,8 +290,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             if all(fields[name] for name in ("account_id", "kind", "recipient_id")):
                 live.publish(LiveEvent(TOPIC_INBOX, {"conversation": fields}))
         if (
-            context.flags.incremental_updates_enabled
-            and record.event_type == EVENT_REPLY_DELIVERED
+            record.event_type == EVENT_REPLY_DELIVERED
             and record.visibility is VisibilityScope.USER_ONLY
         ):
             previous = last_chat_delivery
@@ -295,8 +302,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
                 )
             )
         if (
-            context.flags.incremental_updates_enabled
-            and record.event_type == EVENT_MESSAGE
+            record.event_type == EVENT_MESSAGE
             and record.visibility is VisibilityScope.USER_ONLY
             and INTERNAL_REPLY_RECORD not in record.metadata
         ):
@@ -395,6 +401,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             return state
         active = config_files.runtime.qzone if config_files is not None else QzoneConfig()
         return {
+            "available": False,
             "enabled": active.enabled,
             "connected": False,
             "post_enabled": active.post_enabled,
@@ -412,7 +419,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         return (
             await bridge.run(qq_status, name="qq.status")
             if qq_status is not None
-            else {"enabled": False, "connected": False, "last_error": None}
+            else {"available": False, "enabled": False, "connected": False, "last_error": None}
         )
 
     if request_shutdown is not None:

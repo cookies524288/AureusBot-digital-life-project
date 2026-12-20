@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiData, jsonPost } from '../../lib/api'
 import { typedGet, typedPost, typedPut } from '../../lib/typed-api'
 import { getAuth, requestPasswordChange } from '../../lib/auth'
-import { queryKeys } from '../../lib/query'
+import { queryKeys, platformStatusRefresh, platformStatusSignal } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
@@ -78,8 +78,8 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   const [located, setLocated] = useState<string>()
   const appliedFocus = useRef<string>(undefined)
   const [font, setFont] = useState(currentFont)
-  const status = useQuery({ queryKey: ['config', 'qq-status'], enabled: selected === 'qq' && !!data,
-    queryFn: ({ signal }) => apiData<{ enabled: boolean; connected: boolean; last_error: string | null }>('/api/qq/status', { signal }) })
+  const status = useQuery({ ...platformStatusRefresh, queryKey: queryKeys.qqStatus, enabled: selected === 'qq' && !!data,
+    queryFn: ({ signal }) => apiData<{ available?: boolean; enabled: boolean; connected: boolean; last_error: string | null }>('/api/qq/status', { signal: platformStatusSignal(signal) }) })
   const session = useQuery({ queryKey: ['config', 'qq-session'], enabled: selected === 'qq' && !!data,
     queryFn: ({ signal }) => typedGet('/api/status', { signal }) })
   const challenge = useQuery<Challenge | null>({ queryKey: challengeKey, queryFn: () => null, enabled: false, staleTime: Infinity }).data
@@ -198,7 +198,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
   function invalidateRelated() {
     void client.invalidateQueries({ queryKey: queryKeys.overview })
     void client.invalidateQueries({ queryKey: queryKeys.inbox })
-    void client.invalidateQueries({ queryKey: ['config', 'qq-status'] })
+    void client.invalidateQueries({ queryKey: queryKeys.qqStatus })
     void client.invalidateQueries({ queryKey: queryKeys.people })
     void client.invalidateQueries({ queryKey: queryKeys.persona })
   }
@@ -479,7 +479,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
                 </div>
                 {selected === 'qq' ? <>
                   <section className="cfg-qq-summary" aria-label="QQ 通道状态"><h4>通道状态</h4>
-                    <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && !status.error
+                    <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && status.data.available !== false && !status.error
                       ? status.data.connected ? '已连接' : status.data.enabled ? '未连接' : '未开启' : '未提供实时信息'}</p>
                     <p>机器人账号：{qqConfig?.account_id ? `••••${String(qqConfig.account_id).slice(-4)}` : '未配置'} · 配置允许群：
                       {qqConfig?.allowed_group_id ? `••••${String(qqConfig.allowed_group_id).slice(-4)}` : '未限定群号'}</p>
@@ -551,7 +551,7 @@ export default function RuntimeSettings({ onBack, focusField }: { onBack?: () =>
       </aside>
       <div className="qq-settings-detail-column">
       {selected === 'qq' && <section className="qq-settings-status" aria-label="QQ 通道状态"><h2>通道状态</h2>
-        <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && !status.error
+        <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && status.data.available !== false && !status.error
           ? status.data.connected ? '已连接' : status.data.enabled ? '未连接' : '未开启' : '未提供实时信息'}</p>
         <p>机器人账号：{qqConfig?.account_id ? `••••${String(qqConfig.account_id).slice(-4)}` : '未配置'} · 配置允许群：
           {qqConfig?.allowed_group_id ? `••••${String(qqConfig.allowed_group_id).slice(-4)}` : '未限定群号'}</p>
