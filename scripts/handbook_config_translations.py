@@ -744,18 +744,31 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "language.cleanup_enabled.title": "Periodic Learning-Entry Cleanup",
     "language.cleanup_enabled.hint": (
-        "Merge duplicate expressions and slang, and deactivate entries without definitions that "
-        "have never been used as reply context; entries are retained and can be restored."
+        "By default, merge only verified duplicates with identical wording and usage or "
+        "meaning. Keep originals available for restoration. Report similar expressions, "
+        "persona mismatches and unused entries for review."
     ),
     "language.cleanup_interval_hours.title": "Learning Cleanup Interval (Hours)",
     "language.cleanup_interval_hours.hint": (
-        "Interval for background checks of duplicate and unused learning entries; restored "
-        "entries are protected for at least one day."
+        "Wait this many hours before the next idle maintenance run. The interval survives "
+        "restarts. Restored entries are protected for at least one day."
     ),
     "language.cleanup_batch_limit.title": "Learning Cleanup Batch Limit",
     "language.cleanup_batch_limit.hint": (
-        "Maximum number of entries deactivated per maintenance run, shared by expressions and "
-        "slang; remaining entries are handled in later batches."
+        "Limit exact merges across expressions and jargon per run. The same limit applies "
+        "separately to each category during rotating reviews."
+    ),
+    "language.curation_mode.title": "Learning Maintenance Mode",
+    "language.curation_mode.hint": (
+        "Use exact to merge only exact duplicates automatically. Use report for suggestions "
+        "without vocabulary changes. Use apply to allow similar-expression merges, persona "
+        "filtering, jargon verification and emoji maintenance."
+    ),
+    "language.expression_clusters_enabled.title": "Recall by Expression Cluster (表达方式簇)",
+    "language.expression_clusters_enabled.hint": (
+        "Group expressions by situation. Ordinary and vector recall each draw one eligible "
+        "expression at random per relevant cluster. Turn off to select individual expressions. "
+        "Web display still requires permission for each entry."
     ),
     "language.expression_quality_enabled.title": "Independent Expression Quality Check",
     "language.expression_quality_enabled.hint": (
@@ -793,7 +806,8 @@ TRANSLATIONS: dict[str, str] = {
     "memory.consolidation_enabled.hint": (
         "Consolidate pending memories when idle. Nighttime checks run normally. "
         "Daytime checks wait one hour after each successful batch, even across restarts. "
-        "Disabling sleep uses the daytime rules."
+        "Disabling sleep uses the daytime rules. Turning off consolidation stops new batches "
+        "and keeps existing valid facts and summaries eligible for recall."
     ),
     "memory.consolidation_batch.title": "Memory-Consolidation Batch Size",
     "memory.consolidation_batch.hint": (
@@ -803,8 +817,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "memory.consolidation_extract_enabled.title": "Extract Memory Insights During Consolidation",
     "memory.consolidation_extract_enabled.hint": (
-        "Whether to use the summarizer organ to extract facts or relationships when background "
-        "memory consolidation is enabled."
+        "Use the summarizer organ to extract facts or relationships during background "
+        "consolidation. Turning off extraction keeps existing valid facts and summaries "
+        "eligible for recall."
     ),
     "memory.consolidation_half_life_days.title": "Base Memory Half-Life (Days)",
     "memory.consolidation_half_life_days.hint": (

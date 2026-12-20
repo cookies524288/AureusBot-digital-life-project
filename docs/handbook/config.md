@@ -638,8 +638,8 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 |---|---|---|---|---|---|
 | `memory.auto_correction_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `memory.consolidation_batch` | `integer` | `64` | minimum=1, maximum=500 | Editable / Restart | Memory-Consolidation Batch Size Maximum number of candidate records per background consolidation batch. After an hour without new messages, a shorter conversation batch is eligible for consolidation. Other sources require a full batch. |
-| `memory.consolidation_enabled` | `boolean` | `true` | — | Editable / Restart | Background Memory Consolidation Consolidate pending memories when idle. Nighttime checks run normally. Daytime checks wait one hour after each successful batch, even across restarts. Disabling sleep uses the daytime rules. |
-| `memory.consolidation_extract_enabled` | `boolean` | `true` | — | Editable / Restart | Extract Memory Insights During Consolidation Whether to use the summarizer organ to extract facts or relationships when background memory consolidation is enabled. |
+| `memory.consolidation_enabled` | `boolean` | `true` | — | Editable / Restart | Background Memory Consolidation Consolidate pending memories when idle. Nighttime checks run normally. Daytime checks wait one hour after each successful batch, even across restarts. Disabling sleep uses the daytime rules. Turning off consolidation stops new batches and keeps existing valid facts and summaries eligible for recall. |
+| `memory.consolidation_extract_enabled` | `boolean` | `true` | — | Editable / Restart | Extract Memory Insights During Consolidation Use the summarizer organ to extract facts or relationships during background consolidation. Turning off extraction keeps existing valid facts and summaries eligible for recall. |
 | `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | Editable / Restart | Base Memory Half-Life (Days) For a memory not yet recalled, its time weight halves every this many days. Lower-weight memories rank lower during retrieval. |
 | `memory.enabled` | `boolean` | `true` | — | Editable / Restart | Memory Index Whether to maintain a searchable index for memories. |
 | `memory.graph_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Relationship-graph retrieval Allow people and relationship evidence from the graph to be retrieved as reply context. |
@@ -675,17 +675,17 @@ Declared by [LanguageConfig](../../aureus/common/config_memory.py).
 
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
-| `language.cleanup_batch_limit` | `integer` | `200` | minimum=1, maximum=1000 | Editable / Restart | Learning Cleanup Batch Limit Maximum number of entries deactivated per maintenance run, shared by expressions and slang; remaining entries are handled in later batches. |
-| `language.cleanup_enabled` | `boolean` | `true` | — | Editable / Restart | Periodic Learning-Entry Cleanup Merge duplicate expressions and slang, and deactivate entries without definitions that have never been used as reply context; entries are retained and can be restored. |
-| `language.cleanup_interval_hours` | `integer` | `24` | minimum=1, maximum=168 | Editable / Restart | Learning Cleanup Interval (Hours) Interval for background checks of duplicate and unused learning entries; restored entries are protected for at least one day. |
+| `language.cleanup_batch_limit` | `integer` | `200` | minimum=1, maximum=1000 | Editable / Restart | Learning Cleanup Batch Limit Limit exact merges across expressions and jargon per run. The same limit applies separately to each category during rotating reviews. |
+| `language.cleanup_enabled` | `boolean` | `true` | — | Editable / Restart | Periodic Learning-Entry Cleanup By default, merge only verified duplicates with identical wording and usage or meaning. Keep originals available for restoration. Report similar expressions, persona mismatches and unused entries for review. |
+| `language.cleanup_interval_hours` | `integer` | `24` | minimum=1, maximum=168 | Editable / Restart | Learning Cleanup Interval (Hours) Wait this many hours before the next idle maintenance run. The interval survives restarts. Restored entries are protected for at least one day. |
 | `language.curation_emoji_similarity` | `number` | `0.95` | minimum=0.8, maximum=0.99 | Hidden / Restart | — |
 | `language.curation_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `language.curation_expression_similarity` | `number` | `0.92` | minimum=0.7, maximum=0.99 | Hidden / Restart | — |
 | `language.curation_jargon_recheck_days` | `integer` | `30` | minimum=7, maximum=365 | Hidden / Restart | — |
 | `language.curation_jargon_window_days` | `integer` | `14` | minimum=1, maximum=90 | Hidden / Restart | — |
-| `language.curation_mode` | `exact / report / apply` | `"exact"` | — | Editable / Restart | 学习整理方式 exact 仅自动合并完全重复项；report 仅生成建议；apply 允许额外执行相似表达合并、人设筛选、黑话复核和表情整理。 |
+| `language.curation_mode` | `exact / report / apply` | `"exact"` | — | Editable / Restart | Learning Maintenance Mode Use exact to merge only exact duplicates automatically. Use report for suggestions without vocabulary changes. Use apply to allow similar-expression merges, persona filtering, jargon verification and emoji maintenance. |
 | `language.curation_persona_mode` | `conservative / adapt` | `"conservative"` | — | Hidden / Restart | — |
-| `language.expression_clusters_enabled` | `boolean` | `true` | — | Editable / Restart | 按表达方式簇召回 将相同使用情景的不同说法归为一簇。普通和向量召回时，每个相关簇随机取一条可用表达。关闭后按单条召回。网页展示仍需逐条授权。 |
+| `language.expression_clusters_enabled` | `boolean` | `true` | — | Editable / Restart | Recall by Expression Cluster (表达方式簇) Group expressions by situation. Ordinary and vector recall each draw one eligible expression at random per relevant cluster. Turn off to select individual expressions. Web display still requires permission for each entry. |
 | `language.expression_quality_enabled` | `boolean` | `true` | — | Editable / Restart | Independent Expression Quality Check Enabled by default. The judge organ checks at most 10 extra expressions per batch, using the optional model budget. Unsuitable entries, failed checks, and budget-rejected entries are not stored; approved entries need no manual approval. |
 | `language.expression_rerank_dedup_similarity` | `number` | `0.85` | minimum=0.5, maximum=1.0 | Hidden / Restart | — |
 | `language.expression_rerank_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
