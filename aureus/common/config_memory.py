@@ -84,7 +84,7 @@ class IndexingConfig(BaseModel):
         int,
         meta_field(
             "每批索引条数",
-            "后台每批最多处理多少条表达、表情描述或图片，范围一到二百。",
+            "每批处理 1–200 个向量目标。表情标签和图片分批处理，知识索引还受自身上限约束。",
             "indexing",
             order=65,
         ),
@@ -94,7 +94,7 @@ class IndexingConfig(BaseModel):
         float,
         meta_field(
             "索引批次间隔（秒）",
-            "两批后台索引之间等待的秒数；零表示让出执行机会后继续。",
+            "批次间等待 0–3600 秒，切换索引类型也要等待。0 表示让出执行机会后继续。",
             "indexing",
             order=66,
         ),

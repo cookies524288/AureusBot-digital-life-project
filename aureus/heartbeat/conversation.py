@@ -44,6 +44,7 @@ from aureus.heartbeat.conversation_round import (
     recent_dialogue,
     with_mention_pull,
 )
+from aureus.heartbeat.emoji_image_cache import EmojiImageCache
 from aureus.heartbeat.emoji_match import EmojiImageMatcher
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.expression_recall import ExpressionRecall
@@ -173,6 +174,13 @@ class ConversationFlow:
             if config.qq_emoji_selection_enabled and emoji_store is not None
             else None
         )
+        self.emoji_image_cache: EmojiImageCache | None = self.emoji_selector
+        if (
+            self.emoji_image_cache is None
+            and emoji_store is not None
+            and config.qq_emoji_inbound_match_enabled
+        ):
+            self.emoji_image_cache = EmojiImageCache(emoji_store, call, clock, config)
         self.heuristic_prefetch = HeuristicRecallPrefetch(clock)
         self._capabilities = ConversationCapabilities(
             _language=language,

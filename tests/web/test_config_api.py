@@ -870,3 +870,40 @@ def test_reflection_controls_are_visible_validated_and_reloaded(rig: ConfigRig) 
     assert saved.status_code == 200 and saved.json()["restart_required"]
     config = load_runtime_config(rig.paths).heartbeat
     assert all(getattr(config, name) == value for name, value in changes.items())
+
+
+def test_sticker_weight_and_index_settings_reopen_together(rig: ConfigRig) -> None:
+    data = rig.client.get("/api/config").json()
+    fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
+    key = "qq_emoji_cooldown_seconds"
+    meta = fields[key]["x-aureus-meta"]
+    assert meta["effect"] == "restart" and fields[key]["default"] == 180.0
+    assert "跨会话" in meta["hint"] and "仍可选中" in meta["hint"]
+    assert "最短间隔" not in meta["hint"]
+    values = {
+        "heartbeat": {
+            key: 0.0,
+            "qq_emoji_inbound_match_enabled": True,
+            "qq_emoji_selection_enabled": False,
+            "qq_emoji_image_similarity_enabled": False,
+        },
+        "indexing": {"auto_build_enabled": True, "batch_size": 1, "interval_seconds": 0.0},
+    }
+    saved = rig.client.put("/api/config", json={"changes": values})
+    assert saved.status_code == 200 and saved.json()["restart_required"]
+    path = rig.paths.runtime_config_file
+    before = path.read_bytes()
+    for bad in (
+        {"heartbeat": {key: 86401}},
+        {"indexing": {"batch_size": 0}},
+        {"indexing": {"interval_seconds": -1}},
+    ):
+        assert rig.client.put("/api/config", json={"changes": bad}).status_code == 422
+        assert path.read_bytes() == before
+    loaded = load_runtime_config(rig.paths)
+    viewed = rig.client.get("/api/config").json()["config"]
+    for section, expected in values.items():
+        for name, value in expected.items():
+            assert getattr(getattr(loaded, section), name) == viewed[section][name] == value
+    assert loaded.heartbeat.qq_emoji_followup_cooldown_seconds == 60.0
+    assert loaded.heartbeat.effective_qq_emoji_duel_cooldown_seconds == 180.0

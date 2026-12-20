@@ -998,7 +998,6 @@ class Heartbeat:
     _index_builders = heartbeat_indexing._index_builders
     _image_backfill_available = heartbeat_indexing._image_backfill_available
     _build_expression_batch = heartbeat_indexing._build_expression_batch
-    _build_emoji_batch = heartbeat_indexing._build_emoji_batch
     _build_image_batch = heartbeat_indexing._build_image_batch
     _build_indexes = heartbeat_indexing._build_indexes
     _indexing_allowed = heartbeat_indexing._indexing_allowed
