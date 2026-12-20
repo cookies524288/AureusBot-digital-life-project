@@ -8,7 +8,7 @@
 - The title links to `/memory`. All six destinations remain reachable directly from each page. Text is current on both directory URLs. The direct text URL focuses the search field on entry.
 - The initial view reads the recallable directory once. Each page holds up to 12 records. Resizing the viewport changes the reading area without changing the query or page. Only the selected page is requested.
 - Submit a term or change type or scope to apply the visible term and return to the first page. Paging and refreshing use the applied term. Reset restores the initial query. Counts come from the same filtered response as the records.
-- Filtering uses `is_recallable`. The switch changes `is_enabled`. A record may be enabled and still lack valid evidence for recall. The four scopes map to the existing API as follows.
+- Filtering uses `is_recallable`. The switch changes `is_enabled`. A record may be enabled and still lack valid evidence for recall. The normal directory has three scopes. Only show the old-client recovery action when the same authorized response reports `has_legacy_removals`. After restoring the last match, return to All. These scopes map to the API as follows.
 
 | Scope | recall | removed |
 |---|---|---|

@@ -39,6 +39,7 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
   const denied = result.error instanceof ApiError && [401, 403, 409].includes(result.error.status)
   const data = denied ? undefined : result.data
   const items = data?.items ?? []
+  const legacy = data?.enabled && data.has_legacy_removals
   const visible = (item: TextMemory) => items.some(row =>
     memoryId(row) === memoryId(item) && row.removal_version === item.removal_version)
   const selected = checked.filter(visible)
@@ -61,9 +62,14 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
     active?.setState({ data: undefined, dataUpdatedAt: 0 })
   }, [client, denied, result.error])
   useEffect(() => {
-    if (!data || !selection.page || selection.page < pages) return
+    if (!data) return
+    if (selection.scope === 'removed' && !legacy) {
+      setSelection(previous => ({ ...previous, scope: 'all', page: 0 }))
+      return
+    }
+    if (!selection.page || selection.page < pages) return
     setSelection(previous => ({ ...previous, page: Math.max(0, pages - 1) }))
-  }, [data, pages, selection.page])
+  }, [data, legacy, pages, selection.page, selection.scope])
 
   function select(next: TextSelection) {
     setTarget(undefined)
@@ -107,7 +113,7 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
     </form>
     <div className="console-text-filters">
       <div role="group" aria-label="召回状态" className="console-text-scopes">
-        {Object.entries(recallScopes).map(([scope, label]) => <Button key={scope}
+        {Object.entries(recallScopes).filter(([scope]) => scope !== 'removed' || legacy).map(([scope, label]) => <Button key={scope}
           variant={selection.scope === scope ? 'primary' : 'ghost'} aria-pressed={selection.scope === scope}
           onClick={() => search({ scope: scope as TextSelection['scope'] })}>{label}</Button>)}
       </div>
@@ -127,6 +133,9 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
         </>}
       </div>
     </div>
+    {legacy && selection.scope === 'removed' && <p className="console-text-receipt">
+      这里仅列出旧版客户端暂时移出的记忆。恢复后沿用原来的启停设置。永久移除的记忆无法恢复。
+    </p>}
     {receipt && <p className="console-text-receipt" role="status">{receipt}</p>}
     {result.error && <div className="console-text-error" role="alert">{result.error.message}
       <Button onClick={() => void result.refetch()}>重新读取</Button></div>}
@@ -135,8 +144,7 @@ export default function TextMemoryView({ focusSearch = true, hideHeading = false
       {result.isPending && <p role="status">正在读取文字记忆…</p>}
       {data && !data.enabled && <p>长期记忆功能当前关闭。</p>}
       {data?.enabled && !data.total && <EmptyState
-        title={selection.scope === 'removed' && !selection.search && !selection.category
-          ? '没有旧版停用的文字记忆' : '没有符合条件的文字记忆'}
+        title="没有符合条件的文字记忆"
         description={filtered ? '调整筛选条件，或重置后重新查看。' : '可以查看全部记忆，或先在私聊里聊几句。'}
       />}
       {items.map(item => <TextCard key={memoryId(item)} item={item} changed={changed}

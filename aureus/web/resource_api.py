@@ -737,6 +737,7 @@ def register_resource_routes(
                         limit,
                         removed=removed,
                         can_show_summary=can_show_summary,
+                        include_legacy_count=True,
                     )
                     if memory
                     else ([], 0, {})
@@ -749,6 +750,7 @@ def register_resource_routes(
                 "enabled": memory is not None,
                 "items": rows,
                 "total": total,
+                "has_legacy_removals": bool(total if removed else counts.pop("legacy_removed", 0)),
                 "counts": counts,
                 "next_offset": offset + limit if offset + limit < total else None,
             }

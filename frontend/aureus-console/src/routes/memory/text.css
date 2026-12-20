@@ -22,7 +22,7 @@
   gap: var(--space-xs) var(--layout-stack-gap);
 }
 .console-text-filters { justify-content: space-between; }
-.console-text-scopes { display: flex; gap: var(--space-2xs); }
+.console-text-scopes { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
 .console-text-scopes button { padding-inline: var(--space-sm); }
 .console-text-counts,
 .console-text-receipt {

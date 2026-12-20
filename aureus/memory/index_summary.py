@@ -403,6 +403,7 @@ class MemorySummaryIndex(MemoryIndexStore):
         removed: bool = False,
         can_show_summary: ScopeCheck | None = None,
         summary_only: bool = False,
+        include_legacy_count: bool = False,
     ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
         """浏览同一目录下的新旧文字原件，保留各自的维护定位键。"""
         with self._read_pool.connection() as conn:
@@ -418,6 +419,7 @@ class MemorySummaryIndex(MemoryIndexStore):
                 removed=removed,
                 summary_access=self._summary_access(can_show_summary),
                 summary_only=summary_only,
+                include_legacy_count=include_legacy_count,
             )
 
     def permanently_remove(

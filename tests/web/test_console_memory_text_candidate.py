@@ -176,8 +176,9 @@ for (const entry of selection) entry.querySelector('[aria-pressed=false]').click
 await wait(() => dialog()?.querySelectorAll('li').length === 2, '核对两条');
 button('确认永久移除 2 条记忆').click();
 await wait(() => !dialog() && text('当前 14 条'), '批量移除');
-button('旧版停用').click();
-await wait(() => text('没有旧版停用的文字记忆'), '不可恢复');
+button('全部').click();
+await wait(() => scope('全部') && text('当前 14 条') && !row('已编辑事实'), '不可恢复');
+if (button('恢复旧版记录') || text('旧版停用')) throw Error('Unexpected legacy action');
 if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('窄屏溢出');
 """,
         )
@@ -185,6 +186,60 @@ if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('窄屏�
             client.get("/api/resources/memory", params={"q": "真实接口修正"}).json()["total"] == 1
         )
         assert client.get("/api/resources/memory", params={"q": "已编辑事实"}).json()["total"] == 0
+
+
+def test_legacy_restore_only_appears_after_a_reversible_request(
+    tmp_path: Path, text_assets: Path
+) -> None:
+    with (
+        _picture_service(tmp_path, text_assets) as service,
+        _console_browser(tmp_path / "chrome", service.origin, 375, 844) as browser,
+        httpx.Client(base_url=service.origin, trust_env=False) as client,
+    ):
+        _seed(service)
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=service.origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        endpoint = "/api/resources/memory"
+        query = {"q": "段落原文 00"}
+        page = client.get(endpoint, params=query).json()
+        assert not page["has_legacy_removals"]
+        item = page["items"][0]
+        target = {"kind": item["kind"], "entry_id": item["entry_id"]}
+        response = client.patch(
+            f"{endpoint}/batch",
+            json={"targets": [target], "removed": True},
+            headers={"Origin": service.origin},
+        )
+        assert response.status_code == 200
+        page = client.get(endpoint, params={"recall": "enabled"}).json()
+        assert page["has_legacy_removals"] and page["total"] == 16
+        assert page["counts"] == {"paragraphs": 15, "fact_claims": 1}
+        assert not any(row["is_removed"] for row in page["items"])
+        assert not client.get(endpoint, params={"category": "episodes"}).json()[
+            "has_legacy_removals"
+        ]
+        _navigate(browser, FIXTURE)
+        _evaluate(
+            browser,
+            INPUT
+            + """
+(await wait(() => button('恢复旧版记录'), 'legacy recovery')).click();
+await wait(() => scope('恢复旧版记录') && ready() && text('旧版客户端暂时移出'), 'old record');
+if (document.documentElement.scrollWidth > innerWidth + 1) throw Error('Legacy filter overflow');
+button('恢复').click();
+(await wait(() => button('确认恢复'), 'restore confirmation')).click();
+await wait(() => !dialog() && scope('全部') && !button('恢复旧版记录')
+  && ready() && text('当前 17 条'), 'last recovery');
+""",
+        )
+        page = client.get(endpoint, params=query).json()
+        assert not page["has_legacy_removals"]
+        assert page["items"][0]["is_recallable"]
 
 
 def test_text_candidate_live_permissions_and_off_page_reads(
@@ -209,7 +264,10 @@ def test_text_candidate_live_permissions_and_off_page_reads(
             browser,
             INPUT
             + """
-await wait(ready, '首读'); window.readCount = memoryReads;
+await wait(ready, '首读');
+if (memoryReads !== 1 || button('恢复旧版记录') || text('旧版停用'))
+  throw Error('Unexpected compatibility request or control');
+window.readCount = memoryReads;
 row('段落原文 00').querySelector('[aria-label=编辑记忆]').click();
 fill(await wait(() => dialog()?.querySelector('textarea'), '草稿'), '不丢草稿');
 """,

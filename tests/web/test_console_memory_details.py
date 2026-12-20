@@ -89,7 +89,8 @@ await openRecord('长文开头');
 action('永久移除').click();
 (await wait(() => action('确认永久移除 1 条记忆'), 'confirm removal')).click();
 await wait(() => !dialog() && !row('长文开头') && text('已永久移除所选 1 条记忆'), 'removed');
-button('旧版停用').click();
-await wait(() => text('没有旧版停用的文字记忆') && !row('长文开头'), 'cannot restore');
+button('全部').click();
+await wait(() => scope('全部') && text('当前 16 条') && !row('长文开头'), 'removed from all');
+if (button('恢复旧版记录') || text('旧版停用')) throw Error('Unexpected legacy action');
 """,
         )
