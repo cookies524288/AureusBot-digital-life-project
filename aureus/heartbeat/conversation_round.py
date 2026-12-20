@@ -59,6 +59,7 @@ from aureus.heartbeat.planning import (
     Plan,
 )
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot, ViewportPage
+from aureus.heartbeat.pseudo_cli_context import PrepareContext
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.quote_distance import QuoteDistance, QuoteMode, message_distance_records
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
@@ -524,7 +525,7 @@ class _ReplyJob:
     viewport_page: ViewportPage | None = None
     planner_continuation: PlannerContinuation | None = None
     viewport: RoundViewport | None = None
-    viewport_record_context: Callable[[OrganRequest], None] | None = None
+    viewport_record_context: PrepareContext | None = None
     viewport_render: (
         Callable[[ViewportPage, str, tuple[PlannerTool, ...]], PseudoCliSnapshot] | None
     ) = None

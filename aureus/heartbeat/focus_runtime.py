@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from aureus.body import EnergyTier
@@ -135,7 +136,11 @@ def working_memory_capacity(self: Heartbeat) -> int | None:
 
 def pseudo_cli_snapshot(self: Heartbeat):
     """返回最近一次由心跳构造的模型视野快照。"""
-    return self._pseudo_cli_snapshot
+    page = self._pseudo_cli_snapshot
+    if page and page.request and page.request.key and not self._navigation.allows(page.request.key):
+        page = replace(page, model_context_text="", request=None)
+        self._pseudo_cli_snapshot = page
+    return page
 
 
 async def working_memory_focus(self: Heartbeat) -> tuple[int, int | None] | None:

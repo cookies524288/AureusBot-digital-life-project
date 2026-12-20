@@ -4,6 +4,9 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Trace the last dispatched Planner request | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `DispatchRecorder`, `RequestOrigin`, `request_source`, `request_started_at`, `request_status` |
+| Check maintenance pause and acknowledge an abnormal exit | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `maintenance_paused`, `RecoveryNotice`, `useLastCrash`, `acknowledgeCrash` |
+| Inspect per-reply delivery progress | [Console request handling](frontend.md#requests-and-caching) | `RoundFlow`, `deliverySummaries`, `reply_id`, `segment_total` |
 | Review or revoke owner access and diagnose an account conflict | [Owner grants](backend.md#state-and-source-records) · [Persona](frontend.md#pages-and-routing) · [HTTP](http.md) | `PeopleDirectory.sync_user`, `owner_grants`, `expected_accounts`, `revoke_accounts`, `OwnerAccounts`, `0028_owner_grants` |
 | Trace relationship evidence and reply timing | [Behavior](behavior.md#incoming-messages-and-delivery) | `SocialLedger.note_interaction`, `SocialLedger.tone_edge`, `SocialObserver`, `reply_social_context` |
 | Reconcile simultaneous model and persona edits | [Web and Observability](backend.md#web-and-observability) · [Console](frontend.md#pages-and-routing) | `expected_config`, `expected_locks`, `locks_changed`, `queueModelsEdit` |

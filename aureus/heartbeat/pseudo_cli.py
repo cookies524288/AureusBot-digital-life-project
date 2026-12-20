@@ -1,12 +1,13 @@
 """Planner 与 Replyer 共用的纯文字界面及运行态快照。"""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
 from aureus.heartbeat.dialogue_format import _dialogue_line
 from aureus.heartbeat.inbox_projection import record_source_kind
+from aureus.heartbeat.pseudo_cli_context import RequestOrigin
 from aureus.timeline import TimelineRecord
 
 ToolCategory = Literal["communicate", "navigation", "memory", "lobby"]
@@ -85,6 +86,13 @@ class PseudoCliSnapshot:
     has_newer: bool
     pending_newer_count: int
     layers: tuple[str, ...] = ()
+    request: RequestOrigin | None = None
+
+    def with_request_from(self, previous: "PseudoCliSnapshot") -> "PseudoCliSnapshot":
+        """Refresh only the current viewport, keeping the last request intact."""
+        return replace(
+            self, model_context_text=previous.model_context_text, request=previous.request
+        )
 
 
 def _tool_text(tools_by_category: dict[str, list[dict[str, str]]]) -> str:

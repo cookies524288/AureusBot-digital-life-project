@@ -16,9 +16,17 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_REPLY_DELIVERY_FAILED
+from aureus.heartbeat.events import (
+    EVENT_MESSAGE,
+    EVENT_REPLY_DELIVERED,
+    EVENT_REPLY_DELIVERY_FAILED,
+)
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
-from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, PLANNED_REPLY_EMOJI
+from aureus.heartbeat.reply_records import (
+    INTERNAL_REPLY_RECORD,
+    PLANNED_REPLY_EMOJI,
+    delivery_callbacks,
+)
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_initiative_flow import Env, consider
 from tests.heartbeat.test_judging_flow import CHANNEL, Rig
@@ -196,3 +204,14 @@ async def test_clear_keeps_a_recorded_planned_emoji_failure(
     [failure] = rig.records(EVENT_REPLY_DELIVERY_FAILED)
     assert failure.metadata["reply_id"] == record.id
     assert failure.metadata.get("segment") is None
+    assert failure.metadata[PLANNED_REPLY_EMOJI] is True
+
+
+async def test_text_receipt_preserves_planned_emoji_evidence(env: Env) -> None:
+    rig = env.build()
+    record = _initiative_record(rig, planned_emoji=True)
+    confirm, _ = delivery_callbacks(rig.timeline, record, record.content, 1)
+    confirm()
+    [receipt] = rig.records(EVENT_REPLY_DELIVERED)
+    assert receipt.metadata["segment"] == receipt.metadata["segment_total"] == 1
+    assert receipt.metadata[PLANNED_REPLY_EMOJI] is True

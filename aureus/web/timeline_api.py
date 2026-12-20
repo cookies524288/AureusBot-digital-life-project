@@ -412,9 +412,11 @@ def _overview_live_fields(
 ) -> tuple[ConversationKey | None, bool, dict[str, Any]]:
     fields = {
         **cached_fields,
-        "current_task": state.current_task if state else "",
+        "current_task": state.current_task if state and not paused else "",
         "vital_signs": VitalSignsSnapshot.model_validate(signs).model_dump() if signs else None,
     }
+    if paused:
+        fields["thinking"] = False
     if "energy_level" not in cached_fields:
         fields.update(
             energy_level=state.energy_level if state else None,
@@ -493,10 +495,11 @@ class HeartbeatView(Protocol):
 
 
 async def _read_pseudo_cli(
-    snapshot: Any | None,
+    read_snapshot: Callable[[], Any | None],
     read_memory: Callable[[], Awaitable[dict[str, object]]],
 ) -> tuple[Any | None, dict[str, object]]:
-    return snapshot, await read_memory()
+    memory = await read_memory()
+    return read_snapshot(), memory
 
 
 def register_timeline_routes(
@@ -709,7 +712,7 @@ def register_timeline_routes(
     ) -> dict[str, Any]:
         snapshot, memory = await bridge.call(
             lambda: _read_pseudo_cli(
-                heartbeat.pseudo_cli_snapshot(), heartbeat.pseudo_cli_memory_snapshot
+                heartbeat.pseudo_cli_snapshot, heartbeat.pseudo_cli_memory_snapshot
             ),
             name="heartbeat.pseudo_cli_snapshot",
         )
@@ -768,6 +771,9 @@ def register_timeline_routes(
             "status_bar": snapshot.status_bar,
             "full_screen_text": snapshot.full_screen_text,
             "model_context_text": snapshot.model_context_text,
+            "request_source": snapshot.request.source if snapshot.request else "",
+            "request_started_at": snapshot.request.started_at if snapshot.request else None,
+            "request_status": snapshot.request.status if snapshot.request else None,
             "tools_by_category": rendered_tools,
             "layers": layers,
             "working_memory": {

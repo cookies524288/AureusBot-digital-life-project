@@ -14,7 +14,8 @@ export function resolveTerminalLayers(snapshot: PseudoCliSnapshot): string[] {
 
 export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
   const [copyResult, setCopyResult] = useState<{ text: string; success: boolean }>()
-  const text = snapshot.model_context_text || '[待机中 · 等待新来信或下次大厅巡检]'
+  const text = snapshot.model_context_text || '[暂无可显示的已发出请求]'
+  const status = snapshot.request_status && { completed: '已完成', failed: '调用失败', cancelled: '已取消' }[snapshot.request_status]
   const layers = resolveTerminalLayers(snapshot)
 
   async function copyContext() {
@@ -46,7 +47,7 @@ export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
       </div>
       <div className="monitor-terminal-actions">
         {snapshot.updated_at && <time className="monitor-terminal-time" dateTime={snapshot.updated_at}>
-          更新于 {new Date(snapshot.updated_at).toLocaleTimeString()}
+          视野更新于 {new Date(snapshot.updated_at).toLocaleTimeString()}
         </time>}
         {copyResult?.text === text && copyResult.success && <span className="monitor-terminal-status" role="status">已复制</span>}
         {copyResult?.text === text && !copyResult.success && <span className="monitor-terminal-status" role="status">复制失败，可选中文本手动复制</span>}
@@ -59,7 +60,13 @@ export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
         </span>
       </div>
     </header>
-    <div className="monitor-pseudo-cli-screen monitor-terminal-screen" role="region" tabIndex={0} aria-label="Bot 最近一次实际收到的上下文">
+    <div className="monitor-pseudo-cli-screen monitor-terminal-screen" role="region" tabIndex={0} aria-label="最近一次有调用记录的请求">
+      {snapshot.model_context_text && <p className="monitor-terminal-origin">
+        最近发出的请求 · {snapshot.request_source || '来源未记录'} · {status || '结果未知'}
+        {snapshot.request_started_at && <time dateTime={snapshot.request_started_at}>
+          {' · 发起于 '}{new Date(snapshot.request_started_at).toLocaleString()}
+        </time>}
+      </p>}
       <pre>{text}</pre>
     </div>
   </section>

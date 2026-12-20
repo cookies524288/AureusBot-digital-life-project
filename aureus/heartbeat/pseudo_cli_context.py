@@ -1,11 +1,81 @@
 """伪 CLI 观察快照中使用的非人格入模上下文投影。"""
 
+from __future__ import annotations
+
 import json
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal
 
 from aureus.common.prompt_text import PromptText, join_prompt, render_prompt
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.organs import OrganRequest
 from aureus.organs.llm_tools import encode_tool_history, encode_tools
 from aureus.organs.prompts import PromptStore
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.main_loop import Heartbeat
+
+type DispatchStatus = Literal["completed", "failed", "cancelled"]
+type PrepareContext = Callable[[OrganRequest], Callable[[DispatchStatus], None] | None]
+
+
+@dataclass(frozen=True)
+class RequestOrigin:
+    """Keep timing, status and authorization tied to the original request."""
+
+    source: str
+    started_at: datetime
+    status: DispatchStatus
+    key: ConversationKey | None
+
+
+class DispatchRecorder:
+    """Publish a redacted projection only when the recall path confirms an attempt."""
+
+    def __init__(self, host: Heartbeat) -> None:
+        self._host = host
+        self._issued = 0
+        self._retired = 0
+
+    def clear(self) -> None:
+        """Prevent a late result from restoring cleared text."""
+        self._retired = self._issued
+
+    def prepare(self, request: OrganRequest) -> Callable[[DispatchStatus], None] | None:
+        """Freeze the original view and return a completion callback."""
+        host = self._host
+        page = host.pseudo_cli_snapshot()
+        if page is None:
+            return None
+        self._issued += 1
+        serial = self._issued
+        started = host._clock.now()
+        entry = host._navigation.current
+        key = entry.key if entry and page.mode == "in_conversation" else None
+        source = " / ".join(page.layers) or page.title_bar
+        if page.mode == "in_conversation":
+            source += f" · 第 {page.page_index + 1} 页"
+        text = model_context_text(request, host._prompts)
+
+        def publish(status: DispatchStatus) -> None:
+            current = host.pseudo_cli_snapshot()
+            if current is None or serial <= self._retired:
+                return
+            self._retired = serial
+            if key is not None and not host._navigation.allows(key):
+                return
+            host.set_pseudo_cli_snapshot(
+                replace(
+                    current,
+                    model_context_text=text,
+                    request=RequestOrigin(source, started, status, key),
+                )
+            )
+
+        return publish
+
 
 _PERSONA_KEYS = frozenset(
     {

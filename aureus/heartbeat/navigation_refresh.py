@@ -103,7 +103,7 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
         user_name=host._identity.user.name,
         timezone=host._timezone,
     )
-    host.set_pseudo_cli_snapshot(replace(screen, model_context_text=current.model_context_text))
+    host.set_pseudo_cli_snapshot(screen.with_request_from(current))
 
 
 async def natural_lobby_wakeup(navigation: PlannerNavigation) -> None:

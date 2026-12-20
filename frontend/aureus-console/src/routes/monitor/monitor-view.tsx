@@ -72,7 +72,7 @@ export function OverviewCards({ overview }: { overview: MonitorOverview }) {
       <span className={`monitor-state-dot${!overview.thinking && !overview.maintenance_paused ? ' ui-anim-status-pulse' : ''}`} data-busy={overview.thinking && !overview.maintenance_paused}
         data-paused={overview.maintenance_paused || undefined} aria-hidden="true" />
       <span>{overview.maintenance_paused ? '维护暂停中' : overview.thinking ? '正在想' : '空闲'}</span></Inline>
-      <p className="monitor-task">当前任务：<span>{overview.current_task || '待机'}</span></p>
+      <p className="monitor-task">当前任务：<span>{overview.maintenance_paused ? '—' : overview.current_task || '待机'}</span></p>
     </StatusCard>
     <StatusCard title="能量" label="能量"><Inline className="monitor-readout" wrap={false}>{energyText}</Inline>
       <GradientMeter label="能量" percent={Math.round((energy ?? 1) * 100)} role="meter" />

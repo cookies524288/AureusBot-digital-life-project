@@ -23,6 +23,7 @@ let state: AuthState = { mode: 'checking' }
 let readyState: ReadyState = { mode: 'ready' }
 let botPronoun = DEFAULT_BOT_PRONOUN
 let pronounRevision = 0
+let lastCrash: SessionStatus['last_crash']
 let pendingStatus: Promise<void> | undefined
 let generation = 0
 let incremental = true
@@ -54,6 +55,25 @@ export function subscribeAuth(listener: () => void) {
 
 export function useAuth() {
   return useSyncExternalStore(subscribeAuth, getAuth)
+}
+
+export function getLastCrash() {
+  return state.mode === 'ready' ? lastCrash : undefined
+}
+
+export function useLastCrash() {
+  return useSyncExternalStore(subscribeAuth, getLastCrash, getLastCrash)
+}
+
+export async function acknowledgeCrash() {
+  const summary = getLastCrash()
+  if (!summary) return
+  const result = await typedPost('/api/crash/ack', undefined)
+  if (result.ok !== true) throw new Error('未收到确认结果。')
+  if (lastCrash === summary) {
+    lastCrash = undefined
+    notifyAuth()
+  }
 }
 
 export function useBotPronoun() {
@@ -89,6 +109,7 @@ function resetSession(next: AuthState) {
   incremental = true
   pendingStatus = undefined
   botPronoun = DEFAULT_BOT_PRONOUN
+  lastCrash = undefined
   readyState = { mode: 'ready' }
   advanceApiSession()
   setAuth(next)
@@ -118,6 +139,7 @@ export function refreshAuth() {
     } else {
       adoptUpdateMode(response.data)
       botPronoun = response.data.bot_pronoun || DEFAULT_BOT_PRONOUN
+      lastCrash = response.data.last_crash
       readyState = {
         mode: 'ready',
         ...(response.data.can_open_terminal && { canOpenTerminal: true }),

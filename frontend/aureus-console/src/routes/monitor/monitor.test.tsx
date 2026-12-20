@@ -135,3 +135,13 @@ test('无视取消的迟到日志结果也不能重新进入页面', async () =>
   finish(Response.json({ enabled: true, items: [issue] }))
   await expect(read).rejects.toMatchObject({ name: 'AbortError' })
 })
+
+test('维护暂停立即隐藏旧任务，恢复后显示当前状态', () => {
+  const paused = renderToStaticMarkup(<OverviewCards overview={{ ...overview, maintenance_paused: true,
+    thinking: true, current_task: '已被取消的任务' }} />)
+  expect(paused).toContain('维护暂停中')
+  expect(paused).not.toContain('已被取消的任务')
+  expect(paused).not.toContain('已关机')
+  expect(renderToStaticMarkup(<OverviewCards overview={overview} />)).toContain('空闲')
+  expect(renderToStaticMarkup(<OverviewCards overview={{ ...overview, current_task: '安全停机' }} />)).toContain('安全停机')
+})

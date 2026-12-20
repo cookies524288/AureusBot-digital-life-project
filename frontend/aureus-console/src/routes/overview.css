@@ -3,6 +3,7 @@
   --signal-track: var(--mat-overview-ring-color);
   width: 100%; max-width: 1280px; margin-inline: auto; font-size: var(--text-body); line-height: 1.7;
 }
+.ov-recovery { overflow-wrap: anywhere; }
 .ov-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--layout-section-gap); }
 .ov-head h1 { margin: 0; font-size: var(--text-h1); line-height: 1.25; }
 .ov-meta { margin-top: var(--space-xs); color: var(--text-2); font-size: var(--text-meta); }

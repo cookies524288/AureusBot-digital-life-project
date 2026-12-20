@@ -51,12 +51,11 @@ from aureus.heartbeat.pseudo_cli import (
     render_conversation_cli,
     render_lobby_cli,
 )
-from aureus.heartbeat.pseudo_cli_context import model_context_text
+from aureus.heartbeat.pseudo_cli_context import DispatchRecorder
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.tool_result_store import HistoryToolText
-from aureus.organs import OrganRequest
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
 from aureus.timeline import TimelineQuery, TimelineRecord
@@ -75,6 +74,7 @@ class PlannerNavigation:
 
     def __init__(self, heartbeat: Heartbeat) -> None:
         self.host = heartbeat
+        self.dispatch = DispatchRecorder(heartbeat)
         self.directory = PlatformDirectory(
             heartbeat._platform_inbox.store if heartbeat._platform_inbox else None,
             self.allows,
@@ -139,6 +139,7 @@ class PlannerNavigation:
     async def refresh_after_clear(self, key: ConversationKey) -> None:
         """Invalidate frozen prompts and reproject only the cleared foreground chat."""
         self.continuation = None
+        self.dispatch.clear()
         snapshot = self.host.pseudo_cli_snapshot()
         if self.current is not None and self.current.key == key:
             self._reset_page()
@@ -156,7 +157,7 @@ class PlannerNavigation:
             snapshot = (
                 None
                 if self.current is None and snapshot.mode == "in_conversation"
-                else replace(snapshot, model_context_text="")
+                else replace(snapshot, model_context_text="", request=None)
             )
         self.host.set_pseudo_cli_snapshot(snapshot)
 
@@ -434,7 +435,7 @@ class PlannerNavigation:
         )
         previous = host.pseudo_cli_snapshot()
         if previous is not None:
-            snapshot = replace(snapshot, model_context_text=previous.model_context_text)
+            snapshot = snapshot.with_request_from(previous)
         host.set_pseudo_cli_snapshot(snapshot)
         self._lobby_directory = request
         return entries
@@ -569,17 +570,9 @@ class PlannerNavigation:
         )
         previous = self.host.pseudo_cli_snapshot()
         if not reset_context and previous is not None:
-            snapshot = replace(snapshot, model_context_text=previous.model_context_text)
+            snapshot = snapshot.with_request_from(previous)
         self.host.set_pseudo_cli_snapshot(snapshot)
         return snapshot
-
-    def record_model_context(self, request: OrganRequest) -> None:
-        """保存实际发出的请求，剔除身份和人设后供观察页展示。"""
-        snapshot = self.host.pseudo_cli_snapshot()
-        if snapshot is not None:
-            text = model_context_text(request, self.host._prompts)
-            self.host._pseudo_cli_snapshot = replace(snapshot, model_context_text=text)
-            self.host._publish_pseudo_cli_change()
 
     @staticmethod
     def group_tools(tools: tuple[PlannerTool, ...]) -> dict[str, list[dict[str, str]]]:
@@ -802,7 +795,7 @@ class PlannerNavigation:
         )
         previous = host.pseudo_cli_snapshot()
         if previous is not None:
-            snapshot = replace(snapshot, model_context_text=previous.model_context_text)
+            snapshot = snapshot.with_request_from(previous)
         host.set_pseudo_cli_snapshot(snapshot)
         self._lobby_directory = None
         return snapshot
@@ -922,7 +915,7 @@ class PlannerNavigation:
                     completed=lambda item_id: loops.completed(host, item_id),
                 ),
                 open_loops_enabled=loops.enabled,
-                record_context=self.record_model_context,
+                record_context=self.dispatch.prepare,
                 continuation=continuation,
                 screen=snapshot.full_screen_text,
                 background=(memories, *soft_hints),

@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ThemeToggle } from '../Shell';
 import { ShellIcon } from '../shell-icons';
+import { RecoveryNotice } from './recovery-notice';
+import { deliverySummaries } from './delivery-summary';
 import { OverviewBoard } from './overview-layout';
 import { OverviewTile, StatusEmitter, useOverviewTilt } from './overview-motion';
 import { apiData } from '../lib/api';
@@ -188,7 +190,10 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
   const finalPlan = suggestions.at(-1);
   const deliveries = round.events.filter(record => ['reply_delivered', 'reply_delivery_failed'].includes(record.event_type));
   const liveDetail = live?.id === round.id && !live.background_only ? live : null;
-  const terminal = deliveries.length > 0 || planningOutcomes.length > 0
+  const summaries = deliverySummaries(deliveries);
+  const awaiting = summaries.some(item => item.status === 'running');
+  const incomplete = summaries.some(item => item.status === 'unknown');
+  const terminal = summaries.length ? !awaiting && !incomplete : planningOutcomes.length > 0
     || suggestions.some(record => record.content.startsWith('建议不回复'));
   const measured = [...round.events].reverse().find(record => record.metadata.organ_calls
     || record.metadata.planner_tools || record.metadata.total_first_token_ms !== undefined)?.metadata;
@@ -217,7 +222,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
     separateJudge ? judgmentsContent : [],
     planningContent,
     [], [], [], [], [], [],
-    deliveries.map(record => <p key={record.id}>{record.event_type === 'reply_delivered' ? '已送达' : record.content}</p>),
+    summaries.map(item => <p key={item.id}>{item.text}</p>),
   ];
   const historicalMonologue = replyMonologues?.find(item => item.plan_id === finalPlan?.id);
   const liveSuggestion = liveDetail?.suggestion;
@@ -231,14 +236,17 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
   const runningCalls = calls.filter(call => ['running', 'requested'].includes(String(call.status)));
   const ongoing = Math.max(-1, ...runningCalls.map(call => callStage(call, false)),
     tools.some(tool => ['running', 'requested'].includes(String(tool.status))) ? 2 : -1);
-  const nextStage = lastStarted === 0 && !separateJudge ? 2 : Math.min(lastStarted + 1, flowStages.length - 1);
-  const active = terminal ? -1 : ongoing >= 0 ? ongoing : liveDetail ? nextStage : -1;
+  const nextStage = lastStarted === 0 && !separateJudge ? 2 : lastStarted >= 7 ? flowStages.length - 1 : lastStarted + 1;
+  const active = awaiting ? flowStages.length - 1 : terminal || incomplete ? -1 : ongoing >= 0 ? ongoing : liveDetail ? nextStage : -1;
   const total = liveDetail?.total_first_token_ms ?? measured?.total_first_token_ms;
   const endToEnd = liveDetail?.total_end_to_end_ms ?? measured?.total_end_to_end_ms;
   const completedBackground = [...round.events].reverse().find(record => record.event_type === 'background_images')?.metadata.background_images;
   const backgroundTrace = completedBackground && typeof completedBackground === 'object'
     ? completedBackground as BackgroundTrace : background;
-  const failed = deliveries.some(record => record.event_type === 'reply_delivery_failed');
+  const deliveryState = awaiting ? 'running' : incomplete ? 'unknown'
+    : summaries.some(item => item.status === 'partial') ? 'partial'
+    : summaries.some(item => item.status === 'failed') ? 'failed'
+    : summaries.some(item => item.status === 'cancelled') ? 'cancelled' : 'done';
   return <>
     {lastTotal}
     <p className="console-page-muted">{round.id ? `轮次 #${round.id}` : '当前来信'}</p>
@@ -249,17 +257,22 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
         const stageTools = index === 2 ? tools : [];
         const present = contents[index].length > 0 || stageCalls.length > 0 || stageTools.length > 0;
         if (!present && active !== index) return null;
-        return <li key={label} data-state={index === flowStages.length - 1 && failed ? 'failed' : active === index ? 'running' : present ? 'done' : 'skipped'}>
+        return <li key={label} data-state={index === flowStages.length - 1 && summaries.length ? deliveryState : active === index ? 'running' : present ? 'done' : 'skipped'}>
           <strong>{label}</strong><div>{contents[index]}
+            {label === '投递' && deliveries.some(record => record.event_type === 'reply_delivery_failed') &&
+              <details><summary>查看失败或取消原因</summary>
+                {deliveries.filter(record => record.event_type === 'reply_delivery_failed').map(record =>
+                  <p key={record.id}>{record.content}</p>)}
+              </details>}
             {stageCalls.map((call, position) => <CallRow call={call} key={position} />)}
             {stageTools.map((call, position) => <CallRow call={call} tool key={position} />)}
-            {!present && active === index && <p className="console-flow-stage-waiting">进行中<span className="console-flow-cursor" aria-hidden="true">▋</span></p>}
+            {!present && active === index && <p className="console-flow-stage-waiting">{index === flowStages.length - 1 ? '等待投递回执' : '进行中'}<span className="console-flow-cursor" aria-hidden="true">▋</span></p>}
           </div>
         </li>;
       })}
     </ol>
     {terminal && !calls.length && !tools.length && <p className="console-page-muted">没有调用记录</p>}
-    <p className="console-flow-total">本轮总用时 · {failed ? '未送达' : typeof total === 'number' ? durationText(total)
+    <p className="console-flow-total">本轮总用时 · {awaiting ? '进行中' : incomplete ? '回执不全' : typeof total === 'number' ? durationText(total)
       : !terminal && (liveDetail || !round.events.length) ? '进行中' : '—'}
       {typeof endToEnd === 'number' && ` · 端到端 ${durationText(endToEnd)}`}</p>
     <BackgroundImages trace={backgroundTrace} />
@@ -296,7 +309,7 @@ export default function Overview() {
   }, [client, traceActive]);
   const records = timeline?.records;
   const signal = visible?.maintenance_paused ? 'paused' : visible?.thinking === true ? 'thinking' : visible?.thinking === false ? 'idle' : 'unknown';
-  const state = { paused: '已关机', thinking: '正在想', idle: '空闲', unknown: '状态未知' }[signal];
+  const state = { paused: '维护暂停中', thinking: '正在想', idle: '空闲', unknown: '状态未知' }[signal];
   const stateLines = visible?.state_text.split('\n').map(line => line.trim()).filter(Boolean) ?? [];
   const percent = visible?.energy_level === null ? null : visible?.energy_level === undefined ? undefined : Math.round(visible.energy_level * 100);
   const refreshSnapshot = () => void runActiveRequest(() => snapshot.refetch());
@@ -309,6 +322,7 @@ export default function Overview() {
       </Inline></div>
       <Inline className="ov-controls" wrap={false}><ThemeToggle /></Inline>
     </header>
+    <RecoveryNotice />
     {visible?.restart_required && <p className="console-page-banner">仍有已保存的配置等待重启后生效。</p>}
     <OverviewBoard>
       <OverviewTile><Inline justify="between" wrap={false}>
