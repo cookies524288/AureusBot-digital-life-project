@@ -545,7 +545,11 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         viewport_key = social_scope(target)
         if self._navigation.current is None or self._navigation.current.key != viewport_key:
             self._navigation.page_hops = 0
-        page = await self._navigation.conversation_page(viewport_key)
+        page = (
+            await self._navigation.conversation_page(viewport_key, through_id=batch[-1].record.id)
+            if viewport_key.kind == "local"
+            else await self._navigation.conversation_page(viewport_key)
+        )
         job = replace(
             job,
             viewport_page=page,

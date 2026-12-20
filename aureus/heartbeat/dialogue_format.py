@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime, tzinfo
 
 from aureus.common.qq_names import normalize_qq_name, qq_sender_label
+from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.timeline import ActorType, TimelineRecord
 
@@ -136,9 +137,23 @@ def _dialogue_lines(
 
 
 def viewport_messages(
-    body: str, records: Sequence[TimelineRecord], user_name: str, timezone: tzinfo | None
+    body: str,
+    records: Sequence[TimelineRecord],
+    user_name: str,
+    timezone: tzinfo | None,
+    *,
+    displayed: Sequence[TimelineRecord] = (),
 ) -> str:
-    """只在当前页正文之外补入本轮已核验的 QQ 通知。"""
+    """Include admitted local owner messages even when the page is smaller than the batch."""
+    if records and records[-1].metadata.get("channel") == WEB_CHANNEL_NAME:
+        visible = {row.id for row in displayed}
+        missing = [
+            _dialogue_line(row, user_name, timezone)
+            for row in records
+            if row.id > 0 and row.id not in visible and row.actor_type is ActorType.USER
+        ]
+        if missing:
+            body += "\n\n[本轮未在当前页显示的来信]\n" + "\n".join(missing)
     notices = [record for record in records if reply_handle(record) < 0]
     if not notices:
         return body

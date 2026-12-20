@@ -486,7 +486,9 @@ class PlannerNavigation:
         self.review_page(page)
         return page, self.render_page(page, self._page_title, self._page_tools)
 
-    async def conversation_page(self, key: ConversationKey) -> ViewportPage:
+    async def conversation_page(
+        self, key: ConversationKey, *, through_id: int | None = None
+    ) -> ViewportPage:
         """沿用聊天原件投影，旧页的锚点固定在离开最新页时。"""
         count = self.host._config.viewport_page_size
         if key.kind != "local":
@@ -504,7 +506,10 @@ class PlannerNavigation:
                 tuple(rows),
             )
         limit = (self.page_index + 1) * count
+        # D453 keeps queued owner overflow out of this batch's local viewport.
         before = self.page_anchor
+        if not self.page_index and through_id is not None:
+            before = through_id + 1
         newest: list[TimelineRecord] = []
         while len(newest) <= limit:
             records = await self.host._timeline.async_query(

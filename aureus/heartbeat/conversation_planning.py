@@ -676,7 +676,11 @@ class ConversationPlanning:
         prompt = build_plan_prompt(
             () if viewport_mode else job.history,
             viewport_messages(
-                "当前页面消息见下方伪 CLI 窗口。", job.messages, job.user_name, self._timezone
+                "当前页面消息见下方伪 CLI 窗口。",
+                job.messages,
+                job.user_name,
+                self._timezone,
+                displayed=job.viewport_page.messages if job.viewport_page else (),
             )
             if viewport_mode
             else job.messages,
@@ -764,7 +768,12 @@ class ConversationPlanning:
         def compact_screen() -> str:
             assert job.viewport_render and job.viewport_page
             page = job.viewport_page
-            current = tuple(row for row in page.messages if reply_handle(row) in job.reply_targets)
+            handles = (
+                job.reply_targets.keys()
+                if job.reply_targets
+                else {row.id for row in job.messages if row.metadata.get("channel") == "web"}
+            )
+            current = tuple(row for row in page.messages if reply_handle(row) in handles)
             retained = current or page.messages[-2:]
             reduced = job.viewport_render(
                 replace(page, messages=retained), job.navigation_title, ()
