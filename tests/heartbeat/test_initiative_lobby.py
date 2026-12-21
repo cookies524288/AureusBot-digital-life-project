@@ -8,10 +8,15 @@ from unittest.mock import Mock
 
 import pytest
 
+from aureus.agenda.findings import FindingStore
 from aureus.common import HeartbeatConfig, InitiativeConfig, StyleGuardConfig, StyleRule
 from aureus.heartbeat import OutgoingMessage, TrustLevel, navigation_enter
 from aureus.heartbeat.conversation_round import _ThoughtOutcome
-from aureus.heartbeat.events import EVENT_INITIATIVE_CONSIDERED
+from aureus.heartbeat.events import (
+    EVENT_INITIATIVE_CONSIDERED,
+    EVENT_NIGHTLY_REFLECTION,
+    EVENT_PROACTIVE_SHARED,
+)
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.initiative_history import read_initiative_histories
 from aureus.heartbeat.proactive_candidates import group_target
@@ -21,7 +26,9 @@ from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
 from aureus.people.social_ledger import InteractionStats
 from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
+from tests.heartbeat.test_autonomous_inbox import _lobby_beats
 from tests.heartbeat.test_inbox_attention import _no_names
+from tests.heartbeat.test_initiative_flow import SKIP
 from tests.heartbeat.test_judging_flow import CALENDAR, NOW
 from tests.heartbeat.test_proactive_entry_identity import (
     FRIEND_KEY,
@@ -389,4 +396,154 @@ async def test_group_outreach_starts_with_a_real_lobby_decision(tmp_path: Path) 
         assert draft.metadata["initiative_target"] == group_target(GROUP_KEY)
     finally:
         await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "finding",
+        "reflection",
+        "topic",
+        "together",
+        "friend",
+        "cooldown",
+        "legacy",
+        "zero",
+        "disabled",
+        "finding_off",
+        "reflection_off",
+        "friend_off",
+        "quota",
+        "withdrawn",
+    ],
+)
+async def test_one_lobby_for_motives(
+    tmp_path: Path, source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = InitiativeConfig(
+        enabled=source != "disabled",
+        allow_friends=source != "friend_off",
+        share_findings_independently=source != "finding_off",
+        share_reflection_independently=source != "reflection_off",
+    )
+    env = _make_env(
+        tmp_path,
+        initiative=policy,
+        config=HeartbeatConfig(
+            lobby_idle_wakeup_minutes=0 if source == "zero" else 15,
+            unified_lobby_wakeup_enabled=source != "legacy",
+            impulse_arbiter_enabled=False,
+            message_debounce_mode="off",
+            associative_thoughts_enabled=False,
+        ),
+    )
+    heart = env.heartbeat
+    heart._navigation.register_qq(OWNER_KEY.account_id, _no_names, _no_names)
+    findings = FindingStore(env.db_path, env.clock)
+    findings.open()
+    heart._exploration.findings = heart._findings = findings
+    try:
+        friend = source in {"friend", "friend_off"}
+        if friend:
+            monkeypatch.setattr(env.affinity, "current", lambda _: policy.friend_min_affinity)
+        target = FRIEND_KEY if friend else OWNER_KEY
+        row = _append_inbox(
+            env,
+            target,
+            "history",
+            message_id="original",
+            timestamp=NOW - timedelta(hours=2),
+            trust=TrustLevel.VERIFIED_CONTACT if friend else TrustLevel.VERIFIED_USER,
+            visibility=VisibilityScope.PRIVATE if friend else VisibilityScope.USER_ONLY,
+        )
+        env.inbox.mark_read([row.id])
+        if not friend:
+            heart._last_user_contact = row.perception
+        await heart.beat()
+        assert not env.organs.requests
+        if source in {"reflection", "reflection_off", "together"}:
+            env.timeline.append(
+                EVENT_NIGHTLY_REFLECTION,
+                "SYNTHETIC_NOTE",
+                ActorType.ME,
+                visibility=VisibilityScope.PRIVATE,
+            )
+            heart._reflection.restore()
+            assert "SYNTHETIC_NOTE" in await heart._focus_memory.summary()
+        if source in {"topic", "together", "friend", "friend_off", "withdrawn"}:
+            person = env.friend_id if friend else env.owner_id
+            assert env.affinity.current(person) >= env.social.config.reconciliation_affinity_below
+            thread = await env.social.add_thread(
+                person, "SYNTHETIC_TOPIC", "timeline:1", target.language_scope_key(), ttl_days=1
+            )
+            if source == "withdrawn":
+                assert await env.social.close_thread(person, thread, fulfilled=False)
+        if source not in {
+            "reflection",
+            "reflection_off",
+            "friend",
+            "friend_off",
+            "topic",
+            "withdrawn",
+        }:
+            finding = findings.add(1, "SYNTHETIC_FINDING", "page", "https://example.com")
+            assert heart._exploration.finding_to_share(env.clock.now()) == finding
+        if source == "legacy":
+
+            async def skip(request: OrganRequest) -> OrganResponse:
+                env.organs.requests.append(request)
+                return OrganResponse(request.organ_id, SKIP)
+
+            monkeypatch.setattr(env.organs, "call", skip)
+            await _lobby_beats(heart)
+            assert [r.context.get("task") for r in env.organs.requests] == ["initiative_plan"]
+            assert "SYNTHETIC_FINDING" in env.organs.requests[0].prompt
+            assert not env.sent and findings.recent(1)[0].shared_at is None
+            return
+        if source == "quota":
+            heart._initiative.state = replace(
+                heart._initiative.state, contacts_today=policy.max_per_day
+            )
+        if source == "cooldown":
+            heart._initiative._last_send = (
+                NOW - timedelta(hours=policy.min_interval_hours) + timedelta(microseconds=1)
+            )
+            await _lobby_beats(heart)
+            assert not env.organs.requests
+            env.clock.advance(timedelta(microseconds=1))
+        await _lobby_beats(heart)
+        should_open = source not in {
+            "disabled",
+            "finding_off",
+            "reflection_off",
+            "friend_off",
+            "quota",
+            "withdrawn",
+        }
+        assert [r.context.get("task") for r in env.organs.requests] == ["lobby"] * should_open
+        for request in env.organs.requests:
+            assert all(
+                secret not in str(assemble_messages(request))
+                for secret in ("SYNTHETIC_FINDING", "SYNTHETIC_NOTE", "SYNTHETIC_TOPIC")
+            )
+        assert not env.sent and not env.timeline.query(
+            TimelineQuery(event_type=EVENT_PROACTIVE_SHARED)
+        )
+        assert all(row.shared_at is None for row in findings.recent(5))
+        probes = []
+        for store, name in (
+            (env.inbox, "list_conversations"),
+            (env.social, "open_threads"),
+            (findings, "oldest_unshared"),
+        ):
+            probe = Mock(wraps=getattr(store, name))
+            monkeypatch.setattr(store, name, probe)
+            probes.append(probe)
+        await _lobby_beats(heart, 10)
+        assert [probe.call_count for probe in probes] == [0, 0, 0]
+        assert len(env.organs.requests) == int(should_open)
+    finally:
+        await heart.shut_down()
+        findings.close()
         env.close_sync()

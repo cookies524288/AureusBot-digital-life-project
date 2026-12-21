@@ -429,7 +429,7 @@ class HeartbeatPlanningConfig(BaseModel):
         bool,
         meta_field(
             "大厅统一唤醒",
-            "白日空闲行为由自然大厅巡检统一规划。",
+            "常规巡检和主动联系由大厅统一判断。收获、反思或临期话题可提前唤醒，但不打断等待。",
             "heartbeat",
             order=151,
         ),

@@ -18,7 +18,10 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str, int |
     stable = build_identity_context(identity, now, host._timezone)
     memories = []
     revision = await host._conversation.context.working_revision()
-    layer2, layer3 = await host._focus_memory.context(host._config.focus_activity_retain)
+    # Private reflection belongs to an authorized conversation, never the shared lobby.
+    layer2, layer3 = await host._focus_memory.context(
+        host._config.focus_activity_retain, reflection_text=""
+    )
     if layer2:
         memories.append(layer2)
     if layer3:

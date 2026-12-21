@@ -437,11 +437,13 @@ class FocusMemory:
         "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
     )
 
-    async def context(self, activity_limit: int = 10) -> tuple[str, str]:
+    async def context(
+        self, activity_limit: int = 10, *, reflection_text: str | None = None
+    ) -> tuple[str, str]:
         """Build rolling summary, curated messages, and self-behavior timeline (D432)."""
         focus_rows = await self._focus_rows()
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
-        return await self.summary(), json.dumps(
+        return await self.summary(reflection_text=reflection_text), json.dumps(
             {
                 "精选消息": focus_rows,
                 "自我时间线说明": self._SELF_TIMELINE_NOTE,

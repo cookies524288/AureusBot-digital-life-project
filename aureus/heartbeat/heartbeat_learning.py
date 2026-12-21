@@ -337,6 +337,7 @@ def clear_session_learning_buffer(self: Heartbeat, scope: str) -> None:
 
 def handle_session_settings_changed(self: Heartbeat, scope: str, settings: SessionSettings) -> None:
     """同步静音唤醒与学习开关关闭时的待学缓冲清理。"""
+    self._navigation.motives.invalidate()
     if (
         not settings.enabled
         and self._platform_inbox is not None

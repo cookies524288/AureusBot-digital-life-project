@@ -76,13 +76,13 @@ class ExplorationTracker:
         self._missing_logged: set[str] = set()
         self._active_curiosity: tuple[int, int] | None = None
 
-    def finding_to_share(self, now: datetime) -> Finding | None:
+    def finding_to_share(self, now: datetime, *, after_id: int = 0) -> Finding | None:
         """仅给已通过把关的主动联系附加资料；读取失败仍可按原原因联系。"""
         if self.interests is None or not self.interests.config.enabled or self.findings is None:
             return None
         try:
             since = now - timedelta(days=self.config.share_within_days)
-            return self.findings.oldest_unshared(since)
+            return self.findings.oldest_unshared(since, after_id=after_id)
         except Exception:
             logger.exception("分享收获读不了，这次不附加")
             return None

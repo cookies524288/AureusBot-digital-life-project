@@ -258,7 +258,9 @@ async def authorize_contact(
     return ContactPermit(candidate.target_key, person_id, current) if current() else None
 
 
-async def _collect_candidates(self: Heartbeat) -> list[ProactiveCandidate]:
+async def _collect_candidates(
+    self: Heartbeat, *, include_friends: bool = True
+) -> list[ProactiveCandidate]:
     candidates: list[ProactiveCandidate] = []
     user = self._last_user_contact
     if (
@@ -287,7 +289,7 @@ async def _collect_candidates(self: Heartbeat) -> list[ProactiveCandidate]:
     inbox = self._platform_inbox
     config = self._initiative.config
     affinities: dict[ConversationKey, int] = {}
-    if inbox is not None and config.allow_friends:
+    if include_friends and inbox is not None and config.allow_friends:
         conversations = await asyncio.to_thread(
             inbox.store.list_conversations,
             include_affinity=self._config.conversation_affinity_enabled,

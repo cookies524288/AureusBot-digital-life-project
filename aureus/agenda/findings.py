@@ -34,6 +34,7 @@ class FindingStore:
     def __init__(self, db_path: Path, clock: Clock) -> None:
         self._db_path, self._clock = db_path, clock
         self._conn: sqlite3.Connection | None = None
+        self.revision = 0
 
     def open(self, *, initialize: bool = True) -> None:
         """Open for normal use, or inspect an existing database without setup writes."""
@@ -114,6 +115,7 @@ class FindingStore:
             row = conn.execute(
                 "SELECT * FROM findings WHERE id = ?", (cursor.lastrowid,)
             ).fetchone()
+        self.revision += 1
         return _finding(row)
 
     def get(self, finding_id: int) -> Finding | None:
@@ -134,13 +136,14 @@ class FindingStore:
             )
         ]
 
-    def oldest_unshared(self, since: datetime) -> Finding | None:
+    def oldest_unshared(self, since: datetime, *, after_id: int = 0) -> Finding | None:
         """时间窗内最早的一条未分享收获。"""
         # A standalone interest store has no open_loops table or open_loop_id.
         connection = self._require_open()
         for row in connection.execute(
-            "SELECT * FROM findings WHERE created_at >= ? AND shared_at IS NULL ORDER BY id",
-            (stamp(since),),
+            "SELECT * FROM findings WHERE created_at >= ? AND shared_at IS NULL "
+            "AND id > ? ORDER BY id",
+            (stamp(since), after_id),
         ):
             finding = _finding(row)
             if finding.open_loop_id is None or OpenLoopStore.completed_curiosity(
@@ -158,6 +161,8 @@ class FindingStore:
                 " WHERE id = ? AND shared_at IS NULL",
                 (stamp(at), record_id, finding_id),
             )
+        if cursor.rowcount:
+            self.revision += 1
         return bool(cursor.rowcount)
 
 
