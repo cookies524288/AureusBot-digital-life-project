@@ -155,23 +155,23 @@ const rows = () => [...document.querySelectorAll('.qq-setting-row')].flatMap(row
     'input:enabled, select:enabled, textarea:enabled, button[aria-label^=恢复]');
   return [{path,readonly,advanced:!!row.closest('.cfg-advanced')}];
 });
+const scanSections = async expected => {
+  await wait(() => document.querySelector('.cfg-tabs button'), 'destinations');
+  const buttons = [...document.querySelectorAll('.cfg-tabs button')];
+  if (buttons.length !== expected) throw Error('navigation');
+  const all = [];
+  for (const target of buttons) {
+    target.click();
+    await wait(() => target.getAttribute('aria-current') === 'true', 'selected');
+    if (location.pathname === '/inbox' &&
+        /恢复全站|恢复受保护设置|全站维护/.test(document.querySelector('#cf-details').textContent))
+      throw Error('Global maintenance controls in platform settings');
+    all.push(...rows());
+  }
+  return all;
+};
 """
-        fields = _evaluate(
-            browser,
-            scan
-            + """
-await wait(() => document.querySelector('.cfg-tabs button'), 'destinations');
-const buttons = [...document.querySelectorAll('.cfg-tabs button')];
-if (buttons.length !== 9) throw Error('navigation');
-const all = [];
-for (const target of buttons) {
-  target.click();
-  await wait(() => target.getAttribute('aria-current') === 'true', 'selected');
-  all.push(...rows());
-}
-return all;
-""",
-        )
+        fields = _evaluate(browser, scan + "return scanSections(9);")
         _navigate(browser, "/config?focus=qq.account_id", location="/config")
         platform = _evaluate(
             browser,
@@ -179,7 +179,7 @@ return all;
             + """
 await wait(() => location.pathname === '/inbox' &&
   document.activeElement.id === 'config-setting-qq.account_id', 'account target');
-return rows();
+return scanSections(4);
 """,
         )
         assert isinstance(fields, list) and isinstance(platform, list)

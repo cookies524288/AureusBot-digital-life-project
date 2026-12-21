@@ -21,14 +21,14 @@ export function QzoneSettingsRows({ fields, render }: { fields: ConfigField[]; r
         return field ? [field] : []
       })
       const limits = items.filter(field => field.field.endsWith('_per_day') || field.field.endsWith('_cooldown_seconds'))
-      return items.length > 0 && <section key={title} aria-label={title}>
-        <h5>{title === '点赞和取消点赞' ? <FieldHelp id="qzone-like-help" title={title}>两种操作共用每日额度，没有单独的最短间隔。</FieldHelp>
-          : title === '发布说说' ? <FieldHelp id="qzone-post-help" title={title}>可能公开发布。好友筛选不会限定读者，实际可见范围取决于 QQ 空间。仅可删除已确认的己方说说，删帖尝试间隔 60 秒，不占用或返还发帖额度。</FieldHelp> : title}</h5>
-        <div className="qq-settings-grid cfg-qq-fields">{items.filter(item => !limits.includes(item)).map(render)}</div>
+      return items.length > 0 && <section key={title} className="cfg-topic" aria-label={title}>
+        <h4>{title === '点赞和取消点赞' ? <FieldHelp id="qzone-like-help" title={title}>两种操作共用每日额度，没有单独的最短间隔。</FieldHelp>
+          : title === '发布说说' ? <FieldHelp id="qzone-post-help" title={title}>可能公开发布。好友筛选不会限定读者，实际可见范围取决于 QQ 空间。仅可删除已确认的己方说说，删帖尝试间隔 60 秒，不占用或返还发帖额度。</FieldHelp> : title}</h4>
+        {items.filter(item => !limits.includes(item)).map(render)}
         {!!limits.length && <details className="cfg-advanced">
           <summary>高级选项 · 已保存{limits.map(field => field.field.endsWith('_per_day')
             ? (field.original === -1 ? '每日不限' : '每日上限 ' + field.original + ' 次') : '最短间隔 ' + field.original + ' 秒').join(' · ')}</summary>
-          <div className="qq-settings-grid cfg-qq-fields">{limits.map(render)}</div>
+          {limits.map(render)}
         </details>}
       </section>
     })}

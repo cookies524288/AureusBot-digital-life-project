@@ -1,6 +1,7 @@
 import { FieldHelp } from './field-help'
 import { BodyTopic } from './body-settings'
-import { Button, Input, Select, Stack, Switch, Textarea } from '../../ui'
+import { Button, IconButton, Input, Select, Stack, Switch, Textarea } from '../../ui'
+import { Icon } from '../../ui/icons/Icon'
 import type { ModelsView } from '../models/models-data'
 import { configDependencyReason, configDisplayValue, configFieldEffect, configSection, dependencyKeys, type ConfigData, type ConfigField } from './config-data'
 import { GroupSelect, StructuredEditor } from './structured-editor'
@@ -97,7 +98,7 @@ interface RenderContext {
 }
 
 export function renderControls({ data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, locate, models }: RenderContext) {
-  function row(field: ConfigField, full: boolean) {
+  return function renderField(field: ConfigField) {
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
     const effect = configFieldEffect(field)
@@ -118,7 +119,7 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
     const live = ['body.energy_enabled', 'feedback.enabled', 'judge.enabled'].includes(field.key) &&
       <BodyTopic keys={[field.key]} fields={fields} pending={pending ?? {}} roleplay={data?.roleplay_mode} locate={locate} />
     const warning = data?.retention_warnings?.[field.key]
-    return <div key={field.key} className={`qq-setting-row${full || isQQ ? ' cfg-field' : ''}`}>
+    return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name">
         <FieldHelp id={`${id}-help`} title={field.title} live={live}>
           <span id={`${id}-hint`}>{hint} {field.readonlyReason} {warning} {range}</span>
@@ -140,7 +141,7 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
             查看{parent.title}</Button>)}
         </FieldHelp>
       </div>
-      <div className={`qq-setting-control${full && isQQ ? ' cfg-control' : ''}`}>
+      <div className="qq-setting-control">
         {field.key === 'heartbeat.chat_meme_glossary'
           ? <p id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条</p>
           : field.source ? <div id={id} tabIndex={-1}>{String(field.original)}</div>
@@ -149,17 +150,16 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
           : memoryControl(field, id, fields, draft.values, updateFields)
             ?? planningControl(field, id, fields, draft.values, models, updateFields) ?? <FieldControl field={field} groups={groups} raw={draft.raw[field.key]} isQQ={isQQ} error={error} dependencyReason={dependencyReason}
             onChange={raw => updateField(field, raw)} />}
-        {field.canRestore && <Button size="sm" className="qq-setting-restore"
-          type="button" disabled={Boolean(dependencyReason || draft.pending)} aria-label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)}>恢复默认</Button>}
+        {field.canRestore && <IconButton size="sm" className="qq-setting-restore" icon="refresh"
+          disabled={Boolean(dependencyReason || draft.pending)} label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)} />}
         {active && <details className="config-pending">
           <summary>待重启，查看差异</summary>
           <p>当前运行值为 {configDisplayValue(field, pending[field.key])}</p>
           <p>已保存值为 {configDisplayValue(field, field.original)}</p>
         </details>}
         {error && <p id={`${id}-error`} role="alert">{error}</p>}
-        {Object.hasOwn(draft.raw, field.key) && <Button type="button" size="sm" onClick={() => discardField(field)}>放弃本项修改</Button>}
+        {Object.hasOwn(draft.raw, field.key) && <Button type="button" size="sm" onClick={() => discardField(field)}><Icon name="close" />放弃本项修改</Button>}
       </div>
     </div>
   }
-  return { renderField: (field: ConfigField) => row(field, false), renderFullField: (field: ConfigField) => row(field, true) }
 }

@@ -1,5 +1,6 @@
-"""同一合成配置下比较原版 QQ 设置与新平台手势入口。"""
+"""Exercise the shared console and QQ settings layout with synthetic configuration."""
 
+import base64
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,6 +21,7 @@ from tests.web.test_inbox_candidate_browser import activate as activate_settings
 from tests.web.test_inbox_candidate_browser import (
     app_fixture,
     open_settings,
+    select_settings_group,
     settings_value,
 )
 from tests.web.test_inbox_candidate_browser import (
@@ -57,6 +59,68 @@ def test_qq_real_write_receipts_preserved(
     existing_settings_flow(tmp_path, None, width)
 
 
+@pytest.mark.parametrize("width", [375, 1560])
+def test_qq_zone_settings_scroll_and_alignment(tmp_path: Path, width: int) -> None:
+    with (
+        app_fixture(tmp_path) as (api_origin, fixture, _),
+        source_console(api_origin, tmp_path / "source") as source_origin,
+        _console_browser(tmp_path / "browser", source_origin, width, 820) as browser,
+    ):
+        _navigate(browser, "/config")
+        _form(browser, GOOD)
+        _evaluate(browser, "await wait(() => button('基础设置'), 'settings');")
+        _navigate(browser, "/config?focus=qzone.max_browses_per_day", location="/config")
+        _evaluate(
+            browser,
+            """
+await wait(() => location.pathname === '/inbox' &&
+  document.querySelector('.cfg-tabs [aria-current=true]')?.textContent === 'QQ 空间' &&
+  document.activeElement.id === 'config-setting-qzone.max_browses_per_day' &&
+  document.activeElement.closest('details')?.open, 'reveal the linked QQ Zone limit');
+const header = document.querySelector('.config-head-actions');
+for (const name of ['返回平台桌面', '打开配置文件夹', '放弃修改', '立即保存']) {
+  const action = [...header.querySelectorAll('button')].find(node =>
+    (node.getAttribute('aria-label') || node.textContent.trim()) === name);
+  if (!action?.querySelector('.ui-icon')) throw Error(name);
+}
+const details = document.querySelector('#cf-details');
+if (document.querySelector('.qq-settings-save') || details.scrollWidth > details.clientWidth ||
+    document.documentElement.scrollWidth > innerWidth) throw Error('Overlapping or overflowing UI');
+const field = key => document.getElementById('config-setting-qzone.' + key).closest('.cfg-field');
+const service = field('enabled'), friends = field('allowed_friend_account_ids');
+if (friends.getBoundingClientRect().top < service.getBoundingClientRect().bottom - 1)
+  throw Error('Friend scope and QQ Zone switch must occupy separate rows');
+const switchRight = key => field(key).querySelector('.ui-switch').getBoundingClientRect().right;
+if (Math.abs(switchRight('enabled') - switchRight('browse_enabled')) > 1)
+  throw Error('Misaligned switches');
+if (!service.querySelector('.qq-setting-restore[aria-label] .ui-icon') ||
+    !friends.querySelector('.config-structured button .ui-icon'))
+  throw Error('Missing field icons');
+details.scrollTo({top: 0, behavior: 'instant'});
+""",
+        )
+        screenshot = browser.command("Page.captureScreenshot", format="png")
+        (tmp_path / f"qq-zone-{width}.png").write_bytes(base64.b64decode(screenshot["data"]))
+        _evaluate(
+            browser,
+            """
+const details = document.querySelector('#cf-details');
+const head = document.querySelector('.full-config-head-row');
+const before = head.getBoundingClientRect().top;
+details.scrollTo({top: details.scrollHeight, behavior: 'instant'});
+await wait(() => {
+  const last = document.getElementById('config-setting-qzone.bot_work_directory');
+  const box = last.getBoundingClientRect(), panel = details.getBoundingClientRect();
+  const bar = head.getBoundingClientRect();
+  return details.scrollTop > 0 && Math.abs(bar.top - before) < 1 &&
+    bar.bottom <= panel.top + 1 && box.top >= panel.top && box.bottom <= panel.bottom + 1 &&
+    document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === last;
+}, 'last field reachable below the fixed header');
+""",
+        )
+        assert fixture.config_writes == []
+
+
 @pytest.mark.parametrize("width,height", [(375, 820), (1280, 800)])
 def test_full_config_qq_workflow_preserves_save_and_challenge(
     tmp_path: Path,
@@ -75,8 +139,11 @@ def test_full_config_qq_workflow_preserves_save_and_challenge(
         _evaluate(
             browser,
             """
-await wait(() => location.pathname === '/inbox' && heading('QQ 设置'), '旧 QQ 深链迁移');
-if (document.querySelector('.full-config-settings')) throw Error('QQ 分区重复');
+await wait(() => location.pathname === '/inbox' && heading('QQ 设置') &&
+  document.querySelector('.cfg-tabs [aria-current=true]')?.textContent === '连接与账号',
+  '旧 QQ 深链迁移');
+if (document.querySelectorAll('.full-config-settings').length !== 1 || button('基础设置'))
+  throw Error('QQ 分区重复');
 """,
         )
         _navigate(browser, "/config?focus=heartbeat.split_reply_enabled", location="/config")
@@ -116,14 +183,15 @@ return {type:input.type,name:input.name,autocomplete:input.autocomplete,
         _evaluate(
             browser,
             """
-const name = await wait(() => {
-  const node = document.querySelector('.cfg-field .qq-setting-name .qq-setting-term');
-  return node && !node.closest('[inert]') && node;
-}, 'setting name');
-name.focus();
-if (!document.querySelector('.setting-help:popover-open')) name.click();
-await wait(() => document.querySelector('.setting-help:popover-open .cfg-tech code')?.innerText,
- 'technical key inside tooltip');
+// A scroll dismisses field help. Let the deep link finish scrolling and use its visible row.
+await new Promise(resolve => requestAnimationFrame(resolve));
+const name = document.activeElement.closest('.cfg-field').querySelector('.qq-setting-term');
+const tip = document.getElementById(name.getAttribute('aria-describedby'));
+name.focus({preventScroll: true});
+if (!tip.matches(':popover-open')) name.click();
+await wait(() => tip.matches(':popover-open') &&
+  tip.querySelector('.cfg-tech code')?.innerText === 'heartbeat.split_reply_enabled',
+  'technical key inside tooltip');
 """,
         )
         browser.command(
@@ -142,14 +210,11 @@ await wait(() => document.querySelector('.setting-help:popover-open .cfg-tech co
             "await wait(() => !document.querySelector('.setting-help:popover-open'),"
             " 'Space dismisses the tooltip');",
         )
-        side, body = cast(
-            list[float],
-            _evaluate(
-                browser,
-                "return ['.config-sidebar', '.qq-settings-detail-column'].map(selector => "
-                "document.querySelector(selector).getBoundingClientRect().width);",
-            ),
+        columns = (
+            "return ['.config-sidebar', '.cfg-detail-column'].map(selector => "
+            "document.querySelector(selector).getBoundingClientRect().width);"
         )
+        side, body = cast(list[float], _evaluate(browser, columns))
         assert side == (body if width < 821 else 220)
         assert fixture.config_writes == []
         settings_value(browser, "分条回复", False)
@@ -170,31 +235,14 @@ await wait(() => document.querySelector('.setting-help:popover-open .cfg-tech co
         assert current["heartbeat"]["qq_emoji_followup_enabled"] is True
         _evaluate(browser, "link('/inbox').click();")
         open_settings(browser, width)
-        coverage = cast(
-            dict[str, Any],
-            _evaluate(
-                browser,
-                """
-const footer = await wait(() => document.querySelector('.qq-settings-save'), 'QQ 底栏');
-const route = footer.closest('.console-route');
-route.scrollTo({top:route.scrollHeight, behavior:'instant'});
-await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-const rows = document.querySelectorAll('.qq-settings-fields .qq-setting-row');
-const rect = node => {const {top,bottom}=node.getBoundingClientRect();return {top,bottom}};
-return {last:rect(rows[rows.length-1]),footer:rect(footer),viewport:rect(route),
-  clientHeight:route.clientHeight,scrollHeight:route.scrollHeight};
-""",
-            ),
-        )
-        assert coverage["last"]["bottom"] <= coverage["footer"]["top"] + 1, coverage
-        assert coverage["last"]["bottom"] > coverage["viewport"]["top"], coverage
-        assert coverage["footer"]["bottom"] <= coverage["viewport"]["bottom"] + 1, coverage
-        assert coverage["scrollHeight"] > coverage["clientHeight"], coverage
+        _evaluate(browser, "await wait(() => button('连接与账号'), 'QQ settings');")
+        assert _evaluate(browser, columns) == [side, body]
         assert browser.evaluate("document.querySelector('[aria-label=\"启用 QQ 通道\"]').disabled")
         assert not browser.evaluate("!!document.querySelector('[aria-label=\"正文后补发表情\"]')")
         activate_settings(browser, "打开配置文件夹")
         _evaluate(browser, "await wait(() => text('已打开配置文件夹。'), 'QQ页的全局工具');")
         assert fixture.folder_requests == 1
+        select_settings_group(browser, "会话范围")
         settings_value(browser, "平台会话 QQ 头像", False)
         _evaluate(browser, "link('/config').click();")
         activate_settings(browser, "图片与表情")
@@ -237,6 +285,7 @@ confirm.click();
         _evaluate(browser, "link('/inbox').click();")
         open_settings(browser, width)
         _evaluate(browser, "await wait(() => text('未保存 1 项'), '平台草稿仍在');")
+        select_settings_group(browser, "会话范围")
         assert not browser.evaluate(
             "document.querySelector('[aria-label=\"平台会话 QQ 头像\"]').checked"
         )
@@ -297,9 +346,11 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
         _evaluate(browser, "link('/inbox').click();")
         open_settings(browser, width)
         _evaluate(browser, "await wait(() => text('未保存 1 项'), '保留第二次平台草稿');")
+        select_settings_group(browser, "会话范围")
         assert browser.evaluate(
             "document.querySelector('[aria-label=\"平台会话 QQ 头像\"]').checked"
         )
+        select_settings_group(browser, "连接与账号")
         settings_value(browser, "本人的 QQ 号", "123456")
         activate_settings(browser, "生成验证码")
         command = _evaluate(
@@ -312,7 +363,7 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
         assert fixture.links.receive("123456", command, is_direct=True)
         activate_settings(browser, "确认授予 QQ 123456 主人权限")
         _evaluate(browser, "await wait(() => text('已授予主人权限 · QQ 123456'), '挑战确认');")
-        assert browser.evaluate("!document.querySelector('.qq-settings-save').hidden")
+        assert _evaluate(browser, "return !!button('核对后保存')?.closest('.config-head-actions');")
 
 
 def test_config_read_error_remains_visible_without_data(

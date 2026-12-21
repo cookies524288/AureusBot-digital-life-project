@@ -22,7 +22,7 @@ Activity reads follow the public `live-query` in-flight-not-cancelled rule: even
 
 ## Platform Settings
 
-All platform entries must reuse the [console settings template](../../../../../docs/handbook/frontend.md#platform-settings-template) (D491). Keep `qq-settings/` as a route adapter to `RuntimeSettings`. QQ supplies five sections via `qqGroups` covering connection and account, session scope, native actions, QQ Zone and troubleshooting. Search and direct links open the matching section and focus the field. The shared header owns save and discard. Use the same field rows, registered icons and responsive layout as global settings.
+All platform entries must reuse the [console settings template](../../../../../docs/handbook/frontend.md#platform-settings-template) (D491). Keep `qq-settings/` as a route adapter to `RuntimeSettings`. QQ uses `qqGroups` for connection and account, session scope, native actions and QQ Zone. Show troubleshooting only when the schema supplies content. Search and direct links open the matching section and focus the field. The shared header owns save and discard. Use the same field rows, registered icons and responsive layout as global settings.
 
 Use the actual `/api/config` schema, `readonly`, `no_default`, and `password_sections`. Keep the physical keys across QQ, QQ Zone, heartbeat and web. Drafts and account-link challenges live only in current-login memory. Never cache passwords.
 

@@ -38,8 +38,10 @@ test('全局设置和 QQ 设置各自保留草稿、校验错误和密码提示'
     values: { 'web.qq_avatars_enabled': true }, errors: { 'heartbeat.qq_reaction_allowed_ids': '表情格式错误' },
   })
   expect(settings(false)).toContain('未保存 2 项')
+  expect(settings(false)).toContain('<span>会话范围</span><span class="count">改了 1 项</span>')
+  expect(settings(false)).toContain('<span>QQ 原生动作</span><span class="count">改了 1 项</span>')
   expect(settings(false)).toContain('当前网页密码')
-  expect(settings(false)).toContain('表情格式错误')
+  expect(settings(false)).toContain('随机贴表情白名单</button> 表情格式错误')
   expect(settings(true)).toContain('未保存 0 项')
   expect(settings(true)).not.toContain('当前网页密码')
   client.setQueryData(['config', 'draft', 'global'], {
@@ -85,11 +87,28 @@ test('QQ原生贴表情数组校验原格式，跨节保存不改TOML节名', ()
     .toEqual({ qq: { poke_cooldown_seconds: 20 }, heartbeat: { qq_emoji_followup_enabled: true }, web: { qq_avatars_enabled: true } })
 })
 
-test('QQ设置保留六组、只读词典、空草稿隐藏密码且无全站重置', () => {
+test('QQ 与全局设置共用导航和滚动详情，只挂载连接与账号，保留只读和重置边界', () => {
   const client = createConsoleQueryClient()
   client.setQueryData(configKey, sample)
   const html = renderToStaticMarkup(<QueryClientProvider client={client}><QQSettings onBack={() => undefined} /></QueryClientProvider>)
-  for (const title of ['连接与账号', '会话范围', 'QQ 原生动作', 'QQ 空间', '高级与排障']) expect(html).toContain(`aria-label="${title}"`)
+  const global = renderToStaticMarkup(<QueryClientProvider client={client}><RuntimeSettings /></QueryClientProvider>)
+  for (const page of [html, global]) {
+    expect(page).toContain('config-toolbar config-head-actions')
+    expect(page).toContain('id="cf-search"')
+    expect(page).toContain('aria-label="设置分区"')
+    expect(page).toContain('id="cf-details"')
+    expect(page).not.toContain('qq-settings-save')
+  }
+  const navigation = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'))
+  for (const title of ['连接与账号', '会话范围', 'QQ 原生动作', 'QQ 空间']) expect(navigation).toContain(`<span>${title}</span>`)
+  expect(navigation).not.toContain('高级与排障')
+  expect(navigation.match(/aria-current="true"/g)).toHaveLength(1)
+  expect(html).toContain('aria-label="连接与账号"')
+  expect(html).toContain('QQ 网关地址')
+  expect(html).not.toContain('启用空间')
+  expect(html).not.toContain('平台会话 QQ 头像')
+  expect(html).toContain('aria-label="打开配置文件夹"')
+  expect(html).toContain('aria-label="搜索 QQ 设置"')
   expect(html).not.toContain('当前网页密码')
   expect(html).not.toContain('恢复全部默认设置')
   expect(html).not.toContain('恢复全站')
@@ -97,5 +116,21 @@ test('QQ设置保留六组、只读词典、空草稿隐藏密码且无全站重
   expect(html).not.toContain('恢复 QQ 默认')
   expect(html).not.toContain('正文后补发表情')
   expect(html).not.toContain('token_key')
+  client.clear()
+})
+
+test('平台提供排障字段时显示该分区，不能进入全站高级设置', () => {
+  const client = createConsoleQueryClient()
+  const data = structuredClone(sample)
+  data.schema.$defs!.QQ.properties!.endpoint['x-aureus-meta']!.group = 'advanced'
+  client.setQueryData(configKey, data)
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}>
+    <QQSettings onBack={() => undefined} focusField="advanced" />
+  </QueryClientProvider>)
+  expect(html).toContain('aria-label="高级与排障"')
+  expect(html).toContain('QQ 网关地址')
+  expect(html).not.toContain('全站维护')
+  expect(html).not.toContain('恢复本分区普通偏好')
+  expect(html).not.toContain('恢复受保护设置')
   client.clear()
 })

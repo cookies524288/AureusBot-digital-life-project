@@ -476,6 +476,19 @@ def open_settings(browser, width: int) -> None:
         _wait_head(browser, "QQ 设置")
 
 
+def select_settings_group(browser, title: str) -> None:
+    _evaluate(
+        browser,
+        f"const title = {json.dumps(title, ensure_ascii=False)};"
+        """
+const tab = await wait(() => [...document.querySelectorAll('.cfg-tabs button:enabled')]
+  .find(node => node.textContent.startsWith(title)), title);
+tab.click();
+await wait(() => tab.getAttribute('aria-current') === 'true', title);
+""",
+    )
+
+
 @pytest.mark.parametrize("width", [375, 1280])
 def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, width: int) -> None:
     with app_fixture(tmp_path) as (origin, fixture, _sessions):
@@ -508,14 +521,33 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             assert browser.evaluate(
                 "document.querySelector('[aria-label=\"QQ 网关地址\"]').disabled"
             )
-            assert browser.evaluate("document.querySelectorAll('.qq-settings-group').length") == 5
-            assert browser.evaluate("!!document.querySelector('[data-qq-group=qzone]')")
+            assert browser.evaluate(
+                "[...document.querySelectorAll('.cfg-tabs button')].map(node => node.textContent)"
+            ) == ["连接与账号", "会话范围", "QQ 原生动作", "QQ 空间"]
             assert not browser.evaluate("!!document.querySelector('[aria-label=表情视觉选择]')")
             settings_value(browser, "搜索 QQ 设置", "随机贴表情白名单")
-            activate(browser, "随机贴表情白名单 · QQ 原生动作")
-            assert (
-                browser.evaluate("document.activeElement.getAttribute('aria-label')")
-                == "随机贴表情白名单"
+            _evaluate(
+                browser,
+                """
+const result = await wait(() => document.querySelector('.cfg-search-results [data-result]'),
+  'QQ search result');
+if (!result.textContent.includes('QQ 原生动作')) throw Error('Missing section name');
+result.click();
+await wait(() => document.activeElement.getAttribute('aria-label') === '随机贴表情白名单' &&
+  document.querySelector('.cfg-tabs [aria-current=true]')?.textContent === 'QQ 原生动作',
+  'QQ search focus');
+""",
+            )
+            settings_value(browser, "搜索 QQ 设置", "qq.poke_cooldown_seconds")
+            _evaluate(
+                browser,
+                """
+const input = document.querySelector('#cf-search');
+input.focus();
+input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+await wait(() => document.activeElement.id === 'config-setting-qq.poke_cooldown_seconds' &&
+  document.activeElement.closest('details')?.open, 'QQ keyboard search reveals advanced field');
+""",
             )
             settings_value(browser, "戳一戳冷却（秒）", "42")
             _evaluate(
@@ -523,7 +555,12 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 "await wait(() => text('配置已保存') && text('未保存 0 项'), '自动保存数字');",
             )
             assert fixture.config_writes[-1][1]["changes"] == {"qq": {"poke_cooldown_seconds": 42}}
+            select_settings_group(browser, "会话范围")
             settings_value(browser, "平台会话 QQ 头像", False)
+            select_settings_group(browser, "QQ 原生动作")
+            assert browser.evaluate("document.querySelector('.cfg-tabs .count').textContent") == (
+                "改了 1 项"
+            )
             settings_value(browser, "随机贴表情白名单", "01")
             _evaluate(browser, "await wait(() => text('每个表情 ID 须为'), 'ID validation');")
             assert browser.evaluate(
@@ -552,6 +589,7 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 },
                 "web": {"qq_avatars_enabled": False},
             }
+            select_settings_group(browser, "会话范围")
             _evaluate(
                 browser,
                 "document.querySelector('button[aria-label=\"恢复平台会话 QQ 头像默认值\"]')"
@@ -570,6 +608,7 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
                 browser, "await wait(() => text('已打开配置文件夹。'), 'fixed folder operation');"
             )
             assert fixture.folder_requests == 1
+            select_settings_group(browser, "连接与账号")
             settings_value(browser, "本人的 QQ 号", "123456")
             activate(browser, "生成验证码")
             command = _evaluate(
@@ -604,36 +643,35 @@ def test_qq_settings_from_platform_gesture(tmp_path: Path, built_console: None, 
             )
             activate(browser, "撤销验证码")
             _evaluate(browser, "await wait(() => text('验证码已撤销。'), 'revoke');")
+            select_settings_group(browser, "QQ 原生动作")
             settings_value(browser, "随机贴表情白名单", "76, 66")
             observed = len(fixture.config_writes)
-            _evaluate(
-                browser,
-                "const discard = await wait(() => [...document.querySelectorAll("
-                "'.qq-settings-save button')].find(node => node.textContent.trim() === '放弃修改' "
-                "&& node.closest('.qq-settings-save') && node.offsetParent !== null),"
-                "'QQ 草稿放弃按钮可用'); discard.click(); "
-                "await wait(() => document.querySelector('.ui-confirm-dialog:modal'),"
-                "'QQ 放弃确认框');",
-            )
+            discard = """
+const action = await wait(() => button('放弃修改'), 'discard action');
+if (!action.closest('.config-head-actions')) throw Error('Missing header action');
+action.click();
+await wait(() => document.querySelector('.ui-confirm-dialog:modal'), 'discard confirmation');
+"""
+            _evaluate(browser, discard)
             _evaluate(browser, "button('继续编辑').click();")
             assert browser.evaluate("document.body.innerText.includes('未保存 1 项')")
-            _evaluate(
-                browser,
-                "const discard = await wait(() => [...document.querySelectorAll("
-                "'.qq-settings-save button')].find(node => node.textContent.trim() === '放弃修改' "
-                "&& node.offsetParent !== null), '再次打开草稿放弃确认'); discard.click(); "
-                "await wait(() => document.querySelector('.ui-confirm-dialog:modal'),"
-                "'再次放弃确认框');",
-            )
+            _evaluate(browser, discard)
             _evaluate(
                 browser,
                 "document.querySelector('.ui-confirm-dialog:modal button:last-child').click();",
             )
             _evaluate(browser, "await wait(() => text('未保存 0 项'), 'discard confirmed');")
             assert len(fixture.config_writes) == observed
+            select_settings_group(browser, "QQ 空间")
             assert not browser.evaluate(
-                "document.querySelector('.inbox-qq-settings').innerText.includes('恢复全站')"
+                "/恢复全站|恢复受保护设置|全站维护/.test(document.querySelector('#cf-details').innerText)"
             )
+            settled = """
+await wait(() => !document.getAnimations().some(animation =>
+  animation.effect.getTiming().iterations !== Infinity && animation.playState === 'running'),
+  'settings transitions');
+"""
+            _evaluate(browser, settled)
             assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
             screenshot = browser.command("Page.captureScreenshot", format="png")
             (tmp_path / f"qq-settings-{width}.png").write_bytes(
@@ -647,19 +685,21 @@ window.dispatchEvent(new StorageEvent('storage', {key: 'aureus-theme', newValue:
             )
             _evaluate(
                 browser,
-                "const route=document.querySelector('.console-route');"
+                "const route=document.querySelector('#cf-details');"
                 "route.scrollTop=route.scrollHeight;"
                 "await wait(() => document.documentElement.dataset.theme === 'dark', 'dark');",
             )
+            _evaluate(browser, settled)
             assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert browser.evaluate(
-                "document.querySelector('.qq-settings-group:last-child')"
+                "document.querySelector('#cf-details .cfg-section-body')"
                 ".getBoundingClientRect().height > 0"
             )
             screenshot = browser.command("Page.captureScreenshot", format="png")
             (tmp_path / f"qq-settings-dark-{width}.png").write_bytes(
                 base64.b64decode(screenshot["data"])
             )
+            select_settings_group(browser, "QQ 原生动作")
             with fixture.expire_on_restore("qq.poke_cooldown_seconds"):
                 _evaluate(
                     browser,

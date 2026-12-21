@@ -364,11 +364,10 @@ return getComputedStyle(retry).boxShadow;
         )
         _assert_depth(learning, "学习页重试")
 
-        # 设置：紧凑 QQ 设置的普通动作按钮有立体感，搜索结果和分区导航扁平；
-        # 完整设置的恢复默认弹窗按钮使用共享部件。
+        # The shared settings header and dialogs use raised actions, unlike navigation.
         _navigate(browser, "/config")
         _evaluate(
-            browser, "await wait(() => document.querySelector('.inbox-qq-settings'), '设置页');"
+            browser, "await wait(() => document.querySelector('.config-head-actions'), '设置页');"
         )
         settings = cast(
             dict[str, str],
@@ -376,27 +375,22 @@ return getComputedStyle(retry).boxShadow;
                 browser,
                 PROBE
                 + """
-const compact = '<div class="qq-settings-toolbar"><button class="ui-btn">恢复全部默认设置</button></div>' +
-  '<div class="qq-settings-results"><button class="ui-btn ui-btn-ghost" data-motion-press="none">搜索结果</button></div>' +
-  '<button class="ui-btn ui-btn-ghost nav-item" data-motion-press="none">分区</button>';
-const full = '<dialog class="ui-dialog"><button class="ui-btn">取消</button>' +
-  '<button class="ui-btn ui-btn-danger">确认恢复全部默认</button></dialog>' +
-  '<button class="ui-btn ui-btn-ghost nav-item" data-motion-press="none">分区</button>';
+const root = 'inbox-qq-settings full-config-settings';
+const dialog = '<dialog class="ui-dialog"><button class="ui-btn">取消</button>' +
+  '<button class="ui-btn ui-btn-danger">确认恢复全部默认</button></dialog>';
+const nav = '<button class="ui-btn ui-btn-ghost nav-item" data-motion-press="none">分区</button>';
 return {
-  compactAction: probe('inbox-qq-settings', compact,
-    '.qq-settings-toolbar button'),
-  compactSave: probe('inbox-qq-settings', '<footer class="qq-settings-save"><button class="ui-btn">保存设置</button></footer>',
-    'button'),
-  compactResult: probe('inbox-qq-settings', compact, '.qq-settings-results button'),
-  compactNav: probe('inbox-qq-settings', compact, '.nav-item'),
-  dialogCancel: probe('inbox-qq-settings full-config-settings', full, 'dialog button.ui-btn'),
-  dialogConfirm: probe('inbox-qq-settings full-config-settings', full, 'dialog button.ui-btn-danger'),
-  fullNav: probe('inbox-qq-settings full-config-settings', full, '.nav-item'),
+  action: measure('.config-head-actions .ui-btn:nth-last-child(2)'),
+  save: measure('.config-head-actions .ui-btn-primary'),
+  result: probe(root, '<div class="cfg-search-results">' + nav + '</div>', '.nav-item'),
+  nav: probe(root, '<nav class="cfg-tabs">' + nav + '</nav>', '.nav-item'),
+  dialogCancel: probe(root, dialog, 'dialog button.ui-btn'),
+  dialogConfirm: probe(root, dialog, 'dialog button.ui-btn-danger'),
 };
 """,
             ),
         )
-        for key in ("compactAction", "compactSave", "dialogCancel", "dialogConfirm"):
+        for key in ("action", "save", "dialogCancel", "dialogConfirm"):
             _assert_depth(settings[key], key)
-        for key in ("compactResult", "compactNav", "fullNav"):
+        for key in ("result", "nav"):
             _assert_flat(settings[key], key)

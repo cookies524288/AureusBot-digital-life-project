@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { Button, ConfirmDialog, Inline, Input, Select, Stack, Switch, Textarea } from '../../ui'
+import { Icon } from '../../ui/icons/Icon'
 import { catalogOptions } from '../inbox/inbox-data'
 import { decodeRows, encodeRows, newSettingsRow, rowIssue, structuredLabels, type Group, type SettingsRow } from './structured-values'
 
@@ -14,10 +15,10 @@ function RowActions<T>({ rows, index, change, blockLast }: {
     change(next)
   }
   return <Inline gap="xs">
-    <Button type="button" size="sm" disabled={!index} onClick={() => move(index - 1)}>上移</Button>
-    <Button type="button" size="sm" disabled={index === rows.length - 1} onClick={() => move(index + 1)}>下移</Button>
+    <Button type="button" size="sm" disabled={!index} onClick={() => move(index - 1)}><Icon name="chevronDown" className="cfg-move-up" />上移</Button>
+    <Button type="button" size="sm" disabled={index === rows.length - 1} onClick={() => move(index + 1)}><Icon name="chevronDown" />下移</Button>
     <Button type="button" size="sm" disabled={blockLast && rows.length === 1}
-      onClick={() => change(rows.filter((_, i) => i !== index))}>移除</Button>
+      onClick={() => change(rows.filter((_, i) => i !== index))}><Icon name="trash" />移除</Button>
   </Inline>
 }
 
@@ -98,6 +99,6 @@ export function StructuredEditor({ id, name, raw, onChange, disabled, groups }: 
         <RowActions rows={rows} index={index} change={change} blockLast={friends} />
       </Stack>
     })}
-    <Button type="button" onClick={() => change([...rows, newSettingsRow(name)])}>添加{structuredLabels[name]}</Button>
+    <Button type="button" onClick={() => change([...rows, newSettingsRow(name)])}><Icon name="plus" />添加{structuredLabels[name]}</Button>
   </fieldset>
 }

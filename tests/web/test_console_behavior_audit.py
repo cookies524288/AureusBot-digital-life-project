@@ -10,7 +10,12 @@ from tests.web.settings_console_target import settings_console
 from tests.web.test_console_browser import _console_browser, _evaluate, _form, _navigate
 from tests.web.test_console_models_candidate import models_service
 from tests.web.test_console_organs_candidate import _service as organ_service
-from tests.web.test_inbox_candidate_browser import app_fixture, open_settings, settings_value
+from tests.web.test_inbox_candidate_browser import (
+    app_fixture,
+    open_settings,
+    select_settings_group,
+    settings_value,
+)
 from tests.web.test_timeline_api import GOOD
 
 pytestmark = pytest.mark.browser
@@ -54,6 +59,7 @@ def test_settings_field_error_links_to_input_and_clears(tmp_path: Path) -> None:
         _navigate(browser, "/inbox")
         _form(browser, GOOD)
         open_settings(browser, 1280)
+        select_settings_group(browser, "QQ 原生动作")
         settings_value(browser, "随机贴表情白名单", "01")
         error_id = _evaluate(
             browser,
@@ -63,6 +69,18 @@ const field = await wait(() => document.querySelector(
 const errorId = field.getAttribute('aria-describedby').split(' ').find(id => id.endsWith('-error'));
 if (!document.getElementById(errorId)?.textContent.trim()) throw Error('关联错误说明缺失');
 return errorId;
+""",
+        )
+        select_settings_group(browser, "会话范围")
+        _evaluate(
+            browser,
+            """
+const issue = await wait(() => document.querySelector('.config-feedback [role=alert] button'),
+  'validation in a different section');
+if (issue.textContent !== '随机贴表情白名单') throw Error('Wrong validation target');
+issue.click();
+await wait(() => document.activeElement.matches('input[aria-invalid=true]') &&
+  document.activeElement.value === '01', 'original invalid draft and focus');
 """,
         )
         settings_value(browser, "随机贴表情白名单", "76, 66")

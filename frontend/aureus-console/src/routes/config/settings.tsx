@@ -2,9 +2,10 @@ import { SpeechPreview, TypoCorrection } from './speech-preview'
 import { FieldHelp } from './field-help'
 import { QzoneSettingsRows } from './qzone-settings'
 import { OwnerVerification, type Challenge } from './owner-verification'
-import { Button, Inline, Input, ScrollEdge, Select, Stack } from '../../ui'
+import { Button, IconButton, Inline, Input, Select } from '../../ui'
+import { Icon } from '../../ui/icons/Icon'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import type { FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiData, jsonPost } from '../../lib/api'
@@ -25,14 +26,21 @@ import { draftRoot, editDraft, emptyDraft, globalDraft, invalidateRelated, qqDra
   runtimeEditor, type Draft, type Entry } from './runtime-draft'
 import { modelsOptions } from '../models/models-data'
 import { fieldId, renderControls } from './settings-controls'
+import { SettingsLayout } from './settings-layout'
 import './settings.css'
 
 export { FieldControl } from './settings-controls'
+
+const consoleTabs = destinations.map(([key, title, description]) => ({ key, title, description: description + '。' }))
+const consoleSection = (field: ConfigField) => scenarioFor(field).destination
+const platformSection = (field: ConfigField) => field.group
 
 export default function RuntimeSettings({ onBack, focusField, openEditor, openPlatform }: {
   onBack?: () => void; focusField?: string; openEditor?: (editor: Editor) => void; openPlatform?: (key: string) => void
 }) {
   const full = onBack === undefined
+  const title = full ? '设置' : 'QQ 设置'
+  const sectionFor = full ? consoleSection : platformSection
   const draftKey = full ? globalDraft : qqDraft
   const client = useQueryClient()
   const draft = useQuery<Draft>({ queryKey: draftKey, queryFn: emptyDraft, enabled: false, gcTime: Infinity }).data ?? emptyDraft()
@@ -44,15 +52,22 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     client.removeQueries({ queryKey: draftRoot })
   }, [client, denied])
   useInitialReadWait(query.isFetching, data !== undefined)
-  const [selected, setSelected] = useState(full ? 'basics' : 'qq')
+  const inventory = useMemo(() => data ? configFields(data) : [], [data])
+  const fields = useMemo(() => inventory.filter(field => isPlatformField(field) !== full), [inventory, full])
+  const platform = useMemo(() => inventory.filter(isPlatformField), [inventory])
+  const qqGroups = useMemo(() => configGroups(platform.map(field => ({ ...field, tab: 'qq' })), 'qq')
+    .filter(group => group.key === 'connection' || group.fields.length), [platform])
+  const tabs = full ? consoleTabs : qqGroups
+  const directTab = tabs.find(tab => tab.key === (!full && focusField === 'qq' ? 'connection' : focusField))
+  const [selected, setSelected] = useState(directTab?.key ?? tabs[0].key)
   const [returnTo, setReturnTo] = useState<string>()
   const [located, setLocated] = useState<string>()
   const appliedFocus = useRef<string>(undefined)
   const [font, setFont] = useState(currentFont)
   const [previousFont, setPreviousFont] = useState<ReturnType<typeof currentFont>>()
-  const status = useQuery({ ...platformStatusRefresh, queryKey: queryKeys.qqStatus, enabled: selected === 'qq' && !!data,
+  const status = useQuery({ ...platformStatusRefresh, queryKey: queryKeys.qqStatus, enabled: !full && !!data,
     queryFn: ({ signal }) => apiData<{ available?: boolean; enabled: boolean; connected: boolean; last_error: string | null }>('/api/qq/status', { signal: platformStatusSignal(signal) }) })
-  const session = useQuery({ queryKey: ['config', 'qq-session'], enabled: selected === 'qq' && !!data,
+  const session = useQuery({ queryKey: ['config', 'qq-session'], enabled: !full && !!data,
     queryFn: ({ signal }) => typedGet('/api/status', { signal }) })
   const challenge = useQuery<Challenge | null>({ queryKey: challengeKey, queryFn: () => null, enabled: false, staleTime: Infinity }).data
   const [busy, setBusy] = useState(false)
@@ -72,9 +87,6 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const password = useRef<HTMLInputElement>(null)
   const resetPassword = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
-  const results = useRef<HTMLDivElement>(null)
-  const tabList = useRef<HTMLElement>(null)
   useEffect(() => {
     if (heading.current) return focusAfterRouteEntrance(heading.current)
   }, [])
@@ -97,17 +109,9 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       setLocated(undefined)
     })
   }, [located, selected])
-  // 窄屏分区导航横向滚动；深链或保存后让当前分区保持可见（旧壳 focusConfigSection 同样会带入视野）。
-  useEffect(() => {
-    tabList.current?.querySelector<HTMLElement>('[aria-current="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [selected, full, data])
-  const inventory = useMemo(() => data ? configFields(data) : [], [data])
-  const fields = useMemo(() => inventory.filter(field => isPlatformField(field) !== full), [inventory, full])
-  const platform = useMemo(() => inventory.filter(isPlatformField), [inventory])
-  const qqGroups = useMemo(() => configGroups(platform.map(field => ({ ...field, tab: 'qq' })), 'qq'), [platform])
-  const section = destinations.find(([key]) => key === selected)
+  const qqSection = !full && qqGroups.find(tab => tab.key === selected)
   const sections = useMemo(() => {
+    if (!full) return []
     const groups = new Map<string, { normal: ConfigField[]; advanced: ConfigField[] }>()
     for (const field of fields) {
       const { destination, group, advanced } = scenarioFor(field)
@@ -117,19 +121,18 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       groups.set(group, area)
     }
     return [...groups.entries()]
-  }, [fields, selected])
+  }, [fields, selected, full])
   const destination = focusField && (full ? inventory : fields).find(field => field.key === settingKey(focusField))
-  const legacySection = focusField === 'qq' ? inventory.find(field => field.key === 'qq.account_id')
+  const legacySection = full && (focusField === 'qq' ? inventory.find(field => field.key === 'qq.account_id')
     : focusField && inventory.find(field => field.tab === focusField ||
-    (focusField === 'qzone' && field.section === 'qzone'))
-  const directTab = destinations.find(([key]) => key === focusField)
-  const directEditor = editors.find(editor => editor[3] && editor[3] === focusField)
-  const known = destination || legacySection || directTab || directEditor || focusField === fontField.key
+    (focusField === 'qzone' && field.section === 'qzone')))
+  const directEditor = full && editors.find(editor => editor[3] && editor[3] === focusField)
+  const known = destination || legacySection || directTab || directEditor || (full && focusField === fontField.key)
   useEffect(() => {
     if (!data || !focusField || busy || appliedFocus.current === focusField) return
     appliedFocus.current = focusField
     if (destination) locate(destination)
-    else if (full && directTab) setSelected(directTab[0])
+    else if (directTab) setSelected(directTab.key)
     else if (full && directEditor) openEditor?.(directEditor)
     else if (full && legacySection) locate(legacySection)
     else if (full && focusField === fontField.key) locate(fontField)
@@ -304,16 +307,11 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     if (match.editor) { openEditor?.(match.editor); return }
     const field = inventory.find(candidate => candidate.key === match.key)
     if (full && field && isPlatformField(field)) { openPlatform?.(field.key); return }
-    const next = full ? field ? scenarioFor(field).destination : 'basics' : 'qq'
+    const next = field ? sectionFor(field) : 'basics'
     if (search.trim() && selected !== next) setReturnTo(selected)
     setSelected(next)
     setLocated(match.key)
     setSearch('')
-  }
-
-  function clearSearch() {
-    setSearch('')
-    searchInput.current?.focus()
   }
 
   function selectSection(key: string) {
@@ -326,211 +324,136 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   }
 
   const models = useQuery({ ...modelsOptions, enabled: Boolean(data) && full, staleTime: 30_000 })
-  const { renderField, renderFullField } = renderControls({
+  const renderField = renderControls({
     data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, locate, models: models.isError ? undefined : models.data,
   })
 
-  const searchState = search.trim()
-    ? matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。' : ''
   const draftCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const field of fields) {
-      const tab = scenarioFor(field).destination
+      const tab = sectionFor(field)
       if (field.key in draft.raw) counts.set(tab, (counts.get(tab) ?? 0) + 1)
     }
     return counts
-  }, [fields, draft.raw])
+  }, [fields, draft.raw, sectionFor])
 
-  const searchKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return
-    const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>('button[data-result]') ?? [])
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (event.key === 'Escape' && search) clearSearch()
-    else if (event.key === 'Enter' && event.target === searchInput.current && matches[0]) locate(matches[0])
-    else if (event.key === 'ArrowDown' && buttons[index + 1]) buttons[index + 1].focus()
-    else if (event.key === 'ArrowUp' && index >= 0) (buttons[index - 1] ?? searchInput.current)?.focus()
-    else return
-    event.preventDefault()
-  }
-
-  return <section className={`inbox-qq-settings${full ? ' full-config-settings' : ''}`} aria-labelledby="inbox-qq-settings-title">
-    {full ? <div className="page-head full-config-head-row ui-header-stitch">
-      <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>设置</h1></div>
+  return <section className="inbox-qq-settings full-config-settings" aria-labelledby="inbox-qq-settings-title">
+    <div className="page-head full-config-head-row ui-header-stitch">
+      <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>{title}</h1></div>
       <Inline className="config-toolbar config-head-actions">
-        <ThemeToggle />
-        <Button type="button" disabled={busy} onClick={requestPasswordChange}>修改密码</Button>
-        <Button type="button" disabled={busy} onClick={() => void perform(async () => {
+        {full ? <>
+          <ThemeToggle />
+          <Button disabled={busy} onClick={requestPasswordChange}><Icon name="password" />修改密码</Button>
+        </> : <Button onClick={onBack} disabled={busy}><Icon name="home" />返回平台桌面</Button>}
+        <IconButton icon="folder" label="打开配置文件夹" disabled={busy} onClick={() => void perform(async () => {
           await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
-        })}>打开配置文件夹</Button>
-        <Button type="button" disabled={controlsBlocked || (!count && !invalid)} onClick={discard}>放弃修改</Button>
-        <Button type="button" variant="primary" disabled={controlsBlocked || !changedFields.length || invalid} onClick={() => save()}>{confirmation ? '核对后保存' : draft.failed ? '重试保存' : '立即保存'}</Button>
+        })} />
+        <Button disabled={controlsBlocked || (!count && !invalid)} onClick={discard}><Icon name="close" />放弃修改</Button>
+        <Button variant="primary" disabled={controlsBlocked || !changedFields.length || invalid} onClick={() => save()}>
+          <Icon name={confirmation ? 'eye' : draft.failed ? 'refresh' : 'check'} />{confirmation ? '核对后保存' : draft.failed ? '重试保存' : '立即保存'}
+        </Button>
       </Inline>
       <span className="config-draft-status" role="status">{saving ? '正在保存' : '未保存'} {count} 项</span>
-    </div> : <header><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>QQ 设置</h1>
-      {onBack && <Button type="button" onClick={onBack} disabled={busy}>返回平台桌面</Button>}</header>}
-    {!full && <p>连接、会话范围、QQ 原生动作与 QQ 空间。</p>}
+    </div>
     {focusField && !known && data && <p role="status">未找到此设置，请使用设置名称或关键词搜索。</p>}
     {query.isPending && <p role="status">正在读取设置…</p>}
     {query.error && <div role="alert">{configError(query.error)} <Button type="button" disabled={busy || query.isFetching} onClick={() => void runActiveRequest(() => query.refetch())}>重试读取设置</Button></div>}
     {data && <>
       {!data.exists && <p role="status">配置文件尚未生成；下列为服务端当前生效的配置默认值。</p>}
-      {!full && <div className="qq-settings-toolbar"><Button type="button" disabled={busy} onClick={() => void perform(async () => {
-        await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
-      })}>打开配置文件夹</Button>
-      </div>}
-      {full ? <div className="full-config-workarea cfg-layout">
-        <aside id="cf-sidebar" className="config-sidebar cfg-sidebar card" onKeyDown={searchKeyDown}>
-          <form className="qq-settings-search-area cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}>
-            <label className="ui-sr-only" htmlFor="cf-search">搜索设置</label>
-            <Input id="cf-search" ref={searchInput} type="search" name="settings-search" autoComplete="off" disabled={busy} value={search}
-              aria-label="搜索设置" aria-controls="cf-search-results" placeholder="搜索设置"
-              onChange={event => setSearch(event.target.value)} />
-            <Button type="button" size="sm" hidden={!search} disabled={busy} onClick={clearSearch} aria-label="清空设置搜索">清空</Button>
-          </form>
-          <div id="cf-search-state" className="cfg-search-state" role="status">{searchState}</div>
-          <div id="cf-search-results" ref={results} className="cfg-search-results" hidden={!matches.length}
-            role="region" aria-label="设置搜索结果">
-            {matches.map(match => {
-              return <Button variant="ghost" data-motion-press="none" type="button" data-result key={match.key} className="nav-item" disabled={busy} onClick={() => locate(match)}>
-                <span>{match.key === fontField.key ? fontField.title
-                  : fields.find(field => field.key === match.key)?.title ?? match.title}</span>
-                <span className="cfg-path">{[...match.path, match.key].join(' · ')}</span>
-              </Button>
-            })}
-          </div>
-          <ScrollEdge><nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
-            {destinations.map(([key, title]) => {
-              const drafts = draftCounts.get(key) ?? 0
-              return <Button variant="ghost" data-motion-press="none" type="button" key={key} className="nav-item" aria-current={selected === key}
-                aria-disabled={selected === key} disabled={busy} onClick={() => selectSection(key)}>
-                <span>{title}</span>{drafts ? <span className="count">改了 {drafts} 项</span> : null}
-              </Button>
-            })}
-          </nav></ScrollEdge>
-        </aside>
-        <ScrollEdge className="qq-settings-detail-column cfg-detail-column">
-          <fieldset id="cf-details" className="qq-settings-fields cfg-details" role="region" aria-label="设置项"
-            tabIndex={0} disabled={busy}>
-            <legend className="console-sr-only">配置字段</legend>
-            <Stack className="config-detail-stack">
-              {needsPassword && <div className="banner config-toolbar">
-                你改动了「安全」或「网页」里的项，要输入当前密码：
-                <label className="config-password-field"><span className="config-password-label">当前网页密码</span><Input ref={password} required type="password" aria-label="当前网页密码"
-                  placeholder="当前密码" autoComplete="current-password" disabled={busy} /></label>
-              </div>}
-              <div className="card">
-                <div className="card-head cfg-section-head">
-                  <h3><FieldHelp id="config-section-help" title={section?.[1] ?? '设置'}>{section?.[2]}。普通设置自动保存，重启后使用新值。</FieldHelp></h3>
-                  {returnTo && <Button size="sm" onClick={() => selectSection(returnTo)}>返回{destinations.find(([key]) => key === returnTo)?.[1]}</Button>}
-                  {sections.some(([, group]) => [...group.normal, ...group.advanced].some(field => field.canRestore && !data.protected_resets?.includes(field.key))) &&
-                    <Button size="sm" type="button" disabled={saving} onClick={() => void perform(() => previewReset('section'))}>恢复本分区普通偏好</Button>}
-                </div>
-                <section className="cfg-section-body" aria-label={section?.[1]}>
-                  <Inline>
-                    {selected === 'platforms' && platform.length > 0 && <Button onClick={() => openPlatform?.(platform[0].key)}>QQ 与空间设置</Button>}
-                    {editors.filter(editor => editor[0] === selected).map(editor =>
-                      <Button key={editor[2]} onClick={() => openEditor?.(editor)}>{editor[1]}</Button>)}
-                  </Inline>
-                  <div className="cfg-fields">
-                    {selected === 'basics' && <div className="qq-setting-row cfg-field">
-                      <div className="qq-setting-name">
-                        <FieldHelp id="config-font-help" title={fontField.title}>
-                          <span id="config-font-hint">{fontField.hint}</span>
-                          <span className="cfg-tech"><code className="mono cfg-path">{fontField.key}</code></span>
-                        </FieldHelp>
-                      </div>
-                      <div className="qq-setting-control">
-                        <Select id={fieldId(fontField.key)} aria-label={fontField.title} aria-describedby="config-font-hint" value={font}
-                          onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}>
-                          <option value="pixel">全部像素（默认）</option><option value="mixed">混合</option><option value="system">全部系统</option></Select>
-                        <Button type="button" size="sm" className="qq-setting-restore" aria-label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)}>恢复默认</Button>
-                        {previousFont && <Button size="sm" type="button" onClick={() => updateFont(previousFont)}>撤销字体修改</Button>}
-                      </div>
-                    </div>}
-                    {sections.map(([group, { normal, advanced }]) => <section key={group} className="cfg-topic" aria-label={group}>
-                      <h4>{group === '网页登录与保护' ? <FieldHelp id="login-help" title={group}>
-                        按填写值，每个来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次，锁定 {String(value('web.login_lockout_seconds'))} 秒。成功登录会清空该来源的失败记录。
-                      </FieldHelp> : group === '器官调用保护' ? <FieldHelp id="guard-help" title={group}>{value('safety.runaway_guard_enabled')
-                        ? `按填写值，每个器官单独限频。连续失败 ${value('safety.max_consecutive_failures')} 次后，该器官暂停 ${value('safety.failure_pause_seconds')} 秒。`
-                        : '按填写值，器官和模型测试均不限频，连续失败也不会暂停。月度额度和并发限制仍有效。'}</FieldHelp>
-                        : group === '模型测试频率' ? <FieldHelp id="test-help" title={group}>测试共用独立的每分钟次数，不占用器官的名额，也不会因连续失败暂停。测试仍可能产生费用。</FieldHelp> : group}</h4>
-                      {normal.some(field => field.key === 'speech_rules.groups') && <SpeechPreview fields={fields} draft={draft.values} />}
-                      {normal.some(field => field.key === 'chinese_typo.enabled') && <TypoCorrection fields={fields} draft={draft.values} change={updateFields} />}
-                      {normal.map(renderFullField)}
-                      {advanced.length > 0 && <details className="cfg-advanced">
-                        <summary>{advanced.every(field => field.readonly) ? '查看诊断信息' : '高级选项'}（{advanced.length}）</summary>
-                        {advanced.map(renderFullField)}
-                      </details>}
-                    </section>)}
-                  </div>
-                  {selected === 'basics' && <AppearancePanel />}
-                  {selected === 'advanced' && <section className="cfg-topic" aria-label="全站维护">
-                    <h4><FieldHelp id="restore-help" title="全站维护">先预览变更范围，再输入当前网页密码。不会重置本机外观。</FieldHelp></h4>
-                    <Inline>
-        <Button type="button" disabled={controlsBlocked || !data} onClick={() => void perform(() => previewReset('ordinary'))}>恢复全站普通偏好</Button>
-        <Button type="button" variant="danger" disabled={controlsBlocked || !data} onClick={() => void perform(() => previewReset('protected'))}>恢复受保护设置</Button>
-                    </Inline>
-                  </section>}
-                </section>
-              </div>
-            </Stack>
-          </fieldset>
-        </ScrollEdge>
-      </div> : <div className="qq-settings-workarea">
-      <aside className="config-sidebar"><div className="qq-settings-search-area" onKeyDown={searchKeyDown}>
-        <label className="qq-settings-search">搜索 QQ 设置<Input ref={searchInput} type="search" disabled={busy} value={search} onChange={event => setSearch(event.target.value)} /></label>
-        {search.trim() && <div className="qq-settings-results" aria-label="设置搜索结果" ref={results}>
-          <p role="status">{matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。'}</p>
-          {matches.map(match => <Button variant="ghost" data-motion-press="none" type="button" data-result key={match.key} disabled={busy} onClick={() => locate(match)}>{match.title} · {match.path[1]}</Button>)}
-          <Button type="button" disabled={busy} onClick={clearSearch}>清空搜索</Button>
+      <SettingsLayout tabs={tabs} selected={selected} selectSection={selectSection} draftCounts={draftCounts}
+        searchLabel={full ? '搜索设置' : '搜索 QQ 设置'} search={search} setSearch={setSearch} matches={matches}
+        locate={locate} busy={busy}
+        notice={needsPassword && <div className="banner config-toolbar">
+          你改动了「安全」或「网页」里的项，要输入当前密码：
+          <label className="config-password-field"><span className="config-password-label">当前网页密码</span><Input ref={password} required type="password" aria-label="当前网页密码"
+            placeholder="当前密码" autoComplete="current-password" disabled={busy} /></label>
         </div>}
-      </div>
-      </aside>
-      <div className="qq-settings-detail-column">
-      {selected === 'qq' && <section className="qq-settings-status" aria-label="QQ 通道状态"><h2>通道状态</h2>
-        <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && status.data.available !== false && !status.error
-          ? status.data.connected ? '已连接' : status.data.enabled ? '未连接' : '未开启' : '未提供实时信息'}</p>
-        <p>机器人账号：{qqConfig?.account_id ? `••••${String(qqConfig.account_id).slice(-4)}` : '未配置'} · 配置允许群：
-          {qqConfig?.allowed_group_id ? `••••${String(qqConfig.allowed_group_id).slice(-4)}` : '未限定群号'}</p>
-        {status.data?.last_error && !status.error && <p>最近错误：{status.data.last_error}</p>}
-        {status.error && <p role="alert">{configError(status.error)}</p>}
-      </section>}
-      <fieldset disabled={busy} className="qq-settings-fields"><legend className="console-sr-only">配置字段</legend>
-        {selected === 'qq' && <section className="qq-settings-page">
-        {qqGroups.map(({ key: group, title, description, fields: groupFields }) => <section key={group} className="qq-settings-group"
-          data-qq-group={group} aria-label={title}>
-          <h2><FieldHelp id={`qq-group-${group}-help`} title={title}>{description}</FieldHelp></h2>
-          {group === 'qzone' ? <QzoneSettingsRows fields={groupFields} render={renderField} />
-            : <>
-              <div className="qq-settings-grid">{groupFields.filter(field => !scenarioFor(field).advanced).map(renderField)}</div>
-              {groupFields.some(field => !field.readonly && scenarioFor(field).advanced) && <details className="cfg-advanced">
-                <summary>{title}的高级选项</summary>
-                <div className="qq-settings-grid">{groupFields.filter(field => !field.readonly && scenarioFor(field).advanced).map(renderField)}</div>
+        sectionActions={<>
+          {returnTo && <Button size="sm" onClick={() => selectSection(returnTo)}>返回{tabs.find(tab => tab.key === returnTo)?.title}</Button>}
+          {full && sections.some(([, group]) => [...group.normal, ...group.advanced].some(field => field.canRestore && !data.protected_resets?.includes(field.key))) &&
+            <Button size="sm" type="button" disabled={saving} onClick={() => void perform(() => previewReset('section'))}><Icon name="refresh" />恢复本分区普通偏好</Button>}
+        </>}>
+        {full && <Inline>
+          {selected === 'platforms' && platform.length > 0 && <Button onClick={() => openPlatform?.('qq')}><Icon name="inbox" />QQ 与空间设置</Button>}
+          {editors.filter(editor => editor[0] === selected).map(editor =>
+            <Button key={editor[2]} onClick={() => openEditor?.(editor)}>{editor[1]}</Button>)}
+        </Inline>}
+        <div className="cfg-fields">
+          {qqSection && <>
+            {selected === 'connection' && <section className="cfg-topic" aria-label="QQ 通道状态"><h4>通道状态</h4>
+              <p>配置开关：{qqConfig?.enabled ? '已开启' : '未开启'} · 连接状态：{status.data && status.data.available !== false && !status.error
+                ? status.data.connected ? '已连接' : status.data.enabled ? '未连接' : '未开启' : '未提供实时信息'}</p>
+              <p>机器人账号：{qqConfig?.account_id ? `••••${String(qqConfig.account_id).slice(-4)}` : '未配置'} · 配置允许群：
+                {qqConfig?.allowed_group_id ? `••••${String(qqConfig.allowed_group_id).slice(-4)}` : '未限定群号'}</p>
+              {status.data?.last_error && !status.error && <p>最近错误：{status.data.last_error}</p>}
+              {status.error && <p role="alert">{configError(status.error)}</p>}
+            </section>}
+            {selected === 'qzone' ? <QzoneSettingsRows fields={qqSection.fields} render={renderField} /> : <>
+              {qqSection.fields.filter(field => !scenarioFor(field).advanced).map(renderField)}
+              {qqSection.fields.some(field => !field.readonly && scenarioFor(field).advanced) && <details className="cfg-advanced">
+                <summary>{qqSection.title}的高级选项</summary>
+                {qqSection.fields.filter(field => !field.readonly && scenarioFor(field).advanced).map(renderField)}
+              </details>}
+              {qqSection.fields.some(field => field.readonly) && <details className="cfg-advanced">
+                <summary>查看{qqSection.title}的部署信息（只读）</summary>
+                {qqSection.fields.filter(field => field.readonly).map(renderField)}
               </details>}
             </>}
-          {groupFields.some(field => field.readonly) && <details className="cfg-advanced">
-            <summary>查看{title}的部署信息（只读）</summary>
-            <div className="qq-settings-grid">{groupFields.filter(field => field.readonly).map(renderField)}</div>
-          </details>}
-          {group === 'connection' && <section className="qq-settings-link" aria-label="QQ 账号关联">
-            <h3>QQ 账号关联</h3>
-            {session.error && <p role="alert">{configError(session.error)}</p>}
-            {session.data?.qq_link && !session.error ? <>
-              <OwnerVerification challenge={challenge} issue={linkAccount}
-                finish={confirm => void perform(() => finishLink(confirm))} />
-            </> : !session.isPending && !session.error && <p>当前会话未开放 QQ 账号关联。</p>}
-          </section>}
-        </section>)}
+            {selected === 'connection' && <section className="cfg-topic qq-settings-link" aria-label="QQ 账号关联">
+              <h4>QQ 账号关联</h4>
+              {session.error && <p role="alert">{configError(session.error)}</p>}
+              {session.data?.qq_link && !session.error ? <>
+                <OwnerVerification challenge={challenge} issue={linkAccount}
+                  finish={confirm => void perform(() => finishLink(confirm))} />
+              </> : !session.isPending && !session.error && <p>当前会话未开放 QQ 账号关联。</p>}
+            </section>}
+          </>}
+          {full && selected === 'basics' && <div className="qq-setting-row cfg-field">
+            <div className="qq-setting-name">
+              <FieldHelp id="config-font-help" title={fontField.title}>
+                <span id="config-font-hint">{fontField.hint}</span>
+                <span className="cfg-tech"><code className="mono cfg-path">{fontField.key}</code></span>
+              </FieldHelp>
+            </div>
+            <div className="qq-setting-control">
+              <Select id={fieldId(fontField.key)} aria-label={fontField.title} aria-describedby="config-font-hint" value={font}
+                onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}>
+                <option value="pixel">全部像素（默认）</option><option value="mixed">混合</option><option value="system">全部系统</option></Select>
+              <IconButton size="sm" className="qq-setting-restore" icon="refresh" label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)} />
+              {previousFont && <Button size="sm" type="button" onClick={() => updateFont(previousFont)}>撤销字体修改</Button>}
+            </div>
+          </div>}
+          {sections.map(([group, { normal, advanced }]) => <section key={group} className="cfg-topic" aria-label={group}>
+            <h4>{group === '网页登录与保护' ? <FieldHelp id="login-help" title={group}>
+              按填写值，每个来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次，锁定 {String(value('web.login_lockout_seconds'))} 秒。成功登录会清空该来源的失败记录。
+            </FieldHelp> : group === '器官调用保护' ? <FieldHelp id="guard-help" title={group}>{value('safety.runaway_guard_enabled')
+              ? `按填写值，每个器官单独限频。连续失败 ${value('safety.max_consecutive_failures')} 次后，该器官暂停 ${value('safety.failure_pause_seconds')} 秒。`
+              : '按填写值，器官和模型测试均不限频，连续失败也不会暂停。月度额度和并发限制仍有效。'}</FieldHelp>
+              : group === '模型测试频率' ? <FieldHelp id="test-help" title={group}>测试共用独立的每分钟次数，不占用器官的名额，也不会因连续失败暂停。测试仍可能产生费用。</FieldHelp> : group}</h4>
+            {normal.some(field => field.key === 'speech_rules.groups') && <SpeechPreview fields={fields} draft={draft.values} />}
+            {normal.some(field => field.key === 'chinese_typo.enabled') && <TypoCorrection fields={fields} draft={draft.values} change={updateFields} />}
+            {normal.map(renderField)}
+            {advanced.length > 0 && <details className="cfg-advanced">
+              <summary>{advanced.every(field => field.readonly) ? '查看诊断信息' : '高级选项'}（{advanced.length}）</summary>
+              {advanced.map(renderField)}
+            </details>}
+          </section>)}
+        </div>
+        {full && selected === 'basics' && <AppearancePanel />}
+        {full && selected === 'advanced' && <section className="cfg-topic" aria-label="全站维护">
+          <h4><FieldHelp id="restore-help" title="全站维护">先预览变更范围，再输入当前网页密码。不会重置本机外观。</FieldHelp></h4>
+          <Inline>
+            <Button type="button" disabled={controlsBlocked || !data} onClick={() => void perform(() => previewReset('ordinary'))}>恢复全站普通偏好</Button>
+            <Button type="button" variant="danger" disabled={controlsBlocked || !data} onClick={() => void perform(() => previewReset('protected'))}>恢复受保护设置</Button>
+          </Inline>
         </section>}
-      </fieldset>
-      <footer className="qq-settings-save"><span role="status">{saving ? '正在保存' : '未保存'} {count} 项</span>
-        {needsPassword && <label>当前网页密码<Input type="password" required ref={password} autoComplete="current-password" disabled={busy} /></label>}
-        <Button type="button" disabled={controlsBlocked || !count} onClick={discard}>放弃修改</Button>
-        <Button type="button" disabled={controlsBlocked || !changedFields.length || invalid} onClick={() => save()}>{confirmation ? '核对后保存' : draft.failed ? '重试保存' : '立即保存'}</Button></footer>
-      </div>
-      </div>}
+      </SettingsLayout>
     </>}
     <div className="config-feedback">
+      {invalid && fields.filter(field => draft.errors[field.key] && sectionFor(field) !== selected).map(field =>
+        <p key={field.key} role="alert">
+          <Button size="sm" disabled={busy} onClick={() => locate(field)}><Icon name="warning" />{field.title}</Button> {draft.errors[field.key]}
+        </p>)}
       {confirmation && <p>有需要核对的变更，请确认后保存。</p>}
       {draft.failed && <p role="alert">{draft.failed}</p>}
       {draft.receipt && !message && <p role="status">{draft.receipt}</p>}
