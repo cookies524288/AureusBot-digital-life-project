@@ -16,6 +16,7 @@ from aureus.memory import MemoryIndex
 from aureus.timeline import TimelineDatabase
 from aureus.tools.migrate.maibot import inspect_database, open_readonly_database
 from aureus.tools.migrate.maibot_catalog import BUSINESS_TABLES, MigrationError
+from aureus.tools.migrate.maibot_emoji import publish_maibot_emoji
 from aureus.tools.migrate.maibot_language import publish_language
 from aureus.tools.migrate.maibot_memory import publish_maibot_memory
 from aureus.tools.migrate.maibot_memory_events import publish_maibot_memory_events
@@ -37,6 +38,7 @@ def configure_maibot_parser(parser: argparse.ArgumentParser) -> None:
         "顺序：inspect 盘点 → export 导出私有包 → preview 预演 → "
         "import 写入独立暂存库。restore 可恢复源快照，"
         "publish-people、publish-language、publish-memory 分别发布人际、习得语言与长期记忆。"
+        "完成 publish-memory 后可用 publish-emoji 发布表情。"
     )
     actions = parser.add_subparsers(dest="action", required=True, metavar="操作")
     inspect = actions.add_parser("inspect", help="以 JSON 输出 SQLite 结构与记录数（只读）")
@@ -74,10 +76,15 @@ def configure_maibot_parser(parser: argparse.ArgumentParser) -> None:
         "--target-home", required=True, type=Path, help="独立 Aureus 目标数据根目录"
     )
     events = actions.add_parser("publish-memory-events", help="从同一已发布快照追加记忆流事件")
-    events.add_argument("staging", type=Path, metavar="SQLite 暂存库")
-    events.add_argument("--instance", required=True, help="暂存时使用的逻辑实例名")
-    events.add_argument("--source-timezone", required=True, help="源库本地时间的 IANA 时区")
-    events.add_argument("--target-home", required=True, type=Path, help="已有 Aureus 数据根目录")
+    emoji = actions.add_parser("publish-emoji", help="从已发布的记忆归档恢复表情目录和使用统计")
+    for action in (events, emoji):
+        action.add_argument("staging", type=Path, metavar="SQLite 暂存库")
+        action.add_argument("--instance", required=True, help="暂存时使用的逻辑实例名")
+        action.add_argument("--source-timezone", required=True, help="源库本地时间的 IANA 时区")
+        action.add_argument(
+            "--target-home", required=True, type=Path, help="已有 Aureus 数据根目录"
+        )
+    emoji.add_argument("--emoji-index", type=Path, help="可选的 MaiBot 表情标签索引库（只读）")
 
 
 def _run_migration(args: argparse.Namespace) -> dict[str, object]:
@@ -85,7 +92,7 @@ def _run_migration(args: argparse.Namespace) -> dict[str, object]:
         return publish_people(args.staging, args.instance, args.home, SystemClock(), open_people)
     if args.action == "publish-language":
         return publish_language(args.instance, args.staging, args.target)
-    if args.action in {"publish-memory", "publish-memory-events"}:
+    if args.action in {"publish-memory", "publish-memory-events", "publish-emoji"}:
         return _publish_memory(args)
     return _run_package_command(args, Source(args.instance, args.role))
 
@@ -136,7 +143,7 @@ def _publish_memory(args: argparse.Namespace) -> dict[str, object]:
     paths = AureusPaths(args.target_home.resolve())
     stage = args.staging.resolve(strict=True)
     target = paths.database_file
-    if args.action == "publish-memory-events" and not target.is_file():
+    if args.action in {"publish-memory-events", "publish-emoji"} and not target.is_file():
         raise MigrationError("not_aureus_memory_target")
     if target.exists() and target.samefile(stage):
         raise MigrationError("staging_is_memory_target")
@@ -152,6 +159,12 @@ def _publish_memory(args: argparse.Namespace) -> dict[str, object]:
                 raise MigrationError("not_aureus_memory_target")
     if not target.resolve().is_relative_to(paths.home):
         raise MigrationError("memory_target_outside_home")
+    if args.action == "publish-emoji":
+        if not paths.memory_dir.resolve().is_relative_to(paths.home):
+            raise MigrationError("memory_target_outside_home")
+        return publish_maibot_emoji(
+            stage, args.instance, paths, SystemClock(), zone, emoji_index=args.emoji_index
+        )
     index = MemoryIndex(target, TimelineDatabase(target))
     if args.action == "publish-memory-events":
         return publish_maibot_memory_events(stage, args.instance, zone, index)
