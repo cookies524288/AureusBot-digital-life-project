@@ -74,6 +74,7 @@ class PriorityBatch:
 
     messages: list[InboxMessage]
     through: dict[ConversationKey, int]
+    unread: tuple[InboxConversation, ...]
 
 
 async def select_conversations(
@@ -360,7 +361,8 @@ class InboxAttention:
         identity: list[InboxMessage] = []
         mentions: dict[ConversationKey, deque[InboxMessage]] = defaultdict(deque)
         through: dict[ConversationKey, int] = {}
-        for item in await asyncio.to_thread(self.store.list_unread_conversations):
+        unread = await asyncio.to_thread(self.store.list_unread_conversations)
+        for item in unread:
             if item.key == self.active_conversation or not self.allows(item.key):
                 continue
             owners = bound[item.key.platform]
@@ -399,7 +401,7 @@ class InboxAttention:
             if mentions[key]:
                 routes.append(key)
         selected.extend(sorted(fresh, key=lambda row: row.id))
-        return PriorityBatch(selected, through)
+        return PriorityBatch(selected, through, tuple(unread))
 
     def _attention_page(
         self,
@@ -434,13 +436,13 @@ class InboxAttention:
             after = (0 if last.perception.sender_id in owners else 1, last.id)
         return messages
 
-    async def browse(
+    def patrol_due(
         self, now: datetime | None = None, *, can_browse: bool, from_boredom: bool = False
-    ) -> list[InboxConversation]:
-        """安全闲暇时取得可选的未读会话，私聊和群聊分别列出。"""
+    ) -> bool:
+        """Advance the existing idle patrol clock without a second inbox scan."""
         if not self._enabled or not can_browse or self.active_conversation is not None:
             self._idle_since = None
-            return []
+            return False
         if now is None:
             now = self._clock.now()
         if self._idle_since is None or self._idle_since > now:
@@ -450,9 +452,17 @@ class InboxAttention:
             and not self._wants_to_read
             and now - self._idle_since < self._idle_before_reading
         ):
-            return []
+            return False
         self._wants_to_read = False
         self._idle_since = now
+        return True
+
+    async def browse(
+        self, now: datetime | None = None, *, can_browse: bool, from_boredom: bool = False
+    ) -> list[InboxConversation]:
+        """安全闲暇时取得可选的未读会话，私聊和群聊分别列出。"""
+        if not self.patrol_due(now, can_browse=can_browse, from_boredom=from_boredom):
+            return []
         unread = await asyncio.to_thread(self.store.list_unread_conversations)
         conversations = [item for item in unread if self.allows(item.key)]
         private = [item for item in conversations if item.key.kind == "private"]

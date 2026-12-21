@@ -595,7 +595,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         float,
         meta_field(
             "群聊空闲翻阅等待（秒）",
-            "自主翻阅群聊前需要连续空闲多久；设为零表示不设置空闲门槛。",
+            "收件箱巡检前需要连续空闲多久。设为 0 表示无需空闲等待，统一唤醒仍遵守大厅的等待期限。",
             "heartbeat",
             order=65,
         ),

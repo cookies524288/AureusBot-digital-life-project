@@ -804,10 +804,11 @@ class Heartbeat:
         self._exploration.begin_beat(self._clock.now())
         await self._watch_emergency_stop()
         inbox = self._platform_inbox
+        unread = ()
         if inbox is not None:
             # New priority arrivals during or after this scan get the next foreground turn.
             self._priority_inbox_pending = False
-            await self._take_inbox_priority(inbox)
+            unread = await self._take_inbox_priority(inbox)
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
         await self._take_in_perceptions()
         if self._dialogue_feedback is not None:
@@ -838,7 +839,9 @@ class Heartbeat:
         await self._agenda_hooks.check_agenda()
         expired = inbox is not None and self._expire_inbox_residence(inbox)
         await self._maybe_recheck_chat()
-        await heartbeat_rounds.browse_idle_inbox(self, had_thought and not expired)
+        patrol = inbox is not None and await self._maybe_select_inbox(
+            inbox, had_thought=had_thought and not expired
+        )
         thought = self._thought
         if self._unanswered and thought is not None:
             name = thought.task.get_name()
@@ -852,7 +855,7 @@ class Heartbeat:
                 and any(self._is_bound_user(heard.perception) for heard in self._unanswered)
             ):
                 thought_slot.cancel(self, thought)
-        await heartbeat_rounds.start_round_tasks(self)
+        await heartbeat_rounds.start_round_tasks(self, unread=unread, patrol=patrol)
         if not diary_running:
             await self._maybe_start_persona_review()
         await self._maybe_consolidate_memory()

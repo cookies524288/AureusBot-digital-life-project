@@ -324,9 +324,9 @@ TRANSLATIONS: dict[str, str] = {
         "Number of conversation messages currently displayed on Planner and Replyer's screen."
     ),
     "大厅自然巡检间隔（分钟）": "Natural lobby-check interval (minutes)",
-    "空闲一段时间后自然醒来查看大厅，0 表示仅在有未读时巡检。": (
-        "Naturally wake to check the lobby after being idle; 0 means check only when "
-        "unread messages exist."
+    "空闲后查看大厅。设为 0 时，仅新的未读消息触发常规巡检，不重复查看同一批未读。": (
+        "Check the lobby after idle time. At zero, only fresh unread messages trigger a routine "
+        "check. The same unread messages do not trigger another check."
     ),
     "大厅统一唤醒": "Unified lobby wake-up",
     "白日空闲行为由自然大厅巡检统一规划。": (
@@ -577,9 +577,9 @@ TRANSLATIONS: dict[str, str] = {
     "再审窗口": "Review window",
     "单位秒。": "Unit: seconds.",
     "群聊空闲翻阅等待（秒）": "Group-chat idle wait before browsing (seconds)",
-    "自主翻阅群聊前需要连续空闲多久；设为零表示不设置空闲门槛。": (
-        "Required continuous idle time before autonomously browsing group chats; set to zero for "
-        "no idle threshold."
+    "收件箱巡检前需要连续空闲多久。设为 0 表示无需空闲等待，统一唤醒仍遵守大厅的等待期限。": (
+        "Required idle time before inbox patrol. Zero removes the idle delay. Unified wake-up "
+        "still honors an explicit lobby wait."
     ),
     "私聊事实边界": "Private-chat fact boundary",
     "在私聊中提醒区分已确认事实与猜测。": (

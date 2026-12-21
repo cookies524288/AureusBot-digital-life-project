@@ -18,7 +18,7 @@ from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import thought_slot
 from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
 from aureus.heartbeat.events import EVENT_MESSAGE
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
 from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.navigation_enter import ENTERED_TASK as ENTERED_TASK
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
@@ -103,9 +103,7 @@ class PlannerNavigation:
         self.pending_newer_count = 0
         self.last_scroll_note: str | None = None
         self.activity_at: datetime | None = None
-        self._last_natural_unread: frozenset[tuple[ConversationKey, int, datetime | None]] = (
-            frozenset()
-        )
+        self._last_natural_unread: dict[ConversationKey, int] = {}
         self._focus_review_ids: set[FocusItemKey] = set()
         self._lobby_directory: ListPlatformConversations | None = None
         self._viewport_task: asyncio.Task[None] | None = None
@@ -165,9 +163,11 @@ class PlannerNavigation:
         """重置当前会话在新 Planner 轮次内的翻页计数。"""
         self.page_hops = 0
 
-    async def natural_lobby_wakeup(self) -> None:
+    async def natural_lobby_wakeup(
+        self, *, unread: tuple[InboxConversation, ...] | None = None, patrol: bool = False
+    ) -> None:
         """根据自然巡检间隔与体感唤醒大厅。"""
-        await natural_lobby_wakeup(self)
+        await natural_lobby_wakeup(self, unread=unread, patrol=patrol)
 
     def _thought_active(self) -> bool:
         return self.host._thought is not None
@@ -831,7 +831,18 @@ class PlannerNavigation:
             return float("inf")
         return max(0.0, (min(due) - self.host._clock.now()).total_seconds())
 
-    async def start(self) -> None:
+    def unread_fingerprint(
+        self, unread: tuple[InboxConversation, ...]
+    ) -> dict[ConversationKey, int]:
+        """Bind routine admission to the latest allowed incoming original per window."""
+        inbox = self.host._platform_inbox
+        return {
+            item.key: item.last_message_id
+            for item in unread
+            if inbox and inbox.allows(item.key) and self.directory.includes(item.key)
+        }
+
+    async def start(self, *, unread: tuple[InboxConversation, ...] | None = None) -> None:
         """前台来信优先。随后立即打开排队的会话或大厅。"""
         host = self.host
         if self.pending_lobby_action is not None and not self._thought_active():
@@ -923,6 +934,11 @@ class PlannerNavigation:
             name=LOBBY_TASK,
             strategy=strategy,
         )
+        if unread is not None and self._can_browse():
+            self._last_natural_unread = {
+                key: max(record_id, self._last_natural_unread.get(key, 0))
+                for key, record_id in self.unread_fingerprint(unread).items()
+            }
 
     async def run_lobby_action(self, action: LobbyAction) -> None:
         """在大厅规划释放思考槽后，使用既有动作入口。"""

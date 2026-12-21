@@ -44,7 +44,7 @@ from aureus.heartbeat.inbox_attention import (
     InboxAttention,
 )
 from aureus.heartbeat.inbox_projection import effective_message_time, record_source_kind
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
 from aureus.heartbeat.maintainer_commands import local_maintainer
 from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime, prompt_text
 from aureus.heartbeat.perception import (
@@ -106,26 +106,22 @@ async def idle_choices_snapshot(
     return await self._open_loop_runtime.overview(self._navigation.allows), self._impulses.last
 
 
-async def start_round_tasks(self: Heartbeat) -> None:
+async def start_round_tasks(
+    self: Heartbeat, *, unread: tuple[InboxConversation, ...], patrol: bool
+) -> None:
     """按优先级启动新思考，前台来信优先于后台回调和空闲行为。"""
     # Settle received replies first, independent of the policy for starting new outreach.
     await self._initiative.settle_timeout(self._clock.now())
     await self._maybe_start_thought()
-    await self._navigation.start()
+    await self._navigation.start(unread=unread)
     await subagent_callbacks.maybe_start_subagent_callback(self)
     await self._summarize_focus_memory()
     self._maybe_learn_language()
     if self._config.unified_lobby_wakeup_enabled:
-        await self._navigation.natural_lobby_wakeup()
+        await self._navigation.natural_lobby_wakeup(unread=unread, patrol=patrol)
     else:
         await start_idle_impulse(self)
     await self._maybe_start_diary()
-
-
-async def browse_idle_inbox(self: Heartbeat, had_thought: bool) -> None:
-    """处理空闲收件箱巡检。"""
-    if (inbox := self._platform_inbox) is not None:
-        await self._maybe_select_inbox(inbox, had_thought=had_thought)
 
 
 async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> None:

@@ -393,6 +393,8 @@ class InboxStore(InboxQueries):
         include_affinity: bool = False,
     ) -> list[InboxConversation]:
         visibility = f" AND {USER_VISIBLE_INBOX_MESSAGE}" if visible_to_user else ""
+        # A sent or recalled row cannot make the same unread originals fresh again.
+        latest_filter = f" AND {_UNREAD}" if only_unread else visibility
         affinity_projection = _affinity_projection(visibility) if include_affinity else ""
         first_unread = f"""(
             SELECT m.id FROM inbox_messages m
@@ -439,7 +441,7 @@ class InboxStore(InboxQueries):
                 f"{preview_projection}{avatar_projection}{affinity_projection}"
                 " FROM inbox_conversations c"
                 " JOIN inbox_messages m ON m.id = (SELECT m.id FROM inbox_messages m"
-                f" WHERE m.conversation_id = c.id{visibility} ORDER BY m.id DESC LIMIT 1)"
+                f" WHERE m.conversation_id = c.id{latest_filter} ORDER BY m.id DESC LIMIT 1)"
                 f" {condition}"
             ).fetchall()
         conversations = []

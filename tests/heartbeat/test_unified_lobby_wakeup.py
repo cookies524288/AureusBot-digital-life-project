@@ -1,5 +1,6 @@
 """D345 白日空闲自然巡检经过实际心跳调度。"""
 
+import asyncio
 import os
 from datetime import timedelta
 from pathlib import Path
@@ -10,9 +11,14 @@ from alembic import command
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Perception, TrustLevel
+from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
+from tests.heartbeat.test_lobby_release_h05 import OTHER, OWNER_KEY, _add_dm, _make_qq_env
+from tests.heartbeat.test_subagent_manager import SECRET, _finished
+from tests.heartbeat.test_tired_reminder import _raise_fatigue
+from tests.heartbeat.test_wait_accounting import _WaitOrgans
 
 
 class LobbyOrgans(ScriptedOrgans):
@@ -151,3 +157,52 @@ async def test_session_prompt_lists_cross_session_open_loops(tmp_path: Path) -> 
         await heart.shut_down()
         rig.timeline.close()
         rig.ledger.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fatigued", [False, True])
+async def test_reminder_callback_and_routine_lobby(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fatigued: bool
+) -> None:
+    """R70/R71/R77. A due reminder keeps the foreground with routine work waiting."""
+    organs = _WaitOrgans(wait=False)
+    heart, store, chat, _, clock, sent, closables = _make_qq_env(
+        tmp_path, organs, fatigue_enabled=True
+    )
+    try:
+        original = _add_dm(store, "original")
+        store.mark_read([original.id])
+        monkeypatch.delattr(chat, "permitted")
+        result = await chat.run(
+            original.perception,
+            ChatRequest("create_reminder", text="R77_REMINDER", seconds=60),
+            writable=True,
+        )
+        assert "已登记" in result
+        assert heart._platform_inbox
+        heart._platform_inbox._idle_before_reading = timedelta(seconds=60)
+        await heart.beat()
+        other = _add_dm(store, "ordinary", sender_id=OTHER, is_owner=False)
+        manager = heart._subagent_manager
+        assert manager is not None
+        manager.spawn(OWNER_KEY.parameters(), OWNER_KEY, original.perception, "查询", _finished)
+        await asyncio.sleep(0)
+        assert heart._subagent_callbacks
+        if fatigued:
+            _raise_fatigue(heart)
+        clock.advance(timedelta(seconds=60))
+        await heart.beat()
+        await heart.wait_for_thought()
+        [first] = organs.plans
+        assert "R77_REMINDER" in first.prompt and SECRET not in first.prompt
+        assert not organs.lobby_calls and heart._subagent_callbacks
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert len(organs.plans) == 2 and SECRET in organs.plans[1].prompt
+        assert not chat.has_timed_items() and not sent
+        assert store.latest_unread(other.conversation, 1) == [other]
+        assert not heart._subagent_callbacks and not organs.lobby_calls
+    finally:
+        await heart.shut_down()
+        for resource in closables:
+            resource.close()
