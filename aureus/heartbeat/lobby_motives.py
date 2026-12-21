@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -43,7 +44,12 @@ class LobbyMotive:
 
 
 async def eligible_motive(
-    host: Heartbeat, target: Perception, person_id: int | None, *, after_finding: int = 0
+    host: Heartbeat,
+    target: Perception,
+    person_id: int | None,
+    *,
+    after_finding: int = 0,
+    deadline: Callable[[datetime, datetime], None] | None = None,
 ) -> LobbyMotive | None:
     """Apply contact gates before opening private sources for this destination."""
     from aureus.heartbeat.heartbeat_idle_tasks import _reflection_to_share, authorize_contact
@@ -57,7 +63,7 @@ async def eligible_motive(
         or host._reply_outbox.has_pending(target)
     ):
         return None
-    permit = await authorize_contact(host, target, person_id)
+    permit = await authorize_contact(host, target, person_id, deadline=deadline)
     if permit is None:
         return None
     now = host._clock.now()
@@ -147,7 +153,7 @@ class MotiveReview:
             tuple(host._sinks),
             host._platform_route_allowed,
             findings.revision if findings else None,
-            ledger.thread_revision if ledger else None,
+            ledger.contact_revision if ledger else None,
             host._reflection.enabled,
         )
         if not revisit and self._checked == stamp and (not self._due or now < self._due):
@@ -190,7 +196,11 @@ class MotiveReview:
                     state.last_sent_at + next_interval(state.unanswered_streak, policy), now
                 )
             motive = await eligible_motive(
-                host, candidate.destination, candidate.person_id, after_finding=self._finding
+                host,
+                candidate.destination,
+                candidate.person_id,
+                after_finding=self._finding,
+                deadline=self._deadline,
             )
             if motive is None:
                 continue

@@ -75,7 +75,7 @@ class SocialLedger(SqliteStoreBase):
     ) -> None:
         super().__init__(database, write_queue=writer)
         self._clock, self.config, self._people = clock, config, people
-        self.thread_revision = 0
+        self.contact_revision = 0
         self.inbox_authors: Callable[[Connection, Sequence[int], str], dict[int, int]] | None = None
 
     def _now(self) -> datetime:
@@ -180,7 +180,7 @@ class SocialLedger(SqliteStoreBase):
             "thread_add", change, WritePriority.USER if manual else WritePriority.BACKGROUND
         )
         if result is not None:
-            self.thread_revision += 1
+            self.contact_revision += 1
         return result
 
     async def close_thread(
@@ -222,7 +222,7 @@ class SocialLedger(SqliteStoreBase):
         priority = WritePriority.USER if source_scope is None else WritePriority.BACKGROUND
         closed = await self._write("thread_close", change, priority)
         if closed:
-            self.thread_revision += 1
+            self.contact_revision += 1
         return closed
 
     def thread_schedule(self) -> tuple[bool, datetime | None]:
@@ -327,7 +327,7 @@ class SocialLedger(SqliteStoreBase):
         now = at.astimezone(UTC) if at is not None else self._now()
         timestamp = now.isoformat()
 
-        def change(conn: Connection) -> None:
+        def change(conn: Connection) -> bool:
             conn.execute(
                 "INSERT OR IGNORE INTO person_interaction_stats(person_id, updated_at) "
                 "VALUES (?, ?)",
@@ -355,7 +355,7 @@ class SocialLedger(SqliteStoreBase):
                     "UPDATE person_interaction_stats SET last_outbound_at = ? WHERE person_id = ?",
                     (timestamp, person_id),
                 )
-                return
+                return False
             conn.execute(
                 "UPDATE person_interaction_stats SET last_inbound_at = ?, "
                 "updated_at = ? WHERE person_id = ? AND "
@@ -363,15 +363,15 @@ class SocialLedger(SqliteStoreBase):
                 (timestamp, timestamp, person_id, timestamp),
             )
             if latest is None or not (samples := _samples(latest)) or samples[-1][1]:
-                return
+                return False
             sent, _, water = samples[-1]
             if now.timestamp() < sent:
-                return
+                return False
             if water is not None and inbox_order is not None:
                 if inbox_order <= water:
-                    return
+                    return False
             elif now.timestamp() == sent and at is not None:
-                return
+                return False
             samples[-1] = (sent, True, water)
             _save_samples(conn, latest["person_id"], samples, 0, timestamp)
             conn.execute(
@@ -384,7 +384,11 @@ class SocialLedger(SqliteStoreBase):
                 [(member,) for member in ids],
             )
 
-        await self._write("interaction", change, WritePriority.FOREGROUND)
+            # The pre-write rows already include linked accounts and their response history.
+            return self._interaction(rows, None).neglect >= self.config.neglect_initiative_block_at
+
+        if await self._write("interaction", change, WritePriority.FOREGROUND):
+            self.contact_revision += 1
 
     async def note_judge(self, person_id: int, *, positive: bool) -> None:
         """只记录有效判断是否连续正向；普通或负向判断清零。"""
@@ -417,6 +421,9 @@ class SocialLedger(SqliteStoreBase):
         with self.read_connection() as conn:
             ids = self._people.linked_person_ids(person_id, connection=conn)
             rows = _rows_for(conn, "person_interaction_stats", ids)
+        return self._interaction(rows, affinity)
+
+    def _interaction(self, rows: Sequence[Row], affinity: float | None) -> InteractionStats:
         samples = sorted((sample for row in rows for sample in _samples(row)), key=lambda s: s[0])[
             -_REPLY_WINDOW:
         ]

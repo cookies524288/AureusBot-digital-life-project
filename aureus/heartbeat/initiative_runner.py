@@ -179,8 +179,10 @@ class InitiativeTracker:
         if key == USER_TARGET:
             self.state = replace(self.state, **updates)
         else:
-            self._targets[key] = replace(self._targets.get(key, InitiativeState()), **updates)
-            self.friend_revision += 1
+            previous = self._targets.get(key, InitiativeState())
+            self._targets[key] = replace(previous, **updates)
+            if key.startswith("friend:") and self._targets[key] != previous:
+                self.friend_revision += 1
 
     async def record_message(
         self, content: str, visibility: VisibilityScope, metadata: dict[str, Any]
