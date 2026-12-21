@@ -604,6 +604,7 @@ class Heartbeat:
         self._deferred_records: deque[Callable[[], Awaitable[None]]] = deque()
         self._background_images: BackgroundImageTrace | None = None
         self._bound_arrivals = 0
+        self._priority_inbox_pending = False
         self._unanswered: Inbox[_Heard] = Inbox()  # 记进时间线了、还没开始回复；用户先回（1.8）
         self._web_inbound_queue_limit = web_inbound_queue_limit
         self._thought: _Thought | None = None
@@ -802,6 +803,8 @@ class Heartbeat:
         await self._watch_emergency_stop()
         inbox = self._platform_inbox
         if inbox is not None:
+            # New priority arrivals during or after this scan get the next foreground turn.
+            self._priority_inbox_pending = False
             await self._take_inbox_priority(inbox)
         # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
         await self._take_in_perceptions()
