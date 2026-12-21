@@ -5,7 +5,8 @@ import tomllib
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel
+import pytest
+from pydantic import BaseModel, ValidationError
 
 from aureus.common import RuntimeConfig
 from aureus.common.config_meta import meta_field
@@ -73,12 +74,37 @@ def test_advanced_subagent_console_metadata() -> None:
     meta = field["x-aureus-meta"]
     assert field["default"] is True
     assert meta["depends_on"] == "heartbeat.planner_subagent_enabled"
-    assert meta["title"] == "高级子代理"
-    assert meta["hint"] == (
-        "子代理改为在后台运行：派发后立刻返回任务id，Bot可以继续聊天，"
-        "子代理结束时结论作为一条新消息送回并唤醒Planner；同时提供查看和终止后台任务的工具。"
-        "需要先开启“子代理任务派发”。"
+    assert meta["title"] == "后台执行并在完成时通知"
+    assert (
+        meta["hint"] == "交出任务后可以继续聊天，完成后结果送回并唤醒规划器。关闭后等待任务完成。"
     )
+    assert meta["effect"] == "restart"
+
+
+def test_lobby_and_inbox_idle_intervals() -> None:
+    fields = runtime_fields()
+    lobby = fields["heartbeat.lobby_idle_wakeup_minutes"]
+    inbox = fields["heartbeat.inbox_idle_before_reading_seconds"]
+    assert (lobby["minimum"], lobby["default"], lobby["maximum"]) == (0, 15, 180)
+    assert (inbox["minimum"], inbox["default"], inbox["maximum"]) == (0, 300, 3600)
+    assert lobby["x-aureus-meta"]["title"] == "大厅自然巡检间隔（分钟）"
+    assert lobby["x-aureus-meta"]["hint"] == (
+        "空闲后查看大厅。设为 0 时，仅新的未读消息触发常规巡检，不重复查看同一批未读。"
+    )
+    assert inbox["x-aureus-meta"]["title"] == "群聊空闲翻阅等待（秒）"
+    assert inbox["x-aureus-meta"]["hint"] == (
+        "收件箱巡检前需要连续空闲多久。设为 0 表示无需空闲等待，统一唤醒仍遵守大厅的等待期限。"
+    )
+    for key, allowed, rejected in (
+        ("lobby_idle_wakeup_minutes", (0, 1, 180), (-1, 181)),
+        ("inbox_idle_before_reading_seconds", (0, 30, 3600), (-1, 29.99, 3601)),
+    ):
+        for value in allowed:
+            config = RuntimeConfig.model_validate({"heartbeat": {key: value}})
+            assert getattr(config.heartbeat, key) == value
+        for value in rejected:
+            with pytest.raises(ValidationError, match=key):
+                RuntimeConfig.model_validate({"heartbeat": {key: value}})
 
 
 def test_example_config_covers_console_fields_and_has_no_obsolete_keys() -> None:
