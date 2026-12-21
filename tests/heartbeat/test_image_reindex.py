@@ -3,19 +3,25 @@
 import asyncio
 from contextlib import closing
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
+from threading import get_ident
 
 import pytest
+from PIL import Image
 
-from aureus.common import ManualClock
+from aureus.common import ManualClock, VisionConfig
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.core.embedding_progress import EmbeddingProgress, IndexProgress
 from aureus.core.model_runtime import EmbeddingSpaces
+from aureus.heartbeat import inbox_images
 from aureus.heartbeat.inbox_images import InboxImageIndex
-from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MediaReference, Perception
 from aureus.organs import ModelsConfig, OrganRequest, OrganResponse
 from tests.heartbeat.test_index_building import PNG, START, _runtime, image_message, retry_rows
+from tests.heartbeat.test_vision_selection import image_bytes
 
 
 class ImageRig:
@@ -90,6 +96,145 @@ class ImageRig:
 @pytest.fixture
 def rig(tmp_path: Path) -> ImageRig:
     return ImageRig(tmp_path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("side", [None, 768])
+async def test_ordinary_image_embedding_sizes_only_the_model_copy(
+    rig: ImageRig, tmp_path: Path, side: int | None
+) -> None:
+    original = image_bytes("blue", size=(3840, 2160))
+    row = rig.add("photo")
+    source = row.perception
+    attachment = source.attachments[0]
+    archive = InboxMediaArchive(
+        rig.path,
+        tmp_path / "media",
+        rig.clock,
+        max_bytes=len(original),
+        total_bytes=len(original),
+        retention_days=30,
+    )
+    archive.save(row, attachment, original, "image/png")
+    assert rig.store.save_image_note(row.id, source, 0, InboxImageNote("vlm", "蓝色"))
+    calls: list[OrganRequest] = []
+
+    async def embed(request: OrganRequest) -> OrganResponse:
+        calls.append(request)
+        return OrganResponse(
+            "image_embedding", "", embeddings=((1.0,),), metadata={"embedding_space": "old"}
+        )
+
+    async def read(_source: Perception, _item: MediaReference) -> tuple[bytes, str]:
+        return original, "image/png"
+
+    index = InboxImageIndex(
+        rig.path,
+        embed,
+        lambda: True,
+        clock=rig.clock,
+        allows=rig.allows,
+        spaces=lambda: rig.runtime.embedding_spaces.image,
+        **({"image_max_side": side} if side is not None else {}),
+    )
+    await index.index(source, attachment, original)
+    assert rig.vectors() == [(1, attachment.file_id, "old")]
+    assert (
+        await index.recall_similar_caption(
+            row.conversation, source.visibility, original, "image/png"
+        )
+        == "蓝色"
+    )
+    assert len(calls) == 1
+    other = rig.add("other")
+    assert await index.backfill_batch(rig.store, read, rig.allows, 1) == (True, True)
+    query = image_bytes("purple", size=(2160, 3840))
+    assert (
+        await index.recall_similar_caption(
+            row.conversation, source.visibility, query, "image/png", exclude_message_id=other.id
+        )
+        == "蓝色"
+    )
+    assert [call.embedding_space for call in calls] == [None, None, "old"]
+    longest = side or VisionConfig().image_max_side
+    size = (longest, longest * 9 // 16)
+    for call, expected in zip(calls, (size, size, size[::-1]), strict=True):
+        [data] = call.embedding_inputs
+        assert isinstance(data, bytes)
+        with Image.open(BytesIO(data)) as picture:
+            picture.load()
+            assert picture.size == expected
+    assert archive.read(row, attachment) == (original, "image/png")
+
+
+@pytest.mark.asyncio
+async def test_repeated_index_and_ambiguous_search_skip_image_decoding(
+    rig: ImageRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = rig.add("photo")
+    await rig.index(row)
+    rig.configure("old", "another")
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("No image decoding is needed without a pending model request")
+
+    monkeypatch.setattr(inbox_images, "prepare_vision_image", unexpected)
+    await rig.index(row)
+    assert (
+        await rig.images.recall_similar_caption(
+            row.conversation, row.perception.visibility, PNG, "image/png"
+        )
+        is None
+    )
+    assert len(rig.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_damaged_static_picture_never_reaches_embedding(rig: ImageRig) -> None:
+    row = rig.add("damaged")
+    source = row.perception
+    damaged = PNG[:16]
+    await rig.images.index(source, source.attachments[0], damaged)
+    assert (
+        await rig.images.recall_similar_caption(
+            row.conversation, source.visibility, damaged, "image/png"
+        )
+        is None
+    )
+    assert not rig.calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["index", "query"])
+@pytest.mark.parametrize("change", ["revoke", "withdraw"])
+async def test_ordinary_embedding_rechecks_source_after_resizing(
+    rig: ImageRig, monkeypatch: pytest.MonkeyPatch, mode: str, change: str
+) -> None:
+    row = rig.add("source")
+    main = get_ident()
+    prepare = inbox_images.prepare_vision_image
+
+    def resize(data: bytes, mime: str, side: int, *, preserve_small: bool) -> tuple[bytes, str]:
+        assert get_ident() != main
+        image = prepare(data, mime, side, preserve_small=preserve_small)
+        if change == "revoke":
+            rig.allowed = False
+        else:
+            rig.store.mark_recalled(row.conversation, "source")
+        return image
+
+    monkeypatch.setattr(inbox_images, "prepare_vision_image", resize)
+    if mode == "index":
+        await rig.index(row)
+    else:
+        await rig.images.recall_similar_caption(
+            row.conversation,
+            row.perception.visibility,
+            PNG,
+            "image/png",
+            exclude_message_id=row.id,
+        )
+    assert not rig.calls
 
 
 @pytest.mark.asyncio

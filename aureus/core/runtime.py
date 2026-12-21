@@ -741,6 +741,7 @@ def open_core(
                 clock=the_clock,
                 allows=qq.allows_inbox_conversation,
                 spaces=lambda: models.embedding_spaces.image,
+                image_max_side=runtime.vision.image_max_side,
             )
             heartbeat.set_inbox_image_indexer(inbox_images)
             heartbeat.set_inbox_attachment_reader(qq.read_inbox_attachment)

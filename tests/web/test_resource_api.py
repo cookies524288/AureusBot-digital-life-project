@@ -31,6 +31,7 @@ from aureus.memory.language import ExpressionReviewStatus, LanguageContent, Lang
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import TimelineDatabase, VisibilityScope
 from aureus.web.resource_api import register_resource_routes
+from tests.heartbeat.test_emoji_embeddings import synthetic_image
 
 
 @pytest.mark.asyncio
@@ -39,17 +40,22 @@ async def test_image_resource_returns_ranked_sources_only_to_signed_in_user(tmp_
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     inbox = InboxStore(path, clock)
     calls = []
+    media = {
+        "one": synthetic_image("red"),
+        "two": synthetic_image("blue"),
+        "three": synthetic_image("green"),
+    }
 
     async def embed(request: OrganRequest) -> OrganResponse:
         calls.append(request)
-        vector = (1.0, 0.1) if request.embedding_inputs == (b"two",) else (1.0, 0.0)
-        space = "other" if request.embedding_inputs == (b"three",) else "same"
+        vector = (1.0, 0.1) if request.embedding_inputs == (media["two"],) else (1.0, 0.0)
+        space = "other" if request.embedding_inputs == (media["three"],) else "same"
         return OrganResponse(
             request.organ_id, "", metadata={"embedding_space": space}, embeddings=(vector,)
         )
 
     images = InboxImageIndex(path, embed, lambda: True)
-    for name in ("one", "two", "three"):
+    for name, image in media.items():
         attachment = MediaReference("image", name)
         perception = Perception(
             "qq",
@@ -61,8 +67,8 @@ async def test_image_resource_returns_ranked_sources_only_to_signed_in_user(tmp_
             attachments=(attachment,),
         )
         inbox.add(perception, conversation_name="合成私聊")
-        await images.index(perception, attachment, name.encode())
-        await images.index(perception, attachment, name.encode())
+        await images.index(perception, attachment, image)
+        await images.index(perception, attachment, image)
     assert len(calls) == 3
 
     async def require_ready(request: Request) -> str:

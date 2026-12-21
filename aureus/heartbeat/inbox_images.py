@@ -7,23 +7,28 @@ from collections.abc import Awaitable, Callable
 from contextlib import closing
 from datetime import datetime, timedelta
 from hashlib import sha256
+from io import BytesIO
 from math import hypot, isfinite, sumprod
 from pathlib import Path
 from sqlite3 import Connection, Row
 from sqlite3 import Error as SQLiteError
 from typing import Any
 
+from PIL import Image
+
 from aureus.common import Clock, SystemClock
+from aureus.common.image_signatures import image_mime
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.heartbeat.emoji_match import primary_image_space
 from aureus.heartbeat.inbox_media import AttachmentReader
-from aureus.heartbeat.inbox_queries import read_attachment_note
+from aureus.heartbeat.inbox_queries import _find_visible_message, read_attachment_note
 from aureus.heartbeat.inbox_store import (
     USER_VISIBLE_INBOX_MESSAGE,
     ConversationKey,
     InboxStore,
 )
 from aureus.heartbeat.perception import MediaReference, Perception
+from aureus.heartbeat.vision_image import DEFAULT_IMAGE_SIDE, prepare_vision_image
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
 from aureus.timeline import VisibilityScope
@@ -141,11 +146,13 @@ class InboxImageIndex:
         clock: Clock | None = None,
         allows: Callable[[ConversationKey], bool] | None = None,
         spaces: Callable[[], tuple[tuple[int, str], ...]] | None = None,
+        image_max_side: int = DEFAULT_IMAGE_SIDE,
     ) -> None:
         self._path, self._call, self._enabled = path, call, enabled
         self._clock = clock or SystemClock()
         self._allows = allows
         self._spaces = spaces
+        self._image_max_side = image_max_side
         # 后台回填持有这一批的写权；此时按需索引跳过，等下一轮回填统一处理。
         self._backfilling = False
         with write_transaction(path, operation="inbox_images.open") as connection:
@@ -201,6 +208,13 @@ class InboxImageIndex:
         ):
             return
         try:
+            # Backfill already selects missing vectors. On-demand reads can hit indexed history.
+            if (
+                not attachment.is_emoji
+                and await asyncio.to_thread(self._unindexed_source, perception, attachment.file_id)
+                is None
+            ):
+                return
             await self._index(perception, attachment, image)
         except (CallRejectedError, OrganCallError):
             return
@@ -321,6 +335,22 @@ class InboxImageIndex:
             ).fetchall()
         return [(int(row[0]), int(row[1]), str(row[2])) for row in rows]
 
+    def _embedding_input(self, image: bytes, mime: str | None) -> bytes | None:
+        """Keep D143 first-frame handling for animations at the embedding organ."""
+        try:
+            if mime is None:
+                raise ValueError("无法识别图片格式。")
+            if mime == "image/gif":
+                return image
+            if mime == "image/webp":
+                with Image.open(BytesIO(image), formats=("WEBP",)) as webp:
+                    if getattr(webp, "is_animated", False):
+                        return image
+            return prepare_vision_image(image, mime, self._image_max_side, preserve_small=True)[0]
+        except (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError):
+            logger.debug("图片损坏或超过尺寸限制，跳过向量请求", exc_info=True)
+            return None
+
     async def _index(
         self,
         perception: Perception,
@@ -328,9 +358,14 @@ class InboxImageIndex:
         image: bytes,
         allows: Callable[[ConversationKey], bool] | None = None,
     ) -> bool | None:
-        """Return None if the source or routes changed, reserving retry for invalid vectors."""
+        """Return None for changed sources or routes, False for invalid images or vectors."""
         if attachment not in perception.attachments:
             return None
+        if not attachment.is_emoji:
+            prepared = await asyncio.to_thread(self._embedding_input, image, image_mime(image))
+            if prepared is None:
+                return False
+            image = prepared
         message_id = await asyncio.to_thread(self._unindexed_source, perception, attachment.file_id)
         if message_id is None or not self.enabled:
             return None
@@ -597,7 +632,6 @@ class InboxImageIndex:
         is safe for the target conversation (same conversation, group, or user_only when target is
         user_only).
         """
-        _ = mime
         digest = sha256(data).hexdigest()
         exact = await asyncio.to_thread(
             self._exact_caption_by_digest, conversation, visibility, digest, exclude_message_id
@@ -609,6 +643,19 @@ class InboxImageIndex:
         space = primary_image_space(self._spaces())
         if space is None:
             return None
+        data_for_model = await asyncio.to_thread(self._embedding_input, data, mime)
+        if data_for_model is None:
+            return None
+        if exclude_message_id is not None and not await asyncio.to_thread(
+            self._query_visible, conversation, exclude_message_id
+        ):
+            return None
+        if (
+            not self.enabled
+            or primary_image_space(self._spaces()) != space
+            or (self._allows and not self._allows(conversation))
+        ):
+            return None
         try:
             response = await self._call(
                 OrganRequest(
@@ -616,7 +663,7 @@ class InboxImageIndex:
                     "",
                     purpose=CallPurpose.OPTIONAL,
                     model_preference=preference,
-                    embedding_inputs=(data,),
+                    embedding_inputs=(data_for_model,),
                     embedding_space=space,
                 )
             )
@@ -639,6 +686,11 @@ class InboxImageIndex:
             exclude_message_id,
             min_score,
         )
+
+    def _query_visible(self, conversation: ConversationKey, message_id: int) -> bool:
+        """Recheck the incoming query after resizing and before disclosing its pixels."""
+        with read_only_connection(self._path) as connection:
+            return _find_visible_message(connection, conversation, message_id) is not None
 
     @staticmethod
     def _visibility_filter(visibility: VisibilityScope) -> str:

@@ -57,7 +57,7 @@ START = datetime(2026, 11, 25, tzinfo=UTC)
 SPACE = "synthetic-expression-space"
 TEXT_SPACE = "synthetic-text-space"
 IMAGE_SPACE = "synthetic-image-space"
-PNG = b"\x89PNG\r\n\x1a\n"
+PNG = synthetic_emoji("blue")
 
 
 def make_identity() -> Identity:
@@ -420,7 +420,7 @@ async def test_image_backfill_indexes_existing_unindexed_images(tmp_path: Path) 
     images = InboxImageIndex(harness.database, harness.call.call, lambda: True)
 
     async def read(perception: Perception, attachment: MediaReference) -> tuple[bytes, str]:
-        return attachment.file_id.encode(), "image/png"
+        return PNG, "image/png"
 
     harness.heartbeat.set_inbox_route_filter(lambda key: key.recipient_id == "group-1")
     harness.heartbeat.set_inbox_attachment_reader(read)
@@ -548,7 +548,7 @@ async def test_image_backfill_removes_retry_after_success(tmp_path: Path) -> Non
     async def read(perception: Perception, attachment: MediaReference) -> tuple[bytes, str] | None:
         if not available:
             return None
-        return attachment.file_id.encode(), "image/png"
+        return PNG, "image/png"
 
     await images.backfill_batch(store, read, lambda _key: True, 5)
     assert [row[1] for row in retry_rows(harness.database)] == ["file-1"]
@@ -575,7 +575,7 @@ async def test_image_backfill_reaches_readable_after_unreadable(tmp_path: Path) 
     async def read(perception: Perception, attachment: MediaReference) -> tuple[bytes, str] | None:
         if attachment.file_id == "file-1":
             return None
-        return attachment.file_id.encode(), "image/png"
+        return PNG, "image/png"
 
     more, written = await images.backfill_batch(harness.inbox, read, lambda _key: True, 1)
 
@@ -620,7 +620,7 @@ async def test_image_backfill_stops_after_circuit_skip(tmp_path: Path) -> None:
     images = InboxImageIndex(harness.database, harness.call.call, lambda: True)
 
     async def read(perception: Perception, attachment: MediaReference) -> tuple[bytes, str]:
-        return attachment.file_id.encode(), "image/png"
+        return PNG, "image/png"
 
     more, written = await images.backfill_batch(harness.inbox, read, lambda _key: True, 5)
 
@@ -812,6 +812,7 @@ async def test_supervised_image_backfill_keeps_attachment_backoff_and_saved_vect
         assert store.add(image_message("group-1", "m1", "missing", "ok", "retried")) is not None
         requests: list[tuple[str | bytes, ...]] = []
         delays: list[float] = []
+        media = {"ok": PNG, "retried": synthetic_emoji("red")}
 
         async def call(request: OrganRequest) -> OrganResponse:
             requests.append(request.embedding_inputs)
@@ -824,7 +825,7 @@ async def test_supervised_image_backfill_keeps_attachment_backoff_and_saved_vect
         ) -> tuple[bytes, str] | None:
             if attachment.file_id == "missing":
                 return None
-            return attachment.file_id.encode(), "image/png"
+            return media[attachment.file_id], "image/png"
 
         async def sleep(delay: float) -> None:
             delays.append(delay)
@@ -835,7 +836,7 @@ async def test_supervised_image_backfill_keeps_attachment_backoff_and_saved_vect
             "images", lambda: images.backfill_batch(store, read, lambda _key: True, 5)
         ) == (True, True)
 
-        assert requests == [(b"ok",), (b"retried",), (b"retried",)]
+        assert requests == [(media["ok"],), (media["retried"],), (media["retried"],)]
         assert delays == [1]
         assert [(row[1], row[2]) for row in retry_rows(harness.database)] == [("missing", 1)]
         with closing(open_connection(harness.database)) as connection:
