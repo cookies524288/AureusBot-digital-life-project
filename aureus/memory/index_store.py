@@ -212,6 +212,9 @@ class MemoryHit:
     _source_fingerprint: bytes | None = field(default=None, kw_only=True, repr=False)
     _is_interest_change: bool = field(default=False, kw_only=True, repr=False)
     first_person: tuple[int, tuple[str, ...]] | None = field(default=None, kw_only=True, repr=False)
+    candidate_speaker: tuple[str, tuple[int, ...]] | None = field(
+        default=None, kw_only=True, repr=False
+    )
     matched_by_name: bool = field(default=False, kw_only=True, repr=False)
     requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
 
@@ -533,9 +536,15 @@ class MemoryIndexStore(SqliteStoreBase):
             if hit.source is not None:
                 item = current_history.get(hit.source.encode())
                 # Ownership belongs to the query, not the stored original. Keep it on the hit.
+                if (
+                    hit.candidate_speaker
+                    and hit.first_person
+                    and (item is None or item.person_key not in hit.first_person[1])
+                ):
+                    return False
                 return item is not None and MemoryHit.from_knowledge(
                     item, hit.relevance, hit.sparse_score
-                ) == replace(hit, first_person=None)
+                ) == replace(hit, first_person=None, candidate_speaker=None)
             if hit.record_id is None:
                 return False
             record = current_live.get(hit.record_id)

@@ -133,6 +133,9 @@ def format_recall_hits(
             linked = sum(item.source is not None and item.status is None for item in hit.evidence)
             provenance = f" [来源 {hit.source.table}/{digest}，可追溯证据 {linked} 条]"
         actor = " ".join(hit.actor_label.split())[:48] or "说话人未记录"
+        if hit.candidate_speaker:
+            handles = "、".join(map(str, hit.candidate_speaker[1]))
+            actor = f"候选记录 {handles} 的发言者 · {actor}"
         prefix = f"{index}. {stamp} {actor}："
         line = prefix + normalized_content + provenance
         if track_sources and normalized_content and (key := hit.recall_key) is not None:

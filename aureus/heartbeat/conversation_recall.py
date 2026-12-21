@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import tzinfo
 
 from aureus.common import Clock, LanguageConfig, MemoryConfig, PeopleConfig
+from aureus.heartbeat import speaker_recall
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
@@ -131,13 +132,16 @@ class ConversationRecall:
         # A revoked paragraph selected for display must cancel this round at
         # _require_current_recall. Only discard stale profile suggestions here.
         current = await self._verified_profiles(heuristic.memories)
+        words = heuristic.words
+        if job.recall_key and speaker_recall.mixed_questions(job.messages, job.recall_key):
+            words = speaker_recall.shared_terms(job.messages, job.recall_key) or ("按发言者检索",)
         text, memories, shown_facts = format_heuristic_recall(
-            heuristic.words,
+            words,
             HeuristicRecallPayload(tuple(current), (), tuple(facts)),
             timezone,
             self.natural_recall_chars,
         )
-        recall.automatic = (heuristic.words, memories) if memories else None
+        recall.automatic = (words, memories) if memories else None
         status = self.status
         status.candidates = len(heuristic.memories) + len(heuristic.facts) + len(heuristic.profiles)
         status.eligible = len(current) + len(facts)
@@ -255,7 +259,9 @@ class ConversationRecall:
                     ),
                     self._call,
                 )
-                if self._can_recall() and self._memory_config.heuristic_recall_enabled
+                if self._can_recall()
+                and self._memory_config.heuristic_recall_enabled
+                and not speaker_recall.mixed_questions(records, key)
                 else None
             )
             return await self._load_heuristic(
@@ -416,32 +422,38 @@ class ConversationRecall:
             return HeuristicRecallPayload()
 
         async def memory() -> HeuristicRecallPayload:
+            questions = speaker_recall.mixed_questions(records, key)
             if (
-                not (words or impression)
+                not (words or impression or questions)
                 or not self._can_recall()
                 or not (
                     self._memory_config.heuristic_recall_enabled
+                    or questions
                     or _self_recall(records[-1].content)
                 )
             ):
                 return HeuristicRecallPayload()
             person_id = _person_id_of(records[-1])
-            if _self_recall(records[-1].content) and any(
-                record.actor_id != records[-1].actor_id for record in records
+            if (
+                not questions
+                and _self_recall(records[-1].content)
+                and any(record.actor_id != records[-1].actor_id for record in records)
             ):
                 return HeuristicRecallPayload()
+            shared = speaker_recall.shared_terms(records, key) if questions else words
             hits = await self._search_memory(
-                words,
+                shared,
                 self._memory_config.heuristic_max_results,
                 exclude_ids,
                 person_id,
-                records[-1].content,
+                "" if questions else records[-1].content,
                 summary_scope,
                 legacy_user_extractions,
                 fact_only=None,
-                semantic=impression is not None,
-                query=impression,
+                semantic=impression is not None and not questions,
+                query=None if questions else impression,
                 named_profiles=True,
+                questions=questions,
             )
             return HeuristicRecallPayload.from_search(hits)
 
@@ -557,7 +569,10 @@ class ConversationRecall:
                 memories = tuple(hit for hit in result.memories if hit.record_id not in excluded)
                 facts = tuple(hit for hit in result.facts if hit.record_id not in excluded)
                 return replace(result, memories=memories, facts=facts)
-        if not words and not (key is not None and self._can_recall_profiles()):
+        if not words and not (
+            key is not None
+            and (self._can_recall_profiles() or speaker_recall.mixed_questions(originals, key))
+        ):
             return None
         if key is None:
             if (
@@ -634,17 +649,39 @@ class ConversationRecall:
         semantic: bool = True,
         query: str | None = None,
         named_profiles: bool = False,
+        questions: Sequence[TimelineRecord] = (),
     ) -> list[MemoryHit] | None:
         """后台读取有上限的检索结果，保留查询失败与无命中的区别。"""
         if self._memory is None:
             return None
         try:
             person_keys = None
+            # D373 widens the unsorted pool before applying retention and the round cap.
+            pool_size = limit * 3
+            personal = []
+            if questions and self._people is not None:
+                personal = await asyncio.to_thread(
+                    speaker_recall.candidate_facts,
+                    questions,
+                    self._people,
+                    self._memory,
+                    history_ids,
+                    pool_size,
+                    summary_scope,
+                )
+            if questions and (not words or not self._memory_config.heuristic_recall_enabled):
+                return await asyncio.to_thread(
+                    self._memory.fuse_recall,
+                    speaker_recall.merge_candidates(personal, []),
+                    [],
+                    [],
+                    limit,
+                )
             if _self_recall(newest):
                 if person_id is None or self._people is None:
                     return []
                 person_keys = await asyncio.to_thread(self._people.memory_person_keys, person_id)
-                words = tuple("喜欢" if "喜欢什么" in term else term for term in words)
+                words = speaker_recall.personal_terms(words)
             names = (
                 words
                 if named_profiles
@@ -653,8 +690,6 @@ class ConversationRecall:
                 and self._can_recall_profiles()
                 else ()
             )
-            # D373：先取较宽的候选池，再按遗忘权重和最终配额裁剪。
-            pool_size = limit * 3
             literal = (
                 tuple(dict.fromkeys((*words, *impression_keywords(query)))) if query else words
             )
@@ -696,6 +731,8 @@ class ConversationRecall:
                     pool[:] = [replace(hit, first_person=(person_id, person_keys)) for hit in pool]
             if names:
                 sparse.extend(await asyncio.to_thread(self._named_profiles, names))
+            if personal:
+                sparse = speaker_recall.merge_candidates(personal, sparse)
             rerank = (
                 semantic
                 and self._capabilities.has_memory_reranker
@@ -868,12 +905,8 @@ class ConversationRecall:
     async def _verified_memory(
         self, scope: tuple[str, str] | None, hits: Sequence[MemoryHit]
     ) -> Sequence[MemoryHit]:
-        for owner in {hit.first_person for hit in hits if hit.first_person is not None}:
-            person_id, keys = owner
-            if self._people is None or not set(keys).issubset(
-                await asyncio.to_thread(self._people.memory_person_keys, person_id)
-            ):
-                hits = [hit for hit in hits if hit.first_person != owner]
+        if any(hit.first_person for hit in hits):
+            hits = await asyncio.to_thread(speaker_recall.current_personal_hits, self._people, hits)
         if any(hit.requires_resource_recheck for hit in hits):
             if self._memory is None:
                 hits = [hit for hit in hits if not hit.requires_resource_recheck]

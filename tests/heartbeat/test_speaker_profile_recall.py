@@ -23,6 +23,7 @@ from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from aureus.web.people_api import register_people_routes
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
+from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
 
@@ -644,3 +645,186 @@ async def test_reply_search_mode_respects_personal_cues_and_mixed_speakers(
     )
     assert result.lookup == expected
     assert bool(env.index.searches) is (expected == "completed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "forward",
+        "reverse",
+        "quiet",
+        "cap",
+        "withdraw",
+        "owner",
+        "rebind",
+        "shared",
+        "correct",
+        "disabled",
+        "tight",
+        "personal_only",
+    ],
+)
+async def test_mixed_speaker_facts(env: MemoryEnv, mode: str) -> None:
+    facts = {"alice": "喜欢蓝莓冰糕", "bob": "喜欢芒果冰糕", "other": "喜欢香草冰糕"}
+    if mode in {"owner", "rebind"}:
+        env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "alice")])
+    people = {name: env.people.meet("qq", name) for name in facts}
+    shared = "远航计划在下周"
+    env.index.publish(
+        [HistoricalMemory(MemorySource("test", "memory", "paragraphs", (1,)), shared)]
+    )
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("test", "memory", "fact_claims", (person.id,)),
+                facts[name],
+                person_key=f"aureus:{person.id}",
+            )
+            for name, person in people.items()
+        ]
+    )
+    inbox = InboxStore(env.database, env.clock)
+    rig = env.build(
+        MemoryConfig(
+            heuristic_max_results=1 if mode == "cap" else 5,
+            max_recall_chars=100 if mode == "tight" else 4000,
+            recall_enabled=mode != "disabled",
+            heuristic_recall_enabled=mode != "personal_only",
+            knowledge_vector_enabled=False,
+            heuristic_profile_max_results=0,
+        ),
+        HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        inbox_store=inbox,
+    )
+    rig.attach_channel("qq", env.sent.append)
+    rig.set_inbox_route_filter(lambda _: True)
+    speakers = ("bob", "alice") if mode == "reverse" else ("alice", "bob")
+    ids: dict[str, int] = {}
+    for name in speakers:
+        content = "还记得我喜欢什么吗？"
+        if mode == "quiet" and name == "bob":
+            content = "大家好"
+        if mode == "shared" and name == "alice":
+            content = "还记得远航计划吗？"
+        message = inbox.add(
+            Perception(
+                "qq",
+                name,
+                content,
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", name),
+                mentioned=True,
+            )
+        )
+        assert message is not None
+        ids[name] = message.id
+        rig.on_inbox_message(message)
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        env.organs.requests.append(request)
+        if request.context["task"] == "plan":
+            if mode == "correct":
+                assert env.index.update_resource("history", 2, "喜欢冰咖啡", None)
+            if mode == "rebind":
+                env.people.ensure_user("阿明", [("terminal", "local")])
+            if mode == "withdraw":
+                inbox.mark_recalled(ConversationKey("qq", "bot", "group", "room"), speakers[0])
+            return plan_response(
+                request,
+                {
+                    "reply": True,
+                    "intent": "回答",
+                    "target_record_id": ids[speakers[0]],
+                },
+            )
+        return OrganResponse(request.organ_id, "收到。")
+
+    env.organs.call = call
+    await rig.beat()
+    await rig.wait_for_thought()
+    planner = env.organs.requests[0]
+    assert "query_memory" not in {tool.name for tool in planner.tools}
+    text = dialogue_text(planner)
+    assert (shared in text) is (mode == "shared")
+    for name, fact in facts.items():
+        visible = name in ids and (name != "bob" or mode not in {"quiet", "cap"})
+        if (mode == "shared" and name == "alice") or mode in {"disabled", "tight"}:
+            visible = False
+        assert (fact in text) is visible, text
+        if visible:
+            (line,) = (line for line in text.splitlines() if fact in line)
+            assert f"候选记录 {ids[name]} " in line
+    if mode in {"withdraw", "rebind", "correct"}:
+        await rig.beat()
+        assert not env.sent
+    else:
+        _, reply = env.organs.requests
+        assert all(fact not in dialogue_text(reply) for fact in facts.values())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeats", [1, 16])
+async def test_mixed_speaker_facts_busy_group(env: MemoryEnv, repeats: int) -> None:
+    owner = env.people.ensure_user("阿明", [("terminal", "local"), ("qq", "owner")])
+    bob = env.people.meet("qq", "bob")
+    facts = ["喜欢蓝莓冰糕", "喜欢芒果冰糕", "喜欢香草冰糕"]
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("test", "memory", "fact_claims", (i,)),
+                text,
+                person_key=f"aureus:{person.id}",
+            )
+            for i, (text, person) in enumerate(zip(facts, (owner, bob, bob), strict=True))
+        ]
+    )
+    rig = env.build(MemoryConfig(heuristic_max_results=2, heuristic_profile_max_results=0))
+    key = ConversationKey("qq", "bot", "group", "room"), VisibilityScope.GROUP
+    batch = []
+    for _ in range(repeats):
+        for account, person_id, trust in (
+            ("owner", owner.id, TrustLevel.VERIFIED_USER),
+            ("bob", bob.id, TrustLevel.VERIFIED_CONTACT),
+            ("unregistered", None, TrustLevel.VERIFIED_CONTACT),
+            ("unregistered", owner.id, TrustLevel.VERIFIED_CONTACT),
+            ("bob", owner.id, TrustLevel.VERIFIED_CONTACT),
+            ("bob", bob.id, TrustLevel.UNVERIFIED),
+        ):
+            batch.append(
+                TimelineRecord(
+                    id=len(batch) + 1,
+                    timestamp=env.clock.now(),
+                    actor_type=ActorType.USER
+                    if trust == TrustLevel.VERIFIED_USER
+                    else ActorType.PERSON,
+                    actor_id=account,
+                    event_type="message",
+                    content="还记得我喜欢什么吗？",
+                    visibility=VisibilityScope.GROUP,
+                    metadata={
+                        "channel": "qq",
+                        "trust": trust,
+                        "person_id": person_id,
+                        "account_id": "bot",
+                        "message_type": "group",
+                        "recipient_id": "room",
+                    },
+                )
+            )
+    result = await rig._conversation.recall._load_heuristic(
+        ("我喜欢什么",),
+        tuple(batch),
+        key,
+        (),
+        None,
+        False,
+    )
+    assert len(result.facts) == 2
+    first, second = result.facts
+    assert first.text == facts[0] and second.text in facts[1:]
+    assert first.candidate_speaker == ("owner", tuple(range(1, len(batch), 6)))
+    assert second.candidate_speaker == ("bob", tuple(range(2, len(batch), 6)))
+    assert env.index.searches == [(("喜欢",), (), 6)] * 2
+    assert not env.organs.requests
