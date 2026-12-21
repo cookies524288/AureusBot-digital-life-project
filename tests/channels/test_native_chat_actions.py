@@ -16,7 +16,7 @@ from websockets.asyncio.server import ServerConnection
 from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
 from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_PLANNING_INTERRUPTED
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote
 from aureus.heartbeat.perception import (
     MessageKind,
     OutgoingMessage,
@@ -1040,6 +1040,52 @@ async def test_opaque_forward_resource_reaches_planner_after_explicit_read(
         assert "合并转发开始" in page and "合并转发结束" in page
         assert "回声：苹果换成梨，周五送到" in page and resource not in page
         assert not peer.writes
+
+
+async def test_ordinary_qq_screenshot_reaches_first_plan_and_background_description(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer
+) -> None:
+    name = "桌面截图 (1).png"
+    question = "截图的背景是什么颜色？"
+    caption = "截图是绿色背景"
+    output = BytesIO()
+    with Image.new("RGB", (3840, 2160), "green") as original:
+        original.save(output, "PNG")
+    peer.media[name] = output.getvalue()
+    clock = ManualClock(START)
+    vlm = scenarios.ReplayOrgan("vlm", clock)
+    descriptions: list[OrganRequest] = []
+
+    async def describe(request: OrganRequest) -> OrganResponse:
+        descriptions.append(request)
+        return OrganResponse(request.organ_id, caption)
+
+    monkeypatch.setattr(vlm, "process", describe)
+    async with open_replay(tmp_path, monkeypatch, clock, emoji_vlm=vlm) as replay:
+        heartbeat = replay.core.heartbeat
+        heartbeat.update_available_organs(
+            frozenset({"planner", "replyer", "vlm"}), vision_organs=frozenset({"planner"})
+        )
+        segments = [
+            {"type": "image", "data": {"file": name, "sub_type": 4}},
+            {"type": "text", "data": {"text": question}},
+        ]
+        await replay.receive(event(7689, SENDER, "", group=GROUP, message=segments))
+        await replay.step()
+        plan = replay.planner.calls[0][1]
+        assert plan.context["task"] == "plan" and question in dialogue_text(plan)
+        [image] = plan.vision_images
+        assert image.record_id == replay.incoming("7689").id and image.mime == "image/png"
+        with Image.open(BytesIO(image.data)) as thumbnail:
+            assert thumbnail.size == (512, 288) and thumbnail.getpixel((0, 0)) == (0, 128, 0)
+
+        await heartbeat._wait_for_background_images()
+        [description] = descriptions
+        assert description.media_bytes == peer.media[name] and description.media_type == "image/png"
+        store = replay.core.inbox_store
+        assert store
+        saved = store.get_visible_image(KEY, image.record_id, 0)
+        assert saved and saved[1].file_id == name and saved[2] == InboxImageNote("vlm", caption)
 
 
 @pytest.mark.parametrize("form", ["inline", "forward_id", "json_card"])
