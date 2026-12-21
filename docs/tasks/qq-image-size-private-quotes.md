@@ -1,6 +1,6 @@
 # Phase 3 · Ordinary image sizing and private QQ quotes
 
-Status: In progress
+Status: D77 offline review passed · D481–D482 · Awaiting maintainer observation
 
 ## Read First
 
@@ -21,13 +21,13 @@ D156 and D360 use elapsed time at planning and again at delivery. A slow reply c
 
 ## Substeps and Self-Check
 
-- [ ] Decode fake model inputs for default and configured sides, including genuine 4K fixtures. Check small and invalid images, caption persistence and original identity.
-- [ ] Reproduce private chat with a simulated platform. Check fresh, split, distant and explicit replies, group control and actual outbound segments.
-- [ ] Run focused offline tests, changed-file Ruff and Pyright, import contracts and documentation checks. Commit reviewed increments separately.
+- [x] The QQ screenshot replay in `test_native_chat_actions.py` failed on full-size VLM bytes before 64edf9d9. Both requests now decode to 512 × 288 and the original and caption remain available. `test_background_image_runtime.py` covers 432 × 768 portrait output for both image and file inputs with direct vision disabled. `test_image_reindex.py` checks 93c1e1c5 against indexing, backfill, exact and similar retrieval, invalid images and revoked access.
+- [x] Four private cases failed before 87282fd4. `test_qq_private_quotes.py` checks split OneBot frames, owner routing, an old original, a delay during generation, distance, attribution, explicit choices and group timing. `test_quote_distance.py` covers configured thresholds, missing targets and another platform.
+- [x] 495 tests across 26 files passed in the joint run. Ruff lint and Pyright passed for 21 changed Python files. Formatting passed for 20 full files and the changed range in `heartbeat_delivery.py`. Two unrelated formatting differences remain in its typo handling. All 11 import contracts, documentation hygiene, handbook export and whitespace checks passed.
 
 ## Out of Scope
 
-No live services, private data, persona edits, model reordering, changes to existing image files, history rewrites, push or restart.
+No live services, message content, persona edits, model reordering, changes to existing image files, history rewrites, push or restart. The maintainer authorized a read-only aggregate check of private reply diagnostics.
 
 ## Open Design Questions
 
@@ -35,4 +35,4 @@ None.
 
 ## Acceptance Review
 
-Pending.
+Approved offline. The shared image preparation runs outside the heartbeat thread. Invalidated inputs cannot reach the model through a delayed resize. Existing originals, route order and the asynchronous worker remain intact. Both quote checks now apply the same private rule. Only the display decision changes. The maintainer can check a fresh 4K image and a delayed private reply after restarting the root launcher.

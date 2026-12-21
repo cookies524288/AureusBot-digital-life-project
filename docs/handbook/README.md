@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Check image dimensions and automatic QQ quotes | [Incoming messages and delivery](behavior.md#incoming-messages-and-delivery) · [D481–D482](../tasks/qq-image-size-private-quotes.md) | `vision.image_max_side`, `prepare_vision_image`, `describe_ordinary_image`, `InboxImageIndex`, `should_quote`, `quote_distance_threshold`, `quote_max_age_seconds` |
 | Diagnose missing QQ images, folded cards and static GIFs | [Media handling](behavior.md#incoming-messages-and-delivery) · [Forward reads](behavior.md#planner-tools) · [D480](../tasks/qq-media-regressions.md) | `image_reference`, `image_file_id`, `_ImageStream`, `verify_static_image`, `prepare_vision_image`, `with_image_placeholders`, `ImageDescriptionWorker.start`, `read_merged_forward`, `normalize_animated_for_qq` |
 | Check wait and reminder decisions | [Rechecks](behavior.md#incoming-messages-and-delivery) · [Inbox](../../aureus/heartbeat/heartbeat_inbox.py) | `release_after_recheck`, `recheck_window_generation`, `is_timed_recheck` |
 | Compare foreground work and callbacks | [Priority](behavior.md#incoming-messages-and-delivery) · [Callbacks](../../aureus/heartbeat/subagent_callbacks.py) | `_resident_precedes`, `foreground_busy`, `window_generation` |

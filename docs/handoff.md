@@ -2,7 +2,8 @@
 
 ## Current baseline
 
-- Local main includes the [D480 QQ media repairs](tasks/qq-media-regressions.md) on top of ff3dc2136. The maintainer kept D59 model order. Planner or Replyer receives image bytes only on a vision route. Caption generation remains asynchronous under D366. Timeline and inbox numbers may collide. Preserve separate source identity and submission order.
+- Local main includes [D481–D482](tasks/qq-image-size-private-quotes.md) through 87282fd4. The shared image limit now covers ordinary VLM captions and image embeddings. D480's original-byte VLM assertion has been replaced by a decoded size check. Private QQ auto-quotes ignore elapsed time at both decision points. Keep group timing and explicit modes.
+- Preserve [D480](tasks/qq-media-regressions.md), D59 model order, asynchronous D366 caption generation and separate timeline and inbox identity. Only vision-capable Planner and Replyer routes receive pixels.
 - Earlier changes include owner private poke trust (ff3dc2136), the organ drawer and console package (1ba5a371e), matched-span reply segmentation (541cc2f92) and D479 typo correction (a221fd33c). Keep existing live observation items below.
 - [Round 6](cross-system-tracker.md#integrated-review) R69–R79 passed D77 and offline joint acceptance on 2026-12-20. Runtime `d2db43532`, test-only follow-up `43824bcaa`. All 13 findings, 24 joint checks and four combined scenarios are recorded. Backend 4,814 passed, one fixed-source interoperability skip and 39 filtered integration cases. Console 484 passed, 154 package files matched.
 - Preserve [D474–D478](cross-system-questions.md), the 0031 ID-only response link migration, real dispatched source dependencies, private sharing after first text confirmation and D437 first contact accounting. Keep the [foreground image preflight](tasks/round6-image-reads.md).
@@ -21,6 +22,7 @@
 
 ## Pending maintainer observations
 
+- For D481–D482, use a fresh 4K picture and check the background caption after restart. A private reply to an adjacent message should stay unquoted even after two minutes in auto mode. Verify a distant private target still quotes and a group still respects the configured age threshold.
 - D480 awaits live observation after the maintainer restarts the root launcher. Send a fresh 4K screenshot with a question and a second image after a poke. Check the actual model route, the image answer and the background description status. A text route sees available descriptions or markers. With one model permit the worker starts after thinking. Open new private and group forwards explicitly and verify quoted authors. Check motion on the receiving QQ client for short and repeating GIFs. Previously discarded originals cannot be recovered by this code change.
 - Organs drawer cleanup (local commit awaiting push and restart): after restarting root `Aureus.exe`, open the 器官 page and any organ configuration drawer (such as `PLANNER`) to verify the redundant `路线参数` section and `当前运行的器官支持/不支持视觉。` line are removed, while ordered model bindings, add/clear buttons, and parameter inputs continue working normally.
 - Owner private poke trust fix (local commit awaiting push and restart): after restarting root `Aureus.exe`, send a private poke from the bound owner account and verify it is recorded as `ActorType.USER` / `USER_ONLY` / `VERIFIED_USER` (and when sent together with an owner private text message in the same batch, it is not treated as a mixed multi-speaker batch); owner group pokes and non-owner private pokes remain `VERIFIED_CONTACT`.

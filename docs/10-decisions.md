@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Ordinary image sizes and private QQ quotes | D481, D482 | [Model input and delivery](tasks/qq-image-size-private-quotes.md) |
 | QQ media, mixed routes and animation | D480 | [QQ media regressions](tasks/qq-media-regressions.md) |
 | Typo long-sentence skip and recall resend delay | D479 | [Typo generator](../aureus/heartbeat/typo_generator.py) · [Delivery](../aureus/heartbeat/heartbeat_delivery.py) |
 | DQ38 · Early lobby review for real motives | D478 | [R77](tasks/R77.md) |
@@ -471,3 +472,11 @@ Refine D299 and supersede D397's immediate post-recall resend rule. When a QQ te
 Keep D59 ordering for mixed Planner and Replyer bindings, including energy-based selection and fallback. The maintainer chose to preserve the configured route order. Only the active vision-capable route receives image bytes. A text route can use existing descriptions or picture markers. Do not add a model call or wait for background recognition. Keep D366 scheduling and order background work by submission because timeline and inbox IDs overlap.
 
 For D428, ordinary static images can reach thumbnail preparation up to 8 MiB and 16 million pixels. Keep sticker and GIF recognition limits separate. For D452, preserve opaque resource IDs for explicit reads and exclude quoted images from automatic recognition. For D331, preserve motion within the QQ size limit and reject a conversion that loses animation. See [QQ media regressions](tasks/qq-media-regressions.md).
+
+### D481 · Bound ordinary chat picture inputs across model calls (2026-12-21)
+
+Extend D185 and D480 to VLM captions and ordinary inbox image embeddings. The D480 replay showed a thumbnail in the Planner request and the full screenshot in the VLM request. Apply vision.image_max_side before dispatch to each model, including picture files queued for captions, index backfill and similarity queries. Check the source after resizing. Keep originals for exact matches, storage and resends. D143 animation handling, sticker budgets and D59 route ordering remain unchanged. See [acceptance](tasks/qq-image-size-private-quotes.md).
+
+### D482 · Use message distance for private QQ auto-quotes (2026-12-21)
+
+Partially supersede D156 and D360 for private QQ replies. A delay while waiting or thinking could make even the latest private message cross the age threshold and trigger a visible quote. Ignore elapsed time in private QQ auto mode after planning and immediately before the first text segment. Keep the configured distance and window rules, explicit quote choices, reply attribution, quote receipts and group timing. See [acceptance](tasks/qq-image-size-private-quotes.md).

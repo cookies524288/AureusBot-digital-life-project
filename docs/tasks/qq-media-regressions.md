@@ -41,6 +41,6 @@ New model calls outside configured routes, automatic expansion of cards, new UI,
 
 ## Acceptance Review
 
-The additional joint replay in `test_ordinary_qq_screenshot_reaches_first_plan_and_background_description` passed. A Chinese-named 3840 × 2160 PNG with a question reached the first Planner call as a 512 × 288 thumbnail with the expected pixels. The fake VLM received the byte-identical original and its caption was saved at the correct inbox position.
+The additional joint replay in `test_ordinary_qq_screenshot_reaches_first_plan_and_background_description` passed. A Chinese-named 3840 × 2160 PNG with a question reached the first Planner call as a 512 × 288 thumbnail with the expected pixels. At D480 the fake VLM still received the byte-identical original. [D481](qq-image-size-private-quotes.md) corrected that omission and now checks that both requests use thumbnails, the caption is saved and the archive retains the original.
 
 Reviewed direct source checks and requested narrower matching for resolved previews. Changed text, a different resource or a replaced attachment must fail the comparison. Rechecked text-first selection with mock HTTP and retained D59. Only the active vision route receives pixels. VLM remains asynchronous. Live observation requires a maintainer restart and fresh samples.
