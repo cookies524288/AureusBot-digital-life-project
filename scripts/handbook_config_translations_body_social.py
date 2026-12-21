@@ -329,8 +329,9 @@ TRANSLATIONS: dict[str, str] = {
         "check. The same unread messages do not trigger another check."
     ),
     "大厅统一唤醒": "Unified lobby wake-up",
-    "白日空闲行为由自然大厅巡检统一规划。": (
-        "During daytime, plan idle behavior through natural lobby checks."
+    "常规巡检和主动联系由大厅统一判断。收获、反思或临期话题可提前唤醒，但不打断等待。": (
+        "The lobby decides on routine browsing and outreach together. New findings, reflections "
+        "or urgent topics may wake it early while respecting explicit waits."
     ),
     "会话亲和度偏好": "Conversation affinity preference",
     "主动聊天时优先选择亲和度较高的 QQ 会话。关闭后仍显示亲和度。": (

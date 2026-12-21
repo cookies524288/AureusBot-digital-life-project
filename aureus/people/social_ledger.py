@@ -75,6 +75,7 @@ class SocialLedger(SqliteStoreBase):
     ) -> None:
         super().__init__(database, write_queue=writer)
         self._clock, self.config, self._people = clock, config, people
+        self.thread_revision = 0
         self.inbox_authors: Callable[[Connection, Sequence[int], str], dict[int, int]] | None = None
 
     def _now(self) -> datetime:
@@ -175,9 +176,12 @@ class SocialLedger(SqliteStoreBase):
             assert cursor.lastrowid is not None
             return cursor.lastrowid
 
-        return await self._write(
+        result = await self._write(
             "thread_add", change, WritePriority.USER if manual else WritePriority.BACKGROUND
         )
+        if result is not None:
+            self.thread_revision += 1
+        return result
 
     async def close_thread(
         self,
@@ -216,7 +220,25 @@ class SocialLedger(SqliteStoreBase):
             )
 
         priority = WritePriority.USER if source_scope is None else WritePriority.BACKGROUND
-        return await self._write("thread_close", change, priority)
+        closed = await self._write("thread_close", change, priority)
+        if closed:
+            self.thread_revision += 1
+        return closed
+
+    def thread_schedule(self) -> tuple[bool, datetime | None]:
+        """Report current urgency and the next transition without reading topic text."""
+        now = self._now()
+        threshold = (now + THREAD_URGENT_IN).isoformat()
+        with self.read_connection() as conn:
+            urgent, future = conn.execute(
+                "SELECT MIN(expires_at), MIN(CASE WHEN expires_at > ? THEN expires_at END) "
+                "FROM person_threads WHERE status = 'open' AND expires_at > ?",
+                (threshold, now.isoformat()),
+            ).fetchone()
+        return (
+            bool(urgent and urgent <= threshold),
+            datetime.fromisoformat(future) - THREAD_URGENT_IN if future else None,
+        )
 
     def open_threads(
         self, person_id: int, *, source_scope: str | None = None

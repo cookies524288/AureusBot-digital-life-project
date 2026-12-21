@@ -71,6 +71,7 @@ class InitiativeTracker:
         self._day: date | None = None
         self._messages: dict[str, dict[int, TimelineRecord]] = {}
         self._targets: dict[str, InitiativeState] = {}
+        self.friend_revision = 0
         self._awaiting_receipt = False
         self._last_send: datetime | None = None
         self._restored = False
@@ -94,6 +95,7 @@ class InitiativeTracker:
 
     def _adopt(self, now: datetime, histories: dict[str, InitiativeHistory]) -> None:
         self._targets.clear()
+        self.friend_revision += 1
         self._messages.clear()
         self.state = histories[USER_TARGET].state
         self._last_send = histories[USER_TARGET].last_send
@@ -178,6 +180,7 @@ class InitiativeTracker:
             self.state = replace(self.state, **updates)
         else:
             self._targets[key] = replace(self._targets.get(key, InitiativeState()), **updates)
+            self.friend_revision += 1
 
     async def record_message(
         self, content: str, visibility: VisibilityScope, metadata: dict[str, Any]

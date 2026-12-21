@@ -141,8 +141,6 @@ async def natural_lobby_wakeup(
     now = host._clock.now()
     if navigation.activity_at is None:
         navigation.activity_at = now
-        if not patrol:
-            return
     minutes = host._config.lobby_idle_wakeup_minutes
     interval = minutes
     if bored and body is not None and minutes > 0:
@@ -156,6 +154,13 @@ async def natural_lobby_wakeup(
         and reading.sleep.night
         and not (bored and body and body.config.boredom_allow_at_night)
     ):
+        return
+    motive = await navigation.motives.choose(host)
+    if motive is not None:
+        navigation.motives.offered = motive
+        navigation.activity_at = now
+        navigation.open_lobby("有新的主动联系缘由。")
+        await navigation.start(unread=unread)
         return
     natural = interval > 0 and now - navigation.activity_at >= timedelta(minutes=interval)
     if not natural and minutes and not patrol:

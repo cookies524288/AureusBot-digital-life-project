@@ -135,6 +135,10 @@ class _PendingReceipts:
     def __bool__(self) -> bool:
         return bool(self._counts)
 
+    @property
+    def addresses(self) -> frozenset[_Address]:
+        return frozenset(self._counts)
+
     def __contains__(self, address: _Address) -> bool:
         return address in self._counts
 
@@ -201,6 +205,11 @@ class ReplyOutbox:
     def pending(self) -> bool:
         """是否还有排队分段或待确认的投递。"""
         return bool(self._conversations or self._awaiting_receipt)
+
+    @property
+    def pending_addresses(self) -> frozenset[_Address]:
+        """The routes blocked by unsent parts or unconfirmed deliveries."""
+        return self._awaiting_receipt.addresses.union(self._conversations)
 
     def hurry_for(self, target: Perception) -> None:
         """把同一会话内尚未投递的分段间隔压短（D352）。"""

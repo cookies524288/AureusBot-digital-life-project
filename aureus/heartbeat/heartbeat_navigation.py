@@ -19,6 +19,7 @@ from aureus.heartbeat import thought_slot
 from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
+from aureus.heartbeat.lobby_motives import MotiveReview
 from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.navigation_enter import ENTERED_TASK as ENTERED_TASK
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
@@ -75,6 +76,7 @@ class PlannerNavigation:
     def __init__(self, heartbeat: Heartbeat) -> None:
         self.host = heartbeat
         self.dispatch = DispatchRecorder(heartbeat)
+        self.motives = MotiveReview(heartbeat._timeline)
         self.directory = PlatformDirectory(
             heartbeat._platform_inbox.store if heartbeat._platform_inbox else None,
             self.allows,
@@ -177,6 +179,7 @@ class PlannerNavigation:
     ) -> None:
         """绑定运行账号的 QQ 实时名单。"""
         self.directory.register("qq", account_id, {"group": groups, "private": friends})
+        self.motives.invalidate()
 
     def platforms(self) -> tuple[str, ...]:
         """已接入并支持目录的通道。"""
@@ -720,6 +723,7 @@ class PlannerNavigation:
         self.conversation_wait = None
         self.activity_at = self.host._clock.now()
         self.host._open_loop_runtime.selected = None
+        self.motives.offered = None
 
     def _thought_owns_current(self) -> bool:
         """Return whether the active thought slot actually owns the foreground window."""
@@ -863,6 +867,11 @@ class PlannerNavigation:
                 self.pending_entry = entry
                 timed = True
         if self.lobby_due is not None and now >= self.lobby_due:
+            if host._unanswered or host._pending or host._priority_inbox_pending:
+                return
+            self.motives.offered = await self.motives.choose(host, revisit=True)
+            if host._unanswered or host._pending or host._priority_inbox_pending:
+                return
             self.lobby_due = None
             self.open_lobby("大厅的等待时间到了。")
         if self.pending_entry is None and self.pending_lobby is None:
@@ -884,6 +893,7 @@ class PlannerNavigation:
         if host._serial_organ_calls:
             host._cancel_background_images()
         self.current = None
+        generation = self.window_generation
         strategy = host._current_strategy()
         loops = host._open_loop_runtime
         hint = prompt_text(
@@ -894,6 +904,16 @@ class PlannerNavigation:
         soft_hints = await lobby_state(host, now, strategy)
         snapshot = await self.render_lobby()
         system_context, memories, revision = await lobby_context(host, now)
+        if (
+            host._priority_inbox_pending
+            or host._pending
+            or host._unanswered
+            or generation != self.window_generation
+            or not self._can_act()
+        ):
+            self.motives.invalidate()
+            self.motives.offered = None
+            return
         continuation = self.take_continuation() or PlannerContinuation()
         if continuation.working_revision is None:
             continuation = replace(continuation, working_revision=revision)
@@ -910,6 +930,7 @@ class PlannerNavigation:
                             *soft_hints,
                             snapshot.full_screen_text,
                             f"大厅触发原因：{reason}",
+                            self.motives.offered.hint() if self.motives.offered else "",
                         )
                         if part
                     ]

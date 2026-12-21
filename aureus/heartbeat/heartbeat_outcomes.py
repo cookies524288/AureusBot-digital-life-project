@@ -172,6 +172,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             and not self._conversation.context.working_current(plan.continuation.working_revision)
         ):
             plan = None
+        self._navigation.motives.decided(
+            accepted=isinstance(plan, Plan),
+            waiting=isinstance(plan, Plan) and bool(plan.wait_seconds),
+        )
         if isinstance(plan, Plan) and plan.navigation is not None:
             await self._navigation.apply(plan.navigation, plan.continuation)
         elif isinstance(plan, Plan) and plan.lobby_action is not None:
