@@ -298,7 +298,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "表情定期复查",
-            "定期检查表情库候选的可用状态，更新可发送的候选。",
+            "定期检查表情可用性。每 3 小时在空闲时补全缺少的情绪标签、内容标签和画面描述，"
+            "每批最多 30 张，间隔至少 1 分钟。识别会消耗视觉模型额度，不会自动登记。",
             "emoji",
             group="emoji",
             order=297,

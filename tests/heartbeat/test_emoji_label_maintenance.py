@@ -10,7 +10,7 @@ from PIL import Image
 
 from aureus.common import ManualClock
 from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
-from aureus.memory import EmojiStore
+from aureus.memory import EmojiStore, EmojiTags
 from aureus.organs import OrganRequest, OrganResponse
 from tests.memory.test_emoji import _png
 
@@ -38,6 +38,78 @@ async def _start(maintenance: EmojiMaintenance, clock: ManualClock) -> None:
     maintenance.maybe_start(clock.now())
     if maintenance._label_task is not None:
         await maintenance._label_task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scene", ["", "手工画面"])
+@pytest.mark.parametrize("emotion", [(), ("手工情绪",)])
+@pytest.mark.parametrize("content", [(), ("手工内容",)])
+async def test_maintenance_completes_each_missing_field_independently(
+    tmp_path: Path, scene: str, emotion: tuple[str, ...], content: tuple[str, ...]
+) -> None:
+    clock, store = _store(tmp_path, 0)
+    image = _png("red")
+    digest = store.collect(image).digest
+    assert digest
+    if emotion or content:
+        assert store.register_recognition(digest, EmojiTags(emotion, content))
+    assert store.update_catalog(digest, description=scene)
+    calls = 0
+
+    async def recognize(request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        assert request.media_bytes == image
+        return OrganResponse(
+            "vlm",
+            '{"description":"红色方块。","emotion_tags":["高兴"],"content_tags":["方块"]}',
+        )
+
+    maintenance = EmojiMaintenance(store, recognize, lambda: True)
+    await _start(maintenance, clock)
+    clock.advance(timedelta(hours=3))
+    await _start(maintenance, clock)
+    assert calls == int(not (scene and emotion and content))
+    assert not store.iter_incomplete_recognition(1)
+    [record] = store.browse_page("", 0, 1)[0]
+    assert record.description == (scene or "红色方块。")
+    assert record.grouped_tags == EmojiTags(emotion or ("高兴",), content or ("方块",))
+    assert set(record.tags) == {*record.emotion_tags, *record.content_tags}
+    assert not record.is_registered and record.collection_count == 1
+
+
+@pytest.mark.asyncio
+async def test_emotion_only_sticker_keeps_partial_progress_across_passes(tmp_path: Path) -> None:
+    clock, store = _store(tmp_path, 0)
+    digest = store.collect(_png("blue")).digest
+    assert digest and store.fill_missing_tags(digest, EmojiTags(emotion=("开心",)))
+    responses = iter(
+        (
+            '{"emotion_tags":[],"content_tags":["蓝色"]}',
+            '{"description":"蓝色方块。","emotion_tags":[],"content_tags":[]}',
+        )
+    )
+
+    async def recognize(_request: OrganRequest) -> OrganResponse:
+        return OrganResponse("vlm", next(responses))
+
+    maintenance = EmojiMaintenance(store, recognize, lambda: True)
+    await _start(maintenance, clock)
+    clock.advance(timedelta(hours=3))
+    await _start(maintenance, clock)
+    [partial] = store.iter_incomplete_recognition(1)
+    assert partial.description == ""
+    assert partial.grouped_tags == EmojiTags(("开心",), ("蓝色",))
+    clock.advance(timedelta(minutes=1))
+    await _start(maintenance, clock)
+    assert maintenance._remaining == 0
+    clock.advance(timedelta(hours=3) - timedelta(minutes=1))
+    await _start(maintenance, clock)
+    assert not store.iter_incomplete_recognition(1)
+    assert store.read_incoming_catalog_match(digest, exact=True) == (
+        "蓝色方块。",
+        partial.grouped_tags,
+    )
 
 
 @pytest.mark.asyncio
@@ -106,7 +178,7 @@ async def test_cancelled_call_retries_same_digest_without_advancing_cursor(
     entered = asyncio.Event()
     release = asyncio.Event()
     calls = 0
-    expected = store.iter_missing_emotion(1)[0].digest
+    expected = store.iter_incomplete_recognition(1)[0].digest
 
     async def recognize(request: OrganRequest) -> OrganResponse:
         nonlocal calls
@@ -247,13 +319,13 @@ async def test_new_batch_continues_then_retries_unrecognized_emotion_after_wrap(
     maintenance.maybe_start(clock.now())
     clock.advance(timedelta(hours=3))
     await _start(maintenance, clock)
-    [first, second] = store.iter_missing_emotion(2)
+    [first, second] = store.iter_incomplete_recognition(2)
     assert first.digest is not None and second.digest is not None
     assert maintenance._after_digest == first.digest
 
     clock.advance(timedelta(minutes=1))
     await _start(maintenance, clock)
-    assert images[1] == store.read_label_media(second.digest)
+    assert images[1] == store.read_media(second.digest)
     record = store.catalog_entry(f"asset:{second.digest}")
     assert record is not None and record.grouped_tags.emotion == ("下一张",)
 
@@ -273,7 +345,7 @@ async def test_unreadable_first_image_does_not_block_next_label_candidate(
     tmp_path: Path,
 ) -> None:
     clock, store = _store(tmp_path, 2)
-    [first, second] = store.iter_missing_emotion(2)
+    [first, second] = store.iter_incomplete_recognition(2)
     assert first.digest is not None and second.digest is not None
     (tmp_path / "media" / "attachments" / first.digest).unlink()
     calls: list[bytes] = []
@@ -292,7 +364,7 @@ async def test_unreadable_first_image_does_not_block_next_label_candidate(
 
     clock.advance(timedelta(minutes=1))
     await _start(maintenance, clock)
-    assert calls == [store.read_label_media(second.digest)]
+    assert calls == [store.read_media(second.digest)]
     record = store.catalog_entry(f"asset:{second.digest}")
     assert record is not None and record.grouped_tags.emotion == ("可用图",)
 
@@ -302,7 +374,7 @@ async def test_thirty_unrecognized_images_do_not_starve_thirty_first(
     tmp_path: Path,
 ) -> None:
     clock, store = _store(tmp_path, 31)
-    [*first_batch, thirty_first] = store.iter_missing_emotion(31)
+    [*first_batch, thirty_first] = store.iter_incomplete_recognition(31)
     assert all(entry.digest is not None for entry in first_batch)
     assert first_batch[-1].digest is not None
     assert len(first_batch) == 30 and thirty_first.digest is not None

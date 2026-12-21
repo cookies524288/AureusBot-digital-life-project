@@ -82,7 +82,7 @@ class EmojiMaintenance:
     async def _label_one(self) -> None:
         try:
             entries = await asyncio.to_thread(
-                self._store.iter_missing_emotion, 1, self._after_digest
+                self._store.iter_incomplete_recognition, 1, self._after_digest
             )
             if not entries:
                 self._after_digest = ""
@@ -114,7 +114,7 @@ class EmojiMaintenance:
             )
             result = await self._call(request)
             recognition = parse_emoji_recognition(result.suggestion)
-            if recognition and recognition.tags.emotion and self._can_label():
+            if recognition and not result.tool_calls and self._can_label():
                 await asyncio.to_thread(
                     self._store.fill_missing_tags,
                     digest,

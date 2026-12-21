@@ -534,7 +534,7 @@ QQ and every future platform must use the console settings layout in RuntimeSett
 
 ### D492 · Complete missing sticker fields independently (2026-12-21)
 
-Extend D483 at the maintainer's request. Existing bounded background maintenance may fill any blank scene, missing emotion group or missing content group from a verified catalog original. Emotion-only selection permanently skipped incomplete records. Preserve populated fields, legacy content, provenance, exclusions, manual registration and the existing idle budget. Save useful partial results without inventing a scene. Keep the on-receipt handling of nonempty legacy descriptions separate. See [acceptance](tasks/sticker-completion.md).
+Extend D483 at the maintainer's request. Existing bounded background maintenance may fill any blank scene, missing emotion group or missing content group from a verified catalog original. Emotion-only selection permanently skipped incomplete records. Preserve populated fields, legacy content, provenance, exclusions, manual registration and the existing idle budget. Save useful partial results without inventing a scene. D483-proven label placeholders still lack a scene. Preserve their original labels and keep them recognizable until a real scene arrives. Protect all other nonempty descriptions. See [acceptance](tasks/sticker-completion.md).
 
 ### D493 · Show all usable expression clusters in the signed-in workbench (2026-12-21)
 

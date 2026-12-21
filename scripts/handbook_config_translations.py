@@ -224,8 +224,9 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "heartbeat.qq_emoji_maintenance_enabled.title": "Periodic Emoji Review",
     "heartbeat.qq_emoji_maintenance_enabled.hint": (
-        "Periodically check candidate availability in the emoji library and update "
-        "sendable candidates."
+        "Periodically check candidate availability. While idle, process up to 30 stickers "
+        "every three hours to fill missing emotion tags, content tags or scene descriptions. "
+        "This consumes vision model quota and never registers stickers for sending."
     ),
     "heartbeat.qq_emoji_registration_limit.title": "Emoji Registration Limit",
     "heartbeat.qq_emoji_registration_limit.hint": (

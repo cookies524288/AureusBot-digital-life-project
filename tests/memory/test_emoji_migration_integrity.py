@@ -278,9 +278,57 @@ def test_old_curation_template_must_match_both_axes(tmp_path: Path) -> None:
     generated = "画面：蓝色、方块｜情绪：平静｜适用场景：表达平静时"
     assert store.fill_missing_tags(digest, EmojiTags(emotion=("平静",)), description=generated)
     assert store.needs_scene(digest)
+    assert store.iter_incomplete_recognition(1)[0].digest == digest
     assert store.update_catalog(digest, description=generated.replace("蓝色、方块", "蓝色的方块"))
     assert not store.needs_scene(digest)
+    assert store.iter_incomplete_recognition(1) == []
+    assert not store.fill_missing_tags(digest, EmojiTags(), description="迟到的画面。")
     assert not store.fill_missing_scene(digest, "迟到的画面。")
+
+
+@pytest.mark.parametrize("content", [(), ("方块",)])
+def test_maintenance_keeps_generated_label_join_eligible_until_scene(
+    tmp_path: Path, content: tuple[str, ...]
+) -> None:
+    store = _store(tmp_path)
+    digest = store.collect(_png("red")).digest
+    assert digest and store.register_recognition(digest, EmojiTags(("平静",), content))
+    assert store.update_catalog(digest, is_registered=True)
+    [before] = store.iter_incomplete_recognition(1)
+    suggestion = EmojiTags(("开心",), ("红色",))
+    assert not store.fill_missing_tags(digest, suggestion)
+    assert not store.fill_missing_tags(digest, suggestion, description=before.description)
+    assert store.iter_incomplete_recognition(1) == [before]
+    assert store.needs_scene(digest)
+    assert store.fill_missing_tags(digest, suggestion, description="整个画面是红色。")
+    assert not store.iter_incomplete_recognition(1)
+    assert not store.needs_scene(digest)
+    [after] = store.candidates()
+    assert after.grouped_tags == EmojiTags(("平静",), content or ("红色",))
+    assert after.description == "整个画面是红色。"
+
+
+def test_maintenance_restores_original_import_labels_when_saving_scene(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    data = _png("blue")
+    digest = sha256(data).hexdigest()
+    raw = {"image_type": "emoji", "description": "开心,喜悦,惊讶"}
+    imported = replace(
+        _imported(digest, "1"), description=raw["description"], original=json.dumps(raw)
+    )
+    assert store.import_records([imported]) == (1, 1)
+    entry = store.collect(data)
+    [before] = store.iter_incomplete_recognition(1)
+    labels = EmojiTags(("其他",), ("蓝色",))
+    assert not store.fill_missing_tags(digest, labels)
+    assert store.iter_incomplete_recognition(1) == [before]
+    assert store.fill_missing_tags(digest, labels, description="蓝色方块。")
+    assert not store.iter_incomplete_recognition(1)
+    after = store.catalog_entry(entry.entry_key)
+    assert after and after.source == imported.source.encode()
+    assert after.description == "蓝色方块。"
+    assert after.grouped_tags == EmojiTags(("开心", "喜悦", "惊讶"), ("蓝色",))
+    assert not after.is_registered and (after.collection_count, after.use_count) == (2, 3)
 
 
 @pytest.mark.parametrize("processed", [True, None])
@@ -343,6 +391,11 @@ def test_ambiguous_imported_descriptions_are_not_rewritten(
     assert store.import_records([item]) == (1, 1)
     assert not store.needs_scene(digest)
     assert not store.fill_missing_scene(digest, "新画面。")
+    assert store.fill_missing_tags(digest, EmojiTags(("平静",), ("方块",)), description="新画面。")
+    assert store.read_incoming_catalog_match(digest, exact=True) == (
+        text,
+        EmojiTags(("平静",), ("方块",)),
+    )
     assert store.update_catalog(digest, description="笑了,真好")
     assert not store.needs_scene(digest)
 

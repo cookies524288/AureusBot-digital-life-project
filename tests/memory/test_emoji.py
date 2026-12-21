@@ -10,6 +10,7 @@ from PIL import Image
 
 from aureus.common import ManualClock
 from aureus.memory.emoji import MAX_EMOJI_DESCRIPTION, EmojiStore, EmojiTags, ImportedEmoji
+from aureus.memory.emoji_store import MAX_EMOJI_TAGS
 from aureus.memory.history import MemorySource
 
 
@@ -209,6 +210,89 @@ def test_maintenance_retains_content_when_only_emotion_was_missing(
         EmojiTags(labels.emotion, existing or labels.content),
     )
     assert not store.allows_send(digest)
+
+
+@pytest.mark.parametrize("change", ["ban", "reject", "remove", "description", "tags"])
+def test_late_completion_rechecks_eligibility_and_existing_fields(
+    tmp_path: Path, change: str
+) -> None:
+    store = EmojiStore(
+        tmp_path / "aureus.db", tmp_path, ManualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    store.open()
+    image = _png("blue")
+    entry = store.collect(image)
+    digest = entry.digest
+    assert digest and store.read_label_media(digest) == image
+    if change == "ban":
+        assert store.update_catalog(digest, is_banned=True)
+    elif change == "reject":
+        assert store.review_catalog(digest, "rejected")
+    elif change == "remove":
+        assert store.set_removed([entry.entry_key], True)
+    elif change == "description":
+        assert store.update_catalog(digest, description="手写说明")
+    else:
+        assert store.update_catalog(digest, tags=("手写标签",))
+    before = store.catalog_entry(entry.entry_key, removed=change == "remove")
+    assert before
+    suggestion = EmojiTags(("开心",), ("蓝色",))
+    eligible = change in {"description", "tags"}
+    assert bool(store.iter_incomplete_recognition(1)) == eligible
+    preview = store.complete_recognition(digest, suggestion, description="蓝色方块。", preview=True)
+    assert (preview is not None) == eligible
+    assert store.catalog_entry(entry.entry_key, removed=change == "remove") == before
+    assert store.fill_missing_tags(digest, suggestion, description="蓝色方块。") == eligible
+    after = store.catalog_entry(entry.entry_key, removed=change == "remove")
+    if eligible:
+        assert after and after.description == (before.description or "蓝色方块。")
+        assert after.grouped_tags == EmojiTags(("开心",), before.tags or ("蓝色",))
+    else:
+        assert after == before
+    assert store.read_label_media(digest) is None
+    assert store.read_media(digest) == image
+
+
+@pytest.mark.parametrize("slots", [0, 1])
+def test_completion_respects_capacity_and_preserves_legacy_content(
+    tmp_path: Path, slots: int
+) -> None:
+    store = EmojiStore(
+        tmp_path / "aureus.db", tmp_path, ManualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    store.open()
+    tags = tuple(str(i) for i in range(MAX_EMOJI_TAGS - slots))
+    digest = store.collect(_png("green"), tags=tags).digest
+    assert digest and store.iter_incomplete_recognition(1)
+    assert store.fill_missing_tags(
+        digest, EmojiTags(("平静", "喜悦"), ("方块",)), description="绿方块。"
+    )
+    [record] = store.browse_page("", 0, 1)[0]
+    assert record.grouped_tags == EmojiTags(("平静",)[:slots], tags)
+    assert record.tags == tags + ("平静",)[:slots]
+    assert record.description == "绿方块。"
+    assert not store.iter_incomplete_recognition(1)
+
+
+def test_completion_invalidates_only_changed_vector_inputs(tmp_path: Path) -> None:
+    store = EmojiStore(
+        tmp_path / "aureus.db", tmp_path, ManualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    store.open()
+    digest, _ = store.upload(_png("blue"), registration_description="蓝色方块。")
+    store.record_use(digest)
+    assert store.write_vector(digest, "image", "", "test", (1.0,))
+    assert store.write_vector(digest, "tag", "content", "test", (1.0,), expected_text="蓝色方块。")
+    assert store.fill_missing_tags(digest, EmojiTags(content=("方块",)))
+    assert store.read_vector(digest, "tag", "content", "test") is None
+    assert store.write_vector(digest, "tag", "content", "test", (2.0,), expected_text="方块")
+    assert not store.fill_missing_tags(digest, EmojiTags(content=("其他",)), description="覆盖")
+    assert store.fill_missing_tags(digest, EmojiTags(emotion=("平静",)))
+    assert store.read_vector(digest, "tag", "content", "test") == (2.0,)
+    assert store.read_vector(digest, "image", "", "test") == (1.0,)
+    [record] = store.candidates()
+    assert record.use_count == 1 and record.description == "蓝色方块。"
+    assert record.grouped_tags == EmojiTags(("平静",), ("方块",))
 
 
 @pytest.mark.parametrize("change", ["ban", "reject", "remove", "description", "tags"])

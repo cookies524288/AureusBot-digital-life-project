@@ -486,7 +486,7 @@ class LanguageCuration:
                 details.append({"key": digest, "keep": keep, "reason": "duplicate"})
         merged = len(details)
         entries = await maintenance_thread(
-            emoji.iter_missing_emotion, min(10, self.config.cleanup_batch_limit)
+            emoji.iter_incomplete_recognition, min(10, self.config.cleanup_batch_limit)
         )
         for entry in entries if self.has_vision else ():
             if entry.digest is None:
@@ -505,21 +505,20 @@ class LanguageCuration:
                 continue
             if recognition is None or response.tool_calls:
                 continue
-            tags = recognition.tags
-            if not tags.emotion or not tags.content:
-                continue
-            description = recognition.description
-            if not description:
-                content, emotion = "、".join(tags.content), "、".join(tags.emotion)
-                description = f"画面：{content}｜情绪：{emotion}｜适用场景：表达{emotion}时"
-            if mode == "report" or await maintenance_thread(
-                emoji.fill_missing_tags,
+            updated = await maintenance_thread(
+                emoji.complete_recognition,
                 entry.digest,
-                tags,
-                description=description,
-            ):
+                recognition.tags,
+                description=recognition.description,
+                preview=mode == "report",
+            )
+            if updated is not None:
                 details.append(
-                    {"key": entry.digest, "reason": "enriched", "description": description}
+                    {
+                        "key": entry.digest,
+                        "reason": "enriched",
+                        "description": updated.description,
+                    }
                 )
         if details:
             await maintenance_thread(

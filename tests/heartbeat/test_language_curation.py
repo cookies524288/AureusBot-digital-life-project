@@ -20,6 +20,7 @@ from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.identity import IdentityEditResult, IdentityLayer
 from aureus.memory import (
     EmojiStore,
+    EmojiTags,
     ExpressionVectorIndex,
     LanguageContent,
     LanguageKind,
@@ -306,22 +307,113 @@ async def test_curation_emoji_enrich_and_dedupe_preserves_files_and_d113(
     )
     curation.emoji_space = "fake"
     curation.has_vision = True
-    expected = scene or "画面：挥手｜情绪：开心｜适用场景：表达开心时"
-    before = emoji.iter_missing_emotion(2)
+    before = emoji.iter_incomplete_recognition(2)
     await curation.run()
-    assert emoji.iter_missing_emotion(2) == before and emoji.is_registered(duplicate)
+    assert emoji.iter_incomplete_recognition(2) == before and emoji.is_registered(duplicate)
     with closing(open_connection(path)) as conn:
         report = conn.execute("SELECT items FROM curation_runs WHERE kind='emoji'").fetchone()
         scenes = [
             item["description"] for item in json.loads(report[0]) if item["reason"] == "enriched"
         ]
-        assert scenes == [expected, expected]
+        assert scenes == [scene, scene]
     curation.config = LanguageConfig(curation_mode="apply")
     await curation.run()
     assert emoji.is_registered(approved) and not emoji.is_registered(duplicate)
     [entry] = emoji.candidates()
-    assert entry.review == "approved" and entry.description == expected
+    assert entry.review == "approved" and entry.description == scene
     assert emoji.read_media(approved) == first and emoji.read_media(duplicate) == second
+
+
+@pytest.mark.asyncio
+async def test_curation_counts_only_new_fields_and_accepts_partial_responses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "isolated.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0006_curation_memes")
+    clock = ManualClock(NOW)
+    store = LanguageStore(path, clock=clock)
+    store.open()
+    emoji = EmojiStore(path, tmp_path, clock)
+    emoji.open()
+    digest = emoji.collect(_png("red")).digest
+    assert digest and emoji.fill_missing_tags(digest, EmojiTags(emotion=("平静",)))
+    responses = iter(
+        (
+            '{"emotion_tags":["覆盖"],"content_tags":[]}',
+            '{"emotion_tags":[],"content_tags":["方块"]}',
+            '{"emotion_tags":[],"content_tags":["方块"]}',
+            '{"description":"红色方块。","emotion_tags":[],"content_tags":[]}',
+        )
+    )
+
+    async def vision(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(request.organ_id, next(responses))
+
+    curation = LanguageCuration(
+        store, None, clock, LanguageConfig(curation_mode="report"), identity, vision, emoji=emoji
+    )
+    curation.has_vision = True
+    before = emoji.iter_incomplete_recognition(1)
+    await curation.run()
+    await curation.run()
+    assert emoji.iter_incomplete_recognition(1) == before
+    curation.config = LanguageConfig(curation_mode="apply")
+    await curation.run()
+    [partial] = emoji.iter_incomplete_recognition(1)
+    assert partial.description == "" and partial.grouped_tags == EmojiTags(("平静",), ("方块",))
+    await curation.run()
+    assert not emoji.iter_incomplete_recognition(1)
+    assert emoji.read_incoming_catalog_match(digest, exact=True) == (
+        "红色方块。",
+        partial.grouped_tags,
+    )
+    with closing(open_connection(path)) as conn:
+        reports = conn.execute(
+            "SELECT mode, sum(enriched) FROM curation_runs WHERE kind='emoji' GROUP BY mode"
+        )
+        assert dict(reports) == {"report": 1, "apply": 2}
+
+
+@pytest.mark.asyncio
+async def test_curation_reports_actual_scenes_for_authored_and_legacy_stickers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "isolated.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0006_curation_memes")
+    clock = ManualClock(NOW)
+    store = LanguageStore(path, clock=clock)
+    store.open()
+    emoji = EmojiStore(path, tmp_path, clock)
+    emoji.open()
+    authored = emoji.collect(_png("red"), description="手写画面。").digest
+    legacy = emoji.collect(_png("blue")).digest
+    assert authored and legacy and emoji.register_recognition(legacy, EmojiTags(("平静",)))
+    assert emoji.needs_scene(legacy)
+
+    async def vision(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(
+            request.organ_id,
+            '{"description":"方块占满画面。","emotion_tags":["开心"],"content_tags":["方块"]}',
+        )
+
+    curation = LanguageCuration(
+        store, None, clock, LanguageConfig(curation_mode="report"), identity, vision, emoji=emoji
+    )
+    curation.has_vision = True
+    await curation.run()
+    assert emoji.needs_scene(legacy) and len(emoji.iter_incomplete_recognition(2)) == 2
+    curation.config = LanguageConfig(curation_mode="apply")
+    await curation.run()
+    expected = {authored: "手写画面。", legacy: "方块占满画面。"}
+    with closing(open_connection(path)) as conn:
+        reports = conn.execute("SELECT mode, items FROM curation_runs WHERE kind='emoji'")
+        assert {
+            mode: {item["key"]: item["description"] for item in json.loads(items)}
+            for mode, items in reports
+        } == {"report": expected, "apply": expected}
+    assert {item.digest: item.description for item in emoji.browse("", 0, 2)} == expected
 
 
 def _seed_expression(core: Core) -> str:
