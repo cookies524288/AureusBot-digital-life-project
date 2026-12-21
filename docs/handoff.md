@@ -2,8 +2,7 @@
 
 ## Current baseline
 
-- [D493](tasks/expression-cluster-console.md) changes the signed-in workbench to show all usable groups by default. Keep resource grants and source-name restrictions separate.
-- [D492](tasks/sticker-completion.md) is in progress for bounded completion of missing sticker fields. Preserve D483 on receipt and D471 manual registration.
+- [D492](tasks/sticker-completion.md) and [D493](tasks/expression-cluster-console.md) passed D77 and targeted offline acceptance. Both maintenance paths preserve populated fields and recognize D483 placeholders. Keep D471 manual registration. The signed-in workbench shows all usable groups by default. Resource grants and source labels stay separate. Keep the D451 threshold at 0.92. Sticker runtime `d8d9b14ed`, cluster backend `851f47246`, UI `5d35660d5` and console package `2bfe60aef` passed review. The independent rebuild matched 154 files.
 
 - The maintainer accepted [D491](tasks/platform-settings-layout.md) after D77 with source `221bcdf40` and console `500a18c0b`. The [shared settings template](handbook/frontend.md#platform-settings-template) is required for every platform. Keep the common header, SettingsLayout, field controls and registered icons. QQ shows four populated sections. Account verification, reset permissions and drafts retain their scopes.
 - The maintainer accepted [D490](tasks/qq-recall-working-memory.md) after D77 and 2,425 offline tests at `36069323`. Keep existing focus originals and rolling summaries in ordinary chat after QQ withdrawal. A withdrawn incoming target must receive no reply. Live history, new selections, tool evidence and public Qzone drafts retain their own checks. Call details identify the failed check without inventing a query. New D433 checkpoints preserve cleared inbox IDs for archive recovery.
@@ -31,6 +30,8 @@
 
 ## Pending maintainer observations
 
+- D492–D493 after the maintainer restarts the launcher. Check grouped situations, search, the multi-member filter and member details in Learning. With periodic review and vision available, check partial sticker fields after an eligible idle batch. Allow three hours from the first beat. Each batch attempts up to 30 stickers at least one minute apart. Recognition consumes model quota. Keep the existing collection switch and registration state.
+
 - For D481–D482, use a fresh 4K picture and check the background caption after restart. Try a direct picture alongside a forward whose preview arrives late. With ordinary background descriptions disabled, a picture sent as a file must not request a caption. A private reply to an adjacent message should stay unquoted even after two minutes in auto mode. Verify a distant private target still quotes and a group still respects the configured age threshold.
 - D480 awaits live observation after the maintainer restarts the root launcher. Send a fresh 4K screenshot with a question and a second image after a poke. Check the actual model route, the image answer and the background description status. A text route sees available descriptions or markers. With one model permit the worker starts after thinking. Open new private and group forwards explicitly and verify quoted authors. Check motion on the receiving QQ client for short and repeating GIFs. Previously discarded originals cannot be recovered by this code change.
 - Organs drawer cleanup (local commit awaiting push and restart): after restarting root `Aureus.exe`, open the 器官 page and any organ configuration drawer (such as `PLANNER`) to verify the redundant `路线参数` section and `当前运行的器官支持/不支持视觉。` line are removed, while ordered model bindings, add/clear buttons, and parameter inputs continue working normally.
@@ -45,6 +46,8 @@
 - Preserve D439 mood and caution on restart. Old histories cannot identify an unknown last threshold crossing. Keep diary context distinct from evidence. Check that hidden text stays out of later prompts while independent tasks remain usable.
 
 ## Deferred work and pitfalls
+
+- Two recall-enabled cases in tests/test_language_runtime.py:1334 fail on the missing jargon prompt after restart. Reproduced on unmodified 07ee8cd10 and during D492–D493. See the [comparison](tasks/expression-cluster-console.md#acceptance-review).
 
 - Repeated busy-group page reads and variable latency remain documented in the [paired comparison](conversation-lifecycle-tracker.md#paired-comparison). The strict backend structure check still fails with 20 violations versus 21 before Round 6. Six large files grew. See the [comparison](cross-system-tracker.md#integrated-review). Keep the existing thresholds.
 - In 3.246, [Windows run 50216258769](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/50216258769) on `b774ee16` passed the installation, recovery and strict report checks. The full run failed one Graph first-paint check at 1,311 ms against 1,000 ms. Keep Phase G browser timing and the Phase F 24-hour 250 ms write-hold tail [deferred](https://github.com/cookies524288/AureusBot-digital-life-project/blob/54e423ab42b6a5c8cdfb1b02b20df445eab29bff/docs/tasks/3.246-governance.md#explicitly-deferred--maintainer-owned) until the other Phase 3 features are complete. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`.
