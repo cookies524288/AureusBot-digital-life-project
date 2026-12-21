@@ -42,6 +42,18 @@ This file contains the sole collaboration guidelines for AI assistants working o
 - When new code is ready for acceptance, remind the user to restart the root `Aureus.exe` and list observation points; do not remind for documentation-only changes. Agents do not restart or launch another instance. Waiting for acceptance must not block further work.
 - Write commit messages in Chinese that clearly describe the change. Ask the user before pushing to a remote.
 
+### QQ regression checks
+
+For changes crossing these boundaries, use the [historical counterexamples](docs/tasks/qq-regression-audit.md). The deterministic cases run under `scripts/check.py --daily`. For QQ delivery or routing changes, include the synthetic OneBot replays with `uv run --no-sync python -m pytest -q -m qq_integration`. This selects the QQ integration cases from the full Windows suite, including CLI and deployment scenarios.
+
+| Behavior to preserve | Enforcement |
+|---|---|
+| Keep a sender's picture and its captions when a forward preview resolves. Reject source edits and withdrawals. | `same_image_source` and `matches_attachment_snapshot` · `tests/heartbeat/test_vision_selection.py` |
+| Retain model order and verify the actual picture size and description switch for each input path. | `prepare_vision_image` and `VisionConfig` · `test_vision_flow.py`, `test_background_image_runtime.py`, `test_image_reindex.py`, `test_vision_messages.py` |
+| Submit new pictures even after a higher-numbered notice. | `ImageDescriptionWorker` submission order · `test_image_description_worker.py` |
+| Preserve forward tickets in both envelope formats and visible motion in transmitted GIFs. | `test_qq_components.py`, `test_gif_normalize.py` and the decoded OneBot payloads in `test_native_chat_actions.py` |
+| Keep private and group quote decisions consistent through first-text delivery. | Required `should_quote` conversation argument · `test_quote_distance_realtime.py` and `test_qq_private_quotes.py` |
+
 ## Requirements for Implementers
 
 1. Match surrounding code style: naming, comment density, docstring conventions, and test conventions.
