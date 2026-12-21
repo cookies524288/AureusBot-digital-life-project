@@ -1,6 +1,6 @@
 # Phase 3 repair · Shared platform settings
 
-Status: Complete. Offline acceptance passed. Maintainer observation pending.
+Status: Complete. Offline checks and maintainer acceptance passed.
 
 Design: D491
 
@@ -55,4 +55,4 @@ Initial browser review found that the current schema supplies no fields to the f
 
 The old keyboard test focused an offscreen row immediately after a deep link. The resulting scroll closed the help popover before Space could dismiss it. The corrected test uses the linked row, checks the exact technical key and sends a real Space key event. Field help still dismisses on scroll.
 
-D77 approved source `221bcdf40` and console `500a18c0b`. Both entries use one SettingsLayout, one field renderer and the existing draft and confirmation paths. Reviewed desktop and phone screenshots in both themes. No backend or user data changes. Verify the shared layout after the maintainer restarts the root launcher.
+D77 approved source `221bcdf40` and console `500a18c0b`. Both entries use one SettingsLayout, one field renderer and the existing draft and confirmation paths. Reviewed desktop and phone screenshots in both themes. No backend or user data changes. The maintainer accepted the shared platform settings layout.
