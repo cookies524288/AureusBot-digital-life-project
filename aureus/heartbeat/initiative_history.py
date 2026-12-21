@@ -26,6 +26,7 @@ class PendingInitiative:
 
     message: TimelineRecord
     answer_at: datetime | None
+    inbox_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -242,9 +243,13 @@ def _history_for(
             if a.id > message.metadata.get("receipt_id", message.id)
             and effective_message_time(a) >= message.timestamp
         ]
+        answer_at = min(response_times, default=None)
+        inbox_id = None
         if contacts and (first := contacts.inbox_contact(now, target_key, message, latest=False)):
-            response_times.append(max(first.timestamp, message.timestamp))
-        outstanding.append(PendingInitiative(message, min(response_times, default=None)))
+            received = max(first.timestamp, message.timestamp)
+            if answer_at is None or received < answer_at:
+                answer_at, inbox_id = received, first.id
+        outstanding.append(PendingInitiative(message, answer_at, inbox_id))
     return InitiativeHistory(
         InitiativeState(
             contacts_today=count,

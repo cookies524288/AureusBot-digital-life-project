@@ -739,7 +739,7 @@ class InboxQueries:
                 "SELECT high_water FROM inbox_message_sequence WHERE id=1"
             ).fetchone()[0]
 
-    def has_dialogue_response(
+    def dialogue_response_id(
         self,
         conversation: ConversationKey,
         sender_id: str,
@@ -748,30 +748,29 @@ class InboxQueries:
         after_id: int | None,
         delivered: datetime,
         until: datetime,
-    ) -> bool:
-        """只认实际到达的可信入站原件；旧锚点无水位，无法证明同刻的先后。"""
+    ) -> int | None:
+        """Return the first eligible original in receipt order for dialogue feedback."""
         comparison = ">" if after_id is None else ">="
         with read_only_connection(self._path) as database:
-            return (
-                database.execute(
-                    f"""SELECT 1 FROM inbox_messages m JOIN inbox_conversations c
+            row = database.execute(
+                f"""SELECT m.id FROM inbox_messages m JOIN inbox_conversations c
                     ON m.conversation_id = c.id WHERE {_KEY} AND m.id > ?
                     AND m.direction = 'incoming' AND m.sender_id = ? AND m.sender_id != c.account_id
                     AND m.visibility = ? AND m.trust IN (?, ?)
-                    AND m.received_at {comparison} ? AND m.received_at <= ? LIMIT 1""",
-                    (
-                        *conversation.parameters(),
-                        after_id or 0,
-                        sender_id,
-                        visibility,
-                        TrustLevel.VERIFIED_USER,
-                        TrustLevel.VERIFIED_CONTACT,
-                        delivered.astimezone(UTC).isoformat(),
-                        until.astimezone(UTC).isoformat(),
-                    ),
-                ).fetchone()
-                is not None
-            )
+                    AND m.received_at {comparison} ? AND m.received_at <= ?
+                    ORDER BY m.received_at, m.id LIMIT 1""",
+                (
+                    *conversation.parameters(),
+                    after_id or 0,
+                    sender_id,
+                    visibility,
+                    TrustLevel.VERIFIED_USER,
+                    TrustLevel.VERIFIED_CONTACT,
+                    delivered.astimezone(UTC).isoformat(),
+                    until.astimezone(UTC).isoformat(),
+                ),
+            ).fetchone()
+            return row[0] if row else None
 
     def global_history_revision(self) -> int:
         """返回所有会话原件撤回或清理的最大序号。"""

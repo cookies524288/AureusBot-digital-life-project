@@ -270,7 +270,7 @@ def _mood_outcomes(
             feedback_id=record.id,
         )
         for record in records
-        if record.outcome_at is not None
+        if record.outcome_at is not None and record.duplicate_of is None
     ]
 
 

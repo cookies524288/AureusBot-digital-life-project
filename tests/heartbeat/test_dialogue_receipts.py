@@ -10,17 +10,30 @@ from typing import Any, cast
 import pytest
 
 from aureus.channels.qq import QQChannel
-from aureus.common import FeedbackConfig, HeartbeatConfig, InitiativeConfig, ManualClock, QQConfig
+from aureus.common import (
+    FeedbackConfig,
+    HeartbeatConfig,
+    HormonesConfig,
+    InitiativeConfig,
+    ManualClock,
+    MoodConfig,
+    QQConfig,
+)
 from aureus.common.write_queue import DatabaseWriteQueue
-from aureus.feedback import FeedbackStore, Outcome
+from aureus.feedback import PROACTIVE_CONTACT, FeedbackStore, Outcome
 from aureus.feedback.store import SELF_TALK_CONTINUATION, STICKER_FOLLOWUP
 from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perception, TrustLevel
 from aureus.heartbeat.conversation_round import _Heard, _Thought, _ThoughtOutcome
+from aureus.heartbeat.events import EVENT_HORMONE_TRIGGERED
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.proactive_candidates import group_target
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_records import DeliveryStamp
+from aureus.hormones import Hormones
+from aureus.mood import Mood
 from aureus.organs import OrganResponse
+from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_agenda_flow import Env
@@ -243,3 +256,156 @@ async def test_local_followup_keeps_timeline_order(env: Env) -> None:
     await dialogue.settle()
     settled = feedback.get(pending.id)
     assert settled is not None and settled.outcome is Outcome.SUCCESS
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["early", "reverse", "late", "timeout", "other", "partial", "rejected", "restart", "delayed"],
+)
+async def test_one_receipt_two_windows(tmp_path: Path, case: str) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "test.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    people = PeopleDirectory(path, clock)
+    people.open()
+    people.ensure_user("owner", [("qq", "300")])
+    inbox = InboxStore(path, clock)
+    feedback = FeedbackStore(path, FeedbackConfig(dialogue_feedback_window_seconds=600), clock)
+    feedback.open()
+    stop = EmergencyStop(tmp_path / "stop.json", clock)
+    sent: list[OutgoingMessage] = []
+    organs = ScriptedOrgans("第一段///第二段")
+
+    def wake() -> Heartbeat:
+        heartbeat = Heartbeat(
+            clock=clock,
+            timeline=timeline,
+            organs=organs,
+            identity=make_identity(),
+            config=HeartbeatConfig(
+                message_debounce_mode="off", typing_delay_enabled=False, split_reply_enabled=True
+            ),
+            permissions=PermissionChecker(stop),
+            emergency_stop=stop,
+            timezone=UTC,
+            inbox_store=inbox,
+            feedback=feedback,
+            people=people,
+            hormones=Hormones(HormonesConfig()),
+            mood=Mood(MoodConfig()),
+            initiative=InitiativeConfig(enabled=True, group_silent_minutes=5.0),
+        )
+        heartbeat.attach_channel("qq", sent.append, confirms_delivery=True)
+        heartbeat.set_inbox_route_filter(lambda key: key == GROUP_KEY)
+        heartbeat.wake_up()
+        return heartbeat
+
+    heartbeat = wake()
+    try:
+        source = received(inbox)
+        outgoing = await send_followup(
+            heartbeat, inbox, clock, SELF_TALK_CONTINUATION, sent, source
+        )
+        assert outgoing.report_delivery_failure and outgoing.confirm_platform_delivery
+        if case == "rejected":
+            outgoing.report_delivery_failure("offline")
+            await heartbeat.beat()
+            await heartbeat.flush_channel_records()
+            assert heartbeat._initiative.state.contacts_today == 0
+            assert not feedback.pending_dialogue()
+            return
+        outgoing.confirm_platform_delivery("first")
+        if case == "restart":
+            await heartbeat.flush_channel_records()
+            await heartbeat.shut_down()
+            heartbeat = wake()
+        clock.advance(timedelta(seconds=10))
+        if case != "restart":
+            await heartbeat.beat()
+            second = sent[1]
+            assert second.report_delivery_failure and second.confirm_platform_delivery
+            if case == "partial":
+                second.report_delivery_failure("offline")
+            else:
+                second.confirm_platform_delivery("second")
+        await heartbeat.flush_channel_records()
+        assert heartbeat._initiative.state.contacts_today == 1
+        [anchor] = feedback.pending_dialogue()
+        assert outgoing.timeline_id is not None
+        contact = feedback.find_by_source(PROACTIVE_CONTACT, outgoing.timeline_id)
+        assert contact is not None
+        dialogue = heartbeat._dialogue_feedback
+        assert dialogue is not None
+        if case in ("late", "timeout"):
+            clock.advance(timedelta(seconds=589))
+            await dialogue.settle()
+            assert feedback.pending_dialogue() == [anchor]
+            clock.advance(timedelta(seconds=1))
+            await dialogue.settle()
+            assert not feedback.pending_dialogue()
+            if case == "late":
+                clock.advance(timedelta(seconds=1))
+        if case == "timeout":
+            clock.advance(timedelta(hours=6))
+            await heartbeat._initiative.settle_timeout(clock.now())
+        else:
+            route = source.route
+            assert route is not None
+            if case == "other":
+                first = inbox.add(
+                    replace(source, route=replace(route, message_id="other"), sender_id="401")
+                )
+                assert first is not None
+                await heartbeat._initiative.note_user_message_async(
+                    clock.now(), group_target(GROUP_KEY), original=first
+                )
+            response = inbox.add(replace(source, route=replace(route, message_id="answer")))
+            assert response is not None
+            if case != "reverse":
+                await dialogue.settle()
+            if case == "delayed":
+                clock.advance(timedelta(hours=6))
+                await heartbeat._initiative.settle_timeout(clock.now())
+            elif case == "partial":
+                await heartbeat.shut_down()
+                heartbeat = wake()
+            else:
+                await heartbeat._initiative.note_user_message_async(
+                    clock.now(), group_target(GROUP_KEY), original=response
+                )
+                if case == "reverse":
+                    await dialogue.settle()
+        assert feedback.confidence(PROACTIVE_CONTACT).samples == 1
+        assert feedback.confidence(SELF_TALK_CONTINUATION).samples == 1
+        outcomes = [feedback.get(key) for key in (contact.id, anchor.id)]
+        assert [item.outcome for item in outcomes if item] == [
+            Outcome.FAILURE if case == "timeout" else Outcome.SUCCESS,
+            Outcome.FAILURE if case in ("late", "timeout") else Outcome.SUCCESS,
+        ]
+        mood = await heartbeat._async_read_mood(None, viewer_is_user=True)
+        assert mood is not None and heartbeat._hormones is not None
+        count = 2 if case in ("late", "timeout", "other") else 1
+        events = timeline.query(TimelineQuery(event_type=EVENT_HORMONE_TRIGGERED))
+        assert len(events) == 2 * count
+        assert sum(event.metadata["kind"] == "surprise" for event in events) == count
+        assert all(event.visibility is VisibilityScope.PRIVATE for event in events)
+        expected = {
+            "late": 0.175 - 0.20 * 2 ** (-1 / MoodConfig().half_life_seconds),
+            "timeout": -0.30,
+            "other": 0.35,
+            "delayed": 0.175 / 2,
+        }.get(case, 0.175)
+        assert len(organs.requests) == 2
+        assert mood.valence == pytest.approx(expected)
+        await heartbeat.shut_down()
+        heartbeat = wake()
+        assert await heartbeat._async_read_mood(None, viewer_is_user=True) == mood
+        assert heartbeat._initiative.state.contacts_today == 1
+        assert feedback.confidence(PROACTIVE_CONTACT).samples == 1
+        assert feedback.confidence(SELF_TALK_CONTINUATION).samples == 1
+    finally:
+        await heartbeat.shut_down()
+        feedback.close()
+        people.close()
+        timeline.close()

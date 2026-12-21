@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from aureus.common import Clock
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.feedback import PRIOR_CONFIDENCE, FeedbackError, FeedbackRecord, FeedbackStore, Outcome
-from aureus.feedback.store import DIALOGUE_CATEGORIES
+from aureus.feedback.store import DIALOGUE_CATEGORIES, ResponseEvidence
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
@@ -52,6 +52,7 @@ class DialogueFeedback:
         visibility: VisibilityScope,
         temporary_group_id: str | None = None,
         stamp: DeliveryStamp | None = None,
+        reply_id: int | None = None,
     ) -> None:
         """登记实际对外送达的行动、对方和完整平台路由。"""
         if self._store.dialogue_window_seconds is None or category not in DIALOGUE_CATEGORIES:
@@ -75,6 +76,7 @@ class DialogueFeedback:
                     "temporary_group_id": temporary_group_id,
                 },
                 "inbox_water": stamp.inbox_water if stamp else None,
+                **({"reply_id": reply_id} if reply_id is not None else {}),
                 **({"confirmed_at": stamp.at.isoformat()} if stamp else {}),
                 "recipient": person_account,
                 "visibility": visibility.value,
@@ -101,8 +103,9 @@ class DialogueFeedback:
             delivered = datetime.fromisoformat(confirmed_at) if confirmed_at else anchor.timestamp
             until = delivered + timedelta(seconds=seconds)
             route = anchor.metadata["route"]
+            response = None
             if route["channel"] == "qq" and self._inbox is not None:
-                found = self._inbox.has_dialogue_response(
+                inbox_id = self._inbox.dialogue_response_id(
                     ConversationKey(
                         route["channel"],
                         route["account_id"],
@@ -116,12 +119,16 @@ class DialogueFeedback:
                     delivered=delivered,
                     until=min(until, now),
                 )
+                found = inbox_id is not None
+                reply_id = anchor.metadata.get("reply_id")
+                if inbox_id is not None and reply_id is not None:
+                    response = ResponseEvidence(reply_id, inbox_id)
             else:
                 found = self._has_local_response(anchor, until, now)
             if found or now >= until:
                 outcome = Outcome.SUCCESS if found else Outcome.FAILURE
                 try:
-                    settled.append(self._store.record_outcome(item.id, outcome))
+                    settled.append(self._store.record_outcome(item.id, outcome, response=response))
                 except (FeedbackError, sqlite3.Error, WriteGateTimeoutError):
                     # D67: only committed outcomes reach the hormone consumer.
                     logger.exception(

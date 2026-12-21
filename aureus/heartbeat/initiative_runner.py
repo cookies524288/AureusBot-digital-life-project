@@ -10,7 +10,14 @@ from typing import Any
 from aureus.common import BudgetCalendar, InitiativeConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.clock import Clock
-from aureus.feedback import PRIOR_CONFIDENCE, PROACTIVE_CONTACT, FeedbackStore, Outcome
+from aureus.feedback import (
+    PRIOR_CONFIDENCE,
+    PROACTIVE_CONTACT,
+    FeedbackRecord,
+    FeedbackStore,
+    Outcome,
+)
+from aureus.feedback.store import ResponseEvidence
 from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.events import (
     EVENT_INITIATIVE_CONSIDERED,
@@ -110,6 +117,7 @@ class InitiativeTracker:
                         self._finish(
                             item.message,
                             answered=self._within_answer_window(item.message, item.answer_at),
+                            inbox_id=item.inbox_id,
                             key=key,
                         )
                         self._update_target(key, unanswered_streak=0)
@@ -126,7 +134,7 @@ class InitiativeTracker:
             for key, history in histories.items():
                 for item in history.pending:
                     if item.answer_at is not None:
-                        await self._settle(key, item.message, item.answer_at)
+                        await self._settle(key, item.message, item.answer_at, item.inbox_id)
         except Exception:
             self.failed = True
             logger.exception("主动联系的历史读不了，这一拍不主动")
@@ -401,7 +409,9 @@ class InitiativeTracker:
                         self.failed = True
                         logger.exception("主动联系的来信读不了，这一拍不结算")
                         continue
-                await self._settle(key, message, reply.timestamp if reply else None)
+                await self._settle(
+                    key, message, reply.timestamp if reply else None, reply.id if reply else None
+                )
 
     async def note_user_message_async(
         self, now: datetime, key: str = USER_TARGET, *, original: InboxMessage | None = None
@@ -429,33 +439,50 @@ class InitiativeTracker:
                 now, message.timestamp, original, message.metadata.get("inbox_water")
             )
             if answer_at is not None:
-                await self._settle(key, message, answer_at)
+                await self._settle(key, message, answer_at, original.id if original else None)
 
-    async def _settle(self, key: str, message: TimelineRecord, answer_at: datetime | None) -> None:
+    async def _settle(
+        self, key: str, message: TimelineRecord, answer_at: datetime | None, inbox_id: int | None
+    ) -> None:
         async def finish() -> None:
             answered = answer_at is not None and self._within_answer_window(message, answer_at)
-            await self._finish_async(message, answered=answered, key=key)
+            await self._finish_async(message, answered=answered, key=key, inbox_id=inbox_id)
             if answer_at is not None:
                 self._update_target(key, unanswered_streak=0)
 
         await wait_for_cleanup(asyncio.create_task(finish(), name="aureus-initiative-result"))
 
-    def _record_outcome(self, message: TimelineRecord, *, answered: bool) -> None:
+    def _settle_feedback(
+        self, message: TimelineRecord, answered: bool, inbox_id: int | None
+    ) -> FeedbackRecord | None:
+        if self._feedback is None:
+            return None
+        expectation = self._feedback.find_by_source(PROACTIVE_CONTACT, message.id)
+        if expectation is None or expectation.outcome is not Outcome.UNKNOWN:
+            return None
+        response = None
+        if answered and inbox_id is not None and message.metadata.get("timed_followup"):
+            response = ResponseEvidence(message.id, inbox_id)
+        return self._feedback.record_outcome(
+            expectation.id, Outcome.SUCCESS if answered else Outcome.FAILURE, response=response
+        )
+
+    def _record_outcome(
+        self, message: TimelineRecord, *, answered: bool, inbox_id: int | None
+    ) -> None:
         if self._feedback is None:
             return
         try:
-            expectation = self._feedback.find_by_source(PROACTIVE_CONTACT, message.id)
-            if expectation is not None and expectation.outcome is Outcome.UNKNOWN:
-                settled = self._feedback.record_outcome(
-                    expectation.id, Outcome.SUCCESS if answered else Outcome.FAILURE
-                )
-                if self._feedback_hormones is not None:
-                    self._feedback_hormones.record(settled)
+            settled = self._settle_feedback(message, answered, inbox_id)
+            if settled is not None and self._feedback_hormones is not None:
+                self._feedback_hormones.record(settled)
         except Exception:
             self.failed = True
             logger.exception("主动联系的反馈结果没写进去，不补记")
 
-    def _finish(self, message: TimelineRecord, *, answered: bool, key: str) -> None:
+    def _finish(
+        self, message: TimelineRecord, *, answered: bool, key: str, inbox_id: int | None = None
+    ) -> None:
         try:
             existing = self._timeline.query(
                 TimelineQuery(
@@ -465,7 +492,7 @@ class InitiativeTracker:
                 )
             )
             if not existing:
-                self._record_outcome(message, answered=answered)
+                self._record_outcome(message, answered=answered, inbox_id=inbox_id)
                 self._timeline.append(
                     event_type=EVENT_INITIATIVE_RESULT,
                     content=result_text(answered),
@@ -478,21 +505,15 @@ class InitiativeTracker:
             logger.exception("主动联系的回应结果没写进去，不补记")
         self._clear_pending(key, message, answered)
 
-    async def _record_outcome_async(self, message: TimelineRecord, *, answered: bool) -> None:
+    async def _record_outcome_async(
+        self, message: TimelineRecord, *, answered: bool, inbox_id: int | None
+    ) -> None:
         if self._feedback is None:
             return
         try:
-            expectation = await asyncio.to_thread(
-                self._feedback.find_by_source, PROACTIVE_CONTACT, message.id
-            )
-            if expectation is not None and expectation.outcome is Outcome.UNKNOWN:
-                settled = await asyncio.to_thread(
-                    self._feedback.record_outcome,
-                    expectation.id,
-                    Outcome.SUCCESS if answered else Outcome.FAILURE,
-                )
-                if self._feedback_hormones is not None:
-                    await self._feedback_hormones.record_async(settled)
+            settled = await asyncio.to_thread(self._settle_feedback, message, answered, inbox_id)
+            if settled is not None and self._feedback_hormones is not None:
+                await self._feedback_hormones.record_async(settled)
         except Exception:
             self.failed = True
             logger.exception("主动联系的反馈结果没写进去，不补记")
@@ -511,7 +532,9 @@ class InitiativeTracker:
             else state.unanswered_streak + 1,
         )
 
-    async def _finish_async(self, message: TimelineRecord, *, answered: bool, key: str) -> None:
+    async def _finish_async(
+        self, message: TimelineRecord, *, answered: bool, key: str, inbox_id: int | None
+    ) -> None:
         try:
             existing = await self._timeline.async_query(
                 TimelineQuery(
@@ -521,7 +544,7 @@ class InitiativeTracker:
                 )
             )
             if not existing:
-                await self._record_outcome_async(message, answered=answered)
+                await self._record_outcome_async(message, answered=answered, inbox_id=inbox_id)
                 await self._timeline.async_append(
                     event_type=EVENT_INITIATIVE_RESULT,
                     content=result_text(answered),
