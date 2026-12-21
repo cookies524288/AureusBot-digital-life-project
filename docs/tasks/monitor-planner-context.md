@@ -20,7 +20,7 @@ No new settings. Keep existing redaction, including private offers, dispatch out
 
 ## Tests and Self-Check
 
-- [ ] Check authorized fast read against a failing live memory reader and retain default API coverage.
+- [x] The new failing-reader assertion caught the full read on the previous route. Both query modes, authorization, idle and default responses passed with the timeline and core bridge suites (63 cases).
 - [ ] Exercise transient loss, persistent failure, cancellation and permission denial with synthetic requests. Check a packaged monitor and verify the build.
 - [ ] Compare captured Planner inputs to the monitor, including time, distinct sources, fresh and compacted selections, and tight budgets. Verify no fabricated rows.
 - [ ] Run focused static checks, handbook and documentation checks.

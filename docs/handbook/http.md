@@ -123,7 +123,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
 | `GET /api/monitor/issues` | `issues_api_monitor_issues_get` | query `hours`? `integer`, query `level`? `string / error / warn`, query `source`? `string / model / channel / background / startup`, query `limit`? `integer` | — | 200 `application/json` `MonitorIssuesResponse` |
-| `GET /api/monitor/pseudo-cli` | `pseudo_cli_api_monitor_pseudo_cli_get` | — | — | 200 `application/json` `PseudoCliSnapshotResponse` |
+| `GET /api/monitor/pseudo-cli` | `pseudo_cli_api_monitor_pseudo_cli_get` | query `include_memory`? `boolean` | — | 200 `application/json` `PseudoCliSnapshotResponse` |
 
 ## open-config-folder
 

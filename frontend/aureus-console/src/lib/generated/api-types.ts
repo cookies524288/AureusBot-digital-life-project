@@ -1119,6 +1119,9 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/monitor/pseudo-cli": {
+    query?: {
+      "include_memory"?: boolean;
+    };
     response: components["schemas"]["PseudoCliSnapshotResponse"];
     responseContent: "application/json";
   };

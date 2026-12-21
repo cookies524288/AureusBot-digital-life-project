@@ -7360,6 +7360,18 @@
     "/api/monitor/pseudo-cli": {
       "get": {
         "operationId": "pseudo_cli_api_monitor_pseudo_cli_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_memory",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Memory",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7370,6 +7382,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Pseudo Cli"
