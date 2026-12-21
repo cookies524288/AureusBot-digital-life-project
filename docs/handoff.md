@@ -2,8 +2,7 @@
 
 ## Current baseline
 
-- [D491](tasks/platform-settings-layout.md) is in progress. QQ and future platforms must use the console settings template, field rows and registered controls. Keep the platform route, independent drafts and account verification. No changes to runtime settings or permissions.
-
+- [D491](tasks/platform-settings-layout.md) passed D77 with source `221bcdf40` and console `500a18c0b`. The [shared settings template](handbook/frontend.md#platform-settings-template) is required for every platform. Keep the common header, SettingsLayout, field controls and registered icons. QQ shows four populated sections. Account verification, reset permissions and drafts retain their scopes.
 - The maintainer accepted [D490](tasks/qq-recall-working-memory.md) after D77 and 2,425 offline tests at `36069323`. Keep existing focus originals and rolling summaries in ordinary chat after QQ withdrawal. A withdrawn incoming target must receive no reply. Live history, new selections, tool evidence and public Qzone drafts retain their own checks. Call details identify the failed check without inventing a query. New D433 checkpoints preserve cleared inbox IDs for archive recovery.
 - [D488–D489](tasks/adaptive-planner-context.md) extend [D487](tasks/monitor-planner-context.md) on main. The maintainer accepted the monitor, adaptive windows and protected selections through 62332d04. The console supports an optional total model window and a separate Planner target. A zero target adapts to the applied routes. Unknown windows contribute a 12,000-token soft target. Explicit older targets remain in effect. The rolling summary and newest eligible selections take priority. Hard limits can require resumable previews. Keep the R53 redacted dispatch projection independent of later viewport and memory reads.
 - On eligible idle beats with `utils`, compact at capacity or when curated messages exceed half the effective target and older selections are available. Default capacity is 50, retention 20, summary limit 1,600 characters. Keep the entire source batch pending until all pages succeed. Do not conflate an absent summary before the first successful compaction with a dropped summary.
@@ -21,8 +20,6 @@
 
 ## Next steps
 
-- Verify the D491 shared header and navigation, scrolling QQ Zone fields and protected workflows on phone and desktop, then rebuild the console for maintainer observation.
-
 - Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order and avoid bulk enrichment.
 
 - Await maintainer observation after the next root launcher restart. The agent must not restart Aureus. Record real findings separately from synthetic acceptance. Do not restore a pre-0031 schema over linked responses.
@@ -31,6 +28,7 @@
 
 ## Pending maintainer observations
 
+- After restarting the root launcher, open QQ settings from the platform desktop. Compare the header and navigation with Settings, expand QQ Zone limits and scroll to the final field. Check that save and discard stay in the header and search reveals the correct section at both window widths.
 - For D481–D482, use a fresh 4K picture and check the background caption after restart. Try a direct picture alongside a forward whose preview arrives late. With ordinary background descriptions disabled, a picture sent as a file must not request a caption. A private reply to an adjacent message should stay unquoted even after two minutes in auto mode. Verify a distant private target still quotes and a group still respects the configured age threshold.
 - D480 awaits live observation after the maintainer restarts the root launcher. Send a fresh 4K screenshot with a question and a second image after a poke. Check the actual model route, the image answer and the background description status. A text route sees available descriptions or markers. With one model permit the worker starts after thinking. Open new private and group forwards explicitly and verify quoted authors. Check motion on the receiving QQ client for short and repeating GIFs. Previously discarded originals cannot be recovered by this code change.
 - Organs drawer cleanup (local commit awaiting push and restart): after restarting root `Aureus.exe`, open the 器官 page and any organ configuration drawer (such as `PLANNER`) to verify the redundant `路线参数` section and `当前运行的器官支持/不支持视觉。` line are removed, while ordered model bindings, add/clear buttons, and parameter inputs continue working normally.
