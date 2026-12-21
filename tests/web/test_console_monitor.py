@@ -187,7 +187,7 @@ try {
   await overview(); await status(); await logs();
   const expected = [
     '/api/overview',
-    '/api/monitor/pseudo-cli',
+    '/api/monitor/pseudo-cli?include_memory=false',
     '/api/timeline?hours=72&limit=10&types=hormone_triggered%2Cjudgment',
     '/api/timeline?hours=24&limit=12',
     '/api/timeline?hours=720&limit=6&types=persona_changed%2Cidentity_changed',
@@ -289,11 +289,11 @@ await wait(() => location.pathname === '/monitor' && text('合成观察任务'),
         )
 
 
-def test_monitor_tab_switch_preserves_header_and_slides_indicator(
+def test_monitor_first_snapshot_recovers_once_and_still_reports_persistent_loss(
     tmp_path: Path, built_monitor_console: None
 ) -> None:
     with (
-        _monitor_service(tmp_path) as (origin, rig, _control),
+        _monitor_service(tmp_path) as (origin, _rig, _control),
         _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
         httpx.Client(base_url=origin, trust_env=False) as client,
     ):
@@ -304,9 +304,65 @@ def test_monitor_tab_switch_preserves_header_and_slides_indicator(
             name=SESSION_COOKIE,
             value=client.cookies[SESSION_COOKIE],
         )
-        browser.command("Emulation.setEmulatedMedia", features=[
-            {"name": "prefers-reduced-motion", "value": "no-preference"}
-        ])
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source=INSTRUMENT
+            + """
+window.snapshotReads = 0;
+window.disconnect = false;
+const firstRetry = new Promise(resolve => { window.releaseSnapshot = resolve; });
+const measuredFetch = window.fetch;
+window.fetch = async (input, options) => {
+  if (new URL(input, location.href).pathname === '/api/monitor/pseudo-cli') {
+    window.snapshotReads++;
+    if (window.snapshotReads === 1 || window.disconnect) throw new TypeError('Failed to fetch');
+    if (window.snapshotReads === 2) await firstRetry;
+  }
+  return measuredFetch(input, options);
+};
+""",
+        )
+        _navigate(browser, "/monitor")
+        _evaluate(
+            browser,
+            """
+const retry = () => document.querySelector('button[aria-label="重试伪 CLI 视野"]:enabled');
+const refresh = () => document.querySelector('button[aria-label="刷新状态"]:enabled');
+await wait(() => snapshotReads === 2 && text('合成观察任务'), '首次断连后自动重读');
+if (!text('正在读取伪 CLI 视野') || retry()) throw Error('短暂断连提前报错');
+releaseSnapshot();
+await wait(() => refresh() && text('暂无可显示的已发出请求'), '自动显示待机上下文');
+if (snapshotReads !== 2 || retry()) throw Error('未能在一次重读内恢复');
+window.disconnect = true;
+refresh().click();
+await wait(() => retry() && text('连不上 Aureus'), '持续断连显示手动重试');
+if (snapshotReads !== 4) throw Error('持续断连时重读次数不符');
+window.disconnect = false;
+retry().click();
+await wait(() => !retry() && refresh() && snapshotReads === 5, '手动恢复');
+""",
+        )
+
+
+def test_monitor_tab_switch_preserves_header_and_slides_indicator(
+    tmp_path: Path, built_monitor_console: None
+) -> None:
+    with (
+        _monitor_service(tmp_path) as (origin, _rig, _control),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-reduced-motion", "value": "no-preference"}],
+        )
         _navigate(browser, "/monitor")
         _evaluate(
             browser,
@@ -359,9 +415,10 @@ if (interrupted || ![title, tabs, indicator].every(node => route.contains(node))
 }
 """,
         )
-        browser.command("Emulation.setEmulatedMedia", features=[
-            {"name": "prefers-reduced-motion", "value": "reduce"}
-        ])
+        browser.command(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-reduced-motion", "value": "reduce"}],
+        )
         _evaluate(
             browser,
             """

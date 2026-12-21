@@ -2,13 +2,18 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { ApiError } from '../../lib/api'
+import * as auth from '../../lib/auth'
 import { createConsoleQueryClient } from '../../lib/query'
 import { initialIssueFilter, issueNotices, monitorKeys, readIssues, readMonitorFeed, readMonitorOverview,
-  statusFeeds, type Issue, type MonitorOverview } from './monitor-data'
+  readPseudoCli, statusFeeds, type Issue, type MonitorOverview } from './monitor-data'
 import { IssueCard, OverviewCards } from './monitor-view'
 import { monitorDestination } from './paths'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 const issue: Issue = {
   key: 'synthetic', title: '合成投递失败', level: 'error', source: 'channel', category: '投递失败',
@@ -109,6 +114,55 @@ test('观察状态严格读取旧版四接口，局部失败不吞权限错误',
   fetch.mockImplementation(async () => Response.json({ detail: '撤权' }, { status: 403 }))
   await expect(readMonitorFeed(statusFeeds[1], signal)).rejects.toMatchObject({ status: 403 })
   await expect(readMonitorOverview(signal)).rejects.toMatchObject({ status: 403 })
+})
+
+test('伪 CLI 首次断连后只重读一次快照，保留模型请求原文', async () => {
+  vi.useFakeTimers()
+  const snapshot = { model_context_text: '精选消息\n[12-21 10:23] 合成正文' }
+  const fetch = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce(Response.json(snapshot))
+  vi.stubGlobal('fetch', fetch)
+  const result = expect(readPseudoCli(new AbortController().signal)).resolves.toEqual(snapshot)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1000)
+  await result
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(Array(2).fill('/api/monitor/pseudo-cli?include_memory=false'))
+})
+
+test.each([0, 401, 403, 503])('伪 CLI 持续失败时只重读一次网络错误，保留最终错误 %i', async status => {
+  vi.useFakeTimers()
+  const fetch = vi.fn().mockImplementation(async () => {
+    if (!status) throw new TypeError('Failed to fetch')
+    return Response.json({ detail: '合成故障' }, { status })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const result = expect(readPseudoCli(new AbortController().signal)).rejects.toMatchObject({ status })
+  await vi.advanceTimersByTimeAsync(1000)
+  await result
+  expect(fetch).toHaveBeenCalledTimes(status ? 1 : 2)
+})
+
+test.each(['取消', '会话变更'])('伪 CLI 等待重读期间%s不会再次请求', async reason => {
+  vi.useFakeTimers()
+  const controller = new AbortController()
+  const fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+  vi.stubGlobal('fetch', fetch)
+  const result = expect(readPseudoCli(controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  await vi.advanceTimersByTimeAsync(0)
+  if (reason === '取消') controller.abort()
+  else vi.spyOn(auth, 'getAuth').mockReturnValue({ mode: 'login' })
+  await vi.advanceTimersByTimeAsync(1000)
+  await result
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+test('伪 CLI 丢弃取消后仍然返回的上下文', async () => {
+  const controller = new AbortController()
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ model_context_text: '旧请求' })))
+  const result = readPseudoCli(controller.signal)
+  controller.abort()
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' })
 })
 
 test('日志请求使用真实筛选并按完整筛选隔离缓存，拒绝保留旧数据', async () => {

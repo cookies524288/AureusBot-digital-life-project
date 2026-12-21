@@ -4,6 +4,7 @@ import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 import { readTimeline } from '../timeline-data'
 
 export const MONITOR_SAMPLE_MS = 10_000
+const PSEUDO_CLI_RETRY_MS = 250
 
 export const monitorKeys = {
   status: ['monitor', 'status'],
@@ -24,8 +25,17 @@ export interface IssueFilter {
 
 export type PseudoCliSnapshot = EndpointResponse<'GET /api/monitor/pseudo-cli'>
 
-export async function readPseudoCli(signal?: AbortSignal): Promise<PseudoCliSnapshot> {
-  return typedGet('/api/monitor/pseudo-cli', { signal })
+export async function readPseudoCli(signal: AbortSignal): Promise<PseudoCliSnapshot> {
+  const auth = getAuth()
+  const read = () => typedGet('/api/monitor/pseudo-cli', { signal, query: { include_memory: false } })
+  const snapshot = await read().catch(async error => {
+    if (!(error instanceof ApiError && error.status === 0)) throw error
+    await new Promise(resolve => setTimeout(resolve, PSEUDO_CLI_RETRY_MS))
+    ensureCurrent(signal, auth)
+    return read()
+  })
+  ensureCurrent(signal, auth)
+  return snapshot
 }
 export const initialIssueFilter: IssueFilter = { hours: 24, level: '', source: '' }
 

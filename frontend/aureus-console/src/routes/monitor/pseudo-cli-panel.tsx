@@ -62,7 +62,7 @@ export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
     </header>
     <div className="monitor-pseudo-cli-screen monitor-terminal-screen" role="region" tabIndex={0} aria-label="最近一次有调用记录的请求">
       {snapshot.model_context_text && <p className="monitor-terminal-origin">
-        最近发出的请求 · {snapshot.request_source || '来源未记录'} · {status || '结果未知'}
+        最近发出的 Planner 请求（已脱敏） · {snapshot.request_source || '来源未记录'} · {status || '结果未知'}
         {snapshot.request_started_at && <time dateTime={snapshot.request_started_at}>
           {' · 发起于 '}{new Date(snapshot.request_started_at).toLocaleString()}
         </time>}

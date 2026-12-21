@@ -21,7 +21,7 @@ No new settings. Keep existing redaction, including private offers, dispatch out
 ## Tests and Self-Check
 
 - [x] The new failing-reader assertion caught the full read on the previous route. Both query modes, authorization, idle and default responses passed with the timeline and core bridge suites (63 cases).
-- [ ] Exercise transient loss, persistent failure, cancellation and permission denial with synthetic requests. Check a packaged monitor and verify the build.
+- [x] Eight new console cases cover loss, HTTP errors, cancellation and session changes. The packaged browser test holds the automatic second read, verifies pending state, then exercises sustained loss and manual recovery. All eight monitor browser cases passed, including desktop and mobile layout checks. The build verified 154 files.
 - [ ] Compare captured Planner inputs to the monitor, including time, distinct sources, fresh and compacted selections, and tight budgets. Verify no fabricated rows.
 - [ ] Run focused static checks, handbook and documentation checks.
 

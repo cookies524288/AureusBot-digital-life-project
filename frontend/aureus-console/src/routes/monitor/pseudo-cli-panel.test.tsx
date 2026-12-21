@@ -48,6 +48,7 @@ test('当前视野和已发出请求的来源、时间及结果独立显示', ()
     request_source: '大厅 / 网页 / 会话甲 · 第 2 页', request_started_at: '2026-12-08T11:30:00+08:00',
     request_status: 'failed' }} />)
   expect(html).toContain('测试群')
+  expect(html).toContain('最近发出的 Planner 请求（已脱敏）')
   expect(html).toContain('大厅 / 网页 / 会话甲 · 第 2 页 · 调用失败')
   expect(html).toContain('2026-12-08T11:30:00+08:00')
   expect(html).toContain(snapshot.updated_at)
