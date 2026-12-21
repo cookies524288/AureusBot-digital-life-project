@@ -10,6 +10,7 @@ import pytest
 from aureus.attention.focus_memory import FocusMemory
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat.conversation_round import _Heard
+from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.heartbeat_rounds import is_focus_rule_record
 from aureus.heartbeat.navigation_context import lobby_context
 from aureus.heartbeat.perception import MessageComponent, MessageRoute, Perception, TrustLevel
@@ -374,12 +375,16 @@ async def test_hard_focus_rules_only_accept_own_quote_and_own_poke(tmp_path: Pat
 async def test_declined_conversation_leaves_message_out_of_focus_pool(
     tmp_path: Path, action: str
 ) -> None:
+    plans: list[OrganRequest] = []
+
     class Declines(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "plan":
-                assert action in {tool.name for tool in request.tools}
-                arguments = {"seconds": 5} if action == "wait" else {}
-                call = ToolCall(action, action, arguments)
+                chosen = action if not plans else "stop"
+                plans.append(request)
+                assert chosen in {tool.name for tool in request.tools}
+                arguments = {"seconds": 5} if chosen == "wait" else {}
+                call = ToolCall(chosen, chosen, arguments)
                 return OrganResponse("planner", "", tool_calls=(call,))
             return await super().call(request)
 
@@ -395,9 +400,29 @@ async def test_declined_conversation_leaves_message_out_of_focus_pool(
         await heart.wait_for_thought()
         await heart.beat()
         [incoming] = [row for row in rig.records("message") if row.content == content]
-        assert rig.records("reply_declined")
+        assert len(plans) == 1
         assert not rig.sent
         assert all(row["record_id"] != incoming.id for row in heart.focus_memory_store.items())
+        wait = heart._navigation.conversation_wait
+        if action == "stop":
+            assert wait is None and len(rig.records("reply_declined")) == 1
+        else:
+            clock = heart._clock
+            assert isinstance(clock, ManualClock)
+            assert wait and wait[0] == clock.now() + timedelta(seconds=5)
+            assert wait[1].entry.key == WEB_KEY
+            assert not rig.records("reply_declined")
+            clock.advance(timedelta(seconds=4))
+            await heart.beat()
+            assert heart._navigation.conversation_wait is wait
+            assert len(plans) == 1 and not rig.records("reply_declined")
+            clock.advance(timedelta(seconds=1))
+            await heart.beat()
+            await heart.wait_for_thought()
+            await heart.beat()
+            assert heart._navigation.conversation_wait is None
+            assert len(plans) == 2 and not rig.sent
+            assert all(row["record_id"] != incoming.id for row in heart.focus_memory_store.items())
     finally:
         await heart.shut_down()
         rig.timeline.close()
