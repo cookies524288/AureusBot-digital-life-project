@@ -133,7 +133,7 @@ def should_quote(
     distance: QuoteDistance,
     *,
     can_quote: bool,
-    conversation: ConversationKey | None = None,
+    conversation: ConversationKey | None,
     enabled: bool = True,
     threshold: int = 8,
     max_age: float = 120.0,
