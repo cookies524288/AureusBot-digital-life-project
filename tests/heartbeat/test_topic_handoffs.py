@@ -12,12 +12,17 @@ from aureus.common import PeopleConfig
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
+from aureus.heartbeat.heartbeat_navigation import WEB_KEY
+from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute
+from aureus.heartbeat.planner_continuation import _SummaryRecallChangedError
+from aureus.heartbeat.social_observer import SocialObserver
 from aureus.heartbeat.subagent_tools import SubagentToolResult
+from aureus.identity import IdentityLayer
 from aureus.memory import HistoricalMemory, MemorySource
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people.social_ledger import SocialLedger
-from tests.heartbeat.test_recall_continuation import _STOP, _history
+from tests.heartbeat.test_recall_continuation import _ENTER, _LEAVE, _STOP, _history
 from tests.heartbeat.test_recall_dispatch import _FACT, _group
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
@@ -29,7 +34,18 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.mark.parametrize(
     "stage",
-    ["child", "queued", "other", "adopt", "delivered", "siblings", "preparing", "before_child"],
+    [
+        "child",
+        "queued",
+        "other",
+        "adopt",
+        "delivered",
+        "siblings",
+        "preparing",
+        "before_child",
+        "withdraw",
+        "clear",
+    ],
 )
 async def test_closed_topic_across_handoffs(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, stage: str
@@ -61,7 +77,12 @@ async def test_closed_topic_across_handoffs(
         heart._conversation.context._social_ledger = ledger
         scope = row.conversation.language_scope_key()
         selected, clipped = "继续核对海图", "未选中的话题" + "长" * 145
-        topic = await ledger.add_thread(bob.id, selected, "m1", scope, 1)
+        inbox = heart._platform_inbox
+        assert inbox
+        original = inbox.store.get_message_by_id(row.id + 1)
+        assert original and original.perception.sender_id == "bob"
+        SocialObserver(ledger, env.clock, env.organs.call, inbox=inbox.store, people=env.people)
+        topic = await ledger.add_thread(bob.id, selected, f"inbox:{original.id}", scope, 1)
         other = await ledger.add_thread(bob.id, clipped, "m2", scope, 1)
         conclusion, independent = "核对后发现旧码头", "无关的星图"
         phase = "mixed"
@@ -130,8 +151,6 @@ async def test_closed_topic_across_handoffs(
         await confirm()
         phase = "single"
         calls.clear()
-        inbox = heart._platform_inbox
-        assert inbox
         single = inbox.store.add(
             replace(
                 row.perception,
@@ -203,9 +222,15 @@ async def test_closed_topic_across_handoffs(
                 job = await prepare(*args, **kwargs)
                 if job.messages and job.messages[-1].metadata.get("is_subagent_callback"):
                     assert await ledger.close_thread(bob.id, topic, fulfilled=True)
+                    heart._live_identity_changes.append(IdentityLayer.BEHAVIOR_STYLE)
                 return job
 
             monkeypatch.setattr(heart, "_reply_job", change_during_preparation)
+        if stage == "withdraw":
+            inbox.store.mark_recalled(row.conversation, "bob")
+            assert not ledger.social_current(
+                [t for b in callback.sources.recall for t in b.topics], None
+            )
         if stage in {"queued", "siblings"}:
             assert await ledger.close_thread(bob.id, topic, fulfilled=True)
         await heart.beat()
@@ -215,12 +240,17 @@ async def test_closed_topic_across_handoffs(
             calls.clear()
             await heart.beat()
             await heart.wait_for_thought()
+        if stage == "preparing":
+            assert IdentityLayer.BEHAVIOR_STYLE in heart._live_identity_changes
         if stage == "adopt":
             assert await ledger.close_thread(bob.id, topic, fulfilled=True)
         await heart.beat()
-        if stage == "queued":
-            assert not calls
-            assert "来源已变化" in heart._conversation.recall.describe_recall()
+        if stage in {"queued", "withdraw"}:
+            assert not calls and not heart._subagent_callbacks
+            with pytest.raises(_SummaryRecallChangedError):
+                await heart._conversation.recall.require_continuation(callback.sources)
+            if stage == "queued":
+                assert "来源已变化" in heart._conversation.recall.describe_recall()
         elif stage in {"siblings", "preparing"}:
             [request] = calls
             assert independent in dialogue_text(request) and conclusion not in dialogue_text(
@@ -235,12 +265,74 @@ async def test_closed_topic_across_handoffs(
                 return
             assert len(env.sent) == 3
             await confirm()
-            if stage == "delivered":
+            if stage in {"delivered", "clear"}:
                 assert await ledger.close_thread(bob.id, topic, fulfilled=True)
+            if stage == "clear":
+                command_message = replace(single.perception, content="/clear_hard")
+                await clear_working_memory(
+                    heart, command_message, before_id=single.id + 1, hard=True
+                )
             env.clock.advance(timedelta(minutes=1))
             heart._reply_outbox.deliver_due()
+            if stage == "clear":
+                assert len(env.sent) == 3 and not heart._reply_outbox.pending
+                return
             assert len(env.sent) == 4
             await confirm()
     finally:
         release.set()
+        queue.close()
+
+
+@pytest.mark.parametrize("change", ["open", "closed", "before", "at", "after"])
+async def test_topic_recheck_during_navigation(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    monkeypatch.setenv("AUREUS_DB_PATH", str(env.database))
+    migration = _alembic_config()
+    command.stamp(migration, "0004_hybrid_memory")
+    command.upgrade(migration, "0005_people_social_ledger")
+    queue = DatabaseWriteQueue(env.database)
+    try:
+        ledger = SocialLedger(env.database, env.clock, PeopleConfig(), env.people, queue)
+        user = env.people.ensure_user("合成用户", [("terminal", "local"), ("web", "local")])
+        topic = await ledger.add_thread(user.id, "核对星图", "m1", WEB_KEY.language_scope_key(), 1)
+        heart = env.build()
+        heart.attach_channel("web", env.sent.append)
+        heart._conversation.context._social_ledger = ledger
+        sequence = iter([ToolCall("enter_conversation", "first", _ENTER), _LEAVE, _STOP])
+
+        async def call(request: OrganRequest) -> OrganResponse:
+            env.organs.requests.append(request)
+            return OrganResponse(request.organ_id, "", tool_calls=(next(sequence),))
+
+        planning = heart._conversation.planning
+        plan_lobby = planning.plan_lobby
+
+        async def enter_lobby(*args, **kwargs):
+            if len(env.organs.requests) == 2:
+                proof = kwargs["continuation"].recall
+                assert [t.id for b in proof for t in b.topics] == [topic]
+                if change == "closed":
+                    assert await ledger.close_thread(user.id, topic, fulfilled=True)
+                elif change != "open":
+                    env.clock.advance(
+                        timedelta(days=1, microseconds={"before": -1, "at": 0, "after": 1}[change])
+                    )
+            return await plan_lobby(*args, **kwargs)
+
+        monkeypatch.setattr(planning, "plan_lobby", enter_lobby)
+        env.organs.call = call
+        heart._navigation.open_lobby("Synthetic topic navigation")
+        for _ in range(2):
+            await heart.beat()
+            await heart.wait_for_thought()
+        assert "核对星图" in dialogue_text(env.organs.requests[1])
+        await heart.beat()
+        await heart.wait_for_thought()
+        invalid = change in {"closed", "at", "after"}
+        assert len(env.organs.requests) == (2 if invalid else 3)
+        if invalid:
+            assert "来源已变化" in heart._conversation.recall.describe_recall()
+    finally:
         queue.close()
