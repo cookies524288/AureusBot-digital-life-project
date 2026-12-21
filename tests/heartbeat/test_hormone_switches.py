@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from aureus.common import BodyConfig, EmpathyConfig, HormonesConfig, PeopleConfig
+from aureus.common import BodyConfig, EmpathyConfig, HormonesConfig, MoodConfig, PeopleConfig
 from aureus.feedback import COMMITMENT_KEPT, FeedbackStore, Outcome
 from aureus.heartbeat.events import EVENT_EMPATHY, EVENT_HORMONE_TRIGGERED, EVENT_JUDGMENT
 from aureus.heartbeat.feedback_hormones import FeedbackHormones
@@ -63,8 +63,13 @@ async def test_direct_switch_controls_next_turn_mood(
 
 @pytest.mark.parametrize(
     "config",
-    [HormonesConfig(), HormonesConfig(hurt_enabled=False), HormonesConfig(enabled=False)],
-    ids=["enabled", "hurt-off", "master-off"],
+    [
+        HormonesConfig(),
+        HormonesConfig(hurt_enabled=False),
+        HormonesConfig(surprise_enabled=False),
+        HormonesConfig(enabled=False),
+    ],
+    ids=["enabled", "hurt-off", "surprise-off", "master-off"],
 )
 async def test_switches_preserve_affinity_and_feedback_outcomes(
     env: Env, config: HormonesConfig
@@ -93,11 +98,12 @@ async def test_switches_preserve_affinity_and_feedback_outcomes(
         [judgment] = rig.records(EVENT_JUDGMENT)
         user = env.people[0].find(CHANNEL, "local")
         assert user is not None
+        history = affinity.history(user.id)
         assert any(
             change.reason is AffinityReason.REJECTION
             and change.delta < 0
             and change.source_record_id == judgment.id
-            for change in affinity.history(user.id)
+            for change in history
         )
         hurt = config.enabled and config.hurt_enabled
         direct = [event.metadata["kind"] for event in rig.records(EVENT_HORMONE_TRIGGERED)]
@@ -109,19 +115,39 @@ async def test_switches_preserve_affinity_and_feedback_outcomes(
         assert before is not None
         assert ("替对方难过" in before.summary) is hurt
 
+        assert feedback.confidence(COMMITMENT_KEPT).samples == 0
         feedback_id = feedback.record_expectation(COMMITMENT_KEPT, 0.9, judgment.id)
         outcome = feedback.record_outcome(feedback_id, Outcome.FAILURE)
         settle = FeedbackHormones(hormones, rig.heartbeat._mood, rig.timeline, env.clock)
         await settle.record_async(outcome)
         triggers = [
-            event.metadata["kind"]
+            event.metadata
             for event in rig.records(EVENT_HORMONE_TRIGGERED)
             if event.metadata.get("feedback_id") == feedback_id
         ]
-        assert triggers == (["hurt"] if hurt else []) + (["surprise"] if config.enabled else [])
+        surprise = config.enabled and config.surprise_enabled
+        assert [item["kind"] for item in triggers] == (["hurt"] if hurt else []) + (
+            ["surprise"] if surprise else []
+        )
+        assert all(item["rise"] == 0.4 for item in triggers)
+        if surprise:
+            assert triggers[-1]["surprise_direction"] == -1
+        assert affinity.history(user.id) == history
+        assert feedback.get(feedback_id) == outcome and outcome.outcome is Outcome.FAILURE
+        confidence = feedback.confidence(COMMITMENT_KEPT)
+        assert confidence.samples == 1 and confidence.insufficient
+        assert confidence.value == pytest.approx(0.45)
         after = await rig.heartbeat._async_read_mood(user.id, viewer_is_user=True)
         assert after is not None
-        assert after.valence - before.valence == pytest.approx(-0.30 if hurt else -0.10)
+        # R69/D73 applies one cap to the failure and its own hurt. Surprise carries no mood.
+        policy = MoodConfig()
+        assert policy.failure_amount == 0.10 and policy.max_single_change == 0.20
+        if hurt:
+            assert policy.failure_amount + policy.hormone_weight * triggers[0][
+                "rise"
+            ] == pytest.approx(0.30)
+        expected = policy.max_single_change if hurt else policy.failure_amount
+        assert after.valence - before.valence == pytest.approx(-expected)
     finally:
         feedback.close()
         affinity.close()
