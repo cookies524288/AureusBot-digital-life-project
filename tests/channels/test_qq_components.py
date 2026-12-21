@@ -97,6 +97,23 @@ def test_cl02_preview_uses_only_first_node(first: object, preview: str) -> None:
     assert body == "前" + f"[合并转发] {preview}…" * 2 + "后"
 
 
+@pytest.mark.parametrize("field", ["id", "resid", "res_id", "forward_id"])
+def test_forward_resource_does_not_widen_attachment_ids_or_accept_paths(field: str) -> None:
+    resource = "UVEt//76AA=="
+    invalid = ["https://example.invalid/", "/tmp/abc", "../local", r"C:\image", "abc/" * 65]
+    _, _, _, attachments, components = read_message_segments(
+        [
+            segment("image", file=resource),
+            segment("forward", **{field: resource}),
+            *(segment("forward", **{field: value}) for value in invalid),
+        ],
+        str(ACCOUNT),
+    )
+    assert not attachments
+    assert components[1].forward_id == resource
+    assert all(part.forward_id is None for part in components[2:])
+
+
 def test_forward_name_budget_keeps_the_primary_and_closes_shortened_aliases() -> None:
     nodes = [
         segment("node", sender={"nickname": "青" * 39, "card": "蓝"}, content="原件一"),

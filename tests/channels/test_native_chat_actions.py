@@ -998,6 +998,50 @@ async def test_private_file_only_reads_the_verified_platform_stream(
         assert not peer.writes
 
 
+@pytest.mark.parametrize("form", ["forward", "json"])
+async def test_opaque_forward_resource_reaches_planner_after_explicit_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, form: str
+) -> None:
+    resource = b64encode(b"QQ-\xff\xfe\xfa" + bytes(range(32))).decode()
+    assert "/" in resource
+    card = {"app": "com.tencent.multimsg", "meta": {"detail": {"resid": resource}}}
+    segment = (
+        {"type": "json", "data": {"data": json.dumps(card)}}
+        if form == "json"
+        else {"type": "forward", "data": {"id": resource}}
+    )
+    group = GROUP if form == "forward" else None
+    key = KEY if group else ConversationKey("qq", str(ACCOUNT), "private", str(SENDER))
+    peer.forward_nodes = [{"sender": {"nickname": "回声"}, "message": "苹果换成梨，周五送到"}]
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        await replay.receive(event(7692, SENDER, [segment], group=group))
+        inbox_id = replay.incoming("7692", key).id
+        pages: list[str] = []
+
+        async def plan(request: OrganRequest) -> OrganResponse:
+            prompt = dialogue_text(request)
+            assert "read_merged_forward" in {tool.name for tool in request.tools}
+            assert f"收件箱编号 {inbox_id}" in prompt
+            assert "周五送到" not in prompt and resource not in prompt
+            if request.tool_history:
+                pages.append(request.tool_history[-1].results[0].content)
+                action = ToolCall("stop", "done", {})
+            else:
+                action = ToolCall("read_merged_forward", "open", {"inbox_id": inbox_id})
+            return OrganResponse("planner", "", tool_calls=(action,))
+
+        monkeypatch.setattr(replay.planner, "process", plan)
+        await replay.step()
+        assert [args for method, args in peer.requests if method == "get_forward_msg"] == [
+            {"id": resource}
+        ]
+        assert "苹果换成梨…" in replay.incoming("7692", key).content
+        [page] = pages
+        assert "合并转发开始" in page and "合并转发结束" in page
+        assert "回声：苹果换成梨，周五送到" in page and resource not in page
+        assert not peer.writes
+
+
 @pytest.mark.parametrize("form", ["inline", "forward_id", "json_card"])
 async def test_forward_images_keep_original_authors_without_automatic_vision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, form: str

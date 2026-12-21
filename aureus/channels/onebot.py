@@ -34,6 +34,7 @@ from .qq_rich import media_file_id as media_file_id
 QQ_CHANNEL_NAME = "qq"
 _ACCOUNT_ID = re.compile(r"[1-9][0-9]{0,19}")
 _MESSAGE_ID = re.compile(r"-?[1-9][0-9]{0,19}")
+_FORWARD_BASE64 = re.compile(r"[A-Za-z0-9+][A-Za-z0-9+/]*={0,2}")
 
 
 def account_id(value: object) -> str | None:
@@ -51,6 +52,22 @@ def _read_id(value: object, pattern: re.Pattern[str]) -> str | None:
         return None
     result = str(value)
     return result if pattern.fullmatch(result) else None
+
+
+def _forward_id(data: dict[str, Any]) -> str | None:
+    """Only get_forward_msg accepts opaque Base64 IDs containing slashes."""
+    for key in ("id", "resid", "res_id", "forward_id"):
+        value = data.get(key)
+        if identifier := media_file_id(value):
+            return identifier
+        if (
+            isinstance(value, str)
+            and len(value) <= 256
+            and len(value) % 4 == 0
+            and _FORWARD_BASE64.fullmatch(value)
+        ):
+            return value
+    return None
 
 
 def decode_message(payload: dict[str, Any], receiving_account: str) -> Perception | None:
@@ -364,7 +381,6 @@ def read_message_segments(
                     )
                 )
             case "forward":
-                forward_id = media_file_id(data.get("id")) or media_file_id(data.get("resid"))
                 start = len(attachments)
                 nodes = data.get("content", data.get("messages"))
                 summary = forward_summary(nodes, attachments)
@@ -373,7 +389,7 @@ def read_message_segments(
                         "forward",
                         position,
                         text=summary,
-                        forward_id=forward_id,
+                        forward_id=_forward_id(data),
                         forward_preview=forward_preview(nodes),
                         attachment_indices=tuple(range(start, len(attachments))),
                     )
