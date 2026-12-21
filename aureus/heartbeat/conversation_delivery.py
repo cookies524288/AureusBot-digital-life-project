@@ -66,6 +66,7 @@ from aureus.heartbeat.planning import (
 from aureus.heartbeat.quote_distance import inbox_quote_distance, should_quote
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
+    merge_recall_results,
     reply_recall,
 )
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
@@ -569,8 +570,15 @@ class ConversationDelivery:
             else strategy.length_limit
         )
         sentinel = _REVIEW_SENTINEL_PREFIX + uuid4().hex if allow_review else ""
+        explicit = None
+        if recalled is not None:
+            # A tool preview need not include every entry available to the Replyer.
+            words, candidates = merge_recall_results(recalled)
+            verified = await self._recall._verified_memory(job.summary_scope, candidates)
+            if verified or not candidates:
+                explicit = (words, verified)
         recall_text, keywords, hits = reply_recall(
-            recalled,
+            explicit,
             recall.automatic,
             self._timezone,
             explicit_chars=self._memory_config.max_recall_chars,

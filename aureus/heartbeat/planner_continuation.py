@@ -1,12 +1,15 @@
 """心跳执行动作后跨窗口延续同一次规划的历史与预算。"""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from datetime import tzinfo
 
 from aureus.heartbeat.heuristic_recall import PersonProfileSummary, PrefetchKey
-from aureus.heartbeat.tool_result_store import ToolResultStore
+from aureus.heartbeat.recall import format_recall_hits
+from aureus.heartbeat.tool_result_store import MemoryToolText, ToolResultStore
 from aureus.memory import MemoryHit, SummaryScope
 from aureus.memory.language_matching import LanguageEntry
-from aureus.organs import ToolExchange
+from aureus.organs import OrganRequest, ToolExchange
 
 
 class _SummaryRecallChangedError(Exception):
@@ -26,6 +29,86 @@ class RecallEvidence:
     )
 
 
+def visible_memory_keys(request: OrganRequest) -> tuple[str, ...]:
+    """Use the same surviving text spans for source checks and reinforcement."""
+    return tuple(
+        dict.fromkeys(
+            span.key
+            for exchange in request.tool_history
+            for result in exchange.results
+            if isinstance(result.content, MemoryToolText)
+            for span in result.content.spans
+        )
+    )
+
+
+@dataclass
+class QueryBudget:
+    """One D172 explicit evidence allowance per tool loop, including resumed screens."""
+
+    used: int = 0
+    sources: dict[str, RecallEvidence] = field(default_factory=dict, repr=False)
+
+    def render(
+        self,
+        words: tuple[str, ...],
+        hits: Sequence[MemoryHit],
+        timezone: tzinfo | None,
+        limit: int,
+        session: str,
+        scope: SummaryScope | None,
+        *,
+        invalidated: bool,
+    ) -> tuple[str, int]:
+        """Reserve complete entries once. Paging reuses the original reservation."""
+        separator = 2 if self.used else 0
+        remaining = max(0, limit - self.used - separator)
+        fresh = [hit for hit in hits if hit.recall_key not in self.sources]
+        content, shown = format_recall_hits(
+            words, fresh, timezone, max_chars=remaining, track_sources=True
+        )
+        if invalidated or (hits and not shown):
+            if invalidated:
+                note = "来源已变化或不在当前范围。"
+            else:
+                note = "空间不足，未放入完整条目。" if fresh else "与先前查询重复，请参阅先前结果。"
+            content = MemoryToolText(note if len(note) <= remaining else "", ())
+        if content:
+            self.used += separator + len(content)
+        for hit in shown:
+            if key := hit.recall_key:
+                self.sources[key] = RecallEvidence(session, scope, (hit,))
+        return content, len(shown) + len(hits) - len(fresh)
+
+    def visible(
+        self,
+        request: OrganRequest,
+        previous: tuple[RecallEvidence, ...] = (),
+        *,
+        inherited: tuple[RecallEvidence, ...] = (),
+    ) -> tuple[RecallEvidence, ...]:
+        """Batch newly exposed body spans by the original session and authorization scope."""
+        checked = (*inherited, *previous)
+        groups: dict[tuple[str, SummaryScope | None], list[MemoryHit]] = {}
+        for key in visible_memory_keys(request):
+            source = self.sources.get(key)
+            if source is None:
+                continue
+            origin = (source.session, source.scope)
+            hit = source.hits[0]
+            if not any(
+                (item.session, item.scope) == origin and hit in item.hits for item in checked
+            ):
+                groups.setdefault(origin, []).append(hit)
+        return (
+            *previous,
+            *(
+                RecallEvidence(session, scope, tuple(hits))
+                for (session, scope), hits in groups.items()
+            ),
+        )
+
+
 @dataclass(frozen=True)
 class PlannerContinuation:
     """仅在前台动作被采用后，交给目的窗口继续决策。"""
@@ -38,6 +121,9 @@ class PlannerContinuation:
     result_store: ToolResultStore | None = None
     call_counts: tuple[tuple[tuple[str, str], int], ...] = ()
     terminal_wait: int | None = None
+    queries: QueryBudget = field(
+        default_factory=QueryBudget, repr=False, compare=False, kw_only=True
+    )
     remembered: set[str] = field(default_factory=set, compare=False)
     recall: tuple[RecallEvidence, ...] = field(default=(), repr=False)
     jargon: tuple[LanguageEntry, ...] = field(default=(), repr=False)

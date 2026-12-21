@@ -40,12 +40,15 @@ from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
 from aureus.heartbeat.memory_summary_source import summary_scope_for
-from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
+from aureus.heartbeat.planner_continuation import (
+    PlannerContinuation,
+    RecallEvidence,
+    visible_memory_keys,
+)
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.pseudo_cli_context import DispatchStatus, PrepareContext
 from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords, impression_keywords
 from aureus.heartbeat.session_notes import SessionSettingsStore
-from aureus.heartbeat.tool_result_store import MemoryToolText
 from aureus.memory import MemoryHit, MemoryIndex
 from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import (
@@ -172,7 +175,7 @@ class ConversationRecall:
         request: OrganRequest,
         call: OrganCall,
         natural: set[str],
-        remembered: set[str],
+        remembered: set[str] | None,
         *,
         status: RecallStatus | None = None,
         clipped: set[str] | None = None,
@@ -180,14 +183,8 @@ class ConversationRecall:
         on_dispatch: Callable[[], None] | None = None,
     ) -> OrganResponse:
         """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
-        visible = {
-            span.key
-            for exchange in request.tool_history
-            for result in exchange.results
-            if isinstance(result.content, MemoryToolText)
-            for span in result.content.spans
-        }
-        shown = natural.union(visible).difference(remembered)
+        visible = visible_memory_keys(request)
+        shown = natural.union(visible).difference(remembered) if remembered is not None else set()
         publish = prepare_context(request) if prepare_context else None
         outcome: DispatchStatus = "failed"
         sent = False
@@ -217,6 +214,7 @@ class ConversationRecall:
             if (
                 sent
                 and shown
+                and remembered is not None
                 and self._memory is not None
                 and self._memory_config.reinforcement_enabled
             ):

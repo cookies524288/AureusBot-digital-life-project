@@ -185,6 +185,7 @@ class SubagentRunner[Recall]:
         *,
         open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]] | None = None,
         check_recall: Callable[[], Awaitable[None]] | None = None,
+        call_with_memory: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
     ) -> SubagentToolResult[Recall]:
         """执行一次同步派发并返回精炼结果。"""
         started = self._clock.now()
@@ -207,7 +208,7 @@ class SubagentRunner[Recall]:
             if check_recall is not None:
                 await check_recall()
             rounds += 1
-            response = await self._call(request)
+            response = await (call_with_memory or self._call)(request)
             if check_recall is not None:
                 await check_recall()
             if (

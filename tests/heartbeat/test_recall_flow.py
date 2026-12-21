@@ -702,7 +702,9 @@ async def test_reply_metadata_only_records_hits_that_fit_the_prompt(
     if not explicit:
         env.organs.keywords = None
     await env.exchange(
-        env.build(MemoryConfig(query_default_limit=8, heuristic_recall_enabled=True))
+        env.build(
+            MemoryConfig(query_default_limit=8, heuristic_recall_enabled=True, max_recall_chars=900)
+        )
     )
     prompt = dialogue_text(env.organs.requests[-1])
     reply = env.records("message")[-1]
@@ -996,10 +998,15 @@ async def test_fact_decay_and_visibility_change_reply_evidence(
     assert "命中：1 条" in prompt
     assert original.content not in prompt
     assert (fact in prompt) is expect_fact
-    assert (historical.text in prompt) != expect_fact
+    explicit = env.organs.requests[-2].tool_history[0].results[0].content
+    assert (fact in explicit) is expect_fact
+    assert (historical.text in explicit) != expect_fact
+    assert prompt.count(historical.text) == 1
     reply = env.records("message")[-1]
     assert reply.metadata["recall_record_ids"] == []
-    assert reply.metadata["recall_source_keys"] == [(extracted if expect_fact else source).encode()]
+    assert reply.metadata["recall_source_keys"] == ([extracted.encode()] if expect_fact else []) + [
+        source.encode()
+    ]
     assert env.index.get_history(source) == historical
     assert not env.index.search(["地下海洋"], (), 1, person_key="aureus:18")
     assert not env.index.search(["地下海洋"], (), 1, before=NOW)

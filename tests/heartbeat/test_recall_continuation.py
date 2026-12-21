@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Sequence
 from contextlib import closing
+from typing import Any
 
 import pytest
 
@@ -11,9 +12,12 @@ from aureus.common.sqlite import open_connection
 from aureus.heartbeat import Heartbeat
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
+from aureus.heartbeat.planning import Plan
 from aureus.memory import MemoryHit, MemorySource, SummaryScope
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.safety import CallRejectedError
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
 from tests.heartbeat.test_recall_integrity import _enable_vectors
@@ -249,3 +253,83 @@ async def test_delegated_queries_revalidate_before_repeating_results(
             row for row in env.records(EVENT_TOOL_CALLED) if row.metadata["tool"] == "subagent"
         ]
         assert event.metadata["status"] == ("cancelled" if withdraw else "completed")
+
+
+@pytest.mark.parametrize("mode", ["resume", "qq", "withdraw", "reject", "sent_reject"])
+async def test_new_lobby_exposure_is_carried_only_after_dispatch(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    _enable_vectors(env, monkeypatch)
+    heart = env.build(
+        heartbeat=HeartbeatConfig(planner_max_rounds=8),
+        inbox_store=InboxStore(env.database, env.clock),
+    )
+    heart.attach_channel("web", env.sent.append)
+    second = _ENTER
+    if mode == "qq":
+
+        async def friends() -> list[tuple[str, str]]:
+            return [("42", "Synthetic")]
+
+        async def groups() -> list[tuple[str, str]]:
+            return []
+
+        heart.attach_channel("qq", env.sent.append)
+        heart._navigation.register_qq("bot", groups, friends)
+        second = {"platform": "qq", "kind": "private", "recipient_id": "42"}
+    hits = [_SUMMARY]
+    _provide(env, heart, monkeypatch, hits)
+    sequence = iter(
+        [
+            (ToolCall("enter_conversation", "first", _ENTER),),
+            (_QUERY, _LEAVE),
+            (ToolCall("enter_conversation", "second", second),),
+            (ToolCall("query_memory", "again", {"keywords": ["Amber"]}),),
+            (_STOP,),
+        ]
+    )
+    plans: list[Plan | None] = []
+    planning = heart._conversation.planning
+    plan_lobby = planning.plan_lobby
+
+    async def inspect(*args: Any, **kwargs: Any) -> Plan | None:
+        plan = await plan_lobby(*args, **kwargs)
+        plans.append(plan)
+        return plan
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        env.organs.requests.append(request)
+        if len(env.organs.requests) == 3:
+            assert request.context["task"] == "lobby" and _SUMMARY.text in _history(request)
+            if mode in {"reject", "sent_reject"}:
+                raise CallRejectedError(request.organ_id, "synthetic", sent=mode == "sent_reject")
+        if mode == "qq" and len(env.organs.requests) == 4:
+            assert request.context["task"] == "plan" and _SUMMARY.text in _history(request)
+            assert heart._navigation.current and heart._navigation.current.key.platform == "qq"
+            return OrganResponse(request.organ_id, "", tool_calls=(_STOP,))
+        return OrganResponse(request.organ_id, "", tool_calls=next(sequence))
+
+    monkeypatch.setattr(planning, "plan_lobby", inspect)
+    monkeypatch.setattr(env.organs, "call", call)
+    heart._navigation.open_lobby("Synthetic navigation")
+    for step in range(4):
+        if step == 3 and mode == "withdraw":
+            hits.clear()
+        await heart.beat()
+        await heart.wait_for_thought()
+    assert len(env.organs.requests) == {"resume": 5, "qq": 4}.get(mode, 3)
+    first, resumed = plans
+    assert first and first.continuation and not first.continuation.recall
+    if mode in {"reject", "sent_reject"}:
+        assert resumed is None
+    else:
+        assert resumed and resumed.continuation
+        [proof] = resumed.continuation.recall
+        assert proof.scope == WEB_PRIVATE_SCOPE and proof.hits == (_SUMMARY,)
+        assert resumed.continuation.queries is first.continuation.queries
+    if mode == "resume":
+        final = _history(env.organs.requests[-1])
+        assert final.count(_SUMMARY.text) == 1 and "与先前查询重复" in final
+    with closing(open_connection(env.database)) as conn:
+        counts = dict(conn.execute("SELECT item_key, reinforce_count FROM memory_reinforcement"))
+        assert counts == ({} if mode == "reject" else {_SUMMARY.recall_key: 1})

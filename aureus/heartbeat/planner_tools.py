@@ -280,7 +280,7 @@ async def dispatch_planner_tools[Recall](
     request: OrganRequest,
     tools: tuple[PlannerTool, ...],
     call_organ: Callable[[OrganRequest], Awaitable[OrganResponse]],
-    retrieve: Callable[[tuple[str, ...], int | None], Awaitable[tuple[str, Recall] | None]],
+    retrieve: Callable[[tuple[str, ...], int | None], Awaitable[tuple[str, Recall | None] | None]],
     *,
     actions: list[PlannerAction] | None = None,
     read_history: Callable[[HistoryQuery], Awaitable[str]] | None = None,
@@ -816,6 +816,7 @@ async def dispatch_planner_tools[Recall](
                                     store,
                                     tuple(seen_calls.items()),
                                     remembered=continuation.remembered,
+                                    queries=continuation.queries,
                                 ),
                             )
                         if (
