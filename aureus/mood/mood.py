@@ -40,6 +40,7 @@ class MoodContribution:
     person_id: int | None = None
     # 保留来源的可见范围。
     visibility: VisibilityScope = VisibilityScope.PRIVATE
+    feedback_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class FeedbackOutcome:
     at: datetime
     succeeded: bool
     category: str
+    feedback_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,7 @@ def from_triggers(triggers: Iterable[HormoneTrigger], config: MoodConfig) -> lis
                 reason=trigger.reason,
                 person_id=trigger.person_id,
                 visibility=trigger.source_visibility,
+                feedback_id=trigger.feedback_id,
             )
         )
     return contributions
@@ -91,7 +94,38 @@ def from_outcomes(
         if delta == 0.0:
             continue
         what = "成功了" if outcome.succeeded else "失败了"
-        contributions.append(MoodContribution(outcome.at, delta, f"{outcome.category} {what}"))
+        contributions.append(
+            MoodContribution(
+                outcome.at, delta, f"{outcome.category} {what}", feedback_id=outcome.feedback_id
+            )
+        )
+    return contributions
+
+
+def combine_feedback(
+    triggers: Sequence[MoodContribution], outcomes: Sequence[FeedbackOutcome], config: MoodConfig
+) -> list[MoodContribution]:
+    """Apply D73 once to the two projections of one settlement, before decay."""
+    contributions = list(triggers)
+    linked = {
+        item.feedback_id: index
+        for index, item in enumerate(triggers)
+        if item.feedback_id is not None
+    }
+    for outcome in from_outcomes(outcomes, config):
+        index = linked.get(outcome.feedback_id) if outcome.feedback_id is not None else None
+        if index is None:
+            contributions.append(outcome)
+            continue
+        trigger = triggers[index]
+        contributions[index] = MoodContribution(
+            at=outcome.at,
+            delta=_clip(trigger.delta + outcome.delta, config.max_single_change),
+            reason=f"{outcome.reason}，{trigger.reason}",
+            feedback_id=outcome.feedback_id,
+            visibility=trigger.visibility,
+            person_id=trigger.person_id,
+        )
     return contributions
 
 

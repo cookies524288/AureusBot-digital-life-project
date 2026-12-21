@@ -73,6 +73,7 @@ class HormoneTrigger:
     empathy_affinity: float | None = None
     # Only new empathy evidence identifies the store of the original message (D360).
     source_kind: FocusSourceKind | None = None
+    feedback_id: int | None = None
 
     @property
     def is_empathy(self) -> bool:
@@ -86,6 +87,8 @@ class HormoneTrigger:
             extra = {"empathy_for": self.empathy_for, "empathy_affinity": self.empathy_affinity}
             if self.source_kind is not None:
                 extra["source_kind"] = self.source_kind
+        if self.feedback_id is not None:
+            extra["feedback_id"] = self.feedback_id
         return {
             **extra,
             "kind": self.kind.value,
@@ -125,6 +128,11 @@ class HormoneTrigger:
             )
         ):
             return None
+        feedback_id = metadata.get("feedback_id")
+        if feedback_id is not None and (
+            isinstance(feedback_id, bool) or not isinstance(feedback_id, int) or feedback_id <= 0
+        ):
+            return None
         empathy_for = metadata.get("empathy_for")
         source_kind = metadata.get("source_kind")
         if source_kind not in (None, "timeline", "inbox"):
@@ -153,6 +161,7 @@ class HormoneTrigger:
             empathy_for=empathy_for,
             empathy_affinity=None if affinity is None else float(affinity),
             source_kind=cast(FocusSourceKind | None, source_kind),
+            feedback_id=feedback_id,
         )
 
 
@@ -302,6 +311,7 @@ def make_triggers_from_feedback(
     *,
     expected: float | None,
     succeeded: bool,
+    feedback_id: int | None = None,
     source_record_id: int,
     source_visibility: VisibilityScope,
     now: datetime,
@@ -315,6 +325,7 @@ def make_triggers_from_feedback(
     Args:
         expected: 写下的预期把握 [0, 1]，冲动时是 None。
         succeeded: 结果是成功还是失败。
+        feedback_id: Original settlement ID for the joint mood limit.
         source_record_id: 记结果的记录序号。
         source_visibility: 来源记录的可见范围。
         now: 触发时刻（UTC）。
@@ -351,6 +362,7 @@ def make_triggers_from_feedback(
             reason=reason,
             source_record_id=source_record_id,
             source_visibility=source_visibility,
+            feedback_id=feedback_id,
         )
         for kind, amount, reason in specs
     ]

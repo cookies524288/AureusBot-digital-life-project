@@ -14,8 +14,8 @@ from aureus.mood.mood import (
     FeedbackOutcome,
     MoodContribution,
     MoodReading,
+    combine_feedback,
     describe_mood,
-    from_outcomes,
     from_triggers,
     valence_at,
 )
@@ -108,7 +108,7 @@ class Mood:
         update_caution: bool = True,
     ) -> Callable[[datetime, Sequence[HormoneTrigger]], MoodReading]:
         """更新基线的谨慎状态，然后返回不写状态的读数快照。"""
-        contributions = [*self._contributions, *from_outcomes(outcomes, self._config)]
+        contributions = combine_feedback(self._contributions, outcomes, self._config)
         valence = valence_at(contributions, now, self._config, stress_level)
         baseline_cautious = self._is_cautious(valence, self._cautious)
         if update_caution:
