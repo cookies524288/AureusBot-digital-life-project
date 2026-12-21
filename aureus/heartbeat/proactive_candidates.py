@@ -10,6 +10,7 @@ from aureus.heartbeat.initiative import USER_TARGET
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.social_observer import social_scope
 from aureus.people import PeopleDirectory
+from aureus.people.social_ledger import TopicThread
 from aureus.timeline import VisibilityScope
 
 TargetKind = Literal["user", "friend", "group"]
@@ -28,6 +29,7 @@ class ProactiveCandidate:
     personal_affinity: float = 0.0
     finding_id: int | None = None
     reflection_id: int | None = None
+    followup_threads: tuple[TopicThread, ...] = ()
 
     @property
     def score(self) -> tuple[int, int, float]:

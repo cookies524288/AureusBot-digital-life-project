@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
 
@@ -33,11 +33,12 @@ from aureus.heartbeat.social_observer import social_scope
 from aureus.mood import MoodReading
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
 from aureus.people import AffinityBook, PeopleDirectory
-from aureus.people.social_ledger import THREAD_URGENT_IN, SocialLedger
+from aureus.people.social_ledger import THREAD_URGENT_IN, SocialLedger, TopicThread
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
 logger = logging.getLogger(__name__)
+_TOPIC_CHANGED = "待续话题已变化，本次不主动联系。"
 
 
 class ProactiveCoordinator:
@@ -96,7 +97,7 @@ class ProactiveCoordinator:
         reading = read_body()
         if not tracker.global_ready(now):
             return None
-        scored: list[tuple[ProactiveCandidate, MoodReading | None, str, tuple[int, ...], bool]] = []
+        scored: list[tuple[ProactiveCandidate, MoodReading | None, str, tuple[int, ...]]] = []
         finding = (
             finding_to_share(now) if any(c.target_kind == "user" for c in candidates) else None
         )
@@ -124,9 +125,7 @@ class ProactiveCoordinator:
             return None
         if busy() or halted():
             return None
-        candidate, mood, agenda_state, due, thread_followup = max(
-            scored, key=lambda row: row[0].score
-        )
+        candidate, mood, agenda_state, due = max(scored, key=lambda row: row[0].score)
         if not tracker.consider(InitiativeDecision(True, "", candidate.reasons)):
             return None
         whom = f"{candidate.display_name}聊天"
@@ -148,7 +147,7 @@ class ProactiveCoordinator:
             target_key=candidate.target_key,
             target_kind=candidate.target_kind,
             display_name=candidate.display_name,
-            thread_followup=thread_followup,
+            followup_threads=candidate.followup_threads,
         )
 
     async def _score_candidate(
@@ -162,7 +161,7 @@ class ProactiveCoordinator:
         finding: Finding | None,
         reflection: TimelineRecord | None,
         forced_reasons: tuple[str, ...],
-    ) -> tuple[ProactiveCandidate, str, tuple[int, ...], bool] | None:
+    ) -> tuple[ProactiveCandidate, str, tuple[int, ...]] | None:
         person_id = candidate.person_id
         target = candidate.destination
         items = (
@@ -171,7 +170,7 @@ class ProactiveCoordinator:
             else []
         )
         due = [item for item in items if item.is_due(now)]
-        thread_reasons = ()
+        threads = ()
         neglected = False
         ledger = self._social_ledger
         affinity = (
@@ -187,18 +186,8 @@ class ProactiveCoordinator:
         if ledger is not None and person_id is not None:
             stats = await asyncio.to_thread(ledger.interaction, person_id)
             neglected = stats.neglect >= ledger.config.neglect_initiative_block_at
-            if affinity is not None and affinity >= ledger.config.reconciliation_affinity_below:
-                threads = await asyncio.to_thread(
-                    ledger.open_threads,
-                    person_id,
-                    source_scope=social_scope(target).language_scope_key(),
-                )
-                thread_reasons = tuple(
-                    f"待续话题即将到期：{thread.topic}"
-                    for thread in threads
-                    if thread.expires_at <= now + THREAD_URGENT_IN
-                )
-        reasons = forced_reasons + thread_reasons
+            threads = await self.urgent_threads(now, person_id, target, affinity)
+        reasons = forced_reasons + tuple(f"待续话题即将到期：{item.topic}" for item in threads)
         if candidate.target_kind != "user":
             finding = reflection = None
         if finding is not None and config.share_findings_independently:
@@ -234,6 +223,7 @@ class ProactiveCoordinator:
                 candidate,
                 reasons=reasons,
                 personal_affinity=affinity or 0.0,
+                followup_threads=threads,
                 finding_id=finding.id if finding is not None else None,
                 reflection_id=reflection.id
                 if reflection is not None and config.share_reflection_independently
@@ -241,8 +231,35 @@ class ProactiveCoordinator:
             ),
             agenda_state,
             tuple(item.id for item in due),
-            bool(thread_reasons),
         )
+
+    async def urgent_threads(
+        self, now: datetime, person_id: int, target: Perception, affinity: float | None
+    ) -> tuple[TopicThread, ...]:
+        """Use the same authorized private topic candidates for legacy and lobby decisions."""
+        ledger = self._social_ledger
+        if (
+            ledger is None
+            or affinity is None
+            or affinity < ledger.config.reconciliation_affinity_below
+        ):
+            return ()
+        threads = await asyncio.to_thread(
+            ledger.open_threads, person_id, source_scope=social_scope(target).language_scope_key()
+        )
+        return tuple(item for item in threads if item.expires_at <= now + THREAD_URGENT_IN)
+
+    async def topics_current(self, threads: Sequence[TopicThread]) -> bool:
+        """Recheck the exact selected records, including expiry and original evidence."""
+        ledger = self._social_ledger
+        return not threads or (
+            ledger is not None and await asyncio.to_thread(ledger.social_current, threads, None)
+        )
+
+    async def _proposal_current(self, job: _InitiativeJob) -> bool:
+        """A reason can be used even when the independent social context budget is zero."""
+        threads = (*job.followup_threads, *job.conversation.social_threads)
+        return await self.topics_current(tuple(dict.fromkeys(threads)))
 
     def contact_decision(
         self,
@@ -306,6 +323,8 @@ class ProactiveCoordinator:
         shared = (conversation.social_context, conversation.session_context)
         plan: InitiativePlan | None = None
         try:
+            if not await self._proposal_current(job):
+                return _ThoughtOutcome(notice=_TOPIC_CHANGED)
             budget = PlannerBudget(
                 self._config.planner_context_max_tokens,
                 self._config.planner_input_limit_tokens,
@@ -339,6 +358,8 @@ class ProactiveCoordinator:
                 reflection_current is None or not await reflection_current(job.reflection_id)
             ):
                 return _ThoughtOutcome(initiative_plan=plan, notice="反思来源或分享权限已变化")
+            if not await self._proposal_current(job):
+                return _ThoughtOutcome(initiative_plan=plan, notice=_TOPIC_CHANGED)
             response = await self._call_organ(
                 _organ_request(
                     conversation,
@@ -390,6 +411,15 @@ class ProactiveCoordinator:
         """在收尾任务内记主动决定并请求发送。"""
 
         async def complete() -> None:
+            # Recheck after contact authorization, before the D443 message is adopted.
+            failure = outcome.notice or permission_failure
+            if (
+                target
+                and outcome.response
+                and not failure
+                and not await self._proposal_current(job)
+            ):
+                failure = _TOPIC_CHANGED
             await self._tracker.complete(
                 {
                     "reasons": list(job.reasons),
@@ -402,7 +432,7 @@ class ProactiveCoordinator:
                 target,
                 outcome.reply_segments,
                 send,
-                outcome.notice or permission_failure,
+                failure,
                 defer,
             )
 

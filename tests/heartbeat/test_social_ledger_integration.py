@@ -270,9 +270,25 @@ async def test_expiring_thread_as_only_initiative_reason_obeys_neglect_and_daily
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scenario", ["same_session", "neglected", "other_session"])
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "same_session",
+        "neglected",
+        "other_session",
+        "before_plan",
+        "after_plan",
+        "before_adoption",
+        "unrelated",
+        "expired",
+        "mixed",
+        "after_adoption",
+        "disabled",
+        "unified",
+    ],
+)
 async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
-    ledger_rig, scenario: str
+    ledger_rig, scenario: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from aureus.common import HeartbeatConfig
     from aureus.heartbeat import EVENT_INITIATIVE_CONSIDERED, Heartbeat
@@ -305,14 +321,15 @@ async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
             shutdown_grace_seconds=0,
             split_reply_enabled=False,
             impulse_arbiter_enabled=False,
-            unified_lobby_wakeup_enabled=False,
+            unified_lobby_wakeup_enabled=scenario == "unified",
+            lobby_idle_wakeup_minutes=0,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         people=people,
         affinity=affinity,
         social_ledger=social,
-        initiative=InitiativeConfig(enabled=True),
+        initiative=InitiativeConfig(enabled=scenario != "disabled"),
         calendar=CALENDAR,
     )
     rig = Rig(budget, timeline, organs, heartbeat)
@@ -322,8 +339,24 @@ async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
         topic = "核对观测资料"
         await rig.exchange(topic)
         [incoming] = [record for record in rig.records("message") if record.content == topic]
-        scope = ConversationKey(CHANNEL, "", "local", "local").language_scope_key()
-        await social.add_thread(person.id, topic, f"m{incoming.id}", scope, ttl_days=3)
+        channel, recipient = CHANNEL, "local"
+        if scenario == "after_adoption":
+            channel, recipient = "web", "web-user"
+            heartbeat.attach_channel(channel, rig.sent.append)
+            submit(rig, channel=channel)
+            await heartbeat.beat()
+            await finish(rig)
+            confirm = rig.sent[-1].confirm_platform_delivery
+            assert confirm
+            confirm("original")
+            await heartbeat.flush_channel_records()
+        if scenario == "before_adoption":
+            social.config = social.config.model_copy(update={"social_ledger_budget_chars": 0})
+        scope = ConversationKey(channel, "", "local", recipient).language_scope_key()
+        selected = await social.add_thread(person.id, topic, f"m{incoming.id}", scope, ttl_days=3)
+        other = await social.add_thread(
+            person.id, "独立材料", f"m{incoming.id}", scope if scenario == "mixed" else "other", 3
+        )
         if scenario == "other_session":
             heartbeat.attach_channel("web", rig.sent.append)
             submit(rig, channel="web")
@@ -340,16 +373,59 @@ async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
         organs.requests.clear()
         rig.sent.clear()
 
+        if scenario == "before_plan":
+            run = heartbeat._proactive.run
+
+            async def close_first(*args, **kwargs):
+                assert await social.close_thread(person.id, selected, fulfilled=True)
+                return await run(*args, **kwargs)
+
+            monkeypatch.setattr(heartbeat._proactive, "run", close_first)
+        if scenario == "after_plan":
+            call = organs.call
+
+            async def close_during_plan(request: OrganRequest) -> OrganResponse:
+                result = await call(request)
+                if request.context.get("task") == "initiative_plan":
+                    assert await social.close_thread(person.id, selected, fulfilled=True)
+                return result
+
+            monkeypatch.setattr(organs, "call", close_during_plan)
+
         await heartbeat.beat()
-        if scenario != "same_session":
+        if scenario in {"other_session", "neglected", "disabled", "unified"}:
             assert not heartbeat.is_thinking
             assert not organs.requests and not rig.sent
             assert not rig.records(EVENT_INITIATIVE_CONSIDERED)
             return
 
         assert heartbeat.is_thinking
-        await finish(rig)
+        await heartbeat.wait_for_thought()
+        if scenario in {"before_adoption", "mixed", "unrelated"}:
+            assert await social.close_thread(
+                person.id, other if scenario == "unrelated" else selected, fulfilled=False
+            )
+        elif scenario == "expired":
+            clock.advance(timedelta(days=2))
+        await heartbeat.beat()
         reason = f"待续话题即将到期：{topic}"
+        if scenario in {"before_plan", "after_plan", "before_adoption", "expired", "mixed"}:
+            assert len(organs.requests) == {"before_plan": 0, "after_plan": 1}.get(scenario, 2)
+            assert not rig.sent and heartbeat._initiative.state.contacts_today == 0
+            [attempt] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+            assert not attempt.metadata["sent"] and "话题" in attempt.metadata["failure"]
+            assert reason in attempt.metadata["reasons"]
+            if scenario == "mixed":
+                assert len(attempt.metadata["reasons"]) == 2
+            return
+        if scenario == "after_adoption":
+            assert await social.close_thread(person.id, selected, fulfilled=True)
+            assert heartbeat._initiative.state.contacts_today == 0
+            confirm = rig.sent[0].confirm_platform_delivery
+            assert confirm
+            confirm("confirmed")
+            await heartbeat.flush_channel_records()
+            assert heartbeat._initiative.state.contacts_today == 1
         planner, replyer = organs.requests
         assert planner.context["task"] == "initiative_plan" and reason in planner.prompt
         assert replyer.context["task"] == "initiative_reply"
@@ -358,8 +434,8 @@ async def test_heartbeat_initiative_uses_only_same_session_expiring_thread(
         assert considered.metadata["sent"] is True
         [sent] = rig.sent
         assert (sent.channel, sent.recipient_id, sent.content) == (
-            CHANNEL,
-            "local",
+            channel,
+            recipient,
             "还想继续核对资料吗？",
         )
     finally:
