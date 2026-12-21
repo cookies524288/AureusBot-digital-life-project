@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from aureus.common import ManualClock
-from aureus.memory.emoji import EmojiStore, ImportedEmoji
+from aureus.memory.emoji import MAX_EMOJI_DESCRIPTION, EmojiStore, EmojiTags, ImportedEmoji
 from aureus.memory.history import MemorySource
 
 
@@ -154,6 +154,39 @@ def test_import_keeps_source_status_and_counts_when_repeated(tmp_path: Path) -> 
     assert latest.use_count == 12
 
 
+def test_first_recognition_preserves_scene_and_tag_axes_without_registration(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    database = tmp_path / "aureus.db"
+    store = EmojiStore(database, tmp_path, clock)
+    store.open()
+    image = _png("blue")
+    digest = store.collect(image).digest
+    assert digest
+    scene = "画面被纯蓝色填满，中央没有文字。"
+    tags = EmojiTags(emotion=("平静",), content=("蓝色", "方块"))
+    with pytest.raises(ValueError, match="表情描述过长"):
+        store.register_recognition(digest, tags, description="长" * (MAX_EMOJI_DESCRIPTION + 1))
+    assert store.register_recognition(digest, tags, description=f" {scene} ")
+    assert not store.register_recognition(digest, ("新标签",), description="迟到的结果")
+
+    reopened = EmojiStore(database, tmp_path, clock)
+    reopened.open()
+    assert reopened.read_incoming_catalog_match(digest, exact=True) == (scene, tags)
+    assert reopened.read_incoming_catalog_match(digest, exact=False) is None
+    assert reopened.read_sendable(digest) is None
+    [record] = reopened.browse("中央", 0, 10, "known")
+    assert record.description == scene and record.grouped_tags == tags
+    assert record.tags == ("平静", "蓝色", "方块")
+    assert record.vector_text("emotion") == "平静"
+    assert record.vector_text("content") == "蓝色，方块"
+    assert not record.is_registered and record.review == "unreviewed"
+    assert reopened.update_catalog(digest, is_registered=True)
+    assert reopened.read_incoming_catalog_match(digest, exact=False) == (scene, tags)
+    assert reopened.read_sendable(digest) == image
+
+
 @pytest.mark.parametrize("change", ["ban", "reject", "remove", "description", "tags"])
 def test_automatic_emoji_recognition_preserves_intervening_maintenance(
     tmp_path: Path, change: str
@@ -176,7 +209,7 @@ def test_automatic_emoji_recognition_preserves_intervening_maintenance(
     else:
         assert store.update_catalog(entry.digest, tags=("人工标签",))
 
-    assert not store.register_recognition(entry.digest, ("惊讶",))
+    assert not store.register_recognition(entry.digest, ("惊讶",), description="迟到的画面描述")
     [preserved] = store.browse_page("", 0, 10, removed=change == "remove")[0]
     assert not preserved.is_registered and preserved.collection_count == 1
     assert preserved.description == ("人工描述" if change == "description" else "")

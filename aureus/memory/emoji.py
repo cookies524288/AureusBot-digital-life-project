@@ -159,8 +159,10 @@ class EmojiStore(EmojiVectorStore):
             raise ValueError("最多填写 20 个标签，每个不超过 40 字。")
         return cleaned
 
-    def register_recognition(self, digest: str, tags: EmojiTags | tuple[str, ...]) -> bool:
-        """Save first recognition without granting permission to send (D471)."""
+    def register_recognition(
+        self, digest: str, tags: EmojiTags | tuple[str, ...], *, description: str = ""
+    ) -> bool:
+        """Save the first scene and tags without granting permission to send (D471)."""
         grouped = tags if isinstance(tags, EmojiTags) else EmojiTags(content=tags)
         grouped = self._clean_grouped_tags(grouped)
         if not grouped.content and not grouped.emotion:
@@ -170,7 +172,7 @@ class EmojiStore(EmojiVectorStore):
         if len(grouped.emotion) > MAX_EMOJI_RECOGNITION_TAGS:
             raise ValueError("表情情绪标签数量不可用。")
         tags = (*grouped.emotion, *grouped.content)
-        description = "，".join(tags)
+        description = _clean_description(description) or "，".join(tags)
         with write_transaction(
             self._database_file, operation="memory.emoji.register_recognition"
         ) as connection:
