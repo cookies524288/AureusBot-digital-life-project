@@ -38,6 +38,7 @@ def test_curation_reports_auth_pagination_and_private_fields(tmp_path: Path) -> 
                     [
                         {**private, "reason": "duplicate"},
                         {**private, "reason": "persona"},
+                        {**private, "reason": "stale_review"},
                         {**private, "reason": "未识别的合成文本"},
                     ],
                 ),
@@ -94,7 +95,11 @@ def test_curation_reports_auth_pagination_and_private_fields(tmp_path: Path) -> 
         assert last.json()["next_offset"] is None
         [expression] = last.json()["items"]
         assert expression["kind"] == "expression" and expression["disabled"] == 2
-        assert expression["items"] == [{"outcome": "duplicate"}, {"outcome": "persona"}]
+        assert expression["items"] == [
+            {"outcome": "duplicate"},
+            {"outcome": "persona"},
+            {"outcome": "stale_review"},
+        ]
         for response in (page, last):
             assert all(value not in response.text for value in private.values())
             assert "未识别的合成文本" not in response.text

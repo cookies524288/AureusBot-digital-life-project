@@ -45,7 +45,7 @@ async def apply_identity_edit(
     self: Heartbeat, persist: Callable[[], IdentityEditResult], *, via: str
 ) -> IdentityEditResult:
     """在共享拍锁内串行写身份文件、版本和生效身份（D241）。"""
-    async with self._beat_lock:
+    async with self._beat_lock, self._persona_lock:
         if self._phase is not _Phase.RUNNING or self._stop_requested:
             raise IdentityEditError("心跳已经关闭，设定没有修改。")
 
