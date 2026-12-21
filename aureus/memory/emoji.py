@@ -444,6 +444,59 @@ class EmojiStore(EmojiVectorStore):
             )
         return source_count, asset_count
 
+    def fill_imported_tags(self, records: Iterable[tuple[ImportedEmoji, EmojiTags]]) -> int:
+        """Attach verified MaiBot labels once to the exact, unedited published original.
+
+        The publisher verifies the archived bytes before this transaction. A catalog
+        revision also protects labels that the maintainer explicitly cleared.
+        """
+        written = 0
+        with write_transaction(
+            self._database_file, operation="memory.emoji.fill_imported_tags"
+        ) as connection:
+            for item, tags in records:
+                if (
+                    item.digest is None
+                    or item.is_banned
+                    or (item.source.role, item.source.table) != ("main", "images")
+                ):
+                    continue
+                grouped = self._clean_grouped_tags(tags)
+                flat = (*grouped.emotion, *grouped.content)
+                if not flat:
+                    continue
+                row = connection.execute(
+                    f"""SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets
+                        WHERE digest = ? AND description = ? AND {_VISIBLE}
+                        AND tags = '[]' AND emotion_tags = '[]' AND content_tags = '[]'
+                        AND NOT EXISTS (SELECT 1 FROM emoji_registration_versions v
+                            WHERE v.digest = emoji_assets.digest)
+                        AND EXISTS (SELECT 1 FROM emoji_sources s
+                            WHERE s.digest = emoji_assets.digest AND s.source_key = ?
+                            AND s.original = ?
+                            AND lower(s.original ->> '$.image_type') = 'emoji')""",
+                    (item.digest, item.description.strip(), item.source.encode(), item.original),
+                ).fetchone()
+                if row is None:
+                    continue
+                before = self._record(row, has_file=False)
+                updated = replace(
+                    before, tags=flat, emotion_tags=grouped.emotion, content_tags=grouped.content
+                )
+                connection.execute(
+                    """UPDATE emoji_assets SET tags = ?, emotion_tags = ?, content_tags = ?
+                        WHERE digest = ?""",
+                    (
+                        json.dumps(flat, ensure_ascii=False),
+                        json.dumps(grouped.emotion, ensure_ascii=False),
+                        json.dumps(grouped.content, ensure_ascii=False),
+                        item.digest,
+                    ),
+                )
+                _invalidate_changed_tag_vectors(connection, before, updated)
+                written += 1
+        return written
+
     def upload(
         self,
         data: bytes,

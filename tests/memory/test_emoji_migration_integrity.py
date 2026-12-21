@@ -257,3 +257,96 @@ def test_ambiguous_imported_descriptions_are_not_rewritten(
     assert not store.fill_missing_scene(digest, "新画面。")
     assert store.update_catalog(digest, description="笑了,真好")
     assert not store.needs_scene(digest)
+
+
+def _published_sticker(store: EmojiStore, *, registered: bool) -> ImportedEmoji:
+    data = _png("green")
+    digest = sha256(data).hexdigest()
+    description = "画面是一块纯绿色。"
+    raw = {"image_type": "emoji", "description": description, "is_registered": registered}
+    item = replace(
+        _imported(digest, "1"),
+        description=description,
+        original=json.dumps(raw),
+        is_registered=registered,
+    )
+    assert store.import_records([item]) == (1, 1)
+    assert store.collect(data).digest == digest
+    return item
+
+
+@pytest.mark.parametrize("registered", [False, True])
+def test_repeat_publication_adds_labels_once_without_changing_use_or_permission(
+    tmp_path: Path, registered: bool
+) -> None:
+    store = _store(tmp_path)
+    item = _published_sticker(store, registered=registered)
+    digest = item.digest
+    assert digest
+    if registered:
+        store.record_use(digest)
+        assert store.write_vector(
+            digest, "tag", "content", "space", (1.0,), expected_text=item.description
+        )
+        assert store.write_vector(digest, "image", "", "space", (1.0,))
+    before = store.catalog_entry(f"asset:{digest}")
+    assert before and before.use_count == 3 + int(registered)
+    tags = EmojiTags(emotion=("开心",), content=("绿色", "方块"))
+    assert store.import_records([item]) == (0, 0)
+    assert store.fill_imported_tags([(item, tags), (item, tags)]) == 1
+    assert store.fill_imported_tags([(item, EmojiTags(content=("重复修改",)))]) == 0
+    assert store.catalog_entry(before.entry_key) == replace(
+        before,
+        tags=(*tags.emotion, *tags.content),
+        emotion_tags=tags.emotion,
+        content_tags=tags.content,
+    )
+    assert (store.read_sendable(digest) is not None) == registered
+    assert store.read_incoming_catalog_match(digest, exact=True) == (item.description, tags)
+    if registered:
+        assert store.read_vector(digest, "tag", "content", "space") is None
+        assert store.read_vector(digest, "image", "", "space") == (1.0,)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "source",
+        "original",
+        "description",
+        "partial",
+        "tags",
+        "cleared",
+        "banned",
+        "removed",
+        "rejected",
+    ],
+)
+def test_imported_labels_recheck_source_and_late_catalog_edits(tmp_path: Path, change: str) -> None:
+    store = _store(tmp_path)
+    item = _published_sticker(store, registered=False)
+    digest = item.digest
+    assert digest
+    key = f"asset:{digest}"
+    if change == "source":
+        item = replace(item, source=replace(item.source, instance="different"))
+    elif change == "original":
+        item = replace(item, original='{"image_type":"emoji","description":"other"}')
+    elif change == "description":
+        assert store.update_catalog(digest, description="人工修改")
+    elif change == "partial":
+        assert store.fill_missing_tags(digest, EmojiTags(emotion=("欢喜",)))
+    elif change in {"tags", "cleared"}:
+        assert store.update_catalog(digest, tags=("保留",))
+        if change == "cleared":
+            assert store.update_catalog(digest, tags=())
+    elif change == "banned":
+        assert store.update_catalog(digest, is_banned=True)
+    elif change == "removed":
+        assert store.set_removed([key], True)
+    else:
+        assert store.review_catalog(digest, "rejected")
+    before = store.catalog_entry(key, removed=change == "removed")
+    assert before
+    assert store.fill_imported_tags([(item, EmojiTags(content=("绿色",)))]) == 0
+    assert store.catalog_entry(key, removed=change == "removed") == before
