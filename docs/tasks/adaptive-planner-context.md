@@ -1,6 +1,6 @@
 # Phase 3 · Adaptive planning and protected working memory
 
-Status: Offline acceptance passed on local main. Live observation pending.
+Status: Complete. Offline checks and maintainer acceptance passed.
 
 Design: D345, D414, D429, D432–434, D454, D456, D487–489. Read the [handoff](../handoff.md), [handbook](../handbook/README.md), [roadmap](../08-roadmap.md#L309) and [monitor acceptance](monitor-planner-context.md).
 
@@ -36,4 +36,4 @@ The old implementation could leave 25 originals after summarizing a backlog of 5
 
 Review identified a window change during a multi-call loop. The delegated regression now switches from 32,000 to 2,500 and back while retaining access to the original evidence. The first joint run also caught premature shortening of a requested page when a protected selection was very long. The latest requested page now stays intact if shortening the oversized selection is sufficient. The [navigation activity](../../tests/heartbeat/test_navigation_activity.py) checks cover both current and withdrawn originals. Clear cases assert the exact eligible inputs to the summary and the exact remaining original.
 
-Reviewed runtime 6ef0d81a and packaged console 7d2cf7be. No live model calls or personal data were used. Catalog estimates can differ from deployment limits. Token estimates for text, images and tools can differ from provider usage. The maintainer can check the applied target and actual request after restarting the root launcher.
+Reviewed runtime 6ef0d81a and packaged console 7d2cf7be. No live model calls or personal data were used. Catalog estimates can differ from deployment limits. Token estimates for text, images and tools can differ from provider usage.

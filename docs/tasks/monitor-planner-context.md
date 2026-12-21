@@ -1,6 +1,6 @@
 # Phase 3 · Monitor first read and dispatched working memory
 
-Status: Complete. D77 passed. Live observation pending.
+Status: Complete. Offline checks and maintainer acceptance passed.
 
 Design: D345, D434, D454, D456, D487 and R53 FC33. Read the [handbook](../handbook/README.md), [handoff](../handoff.md) and [roadmap steps 3.208–3.209](../08-roadmap.md#L309).
 
@@ -29,6 +29,6 @@ No new settings. Keep existing redaction, including private offers, dispatch out
 
 The old capacity test expected every selection to disappear at 300 rows. The updated case checks recent whole records, ordering, omitted count, current input and budget. The D432 reminder stays with retained rows. Review requested one final estimate of the assembled request because multiple references could duplicate a restored block. Tests reproduced overflow at limits 35 and 120 and passed after the recheck. A limit of 5 leaves only the question.
 
-The packaged console also passed an isolated Chromium replay with a mocked clipboard. The terminal and copied text each matched the 153-character synthetic projection, including whitespace and markup characters. Later live memory stayed out. The exact transport failure on the maintainer installation remains unverified.
+The packaged console also passed an isolated Chromium replay with a mocked clipboard. The terminal and copied text each matched the 153-character synthetic projection, including whitespace and markup characters. Later live memory stayed out. The automated checks simulated the intermittent transport failure.
 
 The 26-file joint run passed 441 cases. Its one release preflight required a clean checkout. After committing the reviewed changes, all 25 package tests including the preflight passed. All 307 synthetic QQ cases and 494 console tests passed. The independent console rebuild matched 154 files. Local main includes 58f7a2f1, c9c3680e8 and e2415a89. No real model call or personal data was used.
