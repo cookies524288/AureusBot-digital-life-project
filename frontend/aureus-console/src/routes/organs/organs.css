@@ -78,7 +78,6 @@ dialog.organ-dialog.ui-dialog{width:min(760px,calc(100vw - 32px));max-width:calc
 .organ-dialog label{display:grid;gap:var(--space-xs);margin:var(--layout-card-gap) 0}
 .organ-dialog :is(.ui-input,.ui-select){width:100%;min-width:0}
 .organ-editor-section{padding:var(--layout-row-pad-x) 0;border-top:1px solid hsl(var(--border))}
-.organ-editor-section h3{margin:var(--space-2xs) 0 var(--space-sm);font-size:var(--text-body)}
 .organ-binding-list{display:grid;gap:var(--space-xs-plus);padding:0;list-style:none}
 .organ-binding-list li{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-xs);padding:var(--space-xs-plus);border:1px solid hsl(var(--border));border-radius:var(--radius-panel)}
 .organ-binding-list li>span{flex:1;min-width:150px;overflow-wrap:anywhere}

@@ -1164,17 +1164,27 @@ document.querySelector('a[href="/organs?organ=replyer"]').click();
         )
         _evaluate(
             browser,
-            """
-await wait(() => document.querySelector('dialog.organ-dialog[open]') &&
-  text('温度 0.7（模型）') && text('回复上限 384（器官）') && text('模型不存在'), 'routes');
-const input = document.querySelector('dialog input[type=number]');
+            CONTROLS
+            + """
+await wait(() => {
+  const inputs = document.querySelectorAll('dialog.organ-dialog[open] input[type=number]');
+  return inputs.length === 2 && inputs[0].value === '' && inputs[1].value === '384' && text('模型不存在');
+}, 'routes');
+check(!document.querySelector('section[aria-label="路线参数"]') && !text('路线参数') && !text('当前运行的器官'), 'redundant route params removed');
+const input = document.querySelectorAll('dialog input[type=number]')[0];
 for (const value of ['0.2', '0']) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
-await wait(() => text('温度 0（器官）') && button('撤销上次器官修改'), 'coalesced');
+await wait(() => {
+  const undo = button('撤销上次器官修改');
+  return undo && !undo.disabled && document.querySelectorAll('dialog input[type=number]')[0].value === '0';
+}, 'coalesced');
 button('撤销上次器官修改').click();
-await wait(() => text('温度 0.7（模型）') && button('撤销上次器官修改'), 'undo');
+await wait(() => {
+  const undo = button('撤销上次器官修改');
+  return undo && !undo.disabled && document.querySelectorAll('dialog input[type=number]')[0].value === '';
+}, 'undo');
 """,
         )
         route = rig.service.read_models()[1].organs["replyer"]

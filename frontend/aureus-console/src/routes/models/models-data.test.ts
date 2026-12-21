@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { bindOrgan, ModelsConflict, ModelsReadbackError, modelsKey, queueModelsEdit, removeModelEntry, saveModel, saveProvider,
   type Model, type ModelsConfig, type Provider } from './models-data'
 
-import { affectedRoutes, removalMessage, routeParameters } from './route-impact'
+import { affectedRoutes, removalMessage } from './route-impact'
 import { failedChecks } from './probes'
 
 vi.mock('../../lib/auth', () => {
@@ -136,11 +136,4 @@ test('多条路线保持顺序，删除最后一条可用路线时明确影响',
   expect(affectedRoutes(view, ['unused'])).toEqual([])
   expect(removalMessage(view, ['before', 'third', 'second'])).toContain('无可用路线')
   expect(config.organs.fixture.models).toEqual(['before', 'third', 'missing', 'disabled', 'second'])
-})
-
-test('器官的零温度和不发送思考参数优先，继承时使用模型值', () => {
-  const chat = { ...model, extra_params: { reasoning_effort: 'high' }, temperature: 0.7, max_tokens: 100 }
-  expect(routeParameters(base.organs.fixture, chat)).toContain('温度 0.7（模型） · 回复上限 100（模型） · 思考 高（模型）')
-  const explicit = { ...base.organs.fixture, temperature: 0, reasoning_effort: 'default' }
-  expect(routeParameters(explicit, chat)).toContain('温度 0（器官） · 回复上限 100（模型） · 思考 不发送（器官指定）')
 })

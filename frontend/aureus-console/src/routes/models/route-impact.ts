@@ -1,6 +1,6 @@
 import { organLabel } from '../../lib/organ-labels'
-import { bindingState, reasoningLabels } from '../organs/organ-data'
-import type { Model, ModelsView, Organ } from './models-data'
+import { bindingState } from '../organs/organ-data'
+import type { ModelsView } from './models-data'
 
 const reasoningKeys = ['reasoning_effort', 'reasoning', 'thinking', 'thinking_config', 'thinkingConfig']
 
@@ -36,23 +36,4 @@ export function removalMessage(view: BindingView, removed: string[]) {
   const impact = affectedRoutes(view, removed)
   return impact.length ? '将保留失效引用。删除后按顺序剩余的本地路线为 ' +
     impact.map(item => item.label + ' · ' + item.after).join('；') : '未绑定任何器官。'
-}
-
-function parameter(organ: number | null, model: number | null) {
-  if (organ != null) return `${organ}（器官）`
-  return model != null ? `${model}（模型）` : '服务商默认'
-}
-
-function reasoning(organ: Organ, model: Model) {
-  const selected = organ.reasoning_effort
-  if (selected === 'default') return '不发送（器官指定）'
-  if (selected) return (reasoningLabels[selected] ?? selected) + '（器官）'
-  const inherited = model.extra_params.reasoning_effort
-  if (typeof inherited === 'string') return (reasoningLabels[inherited] ?? inherited) + '（模型）'
-  return JSON.stringify(model.extra_params) === JSON.stringify(withoutReasoning(model.extra_params))
-    ? '服务商默认' : '模型自定义参数'
-}
-
-export function routeParameters(organ: Organ, model: Model) {
-  return `温度 ${parameter(organ.temperature, model.temperature)} · 回复上限 ${parameter(organ.max_tokens, model.max_tokens)} · 思考 ${reasoning(organ, model)} · ${model.vision ? '可看图' : '无视觉'}`
 }

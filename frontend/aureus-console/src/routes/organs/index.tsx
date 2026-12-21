@@ -10,7 +10,6 @@ import { queryKeys } from '../../lib/query'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { PromptPreview } from '../prompts/prompt-preview'
 import { EDIT_DELAY } from '../config/runtime-draft'
-import { routeParameters } from '../models/route-impact'
 import { bindOrgan, modelsOptions, queueModelsEdit, sameModelsValue, type ModelsView, type Organ } from '../models/models-data'
 import { allowedEfforts, asOrgan, bindingState, chatOrgan, embeddingOrgan, missingBindings, moveBinding, organConnections, organNames, reasoningLabels, routeStatus } from './organ-data'
 import { FlowBoard } from './flow-board'
@@ -201,16 +200,6 @@ function OrganEditor({ view, dialog, receipt, close, change, reread, preview, to
         </li>
       })}</ol> : <EmptyState compact title={name === 'focus'
         ? '未独立绑定模型时，依次使用 fast_model、utils。' : `${organLabel(name)}未配置模型`} />}
-      {organ.models.length > 0 && <section aria-label="路线参数">
-        <h3>路线参数</h3>
-        {organ.models.map((model, index) => {
-          const entry = view.config.models.find(item => item.name === model)
-          return <p key={model}>{index + 1}. <a href={`/models?model=${encodeURIComponent(model)}`}>{model}</a>
-            {' · '}{bindingState(view, name, model) || (entry?.kind === 'llm' ? routeParameters(organ, entry) : '本地可用')}
-          </p>
-        })}
-        {view.applied_vision_organs && chatOrgan(name) && <p>当前运行的器官{view.applied_vision_organs.includes(name) ? '支持' : '不支持'}视觉。</p>}
-      </section>}
       <BindingPicker view={view} name={name} organ={organ} disabled={blocked}
         choose={model => change(current => ({ ...current, models: [...current.models, model] }))} />
       <Button type="button" disabled={blocked || !organ.models.length} onClick={() => change(current => ({ ...current, models: [] }))}>清空模型</Button>

@@ -163,7 +163,7 @@ The [text learning workflow](../../frontend/aureus-console/src/routes/learning/o
 
 ### Model diagnostics
 
-Follow [route impact](../../frontend/aureus-console/src/routes/models/route-impact.ts) from `/models?model=…` to `/organs?organ=…`. Compare model parameters with route overrides and applied runtime state. GET `/api/models` reports `probe_capabilities` from the saved configuration. The applied indicators include `applied_vision_organs`, `local_expression_embedding`, `language_curation_enabled` and `expression_rerank_enabled`. Missing runtime evidence is unknown. The body editor also checks the read-only running `roleplay_mode` flag from GET `/api/config`.
+Follow [route impact](../../frontend/aureus-console/src/routes/models/route-impact.ts) from `/models?model=…` to `/organs?organ=…`. GET `/api/models` reports `probe_capabilities` from the saved configuration. The applied indicators include `applied_vision_organs`, `local_expression_embedding`, `language_curation_enabled` and `expression_rerank_enabled`. Missing runtime evidence is unknown. The body editor also checks the read-only running `roleplay_mode` flag from GET `/api/config`.
 
 [ProbePlan](../../frontend/aureus-console/src/routes/models/probes.tsx) shows planned steps when the model name is expanded. The fee notice remains visible in the header. Running tests show progress, pause and retry actions separately. A provider reachability result only describes the address. The [probe endpoint](../../aureus/web/config_api.py) accepts a full legacy request or one capability with the expected provider and model. A changed target returns 409. A missing capability in the plan returns 422. Review usage before retrying an unacknowledged request.
 

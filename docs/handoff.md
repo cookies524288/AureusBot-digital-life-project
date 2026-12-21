@@ -20,6 +20,7 @@
 
 ## Pending maintainer observations
 
+- Organs drawer cleanup (local commit awaiting push and restart): after restarting root `Aureus.exe`, open the 器官 page and any organ configuration drawer (such as `PLANNER`) to verify the redundant `路线参数` section and `当前运行的器官支持/不支持视觉。` line are removed, while ordered model bindings, add/clear buttons, and parameter inputs continue working normally.
 - `reply_segments.py` split fix (local commit awaiting push and restart): after restarting root `Aureus.exe`, observe replies containing `(///`, `（///`, unclosed quotes/brackets/backticks, URLs followed by `///` or closing `)`/`]`, and leading kaomoji like `>_<///` split cleanly without leaking raw `///`, while blushing kaomoji `(///▽///)`, code blocks, blockquotes, and balanced containers keep `///` intact.
 - D479 typo refinement: after restarting root `Aureus.exe`, verify >25-char QQ replies leave any typo uncorrected, recall-mode typo corrections wait an extra pre-recall delay after recall before resending, and the two new fields appear under 设置 → 聊天与回复 → 错别字与纠错.
 - [Round 6](cross-system-tracker.md#maintainer-observation) covers gradual interest, fatigue, negative surprises, reminders, competing foreground events, private sharing and selected source invalidation.

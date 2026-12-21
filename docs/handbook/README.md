@@ -23,7 +23,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Locate a setting and inspect saved versus active state | [Settings](frontend.md#settings-by-scenario) · [Authorization](frontend.md#authorization-and-reset) | `scenarioFor`, `searchDestinations`, `runtimeEditor`, `FieldHelp`, `setting-help`, `StructuredEditor`, `TimeZoneControl`, `planningControl`, `QzoneSettingsRows`, `TypoCorrection` |
 | Interpret silence and monthly capacity | [Quota and feedback](frontend.md#quota-and-feedback) · [HTTP](http.md) | `BodyTopic`, `energySummary`, `daily_quota`, `optional_ceiling`, `month_remaining`, `runaway_guard_enabled` |
 | Check retrieval, learning and profile changes | [Memory and learning](frontend.md#memory-and-learning) | `memoryControl`, `memorySelection`, `recallMode`, `useTextLearning`, `expected_locks` |
-| Trace model effects, cost and probe steps | [Model diagnostics](frontend.md#model-diagnostics) | `affectedRoutes`, `routeParameters`, `ProbePlan`, `model_probe_capabilities` |
+| Trace model effects, cost and probe steps | [Model diagnostics](frontend.md#model-diagnostics) | `affectedRoutes`, `ProbePlan`, `model_probe_capabilities` |
 | Distinguish prompt examples and plugin access | [Templates and plugins](frontend.md#templates-and-plugins) | `PromptScene.note`, `meme_command_enabled`, `/prompts`, `/plugins` |
 | Trace the last dispatched Planner request | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `DispatchRecorder`, `RequestOrigin`, `request_source`, `request_started_at`, `request_status` |
 | Check maintenance pause and acknowledge an abnormal exit | [Console](frontend.md#pages-and-routing) · [HTTP](http.md) | `maintenance_paused`, `RecoveryNotice`, `useLastCrash`, `acknowledgeCrash` |
