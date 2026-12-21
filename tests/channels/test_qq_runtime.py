@@ -97,6 +97,15 @@ def assert_quoted_text(reply: dict[str, Any], message_id: int) -> None:
     assert text["type"] == "text" and text["data"]["text"]
 
 
+def assert_plain_text(reply: dict[str, Any]) -> None:
+    """An adjacent private reply stays unquoted despite the replay clock's five-minute offset."""
+    assert reply["message_type"] == "private" and "group_id" not in reply
+    [part] = reply["message"]
+    assert part["type"] == "text"
+    text = part["data"]["text"]
+    assert isinstance(text, str) and text.strip()
+
+
 def inbox_rows(paths: AureusPaths, *expected: ConversationKey) -> list[InboxMessage]:
     """核对完整会话集合，并按收件箱序号还原各会话收发顺序。"""
     inbox = InboxStore(paths.database_file, ManualClock(REPLAY_START))
@@ -464,7 +473,7 @@ action_timeout_seconds = 0.4
             assert first["group_id"] == second_reply["group_id"] == str(GROUP)
             assert private["message_type"] == "private"
             assert private["user_id"] == "2100" and "group_id" not in private
-            assert_quoted_text(private, 103)
+            assert_plain_text(private)
 
             await remote.close()
             remote = await fake.connections.get()
@@ -516,7 +525,7 @@ action_timeout_seconds = 0.4
             await fake.send(remote, **event(108, 2400, "重启后用户私聊"))
             restarted = await fake.messages.get()
             assert restarted["user_id"] == "2400"
-            assert_quoted_text(restarted, 108)
+            assert_plain_text(restarted)
             history = (await web.get("/api/history")).json()
             assert not any(item["who"] == "user" for item in history)
             thread = await web.get(
@@ -645,10 +654,7 @@ token_key = "{TOKEN_ENV}"
             reply = await fake.messages.get()
             assert reply == {
                 "message_type": "private",
-                "message": [
-                    {"type": "reply", "data": {"id": "112"}},
-                    {"type": "text", "data": {"text": "收到。"}},
-                ],
+                "message": [{"type": "text", "data": {"text": "收到。"}}],
                 "user_id": "2200",
             }
 

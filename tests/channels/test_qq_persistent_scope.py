@@ -18,6 +18,7 @@ from tests.channels.test_qq_runtime import (
     GROUP,
     IDENTITY,
     FakeOneBot,
+    assert_plain_text,
     assert_quoted_text,
     available_port,
     event,
@@ -117,7 +118,10 @@ async def test_deployment_scope_cli_then_windows_launcher(tmp_path: Path) -> Non
             text = "允许的消息" if group is None else mention_bot("允许的消息")
             await fake.send(remote, **event(base + offset, 2100, text, group=group))
             reply = await fake.messages.get()
-            assert_quoted_text(reply, base + offset)
+            if group is None:
+                assert_plain_text(reply)
+            else:
+                assert_quoted_text(reply, base + offset)
             assert reply.get("group_id") == (str(group) if group else None)
             assert reply.get("user_id") == (None if group else "2100")
         return remote

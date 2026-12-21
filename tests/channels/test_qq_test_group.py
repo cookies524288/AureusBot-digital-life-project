@@ -28,6 +28,7 @@ from tests.channels.test_qq_runtime import (
     GROUP,
     IDENTITY,
     FakeOneBot,
+    assert_plain_text,
     assert_quoted_text,
     event,
     inbox_rows,
@@ -205,7 +206,7 @@ async def test_cli_scope_lasts_one_process(tmp_path: Path) -> None:
             await fake.send(remote, **event(23, 2100, mention_bot("重新启动后的私聊")))
             reply = await fake.messages.get()
             assert reply["user_id"] == "2100" and "group_id" not in reply
-            assert_quoted_text(reply, 23)
+            assert_plain_text(reply)
             await fake.send(
                 remote,
                 **event(24, 2100, mention_bot("其他群"), group=GROUP + 1),
