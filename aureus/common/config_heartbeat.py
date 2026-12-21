@@ -662,7 +662,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         float,
         meta_field(
             "自动引用时间阈值（秒）",
-            "目标达到此年龄时引用，范围 0–86400；默认 120，0 仅关闭时间条件。",
+            "QQ 群聊中，目标消息发出这么多秒后自动引用。范围 0–86400，默认 120。"
+            "设为 0 仅关闭时间判断。QQ 私聊不按时间自动引用。",
             "heartbeat",
             order=275,
         ),

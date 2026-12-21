@@ -613,9 +613,10 @@ TRANSLATIONS: dict[str, str] = {
         "target; range 1–100, default 8."
     ),
     "自动引用时间阈值（秒）": "Automatic-quote age threshold (seconds)",
-    "目标达到此年龄时引用，范围 0–86400；默认 120，0 仅关闭时间条件。": (
-        "Quote when the target reaches this age; range 0–86400, default 120. Set to 0 to disable "
-        "only the time condition."
+    "QQ 群聊中，目标消息发出这么多秒后自动引用。范围 0–86400，默认 120。"
+    "设为 0 仅关闭时间判断。QQ 私聊不按时间自动引用。": (
+        "In QQ groups, quote a message after this many seconds. Range 0–86400, default 120. "
+        "Set to 0 to disable only the time condition. Private QQ chats ignore message age."
     ),
     "分段打字速度倍率": "Segment typing-speed multiplier",
     "仅在分段打字延迟启用时生效。1 保持原速，2 表示用时减半。保存后重启生效。": (

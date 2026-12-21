@@ -194,6 +194,7 @@ class ConversationDelivery:
             plan.quote_mode,
             distance,
             can_quote=job.can_quote,
+            conversation=job.history_route,
             enabled=self._config.quote_auto_enabled,
             threshold=self._config.quote_distance_threshold,
             max_age=self._config.quote_max_age_seconds,

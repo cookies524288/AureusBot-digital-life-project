@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Literal
 
 from aureus.heartbeat.inbox_projection import effective_message_time, inbox_message_to_record
-from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.timeline import ActorType, TimelineRecord
 
@@ -133,6 +133,7 @@ def should_quote(
     distance: QuoteDistance,
     *,
     can_quote: bool,
+    conversation: ConversationKey | None = None,
     enabled: bool = True,
     threshold: int = 8,
     max_age: float = 120.0,
@@ -142,6 +143,9 @@ def should_quote(
         return False
     if mode == "always":
         return True
+    # A slow reply to an adjacent private message needs no visual quote.
+    if conversation and conversation.platform == "qq" and conversation.kind == "private":
+        max_age = 0
     return enabled and (
         distance.distance is None
         or distance.distance >= threshold

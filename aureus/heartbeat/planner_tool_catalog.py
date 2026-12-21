@@ -652,7 +652,8 @@ def planner_tools(
             Field(
                 default="auto",
                 description=(
-                    "只影响首段引用，不改变回复对象。auto 按消息距离、年龄或是否超出窗口决定；"
+                    "只影响首段引用，不改变回复对象。auto 按消息距离和窗口位置决定，"
+                    "群聊还考虑经过的时间。"
                     "always 要求引用；never 不引用。"
                 ),
             ),

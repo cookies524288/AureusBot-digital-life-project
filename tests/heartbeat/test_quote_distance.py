@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from aureus.common import HeartbeatConfig
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.quote_distance import (
     QuoteDistance,
     QuoteMode,
@@ -61,6 +62,17 @@ def test_zero_age_threshold_disables_age_only() -> None:
     assert not should_quote("auto", QuoteDistance(0, 900, 1), can_quote=True, max_age=0)
     assert should_quote("auto", QuoteDistance(1, None, 2), can_quote=True, threshold=1, max_age=0)
     assert should_quote("auto", QuoteDistance(None, None, 0), can_quote=True, max_age=0)
+
+
+@pytest.mark.parametrize(("newer", "expected"), [(1, False), (2, True), (None, True)])
+def test_private_qq_auto_keeps_configured_distance_and_missing_target(
+    newer: int | None, expected: bool
+) -> None:
+    key = ConversationKey("qq", "bot", "private", "person")
+    distance = QuoteDistance(newer, 900, 3)
+    assert should_quote("auto", distance, can_quote=True, conversation=key, threshold=2) is expected
+    other = ConversationKey("web", "bot", "private", "person")
+    assert should_quote("auto", distance, can_quote=True, conversation=other, threshold=2)
 
 
 @pytest.mark.parametrize("mode", ["never", "always", "auto"])
