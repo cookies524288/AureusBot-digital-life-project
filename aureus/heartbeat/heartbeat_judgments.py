@@ -267,6 +267,7 @@ def _mood_outcomes(
             at=record.outcome_at,
             succeeded=record.outcome is Outcome.SUCCESS,
             category=record.category,
+            feedback_id=record.id,
         )
         for record in records
         if record.outcome_at is not None

@@ -6,9 +6,10 @@ from datetime import timedelta
 import pytest
 
 from aureus.common import BodyConfig, HormonesConfig, MoodConfig
-from aureus.feedback import Outcome
+from aureus.feedback import COMMITMENT_KEPT, Outcome
 from aureus.heartbeat.events import EVENT_HORMONE_TRIGGERED, EVENT_MOOD_CAUTION_CHANGED
-from aureus.hormones import HormoneKind, HormoneTrigger
+from aureus.heartbeat.feedback_hormones import FeedbackHormones
+from aureus.hormones import HormoneKind, Hormones, HormoneTrigger
 from aureus.organs import CallAttempt
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat import test_mood_flow
@@ -195,3 +196,49 @@ async def test_observation_does_not_change_caution_and_mixed_inputs_survive_rest
     disabled, _ = mood_env.build(mood_enabled=False)
     assert await disabled.heartbeat._async_read_mood(None, viewer_is_user=True) is None
     assert len(disabled.records(EVENT_MOOD_CAUTION_CHANGED)) == 1
+
+
+@pytest.mark.parametrize(
+    ("expected", "count", "delta"), [(0.5, 1, -0.20), (0.2, 1, -0.15), (0.5, 2, -0.40)]
+)
+async def test_one_miss_one_cap(
+    mood_env: test_mood_flow.Env, expected: float, count: int, delta: float
+) -> None:
+    rig, mood = mood_env.build()
+    assert mood is not None and mood_env.feedback is not None
+    await rig.heartbeat._record_triggers([_trigger(0.18)])
+    sink = FeedbackHormones(rig.heartbeat._hormones, mood, rig.timeline, mood_env.clock)
+    for _ in range(count):
+        source = rig.timeline.append("synthetic_task", "task", ActorType.ME)
+        key = mood_env.feedback.record_expectation(COMMITMENT_KEPT, expected, source.id)
+        await sink.record_async(mood_env.feedback.record_outcome(key, Outcome.FAILURE))
+    reading = await rig.heartbeat._async_read_mood(None, viewer_is_user=True)
+    assert reading is not None
+    assert reading.valence == pytest.approx(-0.09 + delta)
+    assert reading.cautious == (count == 2)
+    await rig.heartbeat.shut_down()
+    mood_env.clock.advance(HALF_LIFE)
+    resumed, _ = mood_env.build()
+    half = await resumed.heartbeat._async_read_mood(None, viewer_is_user=True)
+    assert half is not None
+    assert half.valence == pytest.approx((-0.09 + delta) / 2)
+    assert half.cautious == reading.cautious
+
+
+async def test_disabled_hurt_keeps_outcome(mood_env: test_mood_flow.Env) -> None:
+    rig, mood = mood_env.build()
+    assert mood is not None and mood_env.feedback is not None
+    for enabled in (True, False):
+        hormones = Hormones(HormonesConfig(hurt_enabled=enabled))
+        sink = FeedbackHormones(hormones, mood, rig.timeline, mood_env.clock)
+        source = rig.timeline.append("synthetic_task", "task", ActorType.ME)
+        key = mood_env.feedback.record_expectation(COMMITMENT_KEPT, 0.5, source.id)
+        await sink.record_async(mood_env.feedback.record_outcome(key, Outcome.FAILURE))
+        assert bool(hormones.level(HormoneKind.HURT, mood_env.clock.now())) == enabled
+        if enabled:
+            mood_env.clock.advance(HALF_LIFE)
+    reading = await rig.heartbeat._async_read_mood(None, viewer_is_user=True)
+    assert reading is not None and reading.valence == pytest.approx(-0.20 / 2 - 0.10)
+    await rig.heartbeat.shut_down()
+    resumed, _ = mood_env.build()
+    assert await resumed.heartbeat._async_read_mood(None, viewer_is_user=True) == reading

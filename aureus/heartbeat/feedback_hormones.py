@@ -33,6 +33,7 @@ class FeedbackHormones:
             trigger
             for trigger in make_triggers_from_feedback(
                 expected=feedback.expected,
+                feedback_id=feedback.id,
                 succeeded=feedback.outcome is Outcome.SUCCESS,
                 source_record_id=feedback.source_id,
                 source_visibility=VisibilityScope.PRIVATE,
@@ -51,7 +52,6 @@ class FeedbackHormones:
                 visibility=VisibilityScope.PRIVATE,
                 metadata={
                     **trigger.to_metadata(),
-                    "feedback_id": feedback.id,
                     "feedback_category": feedback.category,
                 },
             )
