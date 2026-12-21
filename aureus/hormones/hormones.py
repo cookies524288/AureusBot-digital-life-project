@@ -5,11 +5,11 @@
 
 import math
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from aureus.common import EmpathyConfig, HormonesConfig
 from aureus.common.clock import ensure_aware
@@ -74,6 +74,8 @@ class HormoneTrigger:
     # Only new empathy evidence identifies the store of the original message (D360).
     source_kind: FocusSourceKind | None = None
     feedback_id: int | None = None
+    # D476: legacy or undirected events remain salient without adding affect.
+    surprise_direction: Literal[-1, 0, 1] = 0
 
     @property
     def is_empathy(self) -> bool:
@@ -89,6 +91,8 @@ class HormoneTrigger:
                 extra["source_kind"] = self.source_kind
         if self.feedback_id is not None:
             extra["feedback_id"] = self.feedback_id
+        if self.surprise_direction:
+            extra["surprise_direction"] = self.surprise_direction
         return {
             **extra,
             "kind": self.kind.value,
@@ -133,6 +137,13 @@ class HormoneTrigger:
             isinstance(feedback_id, bool) or not isinstance(feedback_id, int) or feedback_id <= 0
         ):
             return None
+        direction = metadata.get("surprise_direction")
+        if (
+            kind is not HormoneKind.SURPRISE
+            or type(direction) is not int
+            or direction not in (-1, 1)
+        ):
+            direction = 0
         empathy_for = metadata.get("empathy_for")
         source_kind = metadata.get("source_kind")
         if source_kind not in (None, "timeline", "inbox"):
@@ -162,6 +173,7 @@ class HormoneTrigger:
             empathy_affinity=None if affinity is None else float(affinity),
             source_kind=cast(FocusSourceKind | None, source_kind),
             feedback_id=feedback_id,
+            surprise_direction=cast(Literal[-1, 0, 1], direction),
         )
 
 
@@ -363,6 +375,7 @@ def make_triggers_from_feedback(
             source_record_id=source_record_id,
             source_visibility=source_visibility,
             feedback_id=feedback_id,
+            surprise_direction=(1 if better else -1) if kind is HormoneKind.SURPRISE else 0,
         )
         for kind, amount, reason in specs
     ]
@@ -415,11 +428,25 @@ def level_at(
     Returns:
         浓度 [0, 1]，这种激素被关掉时是 0。
     """
+    total = 0.0
+    for _, rise in decayed_triggers(triggers, kind, now, config, person_id, exclude_empathy):
+        total += rise
+    return min(1.0, total)
+
+
+def decayed_triggers(
+    triggers: Iterable[HormoneTrigger],
+    kind: HormoneKind,
+    now: datetime,
+    config: HormonesConfig,
+    person_id: int | None = None,
+    exclude_empathy: bool = False,
+) -> Iterator[tuple[HormoneTrigger, float]]:
+    """Project each original event before combining magnitudes or signed effects."""
     if not kind_enabled(kind, config):
-        return 0.0
+        return
     half_life_seconds = half_life_seconds_of(kind, config)
     decay_rate = math.log(2) / half_life_seconds
-    total = 0.0
     for trigger in triggers:
         if trigger.kind != kind:
             continue
@@ -431,6 +458,4 @@ def level_at(
             # 触发时刻在 now 之后，不算。不假设触发已经排好序：重启时从时间线读回来的顺序不保证。
             continue
         elapsed_seconds = (now - trigger.triggered_at).total_seconds()
-        decayed = trigger.rise * math.exp(-decay_rate * elapsed_seconds)
-        total += decayed
-    return min(1.0, total)
+        yield trigger, trigger.rise * math.exp(-decay_rate * elapsed_seconds)
