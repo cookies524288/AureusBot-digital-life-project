@@ -240,8 +240,16 @@ class ImageDescriptionWorker:
         describe: ImageDescriber | None,
         deferred: Sequence[DeferredImage],
     ) -> None:
+        attempted_scenes: set[str] = set()
         await self._run(
-            conversation, visibility, round_id, records, source_by_id, describe, deferred
+            conversation,
+            visibility,
+            round_id,
+            records,
+            source_by_id,
+            describe,
+            deferred,
+            attempted_scenes,
         )
         while self._task is asyncio.current_task() and (self._pending or self._window):
             current = min(
@@ -260,7 +268,14 @@ class ImageDescriptionWorker:
             self._started_at = timing_now()
             # Reload queued sources from the inbox so withdrawal and note checks still apply.
             await self._run(
-                conversation, current.visibility, current.round_id, window, {}, describe, batch
+                conversation,
+                current.visibility,
+                current.round_id,
+                window,
+                {},
+                describe,
+                batch,
+                attempted_scenes,
             )
 
     async def _current(
@@ -274,12 +289,18 @@ class ImageDescriptionWorker:
         if not self._active(task) or stored is None:
             return False
         original, attachment, note = stored
+        if (
+            item.scene_target
+            and item.robot_sender
+            and item.robot_sender(original.channel, original.sender_id)
+        ):
+            return False
         return (
             original.route == item.source.route
             and original.sender_id == item.source.sender_id
             and original.visibility is item.source.visibility
             and attachment == item.source.attachments[item.position]
-            and note is None
+            and note == item.existing_note
         )
 
     async def _persist(
@@ -304,6 +325,7 @@ class ImageDescriptionWorker:
         source_by_id: dict[int, Perception],
         describe: ImageDescriber | None,
         deferred: Sequence[DeferredImage],
+        attempted_scenes: set[str],
     ) -> None:
         task = asyncio.current_task()
         assert task is not None
@@ -325,6 +347,8 @@ class ImageDescriptionWorker:
             position: int,
             recognize: Callable[[], Awaitable[InboxImageNote | None]],
             digest: str | None = None,
+            *,
+            persist: bool = True,
         ) -> None:
             nonlocal attempts, reason
             attempts += 1
@@ -338,6 +362,8 @@ class ImageDescriptionWorker:
                 if not self._active(task):
                     return
                 if note is not None:
+                    if not persist:
+                        return
                     saved = await self._persist(task, identifier, source, position, note)
                     if saved or not self._active(task):
                         return
@@ -360,6 +386,11 @@ class ImageDescriptionWorker:
                 current = partial(self._current, task, conversation, item)
                 if not await current():
                     continue
+                if item.scene_target:
+                    _, digest = item.scene_target
+                    if digest in attempted_scenes or sha256(item.data).hexdigest() != digest:
+                        continue
+                    attempted_scenes.add(digest)
                 # An earlier item may have recognized these bytes while this turn was queued.
                 if item.registration:
                     catalog, digest = item.registration
@@ -380,6 +411,7 @@ class ImageDescriptionWorker:
                         item.source,
                         item.position,
                         partial(item.recognize, current),
+                        persist=item.scene_target is None,
                     )
             async for identifier, source, attachment, position in self._candidates(
                 conversation, visibility, records, source_by_id

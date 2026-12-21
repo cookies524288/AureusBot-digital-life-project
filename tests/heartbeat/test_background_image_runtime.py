@@ -38,7 +38,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxS
 from aureus.heartbeat.main_loop import SHUTDOWN_REQUESTED
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
-from aureus.memory import EmojiStore
+from aureus.memory import EmojiStore, EmojiTags
 from aureus.organs import CallPurpose, OrganBus, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import (
@@ -193,22 +193,26 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("attachment", "describe", "index", "size"),
+    ("attachment", "describe", "index", "size", "collect"),
     [
-        (MediaReference("image", "picture"), True, False, (4, 4)),
-        (MediaReference("image", "picture"), False, True, (4, 4)),
-        (MediaReference("image", "picture"), False, False, (4, 4)),
-        (MediaReference("image", "picture", is_emoji=True), False, False, (4, 4)),
-        (MediaReference("file", "picture", name="photo.png"), True, False, (4, 4)),
-        (MediaReference("file", "picture", name="photo.png"), False, False, (4, 4)),
-        (MediaReference("image", "picture"), True, False, (2160, 3840)),
-        (MediaReference("file", "picture", name="photo.png"), True, False, (2160, 3840)),
+        (MediaReference("image", "picture"), True, False, (4, 4), False),
+        (MediaReference("image", "picture"), False, True, (4, 4), False),
+        (MediaReference("image", "picture"), False, False, (4, 4), False),
+        (MediaReference("image", "picture", is_emoji=True), False, False, (4, 4), False),
+        (MediaReference("image", "picture", is_emoji=True), False, False, (4, 4), True),
+        (MediaReference("image", "legacy", is_emoji=True), False, False, (4, 4), False),
+        (MediaReference("file", "picture", name="photo.png"), True, False, (4, 4), False),
+        (MediaReference("file", "picture", name="photo.png"), False, False, (4, 4), False),
+        (MediaReference("image", "picture"), True, False, (2160, 3840), False),
+        (MediaReference("file", "picture", name="photo.png"), True, False, (2160, 3840), False),
     ],
     ids=[
         "slow-vlm",
         "only-index",
         "no-image-work",
         "unknown-emoji",
+        "collected-emoji",
+        "legacy-emoji",
         "image-file",
         "disabled-image-file",
         "4k-image",
@@ -216,7 +220,12 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
     ],
 )
 async def test_background_work_is_independent_of_text_delivery(
-    tmp_path: Path, attachment: MediaReference, describe: bool, index: bool, size: tuple[int, int]
+    tmp_path: Path,
+    attachment: MediaReference,
+    describe: bool,
+    index: bool,
+    size: tuple[int, int],
+    collect: bool,
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     path = tmp_path / "synthetic.db"
@@ -226,8 +235,19 @@ async def test_background_work_is_independent_of_text_delivery(
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     started, release = asyncio.Event(), asyncio.Event()
     expect_vlm = describe or attachment.is_emoji
-    description = "开心，挥手" if attachment.is_emoji else "紫色方块上有蓝色三角形"
+    description = (
+        "橘猫举起左爪，旁边写着早上好。" if attachment.is_emoji else "紫色方块上有蓝色三角形"
+    )
     payload = image_bytes("purple", size=size)
+    catalog = EmojiStore(path, tmp_path / "memory", clock) if attachment.is_emoji else None
+    existing = None
+    tags = EmojiTags(("开心",), ("挥手",))
+    if catalog is not None:
+        catalog.open()
+        if attachment.file_id == "legacy":
+            digest = catalog.collect(payload).digest
+            assert digest and catalog.register_recognition(digest, tags)
+            existing = InboxImageNote("emoji_catalog", digest, exact_emoji=True)
 
     class GatedOrgans(Organs):
         async def call(self, request: OrganRequest) -> OrganResponse:
@@ -238,7 +258,11 @@ async def test_background_work_is_independent_of_text_delivery(
                 await release.wait()
                 if attachment.is_emoji:
                     assert request.context["task"] == "emoji_grouped_tags"
-                    return OrganResponse("vlm", '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
+                    return OrganResponse(
+                        "vlm",
+                        f'{{"description":"{description}",'
+                        '"emotion_tags":["开心"],"content_tags":["挥手"]}',
+                    )
                 return OrganResponse("vlm", description)
             if request.organ_id == "image_embedding":
                 self.requests.append(request)
@@ -258,7 +282,12 @@ async def test_background_work_is_independent_of_text_delivery(
         timeline=timeline,
         organs=organs,
         identity=Identity.model_validate(_IDENTITY),
-        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        config=HeartbeatConfig(
+            message_debounce_mode="off",
+            split_reply_enabled=False,
+            qq_emoji_collection_enabled=collect,
+        ),
+        emoji_store=catalog,
         indexing=IndexingConfig(auto_build_enabled=False),
         vision=VisionConfig(enabled=False, background_descriptions=describe, image_max_side=768),
         permissions=PermissionChecker(stop),
@@ -345,16 +374,30 @@ async def test_background_work_is_independent_of_text_delivery(
                 )
                 assert not timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
             snapshot = store.get_visible_attachment(key, identifier, 0)
-            assert snapshot and snapshot[2] is None
+            assert snapshot and snapshot[2] == existing
+            if existing:
+                for role in ("plan", "reply"):
+                    [request] = [req for req in organs.requests if req.context.get("task") == role]
+                    assert "【表情包】开心，挥手" in dialogue_text(request)
+                    assert description not in dialogue_text(request)
             release.set()
             await heart._wait_for_background_images()
             await heart.flush_channel_records()
             saved = InboxStore(path, clock).get_visible_attachment(key, identifier, 0)
             expected = InboxImageNote("vlm", description) if expect_vlm else None
+            if catalog is not None:
+                if collect or existing:
+                    [entry] = catalog.browse("", 0, 10)
+                    assert entry.digest and entry.description == description
+                    assert entry.grouped_tags == tags and entry.collection_count == 1
+                    assert not catalog.allows_send(entry.digest)
+                    expected = InboxImageNote("emoji_catalog", entry.digest, exact_emoji=True)
+                else:
+                    assert not catalog.browse("", 0, 10)
             assert saved and saved[2] == expected
             assert len(image_index.browse(None, 10)) == int(index)
             inspect_file = attachment.kind == "file"
-            assert reads == (["picture"] if expect_vlm or index or inspect_file else [])
+            assert reads == ([attachment.file_id] if expect_vlm or index or inspect_file else [])
             assert [req.organ_id for req in organs.requests].count("vlm") == int(expect_vlm)
             if not expect_vlm:
                 assert not timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
@@ -381,8 +424,9 @@ async def test_background_work_is_independent_of_text_delivery(
                     if request.context.get("task") in ("plan", "reply")
                 ]
                 assert {request.context["task"] for request in text_calls} == {"plan", "reply"}
+                visible = f"【表情包】{description}" if attachment.is_emoji else description
                 assert all(
-                    not request.vision_images and description in dialogue_text(request)
+                    not request.vision_images and visible in dialogue_text(request)
                     for request in text_calls
                 )
                 assert len(sent) == 2

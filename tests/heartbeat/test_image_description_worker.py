@@ -18,7 +18,7 @@ from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.round_trace import CURRENT_TRACE, BackgroundImageTrace
-from aureus.memory import EmojiStore
+from aureus.memory import EmojiStore, EmojiTags
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_vision_selection import image_bytes
@@ -297,6 +297,128 @@ async def test_emoji_collection_reuses_first_recognition_and_drains_next_round(
     assert visible.content.count("【表情包】开心，挥手") == 2
     catalog.set_status(sha256(red).hexdigest(), is_registered=True, is_banned=True)
     assert await media.cached_descriptions([pair], KEY) == [pair]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "duplicate",
+        "legacy-reply",
+        "vlm-off",
+        "robot",
+        "wrong-bytes",
+        "edited-before",
+        "edited-during",
+        "marked-during",
+        "withdrawn",
+        "banned",
+        "replaced-note",
+        "cancelled",
+    ],
+)
+async def test_exact_sticker_scene_requires_current_message_and_unchanged_catalog(
+    tmp_path: Path, scenario: str
+) -> None:
+    clock = ManualClock(NOW)
+    store = InboxStore(tmp_path / "inbox.db", clock)
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    catalog.open()
+    image = image_bytes("red", size=(4, 4))
+    digest = catalog.collect(image).digest
+    tags = EmojiTags(("惊讶",), ("猫",))
+    assert digest and catalog.register_recognition(digest, tags)
+    [before] = catalog.browse("", 0, 1)
+    started, release = asyncio.Event(), asyncio.Event()
+    robot = scenario == "robot"
+    calls: list[bytes | None] = []
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return image, "image/png"
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        calls.append(request.media_bytes)
+        started.set()
+        with suppress(asyncio.CancelledError):
+            await release.wait()
+        response = '{"emotion_tags":["意外"],"content_tags":["橘猫"]}'
+        if scenario != "legacy-reply":
+            response = '{"description":"橘猫瞪大眼，嘴巴张开。",' + response[1:]
+        return OrganResponse("vlm", response)
+
+    media = InboxMedia(
+        call,
+        catalog,
+        store,
+        image_matcher=EmojiImageMatcher(catalog, call, HeartbeatConfig(), lambda: ()),
+        robot_sender=lambda *_: robot,
+    )
+    if scenario != "vlm-off":
+        media.available = frozenset({"vlm"})
+    media.read = read
+    worker = ImageDescriptionWorker(store, read, describe=None)
+
+    async def enqueue(number: int) -> TimelineRecord:
+        source = _source(str(number), emoji=True)
+        message = store.add(source)
+        assert message
+        record = inbox_message_to_record(message)
+        deferred: list[DeferredImage] = []
+        [shown] = await media.enrich(
+            [record], [source], ModelPreference.PREFERRED, deferred=deferred
+        )
+        assert "【表情包】惊讶，猫" in shown.content
+        assert len(deferred) == int(scenario not in {"robot", "vlm-off"})
+        snapshot = store.get_visible_image(KEY, message.id, 0)
+        assert snapshot and snapshot[2] == InboxImageNote("emoji_catalog", digest, exact_emoji=True)
+        if scenario == "wrong-bytes":
+            deferred[0] = replace(deferred[0], data=image_bytes("blue", size=(4, 4)))
+        if scenario == "edited-before":
+            assert catalog.update_catalog(digest, description="人工说明")
+        worker.start(KEY, source.visibility, number, (), [record], [source], deferred=deferred)
+        return record
+
+    skip = scenario in {"robot", "vlm-off", "edited-before", "wrong-bytes"}
+    try:
+        async with asyncio.timeout(5):
+            first = await enqueue(1)
+            if not skip:
+                await started.wait()
+                if scenario in {"duplicate", "legacy-reply"}:
+                    await enqueue(2)
+                elif scenario == "withdrawn":
+                    store.mark_recalled(KEY, "1")
+                elif scenario == "marked-during":
+                    robot = True
+                elif scenario == "edited-during":
+                    assert catalog.update_catalog(digest, description="人工说明")
+                elif scenario == "banned":
+                    catalog.set_status(digest, is_registered=False, is_banned=True)
+                elif scenario == "replaced-note":
+                    assert store.save_image_note(
+                        first.id,
+                        _source("1", emoji=True),
+                        0,
+                        InboxImageNote("emoji_catalog", digest),
+                    )
+                elif scenario == "cancelled":
+                    worker.cancel()
+    finally:
+        release.set()
+        await worker.wait()
+    assert calls == ([] if skip else [image])
+    [after] = catalog.browse("", 0, 1)
+    assert after.grouped_tags == tags and after.collection_count == before.collection_count
+    assert not catalog.allows_send(digest)
+    expected = before.description
+    if scenario == "duplicate":
+        expected = "橘猫瞪大眼，嘴巴张开。"
+    elif scenario.startswith("edited-"):
+        expected = "人工说明"
+    assert after.description == expected
+    if scenario in {"duplicate", "legacy-reply", "edited-during"}:
+        [cached] = await media.cached_descriptions([first], KEY)
+        assert f"【表情包】{expected}" in cached.content
 
 
 @pytest.mark.asyncio

@@ -19,7 +19,11 @@ from aureus.timeline import TimelineRecord, VisibilityScope
 
 from .chat_history import RENDERED_ATTACHMENTS, record_route
 from .emoji_match import EmojiMatch
-from .emoji_recognition import build_emoji_analysis_request, parse_grouped_tags, prepare_emoji_image
+from .emoji_recognition import (
+    build_emoji_analysis_request,
+    parse_emoji_recognition,
+    prepare_emoji_image,
+)
 from .inbox_queries import (
     EMOJI_PLACEHOLDER,
     attachment_placeholders,
@@ -164,9 +168,18 @@ def exact_emoji_match(catalog: EmojiStore, digest: str, *, exact: bool = True) -
     return EmojiMatch(digest, description, (*tags.emotion, *tags.content), 1.0, "exact", None)
 
 
+def _needs_emoji_scene(catalog: EmojiStore, digest: str) -> bool:
+    """Optional enrichment must leave a usable exact match intact on a read error."""
+    try:
+        return catalog.needs_scene(digest)
+    except (sqlite3.Error, ValueError):
+        logger.warning("表情画面补充资格读取失败", exc_info=True)
+        return False
+
+
 @dataclass(frozen=True)
 class DeferredImage:
-    """An unmatched emoji or image file already read for the current turn (D399)."""
+    """An incoming sticker or image file already read for the current turn (D399)."""
 
     identifier: int | None
     source: Perception
@@ -178,11 +191,19 @@ class DeferredImage:
     registration: tuple[EmojiStore, str] | None = None
     robot_sender: Callable[[str, str], bool] | None = None
     image_max_side: int = DEFAULT_IMAGE_SIDE
+    scene_target: tuple[EmojiStore, str] | None = None
+
+    @property
+    def existing_note(self) -> InboxImageNote | None:
+        """Only scene enrichment runs with a previously saved, exact catalog reference."""
+        if self.scene_target is None:
+            return None
+        return InboxImageNote("emoji_catalog", self.scene_target[1], exact_emoji=True)
 
     async def recognize(
         self, current: Callable[[], Awaitable[bool]] | None = None
     ) -> InboxImageNote | None:
-        """Run only in the image worker, checking the original again before saving tags."""
+        """Run only in the image worker, rechecking the original before saving results."""
         if not self.source.attachments[self.position].is_emoji:
             text = await describe_ordinary_image(
                 self.call,
@@ -203,21 +224,39 @@ class DeferredImage:
         request = build_emoji_analysis_request(
             image_type, self.preference, data=payload, mime=payload_mime
         )
+        if self.scene_target and (
+            current is None
+            or not await asyncio.to_thread(_needs_emoji_scene, *self.scene_target)
+            or not await current()
+        ):
+            return None
         try:
-            tags = parse_grouped_tags((await self.call(request)).suggestion.strip())
+            result = parse_emoji_recognition((await self.call(request)).suggestion.strip())
         except (CallRejectedError, OrganCallError):
             logger.debug("收件箱附件识别暂不可用（%s）", request.organ_id)
             return None
-        if not tags:
+        if result is None:
             return None
         if current is not None and not await current():
+            return None
+        if self.scene_target:
+            store, digest = self.scene_target
+            if result.description and await asyncio.to_thread(
+                store.fill_missing_scene, digest, result.description
+            ):
+                return self.existing_note
             return None
         if self.registration is None or (
             self.robot_sender and self.robot_sender(self.source.channel, self.source.sender_id)
         ):
-            return InboxImageNote("vlm", "，".join((*tags.emotion, *tags.content)))
+            tags = result.tags
+            return InboxImageNote(
+                "vlm", result.description or "，".join((*tags.emotion, *tags.content))
+            )
         store, digest = self.registration
-        if await asyncio.to_thread(store.register_recognition, digest, tags):
+        if await asyncio.to_thread(
+            store.register_recognition, digest, result.tags, description=result.description
+        ):
             return InboxImageNote("emoji_catalog", digest, exact_emoji=True)
         return None
 
@@ -579,6 +618,9 @@ class InboxMedia:
             elif is_emoji:
                 match = None
                 digest = sha256(data).hexdigest()
+                item = DeferredImage(
+                    identifier, source, position, data, mime, preference, self._call
+                )
                 if catalog is not None and matching_enabled:
                     match = await asyncio.to_thread(exact_emoji_match, catalog, digest)
                 if (
@@ -591,22 +633,35 @@ class InboxMedia:
                     assert matcher is not None
                     matcher.update_spaces(self.image_spaces)
                     match = await matcher.match(data, mime, preference)
+                robot = self._robot_sender and self._robot_sender(source.channel, source.sender_id)
                 if match is not None:
-                    await self._save_image_note(
+                    exact = match.digest == digest
+                    saved = await self._save_image_note(
                         identifier,
                         source,
                         position,
-                        InboxImageNote(
-                            "emoji_catalog", match.digest, exact_emoji=match.digest == digest
-                        ),
+                        InboxImageNote("emoji_catalog", match.digest, exact_emoji=exact),
                     )
+                    if (
+                        saved
+                        and exact
+                        and catalog is not None
+                        and deferred is not None
+                        and "vlm" in self.available
+                        and not robot
+                        and await asyncio.to_thread(_needs_emoji_scene, catalog, digest)
+                    ):
+                        deferred.append(
+                            replace(
+                                item,
+                                scene_target=(catalog, digest),
+                                robot_sender=self._robot_sender,
+                            )
+                        )
                     notes.append(f"{EMOJI_PLACEHOLDER}{match.text}")
                     rendered_positions.append(position)
                     continue
-                item = DeferredImage(
-                    identifier, source, position, data, mime, preference, self._call
-                )
-                if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
+                if robot:
                     collect = None
                 if description := await self._prepare_emoji(collect, item, deferred):
                     notes.append(f"{EMOJI_PLACEHOLDER}{description}")
@@ -673,17 +728,19 @@ class InboxMedia:
 
     async def _save_image_note(
         self, identifier: int | None, source: Perception, position: int, note: InboxImageNote
-    ) -> None:
+    ) -> bool:
         if self._inbox_store is None or identifier is None:
-            return
+            return False
         try:
             saved = await asyncio.to_thread(
                 self._inbox_store.save_image_note, identifier, source, position, note
             )
             if not saved:
                 logger.warning("收件箱附件说明未写入（原件校验未命中）")
+            return saved
         except sqlite3.Error:
             logger.warning("未保存收件箱附件的已有描述")
+            return False
 
     async def _prepare_emoji(
         self,
@@ -708,7 +765,7 @@ class InboxMedia:
                             item.position,
                             InboxImageNote("emoji_catalog", entry.digest, exact_emoji=True),
                         )
-                    return "，".join(existing)
+                    return entry.description.strip() or "，".join(existing)
                 if not entry.is_registered:
                     return ""
             elif entry.grouped_tags.emotion or entry.grouped_tags.content:

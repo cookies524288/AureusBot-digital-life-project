@@ -147,8 +147,9 @@ def test_live_inbox_page_omits_missing_description_and_normalizes_legacy_emoji(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("registered", [True, False])
+@pytest.mark.parametrize("scene", ["", "小狗戴着墨镜，冲镜头竖起大拇指。"])
 async def test_recognized_emoji_recalls_semantic_even_without_vlm(
-    tmp_path: Path, registered: bool
+    tmp_path: Path, registered: bool, scene: str
 ) -> None:
     clock = ManualClock(NOW)
     db = tmp_path / "app.db"
@@ -161,7 +162,7 @@ async def test_recognized_emoji_recalls_semantic_even_without_vlm(
     from aureus.memory.emoji_types import EmojiTags
 
     assert catalog.register_recognition(
-        entry.digest, EmojiTags(emotion=("开心",), content=("点赞",))
+        entry.digest, EmojiTags(emotion=("开心",), content=("点赞",)), description=scene
     )
     if registered:
         assert catalog.update_catalog(entry.digest, is_registered=True)
@@ -186,10 +187,11 @@ async def test_recognized_emoji_recalls_semantic_even_without_vlm(
     media = InboxMedia(no_call, catalog, inbox, image_match_enabled=False)
     media.read = read
     media.available = frozenset()  # VLM is NOT available.
-    [enriched] = await media.enrich(
-        [inbox_message_to_record(row)], [perception], ModelPreference.PREFERRED
-    )
-    assert "【表情包】开心，点赞" in enriched.content
+    original = inbox_message_to_record(row)
+    [enriched] = await media.enrich([original], [perception], ModelPreference.PREFERRED)
+    [cached] = await media.cached_descriptions([original], row.conversation)
+    visible = f"【表情包】{scene or '开心，点赞'}"
+    assert visible in enriched.content and visible in cached.content
     assert catalog.allows_send(entry.digest) is registered
 
 
