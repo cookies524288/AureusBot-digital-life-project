@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Typo long-sentence skip and recall resend delay | D479 | [Typo generator](../aureus/heartbeat/typo_generator.py) · [Delivery](../aureus/heartbeat/heartbeat_delivery.py) |
 | DQ38 · Early lobby review for real motives | D478 | [R77](tasks/R77.md) |
 | DQ37 · Explicit reminders under fatigue | D477 | [R71](tasks/R71.md) |
 | DQ36 · Direction of surprise | D476 | [R79](tasks/R79.md) |
@@ -459,3 +460,7 @@ A due, still authorized explicit reminder retains an opportunity for Planner jud
 ### D478 · DQ38 · Early lobby review for real motives (2026-12-20)
 
 Unshared exploration findings, eligible private reflection and expiring unfinished conversation topics may bring the unified lobby forward. The Planner chooses whether to enter, wait or stop. Preserve source eligibility, foreground priority, energy, quiet periods, cooldowns, quota and D437 first-receipt accounting. This restores a route for real motives without creating a second sender or disclosing private material. See [R77](tasks/R77.md).
+
+### D479 · Skip typo correction on long segments and delay post-recall resend (2026-12-20)
+
+Refine D299 and supersede D397's immediate post-recall resend rule. When a QQ text segment's total length exceeds `chinese_typo.correction_max_text_chars` (default `25`; `0` disables the cap), typo generation may still introduce a typo, but correction is skipped (`mode="none"`, `correction=""`, `defer=False`) so long replies leave typos uncorrected. After a typo recall succeeds, wait `delay * chinese_typo.recall_resend_delay_multiplier` (default `1.0`, matching the pre-recall delay for ~2x total delay; `0.0` resends immediately) before resending `plan.original`, rechecking `can_deliver` and `ACTION_REPLY_TO_USER` permission both when scheduling and when firing. See [typo_generator.py](../aureus/heartbeat/typo_generator.py) and [heartbeat_delivery.py](../aureus/heartbeat/heartbeat_delivery.py).

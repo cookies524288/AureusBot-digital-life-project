@@ -250,7 +250,14 @@ class ChineseTypoGenerator:
             repairs.extend(repair for _, group in changes for repair in group)
         altered = "".join(parts)
         correction = " ".join(repairs)
-        if not correction or len(_CJK.findall(correction)) > self.config.correction_max_cjk:
+        if (
+            not correction
+            or (
+                self.config.correction_max_text_chars > 0
+                and len(text) > self.config.correction_max_text_chars
+            )
+            or len(_CJK.findall(correction)) > self.config.correction_max_cjk
+        ):
             return TypoPlan(altered, text, "", "none", False)
         mode = self._mode(quote=quote, recall=recall, private=private)
         defer = (

@@ -789,6 +789,7 @@ recall_enabled = true
 # tone_error_rate = 0.1
 # word_replace_rate = 0.006
 # correction_max_cjk = 20
+# correction_max_text_chars = 25
 # blacklist = []
 # weight_direct = 0.35
 # weight_quote = 0.25
@@ -797,8 +798,9 @@ recall_enabled = true
 # last_correction_enabled = true
 # last_correction_probability = 0.5
 # Corrections wait a random 1–2.5 seconds by default.
-# Uncomment to use a fixed delay for recall only.
+# Uncomment to use a fixed pre-recall delay; resending after recall waits again by the multiplier.
 # recall_delay_seconds = 2.0
+# recall_resend_delay_multiplier = 1.0
 # disable_recall_in_private = true
 
 [qzone]

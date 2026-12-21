@@ -337,8 +337,13 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "chinese_typo.correction_max_cjk.title": "Maximum Correction Length",
     "chinese_typo.correction_max_cjk.hint": (
-        "Limit Chinese characters in the correction fragment, independently of the "
-        "original message length."
+        "Limit Chinese characters in the correction fragment; original segment total length "
+        "is capped separately by Maximum Original Length for Correction."
+    ),
+    "chinese_typo.correction_max_text_chars.title": "Maximum Original Length for Correction",
+    "chinese_typo.correction_max_text_chars.hint": (
+        "When a reply segment exceeds this total character count, typos may still be introduced "
+        "but follow-up, quote, and recall corrections are skipped. Set to 0 to disable."
     ),
     "chinese_typo.blacklist.title": "Protected Chinese characters",
     "chinese_typo.blacklist.hint": (
@@ -367,7 +372,12 @@ TRANSLATIONS: dict[str, str] = {
     "chinese_typo.recall_delay_seconds.title": "Recall Delay (Seconds)",
     "chinese_typo.recall_delay_seconds.hint": (
         "Corrections wait a random 1–2.5 seconds by default. "
-        "Set a fixed delay here for recall and resend only."
+        "Set a fixed pre-recall delay here; resending after recall waits again by the multiplier."
+    ),
+    "chinese_typo.recall_resend_delay_multiplier.title": "Recall Resend Delay Multiplier",
+    "chinese_typo.recall_resend_delay_multiplier.hint": (
+        "After a successful recall, wait pre-recall delay × multiplier before resending. "
+        "Default 1.0 matches the pre-recall delay (~2× total delay); 0.0 resends immediately."
     ),
     "chinese_typo.disable_recall_in_private.title": "Disable Recall-Correction in Direct Messages",
     "chinese_typo.disable_recall_in_private.hint": (

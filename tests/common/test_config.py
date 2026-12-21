@@ -1362,6 +1362,22 @@ def test_min_freq_rejects_above_normalized_max() -> None:
         TypoConfig(min_freq=1001)
 
 
+def test_typo_correction_length_and_resend_multiplier_bounds() -> None:
+    defaults = TypoConfig()
+    assert defaults.correction_max_text_chars == 25
+    assert defaults.recall_resend_delay_multiplier == 1.0
+    assert TypoConfig(correction_max_text_chars=0).correction_max_text_chars == 0
+    assert TypoConfig(correction_max_text_chars=500).correction_max_text_chars == 500
+    assert TypoConfig(recall_resend_delay_multiplier=0.0).recall_resend_delay_multiplier == 0.0
+    assert TypoConfig(recall_resend_delay_multiplier=10.0).recall_resend_delay_multiplier == 10.0
+    for value in (-1, 501):
+        with pytest.raises(ValidationError):
+            TypoConfig(correction_max_text_chars=value)
+    for value in (-0.1, 10.1):
+        with pytest.raises(ValidationError):
+            TypoConfig(recall_resend_delay_multiplier=value)
+
+
 def test_d232_image_cooldown_defaults_and_legacy_override(tmp_path: Path) -> None:
     defaults = HeartbeatConfig()
     assert defaults.qq_emoji_followup_cooldown_seconds == 60.0

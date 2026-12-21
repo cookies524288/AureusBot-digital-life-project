@@ -172,7 +172,16 @@ async def test_typo_rechecks_original_and_clear_before_each_send(
             await heart.flush_channel_records()
             if change.endswith("_after_recall"):
                 assert sent == [first, correction]
+                assert not heart._typo_due
             elif mode == "recall":
+                assert sent == [first, correction]
+                assert heart._typo_due
+                setup.clock.advance(timedelta(milliseconds=999))
+                await heart._deliver_due_typo_corrections()
+                assert sent == [first, correction]
+                setup.clock.advance(timedelta(milliseconds=1))
+                await heart._deliver_due_typo_corrections()
+                assert not heart._typo_due
                 _, _, resend = sent
                 assert resend.content == "音" and resend.confirm_delivery
                 resend.confirm_delivery()
@@ -406,6 +415,171 @@ def test_whole_word_candidate_uses_word_and_normalized_character_frequency(
     assert generator._whole_word("AD", ["a", "b"]) == expected
 
 
+def test_correction_max_text_chars_skips_correction_but_keeps_typo() -> None:
+    config = TypoConfig(
+        enabled=True,
+        error_rate=0.5,
+        blacklist=("山",),
+        weight_direct=0,
+        weight_quote=0,
+        weight_recall=1,
+        weight_none=0,
+    )
+    at_limit = "音" + "山" * 24
+    assert len(at_limit) == 25
+    plan_at_limit = _generator(config).plan(at_limit, quote=False, recall=True, private=False)
+    assert plan_at_limit.text.startswith("因")
+    assert (plan_at_limit.mode, plan_at_limit.correction) == ("recall", "音")
+
+    over_limit = "音" + "山" * 25
+    assert len(over_limit) == 26
+    plan_over_limit = _generator(config).plan(over_limit, quote=False, recall=True, private=False)
+    assert plan_over_limit.text.startswith("因")
+    assert (plan_over_limit.mode, plan_over_limit.correction, plan_over_limit.defer) == (
+        "none",
+        "",
+        False,
+    )
+
+    unlimited = _generator(config.model_copy(update={"correction_max_text_chars": 0}))
+    plan_unlimited = unlimited.plan(over_limit, quote=False, recall=True, private=False)
+    assert plan_unlimited.text.startswith("因")
+    assert (plan_unlimited.mode, plan_unlimited.correction) == ("recall", "音")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("recall_delay", "multiplier", "expected_recall_delay", "expected_resend_delay"),
+    [
+        (None, 1.0, 1.8, 1.8),
+        (1.5, 2.0, 1.5, 3.0),
+        (1.5, 0.0, 1.5, 0.0),
+    ],
+)
+async def test_recall_resend_waits_by_configured_multiplier(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    recall_delay: float | None,
+    multiplier: float,
+    expected_recall_delay: float,
+    expected_resend_delay: float,
+) -> None:
+    env = Env(tmp_path)
+    rig, _, _ = env.build([], agenda_enabled=False)
+    sent: list[OutgoingMessage] = []
+    heart = rig.heartbeat
+    heart.attach_channel("qq", sent.append, confirms_delivery=True, can_quote=lambda _: True)
+    heart._typos = _generator(
+        TypoConfig(
+            enabled=True,
+            recall_delay_seconds=recall_delay,
+            recall_resend_delay_multiplier=multiplier,
+        )
+    )
+
+    def draw(low: float, high: float) -> float:
+        assert (low, high) == (1.0, 2.5)
+        return 1.8
+
+    monkeypatch.setattr(heart._typos.rng, "uniform", draw)
+    target = _group_target()
+    try:
+        plan = TypoPlan("因", "音", "音", "recall", False)
+        receipt = heart._typo_receipt(target, (plan,), lambda: True)
+        assert receipt is not None
+        receipt(1, "typo")
+        env.clock.advance(timedelta(seconds=expected_recall_delay, milliseconds=-1))
+        await heart._deliver_due_typo_corrections()
+        assert sent == []
+        env.clock.advance(timedelta(milliseconds=1))
+        await heart._deliver_due_typo_corrections()
+        [recall] = sent
+        assert recall.qq_action is not None and recall.qq_action.kind == "recall"
+        assert recall.confirm_delivery is not None
+        recall.confirm_delivery()
+        await heart._flush_deferred_records()
+        if expected_resend_delay == 0.0:
+            assert not heart._typo_due
+            _, resend = sent
+            assert resend.content == "音"
+        else:
+            assert sent == [recall]
+            assert heart._typo_due
+            env.clock.advance(timedelta(seconds=expected_resend_delay, milliseconds=-1))
+            await heart._deliver_due_typo_corrections()
+            assert sent == [recall]
+            env.clock.advance(timedelta(milliseconds=1))
+            await heart._deliver_due_typo_corrections()
+            assert not heart._typo_due
+            _, resend = sent
+            assert resend.content == "音"
+    finally:
+        await heart.shut_down()
+        env.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalidation", ["clear", "withdraw"])
+async def test_recall_resend_cancelled_when_invalidated_during_delay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalidation: str
+) -> None:
+    setup = _make_env(
+        tmp_path,
+        config=HeartbeatConfig(message_debounce_mode="off", planner_max_rounds=1),
+        organs=ProactiveOrgans(on_plan=_reply_and_stop(), reply_text="音"),
+    )
+    heart = setup.heartbeat
+    try:
+        heart.enable_qq_actions(True)
+        heart._typos = _generator(
+            TypoConfig(enabled=True, recall_delay_seconds=1.0, recall_resend_delay_multiplier=1.0)
+        )
+        monkeypatch.setattr(
+            heart._typos, "plan", lambda *a, **kw: TypoPlan("因", "音", "音", "recall", False)
+        )
+        target = Perception(
+            "qq",
+            "200002",
+            "来信",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute(GROUP_KEY.account_id, "group", GROUP_KEY.recipient_id, "incoming"),
+            mentioned=True,
+        )
+        row = setup.inbox.add(target)
+        assert row
+        heart.on_inbox_message(row)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        sent = cast(list[OutgoingMessage], setup.sent)
+        [first] = sent
+        assert first.confirm_platform_delivery is not None
+        first.confirm_platform_delivery("outgoing")
+        await heart.flush_channel_records()
+        setup.clock.advance(timedelta(seconds=1))
+        await heart._deliver_due_typo_corrections()
+        _, recall = sent
+        assert recall.qq_action is not None and recall.qq_action.kind == "recall"
+        assert recall.confirm_delivery is not None
+        setup.inbox.mark_recalled(GROUP_KEY, "outgoing")
+        recall.confirm_delivery()
+        await heart.flush_channel_records()
+        assert sent == [first, recall]
+        assert heart._typo_due
+        if invalidation == "clear":
+            await clear_working_memory(heart, target, before_id=row.id + 1, hard=True)
+        else:
+            setup.inbox.mark_recalled(GROUP_KEY, "incoming")
+        setup.clock.advance(timedelta(seconds=1))
+        await heart._deliver_due_typo_corrections()
+        assert not heart._typo_due
+        assert sent == [first, recall]
+    finally:
+        await heart.shut_down()
+        setup.close_sync()
+
+
 def test_correction_fragment_protection_and_no_eligible_weight() -> None:
     config = TypoConfig(
         enabled=True,
@@ -418,9 +592,13 @@ def test_correction_fragment_protection_and_no_eligible_weight() -> None:
         weight_none=0,
     )
     text = "音" + "山" * 30
-    plan = _generator(config).plan(text, quote=False, recall=True, private=False)
+    skipped = _generator(config).plan(text, quote=False, recall=True, private=False)
+    assert skipped.text.startswith("因")
+    assert (skipped.mode, skipped.correction, skipped.defer) == ("none", "", False)
+    unlimited = config.model_copy(update={"correction_max_text_chars": 0})
+    plan = _generator(unlimited).plan(text, quote=False, recall=True, private=False)
     assert plan.mode == "recall" and plan.correction == "音"
-    private = _generator(config).plan(text, quote=False, recall=False, private=True)
+    private = _generator(unlimited).plan(text, quote=False, recall=False, private=True)
     assert private.mode == "none" and private.text.startswith("因")
-    protected = _generator(config.model_copy(update={"blacklist": ("音乐", "高山")}))
+    protected = _generator(unlimited.model_copy(update={"blacklist": ("音乐", "高山")}))
     assert protected.plan(text, quote=True, recall=True, private=False).text == text

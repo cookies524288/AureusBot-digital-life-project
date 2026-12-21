@@ -441,10 +441,17 @@ def _typo_receipt(
         delay = typos.config.recall_delay_seconds if plan.mode == "recall" else None
         if delay is None:
             delay = typos.rng.uniform(*_TYPO_CORRECTION_DELAY_SECONDS)
+        resend_delay = (
+            delay * typos.config.recall_resend_delay_multiplier
+            if plan.mode == "recall"
+            else 0.0
+        )
         self._typo_due.append(
             (
                 self._clock.now() + timedelta(seconds=delay),
-                lambda: self._deliver_typo_correction(correction_target, plan, can_deliver),
+                lambda: self._deliver_typo_correction(
+                    correction_target, plan, can_deliver, resend_delay=resend_delay
+                ),
             )
         )
         self._wake.set()
@@ -475,7 +482,12 @@ async def _deliver_due_typo_corrections(self: Heartbeat) -> None:
 
 
 async def _deliver_typo_correction(
-    self: Heartbeat, target: Perception, plan: TypoPlan, can_deliver: Callable[[], bool]
+    self: Heartbeat,
+    target: Perception,
+    plan: TypoPlan,
+    can_deliver: Callable[[], bool],
+    *,
+    resend_delay: float = 0.0,
 ) -> None:
     route = target.route
     if (
@@ -526,10 +538,33 @@ async def _deliver_typo_correction(
 
     if plan.mode == "recall":
 
+        async def resend() -> None:
+            if not self._permissions.check(ACTION_REPLY_TO_USER).allowed:
+                return
+            await send(plan.original)
+
         def recalled(_segment: int | None, accepted: bool) -> ReceiptTail | None:
-            if accepted:
-                return lambda _stamp: send(plan.original)
-            return None
+            if not accepted:
+                return None
+
+            async def schedule_resend(_stamp: DeliveryStamp) -> None:
+                if (
+                    not can_deliver()
+                    or not self._permissions.check(ACTION_REPLY_TO_USER).allowed
+                ):
+                    return
+                if resend_delay <= 0:
+                    await resend()
+                    return
+                self._typo_due.append(
+                    (
+                        self._clock.now() + timedelta(seconds=resend_delay),
+                        resend,
+                    )
+                )
+                self._wake.set()
+
+            return schedule_resend
 
         await send(
             "", action=QQChatAction("recall", target_id=route.message_id), on_receipt=recalled

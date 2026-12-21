@@ -192,9 +192,21 @@ class TypoConfig(BaseModel):
     correction_max_cjk: Annotated[
         int,
         meta_field(
-            "纠错汉字上限", "限制后续纠错片段的汉字数，不限制原消息长度。", "chinese_typo", order=27
+            "纠错汉字上限",
+            "限制后续纠错片段的汉字数；原句总字数由「纠错原句字数上限」单独限制。",
+            "chinese_typo",
+            order=27,
         ),
     ] = Field(default=20, ge=1, le=200)
+    correction_max_text_chars: Annotated[
+        int,
+        meta_field(
+            "纠错原句字数上限",
+            "单条回复超过该字数时，仍可能产生错字，但不再补发、引用或撤回纠错；设为 0 表示不限制。",
+            "chinese_typo",
+            order=27,
+        ),
+    ] = Field(default=25, ge=0, le=500)
     blacklist: Annotated[
         tuple[str, ...],
         meta_field(
@@ -242,11 +254,21 @@ class TypoConfig(BaseModel):
         float | None,
         meta_field(
             "撤回延迟秒数",
-            "纠错前默认随机等待 1–2.5 秒。填写后仅撤回重发使用指定秒数。",
+            "纠错前默认随机等待 1–2.5 秒。填写后撤回前使用指定秒数，撤回后重发按倍率再次等待。",
             "chinese_typo",
             order=35,
         ),
     ] = Field(default=None, ge=0.0, le=30.0)
+    recall_resend_delay_multiplier: Annotated[
+        float,
+        meta_field(
+            "撤回重发延迟倍率",
+            "撤回成功后再等待“撤回前延迟 × 倍率”后重发，"
+            "默认 1 倍（与撤回前等待相同，总计约 2 倍原延迟）；设为 0 则撤回后立即重发。",
+            "chinese_typo",
+            order=35,
+        ),
+    ] = Field(default=1.0, ge=0.0, le=10.0)
     disable_recall_in_private: Annotated[
         bool,
         meta_field(
