@@ -182,3 +182,156 @@ def test_tilde_code_fence_and_straight_quotes_protect_triple_slash() -> None:
         "He said 'let's see///not today'。",
         "明天再聊吧。",
     )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("(///下一句", ("(", "下一句")),
+        ("（///下一句", ("（", "下一句")),
+        ("甲(///乙///丙", ("甲(", "乙", "丙")),
+        ("(((///你好", ("(((", "你好")),
+        ("“没闭合///下一句", ("“没闭合", "下一句")),
+        ('"没闭合///下一句', ('"没闭合', "下一句")),
+        ("'没闭合///下一句", ("'没闭合", "下一句")),
+        ("[没闭合///下一句", ("[没闭合", "下一句")),
+        ("【没闭合///下一句", ("【没闭合", "下一句")),
+        ("[0, 1)///下一句", ("[0, 1)", "下一句")),
+        ("难过:(///安慰一下", ("难过:(", "安慰一下")),
+        ("(不是）///下一句", ("(不是）", "下一句")),
+        ("（不是)///下一句", ("（不是)", "下一句")),
+    ],
+)
+def test_unclosed_opening_delimiters_do_not_break_splitting(
+    raw: str, expected: tuple[str, ...]
+) -> None:
+    assert prepare_reply(raw).sections == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("开场(内部(不是)///下一句", ("开场(内部(不是)", "下一句")),
+        ("开场(前面:)///下一句", ("开场(前面:)", "下一句")),
+        ("开场(前面:-)///下一句", ("开场(前面:-)", "下一句")),
+        ("开场(前面;)///下一句", ("开场(前面;)", "下一句")),
+        ("开场(前面=)///下一句", ("开场(前面=)", "下一句")),
+        ("开场(前面^_^)///下一句", ("开场(前面^_^)", "下一句")),
+        ("开场(///1) 下一句", ("开场(", "1) 下一句")),
+        ("开场(///a) 下一句", ("开场(", "a) 下一句")),
+        ("开场(///\n1) 下一句", ("开场(", "1) 下一句")),
+        ("哈哈(///其实不是)", ("哈哈(", "其实不是)")),
+        ("害羞(///▽///)///好啊", ("害羞(///▽///)", "好啊")),
+        ("(///ω///)///好害羞", ("(///ω///)", "好害羞")),
+        ("表情(///)///下一句", ("表情(///)", "下一句")),
+        ("表情（///）///下一句", ("表情（///）", "下一句")),
+        ("说明（甲///乙）///丙", ("说明（甲///乙）", "丙")),
+    ],
+)
+def test_paren_edge_cases_and_blushing_kaomoji(raw: str, expected: tuple[str, ...]) -> None:
+    assert prepare_reply(raw).sections == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("（他难过 :( ）///安慰", ("（他难过 :( ）", "安慰")),
+        ("“他说（真好玩”///然后呢", ("“他说（真好玩”", "然后呢")),
+        ('（他说"算了）///走吧', ('（他说"算了）', "走吧")),
+    ],
+)
+def test_crossed_unclosed_inner_delimiters_stay_inside_outer_container(
+    raw: str, expected: tuple[str, ...]
+) -> None:
+    assert prepare_reply(raw).sections == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("friends' house///dogs' toys", ("friends' house", "dogs' toys")),
+        ("'cause I like it///'til tomorrow", ("'cause I like it", "'til tomorrow")),
+        ('27"显示器///14"笔记本', ('27"显示器', '14"笔记本')),
+        (r'a\\"///b', (r'a\\"', "b")),
+        (r'他说"a\"///b"///c', (r'他说"a\"///b"', "c")),
+        ('他说"甲///乙"///下一句', ('他说"甲///乙"', "下一句")),
+    ],
+)
+def test_straight_quotes_and_apostrophes(raw: str, expected: tuple[str, ...]) -> None:
+    assert prepare_reply(raw).sections == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("按 ` 键///就能打开", ("按 ` 键", "就能打开")),
+        ("用 ``` 包起来///就行了", ("用 ``` 包起来", "就行了")),
+        ("好开心\n~~~\n明天见///晚安", ("好开心\n~~~\n明天见", "晚安")),
+        ("```\na///b\n````///结束", ("```\na///b\n````", "结束")),
+        ("````\n```\na///b\n```\n````///结束", ("````\n```\na///b\n```\n````", "结束")),
+        ("```\n`a///b`\n```///结束", ("```\n`a///b`\n```", "结束")),
+    ],
+)
+def test_code_spans_and_fences_handle_unclosed_and_nested_delimiters(
+    raw: str, expected: tuple[str, ...]
+) -> None:
+    assert prepare_reply(raw).sections == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("[文档](https://example.com)///你看一下", ("[文档](https://example.com)", "你看一下")),
+        ("(https://example.com) /// 下一句", ("(https://example.com)", "下一句")),
+        ("（https://example.com）///下一句", ("（https://example.com）", "下一句")),
+        (
+            "(https://en.wikipedia.org/wiki/Foo_(bar))///下一句",
+            ("(https://en.wikipedia.org/wiki/Foo_(bar))", "下一句"),
+        ),
+        ("看 https://example.com。///我觉得不错", ("看 https://example.com。", "我觉得不错")),
+        ("看 https://example.com///我觉得不错", ("看 https://example.com", "我觉得不错")),
+        ("看 https://example.com/// 下一句", ("看 https://example.com", "下一句")),
+        ("file:///E:/a/b.txt///你看看", ("file:///E:/a/b.txt", "你看看")),
+        ("看 https://example.com(///不对", ("看 https://example.com(", "不对")),
+        (
+            "看 https://example.invalid/a///b 和 https://example.invalid/help?q=///&end=1///完成",
+            (
+                "看 https://example.invalid/a///b 和 https://example.invalid/help?q=///&end=1",
+                "完成",
+            ),
+        ),
+    ],
+)
+def test_urls_do_not_swallow_surrounding_delimiters_or_split_markers(
+    raw: str, expected: tuple[str, ...]
+) -> None:
+    assert prepare_reply(raw).sections == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (">_<///太尴尬了", (">_<", "太尴尬了")),
+        (">w<///好耶", (">w<", "好耶")),
+        ("> 原话 /// 不拆\n下一句///再下一句", ("> 原话 /// 不拆\n下一句", "再下一句")),
+        (">> 嵌套引用 /// 不拆\n下一句///再下一句", (">> 嵌套引用 /// 不拆\n下一句", "再下一句")),
+    ],
+)
+def test_blockquotes_protect_lines_without_swallowing_kaomoji(
+    raw: str, expected: tuple[str, ...]
+) -> None:
+    assert prepare_reply(raw).sections == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("<think>想想(不对</think>你好///世界", ("你好", "世界")),
+        ("<think>想想(</think>你好)///世界", ("你好)", "世界")),
+        ('<analysis>思考"未闭合</analysis>甲///乙', ("甲", "乙")),
+    ],
+)
+def test_unclosed_delimiter_inside_wrapper_does_not_hide_closing_tag(
+    raw: str, expected: tuple[str, ...]
+) -> None:
+    assert prepare_reply(raw).sections == expected
