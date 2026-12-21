@@ -791,6 +791,8 @@ class _ThoughtOutcome:
     inbox_message_id: int | None = None
     timed_out: bool = False
     selected_recall: _RoundRecall | None = field(default=None, repr=False)
+    # A failed source check can interrupt a round before any action is recorded.
+    source_rejection: str = ""
 
 
 @dataclass(frozen=True)

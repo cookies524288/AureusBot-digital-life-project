@@ -16,6 +16,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
+from tests.heartbeat.test_working_memory import cleanup_history
 
 NOW = datetime(2026, 12, 18, tzinfo=UTC)
 PREFERENCE = ModelPreference.PREFERRED
@@ -135,6 +136,7 @@ async def test_same_account_cards_and_namesakes_survive_reload_and_recovery(
         memory = restore()
         focus = FocusMemory(store, timeline, inbox)
         records = []
+        first = None
         for index, (name, account, card) in enumerate(expected, 1):
             room = "a" if index == 1 else "b"
             original = inbox.add(
@@ -152,6 +154,8 @@ async def test_same_account_cards_and_namesakes_survive_reload_and_recovery(
                 conversation_name=f"group {room}",
             )
             assert original is not None
+            if index == 1:
+                first = original
             record = inbox_message_to_record(original)
             records.append(record)
             if not curated:
@@ -229,8 +233,18 @@ async def test_same_account_cards_and_namesakes_survive_reload_and_recovery(
         await compact()
         assert prompts == [expected]
         inbox.mark_recalled(ConversationKey("qq", "bot", "group", "b"), "3")
+        if curated:
+            assert await focus.compact(4, 1, clock.now(), summarize_batch, PREFERENCE) == ()
+        else:
+            assert await memory.prepare(NOW, PREFERENCE) is None
+        assert prompts == [expected]
+        assert (
+            await focus.summary() if curated else (await memory.summaries())["all"]
+        ) == "summary 1"
+        assert first is not None
+        cleanup_history(inbox, clock, first)
         await compact()
-        assert prompts == [expected, expected[:2]]
+        assert prompts == [expected, expected[1:] if curated else expected[1:2]]
         assert (
             await focus.summary() if curated else (await memory.summaries())["all"]
         ) == "summary 2"

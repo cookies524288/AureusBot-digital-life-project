@@ -145,6 +145,15 @@ async def test_trimmed_brief_unused(
     await rig.beat()
     assert bool(env.sent) is change.startswith("trimmed")
     assert bool(env.records(EVENT_PLANNING_INTERRUPTED)) is (not change.startswith("trimmed"))
+    if not change.startswith("trimmed"):
+        [record] = env.records(EVENT_PLANNING_INTERRUPTED)
+        assert record.content == (
+            "人物简略画像来源已变化" if change == "kept" else "已选记忆来源已变化或不可用"
+        )
+        assert all(
+            item["action"] != "query_memory" and item["status"] != "failed"
+            for item in record.metadata["actions"]
+        )
 
 
 @pytest.mark.parametrize("when", ["before", "after", "clear"])

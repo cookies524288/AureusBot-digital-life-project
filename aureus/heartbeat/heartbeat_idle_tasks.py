@@ -484,7 +484,7 @@ async def _maybe_visit_qzone(
         return (
             not deadline.expired()
             and allowed()
-            and self._conversation.context.working_current(working_revision)
+            and self._conversation.context.working_current(working_revision, public=True)
         )
 
     def write_allowed() -> bool:
@@ -504,8 +504,10 @@ async def _maybe_visit_qzone(
         memories = ""
         if platform.focus_memory is not None:
             if working_revision is None:
-                working_revision = await self._conversation.context.working_revision()
-            layers = await platform.focus_memory.context(self._config.focus_activity_retain)
+                working_revision = await self._conversation.context.working_revision(public=True)
+            layers = await platform.focus_memory.context(
+                self._config.focus_activity_retain, public=True
+            )
             memories = "\n\n".join(filter(None, layers))
         if not write_allowed():
             return _ThoughtOutcome(notice="公开发言未获准。")
@@ -525,7 +527,9 @@ async def _maybe_visit_qzone(
 
     async def visit() -> None:
         nonlocal working_revision
-        system, memories, working_revision = await lobby_context(self, self._clock.now())
+        system, memories, working_revision = await lobby_context(
+            self, self._clock.now(), public=True
+        )
         if not visit_allowed():
             return
         self._impulses.last_qzone_visit = self._clock.now()

@@ -70,6 +70,16 @@ async def test_selected_resource_stays_current_across_calls(
         return
     assert not env.sent and not env.records("reply_delivered")
     assert "来源已变化" in rig._conversation.recall.describe_recall()
+    [record] = env.records("planning_interrupted")
+    assert record.content == "已选记忆来源已变化或不可用"
+    actions = record.metadata["actions"]
+    assert [item["status"] for item in actions if item["action"] == "query_memory"] == (
+        ["requested", "completed"] if explicit else []
+    )
+    assert not any(item["status"] == "failed" for item in actions)
+    [rejected] = [item for item in actions if item["status"] == "rejected"]
+    assert rejected["action"] == ("planner" if change == "plan" else "reply")
+    assert "已选记忆来源已变化" in rejected["reason"] and target not in str(rejected)
     if change == "permanent":
         assert not env.index.set_resources_removed([(kind, local.id)], False)
         return

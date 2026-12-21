@@ -40,6 +40,9 @@ async def clear_working_memory(
             local_ids=ids if source.route is None else None,
             previous=baseline,
         )
+        if source.channel == "qq" and ids:
+            # A later QQ withdrawal can replace the inbox row's archived direction.
+            checkpoint.metadata["cleared_inbox_ids"] = sorted(ids)
         events = [checkpoint]
         if hard:
             events.append(

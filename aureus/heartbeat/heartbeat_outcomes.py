@@ -121,11 +121,12 @@ async def _collect_finished_thought(self: Heartbeat) -> None:
             await self._conversation.recall.require_continuation(None, outcome.selected_recall)
         except Exception as error:
             # Language checks chain read failures through the same source-change signal.
-            if not isinstance(error, _SummaryRecallChangedError) or error.__cause__ is not None:
-                self._discard_inbox_thought(expected, "记忆来源核验失败，本轮未投递。")
+            source_change = isinstance(error, _SummaryRecallChangedError)
+            reason = str(error) if source_change else "记忆来源核验失败"
+            self._discard_inbox_thought(expected, f"{reason}，本轮未投递。")
+            if not source_change or error.__cause__ is not None:
                 await _take_and_collect(self, expected)
                 raise
-            self._discard_inbox_thought(expected, "记忆来源已变化，本轮未投递。")
     await _take_and_collect(self, expected)
 
 
@@ -283,7 +284,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             thought.round_trace
         ):
             rest_navigation()
-            self._record_interrupted_round(thought, "规划前部分来信已失效。")
+            self._record_interrupted_round(
+                thought, outcome.source_rejection or "规划前部分来信已失效。"
+            )
             if remaining:
                 self._requeue_reply(replace(thought, replying_to=remaining))
             return
@@ -365,6 +368,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         return
     if thought.initiative is not None:
         await self._collect_initiative(thought, outcome)
+        return
+    if outcome.source_rejection:
+        rest_navigation()
+        self._record_interrupted_round(thought, outcome.source_rejection)
         return
     selected = thought.replying_to[-1]
     if outcome.target_record_id is not None:

@@ -12,14 +12,16 @@ if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
 
 
-async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str, int | None]:
+async def lobby_context(
+    host: Heartbeat, now: datetime, *, public: bool = False
+) -> tuple[str, str, int | None]:
     """沿用普通会话的身份、Focus 记忆与动态状态来源构造大厅上下文。"""
     identity = host._identity
     stable = build_identity_context(identity, now, host._timezone)
-    revision = await host._conversation.context.working_revision()
+    revision = await host._conversation.context.working_revision(public=public)
     # Private reflection belongs to an authorized conversation, never the shared lobby.
     layer2, layer3 = await host._focus_memory.context(
-        host._config.focus_activity_retain, reflection_text=""
+        host._config.focus_activity_retain, reflection_text="", public=public
     )
     memories = layer3.with_prefix(layer2, separator="\n\n")
     if not memories:

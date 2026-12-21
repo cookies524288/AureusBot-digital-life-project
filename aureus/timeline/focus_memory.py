@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -140,6 +140,7 @@ class FocusMemoryStore:
         now: datetime,
         seen_ids: Sequence[FocusItemKey | int] | None = None,
         generation: int | None = None,
+        eligible: Callable[[sqlite3.Connection, FocusItemKey], bool] | None = None,
     ) -> None:
         """按原始编号幂等写入精选消息与审阅状态。"""
         with write_transaction(self.database_path, operation="focus_memory.items") as connection:
@@ -149,7 +150,11 @@ class FocusMemoryStore:
             timestamp = now.isoformat()
             connection.executemany(
                 "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?, ?)",
-                [(*_key(key), source, why[:32], scope_label, timestamp) for key, why in items],
+                [
+                    (*_key(key), source, why[:32], scope_label, timestamp)
+                    for key, why in items
+                    if eligible is None or eligible(connection, _key(key))
+                ],
             )
             if seen_ids:
                 self._mark_seen(connection, [_key(key) for key in seen_ids], timestamp)
@@ -266,6 +271,18 @@ class FocusMemoryStore:
                 (summary_id,),
             ).fetchall()
         return [(row["source_kind"], row["record_id"]) for row in rows]
+
+    def cleared_inbox_ids(self, summary_id: int) -> frozenset[int]:
+        """Only D433 clears after this archived selection can affect its recovery."""
+        with closing(self._connection()) as connection:
+            rows = connection.execute(
+                """SELECT hidden.value FROM timeline AS checkpoint,
+                       json_each(checkpoint.metadata, '$.cleared_inbox_ids') AS hidden
+                   WHERE checkpoint.event_type = 'working_memory_checkpoint'
+                     AND checkpoint.id > ? AND hidden.type = 'integer'""",
+                (summary_id,),
+            )
+            return frozenset(row[0] for row in rows)
 
     def discard_missing_items(self, keys: list[FocusItemKey]) -> None:
         """移出已失去原件的待压缩引用，保留审阅记录及摘要。"""

@@ -165,17 +165,24 @@ class ConversationContext:
         history = self.platform_history
         return history is None or history.allows is None or history.permits(key)
 
-    async def working_revision(self) -> int | None:
-        """Capture the exclusion cursor before reading any cross-chat material."""
+    async def working_revision(self, *, public: bool = False) -> int | None:
+        """Public drafting still needs the full history cursor, including withdrawals."""
         if self.inbox_store is None:
             return None
-        return await asyncio.to_thread(self.inbox_store.global_history_revision)
-
-    def working_current(self, revision: int | None) -> bool:
-        """Check the cross-chat cursor immediately before using a frozen result."""
-        return revision is None or (
-            self.inbox_store is not None and self.inbox_store.exclusions.current(revision)
+        return await asyncio.to_thread(
+            self.inbox_store.global_history_revision
+            if public
+            else self.inbox_store.working_memory_revision
         )
+
+    def working_current(self, revision: int | None, *, public: bool = False) -> bool:
+        """Check the cross-chat cursor immediately before using a frozen result."""
+        if revision is None:
+            return True
+        if self.inbox_store is None:
+            return False
+        exclusions = self.inbox_store.exclusions
+        return exclusions.current(revision) if public else exclusions.working_current(revision)
 
     async def _working_context(
         self,

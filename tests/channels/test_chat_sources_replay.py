@@ -14,7 +14,7 @@ from aureus.memory import HistoricalMemory, MemorySource
 from aureus.organs import OrganRequest, OrganResponse, assemble_messages
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, VisibilityScope
-from tests.channels.test_qq_behavior_replay import START, open_replay
+from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
@@ -115,7 +115,94 @@ async def test_selected_person_and_self_recall_follow_a_revised_target(
         assert replay.fake.messages.empty()
 
 
-async def test_recalled_delivery_drops_from_prompt_focus_and_saved_summary(
+async def _withdraw(replay: Replay, group: int, sender: int, message: int) -> None:
+    store = replay.core.inbox_store
+    assert store is not None
+    key = ConversationKey("qq", str(ACCOUNT), "group", str(group))
+    assert store.find_platform_message(key, str(message)) is not None
+    await replay.fake.send(
+        replay.remote,
+        post_type="notice",
+        notice_type="group_recall",
+        self_id=ACCOUNT,
+        group_id=group,
+        user_id=sender,
+        operator_id=sender,
+        message_id=message,
+    )
+    async with asyncio.timeout(2):
+        while store.find_platform_message(key, str(message)) is not None:
+            await asyncio.sleep(0.005)
+
+
+@pytest.mark.parametrize("stage", ["planner", "replyer", "collection"])
+@pytest.mark.parametrize("target", [False, True])
+async def test_group_withdrawal_distinguishes_working_memory_from_live_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str, target: bool
+) -> None:
+    clock = ManualClock(START)
+    async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        store, heart, channel = replay.core.inbox_store, replay.core.heartbeat, replay.core.qq
+        assert store is not None and channel is not None
+        other = GROUP + 1
+        selected = "已经记住的纸飞机"
+        summary = "关于纸飞机的滚动摘要"
+        await replay.fake.send(replay.remote, **event(5070, 2231, selected, group=other))
+        source = await replay.accepted.get()
+        store.mark_read([source.id])
+        await heart._focus_memory.record_rule_items(
+            (replay.incoming("5070", source.conversation),),
+            reason="test",
+            scope_label="group",
+            now=clock.now(),
+        )
+        replay.core.timeline.append(
+            "working_memory_summary",
+            summary,
+            ActorType.ME,
+            metadata={"source": "focus", "activity_projection": "tool_v1", "revision": 0},
+        )
+        replay.planner.plan = {"reply": True, "intent": "回应本群", "quote_source": True}
+        withdrawal = (GROUP, 2232, 5071) if target else (other, 2231, 5070)
+        if stage != "collection":
+            organ = replay.planner if stage == "planner" else replay.replyer
+            process = organ.process
+
+            async def withdraw_during_call(request: OrganRequest) -> OrganResponse:
+                response = await process(request)
+                await _withdraw(replay, *withdrawal)
+                return response
+
+            monkeypatch.setattr(organ, "process", withdraw_during_call)
+        await replay.receive(event(5071, 2232, "当前问题", group=GROUP))
+        await heart.beat()
+        await heart.wait_for_thought()
+        if stage == "collection":
+            await _withdraw(replay, *withdrawal)
+        await heart.beat()
+        assert len(replay.planner.calls) == 1
+        assert len(replay.replyer.calls) == int(not target or stage != "planner")
+        for _, request, _ in replay.planner.calls + replay.replyer.calls:
+            assert selected in dialogue_text(request) and summary in dialogue_text(request)
+        if target:
+            [interrupted] = replay.records("planning_interrupted")
+            if stage != "collection":
+                assert interrupted.metadata["actions"][-1] == {
+                    "action": "planner" if stage == "planner" else "reply",
+                    "status": "rejected",
+                    "reason": "会话记录或读取权限已变化",
+                }
+            assert not replay.records("reply_delivered") and not heart._reply_outbox.pending
+        else:
+            assert not replay.records("planning_interrupted")
+            await asyncio.wait_for(replay.assert_sent(5071), 2)
+            await asyncio.gather(*channel._sending)
+            await heart.flush_channel_records()
+            assert len(replay.records("reply_delivered")) == 1
+        assert replay.fake.messages.empty()
+
+
+async def test_recalled_delivery_stays_in_memory_but_drops_from_live_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = ManualClock(START)
@@ -152,29 +239,20 @@ async def test_recalled_delivery_drops_from_prompt_focus_and_saved_summary(
             clock.now(),
         )
         assert "紫色的合成门牌" in await working.context(exclude=set())
-        await replay.fake.send(
-            replay.remote,
-            post_type="notice",
-            notice_type="group_recall",
-            self_id=ACCOUNT,
-            group_id=GROUP,
-            user_id=ACCOUNT,
-            operator_id=ACCOUNT,
-            message_id=7401,
-        )
-        async with asyncio.timeout(2):
-            while store.find_platform_message(key, "7401") is not None:
-                await asyncio.sleep(0.005)
-        assert "紫色的合成门牌" not in await working.context(exclude=set())
+        await _withdraw(replay, GROUP, ACCOUNT, 7401)
+        page, _ = store.list_viewport_page(key)
+        assert all(row.perception.content != delivered.content for row in page)
+        assert "紫色的合成门牌" in await working.context(exclude=set())
+        assert "紫色的合成门牌" in (await heartbeat._focus_memory.context())[1]
         await replay.receive(event(5101, 2251, "你能看到你刚才那句吗？", group=GROUP))
         await replay.step()
         await asyncio.wait_for(replay.fake.messages.get(), 2)
-        assert "紫色的合成门牌" not in dialogue_text(replay.planner.calls[-1][1])
-        assert "紫色的合成门牌" not in seen[-1]
+        assert "紫色的合成门牌" in dialogue_text(replay.planner.calls[-1][1])
+        assert "紫色的合成门牌" in seen[-1]
 
 
 @pytest.mark.parametrize("legacy_bucket", ["用户私聊", "exact_route"])
-async def test_recalled_owner_message_stays_out_of_unversioned_summary_on_restore(
+async def test_recalled_owner_message_preserves_existing_unversioned_summary_on_restore(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_bucket: str
 ) -> None:
     async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
@@ -214,7 +292,9 @@ async def test_recalled_owner_message_stays_out_of_unversioned_summary_on_restor
             while store.find_platform_message(key, "5110") is not None:
                 await asyncio.sleep(0.005)
         working.restore()
-        assert await working.summaries() == {}
+        assert await working.summaries() == {"all": old}
+        page, _ = store.list_viewport_page(key)
+        assert all(row.id != source.id for row in page)
         replay.planner.plan = {"reply": True, "intent": "只根据仍有效的资料答话"}
         await replay.receive(event(5111, peer, "刚才提过什么？"))
         await replay.step()

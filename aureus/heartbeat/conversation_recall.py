@@ -921,9 +921,9 @@ class ConversationRecall:
         self, session: str, scope: tuple[str, str] | None, hits: Sequence[MemoryHit]
     ) -> None:
         if self._session_settings is not None and not self._session_settings.enabled(session):
-            raise _SummaryRecallChangedError
+            raise _SummaryRecallChangedError("来源会话已静音")
         if len(await self._verified_memory(scope, hits)) != len(hits):
-            raise _SummaryRecallChangedError
+            raise _SummaryRecallChangedError("已选记忆来源已变化或不可用")
 
     async def invalid_chat_sources(
         self, history_ids: set[int], local_ids: set[int]
@@ -989,7 +989,7 @@ class ConversationRecall:
                 if profile.rendered != await self._context.reply_people_history(
                     profile.record, profile.person_id, profile.route, profile.limit
                 ):
-                    raise _SummaryRecallChangedError
+                    raise _SummaryRecallChangedError("回复对象的资料来源已变化")
         topics = dict.fromkeys(topic for batch in batches for topic in batch.topics)
         hint = current.social_hint if current else None
         if topics or hint:
@@ -997,45 +997,45 @@ class ConversationRecall:
             if ledger is None or not await asyncio.to_thread(
                 ledger.social_current, tuple(topics), hint
             ):
-                raise _SummaryRecallChangedError
+                raise _SummaryRecallChangedError("话题或关系来源已变化")
         if (history_ids or local_ids) and any(
             await self.invalid_chat_sources(history_ids, local_ids)
         ):
-            raise _SummaryRecallChangedError
+            raise _SummaryRecallChangedError("引用的聊天记录已不可用")
         for batch in batches:
             if batch.reflection_id is not None:
                 tracker = self._context.reflections
                 if tracker is None or not await tracker.snapshot_current(batch.reflection_id):
-                    raise _SummaryRecallChangedError
+                    raise _SummaryRecallChangedError("自主反思来源已变化")
             await self._require_sources(batch.session, batch.scope, batch.hits)
             if batch.briefs:
                 key, shown = batch.briefs
                 if await self._verified_briefs(key, shown) != shown:
-                    raise _SummaryRecallChangedError
+                    raise _SummaryRecallChangedError("人物简略画像来源已变化")
         expressions = current.expressions if current is not None else []
         if jargon or expressions:
             language = self._capabilities._language
             if language is None or not self._can_recall_language():
-                raise _SummaryRecallChangedError
+                raise _SummaryRecallChangedError("习得语言召回已不可用")
             try:
                 if jargon and not await asyncio.to_thread(language.jargon_current, jargon):
-                    raise _SummaryRecallChangedError
+                    raise _SummaryRecallChangedError("黑话来源已变化")
                 if (
                     expressions
                     and await asyncio.to_thread(language.current_expressions, expressions)
                     != expressions
                 ):
-                    raise _SummaryRecallChangedError
+                    raise _SummaryRecallChangedError("表达方式来源已变化")
             except sqlite3.Error as error:
                 logger.warning("习得语言来源核验失败，原因类型：%s", type(error).__name__)
-                raise _SummaryRecallChangedError from error
+                raise _SummaryRecallChangedError("习得语言来源核验失败") from error
         if (
             current is None
             and continuation
             and continuation.working_revision is not None
             and continuation.working_revision != await self._context.working_revision()
         ):
-            raise _SummaryRecallChangedError
+            raise _SummaryRecallChangedError("工作记忆来源已变化")
 
     async def _require_current_recall(self, job: _ReplyJob, recall: _RoundRecall) -> None:
         if job.reflection_id is not None:
@@ -1048,6 +1048,6 @@ class ConversationRecall:
         await self.require_continuation(job.planner_continuation, recall)
         revision = job.original_revision()
         if revision is not None and revision != await self._context.working_revision():
-            raise _SummaryRecallChangedError
+            raise _SummaryRecallChangedError("工作记忆来源已变化")
         if not self._context.history_current(job.round_trace):
-            raise _SummaryRecallChangedError
+            raise _SummaryRecallChangedError("会话记录或读取权限已变化")

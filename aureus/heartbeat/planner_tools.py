@@ -449,6 +449,9 @@ async def dispatch_planner_tools[Recall](
             if context_budget:
                 current = context_budget.fit(current, store, None if final_call else enable_reader)
             response = await call_organ(current)
+        except _SummaryRecallChangedError as error:
+            evidence.append(PlannerAction("planner", "rejected", str(error)))
+            raise
         except CallRejectedError:
             evidence.append(PlannerAction("planner", "rejected", "安全网关拒绝规划调用"))
             if final_call:
@@ -973,8 +976,8 @@ async def dispatch_planner_tools[Recall](
                         record_tool_status(name, finish_tool, "rejected", "安全网关拒绝查询")
                         await _record_tool("rejected", str(error) or "安全网关拒绝查询")
                         raise
-                    except _SummaryRecallChangedError:
-                        reason = "记忆来源已变化，已停止查询"
+                    except _SummaryRecallChangedError as error:
+                        reason = str(error)
                         record_tool_status(name, finish_tool, "rejected", reason)
                         await _record_tool("rejected", reason)
                         raise

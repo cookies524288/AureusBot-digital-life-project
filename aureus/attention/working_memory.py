@@ -121,6 +121,13 @@ def build_working_memory_summary_request(
     )
 
 
+def summary_current(saved: object, cleanup: int | None) -> bool:
+    """Older summaries used the last exclusion ID, which may include later withdrawals."""
+    if cleanup is None:
+        return saved is None
+    return type(saved) is int and saved >= cleanup
+
+
 class _Checkpoint(BaseModel):
     through: int = Field(ge=0)
     summaries: dict[str, str] = Field(default_factory=dict)
@@ -295,7 +302,7 @@ class WorkingMemory:
             query = self._query(checkpoint, latest=recovery)
             query.limit = count
             if recovery:
-                if checkpoint.revision == revision or self._empty_recovery == (
+                if summary_current(checkpoint.revision, revision) or self._empty_recovery == (
                     checkpoint.through,
                     revision,
                 ):
@@ -332,7 +339,9 @@ class WorkingMemory:
         if checkpoint is None:
             return ()
         if outcome.recovery:
-            if outcome.through != checkpoint.through or checkpoint.revision == outcome.revision:
+            if outcome.through != checkpoint.through or summary_current(
+                checkpoint.revision, outcome.revision
+            ):
                 return ()
         elif outcome.through <= checkpoint.through:
             return ()
@@ -429,7 +438,7 @@ class WorkingMemory:
 
     @staticmethod
     def _summary(checkpoint: _Checkpoint | None, revision: int | None) -> str:
-        if checkpoint is None or checkpoint.revision != revision:
+        if checkpoint is None or not summary_current(checkpoint.revision, revision):
             return ""
         return checkpoint.summaries.get(ALL_SCOPE, "")
 

@@ -716,6 +716,7 @@ def test_global_history_revision_follows_exclusions_across_conversations(tmp_pat
     other = store.add(_message(1, "2"))
     assert first is not None and other is not None
     assert store.global_history_revision() == 0
+    assert store.working_memory_revision() == 0
 
     store.mark_recalled(first.conversation, "1")
     recalled = store.history_revision(first.conversation)
@@ -731,6 +732,8 @@ def test_global_history_revision_follows_exclusions_across_conversations(tmp_pat
     assert reopened.history_revision(first.conversation) == recalled
     assert not reopened.exclusions.current(recalled)
     assert reopened.exclusions.current(reopened.global_history_revision())
+    assert reopened.working_memory_revision() == 0
+    assert reopened.exclusions.working_current(0)
     store.exclusions.committed(recalled)
     assert not store.exclusions.current(recalled)
 

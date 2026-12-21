@@ -221,7 +221,7 @@ class ConversationFlow:
         self.context._focus_memory = deps.memory.focus_memory
         self.chat_history = self.context.chat_history
         if deps.memory.focus_memory is not None:
-            deps.memory.focus_memory.project_many = self.chat_history.project_many
+            deps.memory.focus_memory.project_many = self.chat_history.project_focus
         if working_memory is not None:
             working_memory.project = self.chat_history.project
             working_memory.project_many = self.chat_history.project_many
@@ -563,19 +563,16 @@ class ConversationFlow:
                 if plan is not None and plan.should_reply
                 else _ThoughtOutcome(plan=plan, declined=True)
             )
-        except _SummaryRecallChangedError:
+        except _SummaryRecallChangedError as error:
             self.recall.status.phase = "来源已变化，本轮已中止"
             if job.round_trace is not None:
                 job.round_trace.actions[:] = [
                     action
                     if action.action != "reply" or action.status != "completed"
-                    else PlannerAction("reply", "rejected", "记忆来源已变化，丢弃本轮建议")
+                    else PlannerAction("reply", "rejected", str(error))
                     for action in job.round_trace.actions
                 ]
-            _trace_action(
-                job, PlannerAction("query_memory", "rejected", "记忆来源已变化，本轮不发言")
-            )
-            return _ThoughtOutcome(declined=True, effects=job.effects)
+            return _ThoughtOutcome(declined=True, effects=job.effects, source_rejection=str(error))
         except CallRejectedError as rejection:
             return _ThoughtOutcome(notice=f"没能调用模型，这次没有回复：{rejection.reason}")
         if outcome.response is not None:

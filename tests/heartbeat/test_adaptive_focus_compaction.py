@@ -12,7 +12,7 @@ from aureus.attention.focus_memory import FocusMemory
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.common.token_estimate import estimate_tokens
 from aureus.heartbeat import Perception, TrustLevel
-from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.inbox_store import InboxStore
 from aureus.organs import (
     ModelPreference,
     OrganCallError,
@@ -25,6 +25,7 @@ from aureus.organs.context_window import ContextAllowance
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
+from tests.heartbeat.test_working_memory import cleanup_history
 
 pytestmark = pytest.mark.asyncio
 NOW = datetime(2026, 12, 21, 8, tzinfo=UTC)
@@ -171,7 +172,6 @@ async def test_long_continuations_are_atomic_and_recover_the_full_archive(
         await focus.record_rule_items(originals, reason="test", scope_label="room", now=NOW)
         pages: list[dict] = []
         allowed = True
-        conversation = ConversationKey("qq", "bot", "group", "synthetic")
 
         async def interrupted(request: OrganRequest) -> OrganResponse:
             nonlocal allowed
@@ -179,7 +179,7 @@ async def test_long_continuations_are_atomic_and_recover_the_full_archive(
             if failure == "clear":
                 focus.invalidate_pending()
             elif failure == "revoked":
-                inbox.mark_recalled(conversation, "first")
+                cleanup_history(inbox, clock)
             elif failure == "paused":
                 allowed = False
             return OrganResponse("utils", "partial" if len(pages) == 1 else "")
@@ -216,7 +216,7 @@ async def test_long_continuations_are_atomic_and_recover_the_full_archive(
         assert len(store.items()) == 1
         timeline.close()
         timeline.open()
-        inbox.mark_recalled(conversation, "next")
+        cleanup_history(inbox, clock)
         restored = FocusMemory(store, timeline, inbox)
         pages.clear()
         assert await restored.compact(2, 1, clock.now(), roll, PREFERENCE, input_limit=950) == ()
@@ -263,10 +263,10 @@ async def test_summary_and_rows_share_one_snapshot_during_commit(
     reading, release, answered = asyncio.Event(), asyncio.Event(), asyncio.Event()
     summary = focus.summary
 
-    async def hold_read(*, reflection_text: str | None = None) -> str:
+    async def hold_read(*, reflection_text: str | None = None, public: bool = False) -> str:
         reading.set()
         await release.wait()
-        return await summary(reflection_text=reflection_text)
+        return await summary(reflection_text=reflection_text, public=public)
 
     async def answer(request: OrganRequest) -> OrganResponse:
         answered.set()

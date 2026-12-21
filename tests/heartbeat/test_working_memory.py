@@ -18,12 +18,14 @@ from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.chat_history import ChatHistory
 from aureus.heartbeat.events import EVENT_CONTEXT_TRIMMED
+from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.identity import Identity
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline.platform_history import LegacyPlatformHistory
 from aureus.web.timeline_api import register_timeline_routes
 from tests.prompt_assertions import dialogue_text
 
@@ -32,6 +34,33 @@ NOW = datetime(2026, 11, 23, 12, tzinfo=UTC)
 
 def _append(timeline: TimelineDatabase, text: str) -> None:
     timeline.append("message", text, ActorType.USER, visibility=VisibilityScope.USER_ONLY)
+
+
+def cleanup_history(
+    store: InboxStore, clock: ManualClock, message: InboxMessage | None = None
+) -> None:
+    """Confirm one real cleanup without advancing the simulated conversation clock."""
+    if message is None:
+        message = store.add(
+            Perception(
+                "qq",
+                "sender",
+                "old message",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "cleanup", str(store.global_history_revision())),
+            )
+        )
+        assert message is not None
+    store.mark_read([message.id])
+    later = ManualClock(clock.now() + timedelta(days=1))
+    retention = HistoryRetention(store, LegacyPlatformHistory(store.database_path), later, None)
+    preview = retention.preview(
+        message.conversation, message.perception.visibility, later.now().date()
+    )
+    assert preview is not None and preview.originals == 1
+    retention.publish(preview)
+    assert retention.confirm(preview, lambda: True) == "completed"
 
 
 @pytest.mark.asyncio
@@ -268,7 +297,7 @@ async def test_working_memory_summary_respects_configured_max_chars(tmp_path: Pa
 
 
 @pytest.mark.asyncio
-async def test_global_revision_invalidates_summary_and_in_flight_compression(
+async def test_cleanup_invalidates_summary_and_in_flight_compression(
     tmp_path: Path,
 ) -> None:
     clock = ManualClock(NOW)
@@ -295,6 +324,8 @@ async def test_global_revision_invalidates_summary_and_in_flight_compression(
         pending_result = await summarize(pending, _summary)
 
         store.mark_recalled(ConversationKey("qq", "bot", "group", "another-group"), "withdrawn")
+        assert await memory.summaries() == {"all": "摘要：已压缩的经历"}
+        cleanup_history(store, clock)
         assert await memory.summaries() == {}
         assert "摘要：已压缩的经历" not in await memory.context(exclude=())
         assert await memory.finish(pending_result, clock.now()) == ()

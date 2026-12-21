@@ -8,6 +8,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timedelta, tzinfo
+from sqlite3 import Connection
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -19,6 +20,7 @@ from aureus.attention.working_memory import (
     SummaryBatch,
     speaker_fields,
     summarize,
+    summary_current,
 )
 from aureus.common.config_heartbeat import DEFAULT_WORKING_MEMORY_CAPACITY
 from aureus.common.qq_names import normalize_qq_name
@@ -49,14 +51,27 @@ class InboxFocusSource(Protocol):
         """按编号批量返回仍可读取的收件箱原件投影视图。"""
         ...
 
+    def get_remembered_records(self, identifiers: Sequence[int]) -> dict[int, TimelineRecord]:
+        """Read originals already selected for private working memory."""
+        ...
+
+    def focus_original_current(self, connection: Connection, record: TimelineRecord) -> bool:
+        """Check the live original when committing a selection."""
+        ...
+
     def global_history_revision(self) -> int:
         """返回所有会话撤回或清理原件的最新序号。"""
+        ...
+
+    def working_memory_revision(self) -> int:
+        """Return the latest cleanup, excluding QQ withdrawals."""
         ...
 
 
 logger = logging.getLogger(__name__)
 _RETRY_DELAY_SECONDS = 300
 _MAX_REASON_CHARS = 32
+_PRIVATE_REVISION = -1  # Cannot match a live exclusion ID or an absent inbox.
 _JSON_DECODER = json.JSONDecoder()
 SHARED_MEMORY_NOTE = "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
 
@@ -169,7 +184,10 @@ class FocusMemory:
         self._capacity = capacity
         self._retain = retain
         self.project_many: (
-            Callable[[Sequence[TimelineRecord]], Awaitable[list[TimelineRecord]]] | None
+            Callable[
+                [Sequence[TimelineRecord], bool, frozenset[int]], Awaitable[list[TimelineRecord]]
+            ]
+            | None
         ) = None
         self._compact_retry_at: datetime | None = None
         # Recheck when the queue, source revision, or effective selection budget changes.
@@ -252,7 +270,7 @@ class FocusMemory:
             if pending is None:
                 return ()
             keys, selected = pending
-            previous, archive_id = await self._summary_state(revision)
+            previous, archive_id, public_revision = await self._summary_state(revision)
             activity = None
             if selected:
                 archive_id = None
@@ -262,11 +280,27 @@ class FocusMemory:
                 )
             elif archive_id is not None:
                 keys = await self.timeline.async_read(self.store.archived_keys, archive_id)
+                cleared = await self.timeline.async_read(self.store.cleared_inbox_ids, archive_id)
                 selected = [
-                    record for record in await self._get_records(keys) if record is not None
+                    record
+                    for record in await self._get_records(keys, cleared=cleared)
+                    if record is not None
                 ]
             if not selected:
                 return ()
+            # A retained withdrawal must never enter a public draft through a later summary.
+            if self.inbox_store is not None:
+                live = await self._revision(public=True)
+                if previous and public_revision != live:
+                    public_revision = _PRIVATE_REVISION
+                else:
+                    public_revision = live
+                    if live and selected != [
+                        record
+                        for record in await self._get_records(keys, public=True)
+                        if record is not None
+                    ]:
+                        public_revision = _PRIVATE_REVISION
             # Recovery and partial pages must remain retryable until the final commit.
             self._checked = None
             retry = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
@@ -304,7 +338,7 @@ class FocusMemory:
                 async with self._snapshot_lock:
                     if not await current():
                         return ()
-                    await self._save_summary(previous, keys, revision, archive_id)
+                    await self._save_summary(previous, keys, revision, archive_id, public_revision)
             except Exception:
                 self._compact_retry_at = retry
                 raise
@@ -312,7 +346,12 @@ class FocusMemory:
             return () if archive_id is not None else tuple(selected)
 
     async def _save_summary(
-        self, content: str, keys: list[FocusItemKey], revision: int | None, archive_id: int | None
+        self,
+        content: str,
+        keys: list[FocusItemKey],
+        revision: int | None,
+        archive_id: int | None,
+        public_revision: int | None,
     ) -> None:
         """Publish only the last rolling update together with its complete source batch."""
         await self.timeline.async_append(
@@ -324,6 +363,7 @@ class FocusMemory:
                 "source": "focus",
                 "activity_projection": TOOL_PROJECTION,
                 "revision": revision,
+                "public_revision": public_revision,
                 **({"archive_id": archive_id} if archive_id is not None else {}),
             },
             in_transaction=(
@@ -332,6 +372,16 @@ class FocusMemory:
                 else lambda connection: self.store.archive_for_appended_summary(connection, keys)
             ),
         )
+
+    def _admission(
+        self, records: Sequence[TimelineRecord]
+    ) -> Callable[[Connection, FocusItemKey], bool] | None:
+        """A withdrawal during selection must win before the first committed selection."""
+        inbox = self.inbox_store
+        if inbox is None:
+            return None
+        originals = {focus_record_key(record): record for record in records}
+        return lambda connection, key: inbox.focus_original_current(connection, originals[key])
 
     async def select_page(
         self,
@@ -384,6 +434,7 @@ class FocusMemory:
             now=now,
             seen_ids=list(unseen),
             generation=generation,
+            eligible=self._admission(pending),
         )
 
     async def record_rule_items(
@@ -405,6 +456,7 @@ class FocusMemory:
             now=now,
             seen_ids=[focus_record_key(record) for record in records],
             generation=self.store.generation,
+            eligible=self._admission(records),
         )
 
     async def record_activity(
@@ -424,33 +476,39 @@ class FocusMemory:
         """Resolve source-backed notes only when rendering the context."""
         self._nightly_reflection = text
 
-    async def _revision(self) -> int | None:
+    async def _revision(self, *, public: bool = False) -> int | None:
         if self.inbox_store is None:
             return None
-        return await self.timeline.async_read(self.inbox_store.global_history_revision)
+        return await self.timeline.async_read(
+            self.inbox_store.global_history_revision
+            if public
+            else self.inbox_store.working_memory_revision
+        )
 
-    async def _summary_state(self, revision: int | None) -> tuple[str, int | None]:
+    async def _summary_state(self, revision: int | None) -> tuple[str, int | None, int | None]:
         """Return current text or its stale archive reference, never both (D385, D414)."""
         summaries = await self.timeline.async_read(self.store.summaries, 1)
         if not summaries:
-            return "", None
+            return "", None, None
         latest = summaries[-1]
         metadata = json.loads(latest["metadata"])
         if metadata.get("cleared"):
-            return "", None
+            return "", None, None
         # An old focus summary may include copies of arbitrary tool output. Only
         # its archived originals can feed a rebuild, even at the same revision.
         if (
             metadata.get("activity_projection") == TOOL_PROJECTION
             and "revision" in metadata
-            and metadata["revision"] == revision
+            and summary_current(metadata["revision"], revision)
         ):
-            return latest["content"], None
-        return "", metadata.get("archive_id", latest["id"])
+            return latest["content"], None, metadata.get("public_revision", metadata["revision"])
+        return "", metadata.get("archive_id", latest["id"]), None
 
-    async def summary(self, *, reflection_text: str | None = None) -> str:
+    async def summary(self, *, reflection_text: str | None = None, public: bool = False) -> str:
         """读取模型和观察页共用的自主反思及滚动摘要。"""
-        rolling, _ = await self._summary_state(await self._revision())
+        rolling, _, public_revision = await self._summary_state(await self._revision())
+        if public and rolling and public_revision != await self._revision(public=True):
+            rolling = ""
         reflection = self._nightly_reflection if reflection_text is None else reflection_text
         if callable(reflection):
             reflection = await reflection()
@@ -458,13 +516,17 @@ class FocusMemory:
             return rolling
         return "\n\n".join(part for part in (f"【自主反思】\n{reflection}", rolling) if part)
 
-    async def _visible_items(self) -> list[tuple[FocusMemoryItemRow, TimelineRecord]]:
+    async def _visible_items(
+        self, *, public: bool = False
+    ) -> list[tuple[FocusMemoryItemRow, TimelineRecord]]:
         """Read backwards past unavailable originals without consuming the compaction queue."""
         before: FocusMemoryItemRow | None = None
         selected: list[tuple[FocusMemoryItemRow, TimelineRecord]] = []
         while len(selected) < self._capacity:
             items = await self.timeline.async_read(self.store.items, self._capacity, before=before)
-            records = await self._get_records([focus_item_key(item) for item in items])
+            records = await self._get_records(
+                [focus_item_key(item) for item in items], public=public
+            )
             selected.extend(
                 (item, record)
                 for item, record in zip(reversed(items), reversed(records), strict=True)
@@ -514,12 +576,12 @@ class FocusMemory:
     )
 
     async def context(
-        self, activity_limit: int = 10, *, reflection_text: str | None = None
+        self, activity_limit: int = 10, *, reflection_text: str | None = None, public: bool = False
     ) -> tuple[str, FocusContext]:
         """Build rolling summary, curated messages, and self-behavior timeline (D432)."""
         async with self._snapshot_lock:
-            focus_rows = self._focus_rows(await self._visible_items())
-            summary = await self.summary(reflection_text=reflection_text)
+            focus_rows = self._focus_rows(await self._visible_items(public=public))
+            summary = await self.summary(reflection_text=reflection_text, public=public)
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
         context = json.dumps(
             {
@@ -553,14 +615,20 @@ class FocusMemory:
             activity_log,
         )
 
-    async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
+    async def _get_records(
+        self,
+        keys: Sequence[FocusItemKey],
+        *,
+        public: bool = False,
+        cleared: frozenset[int] = frozenset(),
+    ) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""
         timeline_ids = [record_id for source, record_id in keys if source == "timeline"]
         timeline_records: dict[int, TimelineRecord] = {}
         if timeline_ids:
             records = await self.timeline.async_read(self.timeline.get_many, timeline_ids)
             if self.project_many is not None:
-                records = await self.project_many(records)
+                records = await self.project_many(records, public, cleared)
             # A stored selection must never promote a private audit or a prior summary
             # to an original, even if an older writer selected that event directly.
             timeline_records = {
@@ -568,10 +636,19 @@ class FocusMemory:
                 for record in records
                 if record.event_type not in {"tool_called", "working_memory_summary"}
             }
-        inbox_ids = [record_id for source, record_id in keys if source == "inbox"]
+        inbox_ids = [
+            record_id
+            for source, record_id in keys
+            if source == "inbox" and record_id not in cleared
+        ]
         inbox_records: dict[int, TimelineRecord] = {}
         if inbox_ids and self.inbox_store is not None:
-            inbox_records = await asyncio.to_thread(self.inbox_store.get_focus_records, inbox_ids)
+            read = (
+                self.inbox_store.get_focus_records
+                if public
+                else self.inbox_store.get_remembered_records
+            )
+            inbox_records = await asyncio.to_thread(read, inbox_ids)
         return [
             timeline_records.get(identifier)
             if source == "timeline"

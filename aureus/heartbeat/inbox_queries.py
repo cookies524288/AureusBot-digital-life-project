@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -421,6 +421,9 @@ class ExclusionWatermark:
     def __init__(self, connection: Connection) -> None:
         self._lock = Lock()
         self._revision = self.read(connection)
+        self._cleanup = 0
+        self._checked = 0
+        self.read_cleanup(connection)
 
     @staticmethod
     def read(connection: Connection) -> int:
@@ -429,21 +432,46 @@ class ExclusionWatermark:
             "SELECT COALESCE(MAX(rowid), 0) FROM inbox_history_exclusions"
         ).fetchone()[0]
 
-    def committed(self, revision: int) -> None:
+    def read_cleanup(self, connection: Connection) -> int:
+        """Scan only new exclusions, including cleanups written through another store."""
+        with self._lock:
+            checked = self._checked
+        latest = self.read(connection)
+        if latest > checked:
+            cleanup = connection.execute(
+                "SELECT COALESCE(MAX(rowid), 0) FROM inbox_history_exclusions "
+                "WHERE rowid > ? AND rowid <= ? AND source != 'recalled'",
+                (checked, latest),
+            ).fetchone()[0]
+            with self._lock:
+                self._cleanup = max(self._cleanup, cleanup)
+                self._checked = max(self._checked, latest)
+        with self._lock:
+            return self._cleanup
+
+    def committed(self, revision: int, *, cleanup: bool = False) -> None:
         """Writers can return from their transactions in a different order."""
         with self._lock:
             self._revision = max(self._revision, revision)
+            if cleanup:
+                self._cleanup = max(self._cleanup, revision)
 
     def current(self, revision: int) -> bool:
         """Reject drafts older than any known commit without opening SQLite."""
         with self._lock:
             return self._revision <= revision
 
+    def working_current(self, revision: int) -> bool:
+        """D490 keeps remembered material until an explicit cleanup."""
+        with self._lock:
+            return self._cleanup <= revision
+
 
 class InboxQueries:
     """读取会话原件、历史版本和活动计数。"""
 
     _path: Path
+    exclusions: ExclusionWatermark
 
     def delivered_replies(
         self, conversation: ConversationKey, source_id: str
@@ -616,7 +644,7 @@ class InboxQueries:
         return _message(row) if row is not None else None
 
     def find_platform_messages(
-        self, requests: Iterable[tuple[ConversationKey, str]]
+        self, requests: Iterable[tuple[ConversationKey, str]], *, remembered: bool = False
     ) -> dict[tuple[ConversationKey, str], InboxMessage]:
         """按完整会话和平台消息号批读入站与已送达原件。"""
         keys = list(dict.fromkeys((key, number) for key, number in requests if number))
@@ -636,8 +664,9 @@ class InboxQueries:
                       AND c.temporary_group_id = json_extract(requested.value, '$[4]')
                       AND m.conversation_id = c.id
                       AND m.message_id = json_extract(requested.value, '$[5]')
-                      AND m.direction IN ('incoming', 'outgoing')""",
-                (json.dumps(parameters),),
+                      AND (m.direction IN ('incoming', 'outgoing')
+                           OR (? AND c.platform = 'qq' AND m.direction = 'recalled'))""",
+                (json.dumps(parameters), remembered),
             ).fetchall()
         return {keys[row["position"]]: _message(row) for row in rows}
 
@@ -695,6 +724,74 @@ class InboxQueries:
             identifier: inbox_message_to_record(message)
             for identifier, message in self.get_messages_by_ids(identifiers).items()
         }
+
+    @staticmethod
+    def focus_original_current(connection: Connection, record: TimelineRecord) -> bool:
+        """Require a live QQ original in the transaction that first selects it (D490)."""
+        from aureus.timeline import ActorType
+
+        from .chat_history import _needs_original, record_route
+        from .events import EVENT_REPLY_DELIVERED
+
+        if record.metadata.get("channel") != "qq":
+            return True
+        key = record_route(record)
+        identifier = record.metadata.get("inbox_message_id")
+        if record.metadata.get("source_kind") == "inbox" and identifier != record.id:
+            return False
+        if key is None:
+            return identifier is None
+        if not _needs_original(record, key):
+            return True
+        number = record.metadata.get("message_id")
+        row = connection.execute(
+            f"""SELECT m.id, m.direction, m.sender_id, m.visibility FROM inbox_messages m
+                JOIN inbox_conversations c ON c.id = m.conversation_id
+                WHERE {_KEY} AND m.message_id = ?""",
+            (*key.parameters(), number),
+        ).fetchone()
+        if row is None:
+            # QQ may confirm a send just before saving its outgoing inbox row. Only
+            # register the receipt key here. Projection still needs its exact original.
+            return (
+                record.event_type == EVENT_REPLY_DELIVERED
+                and record.actor_type is ActorType.ME
+                and identifier is None
+                and bool(number)
+                and connection.execute(
+                    "SELECT 1 FROM inbox_history_exclusions WHERE scope = ? "
+                    "AND source IN ('platform', 'recalled') AND source_key = ?",
+                    (key.language_scope_key(), number),
+                ).fetchone()
+                is None
+            )
+        if row["visibility"] != record.visibility or (
+            identifier is not None and row["id"] != identifier
+        ):
+            return False
+        if record.actor_type is ActorType.ME:
+            return row["direction"] == "outgoing" and row["sender_id"] == key.account_id
+        return row["direction"] == "incoming" and row["sender_id"] == record.actor_id
+
+    def get_remembered_records(self, identifiers: Iterable[int]) -> dict[int, TimelineRecord]:
+        """Project existing inbox selections for private working memory only (D490)."""
+        from .inbox_projection import inbox_message_to_record
+
+        with read_only_connection(self._path) as database:
+            rows = database.execute(
+                f"""{_MESSAGES} WHERE m.id IN (SELECT value FROM json_each(?))
+                    AND (m.direction IN ('incoming', 'outgoing')
+                         OR (c.platform = 'qq' AND m.direction = 'recalled'))""",
+                (json.dumps(list(identifiers)),),
+            ).fetchall()
+        records = {}
+        for row in rows:
+            message = _message(row)
+            if message.direction == "recalled":
+                own = message.perception.sender_id == message.conversation.account_id
+                message = replace(message, direction="outgoing" if own else "incoming")
+            records[message.id] = inbox_message_to_record(message)
+        return records
 
     def list_viewport_page(
         self, conversation: ConversationKey, *, before_id: int | None = None, limit: int = 25
@@ -791,3 +888,8 @@ class InboxQueries:
         """返回所有会话原件撤回或清理的最大序号。"""
         with read_only_connection(self._path) as database:
             return ExclusionWatermark.read(database)
+
+    def working_memory_revision(self) -> int:
+        """Return the latest cleanup across conversations, excluding QQ withdrawals."""
+        with read_only_connection(self._path) as database:
+            return self.exclusions.read_cleanup(database)

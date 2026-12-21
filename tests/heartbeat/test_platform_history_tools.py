@@ -15,6 +15,7 @@ from aureus.heartbeat import Heartbeat, MessageRoute, OutgoingMessage, Perceptio
 from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,
     EVENT_MESSAGE,
+    EVENT_PLANNING_INTERRUPTED,
     EVENT_REPLY_REFERENCE,
     EVENT_TOOL_CALLED,
 )
@@ -238,7 +239,9 @@ async def test_private_fact_reaches_group_planner_and_replyer(
             assert "不要向对方透露" in system["content"] and "qq:group-member" in system["content"]
             assert all("不要向对方透露" not in message["content"] for message in dialogue)
         if mode in {"other_query_revoked", "expression_revoked", "explicit_revoked"}:
-            [record] = timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
+            assert not timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
+            [record] = timeline.query(TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED))
+            assert record.content == "已选记忆来源已变化或不可用"
             assert planner_reference not in record.content
             assert planner_reference not in json.dumps(record.metadata, ensure_ascii=False)
     finally:

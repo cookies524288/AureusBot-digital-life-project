@@ -482,7 +482,19 @@ async def test_inbound_reaction_keeps_actor_target_and_emits_no_extra_bubble(
         )
         await replay.receive(event(7151, actor, "还有新事吗", group=GROUP))
         await replay.step()
-        assert "收到。" not in dialogue_text(replay.planner.calls[-1][1])
+        prompt = dialogue_text(replay.planner.calls[-1][1])
+        start = prompt.index('{"精选消息":')
+        focus, end = json.JSONDecoder().raw_decode(prompt, start)
+        [delivery] = replay.records("reply_delivered")
+        assert any(
+            row["source_kind"] == "timeline"
+            and row["record_id"] == delivery.id
+            and row["content"] == "收到。"
+            for row in focus["精选消息"]
+        )
+        live = prompt[:start] + prompt[end:]
+        assert "还有新事吗" in live and "收到。" not in live
+        assert "表情回应的原件：" not in prompt and "引用消息 -6001" not in prompt
         assert len(peer.writes) == 1 and len(replay.replyer.calls) == 1
 
 

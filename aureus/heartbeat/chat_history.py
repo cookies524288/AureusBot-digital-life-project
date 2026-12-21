@@ -109,8 +109,8 @@ class ChatHistory:
         self.include_downtime = True
 
     def global_revision(self) -> int | None:
-        """返回所有会话的原件版本，无原件库时没有版本。"""
-        return self.store.global_history_revision() if self.store is not None else None
+        """Return the cross-chat cleanup cursor for ordinary working memory."""
+        return self.store.working_memory_revision() if self.store is not None else None
 
     @staticmethod
     def _excerpt(row: InboxMessage) -> str:
@@ -254,6 +254,12 @@ class ChatHistory:
 
     async def project_many(self, records: Sequence[TimelineRecord]) -> list[TimelineRecord]:
         """在读线程一次取齐允许的原件，回到核心循环按输入顺序复核权限。"""
+        return await self.project_focus(records, public=True)
+
+    async def project_focus(
+        self, records: Sequence[TimelineRecord], public: bool, cleared: frozenset[int] = frozenset()
+    ) -> list[TimelineRecord]:
+        """Only previously selected private working memory can retain a withdrawn original."""
         first_local = min(
             (
                 row.id
@@ -284,7 +290,18 @@ class ChatHistory:
             candidates.append((record, key))
         originals: _Originals = {}
         if self.store is not None and requests:
-            originals = await self.timeline.async_read(self.store.find_platform_messages, requests)
+            if public:
+                originals = await self.timeline.async_read(
+                    self.store.find_platform_messages, requests
+                )
+            else:
+                originals = await self.timeline.async_read(
+                    self.store.find_platform_messages, requests, remembered=True
+                )
+                if cleared:
+                    originals = {
+                        key: row for key, row in originals.items() if row.id not in cleared
+                    }
         return [
             projected
             for record, key in candidates
@@ -341,11 +358,14 @@ class ChatHistory:
             if original is None or original.perception.visibility is not record.visibility:
                 return None
             if outgoing and (
-                original.direction != "outgoing" or original.perception.sender_id != key.account_id
+                original.direction not in ("outgoing", "recalled")
+                or original.perception.sender_id != key.account_id
             ):
                 return None
             if not outgoing:
-                if original.direction != "incoming" or original.id != meta.get("inbox_message_id"):
+                if original.direction not in ("incoming", "recalled") or original.id != meta.get(
+                    "inbox_message_id"
+                ):
                     return None
                 # Rehydrate older records only from their own verified original.
                 if (
@@ -353,7 +373,7 @@ class ChatHistory:
                     or original.perception.sender_id != record.actor_id
                     or original.perception.trust is TrustLevel.UNVERIFIED
                 ):
-                    return record
+                    return None if original.direction == "recalled" else record
                 metadata = dict(meta)
                 metadata.pop("sender_group_card", None)
                 metadata.update(sender_fields(original.perception, original.bot_sender_name))

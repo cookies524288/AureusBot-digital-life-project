@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from aureus.attention import summarize
+from aureus.attention.focus_memory import FocusMemory
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.conversation_round import _Heard, _reply_job
@@ -16,14 +17,152 @@ from aureus.heartbeat.navigation_context import lobby_context
 from aureus.heartbeat.planning import Plan
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
-from tests.heartbeat.test_working_memory import NOW, _append, _heartbeat, _Organs
+from aureus.timeline.focus_memory import FocusMemoryStore
+from tests.heartbeat.test_working_memory import NOW, _append, _heartbeat, _Organs, cleanup_history
 from tests.prompt_assertions import dialogue_text
 
 
 @pytest.mark.asyncio
+async def test_old_global_summary_survives_withdrawals_until_cleanup(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "memory.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    inbox = InboxStore(path, clock)
+    observer = InboxStore(path, clock)
+    store = FocusMemoryStore(path)
+    store.open()
+    try:
+        original = inbox.add(
+            Perception(
+                "qq",
+                "sender",
+                "old",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", "first"),
+            )
+        )
+        assert original
+        inbox.mark_recalled(original.conversation, "first")
+        prior = inbox.global_history_revision()
+        assert prior > observer.working_memory_revision() == 0
+        timeline.append(
+            "working_memory_summary",
+            "legacy",
+            ActorType.ME,
+            metadata={"source": "focus", "activity_projection": "tool_v1", "revision": prior},
+        )
+        timeline.append(
+            "working_memory_checkpoint",
+            "old",
+            ActorType.ME,
+            metadata={"through": 0, "summaries": {"all": "legacy"}, "revision": prior},
+        )
+        inbox.mark_recalled(original.conversation, "second")
+        timeline.close()
+        timeline.open()
+        inbox = InboxStore(path, clock)
+        heart = _heartbeat(tmp_path, clock, timeline, HeartbeatConfig(), _Organs(), inbox)
+        memory = heart._working_memory
+        assert memory
+        memory.restore()
+        assert await memory.summaries() == {"all": "legacy"}
+        assert await heart._focus_memory.summary() == "legacy"
+        assert await heart._focus_memory.summary(public=True) == ""
+        cleanup_history(inbox, clock)
+        cleanup = inbox.working_memory_revision()
+        assert cleanup > prior
+        assert not inbox.exclusions.working_current(prior)
+        inbox.mark_recalled(original.conversation, "third")
+        assert observer.working_memory_revision() == cleanup < inbox.global_history_revision()
+        assert not observer.exclusions.working_current(prior)
+        assert observer.exclusions.working_current(cleanup)
+        assert await memory.summaries() == {}
+        reopened = InboxStore(path, clock)
+        assert reopened.working_memory_revision() == cleanup
+        assert not reopened.exclusions.working_current(prior)
+        assert await FocusMemory(store, timeline, reopened).summary() == ""
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("withdraw", ["before", "during", "after", "unrelated"])
+async def test_public_drafts_exclude_withdrawn_selections_across_compaction(
+    tmp_path: Path, withdraw: str
+) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "focus.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    inbox = InboxStore(path, clock)
+    store = FocusMemoryStore(path)
+    store.open()
+    focus = FocusMemory(store, timeline, inbox)
+    try:
+        original = inbox.add(
+            Perception(
+                "qq",
+                "sender",
+                "selected",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", "message"),
+            )
+        )
+        assert original
+        records = [
+            inbox_message_to_record(original),
+            timeline.append("message", "keep", ActorType.ME),
+        ]
+        await focus.record_rule_items(records, reason="test", scope_label="room", now=NOW)
+        if withdraw in {"before", "unrelated"}:
+            inbox.mark_recalled(
+                original.conversation, "other" if withdraw == "unrelated" else "message"
+            )
+        assert "selected" in (await focus.context())[1]
+        assert ("selected" in (await focus.context(public=True))[1]) == (withdraw != "before")
+        calls = []
+
+        async def compress(request: OrganRequest) -> OrganResponse:
+            calls.append(json.loads(request.prompt))
+            if withdraw == "during" and len(calls) == 1:
+                inbox.mark_recalled(original.conversation, "message")
+            return OrganResponse("utils", f"summary-{len(calls)}")
+
+        await focus.compact(2, 1, NOW, compress, ModelPreference.PREFERRED)
+        assert calls[0]["经历"][0]["content"] == "selected"
+        if withdraw == "after":
+            assert await focus.summary(public=True) == "summary-1"
+            inbox.mark_recalled(original.conversation, "message")
+        for index in (1, 2):
+            timeline.close()
+            timeline.open()
+            focus = FocusMemory(store, timeline, InboxStore(path, clock))
+            assert await focus.summary() == f"summary-{index}"
+            assert await focus.summary(public=True) == (
+                f"summary-{index}" if withdraw == "unrelated" else ""
+            )
+            if index == 1:
+                await focus.record_rule_items(
+                    [timeline.append("message", "next", ActorType.ME)],
+                    reason="test",
+                    scope_label="room",
+                    now=NOW + timedelta(seconds=1),
+                )
+                await focus.compact(2, 1, NOW, compress, ModelPreference.PREFERRED)
+                assert calls[1]["旧摘要"] == "summary-1"
+        assert len(calls) == 2
+    finally:
+        timeline.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("withdraw", ["read", "lobby", "never"])
+@pytest.mark.parametrize("cleanup", [True, False])
 async def test_lobby_rechecks_originals_before_first_and_next_screen(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, withdraw: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, withdraw: str, cleanup: bool
 ) -> None:
     clock = ManualClock(NOW)
     path = tmp_path / "memory.db"
@@ -42,12 +181,18 @@ async def test_lobby_rechecks_originals_before_first_and_next_screen(
     )
     assert original
 
+    def remove() -> None:
+        if cleanup:
+            cleanup_history(inbox, clock, original)
+        else:
+            inbox.mark_recalled(original.conversation, "original")
+
     class Lobby(_Organs):
         async def call(self, request: OrganRequest) -> OrganResponse:
             assert request.context["task"] == "lobby"
             self.requests.append(request)
             if withdraw == "lobby":
-                inbox.mark_recalled(original.conversation, "original")
+                remove()
             action = "stop" if request.tool_history else "web_list_conversations"
             return OrganResponse("planner", "", tool_calls=(ToolCall(action, action, {}),))
 
@@ -62,11 +207,11 @@ async def test_lobby_rechecks_originals_before_first_and_next_screen(
         read = heart._focus_memory.context
 
         async def during_read(
-            activity_limit: int = 10, *, reflection_text: str | None = None
+            activity_limit: int = 10, *, reflection_text: str | None = None, public: bool = False
         ) -> tuple[str, str]:
-            assert reflection_text == ""
+            assert reflection_text == "" and not public
             result = await read(activity_limit, reflection_text=reflection_text)
-            inbox.mark_recalled(original.conversation, "original")
+            remove()
             return result
 
         if withdraw == "read":
@@ -74,7 +219,9 @@ async def test_lobby_rechecks_originals_before_first_and_next_screen(
         heart._navigation.open_lobby("test")
         await heart.beat()
         await heart.wait_for_thought()
-        assert len(organs.requests) == {"read": 0, "lobby": 1, "never": 2}[withdraw]
+        assert len(organs.requests) == (
+            {"read": 0, "lobby": 1, "never": 2}[withdraw] if cleanup else 2
+        )
         for request in organs.requests:
             assert "earlier-message" in request.prompt
     finally:
@@ -85,8 +232,9 @@ async def test_lobby_rechecks_originals_before_first_and_next_screen(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("curated", [True, False])
 @pytest.mark.parametrize("withdraw", ["planner", "replyer", "delivery", "never"])
+@pytest.mark.parametrize("cleanup", [True, False])
 async def test_web_turn_rechecks_cross_chat_working_material(
-    tmp_path: Path, curated: bool, withdraw: str
+    tmp_path: Path, curated: bool, withdraw: str, cleanup: bool
 ) -> None:
     clock = ManualClock(NOW)
     path = tmp_path / "memory.db"
@@ -117,11 +265,17 @@ async def test_web_turn_rechecks_cross_chat_working_material(
         metadata={"source": "focus", "activity_projection": "tool_v1", "revision": 0},
     )
 
+    def remove() -> None:
+        if cleanup:
+            cleanup_history(inbox, clock, original)
+        else:
+            inbox.mark_recalled(original.conversation, "original")
+
     class WithdrawDuringCall(_Organs):
         async def call(self, request: OrganRequest) -> OrganResponse:
             result = await super().call(request)
             if request.organ_id == withdraw:
-                inbox.mark_recalled(original.conversation, "original")
+                remove()
             return result
 
     organs = WithdrawDuringCall()
@@ -144,16 +298,16 @@ async def test_web_turn_rechecks_cross_chat_working_material(
         await heart.beat()
         await heart.wait_for_thought()
         if withdraw == "delivery":
-            inbox.mark_recalled(original.conversation, "original")
+            remove()
         await heart.beat()
         requests = [r for r in organs.requests if r.organ_id in ("planner", "replyer")]
         assert [r.organ_id for r in requests] == (
-            ["planner"] if withdraw == "planner" else ["planner", "replyer"]
+            ["planner"] if cleanup and withdraw == "planner" else ["planner", "replyer"]
         )
         for request in requests:
             assert "earlier-summary" in dialogue_text(request)
             assert ("earlier-message" in dialogue_text(request)) is curated
-        assert len(sent) == int(withdraw == "never")
+        assert len(sent) == int(not cleanup or withdraw == "never")
     finally:
         await heart.shut_down()
         timeline.close()
@@ -177,6 +331,7 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
     assert working is not None
     working.restore()
     originals = []
+    messages = {}
     try:
         for text in ("first", "second", "third", "pending"):
             message = inbox.add(
@@ -186,10 +341,11 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
                     text,
                     VisibilityScope.GROUP,
                     TrustLevel.VERIFIED_CONTACT,
-                    route=MessageRoute("bot", "group", "room", text),
+                    route=MessageRoute("bot", "group", text, text),
                 )
             )
             assert message is not None
+            messages[text] = message
             originals.append(inbox_message_to_record(message))
             timeline.append(
                 "message",
@@ -202,7 +358,6 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
                     "inbox_message_id": message.id,
                 },
             )
-        key = message.conversation
         through = timeline.get_latest_id() - 1
         if curated:
             await heart._focus_memory.record_rule_items(
@@ -228,7 +383,7 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
             return await heart.working_memory_summaries() if curated else await working.summaries()
 
         assert await summaries() == {"all": "stale summary"}
-        inbox.mark_recalled(key, "third")
+        cleanup_history(inbox, clock, messages["third"])
 
         prompts = []
 
@@ -237,7 +392,7 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
             assert material["旧摘要"] == ""
             prompts.append([row["content"] for row in material["经历"]])
             if len(prompts) == 1:
-                inbox.mark_recalled(key, "second")
+                cleanup_history(inbox, clock, messages["second"])
             return OrganResponse(request.organ_id, f"recovered {len(prompts)}")
 
         async def compact() -> None:
@@ -287,7 +442,7 @@ async def test_rebuild_rechecks_one_batch_without_consuming_pending_messages(
                 else await working.context(exclude=())
             )
             assert expected in context and "stale summary" not in context
-            inbox.mark_recalled(key, "unrelated" if iteration == 2 else "first")
+            cleanup_history(inbox, clock, None if iteration == 2 else messages["first"])
         await compact()
         assert len(prompts) == 3 and await summaries() == {}
         rows = timeline.query(
@@ -365,6 +520,8 @@ async def test_mixed_speaker_snapshot_and_lobby_share_only_the_active_summary(
         assert (await heart.pseudo_cli_memory_snapshot())["summary"] == expected
         assert await heart.working_memory_summaries() == {"all": expected}
         inbox.mark_recalled(message.conversation, "unrelated")
+        assert "curated" in (await _reply_job(heard, heart._conversation_job)).working_context
+        cleanup_history(inbox, clock)
         later = await _reply_job(heard, heart._conversation_job)
         assert "curated" not in later.working_context and "checkpoint" not in later.working_context
     finally:

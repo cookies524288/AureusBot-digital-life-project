@@ -453,7 +453,7 @@ async def test_language_read_failure_preserves_cause_and_releases_draft(
         assert not env.sent and not rig.is_thinking
         await rig._flush_deferred_records()
         [interruption] = env.records(EVENT_PLANNING_INTERRUPTED)
-        assert "核验失败" in interruption.content
+        assert interruption.content == "习得语言来源核验失败，本轮未投递。"
     finally:
         replay.timeline.close()
 
