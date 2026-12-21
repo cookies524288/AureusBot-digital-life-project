@@ -1142,6 +1142,41 @@ async def test_ordinary_qq_screenshot_reaches_first_plan_and_background_descript
         )
 
 
+@pytest.mark.parametrize("visual", [True, False], ids=["visual", "text-only"])
+async def test_unknown_qq_sticker_reaches_first_plan_without_vlm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, visual: bool
+) -> None:
+    name = "sticker.png"
+    question = "这个表情里是什么颜色？"
+    with BytesIO() as output, Image.new("RGB", (640, 320), "red") as original:
+        original.save(output, "PNG")
+        peer.media[name] = output.getvalue()
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        available = frozenset({"planner", "replyer"})
+        replay.core.heartbeat.update_available_organs(
+            available, vision_organs=available if visual else frozenset()
+        )
+        segments = [
+            {"type": "image", "data": {"file": name, "sub_type": 1}},
+            {"type": "text", "data": {"text": question}},
+        ]
+        await replay.receive(event(7688, SENDER, "", group=GROUP, message=segments))
+        await replay.step()
+        store = replay.core.inbox_store
+        assert store
+        incoming = store.find_platform_message(KEY, "7688")
+        assert incoming and incoming.perception.attachments[0].is_emoji
+        plan = replay.planner.calls[0][1]
+        assert plan.context["task"] == "plan" and question in dialogue_text(plan)
+        if not visual:
+            assert not plan.vision_images and f"{question} 【表情包】" in dialogue_text(plan)
+            return
+        [sticker] = plan.vision_images
+        assert sticker.record_id == incoming.id and "表情包" in sticker.source_label
+        with Image.open(BytesIO(sticker.data)) as thumbnail:
+            assert thumbnail.size == (256, 128) and thumbnail.getpixel((0, 0)) == (255, 0, 0)
+
+
 @pytest.mark.parametrize("form", ["inline", "forward_id", "json_card"])
 async def test_forward_images_keep_original_authors_without_automatic_vision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, form: str

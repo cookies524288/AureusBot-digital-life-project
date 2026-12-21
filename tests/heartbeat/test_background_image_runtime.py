@@ -205,6 +205,8 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         (MediaReference("image", "scene-only", is_emoji=True), False, False, (4, 4), False),
         (MediaReference("image", "scene-only", is_emoji=True), False, False, (4, 4), True),
         (MediaReference("image", "legacy-scene-only", is_emoji=True), False, False, (4, 4), False),
+        (MediaReference("image", "new-direct", is_emoji=True), False, False, (4, 4), False),
+        (MediaReference("image", "legacy-direct", is_emoji=True), False, False, (4, 4), True),
         (MediaReference("file", "picture", name="photo.png"), True, False, (4, 4), False),
         (MediaReference("file", "picture", name="photo.png"), False, False, (4, 4), False),
         (MediaReference("image", "picture"), True, False, (2160, 3840), False),
@@ -220,6 +222,8 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         "scoped-scene-only",
         "collected-scene-only",
         "legacy-scene-only",
+        "direct-sticker-before-scoped-scene",
+        "direct-sticker-before-catalog-scene",
         "image-file",
         "disabled-image-file",
         "4k-image",
@@ -242,6 +246,7 @@ async def test_background_work_is_independent_of_text_delivery(
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     started, release = asyncio.Event(), asyncio.Event()
     expect_vlm = describe or attachment.is_emoji
+    direct = attachment.file_id.endswith("-direct")
     description = (
         "橘猫举起左爪，旁边写着早上好。" if attachment.is_emoji else "紫色方块上有蓝色三角形"
     )
@@ -302,7 +307,7 @@ async def test_background_work_is_independent_of_text_delivery(
         ),
         emoji_store=catalog,
         indexing=IndexingConfig(auto_build_enabled=False),
-        vision=VisionConfig(enabled=False, background_descriptions=describe, image_max_side=768),
+        vision=VisionConfig(enabled=direct, background_descriptions=describe, image_max_side=768),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -377,7 +382,15 @@ async def test_background_work_is_independent_of_text_delivery(
             calls = [call["organ"] for call in metadata["organ_calls"]]
             assert "planner" in calls and "replyer" in calls and "vlm" not in calls
             assert "image_embedding" not in calls and "background_images" not in metadata
-            assert all(not request.vision_images for request in organs.requests)
+            if direct:
+                [visual] = [req for req in organs.requests if req.vision_images]
+                assert visual.context["task"] == "plan"
+                [sticker] = visual.vision_images
+                assert sticker.record_id == identifier and "表情包" in sticker.source_label
+                with Image.open(BytesIO(sticker.data)) as thumbnail:
+                    assert thumbnail.size == size and thumbnail.getpixel((0, 0)) == (128, 0, 128)
+            else:
+                assert all(not request.vision_images for request in organs.requests)
             if expect_vlm:
                 running = heart.live_background_image_snapshot(key)
                 assert (

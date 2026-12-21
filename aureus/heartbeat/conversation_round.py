@@ -68,7 +68,7 @@ from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.round_timing import Phase, RoundTiming, timing_now
 from aureus.heartbeat.round_trace import SuggestionSnapshot
-from aureus.heartbeat.vision_selection import SelectedImage
+from aureus.heartbeat.vision_selection import VisionSelection
 from aureus.hormones import (
     HormoneEffects,
     HormoneTrigger,
@@ -491,7 +491,7 @@ class _ReplyJob:
     deferred_images: deque[DeferredImage] | None = None
     images_ready: Callable[[], None] | None = None
     image_history: Sequence[TimelineRecord] = ()
-    vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
+    vision_selection: VisionSelection | None = None
     planner_run: "_PlannerRun | None" = None
     emoji_history: Sequence[TimelineRecord] | None = None
     language_scope_key: str | None = None

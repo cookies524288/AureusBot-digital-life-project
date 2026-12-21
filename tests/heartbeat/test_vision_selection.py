@@ -11,7 +11,7 @@ from PIL import Image
 from aureus.channels.qq import QQChannel
 from aureus.common import ManualClock, QQConfig, VisionConfig
 from aureus.heartbeat.inbox_images import InboxImageIndex
-from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.inbox_media import InboxMedia, StickerReads
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore
@@ -22,10 +22,13 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.vision_selection import (
+    PlannerCandidate,
     prepare_vision_image,
+    select_planner_images,
     select_vision_images,
     visible_images,
 )
+from aureus.memory import EmojiStore
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.channels.test_qq_inbox import Receiver
@@ -108,6 +111,140 @@ async def test_selects_latest_unique_non_emoji_and_caps_side(tmp_path: Path) -> 
     assert not visible_images(store, key, selected)
     with Image.open(BytesIO(selected[0].image.data)) as image:
         assert max(image.size) == 512
+
+
+async def _no_model(request: OrganRequest) -> OrganResponse:
+    pytest.fail(f"Selection called {request.organ_id}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [0, 1, 2, 3])
+async def test_planner_sticker_and_ordinary_candidates_share_newest_first_budget(
+    tmp_path: Path, limit: int
+) -> None:
+    now = datetime(2026, 11, 28, tzinfo=UTC)
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(now))
+    raw = {name: image_bytes(name) for name in ("red", "green", "blue")}
+    old = store.add(source("old", "blue", emoji=True))
+    earlier = store.add(source("earlier", "green"))
+    latest = store.add(
+        replace(
+            source("latest", "red"),
+            content="【表情包】这段用户文字不代表已经识别。",
+            attachments=(
+                MediaReference("image", "red"),
+                MediaReference("image", "red-copy", is_emoji=True),
+                MediaReference("image", "quoted", is_emoji=True, forward_sender="someone"),
+                MediaReference("image", "offline", is_emoji=True),
+            ),
+        )
+    )
+    assert old and earlier and latest
+    store.mark_read([old.id, earlier.id])
+    key = latest.conversation
+    config = VisionConfig(max_images_per_request=limit)
+    media = InboxMedia(_no_model, inbox_store=store)
+    reads: list[str] = []
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        return raw[attachment.file_id], "image/png"
+
+    media.read = read
+    candidates: list[PlannerCandidate] = []
+    ordinary = await select_vision_images(
+        config,
+        store,
+        read,
+        lambda _: True,
+        key,
+        VisibilityScope.GROUP,
+        [inbox_message_to_record(latest)],
+        [latest.perception],
+        [inbox_message_to_record(row) for row in (old, earlier, latest)],
+        planner=candidates,
+    )
+    assert [item.attachment.file_id for item in ordinary] == ["red", "green"][:limit]
+    cached: StickerReads = {(latest.id, 1): (raw["red"], "image/png"), (latest.id, 3): None}
+    selected = await select_planner_images(
+        config, store, media, lambda _: True, key, candidates, cached
+    )
+    assert [item.attachment.file_id for item in selected] == ["red-copy", "green", "blue"][:limit]
+    assert reads == ["red", "green", "blue"][:limit]
+    if limit:
+        assert selected[0].image.source_label.endswith(f"来信 m{latest.id} · 表情包")
+        with Image.open(BytesIO(selected[0].image.data)) as sticker:
+            assert sticker.size == (256, 128)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", ["resolved", "late-caption", "forbidden", "withdrawn", "banned", "missing", "damaged"]
+)
+async def test_sticker_rechecks_eligibility_without_losing_late_caption_race(
+    tmp_path: Path, change: str
+) -> None:
+    now = datetime(2026, 11, 28, tzinfo=UTC)
+    clock = ManualClock(now)
+    store = InboxStore(tmp_path / "inbox.db", clock)
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    catalog.open()
+    row = store.add(source("sticker", "red", emoji=True))
+    assert row
+    store.mark_read([row.id])
+    key = row.conversation
+    config = VisionConfig()
+    media = InboxMedia(_no_model, catalog, store)
+    raw = image_bytes("red")
+    allowed = True
+    reads: list[str] = []
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str] | None:
+        nonlocal allowed
+        reads.append(attachment.file_id)
+        if change == "forbidden":
+            allowed = False
+        if change == "missing":
+            return None
+        return (b"bad" if change == "damaged" else raw), "image/png"
+
+    media.read = read
+    candidates: list[PlannerCandidate] = []
+    assert not await select_vision_images(
+        config,
+        store,
+        read,
+        lambda _: allowed,
+        key,
+        VisibilityScope.GROUP,
+        (),
+        (),
+        [inbox_message_to_record(row)],
+        planner=candidates,
+    )
+    assert not reads
+    note = InboxImageNote("vlm", "橘猫在窗边举起左爪。")
+    if change == "resolved":
+        assert store.save_image_note(row.id, row.perception, 0, note)
+    selected = await select_planner_images(
+        config, store, media, lambda _: allowed, key, candidates, {}
+    )
+    assert reads == ([] if change == "resolved" else ["red"])
+    if change in {"resolved", "forbidden", "missing", "damaged"}:
+        assert not selected
+        return
+    [sticker] = selected
+    assert visible_images(store, key, selected, media) == (sticker.image,)
+    if change == "withdrawn":
+        store.mark_recalled(key, "sticker")
+    elif change == "banned":
+        digest = catalog.collect(raw).digest
+        assert digest
+        catalog.set_status(digest, is_registered=False, is_banned=True)
+    else:
+        assert store.save_image_note(row.id, row.perception, 0, note)
+    dispatched = visible_images(store, key, selected, media)
+    assert dispatched == ((sticker.image,) if change == "late-caption" else ())
 
 
 async def _mixed_message(

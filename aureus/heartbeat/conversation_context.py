@@ -687,10 +687,14 @@ class ConversationContext:
             and history.permits(key)
         ):
             return request
-        selected = await job.vision_selection
+        selected = job.vision_selection.planner if request.organ_id == "planner" else None
+        if selected is None:
+            selected = await job.vision_selection.ordinary
         if not selected:
             return request
-        images = await asyncio.to_thread(visible_images, self.inbox_store, key, selected)
+        images = await asyncio.to_thread(
+            visible_images, self.inbox_store, key, selected, self.inbox_media
+        )
         return replace(request, vision_images=images) if history.permits(key) else request
 
     async def _targeted_job(self, job: _ReplyJob, plan: Plan) -> _ReplyJob | None:

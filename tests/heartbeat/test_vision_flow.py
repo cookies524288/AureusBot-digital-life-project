@@ -14,15 +14,17 @@ from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_images import InboxImageIndex
-from aureus.heartbeat.inbox_media import DeferredImage
+from aureus.heartbeat.inbox_media import DeferredImage, StickerReads
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage
 from aureus.identity import Identity
+from aureus.memory.emoji import EmojiStore, EmojiTags
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_busy_group_debounce import _IDENTITY
+from tests.heartbeat.test_emoji_recognition import _animation
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.heartbeat.test_vision_selection import image_bytes
 from tests.prompt_assertions import dialogue_text
@@ -249,6 +251,151 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "unknown",
+        "legacy",
+        "scene",
+        "matching-off",
+        "gif",
+        "mixed",
+        "withdrawn",
+        "unavailable",
+        "oversized",
+        "vision-off",
+        "zero-limit",
+        "text-only",
+        "reply-only",
+    ],
+)
+async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
+    tmp_path: Path, case: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    database = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(database, clock)
+    timeline.open()
+    store = InboxStore(database, clock)
+    catalog = EmojiStore(database, tmp_path / "memory", clock)
+    catalog.open()
+    stop = EmergencyStop(tmp_path / "stop.json", clock)
+    organs = Organs()
+    organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(
+            message_debounce_mode="off",
+            split_reply_enabled=False,
+            qq_emoji_collection_enabled=False,
+            qq_emoji_inbound_match_enabled=case != "matching-off",
+        ),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+        emoji_store=catalog,
+        vision=VisionConfig(
+            enabled=case != "vision-off",
+            max_images_per_request=0 if case == "zero-limit" else 1,
+            background_descriptions=False,
+        ),
+    )
+    heart.attach_channel("qq", lambda _: None)
+    heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
+    available = frozenset({"planner", "replyer"})
+    routes = {"text-only": frozenset(), "reply-only": frozenset({"replyer"})}
+    heart.update_available_organs(available, vision_organs=routes.get(case, available))
+    payload = image_bytes("red", size=(2001, 2000) if case == "oversized" else (800, 400))
+    scene = "红色铺满了整个画面。"
+    if case == "legacy":
+        digest = catalog.collect(payload).digest
+        assert digest and catalog.register_recognition(digest, EmojiTags(("开心",), ("挥手",)))
+    elif case in ("scene", "matching-off"):
+        catalog.upload(payload, registration_description=scene)
+    elif case == "gif":
+        payload = _animation((32, 16), [(255, 0, 0), (0, 0, 255)])
+    attachments = (MediaReference("image", "sticker", is_emoji=True),)
+    if case == "mixed":
+        attachments = (MediaReference("image", "photo"), *attachments)
+    reads: list[str] = []
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str] | None:
+        reads.append(attachment.file_id)
+        if attachment.file_id == "photo":
+            return image_bytes("green", size=(8, 4)), "image/png"
+        if case == "unavailable":
+            return None
+        return payload, "image/gif" if case == "gif" else "image/png"
+
+    heart.set_inbox_attachment_reader(read)
+    heart.wake_up()
+    try:
+        for turn in range(2):
+            items = () if turn else attachments
+            message = store.add(
+                Perception(
+                    "qq",
+                    "owner",
+                    "刚才的表情呢？" if turn else "[图片]" * len(items),
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", "room", str(turn)),
+                    attachments=items,
+                    components=tuple(
+                        MessageComponent("image", index, attachment_index=index)
+                        for index in range(len(items))
+                    ),
+                )
+            )
+            assert message
+            organs.requests.clear()
+            reads.clear()
+            heart.on_inbox_message(message)
+            await heart.beat()
+            await heart.wait_for_thought()
+            await heart.beat()
+            tasks = {req.context.get("task"): req for req in organs.requests}
+            plan, reply = tasks["plan"], tasks["reply"]
+            assert all(req.organ_id not in ("image_embedding", "vlm") for req in organs.requests)
+            assert all(not req.vision_images for req in organs.requests if req not in (plan, reply))
+            if case == "scene":
+                assert all(scene in dialogue_text(req) for req in (plan, reply))
+            if case == "legacy":
+                assert all("开心，挥手" in dialogue_text(req) for req in (plan, reply))
+            if case == "mixed":
+                [ordinary] = reply.vision_images
+                with Image.open(BytesIO(ordinary.data)) as picture:
+                    assert picture.size == (8, 4) and picture.getpixel((0, 0)) == (0, 128, 0)
+            else:
+                assert not reply.vision_images
+            if case in ("unknown", "legacy", "matching-off", "gif", "mixed") or (
+                case == "withdrawn" and not turn
+            ):
+                [sticker] = plan.vision_images
+                assert reads.count("sticker") == 1
+                assert sticker.record_id == 1 and "来信 m1 · 表情包" in sticker.source_label
+                with Image.open(BytesIO(sticker.data)) as thumbnail:
+                    if case == "gif":
+                        assert sticker.mime == "image/jpeg" and thumbnail.size == (64, 16)
+                        left, right = thumbnail.getpixel((16, 8)), thumbnail.getpixel((48, 8))
+                        assert isinstance(left, tuple) and left[0] > 240 and left[2] < 15
+                        assert isinstance(right, tuple) and right[2] > 240 and right[0] < 15
+                    else:
+                        assert thumbnail.size == (256, 128)
+                        assert thumbnail.getpixel((0, 0)) == (255, 0, 0)
+            else:
+                assert not plan.vision_images
+            if case == "withdrawn" and not turn:
+                store.mark_recalled(message.conversation, "0")
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["exact", "indexed", "withdrawn", "denied", "different"])
 async def test_direct_vision_background_reuses_only_permitted_exact_captions(
     tmp_path: Path, case: str
@@ -422,6 +569,7 @@ async def test_planner_vision_read_runs_while_context_is_enriched(
         preference: ModelPreference,
         *,
         deferred: MutableSequence[DeferredImage] | None = None,
+        sticker_reads: StickerReads | None = None,
     ) -> Sequence[TimelineRecord]:
         await read_started.wait()
         context_started.set()
