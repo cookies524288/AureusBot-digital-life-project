@@ -12,7 +12,8 @@ from hashlib import sha256
 from typing import Protocol
 
 from aureus.common import VisionConfig
-from aureus.memory import EmojiStore
+from aureus.memory import MAX_EMOJI_RECOGNITION_TAGS, EmojiStore
+from aureus.memory.emoji_recognition_store import short_sticker_labels
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord, VisibilityScope
@@ -42,6 +43,7 @@ _IMAGE_DESCRIPTION = (
     "输出为一段平文本，最多100字，请注意不要分点，就输出一段文本"
 )
 AttachmentReader = Callable[[Perception, MediaReference], Awaitable[tuple[bytes, str] | None]]
+type StickerReads = dict[tuple[int, int], tuple[bytes, str] | None]
 ImageIndexer = Callable[[Perception, MediaReference, bytes], Awaitable[None]]
 OrganCall = Callable[[OrganRequest], Awaitable[OrganResponse]]
 
@@ -63,10 +65,7 @@ def with_image_placeholders(
             missing = [
                 placeholders[position]
                 for position, item in enumerate(source.attachments)
-                if item.kind == "image"
-                and not item.is_emoji
-                and not item.forward_sender
-                and position not in shown
+                if item.kind == "image" and not item.forward_sender and position not in shown
             ]
             if missing:
                 content = "\n".join((record.content, " ".join(missing)))
@@ -290,6 +289,41 @@ class InboxMedia:
         self.caption_index: CaptionIndex | None = None
         self.available: frozenset[str] = frozenset()
 
+    def unresolved_sticker(self, note: InboxImageNote | None, digest: str | None = None) -> bool:
+        """Only structured sticker notes can suppress a Planner thumbnail."""
+        # Before D483 the scoped note joined both tag groups with full-width commas.
+        if (
+            note
+            and note.source == "vlm"
+            and note.value.strip()
+            and not short_sticker_labels(
+                note.value.split("，"), max_count=2 * MAX_EMOJI_RECOGNITION_TAGS
+            )
+        ):
+            return False
+        return self._sticker_allowed(note, digest, unresolved=True)
+
+    def sticker_visible(self, note: InboxImageNote | None, digest: str) -> bool:
+        """A scene acquired after selection is absent from the already prepared prompt."""
+        return self._sticker_allowed(note, digest, unresolved=False)
+
+    def _sticker_allowed(
+        self, note: InboxImageNote | None, digest: str | None, *, unresolved: bool
+    ) -> bool:
+        reference = note.value if note and note.source == "emoji_catalog" else None
+        exact = bool(note and note.exact_emoji)
+        if exact and digest is not None and reference != digest:
+            return False
+        if self._emoji_store is None or (reference is None and digest is None):
+            return reference is None
+        try:
+            return self._emoji_store.allows_sticker_vision(
+                digest, reference=reference, exact=exact, unresolved=unresolved
+            )
+        except (sqlite3.Error, ValueError):
+            logger.warning("无法复核表情目录权限，跳过附图", exc_info=True)
+            return False
+
     async def cached_descriptions(
         self,
         records: Sequence[TimelineRecord],
@@ -500,6 +534,7 @@ class InboxMedia:
         preference: ModelPreference,
         *,
         deferred: MutableSequence[DeferredImage] | None = None,
+        sticker_reads: StickerReads | None = None,
     ) -> Sequence[TimelineRecord]:
         """把识别结果加入本次对话材料，保留时间线中的正文与原始附件。"""
         if self.read is None or not sources:
@@ -514,6 +549,7 @@ class InboxMedia:
                 identifier if type(identifier) is int else None,
                 source.content,
                 deferred,
+                sticker_reads=sticker_reads,
                 shown=message.metadata.get(RENDERED_ATTACHMENTS, ()),
             )
             if (
@@ -565,6 +601,7 @@ class InboxMedia:
         question: str,
         deferred: MutableSequence[DeferredImage] | None,
         *,
+        sticker_reads: StickerReads | None = None,
         shown: Sequence[int] = (),
     ) -> tuple[list[str], list[int]]:
         notes: list[str] = []
@@ -595,6 +632,8 @@ class InboxMedia:
             ):
                 continue
             media = await read(source, attachment)
+            if is_emoji and sticker_reads is not None and identifier is not None:
+                sticker_reads[identifier, position] = media
             if media is None:
                 continue
             data, mime = media

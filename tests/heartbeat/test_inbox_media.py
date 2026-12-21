@@ -4,6 +4,7 @@ from collections import deque
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
+from hashlib import sha256
 from io import BytesIO
 from json import JSONDecodeError
 from pathlib import Path
@@ -12,11 +13,17 @@ from sqlite3 import OperationalError
 import pytest
 from PIL import Image
 
+from aureus.channels.onebot import decode_message
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.context import _dialogue_line, prompt_speakers
 from aureus.heartbeat.emoji_match import EmojiImageMatcher, EmojiMatch
-from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia
+from aureus.heartbeat.inbox_media import (
+    DeferredImage,
+    InboxMedia,
+    StickerReads,
+    with_image_placeholders,
+)
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import trimmed_learning_sample
@@ -26,6 +33,8 @@ from aureus.memory.emoji_types import EmojiTags
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
+from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
+from tests.memory.test_emoji import _png
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
 ROUTE = MessageRoute("1", "group", "2", "platform-image")
@@ -53,6 +62,129 @@ def _record(identifier: int) -> TimelineRecord:
         visibility=VisibilityScope.GROUP,
         metadata={"inbox_message_id": identifier},
     )
+
+
+@pytest.mark.parametrize("bare", [False, True])
+def test_unresolved_sticker_mixed_with_text_keeps_one_marker(tmp_path: Path, bare: bool) -> None:
+    parts = [{"type": "image", "data": {"file": "sticker", "sub_type": 1}}]
+    if not bare:
+        parts.insert(0, {"type": "text", "data": {"text": "这是什么？"}})
+    source = decode_message(event(123, 899, parts, group=GROUP), str(ACCOUNT))
+    assert source
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    row = store.add(source)
+    assert row
+    record = inbox_message_to_record(row)
+    [rendered] = with_image_placeholders([record], [source])
+    assert rendered.content.count("【表情包】") == 1
+    assert bare or "这是什么？" in rendered.content
+
+
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        ("开心，挥手", True),
+        ("开心，挥手，橘猫，白爪，眨眼，打招呼", True),
+        ("猫", False),
+        ("开心，开心", False),
+        ("猫在看，狗在跑", False),
+        ("橘猫举起左爪，旁边写着早上好。", False),
+    ],
+)
+def test_scoped_sticker_labels_do_not_suppress_vision(text: str, missing: bool) -> None:
+    async def no_model(_request: OrganRequest) -> OrganResponse:
+        pytest.fail("No model should run")
+
+    flow = InboxMedia(no_model)
+    note = InboxImageNote("vlm", text)
+    assert flow.unresolved_sticker(note) is missing
+    assert flow.sticker_visible(note, sha256(b"synthetic").hexdigest())
+
+
+@pytest.mark.parametrize("excluded", ["banned", "removed", "rejected"])
+def test_unmatched_sticker_still_respects_catalog_exclusions(tmp_path: Path, excluded: str) -> None:
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", ManualClock(NOW))
+    catalog.open()
+    entry = catalog.collect(_png("blue"))
+    assert entry.digest
+
+    async def no_model(_request: OrganRequest) -> OrganResponse:
+        pytest.fail("No model should run")
+
+    media = InboxMedia(no_model, catalog, collect_emojis=False, image_match_enabled=False)
+    assert media.unresolved_sticker(None, entry.digest)
+    if excluded == "banned":
+        assert catalog.update_catalog(entry.digest, is_banned=True)
+    elif excluded == "rejected":
+        assert catalog.review_catalog(entry.digest, "rejected")
+    else:
+        assert catalog.set_removed([entry.entry_key], True)
+    assert not media.unresolved_sticker(None, entry.digest)
+    assert not media.sticker_visible(None, entry.digest)
+
+
+@pytest.mark.asyncio
+async def test_current_sticker_reads_keep_positions_without_waiting_for_a_worker(
+    tmp_path: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    catalog.open()
+    scene, legacy = _png("red"), _png("green")
+    digest, _ = catalog.upload(scene, registration_description="红色方块占满画面。")
+    old = catalog.collect(legacy).digest
+    assert old and catalog.register_recognition(old, EmojiTags(("开心",), ("猫",)))
+    source = replace(
+        _source(emoji=True),
+        attachments=(
+            MediaReference("image", "scene", True),
+            MediaReference("image", "not-found", True),
+            MediaReference("image", "legacy", True),
+            MediaReference("image", "quoted", True, forward_sender="转发者"),
+        ),
+    )
+    row = inbox.add(source)
+    assert row
+    calls: list[str] = []
+
+    async def read(_source: Perception, item: MediaReference) -> tuple[bytes, str] | None:
+        calls.append(item.file_id)
+        if item.file_id == "not-found":
+            return None
+        return (scene if item.file_id == "scene" else legacy), "image/png"
+
+    async def no_model(_request: OrganRequest) -> OrganResponse:
+        pytest.fail("No model should run")
+
+    matcher = EmojiImageMatcher(catalog, no_model, HeartbeatConfig(), lambda: ())
+    flow = InboxMedia(no_model, catalog, inbox, image_matcher=matcher, collect_emojis=False)
+    flow.read = read
+    reads: StickerReads = {}
+    [record] = await flow.enrich(
+        [inbox_message_to_record(row)], [source], ModelPreference.PREFERRED, sticker_reads=reads
+    )
+    assert calls == ["scene", "not-found", "legacy"]
+    assert reads == {
+        (row.id, 0): (scene, "image/png"),
+        (row.id, 1): None,
+        (row.id, 2): (legacy, "image/png"),
+    }
+    [rendered] = with_image_placeholders([record], [source])
+    assert rendered.content.count("【表情包】") == 3
+    for position, identity, missing in [(0, digest, False), (2, old, True)]:
+        snapshot = inbox.get_visible_image(row.conversation, row.id, position)
+        assert snapshot and snapshot[2]
+        assert flow.unresolved_sticker(snapshot[2], identity) is missing
+        assert flow.sticker_visible(snapshot[2], identity)
+    note = InboxImageNote("emoji_catalog", old, exact_emoji=True)
+    assert not flow.unresolved_sticker(note, digest)
+    assert catalog.fill_missing_scene(old, "绿底的小猫在挥手。")
+    assert not flow.unresolved_sticker(note, old)
+    assert flow.sticker_visible(note, old)
+    assert catalog.update_catalog(old, is_banned=True)
+    assert not flow.sticker_visible(note, old)
+    assert not flow.unresolved_sticker(None, old)
 
 
 @pytest.mark.asyncio
@@ -518,12 +650,16 @@ async def test_single_space_vector_hit_embeds_once_and_skips_vlm(
     assert enriched.content.endswith(f"【表情包】{description}")
     assert request_organs == ["image_embedding"] and indexed == [] and deferred == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
+    incoming_digest = sha256(incoming).hexdigest()
+    assert flow.unresolved_sticker(saved[2], incoming_digest) is legacy
+    assert flow.sticker_visible(saved[2], incoming_digest)
     original = inbox_message_to_record(message)
     [before] = await flow.cached_descriptions([original], message.conversation)
     assert description in before.content
     [entry] = emoji_store.browse("", 0, 10)
     assert entry.digest == digest and entry.description == description
     assert emoji_store.update_catalog(digest, is_registered=False)
+    assert not flow.sticker_visible(saved[2], incoming_digest)
     [after] = await flow.cached_descriptions([original], message.conversation)
     assert description not in after.content
 

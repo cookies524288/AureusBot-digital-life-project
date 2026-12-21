@@ -21,16 +21,18 @@ from aureus.memory.emoji_types import EmojiRecord, EmojiTags, ImportedEmoji
 from aureus.memory.emoji_vector_store import EmojiVectorStore
 
 
-def _maibot_tag_list(connection: Connection, digest: str, description: str) -> bool:
-    """Require the original MaiBot emoji row as well as a short, deduplicated label list."""
-    labels = description.split(",")
-    if not 2 <= len(labels) <= MAX_EMOJI_RECOGNITION_TAGS or len(set(labels)) != len(labels):
+def short_sticker_labels(labels: list[str], *, max_count: int) -> bool:
+    """Recognize only the short, distinct Chinese labels used in legacy descriptions."""
+    if not 2 <= len(labels) <= max_count or len(set(labels)) != len(labels):
         return False
     # Two longer clauses are hard to distinguish from an authored sentence.
     width = 2 if len(labels) == 2 else 4
-    if not all(
-        len(label) <= width and re.fullmatch(r"[\u4e00-\u9fff]+", label) for label in labels
-    ):
+    return all(len(label) <= width and re.fullmatch(r"[\u4e00-\u9fff]+", label) for label in labels)
+
+
+def _maibot_tag_list(connection: Connection, digest: str, description: str) -> bool:
+    """Require the original MaiBot emoji row as well as a short, deduplicated label list."""
+    if not short_sticker_labels(description.split(","), max_count=MAX_EMOJI_RECOGNITION_TAGS):
         return False
     return (
         connection.execute(
@@ -146,6 +148,30 @@ class EmojiRecognitionStore(EmojiVectorStore):
         """Check one exact incoming sticker without scanning or reading the media library."""
         with closing(open_connection(self._database_file, read_only=True)) as connection:
             return self._scene_candidate(connection, digest) is not None
+
+    def allows_sticker_vision(
+        self, digest: str | None, *, reference: str | None, exact: bool, unresolved: bool
+    ) -> bool:
+        """Check exclusions on the original and the current catalog reference in one snapshot."""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            connection.execute("BEGIN")
+            if (
+                digest
+                and digest != reference
+                and connection.execute(
+                    f"SELECT 1 FROM emoji_assets WHERE digest = ? AND NOT ({_VISIBLE})", (digest,)
+                ).fetchone()
+            ):
+                return False
+            if reference is None:
+                return True
+            if not connection.execute(
+                f"""SELECT 1 FROM emoji_assets WHERE digest = ? AND {_VISIBLE}
+                    AND (is_registered OR ?)""",
+                (reference, exact),
+            ).fetchone():
+                return False
+            return not unresolved or self._scene_candidate(connection, reference) is not None
 
     def fill_missing_scene(self, digest: str, description: str) -> bool:
         """Recheck catalog edits under the write lock before applying a late scene."""
