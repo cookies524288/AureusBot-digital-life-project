@@ -192,6 +192,32 @@ def _handoff_candidate(
     )
 
 
+async def _resident_precedes(
+    self: Heartbeat, inbox: InboxAttention, active: ConversationKey, external: _Heard
+) -> bool:
+    """D453 protects a current owner at handoff, not just during inbox admission."""
+    if not inbox.allows(active) or not self._session_enabled(active):
+        return False
+    owners = [
+        item
+        for item in self._unanswered
+        if item.priority is Priority.USER and _platform_key(item) == active
+    ]
+    if not owners:
+        return False
+    # Recheck withdrawals and account bindings in two bounded reads for the whole room.
+    available = await self._conversation.context.available_candidates(owners)
+    expiry = self._config.inbox_stale_message_seconds
+    now = self._clock.now()
+    eligible = {
+        id(item)
+        for item in available
+        if not expiry or (now - effective_message_time(item.record)).total_seconds() <= expiry
+    }
+    first = self._unanswered.peek_first(lambda item: item is external or id(item) in eligible)
+    return first is not None and first is not external
+
+
 async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = False) -> None:
     """定焦点、想一想：有没回复的消息、又没在想别的，就在后台调用器官。"""
     if self._thought is not None or not self._unanswered or self._stop_requested:
@@ -212,8 +238,11 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         and not inbox.has_suspended
     ):
         waiting = _handoff_candidate(self, inbox, active)
-        if waiting is not None and self._residence_waiting_for_delivery():
-            return
+        if waiting is not None:
+            if self._residence_waiting_for_delivery():
+                return
+            if await _resident_precedes(self, inbox, active, waiting):
+                waiting = None
     handed_off = waiting is not None
     queued = self._peek_reply_batch(active, candidate=waiting)
     if active is None and queued and self._reply_outbox.pending:
