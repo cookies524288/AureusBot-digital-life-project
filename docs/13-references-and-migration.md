@@ -44,6 +44,8 @@ Design ideas worth learning from digital-life-core: declare each hormone's basel
 
 The public implementation saves ordinary image descriptions in `images`. Its sticker manager can write a comma-separated list of emotions to the same column. The optional semantic index has grouped labels, with no guarantee of a factual scene. See the [source comparison](tasks/qq-sticker-scenes.md#source-comparison). This describes the format, leaving the completeness of a particular installation unverified.
 
+The live visual path is separate from migration. In 1.4.8, `src/maisaka/visual/mode_utils.py` enables visual planning only when all configured Planner candidates are known and visual. With that mode enabled, `context/messages.py` can attach a sticker thumbnail even when the component has text. Aureus keeps the selected route order and [attaches unresolved stickers to a visual Planner](tasks/qq-planner-stickers.md) within the image budget. A text route gets the available meaning or a placeholder.
+
 Use the normal export, preview, import and `publish-memory` sequence with the authorized media roots. This publishes ordinary descriptions and attachment evidence into history. Historical rows do not grant permission to insert private material into live QQ captions. The optional catalog step uses the same staging file, instance, source timezone and existing target.
 
 ```text

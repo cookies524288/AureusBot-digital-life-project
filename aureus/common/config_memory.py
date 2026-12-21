@@ -28,14 +28,17 @@ class VisionConfig(BaseModel):
     max_images_per_request: Annotated[
         int,
         meta_field(
-            "单次附图上限", "每次请求最多附带几张普通图片；填零不附图。", "vision", order=51
+            "单次附图上限",
+            "规划模型的普通图片和缺少画面说明的表情包共用此上限。回复模型只附普通图片。填零不附图。",
+            "vision",
+            order=51,
         ),
     ] = Field(default=3, ge=0, le=10)
     history_scan_limit: Annotated[
         int,
         meta_field(
             "选图回看条数",
-            "筛选普通图片时回看多少条历史记录，不改变规划器的文字上下文。",
+            "选图时回看的历史记录条数。规划模型也会查找缺少画面说明的表情包，不改变文字上下文。",
             "vision",
             order=52,
         ),
@@ -44,7 +47,7 @@ class VisionConfig(BaseModel):
         int,
         meta_field(
             "附图最长边（像素）",
-            "等比缩小超过此尺寸的图片，不放大小图或改变原件。",
+            "超过此尺寸时等比缩小。规划模型的表情包最长边不超过 256 像素。不放大小图，不改原件。",
             "vision",
             order=53,
         ),

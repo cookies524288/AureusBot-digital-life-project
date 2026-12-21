@@ -1,6 +1,6 @@
 # Phase 3 · Planner vision for unresolved QQ stickers
 
-Status: In progress · 3.14, 3.232, 3.263 · D185, D366, D428, D480–D484
+Status: Offline checks passed · 3.14, 3.232, 3.263 · D185, D366, D428, D480–D484 · Live observation pending
 
 ## Goal and evidence
 
@@ -19,4 +19,10 @@ No blanket inclusion of already described stickers, route reordering, extra paid
 
 ## Acceptance review
 
-Pending.
+The 0bfeb39e production package failed ten of seventeen synthetic cases, including a OneBot envelope with sub_type 1, a tag-only match and both delayed VLM cases. In the mixed one-slot case the old code could only choose the ordinary picture. Seven controls passed, including a known scene. A separate decode and projection test confirmed that text sent with an unresolved sticker lost the sticker marker on text-only routes.
+
+All seventeen passed after repair. The [OneBot replay](../../tests/channels/test_native_chat_actions.py) decodes a 256 × 128 red thumbnail from the first Planner request for a 640 × 320 sticker and checks the text-only marker. [Heartbeat tests](../../tests/heartbeat/test_vision_flow.py) check the source label, ordered GIF colors, ordinary Replyer input and historical follow-up. [Selection tests](../../tests/heartbeat/test_vision_selection.py) cover mixed and duplicate media, late captions, budget limits and permission changes. A current record overlapping the history window is visited once.
+
+Old scoped VLM notes do not encode whether the text is a scene or labels. Treat a short, distinct list of Chinese labels joined by full-width commas as unresolved. Preserve ambiguous notes and single labels as text. This read-time decision leaves stored content unchanged.
+
+The combined run passed 599 tests across 32 files with synthetic inputs, loopback OneBot and mock HTTP. All 15 changed Python files passed Ruff, format and Pyright checks. All 11 import contracts passed. The repository-wide structural guard still reports the 21 pre-existing findings, including the unchanged 939-line conversation_round.py size.

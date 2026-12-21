@@ -425,18 +425,18 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "vision.max_images_per_request.title": "Maximum Images per Request",
     "vision.max_images_per_request.hint": (
-        "Maximum number of ordinary images attached to each model request; zero "
-        "disables image input."
+        "Planner shares this limit between ordinary images and stickers without a scene "
+        "description. Replyer receives only ordinary images. Zero disables image input."
     ),
     "vision.history_scan_limit.title": "Image-Selection History Scan Limit",
     "vision.history_scan_limit.hint": (
-        "Maximum number of history records to scan when selecting ordinary images, to avoid "
-        "making planning too slow."
+        "Maximum number of history records to scan when selecting images. Planner also checks "
+        "for stickers without a scene description. This does not change the text context."
     ),
     "vision.image_max_side.title": "Maximum Image Side (Pixels)",
     "vision.image_max_side.hint": (
-        "Resize an image proportionally if its longer side exceeds this size; smaller images "
-        "remain unchanged."
+        "Resize larger images proportionally. Planner sticker thumbnails have a maximum long "
+        "side of 256 pixels. Keep smaller images and originals unchanged."
     ),
     "vision.background_descriptions.title": "Background Image Descriptions",
     "vision.background_descriptions.hint": (

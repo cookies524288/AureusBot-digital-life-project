@@ -272,9 +272,9 @@ Declared by [VisionConfig](../../aureus/common/config_memory.py).
 | `vision.background_description_limit` | `integer` | `8` | minimum=1, maximum=20 | Editable / Restart | Maximum Background Descriptions per Kind Maximum number of missing descriptions for each kind of ordinary image processed per batch. |
 | `vision.background_descriptions` | `boolean` | `true` | — | Editable / Restart | Background Image Descriptions Provide descriptions of ordinary images missing from the current conversation's background when making a plan. |
 | `vision.enabled` | `boolean` | `true` | — | Editable / Restart | Allow Vision Models to View Images Only planner and reply models configured for image input receive images. This does not affect the monitor's access to image descriptions. |
-| `vision.history_scan_limit` | `integer` | `20` | minimum=1, maximum=50 | Editable / Restart | Image-Selection History Scan Limit Maximum number of history records to scan when selecting ordinary images, to avoid making planning too slow. |
-| `vision.image_max_side` | `integer` | `512` | minimum=256, maximum=2048 | Editable / Restart | Maximum Image Side (Pixels) Resize an image proportionally if its longer side exceeds this size; smaller images remain unchanged. |
-| `vision.max_images_per_request` | `integer` | `3` | minimum=0, maximum=10 | Editable / Restart | Maximum Images per Request Maximum number of ordinary images attached to each model request; zero disables image input. |
+| `vision.history_scan_limit` | `integer` | `20` | minimum=1, maximum=50 | Editable / Restart | Image-Selection History Scan Limit Maximum number of history records to scan when selecting images. Planner also checks for stickers without a scene description. This does not change the text context. |
+| `vision.image_max_side` | `integer` | `512` | minimum=256, maximum=2048 | Editable / Restart | Maximum Image Side (Pixels) Resize larger images proportionally. Planner sticker thumbnails have a maximum long side of 256 pixels. Keep smaller images and originals unchanged. |
+| `vision.max_images_per_request` | `integer` | `3` | minimum=0, maximum=10 | Editable / Restart | Maximum Images per Request Planner shares this limit between ordinary images and stickers without a scene description. Replyer receives only ordinary images. Zero disables image input. |
 
 ## body
 

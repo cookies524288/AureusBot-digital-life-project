@@ -35,7 +35,7 @@ Recognized stickers must provide visible scene details independently of grouped 
 
 ## Out of Scope
 
-No raw stickers in direct vision, live calls, real data inspection, bulk processing, persona edits, UI redesign or deployment.
+The D483 scope excluded direct sticker vision. [D484](qq-planner-stickers.md) subsequently enables bounded thumbnails on a miss. No live calls, real data inspection, bulk processing, persona edits, UI redesign or deployment.
 
 ## Self-Check
 
