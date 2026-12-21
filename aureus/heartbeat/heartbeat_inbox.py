@@ -711,12 +711,34 @@ def _chat_round_current(
     chat = self._conversation.chat_plugins
     if chat is None:
         return not (trace.timed_chat or trace.owner_nudge)
-    if trace.timed_chat and not chat.current(trace.timed_chat, selected.perception):
+    item = trace.timed_chat
+    if item and (
+        not chat.current(item, selected.perception)
+        or (item.kind == "reminder" and not _reminder_allowed(self, item.target, item.source))
+    ):
         return False
     nudge = trace.owner_nudge
     if not nudge or chat.nudge(nudge.target) == nudge:
         return True
     return confirmed and chat.nudge_authorized(nudge)
+
+
+def _reminder_allowed(self: Heartbeat, target: ConversationKey, source: ConversationKey) -> bool:
+    """D477 preserves one optional judgment only while the original grant remains valid."""
+    return (
+        target.platform in self._sinks
+        and self._session_enabled(target)
+        and (source == target or self._session_enabled(source))
+        and self.allows_emoji_delivery()
+    )
+
+
+async def release_after_recheck(host: Heartbeat, key: ConversationKey, generation: int) -> None:
+    """Keep the same window for a pending wait or followup, including after a reminder."""
+    chat = host._conversation.chat_plugins
+    if chat and chat.has_timed_items() and await asyncio.to_thread(chat.has_pending_recheck, key):
+        return
+    host._navigation.leave_idle_conversation(key=key, window_generation=generation)
 
 
 async def _maybe_recheck_chat(self: Heartbeat) -> None:
@@ -736,23 +758,20 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
 
     initial_generation = self._navigation.window_generation
 
-    async def release_if_unowned(
-        target_key: ConversationKey, *, generation: int = initial_generation
-    ) -> None:
-        if not await asyncio.to_thread(chat.has_pending_recheck, target_key):
-            self._navigation.leave_idle_conversation(key=target_key, window_generation=generation)
-
     due = await chat.take_due()
     if due is None:
         if (dropped := chat.consume_dropped_target()) is not None:
-            await release_if_unowned(dropped)
+            await release_after_recheck(self, dropped, initial_generation)
         return
     item, anchor = due
-    if self._reading and self._reading.fatigue.high:
-        await release_if_unowned(item.target)
-        return
-    if item.target.platform not in self._sinks:
-        await release_if_unowned(item.target)
+    if item.kind == "reminder":
+        allowed = _reminder_allowed(self, item.target, item.source)
+    else:
+        allowed = item.target.platform in self._sinks and not (
+            self._reading and self._reading.fatigue.high
+        )
+    if not allowed:
+        await release_after_recheck(self, item.target, initial_generation)
         return
     person = await self._identify(anchor.perception, anchor.bot_sender_name)
     record = inbox_message_to_record(anchor, person=person)
@@ -775,18 +794,16 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     )
     with timing.phase("context_ms"):
         job = replace(await self._reply_job((heard,), recheck=trace), media_sources=())
+    trace.recheck_window_generation = (
+        job.window_generation if job.window_generation is not None else initial_generation
+    )
     if (
         self._stop_requested
         or self._maintenance_paused
         or not self._permissions.check(ACTION_CALL_ORGAN).allowed
-        or not chat.current(item, heard.perception)
+        or not self._chat_round_current(trace, heard)
     ):
-        await release_if_unowned(
-            item.target,
-            generation=job.window_generation
-            if job.window_generation is not None
-            else initial_generation,
-        )
+        await release_after_recheck(self, item.target, trace.recheck_window_generation)
         return
     if item.unsolicited:
         job = guard_native_contact(self, job, heard.perception)
