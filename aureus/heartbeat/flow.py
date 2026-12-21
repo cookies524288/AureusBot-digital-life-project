@@ -8,6 +8,7 @@ from aureus.heartbeat.inbox_store import ConversationKey
 
 _QUICK_TURN = timedelta(minutes=3)
 _SUPPRESSION = 0.25
+_TURN_GAIN = 0.20
 _PROMPT_AT = 0.4
 
 
@@ -62,6 +63,8 @@ class _Interaction:
     incoming: bool
     level: float
     cooling: bool
+    read_through: int = 0
+    answered_through: int = 0
 
 
 class ConversationFlowState:
@@ -104,11 +107,19 @@ class ConversationFlowState:
             key for key, event in self._interactions.items() if now - event.at <= _QUICK_TURN
         )
 
-    def observe(self, key: ConversationKey, affect: ConversationAffect, *, incoming: bool) -> None:
-        """记录真实到达的来信或一轮已确认送达的回复。"""
-        if self.enabled or self.coupling_enabled:
-            self.latest = key
+    def observe(
+        self,
+        key: ConversationKey,
+        affect: ConversationAffect,
+        *,
+        incoming: bool,
+        group_message_id: int | None = None,
+        directed: bool = False,
+    ) -> None:
+        """Group reads and receipts share the original inbox ID (D474)."""
         if not self.enabled or self.config is None:
+            if self.coupling_enabled:
+                self.latest = key
             return
         now = self._clock.now()
         horizon = now - timedelta(minutes=self.config.flow_half_life_minutes * 8)
@@ -116,16 +127,32 @@ class ConversationFlowState:
             scope: event for scope, event in self._interactions.items() if event.at >= horizon
         }
         previous = self._interactions.get(key)
+        read = previous.read_through if previous else 0
+        answered = previous.answered_through if previous else 0
         level = self._decay(previous, now, affect.suppressed) if previous else 0.0
-        increment = 0.0
-        if (
-            previous is not None
-            and now - previous.at <= _QUICK_TURN
-            and (incoming or previous.incoming)
-        ):
-            increment = 0.20
-        if incoming and previous is not None and not previous.incoming:
-            increment += 0.24 * affect.positive
+        quick = previous is not None and now - previous.at <= _QUICK_TURN
+        if key.kind == "group":
+            if group_message_id is None:
+                return
+            if incoming:
+                if group_message_id <= read:
+                    return
+                read = group_message_id
+                # A directed read replaces ordinary evidence, never stacks with it.
+                limit = min(_TURN_GAIN, self.config.flow_high_at / 2)
+                increment = max(0.0, (limit if directed else limit / 2) - level)
+            else:
+                if not answered < group_message_id <= read:
+                    return
+                answered = group_message_id
+                increment = _TURN_GAIN if quick else 0.0
+        else:
+            increment = (
+                _TURN_GAIN if quick and (incoming or (previous and previous.incoming)) else 0.0
+            )
+            if incoming and previous is not None and not previous.incoming:
+                increment += 0.24 * affect.positive
+        self.latest = key
         if affect.suppressed or affect.cooling:
             increment *= _SUPPRESSION
         if affect.cooling and (previous is None or not previous.cooling):
@@ -135,6 +162,8 @@ class ConversationFlowState:
             incoming,
             min(1.0, level + increment),
             affect.cooling,
+            read,
+            answered,
         )
 
     def update_affect(self, key: ConversationKey, affect: ConversationAffect) -> None:

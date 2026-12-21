@@ -14,6 +14,7 @@ from aureus.attention import (
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat import (
     exploration_runner,
+    heartbeat_flow,
     language_runner,
     thought_slot,
 )
@@ -766,6 +767,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         else:
             first_reply = not confirmed_segments
             confirmed_segments.add(segment)
+        if first_reply and not callback and not unsolicited and (not timed or timed.kind == "wait"):
+            heartbeat_flow.note_group_reply(self, target_scope, selected)
         if first_reply and self._hormones is not None and outcome.effects is not None:
             retaliated = outcome.effects.retaliation is RetaliationMode.ALLOWED
             self._hormones.note_reply(person_id, self._clock.now(), retaliated=retaliated)

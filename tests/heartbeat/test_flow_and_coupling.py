@@ -40,6 +40,24 @@ def test_flow_accumulates_and_decays_with_the_injected_clock() -> None:
     assert state.active() == ()
 
 
+@pytest.mark.asyncio
+async def test_monitor_uses_the_same_active_conversation_for_level_and_pace(
+    rigs: list[Rig], tmp_path: Path
+) -> None:
+    rig = make_rig(rigs, tmp_path, None)
+    heart = rig.heartbeat
+    await heart.beat()
+    state = heart._flow = ConversationFlowState(heart._clock, BodyConfig())
+    build_flow(state)
+    group = ConversationKey("qq", "bot", "group", "other")
+    state.observe(group, NEUTRAL, incoming=True, group_message_id=1)
+    snapshot = heart.vital_signs()
+    assert snapshot and snapshot.get("flow_level") == state.reading(KEY, NEUTRAL).level
+    assert snapshot.get("expression_pace") == heart._conversation_pace(KEY)
+    assert heart._conversation_pace(KEY) < heart._conversation_pace(group)
+    assert state.latest == group
+
+
 def test_fatigue_suppresses_gain_and_accelerates_decay() -> None:
     affect = ConversationAffect(fatigue_high=True)
     clock = ManualClock(NOW)
