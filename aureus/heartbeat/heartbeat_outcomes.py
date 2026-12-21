@@ -35,6 +35,7 @@ from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
+from aureus.heartbeat.heartbeat_delivery import note_motive_delivery
 from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
 from aureus.heartbeat.heartbeat_inbox import release_after_recheck
 from aureus.heartbeat.heartbeat_lifecycle import (
@@ -833,19 +834,26 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             release_idle_after_receipt()
         return tail
 
+    motive = trace.lobby_motive if trace and contact_receipt is not None else None
+
     def settle(segment: int | None, accepted: bool) -> ReceiptTail | None:
         contact = contact_receipt(segment, accepted) if contact_receipt is not None else None
+        # A sticker can consume the D437 contact but cannot share a text motive.
+        first_text = accepted and segment is not None and not acknowledged
+        shared = motive if first_text and motive and motive.target == target_scope else None
         reply = after_receipt(segment, accepted)
-        if contact is None:
+        if contact is None and shared is None:
             return reply
-        if reply is None:
-            return contact
 
-        async def both(stamp: DeliveryStamp) -> None:
-            await contact(stamp)
-            await reply(stamp)
+        async def confirmed(stamp: DeliveryStamp) -> None:
+            if contact is not None:
+                await contact(stamp)
+            if shared is not None:
+                note_motive_delivery(self, shared, target, reply_record, stamp)
+            if reply is not None:
+                await reply(stamp)
 
-        return both
+        return confirmed
 
     if metadata.get("boredom_navigation"):
         self._navigation.boredom_reply_id = reply_record.id
