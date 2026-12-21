@@ -168,7 +168,7 @@ class ConversationFlow:
             ),
             image_match_enabled=config.qq_emoji_inbound_match_enabled,
             collect_emojis=config.qq_emoji_collection_enabled,
-            image_max_side=self.vision.image_max_side,
+            vision=self.vision,
         )
         self.emoji_selector = (
             EmojiSelector(emoji_store, call, clock, config, timezone)

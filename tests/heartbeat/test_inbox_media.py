@@ -1,6 +1,8 @@
 """用合成附件和假器官验证收件箱图片说明的生成与保存。"""
 
+from collections import deque
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 from io import BytesIO
 from json import JSONDecodeError
@@ -10,7 +12,7 @@ from sqlite3 import OperationalError
 import pytest
 from PIL import Image
 
-from aureus.common import HeartbeatConfig, ManualClock
+from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.context import _dialogue_line, prompt_speakers
 from aureus.heartbeat.emoji_match import EmojiImageMatcher, EmojiMatch
@@ -166,6 +168,44 @@ async def test_cached_ordinary_image_description_replaces_placeholder(tmp_path: 
     assert store.save_image_note(message.id, source, 0, InboxImageNote("vlm", "一张合成蓝图"))
     [enriched] = await flow.cached_descriptions([record], key)
     assert enriched.content == "[图片：一张合成蓝图]"
+
+
+@pytest.mark.asyncio
+async def test_disabled_image_file_does_not_displace_sticker_or_skip_document() -> None:
+    vision = VisionConfig(background_descriptions=False, background_description_limit=1)
+    source = _source(emoji=True)
+    source = replace(
+        source,
+        attachments=(
+            *source.attachments,
+            MediaReference("file", "photo", name="photo.png"),
+            MediaReference("file", "document", name="text.txt"),
+        ),
+    )
+    pending: deque[DeferredImage] = deque(maxlen=vision.background_description_limit)
+    reads: list[str] = []
+    picture = BytesIO()
+    Image.new("RGB", (4, 4), "blue").save(picture, format="PNG")
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        if attachment.file_id == "document":
+            return b"sample document", "text/plain"
+        return picture.getvalue(), "image/png"
+
+    async def no_model(_request: OrganRequest) -> OrganResponse:
+        pytest.fail("Media lookup must not run the VLM in the foreground")
+
+    media = InboxMedia(no_model, vision=vision)
+    media.available = frozenset({"vlm"})
+    media.read = read
+    [record] = await media.enrich(
+        [_record(1)], [source], ModelPreference.PREFERRED, deferred=pending
+    )
+    assert reads == ["image.png", "photo", "document"]
+    assert "sample document" in record.content
+    [sticker] = pending
+    assert sticker.position == 0
 
 
 @pytest.mark.asyncio

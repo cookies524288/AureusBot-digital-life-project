@@ -200,6 +200,7 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         (MediaReference("image", "picture"), False, False, (4, 4)),
         (MediaReference("image", "picture", is_emoji=True), False, False, (4, 4)),
         (MediaReference("file", "picture", name="photo.png"), True, False, (4, 4)),
+        (MediaReference("file", "picture", name="photo.png"), False, False, (4, 4)),
         (MediaReference("image", "picture"), True, False, (2160, 3840)),
         (MediaReference("file", "picture", name="photo.png"), True, False, (2160, 3840)),
     ],
@@ -209,6 +210,7 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         "no-image-work",
         "unknown-emoji",
         "image-file",
+        "disabled-image-file",
         "4k-image",
         "4k-file",
     ],
@@ -351,8 +353,11 @@ async def test_background_work_is_independent_of_text_delivery(
             expected = InboxImageNote("vlm", description) if expect_vlm else None
             assert saved and saved[2] == expected
             assert len(image_index.browse(None, 10)) == int(index)
-            assert reads == (["picture"] if expect_vlm or index else [])
+            inspect_file = attachment.kind == "file"
+            assert reads == (["picture"] if expect_vlm or index or inspect_file else [])
             assert [req.organ_id for req in organs.requests].count("vlm") == int(expect_vlm)
+            if not expect_vlm:
+                assert not timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
             if expect_vlm:
                 (background,) = timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
                 summary = background.metadata["background_images"]

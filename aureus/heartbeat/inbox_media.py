@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Protocol
 
+from aureus.common import VisionConfig
 from aureus.memory import EmojiStore
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
@@ -233,7 +234,7 @@ class InboxMedia:
         image_matcher: EmojiMatcher | None = None,
         image_match_enabled: bool = True,
         collect_emojis: bool = True,
-        image_max_side: int = DEFAULT_IMAGE_SIDE,
+        vision: VisionConfig | None = None,
     ) -> None:
         self._call = call
         self._emoji_store = emoji_store
@@ -242,7 +243,7 @@ class InboxMedia:
         self.image_matcher = image_matcher
         self.image_match_enabled = image_match_enabled
         self._collect_emojis = collect_emojis
-        self._image_max_side = image_max_side
+        self._vision = vision or VisionConfig()
         self.image_spaces: tuple[tuple[int, str], ...] = ()
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
@@ -610,7 +611,11 @@ class InboxMedia:
                     notes.append(f"{EMOJI_PLACEHOLDER}{description}")
                     rendered_positions.append(position)
             elif kind == "image":
-                if deferred is not None and "vlm" in self.available:
+                if (
+                    self._vision.background_descriptions
+                    and deferred is not None
+                    and "vlm" in self.available
+                ):
                     deferred.append(
                         DeferredImage(
                             identifier,
@@ -620,7 +625,7 @@ class InboxMedia:
                             mime,
                             preference,
                             self._call,
-                            image_max_side=self._image_max_side,
+                            image_max_side=self._vision.image_max_side,
                         )
                     )
             elif organ in self.available:
