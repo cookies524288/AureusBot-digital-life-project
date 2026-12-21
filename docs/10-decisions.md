@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Default console expression clusters | D493 | [Cluster console](tasks/expression-cluster-console.md) |
 | Bounded completion of missing sticker fields | D492 | [Sticker maintenance](tasks/sticker-completion.md) |
 | Shared settings template for all platforms | D491 | [Console and QQ](tasks/platform-settings-layout.md) |
 | QQ withdrawals and retained working memory | D490 | [Source checks](tasks/qq-recall-working-memory.md) |
@@ -534,3 +535,7 @@ QQ and every future platform must use the console settings layout in RuntimeSett
 ### D492 · Complete missing sticker fields independently (2026-12-21)
 
 Extend D483 at the maintainer's request. Existing bounded background maintenance may fill any blank scene, missing emotion group or missing content group from a verified catalog original. Emotion-only selection permanently skipped incomplete records. Preserve populated fields, legacy content, provenance, exclusions, manual registration and the existing idle budget. Save useful partial results without inventing a scene. Keep the on-receipt handling of nonempty legacy descriptions separate. See [acceptance](tasks/sticker-completion.md).
+
+### D493 · Show all usable expression clusters in the signed-in workbench (2026-12-21)
+
+The maintainer chose default visibility. Supersede R28 and R66 per-entry display gating for the console workbench only. The signed-in expression list already exposes the shared corpus, while an empty grant table hid every group. Use the current eligible pool, protect source metadata and keep resource API grants separate. Show situations and counts with larger groups first. The D451 recall switch, similarity rules and embedding permissions stay independent. See [acceptance](tasks/expression-cluster-console.md).

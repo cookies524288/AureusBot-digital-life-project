@@ -2,6 +2,7 @@
 
 ## Current baseline
 
+- [D493](tasks/expression-cluster-console.md) changes the signed-in workbench to show all usable groups by default. Keep resource grants and source-name restrictions separate.
 - [D492](tasks/sticker-completion.md) is in progress for bounded completion of missing sticker fields. Preserve D483 on receipt and D471 manual registration.
 
 - The maintainer accepted [D491](tasks/platform-settings-layout.md) after D77 with source `221bcdf40` and console `500a18c0b`. The [shared settings template](handbook/frontend.md#platform-settings-template) is required for every platform. Keep the common header, SettingsLayout, field controls and registered icons. QQ shows four populated sections. Account verification, reset permissions and drafts retain their scopes.
