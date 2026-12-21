@@ -168,7 +168,7 @@ def _observe_thought(self: Heartbeat) -> _ObservedActivity:
             task_name, focus = TASK_INITIATIVE, ""
         category = (
             PROACTIVE_THREAD_FOLLOWUP
-            if initiative is not None and initiative.thread_followup
+            if initiative is not None and initiative.followup_threads
             else PROACTIVE_CONTACT
         )
         return _ObservedActivity(task_name, focus, feedback_category=category)

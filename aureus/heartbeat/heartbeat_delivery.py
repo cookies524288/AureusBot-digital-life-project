@@ -804,7 +804,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
 
                 self._defer_record(mark_shared)
             feedback = self._dialogue_feedback
-            if job.thread_followup and feedback is not None:
+            if job.followup_threads and feedback is not None:
                 route = destination.route
 
                 async def note_followup() -> None:

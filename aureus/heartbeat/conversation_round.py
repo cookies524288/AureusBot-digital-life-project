@@ -800,7 +800,7 @@ class _InitiativeJob:
     due_item_ids: tuple[int, ...]
     finding_id: int | None = None
 
-    thread_followup: bool = False
+    followup_threads: tuple[TopicThread, ...] = field(default=(), repr=False)
     reflection_id: int | None = None
     destination: Perception | None = None
     target_key: str = "user"
