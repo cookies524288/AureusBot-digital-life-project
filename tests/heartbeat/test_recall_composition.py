@@ -250,3 +250,39 @@ async def test_unseen_page_is_not_a_dependency(
             len(env.organs.requests) == 2
             and "来源已变化" in rig._conversation.recall.describe_recall()
         )
+
+
+@pytest.mark.parametrize("sent", [False, True])
+async def test_rejected_child_depends_only_on_dispatched_sources(
+    env: MemoryEnv, sent: bool
+) -> None:
+    source = MemorySource("fixture", "memory", "paragraphs", (0,))
+    env.index.publish([HistoricalMemory(source, "蓝湾当年的行程")])
+    rig = env.build(
+        MemoryConfig(heuristic_recall_enabled=False),
+        HeartbeatConfig(planner_subagent_async_enabled=False),
+        subagent=True,
+    )
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        env.organs.requests.append(request)
+        if request.context["task"] == "subagent":
+            if request.tool_history:
+                assert "蓝湾当年的行程" in request.tool_history[0].results[0].content
+                assert env.index.set_resources_removed([("history", 1)], True)
+                raise CallRejectedError(request.organ_id, "synthetic", sent=sent)
+            action = ToolCall("query_memory", "search", {"keywords": ["蓝湾"]})
+        elif request.context["task"] == "reply":
+            return OrganResponse(request.organ_id, "暂时没查到。")
+        elif not request.tool_history:
+            action = ToolCall("subagent", "delegate", {"task": "检索记忆"})
+        else:
+            action = ToolCall("reply", "reply", {"monologue": "回应"})
+        return OrganResponse(request.organ_id, "", tool_calls=(action,))
+
+    env.organs.call = call
+    await env.exchange(rig, content="请查询。")
+    assert [r.context["task"] for r in env.organs.requests] == (
+        ["plan", "subagent", "subagent"] + ([] if sent else ["plan", "reply"])
+    )
+    assert bool(env.sent) is not sent

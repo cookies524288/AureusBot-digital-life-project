@@ -30,7 +30,6 @@ from aureus.heartbeat.conversation_round import (
     _ReplyJob,
     _RoundRecall,
     _SummaryRecallChangedError,
-    _time_phase,
 )
 from aureus.heartbeat.dialogue_format import _dialogue_line, planning_trigger, viewport_messages
 from aureus.heartbeat.emoji_selection import EmojiSelector
@@ -39,7 +38,7 @@ from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
-from aureus.heartbeat.packed_recall import PlannerMaterial
+from aureus.heartbeat.packed_recall import ExplicitQueries, PlannerMaterial
 from aureus.heartbeat.people_context import format_candidate_social_context
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_budget import PlannerBudget
@@ -343,10 +342,10 @@ class ConversationPlanning:
         async def call_lobby(current: OrganRequest) -> OrganResponse:
             nonlocal continuation
             assert continuation is not None
-            continuation = replace(
+            checked = replace(
                 continuation, recall=continuation.queries.visible(current, continuation.recall)
             )
-            await self._recall.require_continuation(continuation)
+            await self._recall.require_continuation(checked)
             response = await self._recall.call_with_recall(
                 current,
                 self._call,
@@ -355,6 +354,7 @@ class ConversationPlanning:
                 status=self._recall.status,
                 prepare_context=record_context,
             )
+            continuation = checked
             await self._recall.require_continuation(continuation)
             return response
 
@@ -748,46 +748,15 @@ class ConversationPlanning:
             run.is_planning = True
 
         status = self._recall.status
-        preview = self._config.tool_result_preview_chars
-        clipped: set[str] = set()
         queries = carry.queries if carry is not None else QueryBudget()
-
-        async def retrieve(
-            words: tuple[str, ...],
-            limit: int | None,
-            *,
-            budget: QueryBudget = queries,
-            direct: bool = True,
-        ) -> tuple[str, _Recall | None] | None:
-            with _time_phase(job, "memory_recall_ms"):
-                hits = await self._recall._retrieve(
-                    job,
-                    words,
-                    self._memory_config.query_default_limit if limit is None else limit,
-                    explicit=True,
-                )
-                if direct:
-                    status.queries += 1
-                if hits is None:
-                    if direct:
-                        status.query_failed = True
-                    return None
-                verified = await self._recall._verified_memory(job.summary_scope, hits)
-                invalidated = bool(hits) and not verified
-                content, selected = budget.render(
-                    words,
-                    verified,
-                    self._timezone,
-                    self._memory_config.max_recall_chars,
-                    job.session_scope,
-                    job.summary_scope,
-                    invalidated=invalidated,
-                )
-                if direct:
-                    clipped.update(
-                        status.record_query(len(hits), len(verified), selected, content, preview)
-                    )
-                return content, None if invalidated else (words, verified)
+        explicit = ExplicitQueries(
+            job,
+            self._recall,
+            self._memory_config,
+            self._timezone,
+            self._config.tool_result_preview_chars,
+            queries,
+        )
 
         def compact_screen() -> str:
             assert job.viewport_render and job.viewport_page
@@ -840,7 +809,9 @@ class ConversationPlanning:
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             packed = material.select(request.prompt, recall)
-            packed.checked.retained = queries.visible(request, packed.checked.retained)
+            packed.checked.retained = queries.visible(
+                request, packed.checked.retained, inherited=carry.recall if carry else ()
+            )
             await self._recall._require_current_recall(job, packed.checked)
             response = await self._recall.call_with_recall(
                 request,
@@ -848,7 +819,7 @@ class ConversationPlanning:
                 {key for hit in packed.hits if (key := hit.recall_key)},
                 remembered,
                 status=status,
-                clipped=clipped,
+                clipped=explicit.clipped,
                 prepare_context=job.viewport_record_context,
                 on_dispatch=partial(packed.commit, status, job.round_trace),
             )
@@ -932,7 +903,7 @@ class ConversationPlanning:
                     ),
                     partial(
                         dispatch_planner_tools,
-                        retrieve=partial(retrieve, budget=child_queries, direct=False),
+                        retrieve=partial(explicit.retrieve, child=child_queries),
                         read_history=read_scoped_history
                         if options.platform_history or options.merged_forward
                         else None,
@@ -943,7 +914,9 @@ class ConversationPlanning:
                     synchronous_authorized,
                     open_loop_operation=synchronous_loop if loop_operation is not None else None,
                     check_recall=partial(self._recall._require_current_recall, job, recall),
-                    track_memory=partial(child_queries.track, recall.track),
+                    call_with_memory=partial(
+                        explicit.call_child, self._call, child_queries, recall
+                    ),
                 )
                 return _delegated_result(result, carry, _has_delegated_evidence(recall))
 
@@ -968,7 +941,7 @@ class ConversationPlanning:
                 child_queries = QueryBudget()
                 execute = partial(
                     dispatch_planner_tools,
-                    retrieve=partial(retrieve, budget=child_queries, direct=False),
+                    retrieve=partial(explicit.retrieve, child=child_queries),
                     read_history=partial(read_scoped_history, target=child_recall)
                     if child_options.platform_history or child_options.merged_forward
                     else None,
@@ -986,7 +959,9 @@ class ConversationPlanning:
                         open_loop_operation=background_loop if loop_operation is not None else None,
                         # The child retains exact sources, not the foreground route stamp.
                         check_recall=partial(self._recall.require_continuation, sources),
-                        track_memory=partial(child_queries.track, child_recall.track),
+                        call_with_memory=partial(
+                            explicit.call_child, self._call, child_queries, child_recall
+                        ),
                     )
                     return _delegated_result(result, carry, parent_has_evidence)
 
@@ -1063,7 +1038,7 @@ class ConversationPlanning:
                 request,
                 tools,
                 call_planner,
-                retrieve,
+                explicit.retrieve,
                 prepare_request=prepare_request,
                 context_budget=budget,
                 actions=actions,

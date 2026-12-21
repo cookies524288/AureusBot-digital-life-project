@@ -1,6 +1,6 @@
 """心跳执行动作后跨窗口延续同一次规划的历史与预算。"""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import tzinfo
 
@@ -26,6 +26,19 @@ class RecallEvidence:
     reflection_id: int | None = field(default=None, kw_only=True)
     briefs: tuple[PrefetchKey, tuple[PersonProfileSummary, ...]] | None = field(
         default=None, repr=False
+    )
+
+
+def visible_memory_keys(request: OrganRequest) -> tuple[str, ...]:
+    """Use the same surviving text spans for source checks and reinforcement."""
+    return tuple(
+        dict.fromkeys(
+            span.key
+            for exchange in request.tool_history
+            for result in exchange.results
+            if isinstance(result.content, MemoryToolText)
+            for span in result.content.spans
+        )
     )
 
 
@@ -67,31 +80,24 @@ class QueryBudget:
                 self.sources[key] = RecallEvidence(session, scope, (hit,))
         return content, len(shown) + len(hits) - len(fresh)
 
-    def track(self, track: Callable[[Sequence[MemoryHit]], None], request: OrganRequest) -> None:
-        """Apply the same exposure rule to an independent delegated tool loop."""
-        for batch in self.visible(request):
-            track(batch.hits)
-
     def visible(
-        self, request: OrganRequest, previous: tuple[RecallEvidence, ...] = ()
+        self,
+        request: OrganRequest,
+        previous: tuple[RecallEvidence, ...] = (),
+        *,
+        inherited: tuple[RecallEvidence, ...] = (),
     ) -> tuple[RecallEvidence, ...]:
         """Batch newly exposed body spans by the original session and authorization scope."""
+        checked = (*inherited, *previous)
         groups: dict[tuple[str, SummaryScope | None], list[MemoryHit]] = {}
-        keys = dict.fromkeys(
-            span.key
-            for exchange in request.tool_history
-            for result in exchange.results
-            if isinstance(result.content, MemoryToolText)
-            for span in result.content.spans
-        )
-        for key in keys:
+        for key in visible_memory_keys(request):
             source = self.sources.get(key)
             if source is None:
                 continue
             origin = (source.session, source.scope)
             hit = source.hits[0]
             if not any(
-                (item.session, item.scope) == origin and hit in item.hits for item in previous
+                (item.session, item.scope) == origin and hit in item.hits for item in checked
             ):
                 groups.setdefault(origin, []).append(hit)
         return (

@@ -1,15 +1,26 @@
 """Per-request evidence after the D454 budget, before D443 adoption."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import tzinfo
+from functools import partial
 
+from aureus.common import MemoryConfig
 from aureus.common.prompt_text import join_prompt
+from aureus.heartbeat.conversation_deps import OrganCall
 from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_recall_status import RecallStatus
-from aureus.heartbeat.conversation_round import _ReplyJob, _RoundRecall, _RoundTrace
+from aureus.heartbeat.conversation_round import (
+    _Recall,
+    _ReplyJob,
+    _RoundRecall,
+    _RoundTrace,
+    _time_phase,
+)
 from aureus.heartbeat.planner_budget import _sections
+from aureus.heartbeat.planner_continuation import QueryBudget
 from aureus.memory import MemoryHit
-from aureus.organs import OrganRequest
+from aureus.organs import OrganRequest, OrganResponse
 
 
 @dataclass
@@ -88,3 +99,67 @@ class PlannerMaterial:
                     if batch not in checked.retained:
                         checked.retained = (*checked.retained, batch)
         return PackedRecall(draft, checked, hits, profiles)
+
+
+@dataclass
+class ExplicitQueries:
+    """Dispatch bounded searches and stage their sources until each request is sent."""
+
+    job: _ReplyJob
+    service: ConversationRecall
+    config: MemoryConfig
+    timezone: tzinfo | None
+    preview: int
+    budget: QueryBudget
+    clipped: set[str] = field(default_factory=set)
+
+    async def retrieve(
+        self,
+        words: tuple[str, ...],
+        limit: int | None,
+        *,
+        child: QueryBudget | None = None,
+    ) -> tuple[str, _Recall | None] | None:
+        """Return complete verified candidates independently of this Planner preview."""
+        job, status = self.job, self.service.status
+        with _time_phase(job, "memory_recall_ms"):
+            hits = await self.service._retrieve(
+                job,
+                words,
+                self.config.query_default_limit if limit is None else limit,
+                explicit=True,
+            )
+            if child is None:
+                status.queries += 1
+            if hits is None:
+                if child is None:
+                    status.query_failed = True
+                return None
+            verified = await self.service._verified_memory(job.summary_scope, hits)
+            invalidated = bool(hits) and not verified
+            content, selected = (child or self.budget).render(
+                words,
+                verified,
+                self.timezone,
+                self.config.max_recall_chars,
+                job.session_scope,
+                job.summary_scope,
+                invalidated=invalidated,
+            )
+            if child is None:
+                self.clipped.update(
+                    status.record_query(len(hits), len(verified), selected, content, self.preview)
+                )
+            return content, None if invalidated else (words, verified)
+
+    async def call_child(
+        self, call: OrganCall, child: QueryBudget, target: _RoundRecall, request: OrganRequest
+    ) -> OrganResponse:
+        """Delegation checks the child's visible sources without Planner reinforcement."""
+        batches = child.visible(request)
+        for batch in batches:
+            await self.service._require_sources(batch.session, batch.scope, batch.hits)
+        hits = tuple(hit for batch in batches for hit in batch.hits)
+        return await self.service.call_with_recall(
+            request, call, set(), None, on_dispatch=partial(target.track, hits)
+        )
