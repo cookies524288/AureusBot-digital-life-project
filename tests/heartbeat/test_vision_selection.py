@@ -9,8 +9,15 @@ import pytest
 from PIL import Image
 
 from aureus.common import ManualClock, VisionConfig
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
-from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.perception import (
+    MediaReference,
+    MessageComponent,
+    MessageRoute,
+    Perception,
+    TrustLevel,
+)
 from aureus.heartbeat.vision_selection import (
     prepare_vision_image,
     select_vision_images,
@@ -95,6 +102,74 @@ async def test_selects_latest_unique_non_emoji_and_caps_side(tmp_path: Path) -> 
     assert not visible_images(store, key, selected)
     with Image.open(BytesIO(selected[0].image.data)) as image:
         assert max(image.size) == 512
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["notice", "forward", "replaced", "edited", "another-card"])
+async def test_matching_uses_inbox_identity_and_original_attachment(
+    tmp_path: Path, case: str
+) -> None:
+    now = datetime(2026, 11, 28, tzinfo=UTC)
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(now))
+    original = replace(
+        source("one", "direct"),
+        content="看图 [合并转发] …",
+        components=(
+            MessageComponent("image", 0, attachment_index=0),
+            MessageComponent("text", 1, text="看图 "),
+            MessageComponent("forward", 2, text="[合并转发] …", forward_id="bundle"),
+        ),
+    )
+    row = store.add(original)
+    assert row
+    item = inbox_message_to_record(row)
+    reads: list[str] = []
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        return image_bytes("green", size=(4, 4)), "image/png"
+
+    if case == "notice":
+        store.mark_read([row.id])
+        # Timeline notices and inbox messages have independent numeric IDs.
+        messages = [item.model_copy(update={"metadata": {"message_id": "poke:1"}})]
+        history = [item]
+        sources = []
+    else:
+        direct = original.attachments[0]
+        if case == "replaced":
+            direct = replace(direct, file_id="different")
+        text = "已更改 " if case == "edited" else "看图 "
+        updated = replace(
+            original,
+            content=text + "[合并转发] 样例…",
+            components=(
+                original.components[0],
+                replace(original.components[1], text=text),
+                replace(
+                    original.components[2],
+                    text="转发者：样例",
+                    forward_preview="[合并转发] 样例…",
+                    forward_id="another" if case == "another-card" else "bundle",
+                ),
+            ),
+            attachments=(direct, MediaReference("image", "quoted", forward_sender="other")),
+        )
+        store.enrich_forwards(row, updated, current=lambda: True)
+        messages, history, sources = [item], [], [original]
+    picked = await select_vision_images(
+        VisionConfig(),
+        store,
+        read,
+        lambda _: True,
+        row.conversation,
+        row.perception.visibility,
+        messages,
+        sources,
+        history,
+    )
+    assert reads == (["direct"] if case in ("notice", "forward") else [])
+    assert [selection.attachment.file_id for selection in picked] == reads
 
 
 @pytest.mark.asyncio
@@ -197,6 +272,16 @@ def test_tiny_gif_uses_bounded_sheet_without_enlarging_frames() -> None:
     data, mime = prepare_vision_image(output.getvalue(), "image/gif", 512)
     with Image.open(BytesIO(data)) as image:
         assert mime == "image/jpeg" and image.size == (16, 4)
+
+
+def test_ordinary_static_images_keep_decode_bounds_and_validate_format() -> None:
+    data = image_bytes("red", size=(4, 4))
+    with pytest.raises(ValueError):
+        prepare_vision_image(data, "image/jpeg", 512)
+    with pytest.raises(ValueError):
+        prepare_vision_image(data + bytes(8 * 1024 * 1024), "image/png", 512)
+    with pytest.raises(ValueError):
+        prepare_vision_image(image_bytes("red", size=(4001, 4000)), "image/png", 512)
 
 
 @pytest.mark.asyncio

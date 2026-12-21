@@ -23,9 +23,10 @@ def route(name: str, vision: bool) -> ModelRoute:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("organ_id", ["planner", "replyer", "judge", "vlm"])
-@pytest.mark.parametrize("fallback", [False, True])
-async def test_actual_route_images(tmp_path: Path, organ_id: str, fallback: bool) -> None:
+@pytest.mark.parametrize("routing", ["vision", "fallback", "text-first"])
+async def test_actual_route_images(tmp_path: Path, organ_id: str, routing: str) -> None:
     bodies: list[dict[str, Any]] = []
+    fallback = routing == "fallback"
 
     def respond(req: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(req.content))
@@ -42,9 +43,12 @@ async def test_actual_route_images(tmp_path: Path, organ_id: str, fallback: bool
     async def forbidden_completion(**kwargs: Any) -> Any:
         raise AssertionError("只允许假 HTTP 传输")
 
+    routes = [route("vision", True), route("backup", organ_id == "vlm")]
+    if routing == "text-first":
+        routes.reverse()
     organ = LLMOrgan(
         organ_id,
-        [route("vision", True), route("backup", organ_id == "vlm")],
+        routes,
         KeyResolver(tmp_path / "absent", {}),
         forbidden_completion,
         transport=httpx.MockTransport(respond),
@@ -61,13 +65,14 @@ async def test_actual_route_images(tmp_path: Path, organ_id: str, fallback: bool
     result = await organ.process(request)
     assert len(bodies) == (2 if fallback else 1)
     for number, body in enumerate(bodies):
+        assert body["model"] == routes[number].model.identifier
         messages = body["messages"]
         assert all(isinstance(item["content"], str) for item in messages[:-1])
         assert messages[-1]["role"] == "user"
         content = messages[-1]["content"]
         if organ_id == "vlm":
             assert len(content) == 2 and content[1]["image_url"]["url"].endswith("c2luZ2xl")
-        elif organ_id == "judge" or number:
+        elif organ_id == "judge" or not routes[number].model.vision:
             assert content == "有说明或[图片]"
         else:
             assert content[0] == {"type": "text", "text": "有说明或[图片]"}
@@ -82,5 +87,5 @@ async def test_actual_route_images(tmp_path: Path, organ_id: str, fallback: bool
                     },
                 }
     assert result.metadata["vision_images_sent"] == (
-        3 if organ_id in ("planner", "replyer") and not fallback else 0
+        3 if organ_id in ("planner", "replyer") and routing == "vision" else 0
     )

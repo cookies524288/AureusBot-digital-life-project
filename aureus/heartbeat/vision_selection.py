@@ -16,24 +16,31 @@ from aureus.organs import VisionImage
 from aureus.timeline import TimelineRecord, VisibilityScope
 
 from .chat_history import record_route
-from .emoji_recognition import prepare_emoji_image
+from .emoji_recognition import prepare_emoji_image, verify_static_image
 from .events import EVENT_MESSAGE
 from .inbox_media import AttachmentReader
 from .inbox_store import ConversationKey, InboxStore
 from .perception import MediaReference, Perception
 
 logger = logging.getLogger(__name__)
+_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+_MAX_IMAGE_PIXELS = 16_000_000
 
 
 def prepare_vision_image(data: bytes, mime: str, side: int) -> tuple[bytes, str]:
-    """沿用已有 MIME、像素和动图帧界限；清除原文件元数据，不放大静图。"""
-    _, safe, kind = prepare_emoji_image(data, mime, upscale_frames=False)
-    with Image.open(BytesIO(safe)) as original:
+    """Keep the GIF frame budget, but allow ordinary screenshots to reach resizing."""
+    if mime == "image/gif":
+        _, data, mime = prepare_emoji_image(data, mime, upscale_frames=False)
+    else:
+        if not data or len(data) > _MAX_IMAGE_BYTES:
+            raise ValueError("图片原件为空或超过大小限制。")
+        verify_static_image(data, mime, _MAX_IMAGE_PIXELS)
+    with Image.open(BytesIO(data)) as original:
         transparent = "A" in original.getbands() or "transparency" in original.info
         with original.convert("RGBA" if transparent else "RGB") as image:
             image.thumbnail((side, side), Image.Resampling.LANCZOS)
             image.info.clear()
-            png = transparent or kind == "image/png"
+            png = transparent or mime == "image/png"
             with BytesIO() as output:
                 image.save(output, format="PNG" if png else "JPEG")
                 return output.getvalue(), "image/png" if png else "image/jpeg"
@@ -51,14 +58,37 @@ class SelectedImage:
 
 
 def _same_image_source(stored: Perception, expected: Perception) -> bool:
-    """Compare immutable source identity so cosmetic nickname updates do not drop images."""
-    return (
-        stored.visibility is expected.visibility
-        and stored.route == expected.route
-        and stored.sender_id == expected.sender_id
-        and stored.attachments == expected.attachments
-        and stored.content == expected.content
-    )
+    """Resolving a forward can replace the preview and append attributed attachments."""
+    if (
+        stored.visibility is not expected.visibility
+        or stored.route != expected.route
+        or stored.sender_id != expected.sender_id
+    ):
+        return False
+    if stored.content == expected.content and stored.attachments == expected.attachments:
+        return True
+    count = len(expected.attachments)
+    if (
+        stored.attachments[:count] != expected.attachments
+        or any(not item.forward_sender for item in stored.attachments[count:])
+        or len(stored.components) != len(expected.components)
+    ):
+        return False
+    resolved = False
+    for before, after in zip(expected.components, stored.components, strict=True):
+        if before == after:
+            continue
+        if (
+            before.kind != "forward"
+            or before.text != "[合并转发] …"
+            or not before.forward_id
+            or after.kind != before.kind
+            or after.position != before.position
+            or after.forward_id != before.forward_id
+        ):
+            return False
+        resolved = True
+    return resolved
 
 
 def visible_images(
@@ -101,7 +131,7 @@ async def select_vision_images(
         for source in sources
         if source.route and ConversationKey.from_perception(source) == key
     }
-    current_ids = {row.id for row in messages}
+    current_ids = {row.metadata.get("inbox_message_id") for row in messages}
     records = sorted(
         (*history[-config.history_scan_limit :], *messages),
         key=lambda row: (row.timestamp, row.id),
@@ -121,7 +151,7 @@ async def select_vision_images(
         ):
             continue
         current = current_sources.get(message_id)
-        if record.id in current_ids and (current is None or not current.attachments):
+        if identifier in current_ids and (current is None or not current.attachments):
             continue
         if not permits(key):
             return ()
@@ -130,7 +160,7 @@ async def select_vision_images(
             if (
                 row is None
                 or row.direction != "incoming"
-                or (record.id not in current_ids and row.status != "read")
+                or (identifier not in current_ids and row.status != "read")
             ):
                 continue
             source = row.perception
@@ -140,7 +170,7 @@ async def select_vision_images(
                 or source.route.message_id != message_id
                 or source.sender_id != record.actor_id
                 or (
-                    record.id in current_ids
+                    identifier in current_ids
                     and (current is None or not _same_image_source(source, current))
                 )
             ):
@@ -167,7 +197,7 @@ async def select_vision_images(
                     payload, kind = await asyncio.to_thread(
                         prepare_vision_image, data, mime, config.image_max_side
                     )
-                except (OSError, ValueError, TimeoutError):
+                except (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError):
                     logger.info("跳过读取或解码失败的视觉原件")
                     continue
                 digests.add(digest)

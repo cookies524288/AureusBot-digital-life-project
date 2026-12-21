@@ -39,6 +39,35 @@ ImageIndexer = Callable[[Perception, MediaReference, bytes], Awaitable[None]]
 OrganCall = Callable[[OrganRequest], Awaitable[OrganResponse]]
 
 
+def with_image_placeholders(
+    messages: Sequence[TimelineRecord], sources: Sequence[Perception]
+) -> Sequence[TimelineRecord]:
+    """Show mixed-message pictures to text routes after caption retrieval has finished."""
+    if not sources:
+        return messages
+    result = []
+    for record, source in zip(messages, sources, strict=True):
+        placeholders = attachment_placeholders(source)
+        if placeholders and source.content not in (
+            " ".join(placeholders),
+            " ".join(legacy_attachment_placeholders(source)),
+        ):
+            shown = record.metadata.get(RENDERED_ATTACHMENTS, ())
+            missing = [
+                placeholders[position]
+                for position, item in enumerate(source.attachments)
+                if item.kind == "image"
+                and not item.is_emoji
+                and not item.forward_sender
+                and position not in shown
+            ]
+            if missing:
+                content = "\n".join((record.content, " ".join(missing)))
+                record = record.model_copy(update={"content": content})
+        result.append(record)
+    return result
+
+
 class CaptionIndex(Protocol):
     """An ordinary image index owns both candidate detection and authorized retrieval."""
 

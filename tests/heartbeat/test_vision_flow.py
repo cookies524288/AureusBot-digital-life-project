@@ -148,17 +148,18 @@ async def test_image_ten_messages_back_uses_image_window_not_text_window(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("vision_organs", "vision"),
+    ("vision_organs", "vision", "size"),
     [
-        (frozenset({"planner", "replyer"}), VisionConfig()),
-        (frozenset({"replyer"}), VisionConfig()),
-        (frozenset(), VisionConfig()),
-        (frozenset({"planner", "replyer"}), VisionConfig(enabled=False)),
-        (frozenset({"planner", "replyer"}), VisionConfig(max_images_per_request=0)),
+        (frozenset({"planner", "replyer"}), VisionConfig(), (8, 4)),
+        (frozenset({"planner", "replyer"}), VisionConfig(), (3840, 2160)),
+        (frozenset({"replyer"}), VisionConfig(), (8, 4)),
+        (frozenset(), VisionConfig(), (8, 4)),
+        (frozenset({"planner", "replyer"}), VisionConfig(enabled=False), (8, 4)),
+        (frozenset({"planner", "replyer"}), VisionConfig(max_images_per_request=0), (8, 4)),
     ],
 )
 async def test_planner_replyer_use_current_and_then_recorded_history(
-    tmp_path: Path, vision_organs: frozenset[str], vision: VisionConfig
+    tmp_path: Path, vision_organs: frozenset[str], vision: VisionConfig, size: tuple[int, int]
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     timeline = TimelineDatabase(tmp_path / "synthetic.db", clock)
@@ -182,10 +183,11 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
     heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
     heart.update_available_organs(frozenset({"planner", "replyer"}), vision_organs=vision_organs)
     reads = []
+    payload = image_bytes("green", size=size)
 
     async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
         reads.append((source.sender_id, attachment.file_id))
-        return image_bytes("green", size=(8, 4)), "image/png"
+        return payload, "image/png"
 
     heart.set_inbox_attachment_reader(read)
     heart.wake_up()
@@ -215,12 +217,18 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
             assert original is not None and original.perception.sender_id == "owner"
             assert original.id == 1
             by_task = {req.context.get("task"): req for req in organs.requests}
+            if not number:
+                assert dialogue_text(by_task["plan"]).count("[图片]") == 1
             for task, name in (("plan", "planner"), ("reply", "replyer")):
                 assert [item.record_id for item in by_task[task].vision_images] == (
                     [original.id]
                     if name in vision_organs and vision.enabled and vision.max_images_per_request
                     else []
                 )
+                for image in by_task[task].vision_images:
+                    with Image.open(BytesIO(image.data)) as picture:
+                        assert picture.width == min(size[0], vision.image_max_side)
+                        assert picture.getpixel((0, 0)) == (0, 128, 0)
             assert all(
                 not req.vision_images
                 for req in organs.requests
@@ -308,6 +316,9 @@ async def test_planner_vision_read_runs_while_context_is_enriched(
         )
     )
     assert message is not None
+    assert store.save_image_note(
+        message.id, message.perception, 0, InboxImageNote("vlm", "第一张是红色")
+    )
     heart.on_inbox_message(message)
     heart.wake_up()
     try:
@@ -325,6 +336,8 @@ async def test_planner_vision_read_runs_while_context_is_enriched(
         await asyncio.wait_for(heart.wait_for_thought(), timeout=5)
         plan = next(req for req in organs.requests if req.context.get("task") == "plan")
         assert "看看这几张图" in dialogue_text(plan)
+        assert dialogue_text(plan).count("[图片]") == 2
+        assert dialogue_text(plan).count("[图片：第一张是红色]") == 1
         assert reads == ["green", "blue"]
         assert [image.record_id for image in plan.vision_images] == [message.id, message.id]
     finally:

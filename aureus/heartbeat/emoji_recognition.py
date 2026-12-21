@@ -70,9 +70,7 @@ def prepare_emoji_image(
         if mime == "image/gif":
             frame_count = _check_gif(data)
             return "GIF", _make_gif_sheet(data, frame_count, upscale_frames), "image/jpeg"
-        with Image.open(BytesIO(data), formats=tuple(_STATIC_FORMATS)) as image:
-            _check_static(image, mime)
-            image.verify()
+        verify_static_image(data, mime, _MAX_FRAME_PIXELS)
         with Image.open(BytesIO(data), formats=tuple(_STATIC_FORMATS)) as image:
             image.load()
         return "STATIC", data, mime
@@ -80,14 +78,17 @@ def prepare_emoji_image(
         raise ValueError("表情损坏或无法完整读取。") from None
 
 
-def _check_static(image: Image.Image, mime: str) -> None:
-    if (
-        image.format is None
-        or _STATIC_FORMATS[image.format] != mime
-        or image.width * image.height > _MAX_FRAME_PIXELS
-        or getattr(image, "is_animated", False)
-    ):
-        raise ValueError("不是支持的单张静态表情。")
+def verify_static_image(data: bytes, mime: str, max_pixels: int) -> None:
+    """Check the format and pixel budget before decoding a sticker or ordinary picture."""
+    with Image.open(BytesIO(data), formats=tuple(_STATIC_FORMATS)) as image:
+        if (
+            image.format is None
+            or _STATIC_FORMATS[image.format] != mime
+            or image.width * image.height > max_pixels
+            or getattr(image, "is_animated", False)
+        ):
+            raise ValueError("不是支持的单张静态图片或像素超限。")
+        image.verify()
 
 
 def _gif_size(data: bytes, start: int) -> int:

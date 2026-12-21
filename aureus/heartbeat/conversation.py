@@ -52,7 +52,7 @@ from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallPayload,
     HeuristicRecallPrefetch,
 )
-from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.inbox_media import InboxMedia, with_image_placeholders
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
 )
@@ -499,7 +499,9 @@ class ConversationFlow:
                         job = replace(
                             job,
                             history=records[: len(job.history)],
-                            messages=records[len(job.history) :],
+                            messages=with_image_placeholders(
+                                records[len(job.history) :], job.media_sources
+                            ),
                         )
                 if job.images_ready is not None:
                     job.images_ready()
