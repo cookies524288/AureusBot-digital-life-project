@@ -544,6 +544,7 @@ class _ReplyJob:
     has_platform_source: bool = False
     open_loops_prompt: str = ""
     open_loop_ids: tuple[int, ...] = ()
+    lobby_motives: tuple[str, ...] = ()
     open_loop_operation: (
         Callable[[OpenLoopOperation, Callable[[], bool]], Awaitable[str]] | None
     ) = None
