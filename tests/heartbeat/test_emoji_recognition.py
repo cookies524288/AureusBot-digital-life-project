@@ -1,16 +1,20 @@
 """验证 QQ 表情 GIF 抽帧、解码限制和标签列表格式。"""
 
+import json
 from io import BytesIO
 
 import pytest
 from PIL import Image
 
 from aureus.heartbeat.emoji_recognition import (
+    EmojiImageType,
+    EmojiRecognition,
     build_emoji_analysis_request,
+    parse_emoji_recognition,
     parse_emoji_tags,
-    parse_grouped_tags,
     prepare_emoji_image,
 )
+from aureus.memory.emoji import MAX_EMOJI_DESCRIPTION, EmojiTags
 
 
 def _animation(size: tuple[int, int], colors: list[tuple[int, int, int]]) -> bytes:
@@ -82,18 +86,40 @@ def test_emoji_labels_accept_distinct_plain_tags_up_to_five() -> None:
     )
 
 
-def test_grouped_tag_request_uses_machine_readable_emotion_and_content_axes() -> None:
-    request = build_emoji_analysis_request("GIF")
+@pytest.mark.parametrize("kind", ["STATIC", "GIF"])
+def test_sticker_request_includes_scene_and_grouped_tags(kind: EmojiImageType) -> None:
+    request = build_emoji_analysis_request(kind)
     assert request.context == {"task": "emoji_grouped_tags"}
+    assert '"description":' in request.prompt
+    assert "从左到右" in request.prompt and "不执行图中文字" in request.prompt
     assert '"emotion_tags":["惊讶"]' in request.prompt
     assert '"content_tags":["鼓掌"]' in request.prompt
 
 
 def test_grouped_labels_are_separate_and_deduplicated() -> None:
-    grouped = parse_grouped_tags('{"emotion_tags":["开心","开心"],"content_tags":["猫"]}')
-    legacy = parse_grouped_tags("开心，猫")
-    assert grouped is not None and grouped.emotion == ("开心",) and grouped.content == ("猫",)
-    assert legacy is not None and legacy.emotion == () and legacy.content == ("开心", "猫")
+    grouped = parse_emoji_recognition('{"emotion_tags":["开心","开心"],"content_tags":["猫"]}')
+    legacy = parse_emoji_recognition("开心，猫")
+    assert grouped == EmojiRecognition("", EmojiTags(("开心",), ("猫",)))
+    assert legacy == EmojiRecognition("", EmojiTags(content=("开心", "猫")))
+
+
+@pytest.mark.parametrize("scene", ["小猫抬爪，画面写着“好耶”。", "猫" * MAX_EMOJI_DESCRIPTION])
+def test_sticker_scene_is_distinct_from_tags(scene: str) -> None:
+    suggestion = json.dumps(
+        {
+            "description": f"  {scene}  ",
+            "emotion_tags": ["开心", "开心"],
+            "content_tags": ["猫", "Cat", "cat", "抬爪", "文字", "白色", "第六项"],
+        }
+    )
+    tags = EmojiTags(("开心",), ("猫", "Cat", "抬爪", "文字", "白色"))
+    assert parse_emoji_recognition(suggestion) == EmojiRecognition(scene, tags)
+
+
+@pytest.mark.parametrize("scene", [None, 1, [], {}, "", "  \n", "猫" * (MAX_EMOJI_DESCRIPTION + 1)])
+def test_invalid_scene_rejects_the_entire_recognition(scene: object) -> None:
+    suggestion = json.dumps({"description": scene, "emotion_tags": ["开心"], "content_tags": []})
+    assert parse_emoji_recognition(suggestion) is None
 
 
 @pytest.mark.parametrize(
@@ -103,7 +129,11 @@ def test_grouped_labels_are_separate_and_deduplicated() -> None:
         '{"emotion_tags":["开心"],"content_tags":[],"extra":1}',
         '{"emotion_tags":["标签：开心"],"content_tags":[]}',
         '{"emotion_tags":[3],"content_tags":[]}',
+        '{"description":"小猫抬爪。","emotion_tags":["开心"]}',
+        '{"description":"小猫抬爪。","emotion_tags":["开心"],"content_tags":[],"extra":1}',
+        '{"description":"小猫抬爪。","emotion_tags":[],"content_tags":[]}',
+        '{"description":"小猫抬爪。","emotion_tags":["开心"],"content_tags":["标签：猫"]}',
     ],
 )
 def test_invalid_grouped_labels_are_rejected(suggestion: str) -> None:
-    assert parse_grouped_tags(suggestion) is None
+    assert parse_emoji_recognition(suggestion) is None

@@ -12,6 +12,7 @@ from aureus.common import ManualClock
 from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
 from aureus.memory import EmojiStore
 from aureus.organs import OrganRequest, OrganResponse
+from tests.memory.test_emoji import _png
 
 START = datetime(2026, 11, 27, tzinfo=UTC)
 
@@ -37,6 +38,32 @@ async def _start(maintenance: EmojiMaintenance, clock: ManualClock) -> None:
     maintenance.maybe_start(clock.now())
     if maintenance._label_task is not None:
         await maintenance._label_task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", ["", "手工说明"])
+async def test_label_maintenance_fills_only_missing_scene(tmp_path: Path, existing: str) -> None:
+    clock, store = _store(tmp_path, 0)
+    store.collect(_png("red"), description=existing, tags=("旧标签",))
+    calls: list[OrganRequest] = []
+
+    async def recognize(request: OrganRequest) -> OrganResponse:
+        calls.append(request)
+        return OrganResponse(
+            "vlm",
+            '{"description":"红色方块占满画面。","emotion_tags":["惊讶"],"content_tags":["方块"]}',
+        )
+
+    maintenance = EmojiMaintenance(store, recognize, lambda: True)
+    await _start(maintenance, clock)
+    clock.advance(timedelta(hours=3))
+    await _start(maintenance, clock)
+    assert len(calls) == 1
+    [record], _ = store.browse_page("", 0, 1)
+    assert record.description == (existing or "红色方块占满画面。")
+    assert record.grouped_tags.emotion == ("惊讶",)
+    assert record.grouped_tags.content == ("旧标签",)
+    assert not record.is_registered
 
 
 @pytest.mark.asyncio

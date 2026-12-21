@@ -15,7 +15,7 @@ from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.heartbeat.emoji_recognition import (
     build_emoji_analysis_request,
-    parse_grouped_tags,
+    parse_emoji_recognition,
     prepare_emoji_image,
 )
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, record_source_kind
@@ -500,13 +500,18 @@ class LanguageCuration:
                 )
                 request = build_emoji_analysis_request(kind, data=payload, mime=media_type)
                 response = await self.call(request)
-                tags = parse_grouped_tags(response.suggestion)
+                recognition = parse_emoji_recognition(response.suggestion)
             except (OrganCallError, CallRejectedError, ValueError):
                 continue
-            if tags is None or not tags.emotion or not tags.content or response.tool_calls:
+            if recognition is None or response.tool_calls:
                 continue
-            content, emotion = "、".join(tags.content), "、".join(tags.emotion)
-            description = f"画面：{content}｜情绪：{emotion}｜适用场景：表达{emotion}时"
+            tags = recognition.tags
+            if not tags.emotion or not tags.content:
+                continue
+            description = recognition.description
+            if not description:
+                content, emotion = "、".join(tags.content), "、".join(tags.emotion)
+                description = f"画面：{content}｜情绪：{emotion}｜适用场景：表达{emotion}时"
             if mode == "report" or await maintenance_thread(
                 emoji.fill_missing_tags,
                 entry.digest,

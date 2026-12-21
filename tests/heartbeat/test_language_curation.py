@@ -271,9 +271,11 @@ async def test_curation_jargon_14d_in_group_verify_and_30d_recheck(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scene", ["", "小猫在门口举起一只前爪。"])
 async def test_curation_emoji_enrich_and_dedupe_preserves_files_and_d113(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    scene: str,
 ) -> None:
     path = tmp_path / "isolated.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
@@ -294,17 +296,31 @@ async def test_curation_emoji_enrich_and_dedupe_preserves_files_and_d113(
         assert emoji.write_vector(digest, "image", "", "fake", (1.0, 0.0))
 
     async def vision(request: OrganRequest) -> OrganResponse:
-        return OrganResponse(request.organ_id, '{"emotion_tags":["开心"],"content_tags":["挥手"]}')
+        result = {"emotion_tags": ["开心"], "content_tags": ["挥手"]}
+        if scene:
+            return OrganResponse(request.organ_id, json.dumps({"description": scene, **result}))
+        return OrganResponse(request.organ_id, json.dumps(result))
 
     curation = LanguageCuration(
-        store, None, clock, LanguageConfig(curation_mode="apply"), identity, vision, emoji=emoji
+        store, None, clock, LanguageConfig(curation_mode="report"), identity, vision, emoji=emoji
     )
     curation.emoji_space = "fake"
     curation.has_vision = True
+    expected = scene or "画面：挥手｜情绪：开心｜适用场景：表达开心时"
+    before = emoji.iter_missing_emotion(2)
+    await curation.run()
+    assert emoji.iter_missing_emotion(2) == before and emoji.is_registered(duplicate)
+    with closing(open_connection(path)) as conn:
+        report = conn.execute("SELECT items FROM curation_runs WHERE kind='emoji'").fetchone()
+        scenes = [
+            item["description"] for item in json.loads(report[0]) if item["reason"] == "enriched"
+        ]
+        assert scenes == [expected, expected]
+    curation.config = LanguageConfig(curation_mode="apply")
     await curation.run()
     assert emoji.is_registered(approved) and not emoji.is_registered(duplicate)
     [entry] = emoji.candidates()
-    assert entry.review == "approved" and "适用场景" in entry.description
+    assert entry.review == "approved" and entry.description == expected
     assert emoji.read_media(approved) == first and emoji.read_media(duplicate) == second
 
 

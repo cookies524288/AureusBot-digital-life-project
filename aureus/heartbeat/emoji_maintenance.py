@@ -11,7 +11,11 @@ from aureus.memory.emoji import emoji_media_type
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
 
-from .emoji_recognition import build_emoji_analysis_request, parse_grouped_tags, prepare_emoji_image
+from .emoji_recognition import (
+    build_emoji_analysis_request,
+    parse_emoji_recognition,
+    prepare_emoji_image,
+)
 
 logger = logging.getLogger(__name__)
 _CHECK_INTERVAL = timedelta(minutes=10)
@@ -109,9 +113,14 @@ class EmojiMaintenance:
                 kind, ModelPreference.CHEAPEST, data=payload, mime=mime
             )
             result = await self._call(request)
-            tags = parse_grouped_tags(result.suggestion)
-            if tags and tags.emotion and self._can_label():
-                await asyncio.to_thread(self._store.fill_missing_tags, digest, tags)
+            recognition = parse_emoji_recognition(result.suggestion)
+            if recognition and recognition.tags.emotion and self._can_label():
+                await asyncio.to_thread(
+                    self._store.fill_missing_tags,
+                    digest,
+                    recognition.tags,
+                    description=recognition.description,
+                )
             if self._can_label():
                 self._after_digest = digest
                 self._remaining -= 1
