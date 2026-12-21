@@ -2,9 +2,10 @@
 
 from collections import OrderedDict
 from io import BytesIO
+from math import isqrt
 from threading import Lock
 
-from PIL import Image, ImageSequence
+from PIL import Image, ImageChops, ImageSequence
 
 MAX_QQ_GIF_BYTES = 1_000_000
 MAX_QQ_GIF_DIMENSION = 400
@@ -38,11 +39,16 @@ def normalize_animated_for_qq(data: bytes) -> bytes:
         raw_durations: list[int | None] = []
         try:
             for frame in ImageSequence.Iterator(image):
+                # Pillow exposes the current WebP delay only after decoding that frame.
+                rgba = frame.convert("RGBA")
                 raw_duration = frame.info.get("duration")
                 raw_durations.append(
                     int(raw_duration) if isinstance(raw_duration, (int, float)) else None
                 )
-                rgba_frames.append(frame.convert("RGBA"))
+                rgba.thumbnail(
+                    (MAX_QQ_GIF_DIMENSION, MAX_QQ_GIF_DIMENSION), Image.Resampling.LANCZOS
+                )
+                rgba_frames.append(rgba)
         except (OSError, SyntaxError, EOFError, ValueError, Image.DecompressionBombError) as error:
             raise ValueError("动态图帧损坏或无法解码。") from error
 
@@ -67,9 +73,17 @@ def normalize_animated_for_qq(data: bytes) -> bytes:
     ]
     encoded = _encode_gif(rgba_frames, durations, MAX_QQ_GIF_DIMENSION, MAX_QQ_GIF_FRAMES)
     if len(encoded) > MAX_QQ_GIF_BYTES:
-        encoded = _encode_gif(
-            rgba_frames, durations, FALLBACK_QQ_GIF_DIMENSION, FALLBACK_QQ_GIF_FRAMES
-        )
+        dimension = min(FALLBACK_QQ_GIF_DIMENSION, max(rgba_frames[0].size))
+        encoded = _encode_gif(rgba_frames, durations, dimension, FALLBACK_QQ_GIF_FRAMES)
+        while len(encoded) > MAX_QQ_GIF_BYTES:
+            # Estimate the pixel budget from the last encoding. Each step strictly shrinks.
+            dimension = isqrt(dimension * dimension * MAX_QQ_GIF_BYTES // len(encoded))
+            if not dimension:
+                raise ValueError("动画无法压缩到 QQ 发送大小限制内。")
+            encoded = _encode_gif(rgba_frames, durations, dimension, FALLBACK_QQ_GIF_FRAMES)
+    with Image.open(BytesIO(encoded)) as result:
+        if not getattr(result, "is_animated", False):
+            raise ValueError("动画缩放或编码后仅剩一帧，未发送静态图片。")
     return encoded
 
 
@@ -87,7 +101,16 @@ def _encode_gif(
         for index in range(max_frames):
             start = int(index * total / max_frames)
             end = max(start + 1, int((index + 1) * total / max_frames))
-            sampled_frames.append(frames[start])
+            # A fixed stride can sample only one phase of a repeating animation.
+            # Keep the bucket's duration but prefer a frame that shows movement.
+            chosen = start
+            if sampled_frames:
+                while chosen + 1 < end:
+                    delta = ImageChops.difference(sampled_frames[-1], frames[chosen])
+                    if delta.getbbox(alpha_only=False):
+                        break
+                    chosen += 1
+            sampled_frames.append(frames[chosen])
             sampled_durations.append(max(MIN_QQ_GIF_FRAME_MS, sum(durations[start:end])))
     else:
         sampled_frames = frames

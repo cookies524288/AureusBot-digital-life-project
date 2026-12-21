@@ -1,5 +1,6 @@
 """验证 QQ 发送前动图规范化、缓存哨兵与 QQChannel._send 线程集成。"""
 
+import random
 import threading
 from base64 import b64decode
 from dataclasses import replace
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from aureus.channels import gif_normalize
 from aureus.channels.gif_normalize import (
@@ -82,6 +83,7 @@ def test_animated_webp_converted_to_gif() -> None:
         assert getattr(img, "is_animated", False) is True
         assert getattr(img, "n_frames", 1) == 4
         assert img.info.get("loop") == 0
+        assert [frame.info["duration"] for frame in ImageSequence.Iterator(img)] == [80] * 4
 
 
 def test_noncompliant_gif_normalized() -> None:
@@ -108,6 +110,45 @@ def test_noncompliant_gif_normalized() -> None:
             for index in range(getattr(img, "n_frames", 1)):
                 img.seek(index)
                 assert int(img.info.get("duration", 0)) >= MIN_QQ_GIF_FRAME_MS
+
+
+def _repeating_gif(size: int, count: int, period: int) -> bytes:
+    rng = random.Random(0)
+    frames = [
+        Image.frombytes("L", (size, size), rng.randbytes(size * size)) for _ in range(period)
+    ] * (count // period)
+    with BytesIO() as output:
+        frames[0].save(output, "GIF", save_all=True, append_images=frames[1:], duration=50, loop=0)
+        return output.getvalue()
+
+
+@pytest.mark.parametrize(
+    "size,count,period",
+    [(16, 240, 2), (128, 120, 2), (280, 32, 32)],
+    ids=["first-pass-alias", "second-pass-alias", "oversize-after-second-pass"],
+)
+def test_normalization_keeps_motion_and_duration_within_qq_limit(
+    size: int, count: int, period: int
+) -> None:
+    result = normalize_animated_for_qq(_repeating_gif(size, count, period))
+    assert len(result) <= MAX_QQ_GIF_BYTES
+    with Image.open(BytesIO(result)) as image:
+        assert image.info["loop"] == 0
+        assert 2 <= getattr(image, "n_frames", 1) <= MAX_QQ_GIF_FRAMES
+        first = image.convert("RGB").tobytes()
+        image.seek(1)
+        assert image.convert("RGB").tobytes() != first
+        assert sum(frame.info["duration"] for frame in ImageSequence.Iterator(image)) == count * 50
+
+
+def test_normalization_rejects_animation_lost_during_scaling() -> None:
+    still = Image.new("RGB", (960, 32), "black")
+    changed = still.copy()
+    changed.putpixel((480, 17), (1, 0, 0))
+    with BytesIO() as output:
+        still.save(output, "GIF", save_all=True, append_images=[changed], duration=50, loop=0)
+        with pytest.raises(ValueError, match="动画"):
+            normalize_animated_for_qq(output.getvalue())
 
 
 def test_corrupted_image_raises_value_error() -> None:
@@ -149,10 +190,15 @@ def test_cache_hits_and_sentinel(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_qq_send_normalizes_animated_webp_in_thread(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("source", ["webp", "compliant-gif", "repeating-gif"])
+async def test_qq_send_normalizes_animation_in_thread(
+    monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
-    webp = _make_animated_image("WEBP", size=(64, 64), frames=3, duration=70, loop=0)
+    media = (
+        _repeating_gif(128, 120, 2)
+        if source == "repeating-gif"
+        else _make_animated_image("WEBP" if source == "webp" else "GIF", frames=3, duration=70)
+    )
     digest = "a" * 64
     main_thread = threading.current_thread()
     worker_threads: list[threading.Thread] = []
@@ -162,7 +208,7 @@ async def test_qq_send_normalizes_animated_webp_in_thread(
         None,
         cast(HeartbeatHandle, SimpleNamespace()),
         is_owner=lambda _: True,
-        read_emoji=lambda key: webp if key == digest else None,
+        read_emoji=lambda key: media if key == digest else None,
         allows_emoji_asset=lambda key: key == digest,
     )
     original_prepare = channel._prepare_outbound_image
@@ -206,10 +252,13 @@ async def test_qq_send_normalizes_animated_webp_in_thread(
     assert len(sent_payloads) == 1
     segment = sent_payloads[0]["params"]["message"][0]
     assert segment["type"] == "image"
+    assert segment["data"]["sub_type"] == 1
     file_field = segment["data"]["file"]
     assert file_field.startswith("base64://")
     sent_bytes = b64decode(file_field.removeprefix("base64://"))
     assert sent_bytes.startswith(b"GIF89a")
+    if source == "compliant-gif":
+        assert sent_bytes == media
     with Image.open(BytesIO(sent_bytes)) as img:
         assert img.format == "GIF"
         assert getattr(img, "is_animated", False) is True
