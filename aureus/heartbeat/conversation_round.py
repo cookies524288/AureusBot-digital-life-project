@@ -36,6 +36,7 @@ from aureus.heartbeat.inbox_media import DeferredImage
 from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.judging import Judgment
+from aureus.heartbeat.lobby_motives import LobbyMotive
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.nightly_reflection import NightlyReflection
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
@@ -671,6 +672,7 @@ class _RoundTrace:
     forced_by_must_reply: bool = False
     navigation_recheck: bool = False
     planner_dispatched: bool = False
+    lobby_motive: LobbyMotive | None = field(default=None, repr=False)
 
     @property
     def is_timed_recheck(self) -> bool:
