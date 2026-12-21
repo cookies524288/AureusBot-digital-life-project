@@ -35,6 +35,7 @@ from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
 from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
+from aureus.heartbeat.heartbeat_inbox import release_after_recheck
 from aureus.heartbeat.heartbeat_lifecycle import (
     _Phase,
 )
@@ -141,9 +142,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     trace = thought.round_trace
     timed = trace.timed_chat if trace else None
     release_recheck = (
-        partial(
-            self._navigation.release_after_recheck, timed.target, trace.recheck_window_generation
-        )
+        partial(release_after_recheck, self, timed.target, trace.recheck_window_generation)
         if timed and trace and trace.recheck_window_generation is not None
         else None
     )

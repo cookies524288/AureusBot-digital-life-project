@@ -733,6 +733,14 @@ def _reminder_allowed(self: Heartbeat, target: ConversationKey, source: Conversa
     )
 
 
+async def release_after_recheck(host: Heartbeat, key: ConversationKey, generation: int) -> None:
+    """Keep the same window for a pending wait or followup, including after a reminder."""
+    chat = host._conversation.chat_plugins
+    if chat and chat.has_timed_items() and await asyncio.to_thread(chat.has_pending_recheck, key):
+        return
+    host._navigation.leave_idle_conversation(key=key, window_generation=generation)
+
+
 async def _maybe_recheck_chat(self: Heartbeat) -> None:
     chat = self._conversation.chat_plugins
     if (
@@ -753,7 +761,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     due = await chat.take_due()
     if due is None:
         if (dropped := chat.consume_dropped_target()) is not None:
-            await self._navigation.release_after_recheck(dropped, initial_generation)
+            await release_after_recheck(self, dropped, initial_generation)
         return
     item, anchor = due
     if item.kind == "reminder":
@@ -763,7 +771,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
             self._reading and self._reading.fatigue.high
         )
     if not allowed:
-        await self._navigation.release_after_recheck(item.target, initial_generation)
+        await release_after_recheck(self, item.target, initial_generation)
         return
     person = await self._identify(anchor.perception, anchor.bot_sender_name)
     record = inbox_message_to_record(anchor, person=person)
@@ -795,7 +803,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         or not self._permissions.check(ACTION_CALL_ORGAN).allowed
         or not self._chat_round_current(trace, heard)
     ):
-        await self._navigation.release_after_recheck(item.target, trace.recheck_window_generation)
+        await release_after_recheck(self, item.target, trace.recheck_window_generation)
         return
     if item.unsolicited:
         job = guard_native_contact(self, job, heard.perception)
