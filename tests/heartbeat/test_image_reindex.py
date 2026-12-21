@@ -135,7 +135,8 @@ async def test_ordinary_image_embedding_sizes_only_the_model_copy(
         clock=rig.clock,
         allows=rig.allows,
         spaces=lambda: rig.runtime.embedding_spaces.image,
-        **({"image_max_side": side} if side is not None else {}),
+        image_max_side=side or VisionConfig().image_max_side,
+        image_compression_threshold_mb=0 if side else VisionConfig().image_compression_threshold_mb,
     )
     await index.index(source, attachment, original)
     assert rig.vectors() == [(1, attachment.file_id, "old")]
@@ -156,11 +157,13 @@ async def test_ordinary_image_embedding_sizes_only_the_model_copy(
         == "蓝色"
     )
     assert [call.embedding_space for call in calls] == [None, None, "old"]
-    longest = side or VisionConfig().image_max_side
+    longest = side or 3840
     size = (longest, longest * 9 // 16)
     for call, expected in zip(calls, (size, size, size[::-1]), strict=True):
         [data] = call.embedding_inputs
         assert isinstance(data, bytes)
+        if side is None:
+            assert data == (query if expected[1] > expected[0] else original)
         with Image.open(BytesIO(data)) as picture:
             picture.load()
             assert picture.size == expected
@@ -214,9 +217,9 @@ async def test_ordinary_embedding_rechecks_source_after_resizing(
     main = get_ident()
     prepare = inbox_images.prepare_vision_image
 
-    def resize(data: bytes, mime: str, side: int, *, preserve_small: bool) -> tuple[bytes, str]:
+    def resize(data: bytes, mime: str, side: int, *, threshold_mb: float) -> tuple[bytes, str]:
         assert get_ident() != main
-        image = prepare(data, mime, side, preserve_small=preserve_small)
+        image = prepare(data, mime, side, threshold_mb=threshold_mb)
         if change == "revoke":
             rig.allowed = False
         else:

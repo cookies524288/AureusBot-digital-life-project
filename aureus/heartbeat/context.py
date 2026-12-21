@@ -239,8 +239,8 @@ _PLAN_INSTRUCTION = _template(
 _PLAN_REPLY_MONOLOGUE = _template(
     "plan_reply_monologue",
     "回复独白输出要求",
-    "调用 reply 时，可用 monologue 字段写角色自白，说清这次具体想表达什么。"
-    "例如‘我想告诉她我周六下午有空，再问她要不要一起喝咖啡’。避免复述私密对话或写出最终发言。",
+    "调用 reply 时，用 monologue 说清想表达什么。若回复依赖图片或表情包，注明来信编号，"
+    "简述你实际看见的关键细节，供回复器使用。不要猜测、泄露隐私、写推理过程或最终发言。",
     editable=False,
 )
 _PLAN_MONOLOGUE = _template(
@@ -248,7 +248,7 @@ _PLAN_MONOLOGUE = _template(
     "内心独白输出要求",
     "每次调用工具（包括回复、等待、结束）都可在 monologue 字段写角色自白。"
     "比如‘我想先查一下’、‘我想跟着吐槽一句，短一点’、‘让我再等几秒’、‘我还是安静听着吧’。"
-    "只说自己下一步想做什么，避免复述私密对话、写推理过程或提前写出最终发言。",
+    "简述下一步想做什么，避免复述私密对话、写推理过程或提前写出最终发言。",
     editable=False,
 )
 _PLAN_AGENDA_INSTRUCTION = _template(

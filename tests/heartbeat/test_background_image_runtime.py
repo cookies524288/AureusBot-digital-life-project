@@ -211,6 +211,10 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         (MediaReference("file", "picture", name="photo.png"), False, False, (4, 4), False),
         (MediaReference("image", "picture"), True, False, (2160, 3840), False),
         (MediaReference("file", "picture", name="photo.png"), True, False, (2160, 3840), False),
+        (MediaReference("image", "large"), True, False, (768, 1536), False),
+        (MediaReference("file", "large", name="photo.png"), True, False, (768, 1536), False),
+        (MediaReference("image", "custom"), True, False, (480, 960), False),
+        (MediaReference("file", "custom", name="photo.png"), True, False, (480, 960), False),
     ],
     ids=[
         "slow-vlm",
@@ -228,6 +232,10 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         "disabled-image-file",
         "4k-image",
         "4k-file",
+        "large-image",
+        "large-file",
+        "custom-threshold-image",
+        "custom-threshold-file",
     ],
 )
 async def test_background_work_is_independent_of_text_delivery(
@@ -250,7 +258,11 @@ async def test_background_work_is_independent_of_text_delivery(
     description = (
         "橘猫举起左爪，旁边写着早上好。" if attachment.is_emoji else "紫色方块上有蓝色三角形"
     )
-    payload = image_bytes("purple", size=size)
+    large = attachment.file_id in {"large", "custom"}
+    custom = attachment.file_id == "custom"
+    default_threshold = VisionConfig().image_compression_threshold_mb
+    threshold = 0.75 if custom else default_threshold
+    payload = image_bytes("purple", size=size, compress_level=0 if large else 6)
     catalog = EmojiStore(path, tmp_path / "memory", clock) if attachment.is_emoji else None
     existing = None
     tags = EmojiTags(("开心",), ("挥手",))
@@ -307,7 +319,12 @@ async def test_background_work_is_independent_of_text_delivery(
         ),
         emoji_store=catalog,
         indexing=IndexingConfig(auto_build_enabled=False),
-        vision=VisionConfig(enabled=direct, background_descriptions=describe, image_max_side=768),
+        vision=VisionConfig(
+            enabled=direct,
+            background_descriptions=describe,
+            image_max_side=768,
+            image_compression_threshold_mb=threshold,
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -367,11 +384,14 @@ async def test_background_work_is_independent_of_text_delivery(
                 await started.wait()
                 [request] = [req for req in organs.requests if req.organ_id == "vlm"]
                 assert request.media_bytes and request.media_type == "image/png"
-                if size == (4, 4):
+                if not large:
                     assert request.media_bytes == payload
                 else:
+                    assert len(payload) > threshold * 1024**2
+                    if custom:
+                        assert len(payload) < default_threshold * 1024**2
                     with Image.open(BytesIO(request.media_bytes)) as picture:
-                        assert picture.size == (432, 768)
+                        assert picture.size == (384, 768)
                         assert picture.getpixel((0, 0)) == (128, 0, 128)
             await heart.wait_for_thought()
             await heart.beat()
@@ -383,9 +403,10 @@ async def test_background_work_is_independent_of_text_delivery(
             assert "planner" in calls and "replyer" in calls and "vlm" not in calls
             assert "image_embedding" not in calls and "background_images" not in metadata
             if direct:
-                [visual] = [req for req in organs.requests if req.vision_images]
-                assert visual.context["task"] == "plan"
-                [sticker] = visual.vision_images
+                plan, reply = [req for req in organs.requests if req.vision_images]
+                assert (plan.context["task"], reply.context["task"]) == ("plan", "reply")
+                [sticker] = plan.vision_images
+                assert reply.vision_images == (sticker,)
                 assert sticker.record_id == identifier and "表情包" in sticker.source_label
                 with Image.open(BytesIO(sticker.data)) as thumbnail:
                     assert thumbnail.size == size and thumbnail.getpixel((0, 0)) == (128, 0, 128)
@@ -497,9 +518,9 @@ async def test_background_resize_rechecks_original_before_call(
     prepare = inbox_media.prepare_vision_image
     threads = []
 
-    def resize(data: bytes, mime: str, side: int, *, preserve_small: bool) -> tuple[bytes, str]:
+    def resize(data: bytes, mime: str, side: int, *, threshold_mb: float) -> tuple[bytes, str]:
         threads.append(get_ident())
-        result = prepare(data, mime, side, preserve_small=preserve_small)
+        result = prepare(data, mime, side, threshold_mb=threshold_mb)
         if failure == "recalled":
             store.mark_recalled(key, "original")
         return result

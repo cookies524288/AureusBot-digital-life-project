@@ -425,18 +425,25 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "vision.max_images_per_request.title": "Maximum Images per Request",
     "vision.max_images_per_request.hint": (
-        "Planner shares this limit between ordinary images and stickers without a scene "
-        "description. Replyer receives only ordinary images. Zero disables image input."
+        "Each Planner or Replyer request shares this limit between ordinary images and "
+        "stickers without a scene description. Zero disables image input."
     ),
     "vision.history_scan_limit.title": "Image-Selection History Scan Limit",
     "vision.history_scan_limit.hint": (
-        "Maximum number of history records to scan when selecting images. Planner also checks "
-        "for stickers without a scene description. This does not change the text context."
+        "Planner and Replyer scan up to this many history records for ordinary images and "
+        "stickers without a scene description. This does not change the text context."
     ),
-    "vision.image_max_side.title": "Maximum Image Side (Pixels)",
+    "vision.image_compression_threshold_mb.title": "Ordinary Image Compression Threshold (MB)",
+    "vision.image_compression_threshold_mb.hint": (
+        "Direct vision, background captions and image indexing attempt compression only for "
+        "ordinary static images above this size. One MB is 1024 × 1024 bytes. Set zero to "
+        "attempt compression on every ordinary static image."
+    ),
+    "vision.image_max_side.title": "Maximum Side After Compression (Pixels)",
     "vision.image_max_side.hint": (
-        "Resize larger images proportionally. Planner sticker thumbnails have a maximum long "
-        "side of 256 pixels. Keep smaller images and originals unchanged."
+        "Compress ordinary static images to this side limit without changing the aspect ratio "
+        "or enlarging them. Use the original if compression does not reduce file size. "
+        "Sticker thumbnails have a maximum long side of 256 pixels. Stored originals stay intact."
     ),
     "vision.background_descriptions.title": "Background Image Descriptions",
     "vision.background_descriptions.hint": (

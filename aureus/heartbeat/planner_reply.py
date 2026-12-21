@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 class _ReplyArguments(_ToolArguments):
     monologue: str | None = Field(
         default=None,
-        description="角色自白，写清这次想表达什么。",
+        description="写清想表达什么。若依赖图片或表情包，带上来信编号和可见要点，省略隐私和推理。",
     )
     reply_reference: str | None = Field(
         default=None, min_length=1, max_length=300, description="旧版回复参考字段。"

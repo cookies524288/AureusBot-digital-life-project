@@ -34,7 +34,7 @@ from .inbox_queries import (
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
 from .media_extract import document_excerpt, requested_second, sample_clip
 from .perception import MediaReference, Perception
-from .vision_image import DEFAULT_IMAGE_SIDE, prepare_vision_image
+from .vision_image import DEFAULT_IMAGE_SIDE, DEFAULT_IMAGE_THRESHOLD_MB, prepare_vision_image
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +131,7 @@ async def describe_ordinary_image(
     preference: ModelPreference = ModelPreference.PREFERRED,
     *,
     image_max_side: int = DEFAULT_IMAGE_SIDE,
+    image_compression_threshold_mb: float = DEFAULT_IMAGE_THRESHOLD_MB,
     current: Callable[[], Awaitable[bool]] | None = None,
 ) -> str:
     """Bound static VLM inputs independently of direct Planner vision (D366)."""
@@ -146,7 +147,11 @@ async def describe_ordinary_image(
         )
     else:
         payload, payload_mime = await asyncio.to_thread(
-            prepare_vision_image, data, mime, image_max_side, preserve_small=True
+            prepare_vision_image,
+            data,
+            mime,
+            image_max_side,
+            threshold_mb=image_compression_threshold_mb,
         )
         request = build_image_description_request(preference, data=payload, mime=payload_mime)
     if current is not None and not await current():
@@ -190,6 +195,7 @@ class DeferredImage:
     registration: tuple[EmojiStore, str] | None = None
     robot_sender: Callable[[str, str], bool] | None = None
     image_max_side: int = DEFAULT_IMAGE_SIDE
+    image_compression_threshold_mb: float = DEFAULT_IMAGE_THRESHOLD_MB
     scene_target: tuple[EmojiStore, str] | None = None
 
     @property
@@ -210,6 +216,7 @@ class DeferredImage:
                 self.mime,
                 self.preference,
                 image_max_side=self.image_max_side,
+                image_compression_threshold_mb=self.image_compression_threshold_mb,
                 current=current,
             )
             return InboxImageNote("vlm", text.strip()) if text.strip() else None
@@ -290,7 +297,7 @@ class InboxMedia:
         self.available: frozenset[str] = frozenset()
 
     def unresolved_sticker(self, note: InboxImageNote | None, digest: str | None = None) -> bool:
-        """Only structured sticker notes can suppress a Planner thumbnail."""
+        """Only structured sticker notes can suppress a visual thumbnail."""
         # Before D483 the scoped note joined both tag groups with full-width commas.
         if (
             note
@@ -306,6 +313,34 @@ class InboxMedia:
     def sticker_visible(self, note: InboxImageNote | None, digest: str) -> bool:
         """A scene acquired after selection is absent from the already prepared prompt."""
         return self._sticker_allowed(note, digest, unresolved=False)
+
+    def reply_scene(
+        self,
+        key: ConversationKey,
+        identifier: int,
+        source: Perception,
+        position: int,
+        digest: str | None,
+    ) -> str:
+        """Read a completed description without starting or waiting for recognition."""
+        if self._inbox_store is None:
+            return ""
+        item = source.attachments[position]
+        snapshot = self._inbox_store.get_visible_attachment(key, identifier, position)
+        if not matches_attachment_snapshot(snapshot, source, item):
+            return ""
+        note = snapshot[2]
+        if not note or not note.value.strip():
+            return ""
+        if item.is_emoji:
+            if not digest or not self.sticker_visible(note, digest):
+                return ""
+            if self.unresolved_sticker(note, digest):
+                return ""
+            if note.source == "emoji_catalog" and self._emoji_store:
+                match = exact_emoji_match(self._emoji_store, note.value, exact=note.exact_emoji)
+                return match.description.strip() if match else ""
+        return note.value.strip() if note.source == "vlm" else ""
 
     def _sticker_allowed(
         self, note: InboxImageNote | None, digest: str | None, *, unresolved: bool
@@ -726,6 +761,7 @@ class InboxMedia:
                             preference,
                             self._call,
                             image_max_side=self._vision.image_max_side,
+                            image_compression_threshold_mb=self._vision.image_compression_threshold_mb,
                         )
                     )
             elif organ in self.available:

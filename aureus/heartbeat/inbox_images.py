@@ -28,7 +28,11 @@ from aureus.heartbeat.inbox_store import (
     InboxStore,
 )
 from aureus.heartbeat.perception import MediaReference, Perception
-from aureus.heartbeat.vision_image import DEFAULT_IMAGE_SIDE, prepare_vision_image
+from aureus.heartbeat.vision_image import (
+    DEFAULT_IMAGE_SIDE,
+    DEFAULT_IMAGE_THRESHOLD_MB,
+    prepare_vision_image,
+)
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
 from aureus.timeline import VisibilityScope
@@ -147,12 +151,14 @@ class InboxImageIndex:
         allows: Callable[[ConversationKey], bool] | None = None,
         spaces: Callable[[], tuple[tuple[int, str], ...]] | None = None,
         image_max_side: int = DEFAULT_IMAGE_SIDE,
+        image_compression_threshold_mb: float = DEFAULT_IMAGE_THRESHOLD_MB,
     ) -> None:
         self._path, self._call, self._enabled = path, call, enabled
         self._clock = clock or SystemClock()
         self._allows = allows
         self._spaces = spaces
         self._image_max_side = image_max_side
+        self._image_compression_threshold_mb = image_compression_threshold_mb
         # 后台回填持有这一批的写权；此时按需索引跳过，等下一轮回填统一处理。
         self._backfilling = False
         with write_transaction(path, operation="inbox_images.open") as connection:
@@ -346,7 +352,9 @@ class InboxImageIndex:
                 with Image.open(BytesIO(image), formats=("WEBP",)) as webp:
                     if getattr(webp, "is_animated", False):
                         return image
-            return prepare_vision_image(image, mime, self._image_max_side, preserve_small=True)[0]
+            return prepare_vision_image(
+                image, mime, self._image_max_side, threshold_mb=self._image_compression_threshold_mb
+            )[0]
         except (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError):
             logger.debug("图片损坏或超过尺寸限制，跳过向量请求", exc_info=True)
             return None

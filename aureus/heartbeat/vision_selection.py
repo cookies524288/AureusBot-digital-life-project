@@ -1,10 +1,10 @@
-"""Select visible originals for visual routes, with unresolved stickers for Planner only."""
+"""Select permitted ordinary pictures and unresolved stickers for visual routes."""
 
 import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 
 from PIL import Image
@@ -38,11 +38,13 @@ class SelectedImage:
 
 
 @dataclass
-class VisionSelection:
-    """Replyer retains the original ordinary-image task and its full budget."""
+class StickerSelection:
+    """One turn's original reads, shared only until the mixed visual selection is ready."""
 
-    ordinary: asyncio.Task[tuple[SelectedImage, ...]]
-    planner: tuple[SelectedImage, ...] | None = None
+    media: InboxMedia
+    reads: StickerReads = field(default_factory=dict)
+    enriched: asyncio.Event = field(default_factory=asyncio.Event)
+    ordinary_positions: set[tuple[int, int]] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ class _Sticker:
     label: str
 
 
-type PlannerCandidate = SelectedImage | _Sticker
+type _Candidate = SelectedImage | _Sticker
 
 
 def visible_images(
@@ -97,11 +99,42 @@ async def select_vision_images(
     sources: Sequence[Perception],
     history: Sequence[TimelineRecord],
     *,
-    planner: list[PlannerCandidate] | None = None,
+    stickers: StickerSelection | None = None,
 ) -> tuple[SelectedImage, ...]:
-    """最新优先；只在本轮给出的窗口内复核原件，不自行从其它范围补图。"""
+    """Read ordinary images in parallel with enrichment, then resolve sticker candidates once."""
     if not config.enabled or not config.max_images_per_request or not permits(key):
         return ()
+    candidates: list[_Candidate] | None = [] if stickers is not None else None
+    ordinary = await _select_ordinary(
+        config, store, read, permits, key, visibility, messages, sources, history, candidates
+    )
+    if stickers is None or candidates is None:
+        return ordinary
+    await stickers.enriched.wait()
+    try:
+        stickers.ordinary_positions.update((item.inbox_id, item.position) for item in ordinary)
+        if len(candidates) == len(ordinary):
+            return ordinary
+        return await _select_mixed(
+            config, store, stickers.media, permits, key, candidates, stickers.reads
+        )
+    finally:
+        stickers.reads.clear()
+
+
+async def _select_ordinary(
+    config: VisionConfig,
+    store: InboxStore,
+    read: AttachmentReader,
+    permits: Callable[[ConversationKey], bool],
+    key: ConversationKey,
+    visibility: VisibilityScope,
+    messages: Sequence[TimelineRecord],
+    sources: Sequence[Perception],
+    history: Sequence[TimelineRecord],
+    candidates: list[_Candidate] | None,
+) -> tuple[SelectedImage, ...]:
+    """Collect sticker positions alongside ordinary images in the same bounded window."""
     current_sources = {
         source.route.message_id: source
         for source in sources
@@ -162,9 +195,9 @@ async def select_vision_images(
                 if attachment.kind != "image" or attachment.forward_sender:
                     continue
                 if attachment.is_emoji:
-                    if planner is not None and source.channel == "qq":
+                    if candidates is not None and source.channel == "qq":
                         label = _label(row.bot_sender_name, source, record)
-                        planner.append(_Sticker(record.id, identifier, position, source, label))
+                        candidates.append(_Sticker(record.id, identifier, position, source, label))
                     continue
                 if not permits(key):
                     return ()
@@ -183,7 +216,11 @@ async def select_vision_images(
                     if digest in digests:
                         continue
                     payload, kind = await asyncio.to_thread(
-                        prepare_vision_image, data, mime, config.image_max_side
+                        prepare_vision_image,
+                        data,
+                        mime,
+                        config.image_max_side,
+                        threshold_mb=config.image_compression_threshold_mb,
                     )
                 except (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError):
                     logger.info("跳过读取或解码失败的视觉原件")
@@ -200,8 +237,8 @@ async def select_vision_images(
                         digest,
                     )
                 )
-                if planner is not None:
-                    planner.append(selected[-1])
+                if candidates is not None:
+                    candidates.append(selected[-1])
                 if len(selected) == config.max_images_per_request:
                     return tuple(selected)
         except sqlite3.Error:
@@ -209,18 +246,16 @@ async def select_vision_images(
     return tuple(selected)
 
 
-async def select_planner_images(
+async def _select_mixed(
     config: VisionConfig,
     store: InboxStore,
     media: InboxMedia,
     permits: Callable[[ConversationKey], bool],
     key: ConversationKey,
-    candidates: Sequence[PlannerCandidate],
+    candidates: Sequence[_Candidate],
     reads: StickerReads,
 ) -> tuple[SelectedImage, ...]:
     """Resolve stickers after enrichment, in the same newest-first order as ordinary images."""
-    if not config.enabled or not config.max_images_per_request:
-        return ()
     selected: list[SelectedImage] = []
     digests: set[str] = set()
     for item in candidates:

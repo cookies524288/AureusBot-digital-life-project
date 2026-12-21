@@ -687,9 +687,7 @@ class ConversationContext:
             and history.permits(key)
         ):
             return request
-        selected = job.vision_selection.planner if request.organ_id == "planner" else None
-        if selected is None:
-            selected = await job.vision_selection.ordinary
+        selected = await job.vision_selection
         if not selected:
             return request
         images = await asyncio.to_thread(
@@ -740,6 +738,8 @@ class ConversationContext:
             open_loops_prompt=job.open_loops_prompt,
             scoped_thought_context=job.scoped_thought_context,
             vision_selection=job.vision_selection,
+            media_sources=job.media_sources,
+            deferred_images=job.deferred_images,
             viewport=job.viewport,
             viewport_record_context=job.viewport_record_context,
             history=(

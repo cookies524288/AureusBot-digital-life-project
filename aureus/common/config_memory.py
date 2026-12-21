@@ -29,7 +29,7 @@ class VisionConfig(BaseModel):
         int,
         meta_field(
             "单次附图上限",
-            "规划模型的普通图片和缺少画面说明的表情包共用此上限。回复模型只附普通图片。填零不附图。",
+            "每次规划或回复请求中，普通图片和缺少画面说明的表情包共用此上限。填零不附图。",
             "vision",
             order=51,
         ),
@@ -38,30 +38,41 @@ class VisionConfig(BaseModel):
         int,
         meta_field(
             "选图回看条数",
-            "选图时回看的历史记录条数。规划模型也会查找缺少画面说明的表情包，不改变文字上下文。",
+            "规划和回复选图时回看的历史记录条数，包含缺少画面说明的表情包，不改变文字上下文。",
             "vision",
             order=52,
         ),
     ] = Field(default=20, ge=1, le=50)
+    image_compression_threshold_mb: Annotated[
+        float,
+        meta_field(
+            "普通图片压缩阈值（MB）",
+            "直传、后台说明和图片索引仅在普通静图超过此大小时尝试压缩。"
+            "1 MB 为 1024 × 1024 字节。填零时每张普通静图都尝试压缩。",
+            "vision",
+            order=53,
+        ),
+    ] = Field(default=1.5, ge=0, le=8)
     image_max_side: Annotated[
         int,
         meta_field(
-            "附图最长边（像素）",
-            "超过此尺寸时等比缩小。规划模型的表情包最长边不超过 256 像素。不放大小图，不改原件。",
+            "压缩后最长边（像素）",
+            "压缩普通静图时按此上限等比缩小，不放大小图。文件未变小时沿用原图。"
+            "表情包附图最长边不超过 256 像素。原件不变。",
             "vision",
-            order=53,
+            order=54,
         ),
     ] = Field(default=512, ge=256, le=2048)
     background_descriptions: Annotated[
         bool,
         meta_field(
-            "后台图片说明", "在当前会话后台生成缺少的普通图片说明，不阻塞规划。", "vision", order=54
+            "后台图片说明", "在当前会话后台生成缺少的普通图片说明，不阻塞规划。", "vision", order=55
         ),
     ] = True
     background_description_limit: Annotated[
         int,
         meta_field(
-            "每轮后台描述上限", "每轮最多处理多少张缺少说明的普通图片。", "vision", order=55
+            "每轮后台描述上限", "每轮最多处理多少张缺少说明的普通图片。", "vision", order=56
         ),
     ] = Field(default=8, ge=1, le=20)
 

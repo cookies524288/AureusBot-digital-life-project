@@ -160,6 +160,11 @@ async def test_image_ten_messages_back_uses_image_window_not_text_window(
     [
         (frozenset({"planner", "replyer"}), VisionConfig(), (8, 4)),
         (frozenset({"planner", "replyer"}), VisionConfig(), (3840, 2160)),
+        (
+            frozenset({"planner", "replyer"}),
+            VisionConfig(image_compression_threshold_mb=0),
+            (1200, 600),
+        ),
         (frozenset({"replyer"}), VisionConfig(), (8, 4)),
         (frozenset(), VisionConfig(), (8, 4)),
         (frozenset({"planner", "replyer"}), VisionConfig(enabled=False), (8, 4)),
@@ -234,8 +239,15 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
                     else []
                 )
                 for image in by_task[task].vision_images:
+                    assert image.mime == "image/png"
+                    if vision.image_compression_threshold_mb:
+                        assert image.data == payload
                     with Image.open(BytesIO(image.data)) as picture:
-                        assert picture.width == min(size[0], vision.image_max_side)
+                        assert picture.width == (
+                            size[0]
+                            if vision.image_compression_threshold_mb
+                            else vision.image_max_side
+                        )
                         assert picture.getpixel((0, 0)) == (0, 128, 0)
             assert all(
                 not req.vision_images
@@ -267,9 +279,12 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
         "zero-limit",
         "text-only",
         "reply-only",
+        "plan-only",
+        "blocked-reply-only",
+        "banned-after-plan",
     ],
 )
-async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
+async def test_unresolved_sticker_reaches_visual_routes_without_vlm(
     tmp_path: Path, case: str
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
@@ -280,7 +295,20 @@ async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
     catalog = EmojiStore(database, tmp_path / "memory", clock)
     catalog.open()
     stop = EmergencyStop(tmp_path / "stop.json", clock)
-    organs = Organs()
+    text_planned = asyncio.Event()
+
+    class PlanningOrgans(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            response = await super().call(request)
+            if request.context.get("task") == "plan":
+                text_planned.set()
+                if case == "banned-after-plan":
+                    digest = catalog.collect(payload).digest
+                    assert digest
+                    catalog.set_status(digest, is_registered=False, is_banned=True)
+            return response
+
+    organs = PlanningOrgans()
     organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
     heart = Heartbeat(
         clock=clock,
@@ -291,7 +319,7 @@ async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
             message_debounce_mode="off",
             split_reply_enabled=False,
             qq_emoji_collection_enabled=False,
-            qq_emoji_inbound_match_enabled=case != "matching-off",
+            qq_emoji_inbound_match_enabled=case not in {"matching-off", "blocked-reply-only"},
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
@@ -306,8 +334,14 @@ async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
     heart.attach_channel("qq", lambda _: None)
     heart.set_inbox_route_filter(lambda key: key.recipient_id == "room")
     available = frozenset({"planner", "replyer"})
-    routes = {"text-only": frozenset(), "reply-only": frozenset({"replyer"})}
-    heart.update_available_organs(available, vision_organs=routes.get(case, available))
+    routes = {
+        "text-only": frozenset(),
+        "reply-only": frozenset({"replyer"}),
+        "blocked-reply-only": frozenset({"replyer"}),
+        "plan-only": frozenset({"planner"}),
+    }
+    visual = routes.get(case, available)
+    heart.update_available_organs(available, vision_organs=visual)
     payload = image_bytes("red", size=(2001, 2000) if case == "oversized" else (800, 400))
     scene = "红色铺满了整个画面。"
     if case == "legacy":
@@ -328,6 +362,8 @@ async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
             return image_bytes("green", size=(8, 4)), "image/png"
         if case == "unavailable":
             return None
+        if case == "blocked-reply-only":
+            await asyncio.wait_for(text_planned.wait(), timeout=3)
         return payload, "image/gif" if case == "gif" else "image/png"
 
     heart.set_inbox_attachment_reader(read)
@@ -353,6 +389,7 @@ async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
             assert message
             organs.requests.clear()
             reads.clear()
+            text_planned.clear()
             heart.on_inbox_message(message)
             await heart.beat()
             await heart.wait_for_thought()
@@ -365,16 +402,27 @@ async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
                 assert all(scene in dialogue_text(req) for req in (plan, reply))
             if case == "legacy":
                 assert all("开心，挥手" in dialogue_text(req) for req in (plan, reply))
-            if case == "mixed":
-                [ordinary] = reply.vision_images
-                with Image.open(BytesIO(ordinary.data)) as picture:
-                    assert picture.size == (8, 4) and picture.getpixel((0, 0)) == (0, 128, 0)
-            else:
-                assert not reply.vision_images
-            if case in ("unknown", "legacy", "matching-off", "gif", "mixed") or (
-                case == "withdrawn" and not turn
-            ):
-                [sticker] = plan.vision_images
+            unresolved = case in (
+                "unknown",
+                "legacy",
+                "matching-off",
+                "gif",
+                "mixed",
+                "reply-only",
+                "plan-only",
+                "blocked-reply-only",
+            ) or (case in {"withdrawn", "banned-after-plan"} and not turn)
+            for request in (plan, reply):
+                expected = (
+                    unresolved
+                    and request.organ_id in visual
+                    and not (case == "banned-after-plan" and request is reply)
+                )
+                assert len(request.vision_images) == int(expected)
+            if plan.vision_images and reply.vision_images:
+                assert plan.vision_images[0] is reply.vision_images[0]
+            if unresolved:
+                [sticker] = plan.vision_images or reply.vision_images
                 assert reads.count("sticker") == 1
                 assert sticker.record_id == 1 and "来信 m1 · 表情包" in sticker.source_label
                 with Image.open(BytesIO(sticker.data)) as thumbnail:
@@ -386,8 +434,6 @@ async def test_unresolved_sticker_reaches_only_visual_planner_without_vlm(
                     else:
                         assert thumbnail.size == (256, 128)
                         assert thumbnail.getpixel((0, 0)) == (255, 0, 0)
-            else:
-                assert not plan.vision_images
             if case == "withdrawn" and not turn:
                 store.mark_recalled(message.conversation, "0")
     finally:
@@ -406,7 +452,7 @@ async def test_direct_vision_background_reuses_only_permitted_exact_captions(
     timeline.open()
     store = InboxStore(path, clock)
     archive = InboxMediaArchive(
-        path, tmp_path / "media", clock, max_bytes=65536, total_bytes=131072, retention_days=30
+        path, tmp_path / "media", clock, max_bytes=4 << 20, total_bytes=8 << 20, retention_days=30
     )
     stop = EmergencyStop(tmp_path / "stop.json", clock)
     calls: list[bytes | None] = []
@@ -460,8 +506,9 @@ async def test_direct_vision_background_reuses_only_permitted_exact_captions(
         allows=lambda key: key.recipient_id not in blocked,
     )
     heart.set_inbox_image_indexer(index)
-    raw = image_bytes("red", size=(1536, 768))
-    other = image_bytes("blue", size=(1536, 768)) if case == "different" else raw
+    raw = image_bytes("red", size=(1536, 768), compress_level=0)
+    assert len(raw) > 1.5 * 1024 * 1024
+    other = image_bytes("blue", size=(1536, 768), compress_level=0) if case == "different" else raw
 
     async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
         return (raw if attachment.file_id == "first" else other), "image/png"
@@ -497,6 +544,8 @@ async def test_direct_vision_background_reuses_only_permitted_exact_captions(
                 [request] = [req for req in organs.requests if req.context.get("task") == task]
                 [picture] = request.vision_images
                 assert picture.record_id == message.id
+                with Image.open(BytesIO(picture.data)) as thumbnail:
+                    assert thumbnail.size == (768, 384)
             if name == "first" and case == "withdrawn":
                 store.mark_recalled(message.conversation, name)
             if name == "first" and case == "denied":

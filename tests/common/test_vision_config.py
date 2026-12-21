@@ -15,6 +15,7 @@ def test_vision_defaults_and_independent_controls() -> None:
         "enabled": True,
         "max_images_per_request": 3,
         "history_scan_limit": 20,
+        "image_compression_threshold_mb": 1.5,
         "image_max_side": 512,
         "background_descriptions": True,
         "background_description_limit": 8,
@@ -29,6 +30,11 @@ def test_vision_defaults_and_independent_controls() -> None:
     parsed = tomllib.loads(example.replace('# log_level = "INFO"', 'log_level = "DEBUG"'))
     assert RuntimeConfig.model_validate(parsed).log_level == "DEBUG"
     assert VisionConfig(enabled=False, max_images_per_request=0).background_descriptions
+    for threshold in (0, 0.25, 8):
+        assert (
+            VisionConfig(image_compression_threshold_mb=threshold).image_compression_threshold_mb
+            == threshold
+        )
 
 
 @pytest.mark.parametrize(
@@ -38,6 +44,10 @@ def test_vision_defaults_and_independent_controls() -> None:
         ("max_images_per_request", 11),
         ("history_scan_limit", 0),
         ("history_scan_limit", 51),
+        ("image_compression_threshold_mb", -0.01),
+        ("image_compression_threshold_mb", 8.001),
+        ("image_compression_threshold_mb", "1.5"),
+        ("image_compression_threshold_mb", False),
         ("image_max_side", 255),
         ("image_max_side", 2049),
         ("background_description_limit", 0),

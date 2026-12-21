@@ -488,11 +488,16 @@ def test_vision_settings_schema_save_reload_and_restore(rig: ConfigRig) -> None:
     data = rig.client.get("/api/config").json()
     fields = data["schema"]["$defs"]["VisionConfig"]["properties"]
     assert fields["max_images_per_request"]["maximum"] == 10
-    changes = {"enabled": False, "image_max_side": 1024}
+    threshold = "image_compression_threshold_mb"
+    assert fields[threshold]["type"] == "number"
+    assert fields[threshold]["minimum"] == 0 and fields[threshold]["maximum"] == 8
+    assert data["config"]["vision"][threshold] == fields[threshold]["default"] == 1.5
+    changes = {"enabled": False, "image_max_side": 1024, threshold: 0.75}
     result = rig.client.put("/api/config", json={"changes": {"vision": changes}})
     assert result.status_code == 200 and result.json()["restart_required"]
     loaded = load_runtime_config(rig.paths).vision
     assert not loaded.enabled and loaded.image_max_side == 1024 and loaded.background_descriptions
+    assert loaded.image_compression_threshold_mb == 0.75
     assert rig.client.get("/api/config").json()["config"]["vision"] == loaded.model_dump()
     assert (
         rig.client.put(
@@ -506,6 +511,13 @@ def test_vision_settings_schema_save_reload_and_restore(rig: ConfigRig) -> None:
     assert (
         restored.status_code == 200 and load_runtime_config(rig.paths).vision.image_max_side == 512
     )
+    assert (
+        rig.client.put("/api/config", json={"changes": {"vision": {threshold: 8.1}}}).status_code
+        == 422
+    )
+    restored = rig.client.post("/api/config/restore-default", json={"field": f"vision.{threshold}"})
+    assert restored.status_code == 200 and restored.json()["changed"]
+    assert load_runtime_config(rig.paths).vision.image_compression_threshold_mb == 1.5
 
 
 def test_d171_reaction_ids_save_validate_and_restore(rig: ConfigRig) -> None:

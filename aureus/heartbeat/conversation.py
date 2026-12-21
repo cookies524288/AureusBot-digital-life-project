@@ -52,7 +52,7 @@ from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallPayload,
     HeuristicRecallPrefetch,
 )
-from aureus.heartbeat.inbox_media import InboxMedia, StickerReads, with_image_placeholders
+from aureus.heartbeat.inbox_media import InboxMedia, with_image_placeholders
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
 )
@@ -67,10 +67,8 @@ from aureus.heartbeat.recall import (
 from aureus.heartbeat.reply_strategy import judge_allowed
 from aureus.heartbeat.round_trace import CURRENT_TRACE, SuggestionSnapshot
 from aureus.heartbeat.vision_selection import (
-    PlannerCandidate,
     SelectedImage,
-    VisionSelection,
-    select_planner_images,
+    StickerSelection,
     select_vision_images,
 )
 from aureus.safety import (
@@ -448,8 +446,7 @@ class ConversationFlow:
                     ),
                 )
             vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
-            candidates: list[PlannerCandidate] | None = None
-            sticker_reads: StickerReads = {}
+            stickers: StickerSelection | None = None
             if (
                 self.vision_organs
                 and self.vision.enabled
@@ -459,8 +456,8 @@ class ConversationFlow:
                 and self.inbox_store
                 and self.inbox_media.read
             ):
-                if "planner" in self.vision_organs and job.history_route.platform == "qq":
-                    candidates = []
+                if job.history_route.platform == "qq":
+                    stickers = StickerSelection(self.inbox_media)
                 vision_selection = asyncio.create_task(
                     select_vision_images(
                         self.vision,
@@ -472,12 +469,12 @@ class ConversationFlow:
                         job.messages,
                         job.media_sources,
                         job.image_history,
-                        planner=candidates,
+                        stickers=stickers,
                     ),
-                    name="planner-vision-selection",
+                    name="conversation-vision-selection",
                 )
                 cleanup.push_async_callback(_finish_vision_selection, vision_selection)
-                job = replace(job, vision_selection=VisionSelection(vision_selection))
+                job = replace(job, vision_selection=vision_selection)
             try:
                 if job.media_sources:
                     messages = await self.inbox_media.enrich(
@@ -485,29 +482,15 @@ class ConversationFlow:
                         job.media_sources,
                         job.strategy.model_preference,
                         deferred=job.deferred_images,
-                        sticker_reads=sticker_reads if candidates is not None else None,
+                        sticker_reads=stickers.reads if stickers is not None else None,
                     )
                     job = replace(job, messages=messages)
-                ordinary_vision: set[tuple[int, int]] = set()
-                direct_vision = ordinary_vision
+                if stickers is not None:
+                    stickers.enriched.set()
+                direct_vision: set[tuple[int, int]] = set()
                 if vision_selection is not None and "planner" in self.vision_organs:
                     selected = await vision_selection
-                    ordinary_vision.update((item.inbox_id, item.position) for item in selected)
-                    if candidates and len(candidates) > len(selected):
-                        assert self.inbox_store and self.platform_history and job.history_route
-                        assert job.vision_selection
-                        selected = await select_planner_images(
-                            self.vision,
-                            self.inbox_store,
-                            self.inbox_media,
-                            self.platform_history.permits,
-                            job.history_route,
-                            candidates,
-                            sticker_reads,
-                        )
-                        job.vision_selection.planner = selected
-                        direct_vision = {(item.inbox_id, item.position) for item in selected}
-                sticker_reads.clear()
+                    direct_vision = {(item.inbox_id, item.position) for item in selected}
                 if (
                     job.history_route
                     and self.platform_history
@@ -523,7 +506,9 @@ class ConversationFlow:
                         records,
                         job.history_route,
                         job.strategy.model_preference,
-                        direct_vision=ordinary_vision,
+                        direct_vision=stickers.ordinary_positions
+                        if stickers is not None and "planner" in self.vision_organs
+                        else direct_vision,
                     )
                     if self.platform_history.permits(job.history_route):
                         job = replace(

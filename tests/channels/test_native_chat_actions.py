@@ -1123,14 +1123,13 @@ async def test_ordinary_qq_screenshot_reaches_first_plan_and_background_descript
         assert plan.context["task"] == "plan" and question in dialogue_text(plan)
         [image] = plan.vision_images
         assert image.record_id == replay.incoming("7689").id and image.mime == "image/png"
-        with Image.open(BytesIO(image.data)) as thumbnail:
-            assert thumbnail.size == (512, 288) and thumbnail.getpixel((0, 0)) == (0, 128, 0)
+        assert image.data == peer.media[name]
+        with Image.open(BytesIO(image.data)) as picture:
+            assert picture.size == (3840, 2160) and picture.getpixel((0, 0)) == (0, 128, 0)
 
         await heartbeat._wait_for_background_images()
         [description] = descriptions
-        assert description.media_type == "image/png" and description.media_bytes
-        with Image.open(BytesIO(description.media_bytes)) as picture:
-            assert picture.size == (512, 288) and picture.getpixel((0, 0)) == (0, 128, 0)
+        assert description.media_type == "image/png" and description.media_bytes == peer.media[name]
         store = replay.core.inbox_store
         assert store
         saved = store.get_visible_image(KEY, image.record_id, 0)

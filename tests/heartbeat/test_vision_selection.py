@@ -22,9 +22,8 @@ from aureus.heartbeat.perception import (
     TrustLevel,
 )
 from aureus.heartbeat.vision_selection import (
-    PlannerCandidate,
+    StickerSelection,
     prepare_vision_image,
-    select_planner_images,
     select_vision_images,
     visible_images,
 )
@@ -35,9 +34,11 @@ from tests.channels.test_qq_inbox import Receiver
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 
 
-def image_bytes(color: str, *, size: tuple[int, int] = (1200, 600)) -> bytes:
+def image_bytes(
+    color: str, *, size: tuple[int, int] = (1200, 600), compress_level: int = 6
+) -> bytes:
     output = BytesIO()
-    Image.new("RGB", size, color).save(output, format="PNG")
+    Image.new("RGB", size, color).save(output, format="PNG", compress_level=compress_level)
     return output.getvalue()
 
 
@@ -88,7 +89,7 @@ async def test_selects_latest_unique_non_emoji_and_caps_side(tmp_path: Path) -> 
         record(emoji.id, "emoji", now - timedelta(minutes=1)),
         record(latest.id, "latest", now),
     )
-    payloads = {"same": image_bytes("red"), "emoji": image_bytes("blue")}
+    payloads = {"same": image_bytes("red", compress_level=0), "emoji": image_bytes("blue")}
 
     async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str] | None:
         return payloads[attachment.file_id], "image/png"
@@ -119,7 +120,7 @@ async def _no_model(request: OrganRequest) -> OrganResponse:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("limit", [0, 1, 2, 3])
-async def test_planner_sticker_and_ordinary_candidates_share_newest_first_budget(
+async def test_sticker_and_ordinary_candidates_share_newest_first_budget(
     tmp_path: Path, limit: int
 ) -> None:
     now = datetime(2026, 11, 28, tzinfo=UTC)
@@ -151,8 +152,10 @@ async def test_planner_sticker_and_ordinary_candidates_share_newest_first_budget
         return raw[attachment.file_id], "image/png"
 
     media.read = read
-    candidates: list[PlannerCandidate] = []
-    ordinary = await select_vision_images(
+    cached: StickerReads = {(latest.id, 1): (raw["red"], "image/png"), (latest.id, 3): None}
+    stickers = StickerSelection(media, cached)
+    stickers.enriched.set()
+    selected = await select_vision_images(
         config,
         store,
         read,
@@ -162,13 +165,9 @@ async def test_planner_sticker_and_ordinary_candidates_share_newest_first_budget
         [inbox_message_to_record(latest)],
         [latest.perception],
         [inbox_message_to_record(row) for row in (old, earlier, latest)],
-        planner=candidates,
+        stickers=stickers,
     )
-    assert [item.attachment.file_id for item in ordinary] == ["red", "green"][:limit]
-    cached: StickerReads = {(latest.id, 1): (raw["red"], "image/png"), (latest.id, 3): None}
-    selected = await select_planner_images(
-        config, store, media, lambda _: True, key, candidates, cached
-    )
+    assert stickers.ordinary_positions == set([(latest.id, 0), (earlier.id, 0)][:limit])
     assert [item.attachment.file_id for item in selected] == ["red-copy", "green", "blue"][:limit]
     assert reads == ["red", "green", "blue"][:limit]
     if limit:
@@ -209,8 +208,12 @@ async def test_sticker_rechecks_eligibility_without_losing_late_caption_race(
         return (b"bad" if change == "damaged" else raw), "image/png"
 
     media.read = read
-    candidates: list[PlannerCandidate] = []
-    assert not await select_vision_images(
+    stickers = StickerSelection(media)
+    note = InboxImageNote("vlm", "橘猫在窗边举起左爪。")
+    if change == "resolved":
+        assert store.save_image_note(row.id, row.perception, 0, note)
+    stickers.enriched.set()
+    selected = await select_vision_images(
         config,
         store,
         read,
@@ -220,14 +223,7 @@ async def test_sticker_rechecks_eligibility_without_losing_late_caption_race(
         (),
         (),
         [inbox_message_to_record(row)],
-        planner=candidates,
-    )
-    assert not reads
-    note = InboxImageNote("vlm", "橘猫在窗边举起左爪。")
-    if change == "resolved":
-        assert store.save_image_note(row.id, row.perception, 0, note)
-    selected = await select_planner_images(
-        config, store, media, lambda _: allowed, key, candidates, {}
+        stickers=stickers,
     )
     assert reads == ([] if change == "resolved" else ["red"])
     if change in {"resolved", "forbidden", "missing", "damaged"}:
@@ -583,7 +579,7 @@ def test_compression_preserves_original_and_alpha(side: int) -> None:
         output = BytesIO()
         Image.new("RGBA", size, (10, 20, 30, 5)).save(output, format="PNG")
         raw = output.getvalue()
-        compressed, mime = prepare_vision_image(raw, "image/png", side)
+        compressed, mime = prepare_vision_image(raw, "image/png", side, threshold_mb=0)
         with Image.open(BytesIO(compressed)) as resized, Image.open(BytesIO(raw)) as original:
             assert mime == "image/png" and "A" in resized.getbands() and original.size == size
             assert resized.width == min(side, size[0]) and resized.height == resized.width // 2

@@ -86,6 +86,7 @@ async def _describe_background_image(
         data,
         mime,
         image_max_side=self._conversation.vision.image_max_side,
+        image_compression_threshold_mb=self._conversation.vision.image_compression_threshold_mb,
         current=current,
     )
 
