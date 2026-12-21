@@ -4,7 +4,7 @@
 
 [Static evidence](cross-system-audit.md) · [Choice mapping](cross-system-questions.md) · [Phase 3](08-roadmap.md#L350) · [Decision log](10-decisions.md) · [Task process](tasks/README.md)
 
-The maintainer approved D474–D478. Implementation started from 0726579de. Acceptance uses synthetic data and offline organs. Live observation remains separate.
+The maintainer approved D474–D478. Implementation started from `0726579de`. All 13 findings passed independent D77 review and offline joint acceptance. See [results and limitations](#integrated-review). Live observation remains separate.
 
 ## Finding ledger
 
@@ -112,7 +112,7 @@ The linked task records the baseline, result and counterexample or disabled cont
 
 ## Background observations
 
-**O1 / J20** · Use the [gateway harness](../tests/safety/test_gateway.py), disposable database, a manual clock and two scripted organs. Submit optional embedding requests until the desired occupancy, block them on one event, then enqueue a user-reply Planner request. With all permits held, assert no Planner admission and advance the clock by 250 ms before release. Otherwise let the Planner finish before release. Advance by 13 ms inside the Planner only. Capture `SafetyGateway.call` wait and execution spans separately. Assert one ledger entry per completed fake call. At baseline 0726579de the five trials gave these results.
+**O1 / J20** · Use the [gateway harness](../tests/safety/test_gateway.py), disposable database, a manual clock and two scripted organs. Submit optional embedding requests until the desired occupancy, block them on one event, then enqueue a user-reply Planner request. With all permits held, assert no Planner admission and advance the clock by 250 ms before release. Otherwise let the Planner finish before release. Advance by 13 ms inside the Planner only. Capture `SafetyGateway.call` wait and execution spans separately. Assert one ledger entry per completed fake call. The five trials gave identical results at `0726579de` and `43824bcaa`.
 
 | Capacity | Background active | Planner wait (ms) | Planner execution (ms) | Ledger rows |
 |---|---|---|---|---|
@@ -132,13 +132,46 @@ Each occupied trial admitted all requested background calls first. When saturate
 - Two earlier expectations conflicted with bounded feedback and explicit wait accounting. [R69](tasks/R69.md#acceptance-review) and [R71](tasks/R71.md#acceptance-review) added paired controls at `1ae06598e` and `85baec6c6`. The 84-case focused replay passed.
 - Configuration coverage exposed an old asynchronous subagent label on `0726579de` and the candidate. The approved console wording dates to `c097e473c`. [Metadata tests](../tests/common/test_config_metadata.py) at `1e2bc9c19` assert the full current title and hint, parent switch, restart semantics and both R77 intervals. A nonzero inbox idle delay must be at least 30 s. The six focused checks passed.
 - [R77 timing](tasks/R77.md#self-check) at `648f92941` compared ten idle beats, six seconds apart. With zero natural interval, store method counts for full lists / mentions / unread changed from 10 / 10 / 12 to 0 / 0 / 10 for an empty inbox and from 10 / 10 / 11 to 0 / 0 / 10 for 120 unchanged incoming messages. The busy case avoided one repeated lobby call. These are aggregate method counts, separate from the SQL trace.
+- The first final replay had a single failure on `d2db43532`. The mock in [the rolling summary withdrawal case](../tests/heartbeat/test_rolling_summary_recovery.py) lacked the new keyword on `FocusMemory.context`. Test-only follow-up `43824bcaa` forwards the keyword, asserts an empty reflection on this screen and keeps the 0 / 1 / 2 request assertions for withdrawal during read / after dispatch / never. All 17 cases in that file passed. No runtime file changed during the rerun.
+
+## Foreground measurements
+
+A paired local run used [the 100-message busy group](../tests/heartbeat/test_busy_group_debounce.py), the same interpreter, disposable stores, a fake clock and scripted organs. Start the timer and SQLite statement count at the first `busy-0` arrival. Count SELECT and WITH statements until the first Planner, the Replyer and completion. Discard one warmup and report five trials in sequence without the broad suite running.
+
+| Revision | Planner / Replyer / final SQL reads | Calls per trial | Time to Planner, median (range) |
+|---|---|---|---|
+| `0726579de` | 349 / 358 / 372 | 1 Planner, 1 Replyer | 410.3 ms (397.2–446.6) |
+| `d2db43532` runtime | 349 / 358 / 372 | 1 Planner, 1 Replyer | 411.6 ms (398.0–443.1) |
+
+The counts were constant in each run. The ranges overlap. This comparison cannot establish a speedup or production latency. Earlier baseline samples varied with machine load. The repeated page reads from Round 3 remain. [Mixed-speaker lookup](tasks/R72.md#evidence) now conducts two local candidate searches for the two verified accounts in both six- and 96-record inputs where the old guard skipped retrieval. An authorized tired reminder or newly eligible motive can now incur a genuine decision. Sending still requires the normal action checks.
 
 ## Integrated review
 
-Pending. Review runnable increments independently under D77 and merge serially into local main. Keep revision, tested scope, rework and review status distinct. If an increment fails review, return it to its owner and withhold dependent integration. Preserve the last accepted baseline, including stored data. Do not push without authorization.
+**D77 and offline joint acceptance passed** · 2026-12-20 · Local main runtime `d2db43532` · Test-only follow-up `43824bcaa`. The main reviewer accepted R69–R79 in dependency order across parallel worktrees and serialized integration. All five P1 and eight P2 findings have fixes. All five decisions D474–D478 and the four combinations were exercised. J01–J19 and J21–J24 passed their behavior controls. J20 recorded the matched capacity comparison. O2 retained the existing D381 error contract. No change to priorities for shared provider capacity, fault policy, external services or persona content.
 
-For final acceptance record the combined revision, all dispositions, joint evidence, combined scenarios and known limitations here. Recheck the focused selections together on that revision. Record any remaining disagreement explicitly. Update the roadmap and handoff only to the status supported by evidence.
+| Verification | Observed outcome |
+|---|---|
+| Backend selection | **4,814 passed, 1 skipped, 0 failed, 0 errors** across 4,815 distinct test IDs. The whole-scope collection selected 4,815 of 4,854 cases. |
+| Console | **484 passed** in 91 files. TypeScript, UI structure and independent rebuild passed. All 154 packaged files matched. The R75 report component remains outside the current memory page. |
+| Static and contracts | Ruff formatting, Ruff checks and Pyright passed on 112 changed Python files. All 11 import contracts, OpenAPI, handbook export and core document hygiene passed. |
+| Backend structure | **Still fails** with 20 existing limit violations compared with 21 at `0726579de`. No new offending symbol or relaxed threshold. See below. |
+
+Run the same selection in the project environment with network access disabled for package managers. The command below combines the disjoint groups.
+
+```powershell
+uv run --offline --no-sync python -m pytest -q --tb=short --disable-warnings -m "not browser and not cli_integration and not qq_integration" tests/heartbeat tests/agenda tests/attention tests/feedback tests/hormones tests/mood tests/body tests/people tests/memory tests/core/test_migrations.py tests/safety/test_gateway.py tests/channels/test_chat_plugin_replay.py tests/web/test_curation_report_api.py tests/test_export_handbook.py tests/test_roleplay_mode.py tests/common/test_config_metadata.py tests/common/test_config.py tests/web/test_config_api.py tests/web/test_config_defaults.py tests/web/test_config_pairs.py
+uv run --offline --no-sync python scripts/build_console.py --check
+```
+
+The first five groups contained 258 files. Seven additional configuration, handbook and roleplay files formed a sixth group. All 40 modified Python test files were covered. The initial combined pass had 4,813 passes, the one signature failure above and one skip. The complete affected group was replayed with the same 1,006 IDs and passed. XML comparison found no repeated test IDs between groups. Final passes by group were 771, 1,006, 655, 983, 865 and 534. Earlier targeted runs and the replaced result are excluded. The fixed-source v1/v2 interoperability test requires an explicitly supplied public source tree and was skipped. The marker filter excluded 39 integration cases, including an entirely excluded QQ replay module. Pytest reported 809 warnings across the six groups, including SQLite adapter deprecations. The pytest-asyncio scope notice also remains. No live platform, real organ, production data or browser end-to-end test was used.
+
+Run `python scripts/check_backend_guardrails.py` to reproduce the outstanding structural check. Comparing both source trees using the unchanged limits, `heartbeat_delivery.py` returned under 900 lines. `conversation_planning.py` decreased from 1,131 to 1,086 lines and `planner_tool_catalog.py` from 948 to 905. Six large modules grew relative to the starting tree. `conversation_recall.py` gained 33 lines, `heartbeat_navigation.py` 30, `main_loop.py` 8, `conversation_round.py` 3, `inbox_store.py` 2 and `planner_tools.py` 1. The main loop remains within its repository baseline. A proposed extra planning parameter and an over-limit outcome collector were removed during review. No broad structural cleanup was included.
 
 ## Maintainer observation
 
-Pending future implementation. Keep live acceptance separate from automated review. Later observation can compare passive and active group interest, tired reminders that remain optional, restrained expression after adverse surprise, owner priority through handoff and one lobby decision for overlapping motives. Use disposable material. The agent does not launch or restart Aureus.
+Pending live observation. Restart the root launcher once when ready. Use disposable examples and existing permissions. The first upgrade applies [0031](tasks/R69.md#verification) for linked response identifiers. It leaves unlinked history untouched. Downgrade refuses to discard accumulated links.
+
+- Compare unread group traffic, a single read and a sustained exchange. Watch interest and pacing through fatigue. Adverse surprises should get attention without a cheerful boost.
+- Keep the owner window open during another mention and a pending callback. A valid explicit reminder can be considered while tired. Silence remains possible.
+- Compare a fresh finding with an unchanged one. Check a long wait, then an authorized private reply. Verify one confirmed share, no automatic public disclosure and no second charge for another part.
+- In mixed conversation, check that replies target the right speaker. Withdraw a selected topic before adoption and compare an unrelated edit. No change to real persona content is required.

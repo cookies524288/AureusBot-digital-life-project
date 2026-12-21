@@ -2,8 +2,8 @@
 
 ## Current baseline
 
-- Round 6 is **planned only** at baseline `2175b788c` on 2026-12-20. [Evidence](cross-system-audit.md) covers CS01–CS13 and two observations. [Choices](cross-system-questions.md) map local cards 01–05 to DQ34–DQ38 and D474–D478. [Tracker](cross-system-tracker.md) covers R69–R79, J01–J24 and the combined scenarios. No implementation, runtime tests or D77 acceptance for this round.
-- The five choices cover gradual participation, interest independent of fatigue, directional surprise, optional judgment for tired explicit reminders and early unified lobby review for eligible motives. Existing runtime behavior remains in place until implementation.
+- [Round 6](cross-system-tracker.md#integrated-review) R69–R79 passed D77 and offline joint acceptance on 2026-12-20. Runtime `d2db43532`, test-only follow-up `43824bcaa`. All 13 findings, 24 joint checks and four combined scenarios are recorded. Backend 4,814 passed, one fixed-source interoperability skip and 39 filtered integration cases. Console 484 passed, 154 package files matched. No live acceptance or push.
+- Preserve [D474–D478](cross-system-questions.md), the 0031 ID-only response link migration, real dispatched source dependencies, private sharing after first text confirmation and D437 first contact accounting. Keep the [foreground image preflight](tasks/round6-image-reads.md).
 - [Round 5](console-settings-tracker.md#integrated-review) R54–R68 passed D77 for UX01–UX50 and 15 joint checks. Use the full integration and [follow-up](console-settings-tracker.md#maintainer-follow-up) through D473. Latest source `ec45767f`, console package `ea5c8137b`. The final follow-up covered 780 backend, 114 browser and 484 frontend cases. The independent comparison matched 154 package files.
 - [Round 4](frontend-backend-consistency-tracker.md#integrated-review) R42–R53 passed D77 at `c4bdc92d6` with console `73bc51184`. Preserve source-specific grants, reversible disablement, the full legacy recovery list, migrations 0028–0029 and the D460 send-time window snapshot.
 - [Round 3](conversation-lifecycle-tracker.md#integrated-review) R32–R41 passed D77 at `ccaf6ccc`. Keep D453 bounded owner opportunities and D454 whole-request budgeting with the optional net input ceiling.
@@ -13,12 +13,13 @@
 
 ## Next steps
 
-- The current request ends with planning. After implementation is requested, follow the [integration order](cross-system-tracker.md#integration-order) starting with R70, R69 and R72. Collect evidence before editing. Consult the [handbook](handbook/README.md), [task process](tasks/README.md) and [design boundaries](cross-system-tracker.md#design-boundaries).
-- Keep D432 shared memory and private audit originals. D433 clear operations still cancel unsent work. Revalidate selected sources through D443 adoption. Preserve independent adopted replies and avoid new copies of task or search results.
-- Treat O1 as a measurement and O2 as a failure-contract review. Do not infer starvation or add retries from static analysis. Keep D77, automated evidence and maintainer observations separate.
+- Await maintainer observation after the next root launcher restart. The agent must not restart Aureus. Record real findings separately from synthetic acceptance. Do not restore a pre-0031 schema over linked responses.
+- Preserve D432 shared memory, D433 clear behavior, D443 adoption, D453 owner opportunities and D454 budgets. The lobby accepts only supported routes and suppresses private offer text in previews. An explicit wait holds against ordinary motives. Zero routine interval still permits a new authorized motive.
+- Keep the O1 capacity comparison separate from live latency. O2 follows D381. No scheduler or retry changes are pending.
 
 ## Pending maintainer observations
 
+- [Round 6](cross-system-tracker.md#maintainer-observation) covers gradual interest, fatigue, negative surprises, reminders, competing foreground events, private sharing and selected source invalidation.
 - [Round 5](console-settings-tracker.md#maintainer-observation) covers [scenario settings](handbook/frontend.md#settings-by-scenario), automatic persistence and undo, compact panels, tooltips, reset to host time and fixed UTC offsets. Preserve seasonal rules for saved named zones. Migration 0030 starts group moderation off. Recognition leaves new stickers pending. The checkmark registers and the cross bans. Exact catalog notes can explain incoming stickers before registration. Keep the separate Qzone deletion interval and fee disclosures.
 - [Round 4](frontend-backend-consistency-tracker.md#maintainer-observation) covers cross-page contracts and D426 reveal timing. [Round 3](conversation-lifecycle-tracker.md#maintainer-observation) covers folded forwards, quoted pages, Web handoff after final confirmation, scrolling and clear during pending tasks. [Round 2](memory-learning-tracker.md#maintainer-observation) covers profile correction, same-group relationships, mute and optional persona reflection with independent evidence.
 - Preserve pending observations for 3.254–3.256, 3.247, 3.248, 3.251 and 3.252. Optional 3.269 cache observations include `prefix_tag`, `tools_tag` and `cached_tokens`. No live rate was measured. Use disposable examples and leave launcher restarts to the maintainer.
@@ -27,6 +28,6 @@
 
 ## Deferred work and pitfalls
 
-- Repeated busy-group page reads and variable latency remain documented in the [paired comparison](conversation-lifecycle-tracker.md#paired-comparison). The latest structure comparison has 21 pre-existing violations on both revisions. Keep the existing thresholds.
+- Repeated busy-group page reads and variable latency remain documented in the [paired comparison](conversation-lifecycle-tracker.md#paired-comparison). The strict backend structure check still fails with 20 violations versus 21 before Round 6. Six large files grew. See the [comparison](cross-system-tracker.md#integrated-review). Keep the existing thresholds.
 - In 3.246, [Windows run 50216258769](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/50216258769) on `b774ee16` passed the installation, recovery and strict report checks. The full run failed one Graph first-paint check at 1,311 ms against 1,000 ms. Keep Phase G browser timing and the Phase F 24-hour 250 ms write-hold tail [deferred](https://github.com/cookies524288/AureusBot-digital-life-project/blob/54e423ab42b6a5c8cdfb1b02b20df445eab29bff/docs/tasks/3.246-governance.md#explicitly-deferred--maintainer-owned) until the other Phase 3 features are complete. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`.
 - D403 authorizes manual Windows quality runs. D387 governs automatic checks. Use the local GitHub proxy on port 7897. Obtain fresh authorization for future pushes.
