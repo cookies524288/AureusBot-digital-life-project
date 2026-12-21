@@ -947,11 +947,7 @@ class PlannerNavigation:
             if action.open_loop_id is not None:
                 rows = await host._open_loop_runtime.scoped(None, lobby=True, allows=self.allows)
                 open_loop = next(
-                    (
-                        row
-                        for row in rows
-                        if row.id == action.open_loop_id and row.kind == "curiosity"
-                    ),
+                    (row for row in rows if row.id == action.open_loop_id and row.explorable),
                     None,
                 )
                 if open_loop is None or not self._can_act():

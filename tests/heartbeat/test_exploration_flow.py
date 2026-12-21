@@ -16,7 +16,7 @@ from alembic import command
 from aureus.actions.search import SearchResult
 from aureus.actions.web import WebReader
 from aureus.agenda.findings import FindingStore
-from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.agenda.open_loops import OpenLoop, OpenLoopDraft, OpenLoopStore
 from aureus.common import (
     BodyConfig,
     DiaryConfig,
@@ -30,7 +30,9 @@ from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.exploration_runner import ExplorationTracker, explore
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation, OpenLoopRuntime
+from aureus.heartbeat.planner_navigation import LobbyAction
 from aureus.memory import DiaryBook
 from aureus.organs import (
     CallAttempt,
@@ -43,7 +45,13 @@ from aureus.organs import (
 from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError
 from aureus.safety.permissions import ACTION_READ_WEB, ACTION_WEB_SEARCH, PermissionLevel
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
+from aureus.timeline import (
+    ActorType,
+    TimelineDatabase,
+    TimelineQuery,
+    TimelineRecord,
+    VisibilityScope,
+)
 from tests.heartbeat.test_initiative_flow import SKIP, InitiativeOrgans, finish, submit
 from tests.heartbeat.test_interests_flow import InterestEnv
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL, NOW, Rig
@@ -826,14 +834,27 @@ async def test_contact_profile_cannot_receive_findings_with_user_trust(env: Expl
     )
 
 
-@pytest.mark.parametrize("mode", ["curiosity", "boring", "no_results", "search_failed", "ordinary"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "curiosity",
+        "boring",
+        "no_results",
+        "search_failed",
+        "ordinary",
+        "rescoped",
+        "retyped",
+        "dropped",
+        "blocked",
+    ],
+)
 async def test_curiosity_uses_real_exploration_and_settles_exact_id(
     env: ExplorationEnv,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
 ) -> None:
-    path = tmp_path / "curiosity.db"
+    path = tmp_path / "aureus.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
     command.upgrade(_alembic_config(), "head")
     rig = env.exploring(body=BodyConfig(sleep_enabled=False, boredom_enabled=True))
@@ -863,6 +884,10 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
         assert item is not None
     if mode == "boring":
         env.summary.summary = '{"interesting": false, "finding": ""}'
+    elif mode in {"rescoped", "retyped", "dropped", "blocked"}:
+        env.search.release = asyncio.Event()
+        if mode in {"retyped", "dropped"}:
+            env.search.results.clear()
     elif mode == "no_results":
         env.search.results.clear()
     elif mode == "search_failed":
@@ -872,7 +897,31 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
         [started] = rig.records("exploration_started")
         assert started.metadata.get("open_loop_id") == (None if mode == "ordinary" else item.id)
         assert started.metadata["query"] == ("天文" if mode == "ordinary" else item.title)
+        thought = heart._thought
+        assert thought is not None
+        if env.search.release is not None:
+            await asyncio.wait_for(env.search.entered.wait(), timeout=3)
+            if mode == "dropped":
+                assert store.close(item.id, "dropped", scope=None)
+            elif mode == "blocked":
+                checker = heart._permissions
+                checker._levels = {**checker._levels, ACTION_READ_WEB: PermissionLevel.FORBIDDEN}
+            else:
+                with write_transaction(path, operation="test.transfer") as db:
+                    if mode == "rescoped":
+                        scope = ConversationKey(
+                            "web", "bot", "local", "friend"
+                        ).language_scope_key()
+                        db.execute(
+                            "UPDATE open_loops SET target_scope=? WHERE id=?", (scope, item.id)
+                        )
+                    else:
+                        db.execute("UPDATE open_loops SET kind='personal' WHERE id=?", (item.id,))
+            env.search.release.set()
         await finish(rig)
+        if mode != "ordinary":
+            await heart._collect_outcome(thought)
+            assert len(findings.recent(5)) == int(mode in {"curiosity", "rescoped"})
         [result] = rig.records("exploration_result")
         assert result.metadata.get("open_loop_id") == started.metadata.get("open_loop_id")
         closed = mode in {"curiosity", "boring", "no_results"}
@@ -881,13 +930,21 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
                 "SELECT status FROM open_loops WHERE id = ?",
                 (item.id,),
             ).fetchone()
-        assert status is not None and status[0] == ("done" if closed else "open")
+        expected = "done" if closed else "dropped" if mode == "dropped" else "open"
+        assert status is not None and status[0] == expected
+        assert len(env.search.calls) == heart._exploration.state.explorations_today == 1
+        if mode == "blocked":
+            assert result.metadata["outcome"] == "blocked" and not env.fetches
+        if mode == "rescoped":
+            assert heart._exploration.finding_to_share(env.clock.now()) is None
+            independent = findings.add(1, "ordinary", "title", "https://example.com")
+            assert heart._exploration.finding_to_share(env.clock.now()) == independent
         reliefs = [
             row
             for row in rig.records("boredom_relieved")
             if row.metadata.get("action") == "open_loop"
         ]
-        assert bool(reliefs) is closed
+        assert len(reliefs) == int(closed)
         if mode in {"curiosity", "ordinary"}:
             saved = findings.oldest_unshared(env.clock.now() - timedelta(seconds=1))
             assert saved is not None and saved.open_loop_id == result.metadata.get("open_loop_id")
@@ -897,3 +954,148 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
             assert all(row.kind != "share" for row in store.list_active())
     finally:
         findings.close()
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "scoped",
+        "mixed",
+        "closed",
+        "changed_scope",
+        "changed_kind",
+        "disabled",
+        "ordinary",
+        "off",
+        "expired",
+        "arrival",
+        "cancel",
+        "revoke",
+        "denied",
+        "priority",
+        "committed",
+        "committed_cancel",
+    ],
+)
+async def test_scoped_curiosity_not_started(
+    env: ExplorationEnv, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    path = tmp_path / "aureus.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "head")
+    rig = env.exploring(body=BodyConfig(sleep_enabled=False))
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    heart.update_available_organs(frozenset({"planner", "summarizer"}))
+    tracker = heart._exploration
+    tracker.begin_beat(env.clock.now())
+    await heart._read_body()
+    env.search.results.clear()
+    store = OpenLoopStore(path, env.clock)
+    runtime = heart._open_loop_runtime = OpenLoopRuntime(store)
+    scope = ConversationKey("web", "bot", "local", "friend").language_scope_key()
+    scoped = [
+        store.add(
+            OpenLoopDraft(f"local {i}", "curiosity", "subagent", target_scope=scope, passion=1.0)
+        )
+        for i in range(3)
+    ]
+    first = scoped[0]
+    assert first is not None
+    personal = store.add(OpenLoopDraft("global", "curiosity", "subagent", passion=0.7))
+    assert personal is not None
+    assert first in await runtime.scoped(scope)
+    if case == "mixed":
+        assert await runtime.candidate(heart) == personal
+        visible = await runtime.scoped(None, lobby=True, allows=heart._navigation.allows)
+        assert personal in visible and first not in visible
+        await heart._navigation.run_lobby_action(
+            LobbyAction("exploration", open_loop_id=personal.id)
+        )
+        assert heart._thought is not None
+        await heart.wait_for_thought()
+        assert env.search.calls == [(personal.title, 5)]
+        assert tracker.state.explorations_today == 1
+        return
+    if case == "scoped":
+        await heart._navigation.run_lobby_action(
+            LobbyAction("exploration", topic="天文", open_loop_id=first.id)
+        )
+        complete = OpenLoopOperation(action="complete", item_id=first.id)
+        assert "未找到" in await runtime.operate(complete, None, lambda: True)
+        assert "已更新" in await runtime.operate(complete, scope, lambda: True)
+    elif case in {"arrival", "cancel", "revoke", "priority", "denied"}:
+        check = store.current_curiosity
+        loop = asyncio.get_running_loop()
+        entered, release = asyncio.Event(), threading.Event()
+
+        def paused(connection: sqlite3.Connection, selected: OpenLoop) -> bool:
+            result = check(connection, selected)
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(5)
+            return result
+
+        monkeypatch.setattr(store, "current_curiosity", paused)
+        start = asyncio.create_task(heart._maybe_start_exploration(open_loop=personal))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=3)
+            if case == "arrival":
+                submit(rig)
+            elif case == "cancel":
+                start.cancel()
+            elif case == "revoke":
+                heart.update_available_organs(frozenset({"planner"}))
+            elif case == "priority":
+                heart._priority_inbox_pending = True
+            else:
+                checker = heart._permissions
+                checker._levels = {**checker._levels, ACTION_WEB_SEARCH: PermissionLevel.FORBIDDEN}
+        finally:
+            release.set()
+        if case == "cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await start
+        else:
+            await start
+    else:
+        if case in {"committed", "committed_cancel"}:
+
+            def preempt(record: TimelineRecord) -> None:
+                if record.event_type == "exploration_started":
+                    if case == "committed_cancel":
+                        pending.cancel()
+                    else:
+                        submit(rig)
+
+            rig.timeline.add_append_listener(preempt)
+        elif case == "off":
+            tracker.config = tracker.config.model_copy(update={"enabled": False})
+        elif case == "expired":
+            env.clock.advance(timedelta(days=365))
+        elif case == "closed":
+            assert store.close(personal.id, "dropped", scope=None)
+        elif case in ("changed_scope", "changed_kind"):
+            with write_transaction(path, operation="test.transfer") as db:
+                if case == "changed_scope":
+                    db.execute(
+                        "UPDATE open_loops SET target_scope=? WHERE id=?", (scope, personal.id)
+                    )
+                else:
+                    db.execute("UPDATE open_loops SET kind='personal' WHERE id=?", (personal.id,))
+        elif case == "disabled":
+            store.enabled = False
+        elif case == "ordinary":
+            ordinary = store.add(OpenLoopDraft("ordinary", "personal", "subagent"))
+            assert ordinary is not None
+            personal = ordinary
+        pending = asyncio.create_task(heart._maybe_start_exploration(open_loop=personal))
+        if case == "committed_cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+        else:
+            await pending
+    charged = int(case in {"committed", "committed_cancel"})
+    assert len(rig.records("exploration_started")) == tracker.state.explorations_today == charged
+    assert not env.search.calls and not env.summary.requests
+    assert not heart.is_thinking
+    assert not tracker.failed

@@ -316,7 +316,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         await self._reflection.finish(outcome)
         return
     if isinstance(outcome, exploration_runner.ExplorationOutcome):
-        completed_loop, share = await wait_for_cleanup(
+        settlement = await wait_for_cleanup(
             asyncio.create_task(
                 self._exploration.finish(
                     cast(TimelineRecord, thought.exploration),
@@ -325,10 +325,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 name="aureus-exploration-finish",
             )
         )
-        if completed_loop is not None:
-            await self._open_loop_runtime.delivered(self, completed_loop, None)
-        if share is not None and (store := self._open_loop_runtime.store) is not None:
-            await asyncio.to_thread(store.add, share)
+        if settlement is None:
+            return
+        await self._open_loop_runtime.settle_exploration(self, *settlement)
         await self._focus_memory.record_activity(
             "action",
             f"探索结果：{outcome.outcome.value}",

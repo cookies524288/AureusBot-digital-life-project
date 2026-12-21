@@ -61,6 +61,17 @@ class OpenLoop:
     thought_record_id: int | None = None
     internal_only: bool = False
 
+    @property
+    def explorable(self) -> bool:
+        """Only unscoped, active curiosity can be settled by exploration (D344)."""
+        return (
+            self.kind == "curiosity"
+            and self.status == "open"
+            and self.target_scope is None
+            and not self.internal_only
+            and self.intent is None
+        )
+
 
 class OpenLoopStore:
     """Store open loops and prune pending thought to-dos separately (D395)."""
@@ -102,6 +113,33 @@ class OpenLoopStore:
             item
             for item in items
             if all_scopes or (not item.internal_only and item.target_scope in (None, scope))
+        )
+
+    @staticmethod
+    def completed_curiosity(connection: Connection, item_id: int) -> bool:
+        """Older curiosity databases predate thought intents and internal-only rows."""
+        row = connection.execute(
+            "SELECT * FROM open_loops WHERE id = ? AND status = 'done' "
+            "AND kind = 'curiosity' AND target_scope IS NULL",
+            (item_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        item = dict(row)
+        return item.get("intent") is None and not item.get("internal_only")
+
+    def current_curiosity(self, connection: Connection, selected: OpenLoop) -> bool:
+        """Validate the selected item in the transaction admitting exploration."""
+        if not self.enabled or not selected.explorable:
+            return False
+        if not connection.in_transaction or not self._path.samefile(
+            connection.execute("PRAGMA database_list").fetchone()[2]
+        ):
+            raise ValueError("Curiosity admission needs the open-loop database transaction")
+        active, _ = self._read_active(connection, self._clock.now())
+        return any(
+            item.id == selected.id and item.title == selected.title and item.explorable
+            for item in active
         )
 
     def add(
@@ -198,6 +236,7 @@ class OpenLoopStore:
         status: Literal["done", "dropped"],
         *,
         scope: str | None,
+        curiosity_only: bool = False,
         authorized: Callable[[], bool] = lambda: True,
     ) -> bool:
         """结算当前作用域看得到的未完之事。"""
@@ -210,6 +249,7 @@ class OpenLoopStore:
             for item in self._active(conn, now):
                 if (
                     item.id == item_id
+                    and (not curiosity_only or item.explorable)
                     and not item.internal_only
                     and item.target_scope in (None, scope)
                 ):
