@@ -15,6 +15,10 @@ See [roadmap](../08-roadmap.md) 3.6, 3.72, 3.100, 3.232 and D480, D143, D156, D1
 
 Reuse image preparation off the event loop. Verify the configured side on both deferred and ordinary worker paths, even without direct vision. Preserve aspect ratio, smaller pictures, original identity, local storage, resend, request permissions and original visibility. Keep GIF and sticker handling separate. Reject malformed or unsafe media before sending it. No new settings or model calls.
 
+## Private quote correction
+
+D156 and D360 use elapsed time at planning and again at delivery. A slow reply can cross 120 seconds while still adjacent to the original. The authorized aggregate check confirmed age as the trigger on every measurable automatic private quote. For ordinary QQ private chat, disable elapsed time as a sufficient reason at both checks. Keep the configured message distance, out-of-window handling, explicit modes, original attribution and group timing. Reuse the same route-aware decision at both points. Keep the global age setting for groups and clarify the settings help. Test both an already old original and a slow reply that crosses the threshold, plus one intervening message, the configured distance boundary, explicit modes, owner and group controls.
+
 ## Substeps and Self-Check
 
 - [ ] Decode fake model inputs for default and configured sides, including genuine 4K fixtures. Check small and invalid images, caption persistence and original identity.
@@ -27,7 +31,7 @@ No live services, private data, persona edits, model reordering, changes to exis
 
 ## Open Design Questions
 
-None for image sizing. Verify the private trigger before changing quote behavior.
+None.
 
 ## Acceptance Review
 
