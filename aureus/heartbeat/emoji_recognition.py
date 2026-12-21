@@ -235,6 +235,6 @@ def parse_emoji_recognition(suggestion: str) -> EmojiRecognition | None:
             tags.setdefault(tag.casefold(), tag)
         axes.append(tuple(tags.values())[:MAX_EMOJI_RECOGNITION_TAGS])
     emotion, content = axes
-    if not emotion and not content:
+    if not description and not emotion and not content:
         return None
     return EmojiRecognition(description, EmojiTags(emotion, content))

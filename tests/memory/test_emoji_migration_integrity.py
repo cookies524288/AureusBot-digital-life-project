@@ -131,6 +131,94 @@ def test_banning_unregisters_even_with_explicit_conflicting_flags(tmp_path: Path
     assert (entry.is_registered, entry.is_banned, entry.review) == (False, True, "approved")
 
 
+@pytest.mark.parametrize("registered", [True, False])
+def test_restore_missing_original_preserves_catalog_and_rechecks_digest(
+    tmp_path: Path, registered: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path)
+    data = _png("blue")
+    digest = sha256(data).hexdigest()
+    item = replace(_imported(digest, "1"), description="蓝色方块", is_registered=registered)
+    store.import_records([item])
+    store.refresh_sendable_pool()
+    before = store.catalog_entry(f"asset:{digest}")
+    assert before and not before.has_file and store.candidate_count() == 0
+    other = _png("red")
+    assert not store.restore_missing_media(digest, other)
+    assert not store.restore_missing_media(sha256(other).hexdigest(), other)
+    assert store.restore_missing_media(digest, data)
+    assert store.catalog_entry(before.entry_key) == replace(
+        before, has_file=True, media_type="image/png"
+    )
+    assert store.catalog_format_counts() == {"png": 1}
+    assert store.candidate_count() == len(store.candidates()) == int(registered)
+    assert store.read_sendable(digest) == (data if registered else None)
+
+    def unexpected_write(_digest: str, _data: bytes) -> None:
+        pytest.fail("已有原件不得再次写入")
+
+    monkeypatch.setattr(store, "_write_media", unexpected_write)
+    assert not store.restore_missing_media(digest, data)
+    path = tmp_path / "attachments" / digest
+    path.write_bytes(b"broken")
+    assert not store.restore_missing_media(digest, data)
+    assert path.read_bytes() == b"broken" and store.read_sendable(digest) is None
+
+
+def test_incomplete_sticker_cannot_restore_a_missing_original(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    data = b"GIF89a"
+    digest = sha256(data).hexdigest()
+    store.import_records([replace(_imported(digest, "1"), description="蓝色方块")])
+    with pytest.raises(ValueError):
+        store.restore_missing_media(digest, data)
+    assert not (tmp_path / "attachments" / digest).exists()
+    assert store.catalog_format_counts() == {}
+
+
+@pytest.mark.parametrize("change", ["ban", "remove", "reject"])
+def test_excluded_original_stays_missing_on_collection_or_late_hit(
+    tmp_path: Path, change: str
+) -> None:
+    store = _store(tmp_path)
+    data = _png("blue")
+    digest = sha256(data).hexdigest()
+    store.import_records([_imported(digest, "1")])
+    key = f"asset:{digest}"
+    if change == "ban":
+        assert store.update_catalog(digest, is_banned=True)
+    elif change == "remove":
+        assert store.set_removed([key], True)
+    else:
+        assert store.review_catalog(digest, "rejected")
+    before = store.catalog_entry(key, removed=change == "remove")
+    assert before and store.read_incoming_catalog_match(digest, exact=True) is None
+    observed = store.collect(data, description="其他说明", tags=("其他标签",))
+    assert not observed.has_file and observed.collection_count == before.collection_count + 1
+    assert not store.collect(data, description="确认说明", tags=("标签",), register=True).has_file
+    assert not store.restore_missing_media(digest, data)
+    assert not (tmp_path / "attachments" / digest).exists()
+    assert store.catalog_entry(key, removed=change == "remove") == replace(
+        before, collection_count=before.collection_count + 1
+    )
+
+
+@pytest.mark.parametrize("imported", [True, False])
+def test_edited_labels_matching_short_manual_text_are_preserved(
+    tmp_path: Path, imported: bool
+) -> None:
+    store = _store(tmp_path)
+    data = _png("blue")
+    digest = sha256(data).hexdigest()
+    if imported:
+        store.import_records([replace(_imported(digest, "1"), description="蓝色方块")])
+    else:
+        store.upload(data)
+    assert store.update_catalog(digest, description="蓝色", tags=("蓝色",))
+    assert not store.needs_scene(digest)
+    assert not store.fill_missing_scene(digest, "一片蓝色。")
+
+
 @pytest.mark.parametrize("blank", [False, True])
 def test_fill_sticker_scene_once_preserves_existing_tags_and_registration(
     tmp_path: Path, blank: bool

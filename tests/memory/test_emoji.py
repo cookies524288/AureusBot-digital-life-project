@@ -154,8 +154,9 @@ def test_import_keeps_source_status_and_counts_when_repeated(tmp_path: Path) -> 
     assert latest.use_count == 12
 
 
+@pytest.mark.parametrize("tags", [EmojiTags(), EmojiTags(("平静",), ("蓝色", "方块"))])
 def test_first_recognition_preserves_scene_and_tag_axes_without_registration(
-    tmp_path: Path,
+    tmp_path: Path, tags: EmojiTags
 ) -> None:
     clock = ManualClock(datetime(2026, 1, 1, tzinfo=UTC))
     database = tmp_path / "aureus.db"
@@ -165,9 +166,12 @@ def test_first_recognition_preserves_scene_and_tag_axes_without_registration(
     digest = store.collect(image).digest
     assert digest
     scene = "画面被纯蓝色填满，中央没有文字。"
-    tags = EmojiTags(emotion=("平静",), content=("蓝色", "方块"))
+    with pytest.raises(ValueError, match="缺少"):
+        store.register_recognition(digest, EmojiTags(), description=" ")
     with pytest.raises(ValueError, match="表情描述过长"):
-        store.register_recognition(digest, tags, description="长" * (MAX_EMOJI_DESCRIPTION + 1))
+        store.register_recognition(
+            digest, ("蓝色",), description="长" * (MAX_EMOJI_DESCRIPTION + 1)
+        )
     assert store.register_recognition(digest, tags, description=f" {scene} ")
     assert not store.register_recognition(digest, ("新标签",), description="迟到的结果")
 
@@ -178,13 +182,33 @@ def test_first_recognition_preserves_scene_and_tag_axes_without_registration(
     assert reopened.read_sendable(digest) is None
     [record] = reopened.browse("中央", 0, 10, "known")
     assert record.description == scene and record.grouped_tags == tags
-    assert record.tags == ("平静", "蓝色", "方块")
-    assert record.vector_text("emotion") == "平静"
-    assert record.vector_text("content") == "蓝色，方块"
+    assert record.tags == (*tags.emotion, *tags.content)
+    assert record.vector_text("emotion") == ("平静" if tags.emotion else None)
+    assert record.vector_text("content") == ("蓝色，方块" if tags.content else scene)
     assert not record.is_registered and record.review == "unreviewed"
     assert reopened.update_catalog(digest, is_registered=True)
     assert reopened.read_incoming_catalog_match(digest, exact=False) == (scene, tags)
     assert reopened.read_sendable(digest) == image
+
+
+@pytest.mark.parametrize("existing", [(), ("原标签",)])
+def test_maintenance_retains_content_when_only_emotion_was_missing(
+    tmp_path: Path, existing: tuple[str, ...]
+) -> None:
+    store = EmojiStore(
+        tmp_path / "aureus.db", tmp_path, ManualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    store.open()
+    digest = store.collect(_png("blue"), tags=existing).digest
+    assert digest
+    labels = EmojiTags(("平静",), ("蓝色",))
+    assert store.fill_missing_tags(digest, labels, description="蓝色方块")
+    assert not store.fill_missing_tags(digest, EmojiTags(("惊讶",), ("其他",)))
+    assert store.read_incoming_catalog_match(digest, exact=True) == (
+        "蓝色方块",
+        EmojiTags(labels.emotion, existing or labels.content),
+    )
+    assert not store.allows_send(digest)
 
 
 @pytest.mark.parametrize("change", ["ban", "reject", "remove", "description", "tags"])

@@ -642,6 +642,11 @@ class InboxMedia:
                         position,
                         InboxImageNote("emoji_catalog", match.digest, exact_emoji=exact),
                     )
+                    if saved and exact and collect is not None and not robot:
+                        try:
+                            await asyncio.to_thread(collect.restore_missing_media, digest, data)
+                        except (OSError, sqlite3.Error, ValueError):
+                            logger.warning("QQ 表情缺失原件未恢复", exc_info=True)
                     if (
                         saved
                         and exact

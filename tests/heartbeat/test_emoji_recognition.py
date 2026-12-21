@@ -103,6 +103,13 @@ def test_grouped_labels_are_separate_and_deduplicated() -> None:
     assert legacy == EmojiRecognition("", EmojiTags(content=("开心", "猫")))
 
 
+def test_sticker_scene_survives_without_evidence_for_tags() -> None:
+    result = parse_emoji_recognition(
+        '{"description":"小猫抬爪。","emotion_tags":[],"content_tags":[]}'
+    )
+    assert result == EmojiRecognition("小猫抬爪。", EmojiTags())
+
+
 @pytest.mark.parametrize("scene", ["小猫抬爪，画面写着“好耶”。", "猫" * MAX_EMOJI_DESCRIPTION])
 def test_sticker_scene_is_distinct_from_tags(scene: str) -> None:
     suggestion = json.dumps(
@@ -131,7 +138,8 @@ def test_invalid_scene_rejects_the_entire_recognition(scene: object) -> None:
         '{"emotion_tags":[3],"content_tags":[]}',
         '{"description":"小猫抬爪。","emotion_tags":["开心"]}',
         '{"description":"小猫抬爪。","emotion_tags":["开心"],"content_tags":[],"extra":1}',
-        '{"description":"小猫抬爪。","emotion_tags":[],"content_tags":[]}',
+        '{"emotion_tags":[],"content_tags":[]}',
+        '{"description":" ","emotion_tags":[],"content_tags":[]}',
         '{"description":"小猫抬爪。","emotion_tags":["开心"],"content_tags":["标签：猫"]}',
     ],
 )

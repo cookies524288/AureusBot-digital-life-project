@@ -218,14 +218,21 @@ async def test_failed_call_does_not_advance_cursor(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "unlabeled",
+    [
+        '{"emotion_tags":[],"content_tags":["主体"]}',
+        '{"description":"画面是一块红色。","emotion_tags":[],"content_tags":[]}',
+    ],
+)
 async def test_new_batch_continues_then_retries_unrecognized_emotion_after_wrap(
-    tmp_path: Path,
+    tmp_path: Path, unlabeled: str
 ) -> None:
     clock, store = _store(tmp_path, 2)
     images: list[bytes] = []
     results = iter(
         (
-            '{"emotion_tags":[],"content_tags":["主体"]}',
+            unlabeled,
             '{"emotion_tags":["下一张"],"content_tags":[]}',
             '{"emotion_tags":["再次识别"],"content_tags":[]}',
         )

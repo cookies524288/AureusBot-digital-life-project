@@ -1,6 +1,7 @@
 """从假 QQ 来信到真实心跳投递，验证后台普通图识别不会挡住前台回复。"""
 
 import asyncio
+import json
 import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import closing
@@ -201,6 +202,9 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         (MediaReference("image", "picture", is_emoji=True), False, False, (4, 4), False),
         (MediaReference("image", "picture", is_emoji=True), False, False, (4, 4), True),
         (MediaReference("image", "legacy", is_emoji=True), False, False, (4, 4), False),
+        (MediaReference("image", "scene-only", is_emoji=True), False, False, (4, 4), False),
+        (MediaReference("image", "scene-only", is_emoji=True), False, False, (4, 4), True),
+        (MediaReference("image", "legacy-scene-only", is_emoji=True), False, False, (4, 4), False),
         (MediaReference("file", "picture", name="photo.png"), True, False, (4, 4), False),
         (MediaReference("file", "picture", name="photo.png"), False, False, (4, 4), False),
         (MediaReference("image", "picture"), True, False, (2160, 3840), False),
@@ -213,6 +217,9 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         "unknown-emoji",
         "collected-emoji",
         "legacy-emoji",
+        "scoped-scene-only",
+        "collected-scene-only",
+        "legacy-scene-only",
         "image-file",
         "disabled-image-file",
         "4k-image",
@@ -242,9 +249,10 @@ async def test_background_work_is_independent_of_text_delivery(
     catalog = EmojiStore(path, tmp_path / "memory", clock) if attachment.is_emoji else None
     existing = None
     tags = EmojiTags(("开心",), ("挥手",))
+    response_tags = EmojiTags() if attachment.file_id.endswith("scene-only") else tags
     if catalog is not None:
         catalog.open()
-        if attachment.file_id == "legacy":
+        if attachment.file_id.startswith("legacy"):
             digest = catalog.collect(payload).digest
             assert digest and catalog.register_recognition(digest, tags)
             existing = InboxImageNote("emoji_catalog", digest, exact_emoji=True)
@@ -260,8 +268,13 @@ async def test_background_work_is_independent_of_text_delivery(
                     assert request.context["task"] == "emoji_grouped_tags"
                     return OrganResponse(
                         "vlm",
-                        f'{{"description":"{description}",'
-                        '"emotion_tags":["开心"],"content_tags":["挥手"]}',
+                        json.dumps(
+                            {
+                                "description": description,
+                                "emotion_tags": response_tags.emotion,
+                                "content_tags": response_tags.content,
+                            }
+                        ),
                     )
                 return OrganResponse("vlm", description)
             if request.organ_id == "image_embedding":
@@ -389,7 +402,8 @@ async def test_background_work_is_independent_of_text_delivery(
                 if collect or existing:
                     [entry] = catalog.browse("", 0, 10)
                     assert entry.digest and entry.description == description
-                    assert entry.grouped_tags == tags and entry.collection_count == 1
+                    assert entry.grouped_tags == (tags if existing else response_tags)
+                    assert entry.collection_count == 1
                     assert not catalog.allows_send(entry.digest)
                     expected = InboxImageNote("emoji_catalog", entry.digest, exact_emoji=True)
                 else:

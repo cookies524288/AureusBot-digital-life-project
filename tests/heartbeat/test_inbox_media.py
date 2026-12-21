@@ -302,6 +302,54 @@ async def test_exact_sendable_digest_reuses_catalog_without_embedding_or_collect
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("receipt", ["exact", "no_collection", "robot", "unsaved", "forward"])
+async def test_only_saved_exact_sticker_hit_restores_missing_original(
+    tmp_path: Path, receipt: str
+) -> None:
+    clock = ManualClock(NOW)
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
+    catalog.open()
+    inbox = InboxStore(tmp_path / "inbox.db", clock)
+    with BytesIO() as buffer:
+        Image.new("RGB", (4, 4), "blue").save(buffer, "GIF")
+        image = buffer.getvalue()
+    digest, _ = catalog.upload(image, registration_description="蓝色方块")
+    before = catalog.catalog_entry(f"asset:{digest}")
+    path = tmp_path / "memory" / "attachments" / digest
+    path.unlink()
+    catalog.refresh_sendable_pool()
+    assert catalog.candidate_count() == 0
+    source = _source(emoji=True)
+    if receipt == "forward":
+        source = replace(source, attachments=(replace(source.attachments[0], forward_sender="甲"),))
+    message = inbox.add(source)
+    assert message is not None
+
+    async def call(_request: OrganRequest) -> OrganResponse:
+        pytest.fail("原件恢复不应调用模型")
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return image, "image/gif"
+
+    flow = InboxMedia(
+        call,
+        catalog,
+        inbox,
+        image_matcher=EmojiImageMatcher(catalog, call, HeartbeatConfig(), lambda: ()),
+        collect_emojis=receipt != "no_collection",
+        robot_sender=lambda _channel, _sender: receipt == "robot",
+    )
+    flow.read = read
+    identifier = message.id + 1 if receipt == "unsaved" else message.id
+    await flow.enrich([_record(identifier)], [source], ModelPreference.PREFERRED)
+    if receipt == "exact":
+        assert catalog.candidate_count() == 1 and catalog.read_sendable(digest) == image
+        assert catalog.catalog_entry(f"asset:{digest}") == before
+    else:
+        assert not path.exists() and catalog.candidate_count() == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("matching", [False, True])
 async def test_disabled_collection_does_not_register_vlm_recognition(
     tmp_path: Path, matching: bool
