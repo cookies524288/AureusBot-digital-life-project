@@ -18,6 +18,7 @@ from aureus.heartbeat import (
     VisibilityScope,
 )
 from aureus.heartbeat.inbox_queries import EMOJI_PLACEHOLDER
+from aureus.heartbeat.perception import qq_message_text as message_text
 
 from .qq_rich import (
     card_summary,
@@ -287,22 +288,6 @@ def decode_reaction_notice(payload: dict[str, Any], receiving_account: str) -> P
 
 def _notice_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
-
-
-def message_text(components: tuple[MessageComponent, ...]) -> str:
-    """Project each component exactly once, including after resource resolution."""
-    parts: list[str] = []
-    for item in components:
-        if item.kind == "at":
-            if item.all_members:
-                parts.append("@全体成员 ")
-            elif item.target_account_id is not None:
-                parts.append(f"@{item.target_account_id} ")
-        elif item.kind == "forward":
-            parts.append(item.forward_preview or "[合并转发] …")
-        elif item.kind in ("text", "face", "card") and item.text:
-            parts.append(item.text)
-    return "".join(parts).strip()
 
 
 def read_message_segments(

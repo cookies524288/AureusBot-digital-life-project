@@ -7,7 +7,7 @@
 
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
@@ -27,6 +27,8 @@ __all__ = [
     "TrustLevel",
     "VisibilityScope",
     "mentions_bot",
+    "qq_message_text",
+    "same_image_source",
 ]
 
 
@@ -136,6 +138,72 @@ class Perception:
             raise ValueError("感知必须写明来自哪个通道")
         if not self.content.strip():
             raise ValueError("感知的内容不能是空的")
+
+
+def qq_message_text(components: tuple[MessageComponent, ...]) -> str:
+    """Project each component exactly once, including after resource resolution."""
+    parts: list[str] = []
+    for item in components:
+        if item.kind == "at":
+            if item.all_members:
+                parts.append("@全体成员 ")
+            elif item.target_account_id is not None:
+                parts.append(f"@{item.target_account_id} ")
+        elif item.kind == "forward":
+            parts.append(item.forward_preview or "[合并转发] …")
+        elif item.kind in ("text", "face", "card") and item.text:
+            parts.append(item.text)
+    return "".join(parts).strip()
+
+
+def same_image_source(
+    stored: Perception, expected: Perception, *, allow_renames: bool = False
+) -> bool:
+    """D452 may update pending previews and append attributed media after a read starts."""
+    if stored == expected:
+        return True
+    if allow_renames:
+        expected = replace(
+            expected,
+            sender_nickname=stored.sender_nickname,
+            sender_group_card=stored.sender_group_card,
+        )
+        if stored == expected:
+            return True
+    count = len(expected.attachments)
+    if (
+        stored.channel != "qq"
+        or stored.attachments[:count] != expected.attachments
+        or any(not item.forward_sender for item in stored.attachments[count:])
+        or len(stored.components) != len(expected.components)
+    ):
+        return False
+    if stored != replace(
+        expected,
+        content=stored.content,
+        components=stored.components,
+        attachments=stored.attachments,
+    ):
+        return False
+    resolved = False
+    for before, after in zip(expected.components, stored.components, strict=True):
+        if before == after:
+            continue
+        if before.kind != "forward" or before.text != "[合并转发] …" or not before.forward_id:
+            return False
+        if after != replace(
+            before,
+            text=after.text,
+            forward_preview=after.forward_preview,
+            attachment_indices=after.attachment_indices,
+        ):
+            return False
+        resolved = True
+    return (
+        resolved
+        and expected.content == qq_message_text(expected.components)
+        and stored.content == qq_message_text(stored.components)
+    )
 
 
 def mentions_bot(perception: Perception, names: Sequence[str]) -> bool:

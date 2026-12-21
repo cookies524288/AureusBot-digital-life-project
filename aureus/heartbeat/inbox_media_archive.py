@@ -13,7 +13,7 @@ from aureus.common.image_signatures import image_mime
 from aureus.common.inbox_media_schema import initialize_media_schema
 from aureus.common.sqlite import write_transaction
 from aureus.heartbeat.inbox_queries import _KEY, _MESSAGES, InboxMessage, _message
-from aureus.heartbeat.perception import MediaReference
+from aureus.heartbeat.perception import MediaReference, same_image_source
 
 _DIGEST = re.compile("[a-f0-9]{64}")
 
@@ -52,7 +52,7 @@ class InboxMediaArchive:
             "AND m.direction IN ('incoming','outgoing','archived')",
             (*row.conversation.parameters(), row.id),
         ).fetchone()
-        if current is None or _message(current).perception != row.perception:
+        if current is None or not same_image_source(_message(current).perception, row.perception):
             return []
         return [i for i, item in enumerate(row.perception.attachments) if item == attachment]
 

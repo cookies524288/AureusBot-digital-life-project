@@ -24,6 +24,7 @@ from .inbox_queries import (
     EMOJI_PLACEHOLDER,
     attachment_placeholders,
     legacy_attachment_placeholders,
+    matches_attachment_snapshot,
 )
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
 from .media_extract import document_excerpt, requested_second, sample_clip
@@ -310,7 +311,7 @@ class InboxMedia:
                 ):
                     continue
                 snapshot = store.get_visible_attachment(conversation, identifier, position)
-                if snapshot is None or snapshot[:2] != (source.perception, item):
+                if not matches_attachment_snapshot(snapshot, source.perception, item):
                     continue
                 note = snapshot[2]
                 if note is None or not note.value:
@@ -408,7 +409,7 @@ class InboxMedia:
                 snapshot = await asyncio.to_thread(
                     store.get_visible_attachment, conversation, identifier, position
                 )
-                if snapshot is None or snapshot[:2] != (source.perception, item):
+                if not matches_attachment_snapshot(snapshot, source.perception, item):
                     continue
                 if snapshot[2] is not None and snapshot[2].value.strip():
                     continue
@@ -419,7 +420,7 @@ class InboxMedia:
                 # The only indexed message can still be the source for another image in this batch.
                 if edges == {identifier}:
                     continue
-                media = await self.read(source.perception, item)
+                media = await self.read(snapshot[0], item)
                 if media is None:
                     continue
                 lookups += 1
@@ -435,7 +436,7 @@ class InboxMedia:
                 if not caption:
                     continue
                 await self._save_image_note(
-                    identifier, source.perception, position, InboxImageNote("vlm", caption)
+                    identifier, snapshot[0], position, InboxImageNote("vlm", caption)
                 )
                 text = f"[图片：{caption}]"
                 if item.forward_sender:

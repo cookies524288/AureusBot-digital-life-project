@@ -8,12 +8,15 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from aureus.common import ManualClock, VisionConfig
+from aureus.channels.qq import QQChannel
+from aureus.common import ManualClock, QQConfig, VisionConfig
+from aureus.heartbeat.inbox_images import InboxImageIndex
+from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
-from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import (
     MediaReference,
-    MessageComponent,
     MessageRoute,
     Perception,
     TrustLevel,
@@ -23,7 +26,10 @@ from aureus.heartbeat.vision_selection import (
     select_vision_images,
     visible_images,
 )
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
+from tests.channels.test_qq_inbox import Receiver
+from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event
 
 
 def image_bytes(color: str, *, size: tuple[int, int] = (1200, 600)) -> bytes:
@@ -104,24 +110,89 @@ async def test_selects_latest_unique_non_emoji_and_caps_side(tmp_path: Path) -> 
         assert max(image.size) == 512
 
 
+async def _mixed_message(
+    store: InboxStore, *, private: bool = False, message_id: int = 1234
+) -> InboxMessage:
+    admitted: list[InboxMessage] = []
+    channel = QQChannel(
+        QQConfig(account_id=str(ACCOUNT)),
+        None,
+        Receiver(),
+        lambda sender: sender == "3001",
+        inbox_store=store,
+        clock=ManualClock(datetime(2026, 11, 28, tzinfo=UTC)),
+        on_inbox_message=admitted.append,
+    )
+    await channel._receive(
+        event(
+            message_id,
+            3001,
+            [
+                {"type": "image", "data": {"file": "direct"}},
+                {"type": "text", "data": {"text": "看图 "}},
+                {"type": "forward", "data": {"id": "bundle"}},
+            ],
+            group=None if private else GROUP,
+            sender={"nickname": "原昵称", "card": "群名片"},
+        )
+    )
+    [row] = admitted
+    assert row.perception.trust is (
+        TrustLevel.VERIFIED_USER if private else TrustLevel.VERIFIED_CONTACT
+    )
+    return row
+
+
+def _resolve(store: InboxStore, row: InboxMessage, case: str) -> None:
+    if case == "recalled":
+        store.mark_recalled(row.conversation, "1234")
+        return
+    if case == "forward":
+        nodes = [
+            {
+                "nickname": "转发者",
+                "message": [
+                    {"type": "text", "data": {"text": "样例"}},
+                    {"type": "image", "data": {"file": "quoted"}},
+                ],
+            }
+        ]
+        QQChannel._apply_forward_data(store, row, {"bundle": nodes}, lambda: True)
+        return
+    original = row.perception
+    direct = original.attachments[0]
+    if case == "replaced":
+        direct = replace(direct, file_id="different")
+    text = "已更改 " if case == "edited" else "看图 "
+    updated = replace(
+        original,
+        content=("已更改 " if case == "forged-content" else text) + "[合并转发] 样例…",
+        components=(
+            original.components[0],
+            replace(original.components[1], text=text),
+            replace(
+                original.components[2],
+                text="转发者：样例",
+                forward_preview="[合并转发] 样例…",
+                forward_id="another" if case == "another-card" else "bundle",
+                attachment_indices=(1,),
+            ),
+        ),
+        attachments=(direct, MediaReference("image", "quoted", forward_sender="other")),
+    )
+    store.enrich_forwards(row, updated, current=lambda: True)
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["notice", "forward", "replaced", "edited", "another-card"])
+@pytest.mark.parametrize(
+    "case", ["notice", "forward", "replaced", "edited", "another-card", "trust"]
+)
 async def test_matching_uses_inbox_identity_and_original_attachment(
     tmp_path: Path, case: str
 ) -> None:
     now = datetime(2026, 11, 28, tzinfo=UTC)
     store = InboxStore(tmp_path / "inbox.db", ManualClock(now))
-    original = replace(
-        source("one", "direct"),
-        content="看图 [合并转发] …",
-        components=(
-            MessageComponent("image", 0, attachment_index=0),
-            MessageComponent("text", 1, text="看图 "),
-            MessageComponent("forward", 2, text="[合并转发] …", forward_id="bundle"),
-        ),
-    )
-    row = store.add(original)
-    assert row
+    row = await _mixed_message(store)
     item = inbox_message_to_record(row)
     reads: list[str] = []
 
@@ -135,28 +206,15 @@ async def test_matching_uses_inbox_identity_and_original_attachment(
         messages = [item.model_copy(update={"metadata": {"message_id": "poke:1"}})]
         history = [item]
         sources = []
-    else:
-        direct = original.attachments[0]
-        if case == "replaced":
-            direct = replace(direct, file_id="different")
-        text = "已更改 " if case == "edited" else "看图 "
-        updated = replace(
-            original,
-            content=text + "[合并转发] 样例…",
-            components=(
-                original.components[0],
-                replace(original.components[1], text=text),
-                replace(
-                    original.components[2],
-                    text="转发者：样例",
-                    forward_preview="[合并转发] 样例…",
-                    forward_id="another" if case == "another-card" else "bundle",
-                ),
-            ),
-            attachments=(direct, MediaReference("image", "quoted", forward_sender="other")),
+    elif case == "trust":
+        messages, history, sources = (
+            [item],
+            [],
+            [replace(row.perception, trust=TrustLevel.UNVERIFIED)],
         )
-        store.enrich_forwards(row, updated, current=lambda: True)
-        messages, history, sources = [item], [], [original]
+    else:
+        _resolve(store, row, case)
+        messages, history, sources = [item], [], [row.perception]
     picked = await select_vision_images(
         VisionConfig(),
         store,
@@ -170,6 +228,135 @@ async def test_matching_uses_inbox_identity_and_original_attachment(
     )
     assert reads == (["direct"] if case in ("notice", "forward") else [])
     assert [selection.attachment.file_id for selection in picked] == reads
+
+
+_FORWARD_CHANGES = ["forward", "replaced", "edited", "another-card", "forged-content", "recalled"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["lookup", "dispatch"])
+@pytest.mark.parametrize("case", _FORWARD_CHANGES)
+async def test_forward_resolves_during_vision_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, stage: str
+) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(datetime(2026, 11, 28, tzinfo=UTC)))
+    row = await _mixed_message(store, private=stage == "dispatch")
+    lookup = store.get_visible_message
+    reads: list[str] = []
+
+    def resolve_after_lookup(key: ConversationKey, identifier: int) -> InboxMessage | None:
+        snapshot = lookup(key, identifier)
+        _resolve(store, row, case)
+        return snapshot
+
+    async def read(_source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        return image_bytes("green", size=(4, 4)), "image/png"
+
+    if stage == "lookup":
+        monkeypatch.setattr(store, "get_visible_message", resolve_after_lookup)
+    selected = await select_vision_images(
+        VisionConfig(),
+        store,
+        read,
+        lambda _: True,
+        row.conversation,
+        row.perception.visibility,
+        [inbox_message_to_record(row)],
+        [row.perception],
+        [],
+    )
+    if stage == "dispatch":
+        _resolve(store, row, case)
+    assert reads == (["direct"] if stage == "dispatch" or case == "forward" else [])
+    images = visible_images(store, row.conversation, selected)
+    assert [image.record_id for image in images] == ([row.id] if case == "forward" else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["save", "read"])
+@pytest.mark.parametrize("case", _FORWARD_CHANGES)
+async def test_archive_tracks_only_the_original_direct_picture(
+    tmp_path: Path, case: str, stage: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    row = await _mixed_message(store)
+    archive = InboxMediaArchive(
+        path, tmp_path / "media", clock, max_bytes=1000, total_bytes=1000, retention_days=1
+    )
+    direct = row.perception.attachments[0]
+    original = image_bytes("green", size=(4, 4)), "image/png"
+    if stage == "save":
+        _resolve(store, row, case)
+    archive.save(row, direct, *original)
+    if stage == "read":
+        _resolve(store, row, case)
+    assert archive.read(row, direct) == (original if case == "forward" else None)
+    current = store.get_visible_message(row.conversation, row.id)
+    if current is not None:
+        assert archive.read(current, current.perception.attachments[1]) is None
+        if stage == "save":
+            assert archive.read(current, direct) == (original if case == "forward" else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pathway", ["cached", "recall"])
+@pytest.mark.parametrize("case", [*_FORWARD_CHANGES, "rename"])
+async def test_caption_read_across_forward_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, pathway: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    note = InboxImageNote("vlm", "绿色方块")
+    data = image_bytes("green", size=(4, 4))
+    reads: list[str] = []
+
+    async def no_call(request: OrganRequest) -> OrganResponse:
+        pytest.fail(request.organ_id)
+
+    async def read(source: Perception, item: MediaReference) -> tuple[bytes, str]:
+        reads.append(item.file_id)
+        return data, "image/png"
+
+    media = InboxMedia(no_call, inbox_store=store)
+    media.read = read
+    if pathway == "recall":
+        archive = InboxMediaArchive(
+            path, tmp_path / "media", clock, max_bytes=1000, total_bytes=1000, retention_days=1
+        )
+        original = await _mixed_message(store, message_id=1233)
+        archive.save(original, original.perception.attachments[0], data, "image/png")
+        media.caption_index = InboxImageIndex(path, no_call, lambda: False, clock=clock)
+        row = await _mixed_message(store)
+    else:
+        original = row = await _mixed_message(store)
+    assert store.save_image_note(original.id, original.perception, 0, note)
+    lookup = store.get_visible_message
+
+    def change_after_lookup(key: ConversationKey, identifier: int) -> InboxMessage | None:
+        snapshot = lookup(key, identifier)
+        assert snapshot
+        if case == "rename":
+            return replace(
+                snapshot, perception=replace(snapshot.perception, sender_nickname="新昵称")
+            )
+        _resolve(store, row, case)
+        return snapshot
+
+    monkeypatch.setattr(store, "get_visible_message", change_after_lookup)
+    records = [inbox_message_to_record(row)]
+    if pathway == "cached":
+        [rendered] = await media.cached_descriptions(records, row.conversation)
+    else:
+        [rendered] = await media.recall_earlier_images(
+            records, row.conversation, ModelPreference.PREFERRED
+        )
+    accepted = case in ("forward", "rename")
+    assert rendered.content.count(note.value) == int(accepted)
+    assert reads == (["direct"] if accepted and pathway == "recall" else [])
 
 
 @pytest.mark.asyncio

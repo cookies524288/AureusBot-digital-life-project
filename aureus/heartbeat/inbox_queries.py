@@ -11,7 +11,7 @@ from itertools import pairwise
 from pathlib import Path
 from sqlite3 import Connection, Row
 from threading import Lock
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypeGuard
 
 from aureus.common.inbox_message_schema import INCOMING_MESSAGE, USER_VISIBLE_MESSAGE
 from aureus.common.qq_names import normalize_qq_name
@@ -24,6 +24,7 @@ from .perception import (
     Perception,
     TrustLevel,
     VisibilityScope,
+    same_image_source,
 )
 
 if TYPE_CHECKING:
@@ -251,6 +252,20 @@ class InboxImageNote:
     source: Literal["vlm", "emoji_catalog", "voice", "document", "video"]
     value: str
     exact_emoji: bool = False
+
+
+type AttachmentSnapshot = tuple[Perception, MediaReference, InboxImageNote | None]
+
+
+def matches_attachment_snapshot(
+    snapshot: AttachmentSnapshot | None, source: Perception, attachment: MediaReference
+) -> TypeGuard[AttachmentSnapshot]:
+    """Validate a visible attachment before using its pixels or caption."""
+    return (
+        snapshot is not None
+        and snapshot[1] == attachment
+        and same_image_source(snapshot[0], source, allow_renames=True)
+    )
 
 
 def _parse_notes(raw: str) -> dict[str, object]:
@@ -549,7 +564,7 @@ class InboxQueries:
 
     def get_visible_attachment(
         self, conversation: ConversationKey, identifier: int, position: int
-    ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:
+    ) -> AttachmentSnapshot | None:
         """Read the original and note together, including images sent as files."""
         with read_only_connection(self._path) as database:
             row = _find_visible_message(database, conversation, identifier)

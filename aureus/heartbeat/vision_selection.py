@@ -17,8 +17,9 @@ from aureus.timeline import TimelineRecord, VisibilityScope
 from .chat_history import record_route
 from .events import EVENT_MESSAGE
 from .inbox_media import AttachmentReader
+from .inbox_queries import matches_attachment_snapshot
 from .inbox_store import ConversationKey, InboxStore
-from .perception import MediaReference, Perception
+from .perception import MediaReference, Perception, same_image_source
 from .vision_image import prepare_vision_image as prepare_vision_image
 
 logger = logging.getLogger(__name__)
@@ -35,40 +36,6 @@ class SelectedImage:
     attachment: MediaReference
 
 
-def _same_image_source(stored: Perception, expected: Perception) -> bool:
-    """Resolving a forward can replace the preview and append attributed attachments."""
-    if (
-        stored.visibility is not expected.visibility
-        or stored.route != expected.route
-        or stored.sender_id != expected.sender_id
-    ):
-        return False
-    if stored.content == expected.content and stored.attachments == expected.attachments:
-        return True
-    count = len(expected.attachments)
-    if (
-        stored.attachments[:count] != expected.attachments
-        or any(not item.forward_sender for item in stored.attachments[count:])
-        or len(stored.components) != len(expected.components)
-    ):
-        return False
-    resolved = False
-    for before, after in zip(expected.components, stored.components, strict=True):
-        if before == after:
-            continue
-        if (
-            before.kind != "forward"
-            or before.text != "[合并转发] …"
-            or not before.forward_id
-            or after.kind != before.kind
-            or after.position != before.position
-            or after.forward_id != before.forward_id
-        ):
-            return False
-        resolved = True
-    return resolved
-
-
 def visible_images(
     store: InboxStore, key: ConversationKey, selected: Sequence[SelectedImage]
 ) -> tuple[VisionImage, ...]:
@@ -80,12 +47,7 @@ def visible_images(
         except sqlite3.Error:
             logger.warning("视觉原件快照复核失败，已跳过")
             continue
-        if snapshot is not None and (
-            snapshot[0].route,
-            snapshot[0].sender_id,
-            snapshot[0].visibility,
-            snapshot[1],
-        ) == (item.source.route, item.source.sender_id, item.source.visibility, item.attachment):
+        if matches_attachment_snapshot(snapshot, item.source, item.attachment):
             result.append(item.image)
     return tuple(result)
 
@@ -149,7 +111,10 @@ async def select_vision_images(
                 or source.sender_id != record.actor_id
                 or (
                     identifier in current_ids
-                    and (current is None or not _same_image_source(source, current))
+                    and (
+                        current is None
+                        or not same_image_source(source, current, allow_renames=True)
+                    )
                 )
             ):
                 continue
@@ -161,10 +126,10 @@ async def select_vision_images(
                 snapshot = await asyncio.to_thread(
                     store.get_visible_image, key, identifier, position
                 )
-                if snapshot is None or snapshot[:2] != (source, attachment):
+                if not matches_attachment_snapshot(snapshot, source, attachment):
                     continue
                 try:
-                    media = await read(source, attachment)
+                    media = await read(snapshot[0], attachment)
                     if media is None:
                         logger.info("跳过未读取的视觉原件")
                         continue
@@ -191,7 +156,7 @@ async def select_vision_images(
                         VisionImage(payload, kind, record.id, label),
                         identifier,
                         position,
-                        source,
+                        snapshot[0],
                         attachment,
                     )
                 )
