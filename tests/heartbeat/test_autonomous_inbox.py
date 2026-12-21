@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -24,6 +25,7 @@ from aureus.heartbeat.planner_navigation import (
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_directory import ConversationKind, PlatformConversationEntry
 from aureus.identity import Identity
+from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_inbox_attention import Organs, _no_names
@@ -33,7 +35,7 @@ pytestmark = pytest.mark.asyncio
 
 @asynccontextmanager
 async def lobby(
-    tmp_path: Path, *, enabled: bool = True, minutes: int = 1
+    tmp_path: Path, *, enabled: bool = True, minutes: int = 1, patrol: int = 30
 ) -> AsyncIterator[tuple[Heartbeat, InboxStore, Organs, ManualClock, EmergencyStop]]:
     clock = ManualClock(datetime(2026, 11, 23, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
@@ -60,7 +62,7 @@ async def lobby(
             inbox_attention_enabled=enabled,
             unified_lobby_wakeup_enabled=True,
             lobby_idle_wakeup_minutes=minutes,
-            inbox_idle_before_reading_seconds=30,
+            inbox_idle_before_reading_seconds=patrol,
             message_debounce_mode="off",
         ),
         permissions=PermissionChecker(stop),
@@ -300,3 +302,147 @@ async def test_fatigue_during_snapshot_prevents_confirmation(
         assert latest(key, 1) == [message]
         assert heart._platform_inbox is not None and heart._platform_inbox.residence is None
         assert not heart._unanswered and not organs.requests
+
+
+def _schedule_lobby(
+    monkeypatch: pytest.MonkeyPatch, organs: Organs, *, wait: bool = False
+) -> list[str]:
+    tasks: list[str] = []
+
+    async def decide(request: OrganRequest) -> OrganResponse:
+        tasks.append(request.context["task"])
+        action = (
+            ToolCall("wait", "pause", {"seconds": 180})
+            if wait and len(tasks) == 1
+            else ToolCall("stop", "rest", {})
+        )
+        return OrganResponse(request.organ_id, "", tool_calls=(action,))
+
+    monkeypatch.setattr(organs, "call", decide)
+    return tasks
+
+
+async def _lobby_beats(heart: Heartbeat, count: int = 4) -> None:
+    for _ in range(count):
+        await heart.beat()
+        if heart.is_thinking:
+            await heart.wait_for_thought()
+
+
+@pytest.mark.parametrize(("minutes", "patrol"), [(0, 60), (0, 0), (1, 60)])
+async def test_stop_with_same_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, minutes: int, patrol: int
+) -> None:
+    async with lobby(tmp_path, minutes=minutes, patrol=patrol) as (heart, store, organs, clock, _):
+        tasks = _schedule_lobby(monkeypatch, organs)
+        await heart.beat()
+        first = store.add(GROUP)
+        assert first and GROUP.route
+        clock.advance(timedelta(seconds=60))
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"]
+        clock.advance(timedelta(seconds=60))
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"] * (2 if minutes else 1)
+        # Same count and timestamp, different original.
+        store.mark_read([first.id])
+        second = store.add(
+            replace(
+                GROUP,
+                route=replace(GROUP.route, message_id="next"),
+                source_timestamp=int(first.timestamp.timestamp()),
+            )
+        )
+        assert second and second.id != first.id and second.timestamp == first.timestamp
+        clock.advance(timedelta(seconds=60))
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"] * (3 if minutes else 2)
+        assert store.latest_unread(first.conversation, 1) == [second]
+
+
+@pytest.mark.parametrize(("priority", "minutes"), [(False, 1), (False, 0), (True, 1)])
+async def test_wait_outlasts_patrol(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, priority: bool, minutes: int
+) -> None:
+    async with lobby(tmp_path, minutes=minutes, patrol=60) as (heart, store, organs, clock, _):
+        tasks = _schedule_lobby(monkeypatch, organs, wait=True)
+        heart.attach_channel("web", lambda _: None)
+        assert store.add(GROUP)
+        nav = heart._navigation
+        nav.open_lobby("合成等待")
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"] and nav.remaining() == 180
+        clock.advance(timedelta(seconds=60))
+        if priority:
+            assert heart.submit(
+                Perception(
+                    "web", "local", "priority", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+                )
+            )
+            await _lobby_beats(heart, 1)
+            assert tasks == ["lobby", "plan"]
+            return
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"] and nav.remaining() == 120
+        clock.advance(timedelta(seconds=119, microseconds=999999))
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"]
+        clock.advance(timedelta(microseconds=1))
+        await _lobby_beats(heart)
+        assert tasks == ["lobby", "lobby"] and nav.lobby_due is None
+
+
+@pytest.mark.parametrize("size", [0, 120])
+async def test_unchanged_busy_group_does_not_rebuild_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    async with lobby(tmp_path, minutes=0) as (heart, store, organs, clock, _):
+        tasks = _schedule_lobby(monkeypatch, organs)
+        await heart.beat()
+        assert GROUP.route
+        for i in range(size):
+            assert store.add(replace(GROUP, route=replace(GROUP.route, message_id=str(i + 1))))
+        await _lobby_beats(heart)
+        expected = ["lobby"] if size else []
+        assert tasks == expected
+        counts = []
+        for name in (
+            "list_conversations",
+            "list_mention_conversations",
+            "list_unread_conversations",
+        ):
+            probe = Mock(wraps=getattr(store, name))
+            monkeypatch.setattr(store, name, probe)
+            counts.append(probe)
+        for _ in range(10):
+            clock.advance(timedelta(seconds=6))
+            await _lobby_beats(heart, 1)
+        full, mentions, unread = [probe.call_count for probe in counts]
+        assert full == mentions == 0 and unread <= 10 and tasks == expected, (
+            full,
+            mentions,
+            unread,
+            tasks,
+        )
+
+
+async def test_outgoing_and_recall_do_not_refresh_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with lobby(tmp_path, minutes=0, patrol=0) as (heart, store, organs, _, _):
+        tasks = _schedule_lobby(monkeypatch, organs)
+        await heart.beat()
+        first = store.add(GROUP)
+        assert first and GROUP.route
+        second = store.add(replace(GROUP, route=replace(GROUP.route, message_id="second")))
+        assert second
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"]
+        sent = replace(GROUP, sender_id="bot", route=replace(GROUP.route, message_id="sent"))
+        assert store.add_delivered(sent, sender_name="bot")
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"]
+        store.mark_recalled(first.conversation, "second")
+        await _lobby_beats(heart)
+        assert tasks == ["lobby"]
+        assert store.latest_unread(first.conversation, 1) == [first]

@@ -420,7 +420,7 @@ class HeartbeatPlanningConfig(BaseModel):
         int,
         meta_field(
             "大厅自然巡检间隔（分钟）",
-            "空闲一段时间后自然醒来查看大厅，0 表示仅在有未读时巡检。",
+            "空闲后查看大厅。设为 0 时，仅新的未读消息触发常规巡检，不重复查看同一批未读。",
             "heartbeat",
             order=150,
         ),

@@ -9,7 +9,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from aureus.body import EnergyTier
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
 from aureus.heartbeat.pseudo_cli import render_conversation_cli
 
 if TYPE_CHECKING:
@@ -106,15 +106,24 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
     host.set_pseudo_cli_snapshot(screen.with_request_from(current))
 
 
-async def natural_lobby_wakeup(navigation: PlannerNavigation) -> None:
+async def natural_lobby_wakeup(
+    navigation: PlannerNavigation, *, unread: tuple[InboxConversation, ...] | None, patrol: bool
+) -> None:
     """空闲达到配置间隔后自然打开大厅。"""
     host = navigation.host
+    if patrol and unread and not navigation._thought_active():
+        navigation.leave_idle_conversation()
     if (
         navigation.pending_lobby is not None
         or navigation.lobby_due is not None
         or navigation.pending_entry is not None
         or navigation.current is not None
         or navigation._thought_active()
+        or navigation.conversation_wait is not None
+        or host._pending
+        or host._unanswered
+        or host._priority_inbox_pending
+        or host._inbox_followups
     ):
         return
     if (
@@ -132,7 +141,8 @@ async def natural_lobby_wakeup(navigation: PlannerNavigation) -> None:
     now = host._clock.now()
     if navigation.activity_at is None:
         navigation.activity_at = now
-        return
+        if not patrol:
+            return
     minutes = host._config.lobby_idle_wakeup_minutes
     interval = minutes
     if bored and body is not None and minutes > 0:
@@ -147,34 +157,41 @@ async def natural_lobby_wakeup(navigation: PlannerNavigation) -> None:
         and not (bored and body and body.config.boredom_allow_at_night)
     ):
         return
-    if interval > 0 and now - navigation.activity_at < timedelta(minutes=interval):
+    natural = interval > 0 and now - navigation.activity_at >= timedelta(minutes=interval)
+    if not natural and minutes and not patrol:
         return
     if not navigation._can_browse():
         # Do not consume the zero-interval unread fingerprint during fatigue.
-        if minutes > 0:
+        if natural:
             navigation.activity_at = now
             navigation.open_lobby("空闲自然醒来，看看大厅里有没有想做的事。")
         return
-    entries = await navigation.directory.local_entries()
-    unread = frozenset(
-        (key, entry.unread_count, entry.last_timestamp)
-        for key, entry in entries.items()
-        if entry.unread_count
+    inbox = host._platform_inbox
+    if unread is None:
+        unread = (
+            tuple(await asyncio.to_thread(inbox.store.list_unread_conversations)) if inbox else ()
+        )
+    visible = navigation.unread_fingerprint(unread)
+    inbox_due = (
+        bool(visible and patrol)
+        if minutes
+        else any(
+            record_id > navigation._last_natural_unread.get(key, 0)
+            for key, record_id in visible.items()
+        )
     )
-    if minutes == 0:
-        fresh_unread = unread - navigation._last_natural_unread
-        navigation._last_natural_unread = unread
-        if not fresh_unread:
-            return
-        unread = fresh_unread
-    else:
-        navigation._last_natural_unread = unread
+    if not natural and not inbox_due:
+        return
     navigation.activity_at = now
+    if patrol and visible:
+        navigation.open_lobby("空闲巡检收件箱。")
+        await navigation.start(unread=unread)
+        return
     if bored:
         navigation.open_lobby("闲了一阵，去翻翻群消息或看看 QQ 空间动态，有意思再参与。")
         return
     navigation.open_lobby(
         "空闲自然醒来，看看大厅里有没有想聊或想做的事。"
-        if unread
+        if visible
         else "空闲自然醒来，看看大厅里有没有想做的事。"
     )

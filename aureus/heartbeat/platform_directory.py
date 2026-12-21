@@ -143,18 +143,17 @@ class PlatformDirectory:
         )
         if (local := await self._local()) is not None:
             entries[local.key] = local
-        return {
-            key: entry
-            for key, entry in entries.items()
-            if self._allows(key)
-            and (
-                key.kind == "local"
-                or (
-                    (provider := self._platforms.get(key.platform)) is not None
-                    and provider.account_id == key.account_id
-                )
+        return {key: entry for key, entry in entries.items() if self.includes(key)}
+
+    def includes(self, key: ConversationKey) -> bool:
+        """Keep the same account and route checks for summaries and wake-up."""
+        return self._allows(key) and (
+            key.kind == "local"
+            or (
+                (provider := self._platforms.get(key.platform)) is not None
+                and provider.account_id == key.account_id
             )
-        }
+        )
 
     async def list_platform_conversations(
         self, platform: str, *, read_roster: bool = True

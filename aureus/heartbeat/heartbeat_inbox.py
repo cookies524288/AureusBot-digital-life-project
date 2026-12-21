@@ -45,7 +45,7 @@ from aureus.heartbeat.inbox_projection import (
     sender_fields,
 )
 from aureus.heartbeat.inbox_queries import authored_text
-from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation, InboxMessage
 from aureus.heartbeat.maintainer_commands import execute_command, match_command
 from aureus.heartbeat.native_contact import guard_native_contact
 from aureus.heartbeat.perception import (
@@ -140,7 +140,9 @@ def _observe_debounce(self: Heartbeat, message: InboxMessage) -> None:
     )
 
 
-async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
+async def _take_inbox_priority(
+    self: Heartbeat, inbox: InboxAttention
+) -> tuple[InboxConversation, ...]:
     if inbox.residence is not None and not (
         inbox.permits(inbox.residence)
         and self._permissions.check(ACTION_CALL_ORGAN).allowed
@@ -173,6 +175,7 @@ async def _take_inbox_priority(self: Heartbeat, inbox: InboxAttention) -> None:
             if inbox.allows(message.conversation)
         ]
     )
+    return batch.unread
 
 
 def _preempt_background_thought(self: Heartbeat, reason: str) -> bool:
@@ -394,7 +397,7 @@ def _clear_planner_restarts(self: Heartbeat, conversation: ConversationKey | Non
 
 async def _maybe_select_inbox(
     self: Heartbeat, inbox: InboxAttention, *, had_thought: bool, from_boredom: bool = False
-) -> None:
+) -> bool:
     def can_browse() -> bool:
         reading = self._reading
         return (
@@ -408,12 +411,15 @@ async def _maybe_select_inbox(
             and self._permissions.check(ACTION_CALL_ORGAN).allowed
         )
 
+    if self._config.unified_lobby_wakeup_enabled:
+        return inbox.patrol_due(can_browse=can_browse(), from_boredom=from_boredom)
     bound_arrivals = self._bound_arrivals
     candidates = await inbox.browse(can_browse=can_browse(), from_boredom=from_boredom)
     if not candidates or not can_browse() or self._bound_arrivals != bound_arrivals:
-        return
+        return False
     self._navigation.open_lobby("空闲巡检收件箱。")
     await self._navigation.start()
+    return False
 
 
 async def _take_in_perceptions(
