@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Adaptive Planner windows and protected selections | D488, D489 | [Adaptive planning](tasks/adaptive-planner-context.md) |
 | Monitor first read and timestamped working memory | D487 | [Monitor and Planner](tasks/monitor-planner-context.md) |
 | Replyer visual evidence and byte-triggered compression | D485, D486 | [Replyer and image threshold](tasks/qq-replyer-and-image-threshold.md) |
 | Planner thumbnails for unresolved QQ stickers | D484 | [Sticker vision](tasks/qq-planner-stickers.md) |
@@ -508,3 +509,11 @@ Partially supersede D481 for ordinary static inputs. The maintainer wants a file
 ### D487 · Keep selected originals visible in the dispatched Planner context (2026-12-21)
 
 A live focus query can delay the first monitor read and its result can differ from the request. Read the dispatch snapshot independently. Allow one automatic recovery for a transport failure on this read. Preserve R53 redaction and access checks. Include original message times in curated context. Under D454, try recent complete selections within the available space before dropping the whole block. Mark reductions when space allows. Keep the current question and required evidence first. See [acceptance](tasks/monitor-planner-context.md).
+
+### D488 · Adapt Planner budgets to configured model routes (2026-12-21)
+
+Extend D454. A fixed 12,000 target discards useful context on larger models. Default to automatic sizing from the local catalog or the model's explicitly configured total window. Respect output reservation, active route constraints and the operator's target and input limit. Use 12,000 as a soft target for unidentified routes. Preserve explicit older settings. The catalog is an estimate and never requires a remote lookup. See [adaptive planning](tasks/adaptive-planner-context.md).
+
+### D489 · Preserve the rolling summary and recent originals (2026-12-21)
+
+Supersede D487's best-effort retention for the rolling summary and working_memory_retain most recent selections. A synthetic 20-message case lost the summary and 12 rows under the former policy. Protect this material alongside essential input, use marked accessible fragments under a hard limit and fail explicitly if it cannot fit. Start idle compaction on capacity or selected text pressure, always retaining recent originals. Carry long source material through bounded summary calls without truncation. Additional background calls and larger inputs can increase usage. See [acceptance](tasks/adaptive-planner-context.md).
