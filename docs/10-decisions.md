@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Monitor first read and timestamped working memory | D487 | [Monitor and Planner](tasks/monitor-planner-context.md) |
 | Replyer visual evidence and byte-triggered compression | D485, D486 | [Replyer and image threshold](tasks/qq-replyer-and-image-threshold.md) |
 | Planner thumbnails for unresolved QQ stickers | D484 | [Sticker vision](tasks/qq-planner-stickers.md) |
 | Sticker scenes, migration and matching | D483 | [Incoming QQ stickers](tasks/qq-sticker-scenes.md) |
@@ -503,3 +504,7 @@ Supersede D484's Replyer exclusion. A visual Replyer previously received no unre
 ### D486 · Trigger ordinary image compression by encoded size (2026-12-21)
 
 Partially supersede D481 for ordinary static inputs. The maintainer wants a file-size threshold so a small encoded screenshot can retain fine text. Compare original bytes before base64 encoding against vision.image_compression_threshold_mb (default 1.5 × 1024 × 1024 bytes). Resize only above that threshold, using vision.image_max_side as the post-trigger target. Zero triggers preparation on every valid input. Preserve decode limits, original storage, exact matching and GIF and sticker preparation. Use the same threshold for both direct routes, background image descriptions including files, and ordinary image embeddings. Larger pixel dimensions may increase model input charges. See [acceptance](tasks/qq-replyer-and-image-threshold.md).
+
+### D487 · Keep selected originals visible in the dispatched Planner context (2026-12-21)
+
+A live focus query can delay the first monitor read and its result can differ from the request. Read the dispatch snapshot independently. Allow one automatic recovery for a transport failure on this read. Preserve R53 redaction and access checks. Include original message times in curated context. Under D454, try recent complete selections within the available space before dropping the whole block. Mark reductions when space allows. Keep the current question and required evidence first. See [acceptance](tasks/monitor-planner-context.md).
