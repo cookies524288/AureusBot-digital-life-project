@@ -1,6 +1,6 @@
 # Phase 3 repair · QQ withdrawals and working memory
 
-Status: D77 and offline acceptance passed at `36069323`. Maintainer observation pending.
+Status: Maintainer acceptance passed. D77 and 2,425 offline checks passed at `36069323`.
 
 Design: D490, D433, D443, D456. Read [handoff](../handoff.md), [handbook](../handbook/README.md), [Phase 3](../08-roadmap.md), [R47](R47.md), [adaptive planning](adaptive-planner-context.md) and [QQ regressions](qq-regression-audit.md).
 
