@@ -10,19 +10,19 @@ The maintainer approved D474–D478. Implementation started from 0726579de. Acce
 
 | ID | Priority | Risk | Accountable task | Joint checks | Disposition |
 |---|---|---|---|---|---|
-| [CS01](cross-system-audit.md#cs01) | P1 | One outcome can exceed the mood limit | [R69](tasks/R69.md) | J01, J02, J04 | Pending |
-| [CS02](cross-system-audit.md#cs02) | P1 | The current owner can lose priority at handoff | [R70](tasks/R70.md) | J05, J06 | Pending |
-| [CS03](cross-system-audit.md#cs03) | P1 | A successful wait can look like another rejection | [R71](tasks/R71.md) | J08 | Pending |
-| [CS04](cross-system-audit.md#cs04) | P1 | Mixed speakers can lose personal facts | [R72](tasks/R72.md) | J09 | Pending |
-| [CS05](cross-system-audit.md#cs05) | P1 | Trimmed material can remain a draft dependency | [R73](tasks/R73.md) | J12, J13 | Pending |
-| [CS06](cross-system-audit.md#cs06) | P2 | Two feedback categories can amplify a single continuation | [R69](tasks/R69.md) | J03, J04 | Pending |
+| [CS01](cross-system-audit.md#cs01) | P1 | One outcome can exceed the mood limit | [R69](tasks/R69.md) | J01, J02, J04 | Fixed |
+| [CS02](cross-system-audit.md#cs02) | P1 | The current owner can lose priority at handoff | [R70](tasks/R70.md) | J05, J06 | Fixed |
+| [CS03](cross-system-audit.md#cs03) | P1 | A successful wait can look like another rejection | [R71](tasks/R71.md) | J08 | Fixed |
+| [CS04](cross-system-audit.md#cs04) | P1 | Mixed speakers can lose personal facts | [R72](tasks/R72.md) | J09 | Fixed |
+| [CS05](cross-system-audit.md#cs05) | P1 | Trimmed material can remain a draft dependency | [R73](tasks/R73.md) | J12, J13 | Fixed |
+| [CS06](cross-system-audit.md#cs06) | P2 | Two feedback categories can amplify a single continuation | [R69](tasks/R69.md) | J03, J04 | Fixed |
 | [CS07](cross-system-audit.md#cs07) | P2 | Two schedules can reconsider unchanged work | [R77](tasks/R77.md) | J16, J17 | Pending |
 | [CS08](cross-system-audit.md#cs08) | P2 | Empty explicit recall can hide usable automatic evidence | [R74](tasks/R74.md) | J10 | Pending |
 | [CS09](cross-system-audit.md#cs09) | P2 | Recall limits apply to different slices | [R74](tasks/R74.md) | J11 | Pending |
-| [CS10](cross-system-audit.md#cs10) | P2 | A stale persona can drive automatic curation | [R75](tasks/R75.md) | J14 | Pending |
+| [CS10](cross-system-audit.md#cs10) | P2 | A stale persona can drive automatic curation | [R75](tasks/R75.md) | J14 | Fixed |
 | [CS11](cross-system-audit.md#cs11) | P2 | A closed social topic can survive async work | [R76](tasks/R76.md) | J15 | Pending |
-| [CS12](cross-system-audit.md#cs12) | P2 | Scoped curiosity can be selected but never closed | [R78](tasks/R78.md) | J18 | Pending |
-| [CS13](cross-system-audit.md#cs13) | P2 | A callback can start during foreground debounce | [R70](tasks/R70.md) | J07 | Pending |
+| [CS12](cross-system-audit.md#cs12) | P2 | Scoped curiosity can be selected but never closed | [R78](tasks/R78.md) | J18 | Fixed |
+| [CS13](cross-system-audit.md#cs13) | P2 | A callback can start during foreground debounce | [R70](tasks/R70.md) | J07 | Fixed |
 
 ## Task register
 
@@ -30,16 +30,16 @@ The prerequisite column gives the proposed integration order for shared paths. A
 
 | Task | Responsibility | Decisions from round 6 | Prerequisites | Coverage | Status | Review |
 |---|---|---|---|---|---|---|
-| [R69](tasks/R69.md) | Feedback attribution and mood limits | — | Independent | J01, J02, J03, J04 | Planned | Pending |
-| [R70](tasks/R70.md) | Owner priority and callback admission | — | Independent | J05, J06, J07 | Planned | Pending |
-| [R71](tasks/R71.md) | Wait accounting and explicit reminders | D477 | R70 | J08, J21 | Planned | Pending |
-| [R72](tasks/R72.md) | Speaker-specific natural recall | — | Independent | J09 | Planned | Pending |
-| [R73](tasks/R73.md) | Recall dependencies at dispatch | — | R72 | J12, J13 | Planned | Pending |
+| [R69](tasks/R69.md) | Feedback attribution and mood limits | — | Independent | J01, J02, J03, J04 | Integrated | [D77](tasks/R69.md#acceptance-review) · `b3dae4d49` |
+| [R70](tasks/R70.md) | Owner priority and callback admission | — | Independent | J05, J06, J07 | Integrated | [D77](tasks/R70.md#acceptance-review) · `b8241ff4c` |
+| [R71](tasks/R71.md) | Wait accounting and explicit reminders | D477 | R70 | J08, J21 | Integrated | [D77](tasks/R71.md#acceptance-review) · `94c1c3938` |
+| [R72](tasks/R72.md) | Speaker-specific natural recall | — | Independent | J09 | Integrated | [D77](tasks/R72.md#acceptance-review) · `b23788575` |
+| [R73](tasks/R73.md) | Recall dependencies at dispatch | — | R72 | J12, J13 | Integrated | [D77](tasks/R73.md#acceptance-review) · `b4bf9d831` |
 | [R74](tasks/R74.md) | Explicit and automatic recall composition | — | R73 | J10, J11 | Planned | Pending |
-| [R75](tasks/R75.md) | Persona freshness at expression mutation | — | Independent | J14 | Planned | Pending |
+| [R75](tasks/R75.md) | Persona freshness at expression mutation | — | Independent | J14 | Integrated | [D77](tasks/R75.md#acceptance-review) · `d259c33fc` |
 | [R76](tasks/R76.md) | Social topic validity across asynchronous handoffs | — | R70, R73, R74 | J15 | Planned | Pending |
 | [R77](tasks/R77.md) | Unified lobby timing and real motives | D478 | R70, R71, R76, R78 | J16, J17, J22 | Planned | Pending |
-| [R78](tasks/R78.md) | Scope-safe curiosity exploration | — | Independent | J18 | Planned | Pending |
+| [R78](tasks/R78.md) | Scope-safe curiosity exploration | — | Independent | J18 | Integrated | [D77](tasks/R78.md#acceptance-review) · `53b788cbe` |
 | [R79](tasks/R79.md) | Participation, energy and directional surprise | D474–D476 | R69, R70, R71 | J19, J23, J24 | Planned | Pending |
 
 ## Integration order
@@ -70,27 +70,27 @@ Each row is a future scenario. The owner must record a baseline, a candidate res
 
 | ID | Owner | Scope | Trigger | Expected behavior and control | Evidence |
 |---|---|---|---|---|---|
-| J01 | [R69](tasks/R69.md) | CS01 | Freeze stress at zero and apply one 0.5 expectation miss at −0.09. | One bounded −0.20 change yields −0.29. Check a smaller miss below the cap and two unrelated simultaneous misses separately. | Pending |
-| J02 | [R69](tasks/R69.md) | CS01 | Disable hurt before a new miss, then toggle after a recorded miss. | Only the new stimulus is blocked. Direct feedback remains and prior mood continues to decay. | Pending |
-| J03 | [R69](tasks/R69.md) | CS06 | Deliver one unsolicited timed continuation in two parts with initiative on. Answer inside both windows, then repeat with a later answer and with no answer. | One sent allowance and one settlement per category. Identify the same response once for affect. Preserve different deadlines and record separate late evidence. | Pending |
-| J04 | [R69](tasks/R69.md) | CS01/06 | Restart before settlement, after the first receipt and inside the caution band. Include partial failure and legacy records. | Replay matches uninterrupted mood, caution, source visibility and allowance for known history. Never infer an unknown legacy crossing. | Pending |
-| J05 | [R70](tasks/R70.md) | CS02 | Keep A resident with verified owner input. Send an ordinary mention in B during a split delivery. | Finish the protected delivery boundary. A gets its opportunity before B. Repeat with withdrawn, expired or unverified A and allow B. | Pending |
-| J06 | [R70](tasks/R70.md) | CS02 | Repeat B and C mentions through debounce, cursor changes and bounded overflow. | No fresh owner input is lost. After owner service rotate other eligible rooms. Assert batch bounds and no compulsory speech. | Pending |
-| J07 | [R70](tasks/R70.md) | CS13 | Queue a ready callback during debounce or Web wait. Inject input again during callback preparation. | Foreground keeps its slot and wait. Callback remains eligible exactly once after release. Already started work follows existing cancellation rules. | Pending |
-| J08 | [R71](tasks/R71.md) | CS03 | At high conflict register a wait, revisit its anchor, then supply a genuinely new message. | Waiting adds zero declines. A terminal refusal counts once. Only a distinct eligible input can trigger the existing anti-ignore behavior. | Pending |
-| J09 | [R72](tasks/R72.md) | CS04 | Mix two verified speakers with conflicting first-person facts. Select the earlier one with explicit tools disabled. | The Planner can associate only the correct fact with that candidate. Reverse order and use unknown identity. Enforce the common cap and no automatic Replyer facts. | Pending |
+| J01 | [R69](tasks/R69.md) | CS01 | Freeze stress at zero and apply one 0.5 expectation miss at −0.09. | One bounded −0.20 change yields −0.29. Check a smaller miss below the cap and two unrelated simultaneous misses separately. | [Evidence](tasks/R69.md#self-check) · `b3dae4d49` |
+| J02 | [R69](tasks/R69.md) | CS01 | Disable hurt before a new miss, then toggle after a recorded miss. | Only the new stimulus is blocked. Direct feedback remains and prior mood continues to decay. | [Evidence](tasks/R69.md#self-check) · `b3dae4d49` |
+| J03 | [R69](tasks/R69.md) | CS06 | Deliver one unsolicited timed continuation in two parts with initiative on. Answer inside both windows, then repeat with a later answer and with no answer. | One sent allowance and one settlement per category. Identify the same response once for affect. Preserve different deadlines and record separate late evidence. | [Evidence](tasks/R69.md#self-check) · `b3dae4d49` |
+| J04 | [R69](tasks/R69.md) | CS01/06 | Restart before settlement, after the first receipt and inside the caution band. Include partial failure and legacy records. | Replay matches uninterrupted mood, caution, source visibility and allowance for known history. Never infer an unknown legacy crossing. | [Evidence](tasks/R69.md#self-check) · `b3dae4d49` |
+| J05 | [R70](tasks/R70.md) | CS02 | Keep A resident with verified owner input. Send an ordinary mention in B during a split delivery. | Finish the protected delivery boundary. A gets its opportunity before B. Repeat with withdrawn, expired or unverified A and allow B. | [Evidence](tasks/R70.md#self-check) · `b8241ff4c` |
+| J06 | [R70](tasks/R70.md) | CS02 | Repeat B and C mentions through debounce, cursor changes and bounded overflow. | No fresh owner input is lost. After owner service rotate other eligible rooms. Assert batch bounds and no compulsory speech. | [Evidence](tasks/R70.md#self-check) · `b8241ff4c` |
+| J07 | [R70](tasks/R70.md) | CS13 | Queue a ready callback during debounce or Web wait. Inject input again during callback preparation. | Foreground keeps its slot and wait. Callback remains eligible exactly once after release. Already started work follows existing cancellation rules. | [Evidence](tasks/R70.md#self-check) · `b8241ff4c` |
+| J08 | [R71](tasks/R71.md) | CS03 | At high conflict register a wait, revisit its anchor, then supply a genuinely new message. | Waiting adds zero declines. A terminal refusal counts once. Only a distinct eligible input can trigger the existing anti-ignore behavior. | [Evidence](tasks/R71.md#self-check) · `94c1c3938` |
+| J09 | [R72](tasks/R72.md) | CS04 | Mix two verified speakers with conflicting first-person facts. Select the earlier one with explicit tools disabled. | The Planner can associate only the correct fact with that candidate. Reverse order and use unknown identity. Enforce the common cap and no automatic Replyer facts. | [Evidence](tasks/R72.md#self-check) · `b23788575` |
 | J10 | [R74](tasks/R74.md) | CS08 | Supply a valid automatic memory and an explicit zero-hit query. Repeat with overlap, withdrawal, denial and transport error. | Eligible automatic context survives a genuine empty search. Duplicates appear once. Invalidations, denials and errors remain distinct. | Pending |
 | J11 | [R74](tasks/R74.md) | CS09 | Use two tool rounds with complete entries spanning 900 characters. Try 100, 4000 and 20000 with loose and tight token budgets. | One explicit limit across rounds per context. No hidden 900 ceiling on explicit hits. Automatic input keeps its separate cap. D454 holds throughout. | Pending |
-| J12 | [R73](tasks/R73.md) | CS05 | Force removal of the only recalled brief before first dispatch. Withdraw its source while planning. | No cancellation or use credit solely for that source. Keep a separate retained source as a positive control. | Pending |
-| J13 | [R73](tasks/R73.md) | CS05 | Deliver a brief in round one, trim it from round two, then withdraw before adoption and again after adoption in separate runs. | Pre-adoption invalidation stops dependent work. D443 protects adopted delivery. D433 clearing still cancels unsent parts. | Pending |
-| J14 | [R75](tasks/R75.md) | CS10 | Hold the judge response, edit each persona layer separately, then release. Compare unchanged, report and exact modes. | Stale judgments cannot mutate expressions. Fresh authorized application works. Preserve manual edits, protection and audit history. | Pending |
+| J12 | [R73](tasks/R73.md) | CS05 | Force removal of the only recalled brief before first dispatch. Withdraw its source while planning. | No cancellation or use credit solely for that source. Keep a separate retained source as a positive control. | [Evidence](tasks/R73.md#self-check) · `b4bf9d831` |
+| J13 | [R73](tasks/R73.md) | CS05 | Deliver a brief in round one, trim it from round two, then withdraw before adoption and again after adoption in separate runs. | Pre-adoption invalidation stops dependent work. D443 protects adopted delivery. D433 clearing still cancels unsent parts. | [Evidence](tasks/R73.md#self-check) · `b4bf9d831` |
+| J14 | [R75](tasks/R75.md) | CS10 | Hold the judge response, edit each persona layer separately, then release. Compare unchanged, report and exact modes. | Stale judgments cannot mutate expressions. Fresh authorized application works. Preserve manual edits, protection and audit history. | [Evidence](tasks/R75.md#self-check) · `d259c33fc` |
 | J15 | [R76](tasks/R76.md) | CS11 | Close a selected topic during delegation, callback preparation and a legacy proposal. Repeat with an unrelated closure. | Stale topic content cannot reach adoption. Drop a sole obsolete motive. Independent current tasks and valid adopted delivery survive. | Pending |
 | J16 | [R77](tasks/R77.md) | CS07 | Stop with unread material and advance through both patrol and natural clocks, including zero interval. Change the unread set once. | No repeated paid decision solely for unchanged input in the fresh-only mode. A new eligible reason gets one opportunity. Preserve positive interval semantics. | Pending |
 | J17 | [R77](tasks/R77.md) | CS07 | Choose a 180-second lobby wait, patrol after 60 seconds and supply verified priority input in a separate run. | Routine work leaves the wait intact. Its deadline wakes once. Real priority input retains the existing fast path. | Pending |
-| J18 | [R78](tasks/R78.md) | CS12 | Offer scoped and unscoped curiosity, then change eligibility during selection. Exercise FOUND, BORING and NO_RESULTS. | Rejected candidates spend no search or allowance. Each eligible terminal outcome closes exactly its own unscoped item once. | Pending |
+| J18 | [R78](tasks/R78.md) | CS12 | Offer scoped and unscoped curiosity, then change eligibility during selection. Exercise FOUND, BORING and NO_RESULTS. | Rejected candidates spend no search or allowance. Each eligible terminal outcome closes exactly its own unscoped item once. | [Evidence](tasks/R78.md#self-check) · `53b788cbe` |
 | J19 | [R79](tasks/R79.md) | D474 | Burst unread group chatter, read once and reread, then add verified contact and confirmed reciprocal turns. | No passive high flow or duration refresh from duplicates. Real engagement can reach high flow. Failed sends and extra segments supply no extra credit. | Pending |
-| J20 | Integration | O1 | Hold background permits with fakes at a tight limit and the default, then enqueue a foreground request. | Record admission order, queue duration and progress after release against an idle control. Report evidence separately. No threshold or scheduler change is assumed. | Pending |
-| J21 | [R71](tasks/R71.md) | D477 | Compare a due authorized reminder, automatic wait and follow-up under high fatigue. Repeat with revoked permission, silence and missing target. | One normal judgment opportunity for the valid reminder. No forced output, duplicate recheck or leaked window. Existing automatic rules remain. | Pending |
+| J20 | Integration | O1 | Hold background permits with fakes at a tight limit and the default, then enqueue a foreground request. | Record admission order, queue duration and progress after release against an idle control. Report evidence separately. No threshold or scheduler change is assumed. | [Measured](#background-observations) |
+| J21 | [R71](tasks/R71.md) | D477 | Compare a due authorized reminder, automatic wait and follow-up under high fatigue. Repeat with revoked permission, silence and missing target. | One normal judgment opportunity for the valid reminder. No forced output, duplicate recheck or leaked window. Existing automatic rules remain. | [Evidence](tasks/R71.md#self-check) · `94c1c3938` |
 | J22 | [R77](tasks/R77.md) | D478 | Offer each motive alone and all together before the next patrol. Stop, wait, enter, withdraw a source, then repeat with a gate closed. | At most one eligible lobby decision per opportunity. No direct send or repeated unchanged offer per beat. Recheck before adoption and account once on first receipt. | Pending |
 | J23 | [R79](tasks/R79.md) | D475 | Replay identical interactions at high and low fatigue. Toggle fatigue at fixed time after six minutes. | Equal gain and decay. Recovery alone causes no jump. Tired expression stays restrained. Real negative cooling remains. | Pending |
 | J24 | [R79](tasks/R79.md) | D476 | Compare equal positive and negative gaps, unknown legacy events, concurrent opposing signs and a replay. | Same salience at equal magnitude. Adverse events add no cheer. Keep threshold and switches. Surprise adds no direct mood or durable caution. | Pending |
