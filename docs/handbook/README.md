@@ -6,6 +6,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 |---|---|---|
 | Check wait and reminder decisions | [Rechecks](behavior.md#incoming-messages-and-delivery) · [Inbox](../../aureus/heartbeat/heartbeat_inbox.py) | `release_after_recheck`, `recheck_window_generation`, `is_timed_recheck` |
 | Compare foreground work and callbacks | [Priority](behavior.md#incoming-messages-and-delivery) · [Callbacks](../../aureus/heartbeat/subagent_callbacks.py) | `_resident_precedes`, `foreground_busy`, `window_generation` |
+| Verify curiosity eligibility and completion | [Regulation](behavior.md#behavioral-regulation) · [Open loops](../../aureus/agenda/open_loops.py) | `OpenLoop.explorable`, `current_curiosity`, `settle_exploration`, `oldest_unshared` |
 | Trace packed prompt dependencies | [Planner material](../../aureus/heartbeat/packed_recall.py) · [Delivery](behavior.md#incoming-messages-and-delivery) | `PlannerMaterial.select`, `PackedRecall.commit`, `planner_dispatched` |
 | Review expression eligibility | [Maintenance](backend.md#state-and-source-records) · [Reports](frontend.md#pages-and-routing) | `LanguageCuration`, `persona_lock`, `stale_review` |
 | Trace mixed-speaker recall | [Speaker queries](../../aureus/heartbeat/speaker_recall.py) · [Recall](behavior.md#incoming-messages-and-delivery) | `MemoryHit.candidate_speaker`, `current_personal_hits`, `account_bindings` |
