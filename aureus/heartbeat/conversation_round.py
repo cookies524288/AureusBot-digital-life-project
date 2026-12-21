@@ -673,6 +673,8 @@ class _RoundTrace:
     forced_by_must_reply: bool = False
     navigation_recheck: bool = False
     planner_dispatched: bool = False
+    lobby_offer: LobbyMotive | None = field(default=None, repr=False)
+    lobby_window: int | None = None
     lobby_motive: LobbyMotive | None = field(default=None, repr=False)
 
     @property

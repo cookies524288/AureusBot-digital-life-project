@@ -10,7 +10,6 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from aureus.feedback.store import (
-    PROACTIVE_THREAD_FOLLOWUP,
     SELF_TALK_CONTINUATION,
     STICKER_FOLLOWUP,
 )
@@ -31,7 +30,6 @@ from aureus.heartbeat.emoji_followups import (
 )
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
-    EVENT_PROACTIVE_SHARED,
     EVENT_REPLY_REFERENCE,
 )
 from aureus.heartbeat.heartbeat_flow import expression
@@ -41,6 +39,7 @@ from aureus.heartbeat.heartbeat_routing import (
 )
 from aureus.heartbeat.heartbeat_social import NOTICE_SENDER
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.initiative_receipts import note_motive_delivery
 from aureus.heartbeat.perception import (
     MessageKind,
     OutgoingMessage,
@@ -78,12 +77,9 @@ from aureus.safety import (
 from aureus.timeline import (
     ActorType,
     TimelineRecord,
-    VisibilityScope,
 )
 
 if TYPE_CHECKING:
-    from aureus.heartbeat.conversation_round import _InitiativeJob
-    from aureus.heartbeat.lobby_motives import LobbyMotive
     from aureus.heartbeat.main_loop import Heartbeat
 
 logger = logging.getLogger(__name__)
@@ -743,58 +739,6 @@ async def _record_reply_reference(
         visibility=target.visibility,
         metadata=metadata,
     )
-
-
-def note_motive_delivery(
-    self: Heartbeat,
-    motive: _InitiativeJob | LobbyMotive,
-    destination: Perception,
-    record: TimelineRecord,
-    stamp: DeliveryStamp,
-) -> None:
-    """Settle selected sources once, using the first confirmed text's delivery time."""
-    if motive.finding_id is not None or motive.reflection_id is not None:
-
-        async def mark_shared() -> None:
-            if motive.finding_id is not None:
-                await asyncio.to_thread(
-                    self._exploration.mark_shared,
-                    motive.finding_id,
-                    record.id,
-                    stamp.at,
-                )
-                await self._open_loop_runtime.shared_finding(self, motive.finding_id)
-            await self._timeline.async_append(
-                EVENT_PROACTIVE_SHARED,
-                "已主动分享一条近况。",
-                ActorType.ME,
-                visibility=VisibilityScope.PRIVATE,
-                metadata={
-                    "message_id": record.id,
-                    "finding_id": motive.finding_id,
-                    "reflection_id": motive.reflection_id,
-                },
-            )
-
-        self._defer_record(mark_shared)
-    feedback = self._dialogue_feedback
-    if motive.followup_threads and feedback is not None:
-        route = destination.route
-
-        async def note_followup() -> None:
-            await feedback.delivered(
-                PROACTIVE_THREAD_FOLLOWUP,
-                stamp=stamp,
-                channel=destination.channel,
-                account_id=route.account_id if route else None,
-                recipient=route.recipient_id if route else None,
-                conversation_kind=route.kind if route else None,
-                temporary_group_id=route.temporary_group_id if route else None,
-                person_account=destination.sender_id,
-                visibility=destination.visibility,
-            )
-
-        self._defer_record(note_followup)
 
 
 async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _ThoughtOutcome) -> None:

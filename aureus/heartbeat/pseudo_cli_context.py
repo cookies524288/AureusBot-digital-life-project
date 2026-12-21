@@ -43,7 +43,9 @@ class DispatchRecorder:
         """Prevent a late result from restoring cleared text."""
         self._retired = self._issued
 
-    def prepare(self, request: OrganRequest) -> Callable[[DispatchStatus], None] | None:
+    def prepare(
+        self, request: OrganRequest, *, private_offer: bool = False
+    ) -> Callable[[DispatchStatus], None] | None:
         """Freeze the original view and return a completion callback."""
         host = self._host
         page = host.pseudo_cli_snapshot()
@@ -57,7 +59,11 @@ class DispatchRecorder:
         source = " / ".join(page.layers) or page.title_bar
         if page.mode == "in_conversation":
             source += f" · 第 {page.page_index + 1} 页"
-        text = model_context_text(request, host._prompts)
+        text = (
+            "本轮包含私聊素材，省略请求正文。"
+            if private_offer
+            else model_context_text(request, host._prompts)
+        )
 
         def publish(status: DispatchStatus) -> None:
             current = host.pseudo_cli_snapshot()
