@@ -732,6 +732,17 @@ class PlannerNavigation:
             return False
         return social_scope(thought.replying_to[-1].perception) == self._current.key
 
+    async def release_after_recheck(self, key: ConversationKey, generation: int) -> None:
+        """Keep the same window for a pending wait or followup, including after a reminder."""
+        chat = self.host._conversation.chat_plugins
+        if (
+            chat
+            and chat.has_timed_items()
+            and await asyncio.to_thread(chat.has_pending_recheck, key)
+        ):
+            return
+        self.leave_idle_conversation(key=key, window_generation=generation)
+
     def leave_idle_conversation(
         self,
         *,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 from aureus.attention import (
@@ -137,8 +138,20 @@ async def _take_and_collect(self: Heartbeat, expected: _Thought) -> None:
 
 
 async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
+    trace = thought.round_trace
+    timed = trace.timed_chat if trace else None
+    release_recheck = (
+        partial(
+            self._navigation.release_after_recheck, timed.target, trace.recheck_window_generation
+        )
+        if timed and trace and trace.recheck_window_generation is not None
+        else None
+    )
+
     def rest_navigation() -> None:
-        if thought.navigation_opened:
+        if release_recheck:
+            self._defer_record(release_recheck)
+        elif thought.navigation_opened:
             self._navigation.rest()
         else:
             self._navigation.leave_idle_conversation()
@@ -385,12 +398,11 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         self._clear_planner_restarts(target_key)
         self._record_interrupted_round(thought, "会话已失去阅读权限，未投递。")
         return
-    trace, retention = thought.round_trace, self.history_retention
+    retention = self.history_retention
     if trace and not self._chat_round_current(trace, selected):
         rest_navigation()
         self._record_interrupted_round(thought, "回看已被新来信替代或叮嘱已失效，不投递。")
         return
-    timed = trace.timed_chat if trace else None
     unsolicited = (
         _is_proactive_entry(selected.record)
         or bool(timed and timed.unsolicited)
@@ -460,18 +472,20 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             if self._hormones is not None and outcome.effects and outcome.effects.may_cold_shoulder:
                 self._hormones.note_decline(person_id, self._clock.now())
             await self._record_declined(thought, outcome.plan, outcome.effects)
-        self._navigation.leave_idle_conversation()
         return
     if outcome.response is None and outcome.emoji is None and outcome.qq_action is None:
         rest_navigation()
-        if outcome.notice and not callback and not unsolicited:
+        if (
+            outcome.notice
+            and not callback
+            and not unsolicited
+            and not (timed and timed.kind == "reminder")
+        ):
             self._deliver(target, outcome.notice, MessageKind.NOTICE)
-        self._navigation.leave_idle_conversation()
         return
     segments = outcome.reply_segments
     if not valid_reply_parts(segments, outcome.emoji, outcome.qq_action):
         rest_navigation()
-        self._navigation.leave_idle_conversation()
         return
     reply_permission = self._permissions.check(ACTION_REPLY_TO_USER)
     if not reply_permission.allowed:
@@ -479,13 +493,17 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         # 器官已经返回了，但此刻不允许说话：这句话不进时间线（它没有说出口）。
         logger.warning("回复被权限检查拦下：%s", reply_permission.reason)
         await self._record_round_delivery_block(thought, "回复权限检查未通过，未投递。")
-        if not callback and not entered and not unsolicited:
+        if (
+            not callback
+            and not entered
+            and not unsolicited
+            and not (timed and timed.kind == "reminder")
+        ):
             self._deliver(
                 target,
                 f"{reply_permission.reason}。这条消息已经记下，没有回复。",
                 MessageKind.NOTICE,
             )
-        self._navigation.leave_idle_conversation()
         return
     permit = None
     uncleared = self._reply_outbox.until_clear(target)
@@ -496,7 +514,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         if permit is None:
             rest_navigation()
             await self._record_round_delivery_block(thought, "主动联系条件未满足，未投递。")
-            self._navigation.leave_idle_conversation()
             return
     await self._focus_memory.record_rule_items(
         (selected.record,),
@@ -719,7 +736,11 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             )
 
     def release_idle_after_receipt() -> None:
-        if not (recheck_planned or recheck_enqueued or continuation):
+        if recheck_planned or recheck_enqueued or continuation:
+            return
+        if release_recheck:
+            self._defer_record(release_recheck)
+        else:
             self._navigation.leave_idle_conversation(
                 key=target_scope, window_generation=window_generation
             )
