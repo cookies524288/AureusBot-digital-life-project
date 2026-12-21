@@ -39,8 +39,8 @@ def _make_animated_image(
     frames: int = 4,
     duration: int | list[int] = 60,
     loop: int | None = 0,
+    colors: tuple[str, ...] = ("red", "green", "blue", "yellow"),
 ) -> bytes:
-    colors = ["red", "green", "blue", "yellow"]
     imgs = [Image.new("RGBA", size, colors[i % len(colors)]) for i in range(frames)]
     kwargs: dict[str, Any] = {
         "format": fmt,

@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from collections.abc import Callable
 from datetime import timedelta
 from io import BytesIO
@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageSequence
 from websockets.asyncio.server import ServerConnection
 
+from aureus.channels.gif_normalize import MAX_QQ_GIF_BYTES, MAX_QQ_GIF_FRAMES, MIN_QQ_GIF_FRAME_MS
 from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
 from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_PLANNING_INTERRUPTED
@@ -28,6 +29,7 @@ from aureus.heartbeat.pseudo_cli import ViewportPage, sync_viewport_page
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType
 from tests.channels import test_qq_behavior_replay as scenarios
+from tests.channels.test_gif_normalize import _make_animated_image
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
 from tests.prompt_assertions import dialogue_text
@@ -799,6 +801,48 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
             assert not peer.writes and not replay.records("reply_delivered")
             assert detail
         assert catalog.browse("", 0, 10)[0].use_count == int(status == "approved")
+
+
+@pytest.mark.parametrize("tool", ["qq_resend_image", "qq_send_asset"])
+async def test_alternating_gif_reaches_qq_with_motion_and_timing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, tool: str
+) -> None:
+    media = _make_animated_image(
+        "GIF", size=(16, 16), frames=240, duration=50, colors=("red", "blue")
+    )
+    async with open_replay(tmp_path, monkeypatch, ManualClock(START)) as replay:
+        if tool == "qq_resend_image":
+            peer.media["clip"] = media
+            segment = {"type": "image", "data": {"file": "clip"}}
+            await replay.receive(event(7450, SENDER, "", group=GROUP, message=[segment]))
+            await replay.step()
+            arguments: dict[str, Any] = {"target_record_id": replay.incoming("7450").id}
+        else:
+            root = replay.core.paths.chat_assets_dir / str(ACCOUNT) / "group" / str(GROUP)
+            root.mkdir(parents=True)
+            root.joinpath("clip.gif").write_bytes(media)
+            arguments = {"name": "clip.gif"}
+        await replay.receive(event(7451, SENDER, "请发送这张动图", group=GROUP))
+        assert (
+            await native_step(replay, tool, "completed", **arguments)
+            == "QQ 已确认动作，消息号 -6001。"
+        )
+        [(method, params)] = peer.writes
+        [outbound] = params["message"]
+        assert method == "send_msg" and outbound["type"] == "image"
+        encoded = outbound["data"]["file"]
+        assert encoded.startswith("base64://")
+        data = b64decode(encoded.removeprefix("base64://"), validate=True)
+        assert len(data) <= MAX_QQ_GIF_BYTES
+        with Image.open(BytesIO(data)) as image:
+            assert image.format == "GIF" and image.info["loop"] == 0
+            assert 2 <= getattr(image, "n_frames", 1) <= MAX_QQ_GIF_FRAMES
+            colors, delays = [], []
+            for frame in ImageSequence.Iterator(image):
+                colors.append(frame.convert("RGB").getpixel((0, 0)))
+                delays.append(frame.info["duration"])
+            assert set(colors) == {(255, 0, 0), (0, 0, 255)}
+            assert min(delays) >= MIN_QQ_GIF_FRAME_MS and sum(delays) == 240 * 50
 
 
 @pytest.mark.parametrize("number,forged", [(2, False), (3, False), (1, True)])

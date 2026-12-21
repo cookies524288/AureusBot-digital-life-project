@@ -38,6 +38,7 @@ from aureus.memory import LanguageKind, LanguageStore
 from aureus.organs import FakePlanner, KeyResolver, OrganBus, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 from aureus.web import PasswordStore
+from tests.channels.test_gif_normalize import _make_animated_image
 from tests.prompt_assertions import dialogue_text
 from tests.test_language_runtime import LanguageOrgan, learning_samples
 
@@ -774,9 +775,9 @@ async def test_qq_emoji_order_scope_and_successful_use(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     fake = FakeOneBot()
     fake.reply_with[:] = ["failed", "ok", "ok", "ok"]
-    with Image.new("RGB", (8, 8), "red") as frame, BytesIO() as buffer:
-        frame.save(buffer, format="GIF", save_all=True, append_images=[frame], duration=50, loop=0)
-        image = buffer.getvalue()
+    image = _make_animated_image("GIF", size=(8, 8), frames=2, duration=50)
+    with Image.open(BytesIO(image)) as sticker:
+        assert getattr(sticker, "is_animated", False)
 
     async with asyncio.timeout(10), serve(fake.handle, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
