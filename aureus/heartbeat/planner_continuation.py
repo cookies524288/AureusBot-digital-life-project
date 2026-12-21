@@ -10,6 +10,7 @@ from aureus.heartbeat.tool_result_store import MemoryToolText, ToolResultStore
 from aureus.memory import MemoryHit, SummaryScope
 from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import OrganRequest, ToolExchange
+from aureus.people.social_ledger import TopicThread
 
 
 class _SummaryRecallChangedError(Exception):
@@ -24,6 +25,7 @@ class RecallEvidence:
     scope: SummaryScope | None
     hits: tuple[MemoryHit, ...]
     reflection_id: int | None = field(default=None, kw_only=True)
+    topics: tuple[TopicThread, ...] = field(default=(), repr=False, kw_only=True)
     briefs: tuple[PrefetchKey, tuple[PersonProfileSummary, ...]] | None = field(
         default=None, repr=False
     )

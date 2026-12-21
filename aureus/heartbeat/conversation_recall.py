@@ -984,18 +984,20 @@ class ConversationRecall:
             jargon = (*jargon, *current.jargon)
             history_ids.update(current.history_ids)
             local_ids.update(current.local_ids)
-            if current.social_threads or current.social_hint:
-                ledger = self._context._social_ledger
-                if ledger is None or not await asyncio.to_thread(
-                    ledger.social_current, current.social_threads, current.social_hint
-                ):
-                    raise _SummaryRecallChangedError
             if current.reply_profile is not None:
                 profile = current.reply_profile
                 if profile.rendered != await self._context.reply_people_history(
                     profile.record, profile.person_id, profile.route, profile.limit
                 ):
                     raise _SummaryRecallChangedError
+        topics = dict.fromkeys(topic for batch in batches for topic in batch.topics)
+        hint = current.social_hint if current else None
+        if topics or hint:
+            ledger = self._context._social_ledger
+            if ledger is None or not await asyncio.to_thread(
+                ledger.social_current, tuple(topics), hint
+            ):
+                raise _SummaryRecallChangedError
         if (history_ids or local_ids) and any(
             await self.invalid_chat_sources(history_ids, local_ids)
         ):

@@ -56,6 +56,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.language_runner import local_language_scope
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.people_context import (
+    format_candidate_social_context,
     format_people_context_group,
     format_social_context,
 )
@@ -63,6 +64,7 @@ from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.planner_continuation import RecallEvidence
 from aureus.heartbeat.planning import (
     Plan,
 )
@@ -110,6 +112,14 @@ class ConversationRoundMaterial:
     agenda_for_context: Callable[[int | None], Awaitable[str]]
     viewport_page: ViewportPage | None = None
     recheck: _RoundTrace | None = None
+
+
+def _retain_topics(job: _ReplyJob, recall: _RoundRecall, topics: Sequence[TopicThread]) -> None:
+    """Preserve scope and provenance through the existing continuation and task evidence."""
+    if topics:
+        proof = RecallEvidence(job.session_scope, job.summary_scope, (), topics=tuple(topics))
+        if proof not in recall.retained:
+            recall.retained = (*recall.retained, proof)
 
 
 class ConversationContext:
@@ -207,11 +217,35 @@ class ConversationContext:
         material = await memory.describe_context(focus=experiences, reflection_text=reflection_text)
         return history, material, tuple(record.id for record in experiences)
 
+    async def plan_social_context(self, job: _ReplyJob, proposed: _RoundRecall) -> str:
+        """Stage the precise topic selections alongside the optional Planner section."""
+        key, social_context = job.history_route, job.social_context
+        topics: list[TopicThread] = []
+        if self._social_ledger is not None and job.target_builder is not None and key is not None:
+            candidates = [
+                (person_id, heard.handle, heard.record.timestamp)
+                for heard in job.target_candidates
+                if heard.perception.route is not None
+                and ConversationKey.from_perception(heard.perception) == key
+                and (person_id := _person_id_of(heard.record)) is not None
+            ]
+            social_context = await asyncio.to_thread(
+                format_candidate_social_context,
+                self._social_ledger,
+                candidates,
+                key.language_scope_key(),
+                self._affinity,
+                self._clock.now(),
+                topics,
+            )
+        else:
+            topics.extend(job.social_threads)
+        _retain_topics(job, proposed, topics)
+        return social_context
+
     async def reply_social_context(self, job: _ReplyJob, recall: _RoundRecall) -> str:
         """Add a tentative group hint after target selection, within the social budget."""
-        for thread in job.social_threads:
-            if thread not in recall.social_threads:
-                recall.social_threads.append(thread)
+        _retain_topics(job, recall, job.social_threads)
         ledger = self._social_ledger
         key = job.history_route
         if (

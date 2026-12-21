@@ -24,7 +24,6 @@ from aureus.heartbeat.conversation_round import (
     _carry_recall,
     _mention_pull_prompt,
     _organ_request,
-    _person_id_of,
     _Recall,
     _Recalled,
     _ReplyJob,
@@ -36,10 +35,8 @@ from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_projection import reply_handle
-from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.packed_recall import ExplicitQueries, PlannerMaterial
-from aureus.heartbeat.people_context import format_candidate_social_context
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation, QueryBudget
@@ -126,7 +123,6 @@ class ConversationPlanning:
         capabilities: ConversationCapabilities,
         subagent_manager: SubagentManager | None = None,
     ) -> None:
-        self._affinity = social.affinity
         self._agenda = social.agenda
         self._call = core.call
         self._clock = core.clock
@@ -140,7 +136,6 @@ class ConversationPlanning:
         self._memory_config = memory_config
         self._people = social.people
         self._session_settings = social.session_settings
-        self._social_ledger = social.social_ledger
         self._timezone = core.timezone
         self.chat_plugins = chat_plugins
         self.emoji_selector = emoji_selector
@@ -600,26 +595,7 @@ class ConversationPlanning:
         heuristic_recall, initial_hits = await self._recall.plan_material(
             job, recall, self._timezone
         )
-        social_context = job.social_context
-        if self._social_ledger is not None and job.target_builder is not None and key is not None:
-            candidates = [
-                (person_id, heard.handle, heard.record.timestamp)
-                for heard in job.target_candidates
-                if heard.perception.route is not None
-                and ConversationKey.from_perception(heard.perception) == key
-                and (person_id := _person_id_of(heard.record)) is not None
-            ]
-            social_context = await asyncio.to_thread(
-                format_candidate_social_context,
-                self._social_ledger,
-                candidates,
-                key.language_scope_key(),
-                self._affinity,
-                self._clock.now(),
-                proposed.social_threads,
-            )
-        else:
-            proposed.social_threads.extend(job.social_threads)
+        social_context = await self._context.plan_social_context(job, proposed)
         # A review must render the last page reached by this round's scrolls.
         if review_reason and job.viewport is not None and job.viewport.page is not None:
             job = replace(job, viewport_page=job.viewport.page)

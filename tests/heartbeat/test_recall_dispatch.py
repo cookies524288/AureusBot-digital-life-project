@@ -49,7 +49,9 @@ def _profile(env: MemoryEnv, text: str) -> None:
     )
 
 
-def _group(env: MemoryEnv, target: int) -> tuple[Heartbeat, InboxMessage]:
+def _group(
+    env: MemoryEnv, target: int, *, delegated: bool = False
+) -> tuple[Heartbeat, InboxMessage]:
     alice = env.people.meet("qq", "alice")
     env.people.meet("qq", "bob")
     _profile(env, _BRIEF)
@@ -68,11 +70,13 @@ def _group(env: MemoryEnv, target: int) -> tuple[Heartbeat, InboxMessage]:
         HeartbeatConfig(
             message_debounce_mode="off",
             planner_context_max_tokens=target,
+            planner_subagent_async_enabled=delegated,
             typing_delay_enabled=True,
             typing_jitter_min_seconds=0,
             typing_jitter_max_seconds=0,
         ),
         inbox_store=store,
+        subagent=delegated,
     )
     rig.attach_channel("qq", env.sent.append, confirms_delivery=True)
     rig.set_inbox_route_filter(lambda _: True)
@@ -236,7 +240,6 @@ async def test_social_at_dispatch(
         scope = row.conversation.language_scope_key()
         marker = "合成待续话题"
         thread = await ledger.add_thread(bob.id, marker, "m1", scope, 1)
-        rig._conversation.planning._social_ledger = ledger
         rig._conversation.context._social_ledger = ledger
 
         async def call(request: OrganRequest) -> OrganResponse:

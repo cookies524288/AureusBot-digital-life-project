@@ -136,7 +136,6 @@ class _ReplyProfile:
 class _RoundRecall:
     """Track sources that need revalidation throughout the conversation turn."""
 
-    social_threads: list[TopicThread] = field(default_factory=list, repr=False)
     social_hint: tuple[str, SocialEdge] | None = field(default=None, repr=False)
     reply_profile: _ReplyProfile | None = field(default=None, repr=False)
     automatic: _Recall | None = None
@@ -231,12 +230,10 @@ class _RoundRecall:
             or history_ids
             or local_ids
             or self.reply_profile
-            or self.social_threads
             or self.social_hint
         ):
             return None
         return _RoundRecall(
-            social_threads=self.social_threads.copy(),
             social_hint=self.social_hint,
             reply_profile=self.reply_profile,
             retained=retained,
