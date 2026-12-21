@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
 from aureus.common import Clock, FeedbackConfig, SystemClock
 from aureus.common.clock import ensure_aware
+from aureus.common.feedback_response_schema import FEEDBACK_RESPONSE_SCHEMA
 from aureus.common.sqlite import open_connection, write_transaction
 
 # 时间固定写成带微秒的 UTC，格式等宽，SQLite 里按字符串比较大小就等于按时间比较（同账本）。
@@ -49,6 +50,14 @@ class FeedbackError(Exception):
 
 
 @dataclass(frozen=True)
+class ResponseEvidence:
+    """A confirmed timeline reply and the QQ inbox original that answered it."""
+
+    reply_id: int
+    inbox_id: int
+
+
+@dataclass(frozen=True)
 class FeedbackRecord:
     """反馈表里的一行。"""
 
@@ -61,6 +70,7 @@ class FeedbackRecord:
     outcome_at: datetime | None
     # 来源时间线记录的序号；没有对应时间线记录（比如模拟任务）时是 None。
     source_id: int | None
+    duplicate_of: int | None = None
 
     @property
     def impulsive(self) -> bool:
@@ -103,6 +113,12 @@ def check_category(category: str) -> str:
 
 def _format_timestamp(moment: datetime) -> str:
     return ensure_aware(moment).isoformat(timespec=_TIMESTAMP_PRECISION)
+
+
+_WITH_RESPONSE = (
+    "SELECT f.*, r.duplicate_of FROM feedback_records f"
+    " LEFT JOIN feedback_responses r ON r.feedback_id = f.id"
+)
 
 
 class FeedbackStore:
@@ -159,6 +175,7 @@ class FeedbackStore:
             )
             """
         )
+        conn.execute(FEEDBACK_RESPONSE_SCHEMA.replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS"))
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_feedback_category ON feedback_records(category, id)"
         )
@@ -257,7 +274,9 @@ class FeedbackStore:
         assert cursor.lastrowid is not None
         return cursor.lastrowid
 
-    def record_outcome(self, record_id: int, outcome: Outcome) -> FeedbackRecord:
+    def record_outcome(
+        self, record_id: int, outcome: Outcome, *, response: ResponseEvidence | None = None
+    ) -> FeedbackRecord:
         """补写结果，只能写一次。结果不明时不要调用：它本来就是「未知」，不臆测成功。
 
         Raises:
@@ -269,7 +288,7 @@ class FeedbackStore:
         with write_transaction(self._db_path, operation="feedback.outcome") as conn:
             rows = conn.execute(
                 "UPDATE feedback_records SET outcome = ?, outcome_at = ? WHERE id = ?"
-                " AND outcome = ? RETURNING *",
+                " AND outcome = ? RETURNING *, NULL AS duplicate_of",
                 (
                     outcome.value,
                     _format_timestamp(self._clock.now()),
@@ -283,7 +302,30 @@ class FeedbackStore:
                 ).fetchone():
                     raise FeedbackError(f"第 {record_id} 条反馈已经有结果了，结果只能补写一次")
                 raise FeedbackError(f"没有第 {record_id} 条反馈记录")
-        return _record_of(rows[0])
+            record = _record_of(rows[0])
+            if response is None:
+                return record
+            if (
+                outcome is not Outcome.SUCCESS
+                or record.category not in (PROACTIVE_CONTACT, SELF_TALK_CONTINUATION)
+                or (record.category == PROACTIVE_CONTACT and response.reply_id != record.source_id)
+                or response.inbox_id <= 0
+                or response.reply_id <= 0
+            ):
+                raise FeedbackError("回应原件与反馈结果不匹配")
+            # Serialize the evidence claim with the settlement. Never guess from time or text.
+            first = conn.execute(
+                "SELECT feedback_id FROM feedback_responses"
+                " WHERE reply_id=? AND inbox_id=? AND duplicate_of IS NULL",
+                (response.reply_id, response.inbox_id),
+            ).fetchone()
+            duplicate_of = first[0] if first else None
+            conn.execute(
+                "INSERT INTO feedback_responses(reply_id, inbox_id, feedback_id, duplicate_of)"
+                " VALUES (?, ?, ?, ?)",
+                (response.reply_id, response.inbox_id, record_id, duplicate_of),
+            )
+            return replace(record, duplicate_of=duplicate_of)
 
     def latest_outcome_category(self) -> str | None:
         """读取最近一次结算的类别，给认知观察使用。"""
@@ -301,7 +343,7 @@ class FeedbackStore:
         """按编号取一行；没有就是 None。"""
         row = (
             self._require_open()
-            .execute("SELECT * FROM feedback_records WHERE id = ?", (record_id,))
+            .execute(_WITH_RESPONSE + " WHERE f.id = ?", (record_id,))
             .fetchone()
         )
         return None if row is None else _record_of(row)
@@ -312,8 +354,7 @@ class FeedbackStore:
         row = (
             self._require_open()
             .execute(
-                "SELECT * FROM feedback_records WHERE category = ? AND source_id = ?"
-                " ORDER BY id LIMIT 1",
+                _WITH_RESPONSE + " WHERE category = ? AND source_id = ? ORDER BY id LIMIT 1",
                 (category, source_id),
             )
             .fetchone()
@@ -335,7 +376,8 @@ class FeedbackStore:
             return [
                 _record_of(row)
                 for row in conn.execute(
-                    "SELECT * FROM feedback_records WHERE category IN (?, ?, ?) AND outcome = ? "
+                    "SELECT *, NULL AS duplicate_of FROM feedback_records"
+                    " WHERE category IN (?, ?, ?) AND outcome = ? "
                     "ORDER BY id",
                     (*DIALOGUE_CATEGORIES, Outcome.UNKNOWN.value),
                 )
@@ -349,8 +391,7 @@ class FeedbackStore:
         self._require_open()
         with closing(open_connection(self._db_path, read_only=True)) as connection:
             rows = connection.execute(
-                "SELECT * FROM feedback_records WHERE outcome != ? AND outcome_at >= ?"
-                " ORDER BY outcome_at, id",
+                _WITH_RESPONSE + " WHERE outcome != ? AND outcome_at >= ? ORDER BY outcome_at, id",
                 (Outcome.UNKNOWN.value, _format_timestamp(moment)),
             ).fetchall()
         return [_record_of(row) for row in rows]
@@ -359,7 +400,7 @@ class FeedbackStore:
         """按结算时间取承诺失败。同一来源只取最早一次失败，重放不会延长作用。"""
         rows = self._require_open().execute(
             """
-            SELECT f.* FROM feedback_records AS f
+            SELECT f.*, NULL AS duplicate_of FROM feedback_records AS f
             WHERE f.category = ? AND f.outcome = ? AND f.outcome_at BETWEEN ? AND ?
               AND f.source_id IS NOT NULL AND NOT EXISTS (
                   SELECT 1 FROM feedback_records AS earlier
@@ -416,4 +457,5 @@ def _record_of(row: sqlite3.Row) -> FeedbackRecord:
         expected_at=datetime.fromisoformat(row["expected_at"]),
         outcome_at=None if outcome_at is None else datetime.fromisoformat(outcome_at),
         source_id=row["source_id"],
+        duplicate_of=row["duplicate_of"],
     )

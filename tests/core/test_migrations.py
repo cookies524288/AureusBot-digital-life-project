@@ -2356,3 +2356,29 @@ def test_memory_exclusions_upgrade_without_losing_old_edits(
         ).fetchall() == [
             (kind + " synthetic edit", 0, 0) for kind in ("live", "summary", "summary_delta")
         ]
+
+
+def test_feedback_response_upgrade_preserves_unlinked_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    previous = "0030_qq_moderation"
+    command.upgrade(config, previous)
+    with closing(_database(paths)) as db, db:
+        db.execute(
+            "INSERT INTO feedback_records(category, outcome, expected_at, outcome_at, source_id)"
+            " VALUES ('proactive_contact', 'success', ?, ?, 77)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+    command.upgrade(config, "0031_feedback_responses")
+    with closing(_database(paths)) as db, db:
+        assert db.execute("SELECT count(*) FROM feedback_responses").fetchone() == (0,)
+        assert db.execute("SELECT source_id, outcome FROM feedback_records").fetchall() == [
+            (77, "success")
+        ]
+        db.execute("INSERT INTO feedback_responses VALUES (77, 8, 1, NULL)")
+    with pytest.raises(ValueError, match="cannot be discarded"):
+        command.downgrade(config, previous)

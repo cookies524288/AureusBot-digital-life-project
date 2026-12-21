@@ -589,6 +589,7 @@ def _after_reply_delivery(
             route = target.route
             await feedback.delivered(
                 SELF_TALK_CONTINUATION,
+                reply_id=reply_record.id if reply_record.metadata.get("timed_followup") else None,
                 stamp=stamp,
                 channel=target.channel,
                 account_id=route.account_id if route else None,

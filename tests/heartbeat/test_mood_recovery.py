@@ -242,3 +242,21 @@ async def test_disabled_hurt_keeps_outcome(mood_env: test_mood_flow.Env) -> None
     await rig.heartbeat.shut_down()
     resumed, _ = mood_env.build()
     assert await resumed.heartbeat._async_read_mood(None, viewer_is_user=True) == reading
+
+
+async def test_replay_preserves_caution(mood_env: test_mood_flow.Env) -> None:
+    rig, _ = mood_env.build()
+    assert mood_env.feedback is not None
+    key = mood_env.feedback.record_expectation(COMMITMENT_KEPT, 0.5, 1)
+    mood_env.feedback.record_outcome(key, Outcome.FAILURE)
+    # An old trigger can match both time and source, yet lack a feedback ID.
+    legacy = _trigger(0.25)
+    assert "feedback_id" not in legacy.to_metadata()
+    rig.timeline.append(
+        EVENT_HORMONE_TRIGGERED, "legacy trigger", ActorType.ME, metadata=legacy.to_metadata()
+    )
+    await rig.heartbeat.shut_down()
+    resumed, _ = mood_env.build()
+    reading = await resumed.heartbeat._async_read_mood(None, viewer_is_user=True)
+    assert reading is not None and reading.valence == pytest.approx(-0.225)
+    assert not reading.cautious and not resumed.records(EVENT_MOOD_CAUTION_CHANGED)

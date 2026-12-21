@@ -588,6 +588,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         )
     contact_receipt: PartReceipt | None = None
     if permit is not None:
+        if timed and timed.kind == "followup":
+            metadata["timed_followup"] = True
         contact_details = {
             "initiative_target": permit.target_key,
             "person_id": permit.person_id,

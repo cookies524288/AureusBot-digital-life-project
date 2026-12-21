@@ -27,7 +27,7 @@ class FeedbackHormones:
         hormones = self._hormones
         if hormones is None or feedback.outcome_at is None or feedback.outcome is Outcome.UNKNOWN:
             return []
-        if feedback.source_id is None:
+        if feedback.source_id is None or feedback.duplicate_of is not None:
             return []
         return [
             trigger

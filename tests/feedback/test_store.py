@@ -17,6 +17,7 @@ from aureus.feedback import (
     Outcome,
     check_category,
 )
+from aureus.feedback.store import SELF_TALK_CONTINUATION, ResponseEvidence
 
 NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 CATEGORY = "sim_task:easy"
@@ -265,3 +266,25 @@ def test_impulsive_records_still_count_their_outcome(store: FeedbackStore) -> No
         record_id = store.record_expectation(CATEGORY, None)
         store.record_outcome(record_id, outcome)
     assert store.confidence(CATEGORY).samples == 2
+
+
+def test_evidence_requires_both_ids_and_survives_reopen(store: FeedbackStore) -> None:
+    first = store.record_expectation(PROACTIVE_CONTACT, 0.3, 11)
+    other = store.record_expectation(PROACTIVE_CONTACT, 0.3, 12)
+    duplicate = store.record_expectation(SELF_TALK_CONTINUATION, 0.9, 14)
+    legacy = store.record_expectation(SELF_TALK_CONTINUATION, 0.9, 15)
+    evidence = ResponseEvidence(11, 8)
+    assert store.record_outcome(first, Outcome.SUCCESS, response=evidence).duplicate_of is None
+    with pytest.raises(FeedbackError):
+        store.record_outcome(other, Outcome.SUCCESS, response=evidence)
+    assert (
+        store.record_outcome(other, Outcome.SUCCESS, response=ResponseEvidence(12, 8)).duplicate_of
+        is None
+    )
+    store.close()
+    store.open()
+    result = store.record_outcome(duplicate, Outcome.SUCCESS, response=evidence)
+    assert result.duplicate_of == first and result == store.get(duplicate)
+    assert store.record_outcome(legacy, Outcome.SUCCESS).duplicate_of is None
+    assert [item.duplicate_of for item in store.outcomes_since(NOW)] == [None, None, first, None]
+    assert store.confidence(SELF_TALK_CONTINUATION).samples == 2
