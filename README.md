@@ -55,6 +55,8 @@ N 取 `heartbeat.working_memory_capacity`（默认 50），收发消息合计，
 
 升级提示：普通和精选工作记忆现在始终启用。旧配置里的 `working_memory_enabled` 和 `focus_working_memory_enabled` 即使写成 `false` 也不再生效。容量、长期记忆和各会话的学习权限仍按原设置执行。
 
+QQ 消息撤回后，Bot 不再回复这条来信，聊天窗口也不再显示原文。撤回前已经进入精选的原文和滚动摘要仍会保留。需要清空当前工作记忆时可用 `/clear_soft`，连同滚动摘要一起清除可用 `/clear_hard`。
+
 ## 四个核心特性
 
 | 特性 | 含义 | 怎么做到 |

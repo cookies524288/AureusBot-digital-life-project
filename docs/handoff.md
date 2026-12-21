@@ -2,6 +2,8 @@
 
 ## Current baseline
 
+- [D490](tasks/qq-recall-working-memory.md) is in progress. QQ withdrawal must leave existing focus selections and rolling summaries intact. Prevent live replies to withdrawn originals. Keep explicit cleanup, manual clear, tool evidence and public Qzone checks separate.
+
 - [D488–D489](tasks/adaptive-planner-context.md) extend [D487](tasks/monitor-planner-context.md) on main. The maintainer accepted the monitor, adaptive windows and protected selections through 62332d04. The console supports an optional total model window and a separate Planner target. A zero target adapts to the applied routes. Unknown windows contribute a 12,000-token soft target. Explicit older targets remain in effect. The rolling summary and newest eligible selections take priority. Hard limits can require resumable previews. Keep the R53 redacted dispatch projection independent of later viewport and memory reads.
 - On eligible idle beats with `utils`, compact at capacity or when curated messages exceed half the effective target and older selections are available. Default capacity is 50, retention 20, summary limit 1,600 characters. Keep the entire source batch pending until all pages succeed. Do not conflate an absent summary before the first successful compaction with a dropped summary.
 - [D483–D486](tasks/qq-replyer-and-image-threshold.md) passed review through 9a205e989. Keep shared sticker selection and independent model capability and permission checks. Preserve D59 route order, the separate sticker and GIF rules, original byte threshold (1.5 MB by default) and the [maintainer-only staged publisher](13-references-and-migration.md#maibot-148-images-and-stickers).
@@ -17,6 +19,8 @@
 - [3.270](08-roadmap.md#L351) passed maintainer acceptance. Keep the approved desktop palettes, borderless startup and `scripts/webview2/` beside the root launcher. The profile lives under the data root in `cache/webview2/`. Keep the shared monitor shell and independent status and log tabs. [3.269](08-roadmap.md#L352) passed authorized automated acceptance at `e6ab6c70`. Keep per-speaker suffixes, static judgment templates and original activity snapshots. 3.257 and 3.259–3.268 passed maintainer acceptance. 3.258 passed authorized automated acceptance.
 
 ## Next steps
+
+- Verify the QQ withdrawal repair with synthetic cross-chat and current-target cases before maintainer observation.
 
 - Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order and avoid bulk enrichment.
 
