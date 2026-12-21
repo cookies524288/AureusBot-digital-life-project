@@ -15,11 +15,18 @@ from websockets.asyncio.server import ServerConnection
 
 from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
-from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED
+from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_PLANNING_INTERRUPTED
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.heartbeat.perception import MessageKind, OutgoingMessage, QQChatAction
+from aureus.heartbeat.perception import (
+    MessageKind,
+    OutgoingMessage,
+    QQChatAction,
+    TrustLevel,
+    VisibilityScope,
+)
 from aureus.heartbeat.pseudo_cli import ViewportPage, sync_viewport_page
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.timeline import ActorType
 from tests.channels import test_qq_behavior_replay as scenarios
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
@@ -1238,4 +1245,80 @@ async def test_group_moderation_role_gating_and_execution(
         await replay.step()
         assert {"qq_group_ban", "qq_group_kick"}.isdisjoint(
             tool.name for tool in replay.planner.calls[-1][1].tools
+        )
+
+
+async def test_owner_private_poke_preserves_verified_user_and_avoids_mixed_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer
+) -> None:
+    """Owner private poke enters the timeline as USER and does not split a batch as mixed."""
+    clock = ManualClock(START)
+    async with open_replay(tmp_path, monkeypatch, clock) as replay:
+        qq = replay.core.qq
+        people = replay.core.people
+        assert qq is not None and people is not None
+        people.ensure_user(
+            "Test Owner",
+            [("qq", str(SENDER))],
+            internal=[("web", "local"), ("terminal", "local")],
+        )
+        monkeypatch.setattr(qq, "_is_owner", lambda uid: uid == str(SENDER))
+
+        async def send_owner_poke() -> None:
+            count = len(qq._recent_notices)
+            await peer.send(
+                replay.remote,
+                post_type="notice",
+                notice_type="notify",
+                sub_type="poke",
+                self_id=ACCOUNT,
+                time=int(clock.now().timestamp()),
+                user_id=SENDER,
+                sender_id=SENDER,
+                target_id=ACCOUNT,
+            )
+            await until(lambda: len(qq._recent_notices) > count)
+
+        # Case A: standalone owner private poke -> ActorType.USER, USER_ONLY, VERIFIED_USER.
+        replay.planner.plan = {"reply": False}
+        await send_owner_poke()
+        await replay.step()
+        await settle(replay)
+        poke_records = [
+            row
+            for row in replay.records(EVENT_MESSAGE)
+            if str(row.metadata.get("message_id", "")).startswith("poke:")
+        ]
+        assert len(poke_records) == 1
+        poke_record = poke_records[0]
+        assert poke_record.actor_type is ActorType.USER
+        assert poke_record.visibility is VisibilityScope.USER_ONLY
+        assert poke_record.metadata["trust"] == TrustLevel.VERIFIED_USER.value
+        assert poke_record.metadata["mentioned"] is True
+        assert len(replay.planner.calls) == 1
+
+        # Case B: owner private text + poke in the same batch must not be treated as mixed.
+        clock.advance(timedelta(seconds=65))
+        replay.planner.calls.clear()
+        captured_jobs: list[Any] = []
+        original_think = replay.core.heartbeat._conversation._think
+
+        async def spy_think(job: Any, *args: Any, **kwargs: Any) -> Any:
+            captured_jobs.append(job)
+            return await original_think(job, *args, **kwargs)
+
+        monkeypatch.setattr(replay.core.heartbeat._conversation, "_think", spy_think)
+        await replay.receive(event(7901, SENDER, "在吗"))
+        await send_owner_poke()
+        await replay.step()
+        await settle(replay)
+        assert len(captured_jobs) == 1
+        assert captured_jobs[0].viewer_is_user is True
+        assert captured_jobs[0].target_builder is None
+        assert captured_jobs[0].subagent_destination is not None
+        assert captured_jobs[0].subagent_destination.sender_id == str(SENDER)
+        assert len(captured_jobs[0].target_candidates) == 2
+        assert all(
+            heard.perception.trust is TrustLevel.VERIFIED_USER
+            for heard in captured_jobs[0].target_candidates
         )

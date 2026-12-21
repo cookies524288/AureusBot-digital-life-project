@@ -18,7 +18,7 @@ from aureus.heartbeat import MessageKind, MessageRoute, OutgoingMessage, Visibil
 from aureus.heartbeat.chat_history import ChatHistory
 from aureus.heartbeat.dialogue_format import _dialogue_line
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
-from aureus.heartbeat.perception import MediaReference
+from aureus.heartbeat.perception import MediaReference, Perception, TrustLevel
 from aureus.timeline import ActorType, TimelineRecord
 from tests.channels.test_qq_inbox import Receiver
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, FakeOneBot, event
@@ -437,3 +437,46 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
         assert rig.client.get("/api/inbox/messages", params=group_params).json()["messages"] == []
     finally:
         rig.close()
+
+
+@pytest.mark.asyncio
+async def test_received_poke_sets_verified_user_only_for_owner_private_chat(
+    tmp_path: Path,
+) -> None:
+    """Owner private poke gets VERIFIED_USER; group, friend, and archive stay downgraded."""
+    clock = ManualClock(NOW)
+    store = InboxStore(tmp_path / "poke-trust.db", clock)
+    emitted: list[Perception] = []
+    config = QQConfig(
+        enabled=True,
+        account_id=str(ACCOUNT),
+        allowed_group_id=None,
+        endpoint="ws://127.0.0.1:1/onebot",
+    )
+    channel = QQChannel(
+        config,
+        None,
+        Receiver(),
+        lambda account: account == str(OWNER),
+        inbox_store=store,
+        on_social_notice=emitted.append,
+        clock=clock,
+    )
+    # 1. Owner private poke -> VERIFIED_USER + USER_ONLY + mentioned
+    await channel._receive(poke(user_id=OWNER, sender_id=OWNER, target_id=ACCOUNT))
+    # 2. Non-owner private poke -> VERIFIED_CONTACT + PRIVATE + mentioned
+    await channel._receive(poke(user_id=FRIEND, sender_id=FRIEND, target_id=ACCOUNT))
+    # 3. Owner group poke -> VERIFIED_CONTACT + GROUP + mentioned
+    await channel._receive(poke(group_id=GROUP, user_id=OWNER, target_id=ACCOUNT))
+
+    assert [(p.sender_id, p.trust, p.visibility, p.mentioned) for p in emitted] == [
+        (str(OWNER), TrustLevel.VERIFIED_USER, VisibilityScope.USER_ONLY, True),
+        (str(FRIEND), TrustLevel.VERIFIED_CONTACT, VisibilityScope.PRIVATE, True),
+        (str(OWNER), TrustLevel.VERIFIED_CONTACT, VisibilityScope.GROUP, True),
+    ]
+    # Archived notice row in inbox_messages must remain UNVERIFIED.
+    owner_key = ConversationKey("qq", str(ACCOUNT), "private", str(OWNER))
+    archived = store.list_messages(owner_key)
+    assert len(archived) == 1
+    assert archived[0].direction == "notice"
+    assert archived[0].perception.trust is TrustLevel.UNVERIFIED

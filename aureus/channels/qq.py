@@ -492,10 +492,17 @@ class QQChannel:
             if self._poke_cooling_down(self._received_pokes.get(slot)):
                 return
             self._record_poke(self._received_pokes, slot)
+            trust = (
+                TrustLevel.VERIFIED_USER
+                if route.kind == "private"
+                and route.temporary_group_id is None
+                and self._is_owner(perception.sender_id)
+                else TrustLevel.VERIFIED_CONTACT
+            )
             await self._notify_social(
                 replace(
                     perception,
-                    trust=TrustLevel.VERIFIED_CONTACT,
+                    trust=trust,
                     mentioned=True,
                 )
             )
