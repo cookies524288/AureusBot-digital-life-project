@@ -164,7 +164,11 @@ class ContactPermit:
 
 
 async def authorize_contact(
-    self: Heartbeat, target: Perception, person_id: int | None
+    self: Heartbeat,
+    target: Perception,
+    person_id: int | None,
+    *,
+    deadline: Callable[[datetime, datetime], None] | None = None,
 ) -> ContactPermit | None:
     """Check live policy after planning, leaving browsing and genuine replies alone."""
     tracker = self._initiative
@@ -220,7 +224,14 @@ async def authorize_contact(
         ledger = self._social_ledger
         if ledger is not None and person_id is not None:
             stats = await asyncio.to_thread(ledger.interaction, person_id)
-            neglected = stats.neglect >= ledger.config.neglect_initiative_block_at
+            threshold = ledger.config.neglect_initiative_block_at
+            neglected = stats.neglect >= threshold
+            decay = ledger.config.neglect_daily_decay
+            if neglected and deadline is not None and decay:
+                # Equality still blocks. Recheck just after the crossing, without polling.
+                days = (stats.neglect - threshold) / decay
+                if days < (datetime.max.replace(tzinfo=now.tzinfo) - now).days:
+                    deadline(now + timedelta(days=days) + timedelta.resolution, now)
     candidate = ProactiveCandidate(kind, target, person_id, key.recipient_id)
     mood = await self._async_read_mood(person_id, viewer_is_user=kind == "user", strict=True)
     if self._cortisol is not None and await asyncio.to_thread(self._cortisol.should_defer, now):

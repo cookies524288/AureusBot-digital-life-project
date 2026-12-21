@@ -179,7 +179,15 @@ async def _record_affinity(
         AffinityEvent(_AFFINITY_REASONS[item.kind], item.intensity, item.confidence)
         for item in judgment.toward_me
     ]
-    await asyncio.to_thread(self._affinity.record_judgment, person_id, events, source.id)
+    changes = await asyncio.to_thread(self._affinity.record_judgment, person_id, events, source.id)
+    if changes and self._social_ledger is not None:
+        before, after = changes[0].value - changes[0].delta, changes[-1].value
+        thresholds = (
+            self._initiative.config.friend_min_affinity,
+            self._social_ledger.config.reconciliation_affinity_below,
+        )
+        if any(before < threshold <= after for threshold in thresholds):
+            self._navigation.motives.invalidate()
 
 
 def _affinity_for_context(self: Heartbeat, person_id: int | None, *, is_user: bool) -> str:
