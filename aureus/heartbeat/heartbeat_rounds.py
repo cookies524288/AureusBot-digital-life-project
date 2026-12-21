@@ -531,6 +531,8 @@ def _current_strategy(self: Heartbeat) -> ReplyStrategy:
 async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     if self._serial_organ_calls:
         self._cancel_background_images()
+    callback = batch[-1].record.metadata.get("is_subagent_callback")
+    generation = self._navigation.window_generation
     changes = tuple(self._live_identity_changes)
     target = batch[-1].perception
     key = social_scope(target)
@@ -556,6 +558,9 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
         scope_label=key.recipient_id if key else target.channel,
         now=self._clock.now(),
     )
+    # A callback must not observe a new window and clear a wait after losing admission.
+    if callback and subagent_callbacks.foreground_busy(self, generation):
+        return job
     if target.channel in self._navigation.platforms():
         self._navigation.observe(target, batch[-1].record)
         self._navigation.begin_round()
@@ -593,7 +598,7 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
             focus_target_records=tuple(heard.record for heard in job.target_candidates),
         )
         self._navigation.review_page(page)
-    if changes == tuple(self._live_identity_changes):
+    if not callback and changes == tuple(self._live_identity_changes):
         self._live_identity_changes.clear()
     inbox = self._platform_inbox
     if job.residence is not None and inbox is not None:

@@ -82,6 +82,26 @@ def subagents_snapshot(self: Heartbeat) -> SubagentsSnapshot | None:
     return self._subagent_manager.snapshot() if self._subagent_manager is not None else None
 
 
+def foreground_busy(self: Heartbeat, generation: int) -> bool:
+    """A pending turn or a live conversation wait still owns the foreground."""
+    navigation = self._navigation
+    return bool(
+        self._thought
+        or generation != navigation.window_generation
+        or self._pending
+        or self._unanswered
+        or self._inbox_followups
+        or self._priority_inbox_pending
+        or navigation.pending_entry
+        or (
+            navigation.conversation_wait
+            and navigation.current
+            and navigation.current.key == navigation.conversation_wait[1].entry.key
+            and navigation.allows(navigation.current.key)
+        )
+    )
+
+
 async def maybe_start_subagent_callback(self: Heartbeat) -> None:
     """主思考槽空闲时，合并同一会话待处理的完成事件。"""
     if self._thought is not None:
@@ -92,7 +112,8 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
     if not queued:
         return
     first = queued[0]
-    if self._reply_outbox.has_pending(first.destination):
+    generation = self._navigation.window_generation
+    if foreground_busy(self, generation) or self._reply_outbox.has_pending(first.destination):
         return
     candidates = tuple(
         item
@@ -108,7 +129,7 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
     for candidate in candidates:
         if candidate not in callbacks:
             queued.remove(candidate)
-    if not callbacks:
+    if not callbacks or foreground_busy(self, generation):
         return
     first = callbacks[0]
     target = replace(first.destination, attachments=(), components=(), quoted_message_id=None)
@@ -138,6 +159,7 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         },
     )
     internal = [_Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)]
+    changes = tuple(self._live_identity_changes)
     job = replace(
         await self._reply_job(internal),
         effects=None,
@@ -150,12 +172,20 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
     # 急停或维护可能在组装材料时清空队列。
     if first not in queued:
         return
-    if self._reply_outbox.has_pending(target):
+    if foreground_busy(self, job.window_generation or generation) or self._reply_outbox.has_pending(
+        target
+    ):
+        if job.window_generation is not None:
+            self._navigation.leave_idle_conversation(
+                key=social_scope(target), window_generation=job.window_generation
+            )
         return
     for callback in callbacks:
         queued.remove(callback)
     if not allows_subagent(self, target):
         return
+    if changes == tuple(self._live_identity_changes):
+        self._live_identity_changes.clear()
     thought_slot.start(
         self,
         self._conversation._think(job),

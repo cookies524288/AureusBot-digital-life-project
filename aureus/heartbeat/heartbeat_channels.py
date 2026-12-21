@@ -468,6 +468,7 @@ def on_inbox_message(self: Heartbeat, message: InboxMessage) -> Awaitable[None] 
             # 命令、通知和机器人自己不会走到这里；它们由通道直接归档（D142）。
             self._observe_debounce(message)
         if allowed and message.direction == "incoming" and inbox.is_priority(message.perception):
+            self._priority_inbox_pending = True
             if inbox.preempts(message.perception):
                 self._preempt_inbox()
             elif (
