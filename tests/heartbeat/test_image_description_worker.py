@@ -123,6 +123,59 @@ async def test_worker_describes_only_visible_recent_non_emoji_images_and_saves_n
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("busy", [True, False])
+async def test_round_id_does_not_order_inbox_images_after_timeline_notices(
+    tmp_path: Path, busy: bool
+) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    started, release = asyncio.Event(), asyncio.Event()
+    reads: list[str] = []
+    traces: list[BackgroundImageTrace] = []
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        reads.append(attachment.file_id)
+        if attachment.file_id == "first" and busy:
+            started.set()
+            await release.wait()
+        return attachment.file_id.encode(), "image/png"
+
+    async def describe(
+        source: Perception, attachment: MediaReference, data: bytes, mime: str
+    ) -> str:
+        return "说明"
+
+    worker = ImageDescriptionWorker(store, read, describe=describe, on_update=traces.append)
+    first = _record(_store_message(store, "first"))
+    notice = first.model_copy(update={"id": 90, "metadata": {"message_id": "poke:90"}})
+    worker.start(KEY, first.visibility, notice.id, [first], [notice], [])
+    try:
+        if busy:
+            await asyncio.wait_for(started.wait(), 3)
+        else:
+            await worker.wait()
+        for name in ("second", "third"):
+            source = _source(name)
+            source = replace(
+                source,
+                attachments=(
+                    *source.attachments,
+                    MediaReference("image", "quoted", forward_sender="other"),
+                ),
+            )
+            row = store.add(source)
+            assert row
+            record = inbox_message_to_record(row)
+            # A repeated submission of the same batch must not repeat the read.
+            for _ in range(2):
+                worker.start(KEY, record.visibility, 2, (), [record], [source])
+    finally:
+        release.set()
+        await worker.wait()
+    assert reads == ["first", "second", "third"]
+    assert [trace.round_id for trace in traces if trace.status == "completed"] == [90, 2, 2]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["ready", "recalled", "cancelled", "index-only"])
 async def test_busy_worker_rechecks_same_chat_images_before_draining(
     tmp_path: Path, state: str

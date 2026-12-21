@@ -181,9 +181,10 @@ def _record_background_images(self: Heartbeat, image_trace: BackgroundImageTrace
         return
     route = image_trace.conversation
     previous = self._background_images
+    # The worker publishes starts synchronously. Timeline and inbox IDs cannot order them.
     if (
-        previous is None
-        or image_trace.origin_round_id > previous.origin_round_id
+        image_trace.status == "running"
+        or previous is None
         or (
             image_trace.origin_round_id == previous.origin_round_id
             and route == previous.conversation

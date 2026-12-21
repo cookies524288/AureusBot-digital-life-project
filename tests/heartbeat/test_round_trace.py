@@ -233,8 +233,10 @@ def test_round_wait_reports_only_debounce_window_not_later_queue_time(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("next_id", [8, 11])
 async def test_background_trace_persists_only_terminal_status_at_original_round(
     factory: Factory,
+    next_id: int,
 ) -> None:
     harness = factory.make()
     heartbeat = harness.heartbeat
@@ -251,7 +253,8 @@ async def test_background_trace_persists_only_terminal_status_at_original_round(
     assert heartbeat.live_background_image_snapshot(second) is None
     assert heartbeat.live_round_snapshot() is None
 
-    current = replace(running, conversation=second, round_id=11)
+    # A newer inbox round can have a smaller ID than a timeline notice.
+    current = replace(running, conversation=second, round_id=next_id)
     terminal = replace(running, status="failed", reason="描述失败", duration_ms=80)
     heartbeat._record_background_images(current)
     heartbeat._record_background_images(terminal)
@@ -263,7 +266,7 @@ async def test_background_trace_persists_only_terminal_status_at_original_round(
     await heartbeat.finalize_shutdown()
 
     old, new = harness.records(EVENT_BACKGROUND_IMAGES)
-    assert (old.metadata["round_id"], new.metadata["round_id"]) == (10, 11)
+    assert (old.metadata["round_id"], new.metadata["round_id"]) == (10, next_id)
     assert old.metadata["background_images"] == terminal.snapshot()
     assert new.metadata["background_images"] == cancelled.snapshot()
     assert old.visibility is new.visibility is VisibilityScope.GROUP

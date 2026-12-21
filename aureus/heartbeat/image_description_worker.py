@@ -4,8 +4,10 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
 from functools import partial
 from hashlib import sha256
+from itertools import count
 from typing import Literal
 
 from aureus.heartbeat.inbox_media import (
@@ -24,6 +26,17 @@ logger = logging.getLogger(__name__)
 
 ImageDescriber = Callable[[Perception, MediaReference, bytes, str], Awaitable[str]]
 TraceUpdate = Callable[[BackgroundImageTrace], None]
+
+
+@dataclass(frozen=True)
+class _ImageBatch:
+    """Timeline and inbox IDs overlap. Only submission order can merge the two queues."""
+
+    conversation: ConversationKey
+    round_id: int
+    visibility: VisibilityScope
+    inbox_ids: tuple[int, ...]
+    order: int = field(compare=False)
 
 
 class ImageDescriptionWorker:
@@ -54,14 +67,15 @@ class ImageDescriptionWorker:
         self._task: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None] | asyncio.Task[bool]] = set()
         self._trace: BackgroundImageTrace | None = None
-        self._last_started: tuple[ConversationKey, int] | None = None
+        self._last_started: _ImageBatch | None = None
+        self._order = count()
         self._digest_conversation: ConversationKey | None = None
         self._started_at = 0.0
         self._failed_digests: set[str] = set()
         self._write_lock = asyncio.Lock()
-        self._pending: deque[tuple[int, VisibilityScope, DeferredImage]] = deque(maxlen=max_images)
-        self._window: deque[tuple[int, VisibilityScope, TimelineRecord, ImageDescriber | None]] = (
-            deque(maxlen=history_limit)
+        self._pending: deque[tuple[_ImageBatch, DeferredImage]] = deque(maxlen=max_images)
+        self._window: deque[tuple[_ImageBatch, TimelineRecord, ImageDescriber | None]] = deque(
+            maxlen=history_limit
         )
 
     @property
@@ -87,18 +101,28 @@ class ImageDescriptionWorker:
         describe = self._describe if vlm_enabled else None
         if describe is None and self._index_image is None:
             recent_records = ()
-        if self._last_started is not None and self._last_started[0] == conversation:
+        batch = _ImageBatch(
+            conversation,
+            round_id,
+            visibility,
+            tuple(
+                identifier
+                for record in messages
+                if type(identifier := record.metadata.get("inbox_message_id")) is int
+            )
+            or tuple(item.identifier for item in deferred if item.identifier is not None),
+            next(self._order),
+        )
+        if self._last_started is not None and self._last_started.conversation == conversation:
             if (
-                round_id <= self._last_started[1]
-                or (self._window and round_id <= self._window[-1][0])
-                or (self._pending and round_id <= self._pending[-1][0])
+                batch == self._last_started
+                or any(batch == item[0] for item in self._window)
+                or any(batch == item[0] for item in self._pending)
             ):
                 return
             if self._task is not None and not self._task.done():
-                self._pending.extend((round_id, visibility, item) for item in deferred)
-                self._window.extend(
-                    (round_id, visibility, record, describe) for record in recent_records
-                )
+                self._pending.extend((batch, item) for item in deferred)
+                self._window.extend((batch, record, describe) for record in recent_records)
                 return
         self.cancel()
         if self._digest_conversation != conversation:
@@ -111,7 +135,7 @@ class ImageDescriptionWorker:
         }
         if not recent_records and not deferred:
             return
-        self._last_started = conversation, round_id
+        self._last_started = batch
         self._started_at = timing_now()
         task = asyncio.create_task(
             self._run_batches(
@@ -141,7 +165,9 @@ class ImageDescriptionWorker:
         trace = self._trace
         if (
             trace is not None
-            and (trace.conversation, trace.round_id) == self._last_started
+            and self._last_started is not None
+            and trace.conversation == self._last_started.conversation
+            and trace.round_id == self._last_started.round_id
             and trace.status == "running"
         ):
             self._publish(
@@ -218,19 +244,24 @@ class ImageDescriptionWorker:
             conversation, visibility, round_id, records, source_by_id, describe, deferred
         )
         while self._task is asyncio.current_task() and (self._pending or self._window):
-            round_id = min(queue[0][0] for queue in (self._pending, self._window) if queue)
+            current = min(
+                (queue[0][0] for queue in (self._pending, self._window) if queue),
+                key=lambda queued: queued.order,
+            )
             batch: list[DeferredImage] = []
             window: list[TimelineRecord] = []
-            while self._pending and self._pending[0][0] == round_id:
-                _, visibility, item = self._pending.popleft()
+            while self._pending and self._pending[0][0] is current:
+                _, item = self._pending.popleft()
                 batch.append(item)
-            while self._window and self._window[0][0] == round_id:
-                _, visibility, record, describe = self._window.popleft()
+            while self._window and self._window[0][0] is current:
+                _, record, describe = self._window.popleft()
                 window.append(record)
-            self._last_started = conversation, round_id
+            self._last_started = current
             self._started_at = timing_now()
             # Reload queued sources from the inbox so withdrawal and note checks still apply.
-            await self._run(conversation, visibility, round_id, window, {}, describe, batch)
+            await self._run(
+                conversation, current.visibility, current.round_id, window, {}, describe, batch
+            )
 
     async def _current(
         self, task: asyncio.Task[None], conversation: ConversationKey, item: DeferredImage
@@ -434,7 +465,7 @@ class ImageDescriptionWorker:
             if source.visibility is not visibility:
                 continue
             for position, attachment in reversed(tuple(enumerate(source.attachments))):
-                if attachment.kind != "image" or attachment.is_emoji:
+                if attachment.kind != "image" or attachment.is_emoji or attachment.forward_sender:
                     continue
                 stored = await asyncio.to_thread(
                     self._store.get_visible_image, conversation, identifier, position
@@ -442,7 +473,7 @@ class ImageDescriptionWorker:
                 if stored is None:
                     continue
                 perception, stored_attachment, note = stored
-                if perception.visibility is not visibility or stored_attachment.is_emoji:
+                if perception.visibility is not visibility or stored_attachment != attachment:
                     continue
                 if note is not None and note.source in {"vlm", "emoji_catalog"} and note.value:
                     continue
