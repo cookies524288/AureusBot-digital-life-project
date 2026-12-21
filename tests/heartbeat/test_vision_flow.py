@@ -13,7 +13,9 @@ from aureus.attention import WorkingMemory
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
+from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import DeferredImage
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage
 from aureus.identity import Identity
@@ -241,6 +243,130 @@ async def test_planner_replyer_use_current_and_then_recorded_history(
         assert len(reads) == (
             2 if vision_organs and vision.enabled and vision.max_images_per_request else 0
         )
+    finally:
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["exact", "indexed", "withdrawn", "denied", "different"])
+async def test_direct_vision_background_reuses_only_permitted_exact_captions(
+    tmp_path: Path, case: str
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    archive = InboxMediaArchive(
+        path, tmp_path / "media", clock, max_bytes=65536, total_bytes=131072, retention_days=30
+    )
+    stop = EmergencyStop(tmp_path / "stop.json", clock)
+    calls: list[bytes | None] = []
+    embeddings: list[tuple[str | bytes, ...]] = []
+
+    class CountingOrgans(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.organ_id == "vlm":
+                calls.append(request.media_bytes)
+                return OrganResponse("vlm", f"合成图注{len(calls)}")
+            if request.organ_id == "image_embedding":
+                embeddings.append(request.embedding_inputs)
+                return OrganResponse(
+                    "image_embedding",
+                    "",
+                    embeddings=((1.0, 0.0),),
+                    metadata={"embedding_space": "mock"},
+                )
+            return await super().call(request)
+
+    organs = CountingOrgans()
+    organs.plan = '{"reply":true,"intent":"回应","stay_in_conversation":true}'
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+        vision=VisionConfig(
+            max_images_per_request=1, background_descriptions=True, image_max_side=768
+        ),
+    )
+    heart.attach_channel("qq", lambda _: None)
+    blocked: set[str] = set()
+    heart.set_inbox_route_filter(lambda key: key.recipient_id not in blocked)
+    available = {"planner", "replyer", "vlm"}
+    if case == "indexed":
+        available.add("image_embedding")
+    heart.update_available_organs(
+        frozenset(available), vision_organs=frozenset({"planner", "replyer"})
+    )
+    index = InboxImageIndex(
+        path,
+        organs.call,
+        lambda: case == "indexed",
+        clock=clock,
+        spaces=lambda: ((1, "mock"),),
+        allows=lambda key: key.recipient_id not in blocked,
+    )
+    heart.set_inbox_image_indexer(index)
+    raw = image_bytes("red", size=(1536, 768))
+    other = image_bytes("blue", size=(1536, 768)) if case == "different" else raw
+
+    async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
+        return (raw if attachment.file_id == "first" else other), "image/png"
+
+    heart.set_inbox_attachment_reader(read)
+    heart.wake_up()
+    try:
+        for name in ("first", "copy"):
+            attachment = MediaReference("image", name)
+            room = "withdrawn-access" if name == "first" and case == "denied" else "room"
+            message = store.add(
+                Perception(
+                    "qq",
+                    "owner",
+                    "[图片]",
+                    VisibilityScope.GROUP,
+                    TrustLevel.VERIFIED_CONTACT,
+                    route=MessageRoute("bot", "group", room, name),
+                    attachments=(attachment,),
+                    components=(MessageComponent("image", 0, attachment_index=0),),
+                )
+            )
+            assert message
+            archive.save(message, attachment, raw if name == "first" else other, "image/png")
+            organs.requests.clear()
+            heart.on_inbox_message(message)
+            await heart.beat()
+            await heart.wait_for_thought()
+            await heart.beat()
+            await heart._wait_for_background_images()
+            await heart.flush_channel_records()
+            for task in ("plan", "reply"):
+                [request] = [req for req in organs.requests if req.context.get("task") == task]
+                [picture] = request.vision_images
+                assert picture.record_id == message.id
+            if name == "first" and case == "withdrawn":
+                store.mark_recalled(message.conversation, name)
+            if name == "first" and case == "denied":
+                blocked.add(room)
+                heart.set_inbox_route_filter(lambda key: key.recipient_id not in blocked)
+        expected_calls = 1 if case in {"exact", "indexed"} else 2
+        assert len(calls) == expected_calls
+        assert len(embeddings) == (2 if case == "indexed" else 0)
+        assert (
+            len(timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))) == expected_calls
+        )
+        snapshot = store.get_visible_image(message.conversation, message.id, 0)
+        assert snapshot and snapshot[2] == InboxImageNote("vlm", f"合成图注{expected_calls}")
+        for payload in calls:
+            assert payload
+            with Image.open(BytesIO(payload)) as picture_data:
+                assert picture_data.size == (768, 384)
     finally:
         await heart.shut_down()
         timeline.close()

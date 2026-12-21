@@ -615,6 +615,19 @@ class InboxImageIndex:
             is not None
         )
 
+    async def recall_exact_caption(
+        self,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        digest: str,
+        *,
+        exclude_message_id: int | None = None,
+    ) -> str | None:
+        """Reuse an authorized original by digest without requesting an image embedding."""
+        return await asyncio.to_thread(
+            self._exact_caption_by_digest, conversation, visibility, digest, exclude_message_id
+        )
+
     async def recall_similar_caption(
         self,
         conversation: ConversationKey,
@@ -633,8 +646,8 @@ class InboxImageIndex:
         user_only).
         """
         digest = sha256(data).hexdigest()
-        exact = await asyncio.to_thread(
-            self._exact_caption_by_digest, conversation, visibility, digest, exclude_message_id
+        exact = await self.recall_exact_caption(
+            conversation, visibility, digest, exclude_message_id=exclude_message_id
         )
         if exact is not None:
             return exact

@@ -10,6 +10,7 @@ from hashlib import sha256
 from itertools import count
 from typing import Literal
 
+from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import (
     AttachmentReader,
     DeferredImage,
@@ -61,6 +62,7 @@ class ImageDescriptionWorker:
         self._read = read
         self._describe = describe
         self._index_image = index_image
+        self.caption_index: InboxImageIndex | None = None
         self._on_update = on_update
         self._max_images = max_images
         self._history_limit = history_limit
@@ -435,7 +437,21 @@ class ImageDescriptionWorker:
                     continue
                 seen_digests.add(digest)
                 processed += 1
-                if describe is not None:
+                # Direct vision skips foreground caption recall. An exact hit costs no model call.
+                caption = None
+                if describe is not None and self.caption_index is not None:
+                    caption = await self.caption_index.recall_exact_caption(
+                        conversation, visibility, digest, exclude_message_id=identifier
+                    )
+                    if not self._active(task):
+                        return
+                if caption:
+                    saved = await self._persist(
+                        task, identifier, source, position, InboxImageNote("vlm", caption)
+                    )
+                    if not saved and self._active(task):
+                        logger.warning("后台图片说明写入失败，原因类型：说明未保存")
+                elif describe is not None:
                     await process(
                         identifier,
                         source,

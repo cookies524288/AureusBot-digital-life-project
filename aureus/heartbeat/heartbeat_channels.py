@@ -382,6 +382,8 @@ def set_inbox_image_indexer(self: Heartbeat, indexer: InboxImageIndex) -> None:
     self._inbox_image_index = indexer
     self._conversation.inbox_media.index_image = indexer.index
     self._conversation.inbox_media.caption_index = indexer
+    if self._background_image_worker is not None:
+        self._background_image_worker.caption_index = indexer
 
 
 async def _mark_muted_inbox_read(
