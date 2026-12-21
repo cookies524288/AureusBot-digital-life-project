@@ -78,10 +78,13 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
   const [periods, setPeriods] = useState(() => (before?.price_periods ?? []).map((period, id) => ({ ...period, id })))
   const [hasTemperature, setHasTemperature] = useState(before?.temperature != null)
   const [hasTokens, setHasTokens] = useState(before?.max_tokens != null)
+  const [windowTokens, setWindowTokens] = useState(String(before?.context_window_tokens ?? ''))
   const [catalog, setCatalog] = useState<{ provider: string; models: string[]; error?: string; busy?: boolean }>()
   const catalogRequest = useRef<AbortController>(null)
   const provider = data.config.providers.find(item => item.name === providerName)
   const chat = kind === 'llm'
+  const sameModel = before?.kind === 'llm' && before.identifier === identifier.trim() && before.provider === providerName
+  const detectedWindow = sameModel && data.detected_context_windows?.[before.name]
   const search = chat && provider?.protocol === 'openai_responses'
   const inactiveGeneration = !chat && (before?.temperature != null || before?.max_tokens != null || levels.length > 0)
   const off = allowsReasoningOff(data, provider, identifier.trim())
@@ -139,6 +142,7 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
       price_in: number('price_in'), price_out: number('price_out'), price_cache_in: number('price_cache_in'),
       price_periods: periods.map(({ id: _id, ...period }) => period).sort((left, right) => left.start.localeCompare(right.start)),
       ...generationFields(kind, provider, fields, before),
+      context_window_tokens: chat ? number('context_window_tokens') : null,
       reasoning_levels: levels,
       extra_params: extra,
     }), before ? '模型已保存。' : '模型已添加。')
@@ -174,7 +178,16 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
         {catalogState?.error && <p role="alert">{catalogState.error} 可以手动填写标识符。</p>}
         {catalogState && !catalogState.busy && !catalogState.error && !catalogState.models.length && <p role="status">厂商没有返回可选模型。</p>}
       </div></div>
-      <div className="models-model-grid"><label><span>模型类型</span><Select value={kind} onChange={event => setKind(event.target.value as ModelKind)}>{data.choices.kinds.map(value => <option key={value} value={value}>{kinds[value]}</option>)}</Select></label></div>
+      <div className="models-model-grid"><label><span>模型类型</span><Select value={kind} onChange={event => setKind(event.target.value as ModelKind)}>{data.choices.kinds.map(value => <option key={value} value={value}>{kinds[value]}</option>)}</Select></label>
+        {chat && <label><span>上下文总窗口（Token）</span>
+          <Input name="context_window_tokens" type="number" min="1" step="1" placeholder="留空自动识别"
+            aria-describedby="model-window-hint" value={windowTokens} onChange={event => setWindowTokens(event.target.value)} />
+        </label>}
+      </div>
+      {chat && <span id="model-window-hint" className="models-model-hint">
+        {detectedWindow ? `本地目录估算为 ${detectedWindow} Token。` : sameModel ? '本地目录未识别此型号。' : '保存后按型号识别窗口。'}
+        留空自动识别，手动填写时请包含输入和输出。规划时会预留输出空间。
+      </span>}
       {kind === 'llm' && <ModelSwitch title="启用视觉" description="仅语言模型可以开启。" name="vision" defaultChecked={before?.vision ?? false} />}
       </section>
       <section className="models-model-section" aria-label="默认价格"><div className="models-model-section-head"><h3>默认价格</h3><span className="models-model-hint">元 / 百万 token</span></div>
@@ -232,8 +245,8 @@ export function ModelEditor({ before, data, ...editor }: EditorProps & { before?
       {chat && <section className="models-model-section" aria-label="生成参数"><h3>生成参数</h3><div className="models-model-grid">
       <div className="models-model-parameter"><ModelSwitch title="自定义模型温度" description="关闭时使用模型厂商默认值。" checked={hasTemperature} onChange={event => setHasTemperature(event.target.checked)} />
       {hasTemperature && <label><span>模型温度</span><Input name="temperature" type="number" min="0" step="any" defaultValue={before?.temperature ?? 0.7} required /></label>}</div>
-      <div className="models-model-parameter"><ModelSwitch title="自定义最大 Token" description="关闭时使用模型厂商默认值。" checked={hasTokens} onChange={event => setHasTokens(event.target.checked)} />
-      {hasTokens && <label><span>最大 Token</span><Input name="max_tokens" type="number" min="1" step="1" defaultValue={before?.max_tokens ?? 2048} required /></label>}</div></div>
+      <div className="models-model-parameter"><ModelSwitch title="自定义输出上限" description="器官设置优先。关闭时沿用额外参数或厂商默认值。" checked={hasTokens} onChange={event => setHasTokens(event.target.checked)} />
+      {hasTokens && <label><span>输出上限（Token）</span><Input name="max_tokens" type="number" min="1" step="1" defaultValue={before?.max_tokens ?? 2048} required /></label>}</div></div>
       {search && <ModelSwitch title="启用联网搜索" description="给支持的协议添加原生 web_search 工具。" name="web_search" defaultChecked={before?.web_search ?? false} />}
       </section>}
     </fieldset>

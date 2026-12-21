@@ -85,6 +85,12 @@ export function memoryStatus(key: string, read: Read, models?: ModelsView) {
 }
 
 export function memoryDescription(key: string, fields: ConfigField[], values: Values, pending?: Values, models?: ModelsView) {
+  if (key === 'heartbeat.planner_context_max_tokens') {
+    const active = models?.applied_planner_context
+    if (!active) return '当前运行的规划目标未知。'
+    const limit = active.limit === null ? '未确定输入上限' : `输入上限为 ${active.limit} Token`
+    return `当前生效的规划目标为 ${active.target} Token，${limit}。`
+  }
   const planned = memoryStatus(key, reader(fields, values), models)
   if (!planned) return
   const active = memoryStatus(key, reader(fields, pending ?? {}), models)

@@ -15,6 +15,7 @@ export interface Model {
   name: string; identifier: string; provider: string; kind: ModelKind; vision: boolean; enabled: boolean
   price_in: number | null; price_out: number | null; price_cache_in: number | null; price_periods: PricePeriod[]
   temperature: number | null; max_tokens: number | null; reasoning_levels: string[]; web_search: boolean
+  context_window_tokens?: number | null
   extra_params: Record<string, unknown>
 }
 export interface Organ { models: string[]; strategy: 'sequential'; temperature: number | null; max_tokens: number | null; reasoning_effort: string | null }
@@ -30,6 +31,8 @@ export interface ModelsView {
   organ_connections: unknown; planner_organ?: string
   probe_capabilities: Record<string, string[]>
   eligible_models: Record<string, string[]>; applied_organs?: string[]; applied_vision_organs?: string[]
+  detected_context_windows?: Record<string, number>
+  applied_planner_context?: { target: number; limit: number | null }
   local_expression_embedding?: boolean; language_curation_enabled?: boolean; expression_rerank_enabled?: boolean
 }
 export type Rename = ['providers' | 'models', string, string]

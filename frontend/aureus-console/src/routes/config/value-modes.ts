@@ -7,6 +7,7 @@ interface Modes {
 
 const unlimited = { labels: { '': '不限额度' } }
 export const modes: Record<string, Modes> = {
+  'heartbeat.planner_context_max_tokens': { labels: { 0: '自动' } },
   'heartbeat.inbox_idle_before_reading_seconds': { labels: { 0: '无需等待' }, minimum: 30 },
   'heartbeat.inbox_residence_seconds': { labels: { 0: '关闭驻留' }, minimum: 30 },
   'web.inbound_queue_limit': { labels: { 0: '不限队列长度' }, minimum: 10 },

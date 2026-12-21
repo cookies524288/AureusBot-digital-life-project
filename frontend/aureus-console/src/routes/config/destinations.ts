@@ -67,6 +67,7 @@ export function scenarioFor(field: ConfigField): Placement {
     if (/^(planner_message|planner_steering|message_debounce|inbox_|priority_|mention_|conversation_affinity)/.test(name)) return place('chat', '等待来信与打断', !/^(message_debounce_mode|mention_pull_enabled|inbox_read_limit)$/.test(name))
     if (/^(quote_|reply_review_|fact_boundary_)/.test(name)) return place('chat', '引用与审核', !name.endsWith('_enabled') && name !== 'reply_review_max_vetoes')
     if (/^(associative_|impulse_|lobby_|unified_lobby_)/.test(name)) return place('initiative', '空闲时的行动', name !== 'associative_thoughts_enabled')
+    if (name === 'planner_context_max_tokens') return place('memory', '当前对话上下文')
     if (/^(working_memory_|recent_message|saving_message|low_message)/.test(name)) return place('memory', '当前对话上下文', true)
     if (name.startsWith('chat_')) return place('chat', '聊天工具', true)
     if (name.startsWith('planner_subagent_')) return place('advanced', '委派任务')

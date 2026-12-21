@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest'
 import type { ModelsView } from '../models/models-data'
-import { memorySelection, memoryStatus, recallMode } from './memory-settings'
+import { memoryDescription, memorySelection, memoryStatus, recallMode } from './memory-settings'
+import { scenarioFor } from './destinations'
+import { modes } from './value-modes'
+import type { ConfigField } from './config-data'
 
 const recall = 'memory.recall_enabled'
 const automatic = 'memory.heuristic_recall_enabled'
@@ -11,6 +14,18 @@ const vision = 'vision.enabled'
 const captions = 'vision.background_descriptions'
 const values = (record: Record<string, unknown>) => (key: string) => record[key]
 const runtime = (models: Partial<ModelsView>) => models as ModelsView
+
+test('规划上下文的自动模式独立显示当前接管的模型预算', () => {
+  const key = 'heartbeat.planner_context_max_tokens'
+  const field = { key, tab: 'heartbeat', field: 'planner_context_max_tokens', original: 0 } as ConfigField
+  expect(scenarioFor(field)).toEqual({ destination: 'memory', group: '当前对话上下文', advanced: false })
+  expect(modes[key].labels[0]).toBe('自动')
+  const describe = (limit: number | null) => memoryDescription(key, [field], { [key]: 4000 }, { [key]: 0 },
+    runtime({ applied_planner_context: { target: 12000, limit } }))
+  expect(describe(32000)).toContain('12000 Token，输入上限为 32000 Token')
+  expect(describe(null)).toContain('未确定输入上限')
+  expect(memoryDescription(key, [field], {})).toContain('未知')
+})
 
 test('长期检索预设仅写两项，保留独立画像和自定义状态', () => {
   for (const choice of ['natural', 'explicit', 'off']) {
