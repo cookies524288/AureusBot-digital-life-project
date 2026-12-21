@@ -109,6 +109,7 @@ class ConversationRoundMaterial:
     read_mood: Callable[[datetime, Sequence[HormoneTrigger]], MoodReading] | None
     agenda_for_context: Callable[[int | None], Awaitable[str]]
     viewport_page: ViewportPage | None = None
+    recheck: _RoundTrace | None = None
 
 
 class ConversationContext:
@@ -508,6 +509,7 @@ class ConversationContext:
         )
         job = _ReplyJob(
             strategy=strategy,
+            round_trace=material.recheck,
             session_scope=session_scope,
             scoped_thought_context=bool(frozen_history and frozen_history.scoped_thought_context),
             session_context=session_context,

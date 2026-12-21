@@ -125,7 +125,7 @@ async def enter(
         navigation_recheck=timed,
     )
     job = replace(
-        await host._reply_job((heard,)),
+        await host._reply_job((heard,), recheck=trace if timed else None),
         round_trace=trace,
         target_candidates=(),
         effects=None,

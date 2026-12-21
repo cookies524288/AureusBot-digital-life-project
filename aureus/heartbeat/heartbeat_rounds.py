@@ -528,7 +528,9 @@ def _current_strategy(self: Heartbeat) -> ReplyStrategy:
     return choose_strategy(tier, self._config, stress_high=self._stress_lowering)
 
 
-async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
+async def _reply_job(
+    self: Heartbeat, batch: Sequence[_Heard], *, recheck: _RoundTrace | None = None
+) -> _ReplyJob:
     if self._serial_organ_calls:
         self._cancel_background_images()
     callback = batch[-1].record.metadata.get("is_subagent_callback")
@@ -538,7 +540,7 @@ async def _reply_job(self: Heartbeat, batch: Sequence[_Heard]) -> _ReplyJob:
     key = social_scope(target)
 
     async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
-        return await self._conversation_job(*args, **kwargs, live_changes=changes)
+        return await self._conversation_job(*args, **kwargs, live_changes=changes, recheck=recheck)
 
     # Capture before any page, image history or per-speaker context is read.
     store = self._conversation.inbox_store
@@ -684,6 +686,7 @@ async def _conversation_job(
     initiative_note: str = "",
     mood_state: str | None = None,
     agenda_state: str | None = None,
+    recheck: _RoundTrace | None = None,
     live_changes: Sequence[IdentityLayer] | None = None,
     frozen_history: _ReplyJob | None = None,
 ) -> _ReplyJob:
@@ -725,6 +728,7 @@ async def _conversation_job(
             ),
             agenda_for_context=self._agenda_for_context,
             viewport_page=viewport_page,
+            recheck=recheck,
         ),
         can_quote=bool(messages) and self._can_quote_reply(target),
         inbox_attention=self._inbox_attention_enabled(),

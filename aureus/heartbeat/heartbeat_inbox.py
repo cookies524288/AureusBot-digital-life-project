@@ -774,7 +774,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
         inbox_record_ids=(heard.record.id,),
     )
     with timing.phase("context_ms"):
-        job = replace(await self._reply_job((heard,)), round_trace=trace, media_sources=())
+        job = replace(await self._reply_job((heard,), recheck=trace), media_sources=())
     if (
         self._stop_requested
         or self._maintenance_paused

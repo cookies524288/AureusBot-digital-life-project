@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from aureus.body import Body
-from aureus.common import BodyConfig, BudgetCalendar, DiaryConfig, HeartbeatConfig, ManualClock
+from aureus.common import BodyConfig, DiaryConfig, HeartbeatConfig, ManualClock
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.chat_plugins import ChatPluginTools
 from aureus.heartbeat.diary_runner import DiaryTracker
@@ -30,7 +30,7 @@ from aureus.people import PeopleDirectory
 from aureus.safety import Ledger
 from aureus.timeline import ActorType, VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
-from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
+from tests.heartbeat.test_judging_flow import CALENDAR, ScriptedOrgans, make_rig
 
 pytestmark = pytest.mark.asyncio
 
@@ -132,7 +132,8 @@ def _make_qq_env(
     heart._people = people
     closables: list[Any] = [people, rig.timeline, rig.ledger]
     store = InboxStore(tmp_path / "inbox.db", clock)
-    calendar = BudgetCalendar()
+    # Match the rig's UTC noon instead of treating it as night on some hosts.
+    calendar = CALENDAR
     inbox = InboxAttention(
         store,
         rig.timeline,
