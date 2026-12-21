@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Replyer visual evidence and byte-triggered compression | D485, D486 | [Replyer and image threshold](tasks/qq-replyer-and-image-threshold.md) |
 | Planner thumbnails for unresolved QQ stickers | D484 | [Sticker vision](tasks/qq-planner-stickers.md) |
 | Sticker scenes, migration and matching | D483 | [Incoming QQ stickers](tasks/qq-sticker-scenes.md) |
 | Ordinary image sizes and private QQ quotes | D481, D482 | [Model input and delivery](tasks/qq-image-size-private-quotes.md) |
@@ -494,3 +495,11 @@ Use explicit staged publication for MaiBot originals and optional grouped tags. 
 Partially supersede D185 item 2 and the direct-vision exclusion in the D483 task. The old selection filter skipped every sticker even when no scene was available. The maintainer wants visual evidence on a miss. After immediate lookup, show an authorized original as a bounded thumbnail to a vision-capable Planner when the scene is missing, including known label-only entries. A usable description remains text. Keep the existing ordinary image selection for Replyer. Preserve route order and D483 background recognition without waiting for it.
 
 Apply the same recent history window, visibility checks and shared per-request image count. Limit sticker thumbnails to 256 pixels on the long side and keep ordered GIF frame sheets. Preserve original files. This can add image tokens to a visual Planner request, with no additional model call. See the [source comparison and acceptance](tasks/qq-planner-stickers.md).
+
+### D485 · Share unresolved sticker evidence with Replyer (2026-12-21)
+
+Supersede D484's Replyer exclusion. A visual Replyer previously received no unresolved sticker even when Planner could see it. Reuse the current turn's visual selection across both roles, with independent model capability and final visibility checks. Give text Replyer the relevant visible facts from the existing reply tool and available descriptions, including those completed during planning. Do not wait for recognition, submit another model request or reorder candidates. Keep D483 recognition and the D484 sticker bounds. See [acceptance](tasks/qq-replyer-and-image-threshold.md).
+
+### D486 · Trigger ordinary image compression by encoded size (2026-12-21)
+
+Partially supersede D481 for ordinary static inputs. The maintainer wants a file-size threshold so a small encoded screenshot can retain fine text. Compare original bytes before base64 encoding against vision.image_compression_threshold_mb (default 1.5 × 1024 × 1024 bytes). Resize only above that threshold, using vision.image_max_side as the post-trigger target. Zero triggers preparation on every valid input. Preserve decode limits, original storage, exact matching and GIF and sticker preparation. Use the same threshold for both direct routes, background image descriptions including files, and ordinary image embeddings. Larger pixel dimensions may increase model input charges. See [acceptance](tasks/qq-replyer-and-image-threshold.md).
