@@ -82,6 +82,8 @@ from aureus.timeline import (
 )
 
 if TYPE_CHECKING:
+    from aureus.heartbeat.conversation_round import _InitiativeJob
+    from aureus.heartbeat.lobby_motives import LobbyMotive
     from aureus.heartbeat.main_loop import Heartbeat
 
 logger = logging.getLogger(__name__)
@@ -743,6 +745,58 @@ async def _record_reply_reference(
     )
 
 
+def note_motive_delivery(
+    self: Heartbeat,
+    motive: _InitiativeJob | LobbyMotive,
+    destination: Perception,
+    record: TimelineRecord,
+    stamp: DeliveryStamp,
+) -> None:
+    """Settle selected sources once, using the first confirmed text's delivery time."""
+    if motive.finding_id is not None or motive.reflection_id is not None:
+
+        async def mark_shared() -> None:
+            if motive.finding_id is not None:
+                await asyncio.to_thread(
+                    self._exploration.mark_shared,
+                    motive.finding_id,
+                    record.id,
+                    stamp.at,
+                )
+                await self._open_loop_runtime.shared_finding(self, motive.finding_id)
+            await self._timeline.async_append(
+                EVENT_PROACTIVE_SHARED,
+                "已主动分享一条近况。",
+                ActorType.ME,
+                visibility=VisibilityScope.PRIVATE,
+                metadata={
+                    "message_id": record.id,
+                    "finding_id": motive.finding_id,
+                    "reflection_id": motive.reflection_id,
+                },
+            )
+
+        self._defer_record(mark_shared)
+    feedback = self._dialogue_feedback
+    if motive.followup_threads and feedback is not None:
+        route = destination.route
+
+        async def note_followup() -> None:
+            await feedback.delivered(
+                PROACTIVE_THREAD_FOLLOWUP,
+                stamp=stamp,
+                channel=destination.channel,
+                account_id=route.account_id if route else None,
+                recipient=route.recipient_id if route else None,
+                conversation_kind=route.kind if route else None,
+                temporary_group_id=route.temporary_group_id if route else None,
+                person_account=destination.sender_id,
+                visibility=destination.visibility,
+            )
+
+        self._defer_record(note_followup)
+
+
 async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _ThoughtOutcome) -> None:
     """核实当前权限和通道，再由 tracker 记录建议并调用发送。"""
     job = thought.initiative
@@ -779,48 +833,7 @@ async def _collect_initiative(self: Heartbeat, thought: _Thought, outcome: _Thou
             return
 
         def delivered(stamp: DeliveryStamp) -> None:
-            if job.finding_id is not None or job.reflection_id is not None:
-
-                async def mark_shared() -> None:
-                    if job.finding_id is not None:
-                        await asyncio.to_thread(
-                            self._exploration.mark_shared,
-                            job.finding_id,
-                            record.id,
-                            stamp.at,
-                        )
-                        await self._open_loop_runtime.shared_finding(self, job.finding_id)
-                    await self._timeline.async_append(
-                        EVENT_PROACTIVE_SHARED,
-                        "已主动分享一条近况。",
-                        ActorType.ME,
-                        visibility=VisibilityScope.PRIVATE,
-                        metadata={
-                            "message_id": record.id,
-                            "finding_id": job.finding_id,
-                            "reflection_id": job.reflection_id,
-                        },
-                    )
-
-                self._defer_record(mark_shared)
-            feedback = self._dialogue_feedback
-            if job.followup_threads and feedback is not None:
-                route = destination.route
-
-                async def note_followup() -> None:
-                    await feedback.delivered(
-                        PROACTIVE_THREAD_FOLLOWUP,
-                        stamp=stamp,
-                        channel=destination.channel,
-                        account_id=route.account_id if route else None,
-                        recipient=route.recipient_id if route else None,
-                        conversation_kind=route.kind if route else None,
-                        temporary_group_id=route.temporary_group_id if route else None,
-                        person_account=destination.sender_id,
-                        visibility=destination.visibility,
-                    )
-
-                self._defer_record(note_followup)
+            note_motive_delivery(self, job, destination, record, stamp)
             ledger, directory = self._social_ledger, self._people
             recipient = job.conversation.person_id
             if (
