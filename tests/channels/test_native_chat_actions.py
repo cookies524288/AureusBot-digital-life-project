@@ -998,17 +998,20 @@ async def test_private_file_only_reads_the_verified_platform_stream(
         assert not peer.writes
 
 
-@pytest.mark.parametrize("form", ["forward", "json"])
+@pytest.mark.parametrize(
+    ("form", "field"),
+    [("forward", "id"), ("json", "resid"), ("json", "res_id"), ("json", "forward_id")],
+)
 async def test_opaque_forward_resource_reaches_planner_after_explicit_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, form: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, form: str, field: str
 ) -> None:
     resource = b64encode(b"QQ-\xff\xfe\xfa" + bytes(range(32))).decode()
     assert "/" in resource
-    card = {"app": "com.tencent.multimsg", "meta": {"detail": {"resid": resource}}}
+    card = {"app": "com.tencent.multimsg", "meta": {"detail": {field: resource}}}
     segment = (
         {"type": "json", "data": {"data": json.dumps(card)}}
         if form == "json"
-        else {"type": "forward", "data": {"id": resource}}
+        else {"type": "forward", "data": {field: resource}}
     )
     group = GROUP if form == "forward" else None
     key = KEY if group else ConversationKey("qq", str(ACCOUNT), "private", str(SENDER))

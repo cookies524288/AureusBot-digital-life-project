@@ -54,9 +54,10 @@ def _read_id(value: object, pattern: re.Pattern[str]) -> str | None:
     return result if pattern.fullmatch(result) else None
 
 
-def _forward_id(data: dict[str, Any]) -> str | None:
+def _forward_id(data: dict[str, Any], *, json_card: bool) -> str | None:
     """Only get_forward_msg accepts opaque Base64 IDs containing slashes."""
-    for key in ("id", "resid", "res_id", "forward_id"):
+    primary = ("resid", "id") if json_card else ("id", "resid")
+    for key in (*primary, "res_id", "forward_id"):
         value = data.get(key)
         if identifier := media_file_id(value):
             return identifier
@@ -382,14 +383,16 @@ def read_message_segments(
                 )
             case "forward":
                 start = len(attachments)
-                nodes = data.get("content", data.get("messages"))
+                # Only native forwards carry original nodes. A JSON card is a reference.
+                json_card = segment["type"] == "json"
+                nodes = None if json_card else data.get("content", data.get("messages"))
                 summary = forward_summary(nodes, attachments)
                 components.append(
                     MessageComponent(
                         "forward",
                         position,
                         text=summary,
-                        forward_id=_forward_id(data),
+                        forward_id=_forward_id(data, json_card=json_card),
                         forward_preview=forward_preview(nodes),
                         attachment_indices=tuple(range(start, len(attachments))),
                     )

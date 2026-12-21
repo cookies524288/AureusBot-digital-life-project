@@ -98,20 +98,46 @@ def test_cl02_preview_uses_only_first_node(first: object, preview: str) -> None:
 
 
 @pytest.mark.parametrize("field", ["id", "resid", "res_id", "forward_id"])
-def test_forward_resource_does_not_widen_attachment_ids_or_accept_paths(field: str) -> None:
+@pytest.mark.parametrize("form", ["forward", "json"])
+def test_forward_resource_does_not_widen_attachment_ids_or_accept_paths(
+    field: str, form: str
+) -> None:
     resource = "UVEt//76AA=="
     invalid = ["https://example.invalid/", "/tmp/abc", "../local", r"C:\image", "abc/" * 65]
+
+    def forward(value: str) -> dict[str, Any]:
+        if form == "forward":
+            return segment("forward", **{field: value})
+        return segment("json", app="com.tencent.multimsg", meta={"detail": {field: value}})
+
     _, _, _, attachments, components = read_message_segments(
         [
             segment("image", file=resource),
-            segment("forward", **{field: resource}),
-            *(segment("forward", **{field: value}) for value in invalid),
+            forward(resource),
+            *(forward(value) for value in invalid),
         ],
         str(ACCOUNT),
     )
     assert not attachments
     assert components[1].forward_id == resource
     assert all(part.forward_id is None for part in components[2:])
+
+
+def test_json_forward_uses_official_resource_only_and_never_inline_content() -> None:
+    nodes = [segment("node", content=[segment("text", text="假正文"), segment("image", file="x")])]
+    detail = {"id": "native", "resid": "original", "content": nodes, "messages": nodes}
+    _, _, _, attachments, (official, other, native) = read_message_segments(
+        [
+            segment("json", app="com.tencent.multimsg", meta={"detail": detail}),
+            segment("json", app="other", meta={"detail": detail}),
+            segment("forward", id="native", resid="original"),
+        ],
+        str(ACCOUNT),
+    )
+    assert official.kind == "forward" and official.forward_id == "original"
+    assert official.text == official.forward_preview == "[合并转发] …" and not attachments
+    assert other.kind == "card" and other.forward_id is None
+    assert native.forward_id == "native"
 
 
 def test_forward_name_budget_keeps_the_primary_and_closes_shortened_aliases() -> None:

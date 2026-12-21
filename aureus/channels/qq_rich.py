@@ -160,13 +160,13 @@ def _card_payload(data: dict[str, Any]) -> object:
 
 
 def forward_card(data: dict[str, Any]) -> dict[str, Any] | None:
-    """QQ 聊天记录 JSON 卡片只有识别到官方类型时才提取平台资源号。"""
+    """Return the official QQ card details for resource ID lookup only."""
     raw = _card_payload(data)
     if not isinstance(raw, dict) or raw.get("app") != "com.tencent.multimsg":
         return None
     meta = raw.get("meta")
     detail = meta.get("detail") if isinstance(meta, dict) else None
-    return {"id": detail.get("resid")} if isinstance(detail, dict) else {}
+    return detail if isinstance(detail, dict) else {}
 
 
 def card_summary(data: dict[str, Any]) -> str:
