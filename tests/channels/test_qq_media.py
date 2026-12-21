@@ -270,11 +270,17 @@ async def test_invalid_emoji_recognition_keeps_original_unregistered(
 
 @pytest.mark.asyncio
 @pytest.mark.qq_integration
-@pytest.mark.parametrize("broken_header", [False, True])
-async def test_qq_reads_saved_media_on_demand(tmp_path: Path, broken_header: bool) -> None:
+@pytest.mark.parametrize(
+    "failure", ["header", "index", "size", "total_bytes", "total_chunks", "empty", "overflow"]
+)
+async def test_qq_reads_saved_media_on_demand(
+    tmp_path: Path, failure: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with BytesIO() as buffer:
         Image.new("RGB", (4, 4), "blue").save(buffer, "PNG")
         image = buffer.getvalue()
+    if failure == "overflow":
+        monkeypatch.setattr("aureus.channels.onebot_transport._IMAGE_LIMIT", len(image))
     requests: list[dict[str, Any]] = []
     connected: asyncio.Queue[ServerConnection] = asyncio.Queue()
     received: asyncio.Queue[InboxMessage] = asyncio.Queue()
@@ -307,7 +313,9 @@ async def test_qq_reads_saved_media_on_demand(tmp_path: Path, broken_header: boo
                 await remote.send(json.dumps({**envelope, "data": {"base64": encoded}}))
                 continue
             assert action == "download_file_image_stream"
-            parts = (image[:9], image[9:])
+            broken = request["params"]["file_id"] == "broken.png"
+            payload = image + b"!" if broken and failure == "overflow" else image
+            parts = (payload[:9], payload[9:])
             packets = [
                 {"type": "stream", "data_type": "file_info", "file_size": len(image)},
                 *[
@@ -323,15 +331,24 @@ async def test_qq_reads_saved_media_on_demand(tmp_path: Path, broken_header: boo
                 {
                     "type": "response",
                     "data_type": "file_complete",
-                    "total_bytes": len(image),
+                    "total_bytes": len(payload),
                     "total_chunks": len(parts),
                 },
             ]
-            if request["params"]["file_id"] == "broken.png":
-                if broken_header:
+            if failure not in ("header", "index"):
+                # SnowLuma reports zero before reading a source of unknown length.
+                packets[0]["file_size"] = 0
+            if broken:
+                if failure == "header":
                     packets[0]["file_size"] = len(image) + 1
-                else:
+                elif failure == "index":
                     packets[1]["index"] = 5
+                elif failure == "size":
+                    packets[1]["size"] = 1
+                elif failure == "empty":
+                    packets = [packets[0], {**packets[-1], "total_bytes": 0, "total_chunks": 0}]
+                elif failure in ("total_bytes", "total_chunks"):
+                    packets[-1][failure] = 1
             for packet in packets:
                 await remote.send(
                     json.dumps({**envelope, "stream": "stream-action", "data": packet})
