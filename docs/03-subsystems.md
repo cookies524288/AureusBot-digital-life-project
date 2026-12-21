@@ -217,7 +217,7 @@ D448 withholds affected automatic profiles from current context while superseded
 
 ## Heartbeat `heartbeat`
 
-**Planned in Round 6** · [R71](tasks/R71.md) preserves judgment for due explicit reminders under fatigue. [R77](tasks/R77.md) routes eligible early motives through the unified lobby. Both retain normal permission and receipt rules.
+**Round 6** · [R71](tasks/R71.md) preserves judgment for due explicit reminders under fatigue. [R77](tasks/R77.md) routes eligible early motives through the unified lobby. Both retain normal permission and receipt rules.
 
 **In one sentence**: Persistent main loop.
 
