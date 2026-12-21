@@ -713,6 +713,8 @@ async def _record_reply_reference(
     content = "这轮没有可用的规划建议。"
     if plan is not None:
         content = "建议回复" if plan.should_reply else "建议不回复"
+        if plan.wait_seconds and not plan.should_reply:
+            content = "建议等待后再判断"
         if plan.monologue_event_id is not None:
             metadata["reply_monologue_event_id"] = plan.monologue_event_id
         trace = thought.round_trace

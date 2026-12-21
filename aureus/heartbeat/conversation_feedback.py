@@ -211,6 +211,20 @@ class ConversationFeedback:
             if hormones is not None
             else None
         )
+        if effects is not None and job.round_trace and job.round_trace.is_timed_recheck:
+            # A timed turn is never the next incoming message. Only an unanswered wait
+            # can still settle the original message's single refusal (D69).
+            timed = job.round_trace.timed_chat
+            effects = replace(
+                effects,
+                must_reply=False,
+                may_cold_shoulder=bool(
+                    effects.may_cold_shoulder
+                    and timed
+                    and timed.kind == "wait"
+                    and not timed.unsolicited
+                ),
+            )
         strategy = job.base_strategy
         length_note = ""
         if effects is not None and effects.shorten_reply:
