@@ -2,6 +2,8 @@
 
 Status: Offline checks passed · D163, D178, D399, D428, D471, D483 · Live observation pending
 
+[D492](sticker-completion.md) supersedes the emotion-only maintenance criterion below. The exact receipt path still performs no library scan.
+
 ## Read First
 
 [Roadmap](../08-roadmap.md) 3.14, 3.232, 3.263 and the [handbook](../handbook/behavior.md#incoming-messages-and-delivery). Follow the recognition prompt, inbox worker, catalog, maintenance, cached notes and actual Planner and Replyer requests.

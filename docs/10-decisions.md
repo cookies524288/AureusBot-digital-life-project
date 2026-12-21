@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Bounded completion of missing sticker fields | D492 | [Sticker maintenance](tasks/sticker-completion.md) |
 | Shared settings template for all platforms | D491 | [Console and QQ](tasks/platform-settings-layout.md) |
 | QQ withdrawals and retained working memory | D490 | [Source checks](tasks/qq-recall-working-memory.md) |
 | Adaptive Planner windows and protected selections | D488, D489 | [Adaptive planning](tasks/adaptive-planner-context.md) |
@@ -529,3 +530,7 @@ Live QQ originals remain withdrawn. Exclude them from new selections, chat histo
 ### D491 · Share the console settings template across platforms (2026-12-21)
 
 QQ and every future platform must use the console settings layout in RuntimeSettings. A separate QQ layout placed a sticky save bar over controls and stretched related fields across two columns. Provide platform sections, content and scoped actions to the shared header, search, navigation, scrolling detail card, field rows and feedback. Reuse the registered UI icons and accessible controls. Keep account workflows and permissions local to their platform. Do not create another platform shell, sticky save bar or independent responsive grid. See [acceptance](tasks/platform-settings-layout.md).
+
+### D492 · Complete missing sticker fields independently (2026-12-21)
+
+Extend D483 at the maintainer's request. Existing bounded background maintenance may fill any blank scene, missing emotion group or missing content group from a verified catalog original. Emotion-only selection permanently skipped incomplete records. Preserve populated fields, legacy content, provenance, exclusions, manual registration and the existing idle budget. Save useful partial results without inventing a scene. Keep the on-receipt handling of nonempty legacy descriptions separate. See [acceptance](tasks/sticker-completion.md).

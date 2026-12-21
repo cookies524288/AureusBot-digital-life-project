@@ -2,6 +2,8 @@
 
 ## Current baseline
 
+- [D492](tasks/sticker-completion.md) is in progress for bounded completion of missing sticker fields. Preserve D483 on receipt and D471 manual registration.
+
 - The maintainer accepted [D491](tasks/platform-settings-layout.md) after D77 with source `221bcdf40` and console `500a18c0b`. The [shared settings template](handbook/frontend.md#platform-settings-template) is required for every platform. Keep the common header, SettingsLayout, field controls and registered icons. QQ shows four populated sections. Account verification, reset permissions and drafts retain their scopes.
 - The maintainer accepted [D490](tasks/qq-recall-working-memory.md) after D77 and 2,425 offline tests at `36069323`. Keep existing focus originals and rolling summaries in ordinary chat after QQ withdrawal. A withdrawn incoming target must receive no reply. Live history, new selections, tool evidence and public Qzone drafts retain their own checks. Call details identify the failed check without inventing a query. New D433 checkpoints preserve cleared inbox IDs for archive recovery.
 - [D488–D489](tasks/adaptive-planner-context.md) extend [D487](tasks/monitor-planner-context.md) on main. The maintainer accepted the monitor, adaptive windows and protected selections through 62332d04. The console supports an optional total model window and a separate Planner target. A zero target adapts to the applied routes. Unknown windows contribute a 12,000-token soft target. Explicit older targets remain in effect. The rolling summary and newest eligible selections take priority. Hard limits can require resumable previews. Keep the R53 redacted dispatch projection independent of later viewport and memory reads.
@@ -20,7 +22,7 @@
 
 ## Next steps
 
-- Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order and avoid bulk enrichment.
+- Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order. D492 uses the existing bounded maintenance schedule.
 
 - Await maintainer observation after the next root launcher restart. The agent must not restart Aureus. Record real findings separately from synthetic acceptance. Do not restore a pre-0031 schema over linked responses.
 - Preserve D432 shared memory, D433 clear behavior, D443 adoption, D453 owner opportunities and D454 budgets. The lobby accepts only supported routes and suppresses private offer text in previews. An explicit wait holds against ordinary motives. Zero routine interval still permits a new authorized motive.
