@@ -38,6 +38,7 @@ _MAX_CARD = 32_768
 FORWARD_UNAVAILABLE = "[合并转发] …"
 # OneBot 的媒体动作也接受 URL 和路径；入站只登记缓存标识。
 _MEDIA_ID = re.compile(r"[A-Za-z0-9_{}@+=-][A-Za-z0-9_{}@.+=-]{0,255}")
+_IMAGE_FILENAME = re.compile(r"[\w{}@+=()（）-][\w{}@.+=()（） -]*\.(?:png|jpe?g|gif|webp)", re.I)
 
 
 def media_file_id(value: object) -> str | None:
@@ -45,9 +46,16 @@ def media_file_id(value: object) -> str | None:
     return value if isinstance(value, str) and _MEDIA_ID.fullmatch(value) else None
 
 
+def image_file_id(value: object) -> str | None:
+    """SnowLuma can use the original image basename as its cache identifier."""
+    if isinstance(value, str) and len(value) <= 256 and _IMAGE_FILENAME.fullmatch(value):
+        return value
+    return media_file_id(value)
+
+
 def image_reference(data: dict[str, Any], sender: str = "") -> MediaReference | None:
     """普通来信与转发节点共用图片原件识别。"""
-    identifier = media_file_id(data.get("file_id") or data.get("file"))
+    identifier = image_file_id(data.get("file_id") or data.get("file"))
     if identifier is None:
         return None
     subtype = str(data.get("sub_type", data.get("subType")))

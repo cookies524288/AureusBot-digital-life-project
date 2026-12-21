@@ -14,7 +14,7 @@ import pytest
 from PIL import Image
 from websockets.asyncio.server import ServerConnection, serve
 
-from aureus.channels.onebot import decode_message
+from aureus.channels.onebot import decode_message, read_message_segments
 from aureus.channels.qq import QQChannel
 from aureus.common import ManualClock, QQConfig
 from aureus.common.sqlite import open_connection
@@ -268,6 +268,26 @@ async def test_invalid_emoji_recognition_keeps_original_unregistered(
     assert entry.collection_count == 1 and not entry.description and not entry.tags
 
 
+def test_qq_image_cache_name_is_a_bounded_basename_for_images_only() -> None:
+    accepted = ["图片 1（副本）.JPG", "Screen Shot (1).png", "图" * 252 + ".png"]
+    rejected = [
+        "图" * 253 + ".png",
+        "../截图.png",
+        r"C:\截图.png",
+        "file:///截图.png",
+        "https://example.invalid/截图.png",
+        "图\x00片.png",
+        "图片\n1.png",
+        "截图.exe",
+    ]
+    segments = [
+        *(segment("image", name) for name in accepted + rejected),
+        *(segment(kind, accepted[0]) for kind in ("file", "video", "record")),
+    ]
+    _, _, _, attachments, _ = read_message_segments(segments, str(ACCOUNT))
+    assert attachments == tuple(MediaReference("image", name) for name in accepted)
+
+
 @pytest.mark.asyncio
 @pytest.mark.qq_integration
 @pytest.mark.parametrize(
@@ -281,6 +301,7 @@ async def test_qq_reads_saved_media_on_demand(
         image = buffer.getvalue()
     if failure == "overflow":
         monkeypatch.setattr("aureus.channels.onebot_transport._IMAGE_LIMIT", len(image))
+    image_name = "截图 2026-12-21 (1).png"
     requests: list[dict[str, Any]] = []
     connected: asyncio.Queue[ServerConnection] = asyncio.Queue()
     received: asyncio.Queue[InboxMessage] = asyncio.Queue()
@@ -392,7 +413,7 @@ async def test_qq_reads_saved_media_on_demand(
                         2100,
                         "",
                         group=GROUP,
-                        message=[segment("image", "ok.png")],
+                        message=[segment("image", image_name)],
                     )
                 )
             )
@@ -418,7 +439,7 @@ async def test_qq_reads_saved_media_on_demand(
             sources = [item.perception for item in reopened.list_unread(pure.conversation)]
             assert sources[0].route == MessageRoute(str(ACCOUNT), "group", str(GROUP), "45")
             assert sources[0].content == "[图片]"
-            assert sources[0].attachments == (MediaReference("image", "ok.png"),)
+            assert sources[0].attachments == (MediaReference("image", image_name),)
             assert sources[1] == mixed.perception
             assert sources[1].attachments == (
                 MediaReference("image", "broken.png"),
@@ -464,7 +485,7 @@ async def test_qq_reads_saved_media_on_demand(
     assert [request["params"]["file_id"] for request in requests] == [
         "voice.amr",
         "broken.png",
-        "ok.png",
+        image_name,
     ]
     assert requests[0]["params"] == {"file_id": "voice.amr", "out_format": "mp3"}
 

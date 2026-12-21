@@ -16,7 +16,7 @@ from aureus.heartbeat.perception import MediaReference, Perception
 from .onebot import media_file_id
 from .onebot_transport import OneBotError, OneBotTransport, decode_media_base64
 from .qq_desktop import DesktopError, QQDesktop
-from .qq_rich import attachment_mime, platform_media_url
+from .qq_rich import attachment_mime, image_file_id, platform_media_url
 
 logger = logging.getLogger(__name__)
 _MP3_LIMIT = 700 * 1024
@@ -82,7 +82,8 @@ class QQAttachments:
         """先读取同会话原件，缺失时向当前连接取图并归档。"""
         route = perception.route
         store = self._store
-        file_id = media_file_id(attachment.file_id)
+        validate_id = image_file_id if attachment.kind == "image" else media_file_id
+        file_id = validate_id(attachment.file_id)
         if (
             route is None
             or store is None
