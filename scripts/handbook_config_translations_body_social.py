@@ -297,6 +297,16 @@ TRANSLATIONS: dict[str, str] = {
         "Planner. Also provide tools to inspect and cancel background tasks. Requires “Subagent "
         "task dispatch” to be enabled first."
     ),
+    "规划上下文目标（Token）": "Planner context target (tokens)",
+    (
+        "0 按可用模型的窗口自动计算，未知时按 12000 估算。正整数可手动指定目标。"
+        "为保留近期原文和摘要，实际输入可超过目标，但不会突破已知输入上限。"
+        "上下文越长，模型用量可能越高。"
+    ): (
+        "Zero uses the available models' windows, estimating 12,000 tokens for unknown routes. "
+        "A positive integer sets the target manually. Recent originals and the summary can "
+        "exceed this target within known input limits. Longer contexts can increase model usage."
+    ),
     "规划工具轮数上限": "Maximum planner-tool rounds",
     "一轮思考中最多执行多少轮工具查询，达到上限后停止继续查询。": (
         "Maximum tool-query rounds in one thinking round; stop querying when the limit is reached."
@@ -340,16 +350,20 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "工作记忆容量": "Working-memory capacity",
     (
-        "每轮上下文最多保留最新这么多条，更早的丢弃出上下文（不删除原件）；"
-        "累计达到此条数时整理最早的经历。默认 50。保存后重启生效。"
+        "每轮最多选取这么多条近期经历。达到容量或精选消息超过规划上下文目标的一半时，"
+        "空闲时在后台将较早的经历整理为摘要，原件保留。默认 50。保存后重启生效。"
     ): (
-        "Retain at most this many latest items in context per round; remove older items from "
-        "context without deleting originals. Consolidate oldest experiences when the total "
-        "reaches this count. Default 50. Takes effect after restart."
+        "Maximum recent experiences selected per round. When capacity is reached or the curated "
+        "messages exceed half the Planner target, idle background work summarizes older "
+        "experiences and preserves the originals. Default 50. Takes effect after restart."
     ),
     "保留近期经历条数": "Recent experiences to retain",
-    "每次整理后保留在工作记忆中的原始经历条数。默认 20。保存后重启生效。": (
-        "Number of original experiences retained in working memory after each consolidation. "
+    (
+        "整理后保留最近这么多条原文。规划时优先保留这些原文和滚动摘要。"
+        "须小于工作记忆容量。默认 20。保存后重启生效。"
+    ): (
+        "Keep this many recent originals after compaction. Planner prioritizes these originals "
+        "and the rolling summary. Must be below working-memory capacity. "
         "Default 20. Takes effect after restart."
     ),
     "滚动摘要字数上限": "Rolling-summary character limit",

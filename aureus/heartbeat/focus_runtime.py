@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from aureus.body import EnergyTier
 from aureus.heartbeat.live import TOPIC_VIEWPORT, LiveEvent
+from aureus.heartbeat.planner_limits import planner_limits
+from aureus.organs.context_window import ContextAllowance
 from aureus.safety import ACTION_CALL_ORGAN
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord
 from aureus.timeline.focus_memory import FocusItemKey
@@ -59,9 +61,8 @@ async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
     }
 
 
-async def summarize_focus_memory(self: Heartbeat) -> None:
-    """在空闲且允许调用器官时压缩精选工作记忆。"""
-    if (
+def _can_compact(self: Heartbeat) -> bool:
+    return not (
         "utils" not in self._available_organs
         or self._current_strategy().effective_tier is EnergyTier.OVERDRAFT
         or self._stop_requested
@@ -72,12 +73,19 @@ async def summarize_focus_memory(self: Heartbeat) -> None:
         or self._pending
         or self._unanswered
         or not self._permissions.check(ACTION_CALL_ORGAN).allowed
-    ):
+    )
+
+
+async def summarize_focus_memory(self: Heartbeat) -> None:
+    """Start only while idle and recheck eligibility before each continuation."""
+    if not _can_compact(self):
         return
     if self._focus_compaction_task is not None and not self._focus_compaction_task.done():
         return
 
     async def compact() -> None:
+        target, _ = planner_limits(self._config, self._context_allowances, self._config.plan_organ)
+        utils = self._context_allowances.get("utils", ContextAllowance())
         await self._focus_memory.compact(
             self._config.working_memory_capacity,
             self._config.working_memory_retain,
@@ -86,6 +94,12 @@ async def summarize_focus_memory(self: Heartbeat) -> None:
             self._current_strategy().model_preference,
             activity_limit=self._config.focus_activity_retain,
             max_chars=self._config.working_memory_summary_max_chars,
+            selected_limit=target // 2,
+            input_limit=min(utils.target, utils.limit or utils.target),
+            allowed=lambda: (
+                _can_compact(self)
+                and utils == self._context_allowances.get("utils", ContextAllowance())
+            ),
         )
         self._publish_pseudo_cli_change()
 

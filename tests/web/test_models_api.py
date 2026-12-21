@@ -121,6 +121,44 @@ def test_get_supplies_defaults_and_key_status_is_boolean(rig: ConfigRig) -> None
     assert rig.client.get("/api/models").json()["key_status"] == {"AUREUS_KEY_D84_TEST": False}
 
 
+def test_planner_window_override_applies_and_clears_without_saving_detection(
+    rig: ConfigRig,
+) -> None:
+    config = saved_config(rig)
+    config["organs"]["planner"] = {"models": ["first"], "max_tokens": 2000}
+    model = config["models"][0]
+    model.update(identifier="gpt-4o", context_window_tokens=160000)
+    assert rig.client.put("/api/models", json={"config": config}).status_code == 200
+    view = rig.client.get("/api/models").json()
+    assert view["detected_context_windows"] == {"first": 128000}
+    assert view["applied_planner_context"] == {"target": 158000, "limit": 158000}
+    assert view["config"]["models"][0]["context_window_tokens"] == 160000
+    for invalid in (0, -1, 0.5, True, 2000):
+        model["context_window_tokens"] = invalid
+        assert rig.client.put("/api/models", json={"config": config}).status_code == 422
+    assert rig.client.get("/api/models").json() == view
+
+    model["context_window_tokens"] = None
+    assert rig.client.put("/api/models", json={"config": config}).status_code == 200
+    view = rig.client.get("/api/models").json()
+    assert view["applied_planner_context"] == {"target": 126000, "limit": 126000}
+    assert view["config"]["models"][0]["context_window_tokens"] is None
+    assert "context_window_tokens" not in rig.paths.models_config_file.read_text(encoding="utf-8")
+    setting = {"heartbeat": {"planner_context_max_tokens": 12345}}
+    assert rig.client.put("/api/config", json={"changes": setting}).status_code == 200
+    assert (
+        rig.client.get("/api/config").json()["config"]["heartbeat"]["planner_context_max_tokens"]
+        == 12345
+    )
+    assert rig.client.get("/api/models").json()["applied_planner_context"]["target"] == 126000
+    reviewed = rig.reviewed_field("heartbeat.planner_context_max_tokens")
+    assert rig.client.post("/api/config/restore-default", json=reviewed).status_code == 200
+    assert (
+        rig.client.get("/api/config").json()["config"]["heartbeat"]["planner_context_max_tokens"]
+        == 0
+    )
+
+
 def test_model_reasoning_default_roundtrip_and_invalid_put(rig: ConfigRig) -> None:
     config = saved_config(rig)
     model = config["models"][0]

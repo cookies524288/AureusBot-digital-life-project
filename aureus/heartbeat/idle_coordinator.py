@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Coroutine
+from functools import partial
 from typing import Any, Literal
 
 from aureus.agenda.open_loops import OpenLoop
@@ -13,6 +14,7 @@ from aureus.heartbeat import exploration_runner
 from aureus.heartbeat.conversation_round import _ThoughtOutcome
 from aureus.heartbeat.monologue import MonologueAction
 from aureus.heartbeat.planner_budget import PlannerBudget
+from aureus.heartbeat.planner_limits import planner_limits
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
@@ -25,6 +27,7 @@ from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.qzone_threads import BROWSE_AGE_DAYS
 from aureus.heartbeat.tool_result_store import PageToolText
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest, OrganResponse
+from aureus.organs.context_window import ContextAllowance
 from aureus.safety import CallRejectedError, PermissionChecker
 from aureus.timeline import TimelineRecord
 
@@ -40,10 +43,12 @@ class IdleCoordinator:
         clock: Clock,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
         permissions: PermissionChecker,
+        context_allowances: dict[str, ContextAllowance] | None = None,
     ) -> None:
         self._clock = clock
         self._call_organ = call
         self._permissions = permissions
+        self._context_allowances = context_allowances
 
     async def prepare_exploration(
         self,
@@ -227,8 +232,9 @@ class IdleCoordinator:
                 no_memory,
                 platform_call=submit,
                 context_budget=PlannerBudget(
-                    config.planner_context_max_tokens,
-                    config.planner_input_limit_tokens,
+                    resolve_limits=partial(
+                        planner_limits, config, self._context_allowances, config.plan_organ
+                    ),
                     background=(memories,),
                 ),
                 still_authorized=allowed,

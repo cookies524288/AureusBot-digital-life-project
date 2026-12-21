@@ -159,6 +159,7 @@ from aureus.organs import (
     OrganRequest,
     OrganResponse,
 )
+from aureus.organs.context_window import ContextAllowance
 from aureus.organs.topology import resolve_task_organ
 from aureus.people.social_ledger import SocialLedger
 from aureus.safety import (
@@ -251,8 +252,13 @@ class Heartbeat:
         self.focus_memory_store.open()
         self._pseudo_cli_snapshot: PseudoCliSnapshot | None = None
         self._prompts = deps.core.prompts
+        self._context_allowances: dict[str, ContextAllowance] = {}
         self._focus_memory = FocusMemory(
-            self.focus_memory_store, timeline, inbox_store, capacity=config.working_memory_capacity
+            self.focus_memory_store,
+            timeline,
+            inbox_store,
+            capacity=config.working_memory_capacity,
+            retain=config.working_memory_retain,
         )
         self._focus_tasks: set[asyncio.Task[None]] = set()
         self._focus_compaction_task: asyncio.Task[None] | None = None
@@ -407,6 +413,7 @@ class Heartbeat:
                     speech_rules=speech_rules,
                     subagent_web=SubagentWeb(permissions, search, reader),
                     prompts=self._prompts,
+                    context_allowances=self._context_allowances,
                 ),
                 social=ConversationSocialDeps(
                     judge=judge,
@@ -548,6 +555,7 @@ class Heartbeat:
             self._attention_drift,
             call=self._call_organ,
             reply_instructions=self._conversation.delivery.reply_instructions,
+            context_allowances=self._context_allowances,
             finish_reply=self._conversation._finish_reply,
             people=self._people,
             agenda=self._agenda,
@@ -585,7 +593,7 @@ class Heartbeat:
         self._interests = None if config.roleplay_mode else interests
         self._findings = findings
         exploration = exploration or ExplorationConfig()
-        self._idle = IdleCoordinator(clock, self._call_organ, permissions)
+        self._idle = IdleCoordinator(clock, self._call_organ, permissions, self._context_allowances)
         self._exploration = exploration_runner.ExplorationTracker(
             timeline,
             calendar,

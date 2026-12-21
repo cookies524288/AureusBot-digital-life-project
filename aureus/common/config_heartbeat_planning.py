@@ -358,9 +358,17 @@ class HeartbeatPlanningConfig(BaseModel):
     tool_micro_compact_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     tool_micro_compact_min_steps: Annotated[int, FILE_ONLY_FIELD] = Field(default=5, ge=3, le=16)
     tool_micro_compact_keep_recent: Annotated[int, FILE_ONLY_FIELD] = Field(default=3, ge=1, le=8)
-    planner_context_max_tokens: Annotated[int, FILE_ONLY_FIELD] = Field(
-        default=12000, ge=2000, le=128000
-    )
+    planner_context_max_tokens: Annotated[
+        int,
+        meta_field(
+            "规划上下文目标（Token）",
+            "0 按可用模型的窗口自动计算，未知时按 12000 估算。正整数可手动指定目标。"
+            "为保留近期原文和摘要，实际输入可超过目标，但不会突破已知输入上限。"
+            "上下文越长，模型用量可能越高。",
+            "heartbeat",
+            order=59,
+        ),
+    ] = Field(default=0, ge=0)
     planner_input_limit_tokens: Annotated[int | None, FILE_ONLY_FIELD] = Field(default=None, gt=0)
     planner_max_rounds: Annotated[
         int,

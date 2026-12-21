@@ -136,7 +136,9 @@ async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
             )
             assert message is not None
             messages.append(inbox_message_to_record(message))
-        await focus.record_rule_items(messages, reason="约定", scope_label="群", now=clock.now())
+        await focus.record_rule_items(
+            messages[:3], reason="约定", scope_label="群", now=clock.now()
+        )
         conversation = ConversationKey("qq", "bot", "group", "room")
 
         async def recall(request: OrganRequest) -> OrganResponse:
@@ -146,7 +148,9 @@ async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
 
         assert await focus.compact(2, 1, clock.now(), recall, ModelPreference.PREFERRED) == ()
         assert not store.summaries()
-        assert [item["record_id"] for item in store.items()] == [record.id for record in messages]
+        assert [item["record_id"] for item in store.items()] == [
+            record.id for record in messages[:3]
+        ]
 
         prompts = []
 
@@ -154,9 +158,12 @@ async def test_focus_rejects_recall_during_compaction_and_rechecks_after_reopen(
             prompts.append(json.loads(request.prompt))
             return OrganResponse(request.organ_id, f"滚动摘要 {len(prompts)}")
 
-        for record in messages[1:3]:
+        for index, record in enumerate(messages[1:3], start=3):
             assert await focus.compact(2, 1, clock.now(), summarize, ModelPreference.PREFERRED) == (
                 record,
+            )
+            await focus.record_rule_items(
+                [messages[index]], reason="约定", scope_label="群", now=clock.now()
             )
         assert [prompt["旧摘要"] for prompt in prompts] == ["", "滚动摘要 1"]
         revision = inbox.global_history_revision()
@@ -299,13 +306,13 @@ async def test_compaction_skips_recalled_items_and_uses_next_originals(
 
         async def summarize(request: OrganRequest) -> OrganResponse:
             assert [item["content"] for item in json.loads(request.prompt)["经历"]] == [
-                item.content for item in latest[:2]
+                item.content for item in latest[:-1]
             ]
             return OrganResponse(request.organ_id, "有效约定")
 
         packed = await focus.compact(3, 1, clock.now(), summarize, ModelPreference.PREFERRED)
-        assert list(packed) == latest[:2]
-        assert [item["record_id"] for item in store.items()] == [item.id for item in latest[2:]]
+        assert list(packed) == latest[:-1]
+        assert [item["record_id"] for item in store.items()] == [latest[-1].id]
         assert [row["content"] for row in store.summaries()] == ["有效约定"]
         recalled_keys: list[FocusItemKey] = [("inbox", index + 1) for index in recalled]
         assert store.unseen(recalled_keys) == []

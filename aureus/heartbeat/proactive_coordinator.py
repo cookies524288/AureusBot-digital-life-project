@@ -27,11 +27,13 @@ from aureus.heartbeat.initiative import InitiativeDecision, decide, next_interva
 from aureus.heartbeat.initiative_runner import InitiativeSend, InitiativeTracker
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_budget import PlannerBudget
+from aureus.heartbeat.planner_limits import planner_limits
 from aureus.heartbeat.planning import InitiativePlan, parse_initiative_plan
 from aureus.heartbeat.proactive_candidates import ProactiveCandidate
 from aureus.heartbeat.social_observer import social_scope
 from aureus.mood import MoodReading
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
+from aureus.organs.context_window import ContextAllowance
 from aureus.people import AffinityBook, PeopleDirectory
 from aureus.people.social_ledger import THREAD_URGENT_IN, SocialLedger, TopicThread
 from aureus.safety import CallRejectedError
@@ -61,9 +63,11 @@ class ProactiveCoordinator:
         ledger: SocialLedger | None,
         affinity: AffinityBook | None,
         cortisol: CortisolTiming | None,
+        context_allowances: dict[str, ContextAllowance] | None = None,
     ) -> None:
         self._tracker = tracker
         self._config = config
+        self._context_allowances = context_allowances
         self._timezone = timezone
         self._attention_drift = attention_drift
         self._call_organ = call
@@ -326,8 +330,7 @@ class ProactiveCoordinator:
             if not await self._proposal_current(job):
                 return _ThoughtOutcome(notice=_TOPIC_CHANGED)
             budget = PlannerBudget(
-                self._config.planner_context_max_tokens,
-                self._config.planner_input_limit_tokens,
+                *planner_limits(self._config, self._context_allowances, self._config.plan_organ),
                 background=(conversation.working_context, conversation.activity_context),
             )
             response = await self._call_organ(

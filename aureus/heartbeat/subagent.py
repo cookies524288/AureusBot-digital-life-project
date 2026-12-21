@@ -15,6 +15,7 @@ from aureus.common import Clock, HeartbeatConfig
 from aureus.heartbeat.conversation_round import _SummaryRecallChangedError
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_budget import PlannerBudget
+from aureus.heartbeat.planner_limits import effective_limits
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
@@ -28,6 +29,7 @@ from aureus.heartbeat.planner_tools import (
     _ToolArguments,
 )
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolCall
+from aureus.organs.context_window import ContextAllowance
 from aureus.safety import CallRejectedError, PermissionChecker
 from aureus.safety.permissions import ACTION_READ_WEB, ACTION_WEB_SEARCH
 
@@ -63,14 +65,26 @@ class SubagentConfig:
     timeout_seconds: float
     result_max_chars: int
     preview_chars: int
-    context_target: int = 12000
+    context_target: int = 0
     input_limit: int | None = None
+    allowances: dict[str, ContextAllowance] | None = None
+
+    def context_limits(self) -> tuple[int, int | None]:
+        """Use this delegate's own route, including hot replacements."""
+        return effective_limits(
+            self.context_target,
+            self.input_limit,
+            self.allowances.get(self.organ_id) if self.allowances else None,
+        )
 
     @classmethod
-    def from_planner(cls, config: HeartbeatConfig) -> "SubagentConfig":
+    def from_planner(
+        cls, config: HeartbeatConfig, allowances: dict[str, ContextAllowance] | None = None
+    ) -> "SubagentConfig":
         """从心跳配置构造，留空时复用 Planner。"""
+        organ = config.planner_subagent_organ or config.plan_organ
         return cls(
-            config.planner_subagent_organ or config.plan_organ,
+            organ,
             config.planner_subagent_max_rounds,
             config.planner_subagent_max_total_calls,
             config.planner_subagent_timeout_seconds,
@@ -78,6 +92,7 @@ class SubagentConfig:
             config.tool_result_preview_chars,
             config.planner_context_max_tokens,
             config.planner_input_limit_tokens,
+            allowances,
         )
 
 
@@ -249,8 +264,7 @@ class SubagentRunner[Recall]:
                     call,
                     actions=actions,
                     context_budget=PlannerBudget(
-                        self.config.context_target,
-                        self.config.input_limit,
+                        resolve_limits=self.config.context_limits,
                         bodies=(request.prompt,),
                     ),
                     still_authorized=still_authorized,

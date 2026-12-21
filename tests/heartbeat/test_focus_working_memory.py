@@ -93,7 +93,14 @@ async def test_dispatched_focus_matches_the_monitor(
             self.requests.append(request)
             return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "end", {}),))
 
-    rig = make_rig([], tmp_path, None, enabled=False, organs=Capture(None))
+    rig = make_rig(
+        [],
+        tmp_path,
+        None,
+        enabled=False,
+        organs=Capture(None),
+        config=HeartbeatConfig(working_memory_retain=1),
+    )
     heart = rig.heartbeat
     heart.attach_channel("web", rig.sent.append)
     try:
@@ -260,6 +267,8 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
             assert [item["content"] for item in json.loads(request.prompt)["经历"]] == [
                 "原文 2",
                 "后续原文 0",
+                "后续原文 1",
+                "后续原文 2",
             ]
             return OrganResponse(request.organ_id, "滚动摘要二")
 
@@ -268,7 +277,7 @@ async def test_focus_compacts_old_items_and_preserves_original_records(tmp_path:
         assert summary == "滚动摘要二"
         assert '"record_id": 3' not in context
         assert f'"record_id": {later_records[0].id}' not in context
-        assert all(f'"record_id": {record.id}' in context for record in later_records[1:])
+        assert _curated_ids(context) == [later_records[-1].id]
         assert all(timeline.get(record.id) == record for record in (*records, *later_records))
     finally:
         timeline.close()
@@ -329,7 +338,7 @@ async def test_focus_compaction_cools_down_after_empty_summary_and_serializes_ca
         await focus.compact(3, 1, NOW + timedelta(minutes=5), success, ModelPreference.PREFERRED)
         summary, context = await focus.context()
         assert summary == "recovered"
-        assert _curated_ids(context) == [row.id for row in records[2:]]
+        assert _curated_ids(context) == [records[-1].id]
     finally:
         timeline.close()
 

@@ -40,6 +40,7 @@ from aureus.heartbeat.packed_recall import ExplicitQueries, PlannerMaterial
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation, QueryBudget
+from aureus.heartbeat.planner_limits import planner_limits
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
 from aureus.heartbeat.planner_reply import reply_motives
 from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
@@ -128,11 +129,15 @@ class ConversationPlanning:
         self._call = core.call
         self._clock = core.clock
         self._config = core.config
+        self._context_allowances = core.context_allowances
         self._prompts = core.prompts
         self._timeline = core.timeline
         self._subagent_manager = subagent_manager
         self._subagent = SubagentRunner[_Recall](
-            SubagentConfig.from_planner(core.config), core.clock, core.call, core.subagent_web
+            SubagentConfig.from_planner(core.config, core.context_allowances),
+            core.clock,
+            core.call,
+            core.subagent_web,
         )
         self._memory_config = memory_config
         self._people = social.people
@@ -368,8 +373,9 @@ class ConversationPlanning:
                         compact=False,
                     ),
                     context_budget=PlannerBudget(
-                        self._config.planner_context_max_tokens,
-                        self._config.planner_input_limit_tokens,
+                        resolve_limits=partial(
+                            planner_limits, self._config, self._context_allowances, request.organ_id
+                        ),
                         prompts=self._prompts,
                         screen=screen,
                         background=background,
@@ -758,8 +764,9 @@ class ConversationPlanning:
             )
 
         budget = PlannerBudget(
-            self._config.planner_context_max_tokens,
-            self._config.planner_input_limit_tokens,
+            resolve_limits=partial(
+                planner_limits, self._config, self._context_allowances, organ_id
+            ),
             prompts=self._prompts,
             screen=page_text,
             compact_screen=compact_screen if page_text else None,

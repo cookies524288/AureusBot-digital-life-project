@@ -1,7 +1,7 @@
 """对话流程分组依赖及运行能力。"""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import tzinfo
 
 from aureus.agenda import AgendaStore
@@ -43,6 +43,7 @@ from aureus.organs import (
     OrganResponse,
     PromptStore,
 )
+from aureus.organs.context_window import ContextAllowance
 from aureus.people import AffinityBook, PeopleDirectory
 from aureus.people.social_ledger import SocialLedger
 from aureus.timeline import (
@@ -66,6 +67,7 @@ class ConversationCoreDeps:
     speech_rules: SpeechRulesConfig | None = None
     subagent_web: SubagentWeb | None = None
     prompts: PromptStore | None = None
+    context_allowances: dict[str, ContextAllowance] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

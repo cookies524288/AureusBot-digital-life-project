@@ -37,7 +37,6 @@ _EVENTS = (
     "agenda_closed",
     "exploration_result",
 )
-_ENTRY_CHARS = 400
 _SUMMARY_TARGET_CHARS = 1000
 _SUMMARY_MAX_CHARS = 1600
 _RETRY_DELAY = timedelta(minutes=5)
@@ -89,7 +88,7 @@ def _entry(record: TimelineRecord) -> dict[str, str | int]:
         "source": str(record.metadata.get("channel", "本机")),
         "type": record.event_type,
         **speaker_fields(record),
-        "content": record.content[:_ENTRY_CHARS],
+        "content": record.content,
     }
 
 

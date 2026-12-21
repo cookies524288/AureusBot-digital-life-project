@@ -136,8 +136,10 @@ config_version = 1
 # tool_micro_compact_enabled = true
 # tool_micro_compact_min_steps = 5
 # tool_micro_compact_keep_recent = 3
-# Per-request target for the complete Planner and delegated input (D454).
-# planner_context_max_tokens = 12000
+# Planner and delegated input target. Zero adapts to the configured routes.
+# Unidentified models use a 12000-token target. A positive value sets a manual
+# target. Protected material may exceed this target within the input ceiling.
+# planner_context_max_tokens = 0
 # Optional hard input ceiling after output reservation. Use the smallest safe
 # net input allowance across all Planner and delegated routes. Unset by default.
 # planner_input_limit_tokens = 32000
@@ -256,7 +258,8 @@ config_version = 1
 # （精力、疲劳、压力、睡眠、状态摘要、样本），只在提示词里写一段「你有精力和心情」让模型自己演。
 # 月度上限、失控拦截、急停等安全检查照常生效。只用来和真实信号的做法做对比，平时不要开。
 # roleplay_mode = false
-# 工作记忆达到容量时整理最早的（容量减保留条数）条，保留近期焦点。
+# Compact older selections on capacity or token pressure. Keep the newest
+# working_memory_retain original records and the rolling summary.
 # working_memory_capacity = 50
 # working_memory_retain = 20
 # working_memory_summary_max_chars = 1600

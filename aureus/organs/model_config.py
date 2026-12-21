@@ -243,6 +243,7 @@ class ModelConfig(BaseModel):
     price_periods: tuple[PricePeriod, ...] = ()
     temperature: float | None = Field(default=None, ge=0)
     max_tokens: int | None = Field(default=None, gt=0)
+    context_window_tokens: int | None = Field(default=None, gt=0, strict=True)
     # 没列等级表示模型不声明支持思考等级（D84）。
     reasoning_levels: tuple[ReasoningLevel, ...] = ()
     # 为 true 时给支持原生联网搜索的协议加搜索工具（D134）。
@@ -277,6 +278,15 @@ class ModelConfig(BaseModel):
     def _validate_vision(self) -> Self:
         if self.vision and self.kind != "llm":
             raise ValueError("只有 llm 模型可以开启视觉。")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_context_window(self) -> Self:
+        if self.context_window_tokens is not None:
+            if self.kind != "llm":
+                raise ValueError("只有 llm 模型可以配置上下文窗口。")
+            if self.max_tokens is not None and self.max_tokens >= self.context_window_tokens:
+                raise ValueError("模型的输出上限必须小于上下文窗口。")
         return self
 
     @model_validator(mode="after")
@@ -426,6 +436,14 @@ class ModelsConfig(BaseModel):
                     organ_id, model, providers[model.provider]
                 ):
                     continue
+                if (
+                    model.context_window_tokens is not None
+                    and organ.max_tokens is not None
+                    and organ.max_tokens >= model.context_window_tokens
+                ):
+                    raise ValueError(
+                        f"器官 {organ_id} 的输出上限必须小于模型 {model_name} 的上下文窗口。"
+                    )
                 if (
                     organ.reasoning_effort not in (None, "default")
                     and organ.reasoning_effort not in model.reasoning_levels

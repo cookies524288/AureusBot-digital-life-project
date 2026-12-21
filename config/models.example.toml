@@ -51,6 +51,7 @@ price_out = 2.0                  # 输出价格
 price_cache_in = 0.1             # 命中缓存的输入价格；不写就按 price_in 算
 # temperature = 0.7              # 不写就用服务商的默认值
 # max_tokens = 1024              # 单次回复的 token 上限
+# context_window_tokens = 128000 # Optional total window for this LLM, including output. Omit for offline detection.
 # reasoning_levels = ["low", "medium", "high"]  # 该模型支持的思考等级；不写表示不支持
 
 # ---------------------------------------------------------------------

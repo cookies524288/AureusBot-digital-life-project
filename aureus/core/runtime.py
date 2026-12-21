@@ -622,6 +622,7 @@ def open_core(
                 text_spaces=models.embedding_spaces.text,
                 image_spaces=models.embedding_spaces.image,
                 vision_organs=models.vision_organs,
+                context_allowances=models.context_allowances,
             )
 
         models.on_reload = update_organs

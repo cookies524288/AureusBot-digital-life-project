@@ -4,10 +4,14 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from io import BytesIO
+
+from PIL import Image
 
 from aureus.attention.focus_memory import FocusContext
 from aureus.common.prompt_text import PromptText, join_prompt, render_prompt
 from aureus.heartbeat.planner_arguments import normalize_tool_arguments
+from aureus.heartbeat.planner_focus import compact_focus, fragment_focus
 from aureus.heartbeat.planner_slimming import estimate_tokens
 from aureus.heartbeat.tool_result_store import (
     HistoryToolText,
@@ -22,9 +26,20 @@ from aureus.organs import (
     ToolExchange,
     ToolResult,
 )
+from aureus.organs.context_window import ContextAllowance
 from aureus.organs.llm_tools import encode_tool_history, encode_tools
 
 logger = logging.getLogger(__name__)
+_PATCH_SIDE = 32
+_MAX_IMAGE_PATCHES = 1536
+
+
+def _image_tokens(data: bytes) -> int:
+    """Use a bounded patch estimate for planning only. No pixel decode or billing change."""
+    with Image.open(BytesIO(data)) as image:
+        columns = (image.width + _PATCH_SIDE - 1) // _PATCH_SIDE
+        rows = (image.height + _PATCH_SIDE - 1) // _PATCH_SIDE
+    return min(_MAX_IMAGE_PATCHES, columns * rows)
 
 
 def _rewrite(text: str, replacements: dict[int, str]) -> str:
@@ -49,8 +64,8 @@ class PlannerBudget:
 
     def __init__(
         self,
-        target: int,
-        limit: int | None,
+        target: int = ContextAllowance.target,
+        limit: int | None = None,
         *,
         prompts: PromptStore | None = None,
         background: tuple[str, ...] = (),
@@ -58,8 +73,10 @@ class PlannerBudget:
         compact_screen: Callable[[], str] | None = None,
         bodies: tuple[str, ...] = (),
         targets: tuple[int, ...] = (),
+        resolve_limits: Callable[[], tuple[int, int | None]] | None = None,
     ) -> None:
         self.target, self.limit = target, limit
+        self._resolve_limits = resolve_limits
         self._prompts = prompts
         self._background = background
         self.screen = screen
@@ -71,11 +88,11 @@ class PlannerBudget:
         self._handles: dict[tuple[int, str], str] = {}
         self.brief = ""
 
-    def _count(self, key: object, encode: Callable[[], str]) -> int:
+    def _count(self, key: object, measure: Callable[[], int]) -> int:
         previous = self._counts.get(id(key))
         if previous is not None and previous[0] is key:
             return previous[1]
-        size = estimate_tokens(encode())
+        size = measure()
         self._counts[id(key)] = (key, size)
         return size
 
@@ -86,7 +103,10 @@ class PlannerBudget:
         def text_size(text: str) -> int:
             if overrides:
                 return estimate_tokens(render_prompt(text, overrides))
-            return self._count(text, lambda: text)
+            return self._count(text, lambda: estimate_tokens(text))
+
+        def visual_size(data: bytes) -> int:
+            return self._count(data, lambda: _image_tokens(data))
 
         size = sum(
             text_size(text)
@@ -95,17 +115,23 @@ class PlannerBudget:
         size += sum(text_size(text) for _, text in request.preceding_messages)
         for tool in request.tools:
             size += self._count(
-                tool, lambda tool=tool: json.dumps(encode_tools((tool,)), ensure_ascii=False)
+                tool,
+                lambda tool=tool: estimate_tokens(
+                    json.dumps(encode_tools((tool,)), ensure_ascii=False)
+                ),
             )
         for step in request.tool_history:
             size += self._count(
-                step, lambda step=step: json.dumps(encode_tool_history((step,)), ensure_ascii=False)
+                step,
+                lambda step=step: estimate_tokens(
+                    json.dumps(encode_tool_history((step,)), ensure_ascii=False)
+                ),
             )
-        # Match the adapter's conservative attachment charge when provider usage is unknown.
         size += sum(
-            len(image.data) + estimate_tokens(image.source_label) for image in request.vision_images
+            visual_size(image.data) + estimate_tokens(image.source_label)
+            for image in request.vision_images
         )
-        return size + len(request.media_bytes or b"")
+        return size + (visual_size(request.media_bytes) if request.media_bytes else 0)
 
     @staticmethod
     def _forward_part(text: str, offset: int, length: int) -> str:
@@ -120,7 +146,13 @@ class PlannerBudget:
         )
 
     def _compact_history(
-        self, request: OrganRequest, store: ToolResultStore, *, previews: bool, hard: bool = False
+        self,
+        request: OrganRequest,
+        store: ToolResultStore,
+        *,
+        previews: bool,
+        hard: bool = False,
+        preserve_latest_read: bool = False,
     ) -> OrganRequest:
         """Keep tool call/result pairs. Preserve the latest evidence for the decision."""
         history: list[ToolExchange] = []
@@ -149,7 +181,8 @@ class PlannerBudget:
                             arguments = normalize_tool_arguments(call.name, call.arguments)
                             value = self._forward_part(value, arguments.get("offset", 0), 100)
                     elif call.name == "read_tool_result":
-                        if hard:
+                        # The newly requested page can be the only copy of the evidence in view.
+                        if hard and (history or not preserve_latest_read):
                             value = store.shorter_page(result.call_id, value, 100)
                     elif history:
                         value = store.fragment(result.call_id, value, 48)
@@ -171,13 +204,42 @@ class PlannerBudget:
         focus = next((part for part in self._background if isinstance(part, FocusContext)), None)
         if focus is None:
             return stripped
-        compact = focus.compact(target - self.estimate(stripped), estimate_tokens)
+        compact = compact_focus(focus, target - self.estimate(stripped))
         if not compact:
             return stripped
         optional[id(focus)] = compact
         candidate = replace(request, prompt=_rewrite(request.prompt, optional))
         # Replacing a shared block can affect several positions in the assembled input.
+        if focus.summary or (focus.rows and focus.retain):
+            return candidate
         return candidate if self.estimate(candidate) <= target else stripped
+
+    def _retain(self, key: object, body: str, store: ToolResultStore) -> str:
+        """Reuse each original's handle across calls in the same planning loop."""
+        identity = (id(key), body)
+        if identity not in self._handles:
+            self._handles[identity] = store.retain(HistoryToolText(body))
+        return self._handles[identity]
+
+    def _fragment_focus(
+        self, request: OrganRequest, store: ToolResultStore, limit: int
+    ) -> OrganRequest:
+        focus = next(
+            (part for part in _sections(request.prompt) if isinstance(part, FocusContext)), None
+        )
+        if focus is None:
+            return request
+        if request.tool_history:
+            request = self._compact_history(
+                request, store, previews=True, hard=True, preserve_latest_read=True
+            )
+            if self.estimate(request) <= limit:
+                return request
+        base = replace(request, prompt=_rewrite(request.prompt, {id(focus): ""}))
+        packed = fragment_focus(
+            focus, limit - self.estimate(base), lambda key, body: self._retain(key, body, store)
+        )
+        return replace(request, prompt=_rewrite(request.prompt, {id(focus): packed}))
 
     def fit(
         self,
@@ -186,12 +248,18 @@ class PlannerBudget:
         enable_reader: Callable[[], tuple[ToolDefinition, ...]] | None = None,
     ) -> OrganRequest:
         """Budget the fully assembled request without modifying any retained originals."""
+        if self._resolve_limits:
+            self.target, self.limit = self._resolve_limits()
         target = min(self.target, self.limit or self.target)
         if self.estimate(request) <= target:
             return request
 
         if store and request.tool_history:
             request = self._compact_history(request, store, previews=False)
+            if self.estimate(request) <= target:
+                return request
+        if self._background or self.brief:
+            request = self._trim_background(request, target)
             if self.estimate(request) <= target:
                 return request
         substitutions: dict[int, str] = {}
@@ -211,11 +279,6 @@ class PlannerBudget:
             if self.estimate(request) <= target:
                 return request
 
-        if self._background or self.brief:
-            request = self._trim_background(request, target)
-            if self.estimate(request) <= target:
-                return request
-
         if store and enable_reader and request.tool_history:
             compacted = self._compact_history(request, store, previews=True)
             if compacted.tool_history != request.tool_history:
@@ -226,6 +289,7 @@ class PlannerBudget:
             if store:
                 if enable_reader:
                     request = replace(request, tools=enable_reader())
+                    request = self._fragment_focus(request, store, self.limit)
                 request = self._fragments(
                     request, store, self.limit, terminal=enable_reader is None
                 )
@@ -270,15 +334,11 @@ class PlannerBudget:
             if self.estimate(request) <= limit:
                 break
             body = render_prompt(part, overrides)
-            key = (id(part), body)
             if terminal:
                 instruction = "工具预算已用完，仅依据可见片段决定"
             else:
-                if key not in self._handles:
-                    self._handles[key] = store.retain(HistoryToolText(body))
-                instruction = (
-                    f"调用 read_tool_result，result_id={self._handles[key]}，offset=80 继续"
-                )
+                handle = self._retain(part, body, store)
+                instruction = f"调用 read_tool_result，result_id={handle}，offset=80 继续"
             targets = "、".join(map(str, self._targets))
             label = (
                 f"本轮可回复的 target_record_id：{targets}。" if targets and not self.screen else ""

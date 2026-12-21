@@ -16,6 +16,7 @@ from aureus.common import ConfigError
 from aureus.common.budget_calendar import FIXED_TIMEZONES
 from aureus.common.vault import ENTRY_ID_PATTERN, MAX_SECRET_CHARS, VaultError
 from aureus.core.model_runtime import ModelRuntime
+from aureus.heartbeat.planner_limits import planner_limits
 from aureus.organs import (
     API_KEY_ENV_PATTERN,
     BUILTIN_ORGANS,
@@ -243,18 +244,22 @@ def register_config_routes(
             models = await asyncio.to_thread(service.view_models)
         runtime = model_runtime
         if runtime is not None:
+            heartbeat = service.runtime.heartbeat
             (
                 models["applied_organs"],
                 models["applied_vision_organs"],
                 models["local_expression_embedding"],
+                (target, limit),
             ) = await bridge.run(
                 lambda: (
                     sorted(runtime.available_organs),
                     sorted(runtime.vision_organs),
                     runtime.embedding_spaces.expression is not None,
+                    planner_limits(heartbeat, runtime.context_allowances, heartbeat.plan_organ),
                 ),
                 name="model_runtime.available_organs",
             )
+            models["applied_planner_context"] = {"target": target, "limit": limit}
         models["language_curation_enabled"] = service.runtime.language.curation_enabled
         models["expression_rerank_enabled"] = service.runtime.language.expression_rerank_enabled
         if planner_tool_definitions is not None:

@@ -15,10 +15,20 @@
 | Layer | Responsibility | Main fields |
 |---|---|---|
 | Provider `providers` | Where and how to make requests | `name`, `base_url`, `protocol`, `api_key_ref` / `api_key_env`, `timeout_seconds` (120-second default, D135), `first_token_timeout_seconds`, `max_retry` |
-| Model `models` | A specific model provided by an API provider | `name` (user-defined), `identifier` (provider's model identifier), `provider`, `kind` (`llm` / `embedding`), `vision` (can only be enabled for `llm`, disabled by default), `price_in`, `price_out`, `price_cache_in` (currency per million tokens, optional, used only to display estimated cost, D37), `temperature`, `max_tokens`, `reasoning_levels` (levels supported by the model) |
+| Model `models` | A specific model provided by an API provider | `name` (user-defined), `identifier` (provider's model identifier), `provider`, `kind` (`llm` / `embedding`), `vision` (can only be enabled for `llm`, disabled by default), `price_in`, `price_out`, `price_cache_in` (currency per million tokens, optional, used only to display estimated cost, D37), `temperature`, `max_tokens`, `context_window_tokens`, `reasoning_levels` (levels supported by the model) |
 | Organ `organs` | Which models each organ uses | Organ name (`planner`, `replyer`, `judge`, `summarizer`, `vision`, etc.), `models` (ordered references by name), `strategy` (`sequential` / `balance` / `random`), `max_tokens`, `temperature`, `reasoning_effort` (optional reasoning level) |
 
 Legacy configuration with `kind = "vision"` is read as `kind = "llm"` plus `vision = true`. The vision field records model capability; current benchmarks always send plain text.
+
+### Context windows and input budgets
+
+Use the [model editor](handbook/frontend.md#model-diagnostics) to specify `context_window_tokens` for an LLM when a deployment has its own total window. Clearing that override restores offline detection. The installed LiteLLM catalog supplies an estimate for recognized identifiers. A catalog input size alone is a conservative estimate of the total window. Provider aliases and local deployments may differ. Aureus sends no discovery request to measure a window.
+
+The effective output reservation uses the organ's `max_tokens` before the model's value, then checks the model's extra parameters. In the absence of a declared output cap the estimate reserves one eighth of the window, up to 4,096 tokens. The same assembled planning request can reach multiple models. Use the smallest net allowance across eligible routes for the organ, preserving D59 order. A route without window metadata contributes a 12,000-token automatic target and no new hard ceiling.
+
+In the heartbeat settings, `planner_context_max_tokens` defaults to zero for automatic sizing. Existing explicit targets remain manual. Positive values tune the whole request, including instructions, history, tool definitions and attachments. The file-only `planner_input_limit_tokens` still imposes a net input ceiling. A soft target can be exceeded to keep required input, the rolling summary and recent selections. Model settings follow existing hot reload. Heartbeat settings take effect after restart. See [D488–D489](tasks/adaptive-planner-context.md).
+
+### Timeouts, retries and model switching
 
 If `timeout_seconds` is omitted for a provider, the default is 120 seconds (D135, replacing D132's 90 seconds); an explicit setting takes precedence. Conversation judgment uses the Planner request and shares its time limit. Older configurations may contain `[judge] timeout_seconds`. This setting no longer starts a separate deadline.
 

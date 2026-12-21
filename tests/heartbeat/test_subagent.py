@@ -1,6 +1,7 @@
 """子代理和主规划器使用不同工具历史。"""
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
@@ -10,6 +11,7 @@ import pytest
 
 from aureus.actions.search import SearchResult
 from aureus.common import HeartbeatConfig, ManualClock
+from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
     PlannerToolLoopConfig,
@@ -21,6 +23,7 @@ from aureus.heartbeat.planner_tools import (
 )
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner, SubagentWeb
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
+from aureus.organs.context_window import ContextAllowance
 from aureus.safety import EmergencyStop, PermissionChecker
 
 
@@ -124,6 +127,51 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
     assert len(child_requests) == 3
     assert child_requests[0].preceding_messages == ()
     assert child_requests[0].prompt != parent.prompt
+
+
+@pytest.mark.asyncio
+async def test_delegate_uses_new_route_limits_between_tools_and_keeps_evidence() -> None:
+    allowances = {"delegate": ContextAllowance(32000, 32000)}
+    config = HeartbeatConfig(planner_subagent_organ="delegate", tool_result_preview_chars=4000)
+    clock = ManualClock(datetime(2026, 12, 7, tzinfo=UTC))
+    requests: list[OrganRequest] = []
+
+    async def lookup(_words: tuple[str, ...], _limit: int | None) -> tuple[str, None]:
+        allowances["delegate"] = ContextAllowance(2500, 2500)
+        return "原" * 3500, None
+
+    async def child(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        if not request.tool_history:
+            tool = ToolCall("query_memory", "q", {"keywords": ["约定"]})
+        elif len(request.tool_history) == 1:
+            preview = json.loads(request.tool_history[0].results[0].content)
+            allowances["delegate"] = ContextAllowance(32000, 32000)
+            tool = ToolCall(
+                "read_tool_result",
+                "read",
+                {
+                    "result_id": preview["result_id"],
+                    "offset": preview["next_offset"],
+                    "limit": 200,
+                },
+            )
+        else:
+            return OrganResponse("delegate", "已读")
+        return OrganResponse("delegate", "", tool_calls=(tool,))
+
+    runner = SubagentRunner[None](SubagentConfig.from_planner(config, allowances), clock, child)
+    result = await runner.run(
+        SubagentRequest("核实约定"),
+        OrganRequest("planner", "父级"),
+        planner_tools(PlannerToolOptions(recall=True), slimming=True),
+        partial(dispatch_planner_tools, retrieve=lookup),
+        lambda: True,
+    )
+    assert result.status == "completed" and len(requests) == 3
+    assert PlannerBudget(2500, None).estimate(requests[1]) <= 2500
+    assert requests[2].tool_history[0].results[0].content == "原" * 3500
+    assert "原" * 200 in requests[2].tool_history[1].results[0].content
 
 
 @pytest.mark.asyncio

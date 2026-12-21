@@ -36,6 +36,7 @@ from aureus.organs import (
     validate_models_config,
 )
 from aureus.organs.api_keys import KEY_NAME_PREFIX
+from aureus.organs.context_window import detected_context_windows
 from aureus.organs.model_config import (
     VERIFIED_REASONING_OFF,
     ModelConfig,
@@ -456,6 +457,7 @@ class ConfigService:
             "key_entries": self.view_keys()["entries"],
             "builtin_organs": list(BUILTIN_ORGANS),
             "eligible_models": config.eligible_models(),
+            "detected_context_windows": detected_context_windows(config),
             "probe_capabilities": {
                 model.name: model_probe_capabilities(model) for model in config.models
             },

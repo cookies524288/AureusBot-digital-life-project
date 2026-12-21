@@ -60,6 +60,7 @@ from aureus.organs.topology import resolve_task_organ
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
+    from aureus.organs.context_window import ContextAllowance
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ def update_available_organs(
     text_spaces: tuple[tuple[int, str], ...] = (),
     image_spaces: tuple[tuple[int, str], ...] = (),
     vision_organs: frozenset[str] = frozenset(),
+    context_allowances: dict[str, ContextAllowance] | None = None,
 ) -> None:
     """模型热重载后同步可选总结任务的可用性，不改当天执行记录（D86）。
 
@@ -84,6 +86,9 @@ def update_available_organs(
     if (self._available_organs ^ available) & {"vlm", "image_embedding"}:
         self._cancel_background_images()
     self._available_organs = available
+    self._context_allowances.clear()
+    if context_allowances:
+        self._context_allowances.update(context_allowances)
     if selector := self._conversation.emoji_selector:
         selector.update_spaces(text_spaces, image_spaces)
     if "vlm" not in available:

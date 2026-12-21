@@ -257,19 +257,15 @@ class FocusMemoryStore:
             for row in reversed(rows)
         ]
 
-    def archived_keys(self, summary_id: int, limit: int) -> list[FocusItemKey]:
-        """Read at most one batch from the append-ordered archive (D414)."""
+    def archived_keys(self, summary_id: int) -> list[FocusItemKey]:
+        """Recover the complete original batch even if capacity has since changed (D414)."""
         with closing(self._connection()) as connection:
             rows = connection.execute(
-                "SELECT source_kind, record_id, summary_id FROM working_memory_focus_archive "
-                "ORDER BY rowid DESC LIMIT ?",
-                (limit,),
+                "SELECT source_kind, record_id FROM working_memory_focus_archive "
+                "WHERE summary_id = ? ORDER BY rowid",
+                (summary_id,),
             ).fetchall()
-        return [
-            (row["source_kind"], row["record_id"])
-            for row in reversed(rows)
-            if row["summary_id"] == summary_id
-        ]
+        return [(row["source_kind"], row["record_id"]) for row in rows]
 
     def discard_missing_items(self, keys: list[FocusItemKey]) -> None:
         """移出已失去原件的待压缩引用，保留审阅记录及摘要。"""

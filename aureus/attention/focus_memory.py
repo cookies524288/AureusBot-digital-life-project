@@ -7,28 +7,29 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from aureus.attention.focus_summary import summary_page
 from aureus.attention.working_memory import (
     _SUMMARY_MAX_CHARS,
     ALL_SCOPE,
     SummaryBatch,
-    build_working_memory_summary_request,
     speaker_fields,
     summarize,
 )
 from aureus.common.config_heartbeat import DEFAULT_WORKING_MEMORY_CAPACITY
 from aureus.common.qq_names import normalize_qq_name
+from aureus.common.token_estimate import estimate_tokens
 from aureus.organs import (
     ModelPreference,
     OrganCallError,
     OrganRequest,
     OrganResponse,
 )
+from aureus.organs.context_window import ContextAllowance
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 from aureus.timeline.focus_memory import (
     TOOL_PROJECTION,
@@ -57,55 +58,30 @@ logger = logging.getLogger(__name__)
 _RETRY_DELAY_SECONDS = 300
 _MAX_REASON_CHARS = 32
 _JSON_DECODER = json.JSONDecoder()
-_SHARED_MEMORY_NOTE = "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
+SHARED_MEMORY_NOTE = "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
 
 
 class FocusContext(str):
     """Keep eligible originals alongside the rendered text for Planner budgeting."""
 
     rows: tuple[dict[str, object], ...]
+    summary: str
+    retain: int
 
-    def __new__(cls, text: str, rows: Sequence[dict[str, object]]) -> FocusContext:
+    def __new__(
+        cls, text: str, rows: Sequence[dict[str, object]], *, summary: str = "", retain: int = 0
+    ) -> FocusContext:
         """Retain the exact selection used for this request, independent of later reads."""
         context = super().__new__(cls, text)
         context.rows = tuple(rows)
+        context.summary = summary
+        context.retain = retain
         return context
 
     def with_prefix(self, *parts: str, separator: str) -> FocusContext:
-        """The summary and selections are one optional block in the full prompt."""
-        return FocusContext(separator.join(part for part in (*parts, self) if part), self.rows)
-
-    def compact(self, available: int, estimate: Callable[[str], int]) -> str:
-        """Keep complete recent selections and the D432 reminder without the activity log."""
-        if not self.rows or available <= 0:
-            return ""
-        selected: list[dict[str, object]] = []
-
-        def render() -> str:
-            payload: dict[str, object] = {"精选消息": selected}
-            if omitted := len(self.rows) - len(selected):
-                payload["略去精选消息数"] = omitted
-            if selected:
-                payload["提示"] = _SHARED_MEMORY_NOTE
-            return json.dumps(payload, ensure_ascii=False)
-
-        omitted_all = render()
-        remaining = (
-            available
-            - estimate(omitted_all)
-            - estimate(json.dumps({"提示": _SHARED_MEMORY_NOTE}, ensure_ascii=False))
-        )
-        for row in reversed(self.rows):
-            if remaining <= 0:
-                break
-            cost = estimate(json.dumps(row, ensure_ascii=False) + ", ")
-            if cost <= remaining:
-                selected.append(row)
-                remaining -= cost
-        if not selected:
-            return omitted_all if estimate(omitted_all) <= available else ""
-        selected.reverse()
-        return render()
+        """Preserve the allowed summary and retention count across prompt assembly."""
+        text = separator.join(part for part in (*parts, self) if part)
+        return FocusContext(text, self.rows, summary=self.summary, retain=self.retain)
 
 
 def _selection_payload(text: str) -> object:
@@ -185,17 +161,20 @@ class FocusMemory:
         inbox_store: InboxFocusSource | None = None,
         *,
         capacity: int = DEFAULT_WORKING_MEMORY_CAPACITY,
+        retain: int = 0,
     ) -> None:
         self.store = store
         self.timeline = timeline
         self.inbox_store = inbox_store
         self._capacity = capacity
+        self._retain = retain
         self.project_many: (
             Callable[[Sequence[TimelineRecord]], Awaitable[list[TimelineRecord]]] | None
         ) = None
         self._compact_retry_at: datetime | None = None
-        # None is itself a valid revision when there is no inbox.
-        self._checked_revision: tuple[int | None] | None = None
+        # Recheck when the queue, source revision, or effective selection budget changes.
+        self._checked: tuple[int | None, int, int, int, tuple[FocusItemKey, ...]] | None = None
+        self._snapshot_lock = asyncio.Lock()
         self._selection_retry_at: datetime | None = None
         self._compact_lock = asyncio.Lock()
         self._nightly_reflection: str | Callable[[], Awaitable[str]] = ""
@@ -203,9 +182,49 @@ class FocusMemory:
     def invalidate_pending(self) -> None:
         """Prevent work started before a maintainer clear from refilling the pool."""
         self.store.generation += 1
-        self._checked_revision = None
+        self._checked = None
         self._compact_retry_at = None
         self._selection_retry_at = None
+
+    async def _pending(
+        self, capacity: int, retain: int, revision: int | None, selected_limit: int
+    ) -> tuple[list[FocusItemKey], list[TimelineRecord]] | None:
+        """Check pending identities first so unchanged idle beats never reload the originals."""
+        # Capture all pending identities, including backlog beyond the visible window.
+        items = await self.timeline.async_read(self.store.items, -1, oldest_first=True)
+        keys = [focus_item_key(item) for item in items]
+        check = (revision, capacity, retain, selected_limit, tuple(keys))
+        if check == self._checked:
+            return None
+        if len(items) <= retain:
+            self._checked = check
+            return [], []
+        records: list[TimelineRecord | None] = []
+        for start in range(0, len(keys), capacity):
+            records.extend(await self._get_records(keys[start : start + capacity]))
+        missing = [
+            key
+            for key, record in zip(keys, records, strict=True)
+            if record is None and (key[0] == "timeline" or self.inbox_store is not None)
+        ]
+        if missing:
+            await asyncio.to_thread(self.store.discard_missing_items, missing)
+        eligible = [
+            (item, record)
+            for item, record in zip(items, records, strict=True)
+            if record is not None
+        ]
+        if len(eligible) >= capacity or (
+            len(eligible) > retain
+            and await asyncio.to_thread(self._over_budget, eligible, selected_limit)
+        ):
+            selected = eligible[:-retain] if retain else eligible
+            return (
+                [focus_item_key(item) for item, _ in selected],
+                [record for _, record in selected],
+            )
+        self._checked = check
+        return [], []
 
     async def compact(
         self,
@@ -217,103 +236,102 @@ class FocusMemory:
         activity_limit: int = 10,
         *,
         max_chars: int = _SUMMARY_MAX_CHARS,
+        selected_limit: int = ContextAllowance.target // 2,
+        input_limit: int = ContextAllowance.target,
+        allowed: Callable[[], bool] | None = None,
     ) -> tuple[TimelineRecord, ...]:
-        """Compact pending originals first, or rebuild the last invalidated batch (D414)."""
+        """Roll an entire eligible backlog into one atomic summary or recover its last sources."""
         if capacity <= retain:
             return ()
         generation = self.store.generation
         async with self._compact_lock:
             if self._compact_retry_at is not None and now < self._compact_retry_at:
                 return ()
-            archive_id = None
-            while True:
-                items = await asyncio.to_thread(self.store.items, capacity, oldest_first=True)
-                revision = await self._revision()
-                if len(items) < capacity:
-                    if (revision,) == self._checked_revision:
-                        return ()
-                    _, archive_id = await self._summary_state(revision)
-                    if archive_id is None:
-                        self._checked_revision = (revision,)
-                        return ()
-                    keys = await self.timeline.async_read(
-                        self.store.archived_keys, archive_id, capacity - retain
-                    )
-                else:
-                    keys = [focus_item_key(item) for item in items[: capacity - retain]]
-                records = await self._get_records(keys)
-                pairs = list(zip(keys, records, strict=True))
-                if archive_id is not None:
-                    break
-                missing = [
-                    key
-                    for key, record in pairs
-                    if record is None and (key[0] == "timeline" or self.inbox_store is not None)
-                ]
-                if not missing:
-                    break
-                await asyncio.to_thread(self.store.discard_missing_items, missing)
-            selected_keys = [key for key, record in pairs if record is not None]
-            selected = [record for record in records if record is not None]
-            if not selected:
-                self._checked_revision = (revision,)
+            revision = await self._revision()
+            pending = await self._pending(capacity, retain, revision, selected_limit)
+            if pending is None:
                 return ()
-            previous = ""
-            if archive_id is None:
-                previous, _ = await self._summary_state(revision)
-            request = build_working_memory_summary_request(
-                previous, selected, preference, max_chars=max_chars
-            )
-            if archive_id is None:
-                activities = await asyncio.to_thread(self.store.activities, activity_limit)
-                material = json.loads(request.prompt)
-                material["自我轨迹"] = "\n".join(
+            keys, selected = pending
+            previous, archive_id = await self._summary_state(revision)
+            activity = None
+            if selected:
+                archive_id = None
+                activities = await self.timeline.async_read(self.store.activities, activity_limit)
+                activity = "\n".join(
                     f"{item['timestamp']} {item['kind']}: {item['summary']}" for item in activities
                 )
-                request = replace(request, prompt=json.dumps(material, ensure_ascii=False))
-            through = keys[-1][1] if archive_id is not None else selected_keys[-1][1]
-            batch = SummaryBatch(
-                through, ((ALL_SCOPE, request),), revision=revision, max_chars=max_chars
-            )
-            try:
-                outcome = await summarize(batch, call, mode="focus")
-                content = outcome.summaries[ALL_SCOPE] if outcome.summaries else ""
-                if not content.strip():
-                    self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
-                    return ()
-                if (
-                    await self._revision() != outcome.revision
-                    or generation != self.store.generation
-                ):
-                    if archive_id is not None:
-                        self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
-                    return ()
+            elif archive_id is not None:
+                keys = await self.timeline.async_read(self.store.archived_keys, archive_id)
+                selected = [
+                    record for record in await self._get_records(keys) if record is not None
+                ]
+            if not selected:
+                return ()
+            # Recovery and partial pages must remain retryable until the final commit.
+            self._checked = None
+            retry = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
 
-                await self.timeline.async_append(
-                    "working_memory_summary",
-                    content,
-                    ActorType.ME,
-                    metadata={
-                        "through": outcome.through,
-                        "source": "focus",
-                        "activity_projection": TOOL_PROJECTION,
-                        "revision": outcome.revision,
-                        **({"archive_id": archive_id} if archive_id is not None else {}),
-                    },
-                    in_transaction=(
-                        None
-                        if archive_id is not None
-                        else lambda connection: self.store.archive_for_appended_summary(
-                            connection, selected_keys
-                        )
-                    ),
-                )
+            async def current() -> bool:
+                if await self._revision() == revision and generation == self.store.generation:
+                    return True
+                if archive_id is not None:
+                    self._compact_retry_at = retry
+                return False
+
+            cursor = (0, 0)
+            try:
+                while cursor[0] < len(selected):
+                    request, cursor = await asyncio.to_thread(
+                        summary_page,
+                        previous,
+                        selected,
+                        cursor,
+                        preference,
+                        max_chars,
+                        input_limit,
+                        activity,
+                    )
+                    if not await current() or (allowed is not None and not allowed()):
+                        return ()
+                    batch = SummaryBatch(
+                        keys[-1][1], ((ALL_SCOPE, request),), revision=revision, max_chars=max_chars
+                    )
+                    outcome = await summarize(batch, call, mode="focus")
+                    if not outcome.summaries:
+                        self._compact_retry_at = retry
+                        return ()
+                    previous = outcome.summaries[ALL_SCOPE]
+                async with self._snapshot_lock:
+                    if not await current():
+                        return ()
+                    await self._save_summary(previous, keys, revision, archive_id)
             except Exception:
-                self._compact_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
+                self._compact_retry_at = retry
                 raise
             self._compact_retry_at = None
-            self._checked_revision = (revision,)
             return () if archive_id is not None else tuple(selected)
+
+    async def _save_summary(
+        self, content: str, keys: list[FocusItemKey], revision: int | None, archive_id: int | None
+    ) -> None:
+        """Publish only the last rolling update together with its complete source batch."""
+        await self.timeline.async_append(
+            "working_memory_summary",
+            content,
+            ActorType.ME,
+            metadata={
+                "through": keys[-1][1],
+                "source": "focus",
+                "activity_projection": TOOL_PROJECTION,
+                "revision": revision,
+                **({"archive_id": archive_id} if archive_id is not None else {}),
+            },
+            in_transaction=(
+                None
+                if archive_id is not None
+                else lambda connection: self.store.archive_for_appended_summary(connection, keys)
+            ),
+        )
 
     async def select_page(
         self,
@@ -457,9 +475,17 @@ class FocusMemory:
             before = items[0]
         return list(reversed(selected[: self._capacity]))
 
-    async def _focus_rows(self) -> list[dict[str, object]]:
+    @staticmethod
+    def _over_budget(items: list[tuple[FocusMemoryItemRow, TimelineRecord]], limit: int) -> bool:
+        text = json.dumps({"精选消息": FocusMemory._focus_rows(items)}, ensure_ascii=False)
+        return estimate_tokens(text) > limit
+
+    @staticmethod
+    def _focus_rows(
+        items: list[tuple[FocusMemoryItemRow, TimelineRecord]],
+    ) -> list[dict[str, object]]:
         focus_rows: list[dict[str, object]] = []
-        for item, record in await self._visible_items():
+        for item, record in items:
             source = item["scope_label"]
             if (
                 record.metadata.get("channel") == "qq"
@@ -484,14 +510,16 @@ class FocusMemory:
 
     _SELF_TIMELINE_NOTE = (
         "以下按时间顺序记录你最近调用的工具、执行结果与内心独白，仅用于保持自身行为一致；"
-        + _SHARED_MEMORY_NOTE
+        + SHARED_MEMORY_NOTE
     )
 
     async def context(
         self, activity_limit: int = 10, *, reflection_text: str | None = None
     ) -> tuple[str, FocusContext]:
         """Build rolling summary, curated messages, and self-behavior timeline (D432)."""
-        focus_rows = await self._focus_rows()
+        async with self._snapshot_lock:
+            focus_rows = self._focus_rows(await self._visible_items())
+            summary = await self.summary(reflection_text=reflection_text)
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
         context = json.dumps(
             {
@@ -501,14 +529,15 @@ class FocusMemory:
             },
             ensure_ascii=False,
         )
-        summary = await self.summary(reflection_text=reflection_text)
-        return summary, FocusContext(context, focus_rows)
+        return summary, FocusContext(context, focus_rows, summary=summary, retain=self._retain)
 
     async def tiered_context(
         self, activity_limit: int = 10, *, reflection_text: str | None = None
     ) -> tuple[str, FocusContext, str]:
         """Split rolling summary, slow curated messages, and volatile self-behavior logs (D434)."""
-        focus_rows = await self._focus_rows()
+        async with self._snapshot_lock:
+            focus_rows = self._focus_rows(await self._visible_items())
+            summary = await self.summary(reflection_text=reflection_text)
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
         curated = json.dumps({"精选消息": focus_rows}, ensure_ascii=False)
         activity_log = json.dumps(
@@ -518,8 +547,11 @@ class FocusMemory:
             },
             ensure_ascii=False,
         )
-        summary = await self.summary(reflection_text=reflection_text)
-        return summary, FocusContext(curated, focus_rows), activity_log
+        return (
+            summary,
+            FocusContext(curated, focus_rows, summary=summary, retain=self._retain),
+            activity_log,
+        )
 
     async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""

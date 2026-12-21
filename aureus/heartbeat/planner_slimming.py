@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 
+from aureus.common.token_estimate import estimate_tokens
 from aureus.heartbeat.tool_result_store import ToolResultStore
 from aureus.organs import ToolExchange
 
@@ -111,12 +112,6 @@ class ToolMicroCompactor:
             return history
         self._compacted = True
         return (*earlier, *history[-keep:])
-
-
-def estimate_tokens(text: str) -> int:
-    """以 ASCII 四字符和非 ASCII 字符约 1.5 Token 估算文本大小。"""
-    ascii_count = sum(character.isascii() for character in text)
-    return (ascii_count + (len(text) - ascii_count) * 6 + 3) // 4
 
 
 def trim_history[Record](

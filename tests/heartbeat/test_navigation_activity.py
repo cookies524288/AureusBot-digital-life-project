@@ -181,15 +181,21 @@ async def test_web_screen_read_stays_in_its_exchange_after_clear(
         await focus.record_rule_items(
             (control, fresh), reason="test", scope_label="terminal", now=reopened.clock.now()
         )
+        [incoming] = [row for row in reopened.records("message") if row.content == "新消息"]
 
         async def summarize(request: OrganRequest) -> OrganResponse:
             assert _MARKER not in request.prompt
             assert _CONTROL in json.loads(request.prompt)["自我轨迹"]
+            assert [row["id"] for row in json.loads(request.prompt)["经历"]] == [
+                control.id,
+                incoming.id,
+            ]
             return OrganResponse(request.organ_id, "fresh summary")
 
         assert await focus.compact(
             2, 1, reopened.clock.now(), summarize, ModelPreference.PREFERRED
-        ) == (control,)
+        ) == (control, incoming)
+        assert [item["record_id"] for item in current.focus_memory_store.items()] == [fresh.id]
     finally:
         await current.shut_down()
 

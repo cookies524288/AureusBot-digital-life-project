@@ -1,7 +1,7 @@
 """模型运行接线：准备新器官，文件写入成功后在原总线上热切换（D86）。"""
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aureus.common.clock import Clock, SystemClock
 from aureus.common.config import DEFAULT_THOUGHT_DEADLINE_SECONDS, ConfigError
@@ -19,6 +19,7 @@ from aureus.organs import (
     OrganBus,
     PromptStore,
 )
+from aureus.organs.context_window import ContextAllowance, context_allowance
 from aureus.organs.llm_adapter import (
     EmbeddingOrgan,
     RerankerOrgan,
@@ -76,6 +77,7 @@ class PreparedModels:
     organs: tuple[Organ, ...]
     available: frozenset[str]
     vision_organs: frozenset[str] = frozenset()
+    context_allowances: dict[str, ContextAllowance] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,7 @@ class ModelRuntime:
         # 来源是实际应用的模型路线，只影响可选总结任务是否可以启动。空模型就是关闭。
         self.available_organs: frozenset[str] = frozenset(bus.list_organs())
         self.vision_organs: frozenset[str] = frozenset()
+        self.context_allowances: dict[str, ContextAllowance] = {}
         self.on_reload: Callable[[frozenset[str]], None] | None = None
 
     @property
@@ -146,6 +149,7 @@ class ModelRuntime:
         organs: list[Organ] = []
         available: set[str] = set()
         vision_organs: set[str] = set()
+        allowances: dict[str, ContextAllowance] = {}
         circuit_breaker = ModelCircuitBreaker(config.circuit_breaker, self._clock)
         for name, routes in _registered_routes(config):
             if name == RERANKER:
@@ -181,6 +185,8 @@ class ModelRuntime:
                 vision_organs.add(name)
             if supported:
                 available.add(name)
+                if supported[0].model.kind == "llm":
+                    allowances[name] = context_allowance(supported)
             if name == self._fake_plan_organ:
                 organs.append(FakePlanner(organ_id=name))
                 continue
@@ -205,7 +211,9 @@ class ModelRuntime:
             organs.append(FakeReplyer(organ_id=self._fake_reply_organ))
         if self._fake_plan_organ is not None and self._fake_plan_organ not in config.organs:
             organs.append(FakePlanner(organ_id=self._fake_plan_organ))
-        return PreparedModels(tuple(organs), frozenset(available), frozenset(vision_organs))
+        return PreparedModels(
+            tuple(organs), frozenset(available), frozenset(vision_organs), allowances
+        )
 
     def apply(self, prepared: PreparedModels) -> None:
         """在事件循环中切换；进行中的旧调用继续完成，不重建网关或账本。"""
@@ -223,5 +231,6 @@ class ModelRuntime:
         )
         self.available_organs = prepared.available
         self.vision_organs = prepared.vision_organs
+        self.context_allowances = prepared.context_allowances
         if self.on_reload is not None:
             self.on_reload(prepared.available)
