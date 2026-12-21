@@ -34,11 +34,12 @@ from aureus.heartbeat.planner_navigation import (
     ScrollPage,
 )
 from aureus.heartbeat.planner_qzone_tools import PlatformAction, qzone_tool_specs
+from aureus.heartbeat.planner_reply import _ReplyArguments, motive_field, reply_plan
 from aureus.heartbeat.planner_slimming import (
     CORE_TOOL_NAMES,
     SearchPlannerTools,
 )
-from aureus.heartbeat.planning import Plan, parse_plan_data, robot_reason
+from aureus.heartbeat.planning import Plan, robot_reason
 from aureus.heartbeat.platform_history import (
     MAX_HISTORY_ROWS,
     ForwardRead,
@@ -176,25 +177,6 @@ class _ReadToolResultArguments(_ToolArguments):
 class _ExploreArguments(_ToolArguments):
     topic: str | None = Field(default=None, min_length=1, max_length=160)
     open_loop_id: int | None = Field(default=None, gt=0)
-
-
-class _ReplyArguments(_ToolArguments):
-    monologue: str | None = Field(
-        default=None,
-        description="角色自白，写清这次想表达什么。",
-    )
-    reply_reference: str | None = Field(
-        default=None, min_length=1, max_length=300, description="旧版回复参考字段。"
-    )
-    intent: str | None = Field(
-        default=None, min_length=1, max_length=300, description="简短回复方向。"
-    )
-    reason: str | None = Field(
-        default=None, max_length=120, description="一句可展示的行动依据，不写推理过程。"
-    )
-    length: Literal["短", "中", "长"] | None = Field(
-        default=None, description="建议篇幅：短、中、长；也接受 short、medium、long。"
-    )
 
 
 class _RobotArguments(_ToolArguments):
@@ -377,36 +359,6 @@ class PlannerToolOptions:
     lobby_qzone: bool = False
 
 
-def _reply(arguments: _Arguments) -> Plan | None:
-    data = arguments.model_dump(exclude_none=True)
-    monologue = data.pop("monologue", "")
-    data.pop("reply_reference", None)
-    data.pop("intent", None)
-    mention_target = data.pop("mention_target", False)
-    mention_user_id = data.pop("mention_user_id", None)
-    if (mention_target or mention_user_id) and (
-        (mention_target and mention_user_id)
-        or data.get("reply_mode", "text") != "text"
-        or data.get("select_emoji")
-    ):
-        return None
-    plan = parse_plan_data({"reply": True, **data}, allow_empty_intent=True)
-    if plan is None:
-        return None
-    if len(data.get("resolve", ())) != len(plan.resolutions):
-        return None
-    return replace(
-        plan,
-        monologue=monologue,
-        open_loop_id=data.get("open_loop_id"),
-        target_record_id=data.get("target_record_id"),
-        followup_seconds=data.get("followup_seconds", 0),
-        reply_mode=data.get("reply_mode", "text"),
-        mention_target=mention_target,
-        mention_user_id=mention_user_id,
-    )
-
-
 def _stop(arguments: _Arguments) -> Plan:
     return Plan(False, "", None, "")
 
@@ -568,10 +520,15 @@ def result_reader() -> PlannerTool:
 
 
 def planner_tools(
-    options: PlannerToolOptions = PlannerToolOptions(), *, slimming: bool = False
+    options: PlannerToolOptions = PlannerToolOptions(),
+    *,
+    slimming: bool = False,
+    lobby_motives: tuple[str, ...] = (),
 ) -> tuple[PlannerTool, ...]:
     """返回当前能力下唯一对外的工具目录。"""
-    extras: dict[str, Any] = {}
+    extras = motive_field(
+        () if options.qq_conversation == "group" or options.target_record_ids else lobby_motives
+    )
     if options.open_loop_ids:
         eligible_ids = {str(item): item for item in options.open_loop_ids}
 
@@ -629,7 +586,7 @@ def planner_tools(
         )
 
     def targeted_reply(arguments: _Arguments) -> Plan | None:
-        plan = _reply(arguments)
+        plan = reply_plan(arguments)
         if plan is None:
             return None
         if target_ids:
