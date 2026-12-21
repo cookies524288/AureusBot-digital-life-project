@@ -1,4 +1,4 @@
-# Round 6 · Cross-system repair plan
+# Round 6 · Cross-system repairs and acceptance
 
 **Planning baseline** · 2026-12-20 · Local main `2175b788c` · Phase 3 audit
 
@@ -26,7 +26,7 @@ The maintainer approved D474–D478. Implementation started from 0726579de. Acce
 
 ## Task register
 
-The prerequisite column gives the proposed integration order for shared paths. A task can collect baseline evidence before its predecessors merge. The review column will hold the D77 decision, integrated revision and evidence link.
+The prerequisites describe the integration order for shared paths. Independent baseline collection ran in parallel. The review column links each D77 review to its integrated revision. Follow-up reviews are listed in the task and below.
 
 | Task | Responsibility | Decisions from round 6 | Prerequisites | Coverage | Status | Review |
 |---|---|---|---|---|---|---|
@@ -53,9 +53,9 @@ Serialize overlapping edits to heartbeat_outcomes, heartbeat_delivery, heartbeat
 
 ## Design boundaries
 
-The following are engineering proposals. They do not expand the five approved decisions.
+The implementation follows the five approved decisions within these engineering boundaries.
 
-| Question | Working proposal | Evidence required before changing the policy |
+| Question | Implementation rule | Evidence required before changing the policy |
 |---|---|---|
 | CS06 and separate deadlines | Preserve independent confidence and timing. Bound only identifiable duplicate affect. | Compare one response, two genuinely different observations, opposite outcomes and missing legacy links. Any new weighting or timeout policy needs a decision. |
 | CS08 and CS09 | Prefer explicit hits, deduplicate by identity and keep eligible automatic context in its own allowance. | Inspect the complete Planner and Replyer payloads with mixed hits, low budgets and withdrawn sources. Preserve D172 and D402. |
@@ -66,7 +66,7 @@ If a reproduction fails, record the exact control and branch in the task. Close 
 
 ## Joint acceptance
 
-Each row is a future scenario. The owner must record a baseline, a candidate result and a counterexample or disabled control. The last column stays pending until linked to a revision and evidence. J20 is an observation, so its completion requires a comparison without a predetermined performance verdict.
+The linked task records the baseline, result and counterexample or disabled control. J20 measures foreground waiting under shared capacity. There is no pass threshold for latency.
 
 | ID | Owner | Scope | Trigger | Expected behavior and control | Evidence |
 |---|---|---|---|---|---|
@@ -98,8 +98,8 @@ Each row is a future scenario. The owner must record a baseline, a candidate res
 ## Combined scenarios
 
 - **R70 + R71 + R77** · During a lobby wait, combine resident owner input, another room's mention, an overdue reminder, a callback and a new motive. Verify no competing reply job, loss of the owner turn, premature release or unsolicited bypass. Recheck eligibility after each completion. Measure decisions separately from sends.
-- **R72 + R73 + R74 + R76** · Mix speakers, trim one source, retain another, run an empty lookup and close a selected social topic during delegation. Assert the actual prompts, surviving IDs, invalidation reason and the D443 adoption boundary. Repeat after closing only an unrelated topic.
-- **R69 + R71 + R79** · Start tired with high interest. Deliver a split timed continuation, observe an unexpected negative result and replay after restart. Check one first receipt, independent category windows, bounded mood and no cheerful surprise. Restore hormones and mood according to their contracts. Transient flow can reset on restart.
+- **R72 + R73 + R74 + R76** · [Topic handoffs](../tests/heartbeat/test_topic_handoffs.py) exercised two successive turns in one group. Mixed speakers supplied verified personal facts and a single short topic. The long topic was removed. Only an authorized single-speaker turn could perform an explicit search or delegate. Its empty query retained valid automatic material. Closing the selected topic prevented stale work or adoption. Closing only the trimmed topic left the result valid. A later closure preserved adopted segments. A hard clear still cancelled pending delivery.
+- **R69 + R71 + R79** · [Dialogue receipts](../tests/heartbeat/test_dialogue_receipts.py) used the `tired_timeout` case. High fatigue at generation allows one part, so a rested high-interest turn generated the split before six deliveries raised fatigue. Two parts ten seconds apart gave one contact and one dialogue anchor. The 600 s and six-hour deadlines settled independently. Mood reached −0.30 and signed surprise −0.40. Both values survived restart. Transient interest reset.
 - **R75 + R76 + R78 + R77** · During background work edit a persona layer, close a topic and invalidate a scoped curiosity. Confirm unrelated valid findings remain available, stale work cannot disable expressions or motivate speech, and no rejected search is charged.
 
 ## Shared checks
@@ -125,6 +125,13 @@ Each row is a future scenario. The owner must record a baseline, a candidate res
 Each occupied trial admitted all requested background calls first. When saturated the Planner entered after release. The injected delay isolates shared capacity contention. It cannot estimate production latency, frequency or starvation.
 
 **O2** · [IndexSupervisor](../aureus/heartbeat/background_tasks.py) retries only eligible organ failures for a rerunnable index batch, with delays of 1, 5 and 30 seconds. [Index construction](../aureus/heartbeat/heartbeat_indexing.py) defers budget, energy, runaway and circuit restrictions. Exhausted errors and unexpected state failures reach the heartbeat through `IndexLifecycle.collect_error` or shutdown. [Heartbeat lifecycle](../aureus/heartbeat/heartbeat_lifecycle.py) reports the error and shuts down. This explicit D381 ownership contract is covered by `test_failed_auto_builder_wakes_the_main_loop_and_stops_it` and cancellation controls. Baseline `python -m pytest -q tests/heartbeat/test_background_tasks.py tests/heartbeat/test_index_building.py tests/safety/test_gateway.py` passed 96 cases. Preserve the existing scheduler and exception policy.
+
+## Findings during integration
+
+- On `4b62b9503` the first broad selection reported 4,143 passes, six failures, one skip and 39 deselections. Four failures exposed an existing foreground read cost, also reproduced on the starting tree. [Image preflight](tasks/round6-image-reads.md) passed review at `d25768fd3`. The exact and vector paths still enforce eligibility. An empty caption source set no longer incurs an attachment lookup for each input. The original read assertions stand.
+- Two earlier expectations conflicted with bounded feedback and explicit wait accounting. [R69](tasks/R69.md#acceptance-review) and [R71](tasks/R71.md#acceptance-review) added paired controls at `1ae06598e` and `85baec6c6`. The 84-case focused replay passed.
+- Configuration coverage exposed an old asynchronous subagent label on `0726579de` and the candidate. The approved console wording dates to `c097e473c`. [Metadata tests](../tests/common/test_config_metadata.py) at `1e2bc9c19` assert the full current title and hint, parent switch, restart semantics and both R77 intervals. A nonzero inbox idle delay must be at least 30 s. The six focused checks passed.
+- [R77 timing](tasks/R77.md#self-check) at `648f92941` compared ten idle beats, six seconds apart. With zero natural interval, store method counts for full lists / mentions / unread changed from 10 / 10 / 12 to 0 / 0 / 10 for an empty inbox and from 10 / 10 / 11 to 0 / 0 / 10 for 120 unchanged incoming messages. The busy case avoided one repeated lobby call. These are aggregate method counts, separate from the SQL trace.
 
 ## Integrated review
 
