@@ -1,6 +1,6 @@
 # Phase 3 repair · QQ withdrawals and working memory
 
-Status: In Progress
+Status: D77 and offline acceptance passed at `36069323`. Maintainer observation pending.
 
 Design: D490, D433, D443, D456. Read [handoff](../handoff.md), [handbook](../handbook/README.md), [Phase 3](../08-roadmap.md), [R47](R47.md), [adaptive planning](adaptive-planner-context.md) and [QQ regressions](qq-regression-audit.md).
 
@@ -20,14 +20,20 @@ No new settings, dependencies or HTTP changes.
 
 ## Tests and Self-Check
 
-- [ ] Simulated QQ and Web interruptions at Planner, Replyer and collection. Check one send for unrelated withdrawal and no send for a withdrawn target.
-- [ ] Verify focus history, compaction, old summaries and restart. Retain negative cases for explicit cleanup, clear, access loss, new selection and public actions.
-- [ ] Check action details, targeted Python checks, QQ replays, documentation and whitespace.
+- [x] Synthetic OneBot and Web cases in `tests/channels/test_chat_sources_replay.py` and `tests/heartbeat/test_rolling_summary_recovery.py` cover Planner, Replyer and collection. Cross-chat withdrawal permits one send. Withdrawal of the incoming QQ target permits none. Neither repeats the call.
+- [x] `tests/test_timeline_slimming_and_focus_memory.py` and the recovery tests cover late selection, confirmed delivery before archiving, cleanup, D433 clear, restart, prior summary versions and two generations of public draft exclusions.
+- [x] Verified action details with and without an explicit query and after access loss. The 84-file selection passed 1,792 tests. Ten additional heartbeat files passed 320 tests. `uv run --no-sync python -m pytest -q -m qq_integration` passed 313 simulated cases. Ruff and Pyright passed for 27 changed Python files. Import-linter kept all 11 contracts. Core document hygiene, handbook export verification and whitespace checks passed.
 
 ## Known Pitfalls and Out of Scope
 
 The old global revision covers both cleanup and withdrawal. Its value is not an inbox message ID. Keep timeline and inbox IDs separate. Preserve D433, intentional edits and removals, pre-existing protection of private sources, and no real model calls. Do not modify the user's database or replay any live operation.
 
+The live history check still covers the current conversation. A change to that window can invalidate a draft independently of shared memory. Existing discarded selections cannot be reconstructed. Older D433 checkpoints lack the QQ IDs needed to distinguish an archived row later marked withdrawn before upgrade. New clears record these IDs without copying message text.
+
 ## Acceptance Review
 
-Pending.
+The previous global exclusion cursor advanced even for an unseen QQ withdrawal. A nonempty working-memory envelope could attach that cursor to an otherwise unrelated turn. The old rejection path then recorded a memory query even when none had run.
+
+Review required a separate public read through later summary compaction, a transactional check at selection, and protection for both confirmed sends racing inbox archiving and D433 clears followed by withdrawal. The implementation keeps the original selection keys and the live target checks. It adds no retries or duplicate message bodies.
+
+Removing the synthetic query exposed source failures with no completed reply action. The revised outcome carries a fixed reason to a single `planning_interrupted` event. The tests check both the event and tool history, including omitted private text after access loss. An older reaction test now checks the retained message by its exact delivery ID and checks the live page separately.
