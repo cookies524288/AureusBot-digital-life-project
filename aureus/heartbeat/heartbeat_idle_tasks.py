@@ -531,9 +531,10 @@ async def _maybe_start_diary(self: Heartbeat) -> None:
 
 
 async def _finish_persona_review(self: Heartbeat, outcome: growth.PersonaReviewOutcome) -> None:
-    identity = await self._nightly.finish_persona_review(outcome, self._identity)
-    if identity is not None:
-        self._identity = identity
+    async with self._persona_lock:
+        identity = await self._nightly.finish_persona_review(outcome, self._identity)
+        if identity is not None:
+            self._identity = identity
 
 
 async def _maybe_start_persona_review(self: Heartbeat) -> None:

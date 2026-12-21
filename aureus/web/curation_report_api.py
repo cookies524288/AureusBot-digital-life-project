@@ -28,8 +28,8 @@ def _safe_items(kind: str, payload: str) -> list[dict[str, str | int]]:
             summaries.append({"outcome": reason})
         elif kind in ("expression", "emoji") and reason == "duplicate":
             summaries.append({"outcome": "duplicate"})
-        elif kind == "expression" and reason == "persona":
-            summaries.append({"outcome": "persona"})
+        elif kind == "expression" and reason in ("persona", "stale_review"):
+            summaries.append({"outcome": reason})
         elif kind == "emoji" and reason == "enriched":
             summaries.append({"outcome": "enriched"})
         elif kind == "jargon":

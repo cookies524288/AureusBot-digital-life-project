@@ -11,7 +11,7 @@ import { profileTime } from './profile-data'
 const kinds = { expression: '表达', jargon: '黑话', emoji: '表情' }
 const outcomes = {
   exact: '完全重复', unused: '无释义且从未引用',
-  duplicate: '相似重复', persona: '人设不符', enriched: '补全描述', passed: '复核通过', failed: '复核未通过',
+  duplicate: '相似重复', persona: '人设不符', stale_review: '条件已变，未采用建议', enriched: '补全描述', passed: '复核通过', failed: '复核未通过',
 }
 
 export function CurationReports() {

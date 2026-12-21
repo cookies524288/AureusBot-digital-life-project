@@ -15,13 +15,13 @@ it('在维护页报告中显示三个类别、两种模式、计数、时间和�
   client.setQueryData<AuditPage<CurationReport>>([...queryKeys.memoryOperations, 'curation-reports', 0], {
     enabled: true, total: 14, next_offset: 12,
     items: [
-      { ...base, run_id: 'a', kind: 'expression', items: [{ outcome: 'persona' }] },
+      { ...base, run_id: 'a', kind: 'expression', items: [{ outcome: 'persona' }, { outcome: 'stale_review' }] },
       { ...base, run_id: 'b', kind: 'jargon', mode: 'apply', reverified: 4, items: [{ outcome: 'passed', evidence_count: 2 }] },
       { ...base, run_id: 'c', kind: 'emoji', enriched: 3, items: [{ outcome: 'enriched' }] },
     ],
   })
   const page = renderToStaticMarkup(<QueryClientProvider client={client}><CurationReports /></QueryClientProvider>)
-  for (const text of ['表达 · 仅生成报告', '黑话 · 应用变更', '表情 · 仅生成报告', '扫描 5', '合并 1', '停用 2', '补强 3', '复核 4', '人设不符', '复核通过（证据人数 2）', '补全描述', base.recorded_at, '策展报告分页']) {
+  for (const text of ['表达 · 仅生成报告', '黑话 · 应用变更', '表情 · 仅生成报告', '扫描 5', '合并 1', '停用 2', '补强 3', '复核 4', '人设不符', '条件已变，未采用建议', '复核通过（证据人数 2）', '补全描述', base.recorded_at, '策展报告分页']) {
     expect(page).toContain(text)
   }
   expect(page.match(/<details>/g)).toHaveLength(3)

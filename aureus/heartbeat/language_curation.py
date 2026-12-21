@@ -7,7 +7,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from math import hypot, sumprod
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import uuid4
 
 from aureus.common import Clock, LanguageConfig
@@ -75,6 +75,13 @@ class CurationReport:
     recorded_at: str
 
 
+class _PersonaSnapshot(NamedTuple):
+    immutable: str
+    mutable: str
+    behavior_style: str
+    expression_style: str
+
+
 class LanguageCuration:
     """复用现有表达向量簇，报告模式仅写独立的运行报告。"""
 
@@ -87,6 +94,7 @@ class LanguageCuration:
         identity: Callable[[], Identity],
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
         *,
+        persona_lock: asyncio.Lock | None = None,
         timeline: TimelineDatabase | None = None,
         inbox: InboxStore | None = None,
         robot: Callable[[str, str], bool] | None = None,
@@ -94,6 +102,7 @@ class LanguageCuration:
     ) -> None:
         self.store, self.index, self.clock, self.config = store, index, clock, config
         self.identity, self.call = identity, call
+        self._persona_lock = persona_lock or asyncio.Lock()
         self.timeline, self.robot = timeline, robot
         self.inbox = inbox
         self.emoji = emoji
@@ -171,19 +180,21 @@ class LanguageCuration:
                 survivors.append(item)
         return duplicates
 
-    async def _persona_rejects(self, entries: list[LanguageEntry]) -> set[str] | None:
+    def _persona_snapshot(self) -> _PersonaSnapshot:
+        persona = self.identity().persona
+        return _PersonaSnapshot(
+            persona.immutable, persona.mutable, persona.behavior_style, persona.expression_style
+        )
+
+    async def _persona_rejects(
+        self, entries: list[LanguageEntry], persona: _PersonaSnapshot
+    ) -> set[str] | None:
         if not entries or not self.has_judge:
             return None
-        identity = self.identity().persona
         data = json.dumps(
             {
                 "mode": self.config.curation_persona_mode,
-                "persona": {
-                    "immutable": identity.immutable,
-                    "mutable": identity.mutable,
-                    "behavior_style": identity.behavior_style,
-                    "expression_style": identity.expression_style,
-                },
+                "persona": persona._asdict(),
                 "entries": [
                     {"id": i, "style": item.text, "context": item.detail}
                     for i, item in enumerate(entries)
@@ -616,24 +627,36 @@ class LanguageCuration:
 
     async def run(self) -> tuple[int, int]:
         """汇报完整表达检查，应用仅处理未人工维护的本地学习条目。"""
-        if not await maintenance_thread(self._available):
+        policy, mode = self.config, self._review_mode
+        if not await maintenance_thread(self._available) or self.config != policy:
             return 0, 0
         exact = 0
-        if self.config.curation_mode == "exact":
+        if policy.curation_mode == "exact":
             exact = await maintenance_thread(self._exact_cleanup)
-        if not self.config.curation_enabled:
+        if not policy.curation_enabled or self.config != policy:
             return exact, exact
         await maintenance_thread(self._report_unused)
         entries = await maintenance_thread(self._entries)
         duplicates = await maintenance_thread(self._duplicates, entries)
         review = (await maintenance_thread(self._rotate, entries, LanguageKind.EXPRESSION))[
-            : self.config.cleanup_batch_limit
+            : policy.cleanup_batch_limit
         ]
-        verdict = await self._persona_rejects(review)
+        if self.config != policy:
+            return exact, exact
+        persona = self._persona_snapshot()
+        verdict = await self._persona_rejects(review, persona)
         rejected = verdict or set()
+
+        def review_current() -> bool:
+            return self.config == policy and (
+                verdict is None or (self.has_judge and persona == self._persona_snapshot())
+            )
+
+        def eligible(affected: list[LanguageEntry]) -> bool:
+            return self._current(affected) and review_current()
+
         details = []
         merged = disabled = 0
-        mode = self._review_mode
         keep_cache: dict[str, LanguageEntry] = {}
         for entry in entries:
             keeper = duplicates.get(entry.entry_key)
@@ -641,16 +664,22 @@ class LanguageCuration:
                 keeper = None
             if keeper is None and entry.entry_key not in rejected:
                 continue
-            if len(details) >= min(CURATION_REPORT_ITEM_LIMIT, self.config.cleanup_batch_limit):
+            if len(details) >= min(CURATION_REPORT_ITEM_LIMIT, policy.cleanup_batch_limit):
                 break
             if keeper is not None:
                 keeper = keep_cache.get(keeper.entry_key, keeper)
             if mode == "apply":
-                changed = await maintenance_thread(
-                    self.store.curate_expression, entry, keeper, current=self._current
-                )
-                if not changed:
-                    continue
+                # Serialize just one conditional write with live edits and nightly adoption.
+                # Neither inference nor the rest of maintenance takes the heartbeat lock.
+                async with self._persona_lock:
+                    accepted = review_current() and await maintenance_thread(
+                        self.store.curate_expression, entry, keeper, current=eligible
+                    )
+            else:
+                accepted = review_current()
+            if not accepted:
+                details.append({"key": entry.entry_key, "reason": "stale_review"})
+                continue
             merged += int(keeper is not None)
             disabled += 1
             details.append(
@@ -679,6 +708,7 @@ class LanguageCuration:
         )
         cursor = review[-1].entry_key if verdict is not None else None
         await maintenance_thread(self._persist, report, cursor)
-        await maintenance_thread(self._jargon_rechecks)
-        await self._curate_emoji()
+        if self.config == policy:
+            await maintenance_thread(self._jargon_rechecks)
+            await self._curate_emoji()
         return (merged, disabled) if mode == "apply" else (exact, exact)

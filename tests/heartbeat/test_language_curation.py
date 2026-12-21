@@ -1,6 +1,9 @@
 """D296 表达、黑话和表情策展行为。"""
 
+import asyncio
 import json
+import sqlite3
+import threading
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
@@ -12,18 +15,24 @@ from alembic import command
 from aureus.common import LanguageConfig, ManualClock
 from aureus.common.sqlite import open_connection
 from aureus.core.migrations import _alembic_config
+from aureus.core.runtime import Core
 from aureus.heartbeat.language_curation import LanguageCuration
+from aureus.identity import IdentityEditResult, IdentityLayer
 from aureus.memory import (
     EmojiStore,
     ExpressionVectorIndex,
+    LanguageContent,
     LanguageKind,
     LanguageProposal,
     LanguageSample,
     LanguageStore,
 )
+from aureus.memory.language_matching import ExpressionReviewStatus, LanguageEntry
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
+from tests.heartbeat.test_learning_progress import SCOPE, add
+from tests.heartbeat.test_learning_progress import rig as rig
 from tests.heartbeat.test_persona_growth_rules import NOW, identity
 from tests.memory.test_emoji import _png
 
@@ -297,3 +306,180 @@ async def test_curation_emoji_enrich_and_dedupe_preserves_files_and_d113(
     [entry] = emoji.candidates()
     assert entry.review == "approved" and "适用场景" in entry.description
     assert emoji.read_media(approved) == first and emoji.read_media(duplicate) == second
+
+
+def _seed_expression(core: Core) -> str:
+    store = core.language
+    assert store is not None
+    sample = add(core, 1)
+    store.observe([sample], [])
+    store.observe_extraction(
+        LanguageKind.EXPRESSION,
+        SCOPE,
+        [sample],
+        {sample.record_id: sample.content},
+        [LanguageProposal(LanguageKind.EXPRESSION, "GG", "friendly", (sample.record_id,))],
+    )
+    [entry] = store.expression_pool()
+    return entry.entry_key
+
+
+async def _synthetic_edit(core: Core, layer: IdentityLayer) -> None:
+    heartbeat = core.heartbeat
+    old = heartbeat.identity
+    persona = old.persona.model_copy(update={layer.value: "synthetic revision"})
+    changed = old.model_copy(update={"persona": persona})
+    await heartbeat.apply_identity_edit(lambda: IdentityEditResult(changed, (layer,), 2), via="web")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        "immutable",
+        "mutable",
+        "behavior_style",
+        "expression_style",
+        "policy",
+        "disabled",
+        "report_to_apply",
+        "apply_to_report",
+        "restore",
+        "judge_off",
+        "edit",
+        "protect",
+        "current",
+        "report",
+        "exact",
+    ],
+)
+async def test_stale_persona_cannot_apply(rig: tuple[Core, ManualClock], change: str) -> None:
+    core, clock = rig
+    curator, store = core.heartbeat._language_curation, core.language
+    assert curator and store
+    key = _seed_expression(core)
+    before = store.expression_pool()
+    started, resume = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def judge(request: OrganRequest) -> OrganResponse:
+        calls.append(request)
+        started.set()
+        await resume.wait()
+        return OrganResponse(request.organ_id, '{"reject":[0]}')
+
+    curator.config = LanguageConfig(
+        curation_mode="report"
+        if change in ("report", "report_to_apply")
+        else "exact"
+        if change == "exact"
+        else "apply"
+    )
+    curator.call = judge
+    task = asyncio.create_task(curator.run())
+    await asyncio.wait_for(started.wait(), timeout=5)
+    try:
+        if change in ("immutable", "mutable", "behavior_style", "expression_style"):
+            await asyncio.wait_for(_synthetic_edit(core, IdentityLayer(change)), timeout=5)
+        elif change == "policy":
+            curator.config = LanguageConfig(curation_mode="apply", curation_persona_mode="adapt")
+        elif change == "disabled":
+            curator.config = LanguageConfig(curation_mode="apply", curation_enabled=False)
+        elif change == "report_to_apply":
+            curator.config = LanguageConfig(curation_mode="apply")
+        elif change == "apply_to_report":
+            curator.config = LanguageConfig(curation_mode="report")
+        elif change == "restore":
+            assert store.update_entry(LanguageKind.EXPRESSION, key, None, False)
+            assert store.update_entry(LanguageKind.EXPRESSION, key, None, True)
+        elif change == "judge_off":
+            core.heartbeat.update_available_organs(frozenset())
+        elif change == "protect":
+            assert (
+                store.review_expressions(
+                    [key], ExpressionReviewStatus.APPROVED, "protected", clock.now()
+                )
+                == 1
+            )
+        elif change == "edit":
+            assert store.update_entry(
+                LanguageKind.EXPRESSION, key, LanguageContent("hand edited", "friendly"), None
+            )
+    finally:
+        resume.set()
+    assert await task == (0, int(change == "current"))
+    assert len(calls) == 1 and calls[0].organ_id == "judge"
+    if change == "current":
+        assert not store.expression_pool()
+    elif change == "edit":
+        [updated] = store.expression_pool()
+        assert updated.text == "hand edited"
+    elif change == "protect":
+        assert store.expression_pool() and store.expression_reviews(key)[0].reason == "protected"
+    else:
+        assert store.expression_pool() == before
+    with closing(open_connection(store.database_path, read_only=True)) as db:
+        [report] = db.execute(
+            "SELECT mode, disabled, items FROM curation_runs WHERE kind='expression'"
+        ).fetchall()
+    proposed = change in ("exact", "report")
+    assert report["mode"] == ("report" if proposed or change == "report_to_apply" else "apply")
+    assert report["disabled"] == int(proposed or change == "current")
+    if not proposed and change != "current":
+        assert json.loads(report["items"]) == [{"key": key, "reason": "stale_review"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["edit", "revoke", "failure"])
+async def test_persona_commit_boundary(
+    rig: tuple[Core, ManualClock], monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    core, _ = rig
+    heartbeat = core.heartbeat
+    curator, store = heartbeat._language_curation, core.language
+    assert curator and store
+    _seed_expression(core)
+    curator.config = LanguageConfig(curation_mode="apply")
+    loop = asyncio.get_running_loop()
+    in_writer = asyncio.Event()
+    release = threading.Event()
+    check = curator._current
+
+    def pause(affected: list[LanguageEntry]) -> bool:
+        valid = check(affected)
+        loop.call_soon_threadsafe(in_writer.set)
+        assert release.wait(5)
+        if action == "failure":
+            raise sqlite3.OperationalError("synthetic writer failure")
+        return valid
+
+    async def judge(request: OrganRequest) -> OrganResponse:
+        return OrganResponse(request.organ_id, '{"reject":[0]}')
+
+    curator.call = judge
+    monkeypatch.setattr(curator, "_current", pause)
+    task = asyncio.create_task(curator.run())
+    await asyncio.wait_for(in_writer.wait(), timeout=5)
+    edit = None
+    try:
+        assert not heartbeat._beat_lock.locked()
+        assert heartbeat._persona_lock.locked()
+        if action == "edit":
+            old = heartbeat.identity
+            edit = asyncio.create_task(_synthetic_edit(core, IdentityLayer.MUTABLE))
+            await asyncio.sleep(0)
+            assert heartbeat._beat_lock.locked() and heartbeat.identity is old
+            assert not edit.done()
+        elif action == "revoke":
+            heartbeat.update_available_organs(frozenset())
+    finally:
+        release.set()
+    if action == "failure":
+        with pytest.raises(sqlite3.OperationalError, match="synthetic writer failure"):
+            await task
+    else:
+        assert await task == (0, int(action == "edit"))
+    if edit is not None:
+        await edit
+        assert heartbeat.identity.persona.mutable == "synthetic revision"
+    assert bool(store.expression_pool()) == (action != "edit")

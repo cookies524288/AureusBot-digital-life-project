@@ -363,6 +363,7 @@ class Heartbeat:
             if config.qq_emoji_maintenance_enabled and emoji_store is not None
             else None
         )
+        self._persona_lock = asyncio.Lock()
         self._language_curation = (
             LanguageCuration(
                 language,
@@ -371,6 +372,7 @@ class Heartbeat:
                 self._language_config,
                 lambda: self._identity,
                 self._call_organ,
+                persona_lock=self._persona_lock,
                 timeline=timeline,
                 inbox=inbox_store,
                 robot=people.is_robot_account if people is not None else None,
