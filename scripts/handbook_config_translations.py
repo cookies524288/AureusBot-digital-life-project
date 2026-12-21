@@ -918,7 +918,7 @@ TRANSLATIONS: dict[str, str] = {
     "language.expression_clusters_enabled.hint": (
         "Group expressions by situation. Ordinary and vector recall each draw one eligible "
         "expression at random per relevant cluster. Turn off to select individual expressions. "
-        "Revoking per-entry web display permission alone leaves reply eligibility unchanged."
+        "The signed-in console shows all usable groups independently of this setting."
     ),
     "language.expression_quality_enabled.title": "Independent Expression Quality Check",
     "language.expression_quality_enabled.hint": (

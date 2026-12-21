@@ -761,6 +761,16 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         jargon_scopes=jargon_scopes,
         invalidate=read_models.mark_dirty if read_models is not None else None,
     )
+
+    async def expression_space() -> str | None:
+        progress = embedding_progress
+        if progress is None or progress.expression_index is None:
+            return None
+        return await bridge.run(
+            lambda: progress.models.embedding_spaces.expression,
+            name="embedding.expression_space",
+        )
+
     register_expression_cluster_routes(
         app,
         require_ready,
@@ -772,6 +782,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         display=expression_cluster_display,
         scopes=embedding_progress.expression_scopes if embedding_progress else None,
         workbench=workbench,
+        active_space=expression_space,
     )
     register_expression_cluster_grants(
         app,

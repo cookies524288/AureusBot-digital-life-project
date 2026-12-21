@@ -2171,6 +2171,7 @@ export interface ApiEndpoints {
   "GET /api/webui/expression/clusters": {
     query?: {
       "limit"?: number;
+      "multi_only"?: boolean;
       "offset"?: number;
       "search"?: string;
     };

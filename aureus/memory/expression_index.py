@@ -884,22 +884,29 @@ class ExpressionVectorIndex:
                 ]
                 for usage, label in usage_labels(indexed).items():
                     labels.setdefault(usage, label)
-            clusters: dict[str, list[tuple[LanguageEntry, str]]] = defaultdict(list)
-            for _key, entry in sorted(displayed.items()):
-                usage = expression_usage(entry)
-                clusters[labels.get(usage, usage)].append((entry, display_version(entry)))
         return tuple(
             VisibleExpressionCluster(
-                _fingerprint("usage:" + ":".join(mark for _, mark in group)),
+                _fingerprint("usage:" + ":".join(display_version(entry) for entry in group)),
                 tuple(
                     ExpressionClusterMember(entry.text, entry.detail, entry.entry_key)
-                    for entry, _ in group
+                    for entry in group
                 ),
                 "usage",
                 cluster,
             )
-            for cluster, group in enumerate(clusters.values(), start=1)
+            for cluster, group in enumerate(usage_groups(displayed.values(), labels), start=1)
         )
+
+
+def usage_groups(
+    entries: Collection[LanguageEntry], labels: Mapping[str, str]
+) -> list[list[LanguageEntry]]:
+    """Group current display entries by D451 usage, including unindexed variants."""
+    groups: dict[str, list[LanguageEntry]] = defaultdict(list)
+    for entry in sorted(entries, key=lambda item: item.entry_key):
+        usage = expression_usage(entry)
+        groups[labels.get(usage, usage)].append(entry)
+    return list(groups.values())
 
 
 def embedding_text(entry: LanguageEntry) -> str:

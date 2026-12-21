@@ -14137,6 +14137,16 @@
               "title": "Search",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "multi_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Multi Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

@@ -10,6 +10,7 @@ from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
+from math import sqrt
 from pathlib import Path
 from sqlite3 import Connection, IntegrityError
 from threading import Event
@@ -27,6 +28,8 @@ from aureus.memory.expression_index import (
     IndexedExpression,
     Vector,
     rank_expressions,
+    usage_groups,
+    usage_labels,
 )
 from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import CallAttempt
@@ -51,6 +54,40 @@ def _entry(number: int, *, text_prefix: str = "说法") -> LanguageEntry:
 
 def _vector(number: int, *, offset: float = 0.0) -> tuple[float, float]:
     return (1.0 + number, 1.0 + offset)
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "same_style", "similarity", "at_default", "at_lower"),
+    [
+        ("高兴欢迎朋友", "开心欢迎朋友", False, 0.92, 1, 1),
+        ("高兴欢迎朋友", "开心欢迎朋友", False, 0.90, 2, 1),
+        ("同意朋友请求", "拒绝朋友请求", False, 0.91, 2, 1),
+        ("答应第1个请求", "答应第2个请求", False, 1.0, 2, 2),
+        ("称赞朋友表现", "批评朋友表现", True, 1.0, 2, 2),
+        ("朋友到访", "朋友离开", False, 1.0, 2, 2),
+    ],
+)
+def test_usage_similarity_tradeoffs_with_controlled_unit_vectors(
+    monkeypatch: pytest.MonkeyPatch,
+    left: str,
+    right: str,
+    same_style: bool,
+    similarity: float,
+    at_default: int,
+    at_lower: int,
+) -> None:
+    """Measure the threshold boundary independently of any provider's embedding quality."""
+    first = LanguageEntry("说法甲", left, "", 1, (), frozenset(), entry_key="a")
+    second = LanguageEntry(
+        "说法甲" if same_style else "说法乙", right, "", 1, (), frozenset(), entry_key="b"
+    )
+    indexed = [
+        IndexedExpression(first, (1.0, 0.0), 1),
+        IndexedExpression(second, (similarity, sqrt(1 - similarity**2)), 2),
+    ]
+    assert len(usage_groups([first, second], usage_labels(indexed))) == at_default
+    monkeypatch.setattr(expression_index, "_USAGE_SIMILARITY", 0.90)
+    assert len(usage_groups([first, second], usage_labels(indexed))) == at_lower
 
 
 def _snapshot(

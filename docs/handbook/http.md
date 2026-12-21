@@ -379,7 +379,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `GET /api/webui/expression/chat-targets` | `chats_api_webui_expression_chat_targets_get` | — | — | 200 `application/json` `object` |
 | `GET /api/webui/expression/chats` | `chats_api_webui_expression_chats_get` | — | — | 200 `application/json` `object` |
 | `POST /api/webui/expression/clear` | `clear_api_webui_expression_clear_post` | — | `application/json` `map<string, string>` | 200 `application/json` `object` |
-| `GET /api/webui/expression/clusters` | `workbench_list_api_webui_expression_clusters_get` | query `offset`? `integer`, query `limit`? `integer`, query `search`? `string` | — | 200 `application/json` `unspecified` |
+| `GET /api/webui/expression/clusters` | `workbench_list_api_webui_expression_clusters_get` | query `offset`? `integer`, query `limit`? `integer`, query `search`? `string`, query `multi_only`? `boolean` | — | 200 `application/json` `unspecified` |
 | `GET /api/webui/expression/clusters/{cluster_id}/members` | `workbench_members_api_webui_expression_clusters__cluster_id__members_get` | path `cluster_id` `integer`, query `profile_marker` `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `unspecified` |
 | `POST /api/webui/expression/export` | `export_api_webui_expression_export_post` | — | `application/json` `LanguageExport` | 200 `application/json` `unspecified` |
 | `GET /api/webui/expression/groups` | `groups_api_webui_expression_groups_get` | — | — | 200 `application/json` `object` |

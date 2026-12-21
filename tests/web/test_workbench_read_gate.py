@@ -149,7 +149,7 @@ def test_workbench_reads_never_take_write_gate(
         clusters = client.get("/api/webui/expression/clusters").json()
         assert clusters["total_clusters"] == 1
         [member] = client.get(
-            "/api/webui/expression/clusters/0/members",
+            f"/api/webui/expression/clusters/{clusters['clusters'][0]['cluster_id']}/members",
             params={
                 "profile_marker": clusters["clusters"][0]["embedding_profile_marker"],
             },
