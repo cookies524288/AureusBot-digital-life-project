@@ -694,9 +694,9 @@ class ConversationDelivery:
                 [
                     job.dynamic_context,
                     job.replyer_emotion_context,
-                    job.expression.flow.prompt_text(),
+                    job.expression.interest_hint(),
                     job.expression.replyer_hint(self._config.max_reply_messages)
-                    if self._config.split_reply_enabled
+                    if self._config.split_reply_enabled or job.expression.affect.fatigue_high
                     else "",
                     request.prompt,
                 ]

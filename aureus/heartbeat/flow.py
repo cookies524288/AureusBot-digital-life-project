@@ -51,11 +51,6 @@ class ConversationAffect:
         """当前负向情绪是否足以让心流降温。"""
         return max(self.hurt, self.anger) >= 0.45 or self.valence <= -0.35
 
-    @property
-    def suppressed(self) -> bool:
-        """当前疲劳或厌倦是否抑制兴致。"""
-        return self.fatigue_high
-
 
 @dataclass
 class _Interaction:
@@ -92,7 +87,7 @@ class ConversationFlowState:
         previous = self._interactions.get(key)
         if not self.enabled or self.config is None or previous is None:
             return FlowReading()
-        level = self._decay(previous, self._clock.now(), affect.suppressed)
+        level = self._decay(previous, self._clock.now())
         if affect.cooling and not previous.cooling:
             level *= _SUPPRESSION
         high = level >= self.config.flow_high_at
@@ -129,7 +124,7 @@ class ConversationFlowState:
         previous = self._interactions.get(key)
         read = previous.read_through if previous else 0
         answered = previous.answered_through if previous else 0
-        level = self._decay(previous, now, affect.suppressed) if previous else 0.0
+        level = self._decay(previous, now) if previous else 0.0
         quick = previous is not None and now - previous.at <= _QUICK_TURN
         if key.kind == "group":
             if group_message_id is None:
@@ -153,7 +148,7 @@ class ConversationFlowState:
             if incoming and previous is not None and not previous.incoming:
                 increment += 0.24 * affect.positive
         self.latest = key
-        if affect.suppressed or affect.cooling:
+        if affect.cooling:
             increment *= _SUPPRESSION
         if affect.cooling and (previous is None or not previous.cooling):
             level *= _SUPPRESSION
@@ -179,12 +174,10 @@ class ConversationFlowState:
         for key in self._interactions:
             self.update_affect(key, affect)
 
-    def _decay(self, previous: _Interaction, now: datetime, suppressed: bool) -> float:
+    def _decay(self, previous: _Interaction, now: datetime) -> float:
         assert self.config is not None
         minutes = max(0.0, (now - previous.at).total_seconds() / 60)
-        return previous.level * 0.5 ** (
-            minutes * (2 if suppressed else 1) / self.config.flow_half_life_minutes
-        )
+        return previous.level * 0.5 ** (minutes / self.config.flow_half_life_minutes)
 
 
 @dataclass(frozen=True)
@@ -199,6 +192,9 @@ class ExpressionReading:
         """沿用昼夜和厌倦产生的原始倍率。"""
         if not self.enabled:
             return max(0.75, min(1.8, base))
+        # Fatigue restrains outward effort without rewriting the history of interest (D475).
+        if self.affect.fatigue_high:
+            return min(1.8, max(0.75, base + 0.22))
         return min(
             1.8,
             max(
@@ -241,15 +237,25 @@ class ExpressionReading:
             return maximum
         if self.affect.fatigue_high:
             return 1
-        return min(maximum, 2) if self.affect.suppressed or self.affect.cooling else maximum
+        return min(maximum, 2) if self.affect.cooling else maximum
+
+    def interest_hint(self) -> str:
+        """Keep both organs aware of interest even when effort is limited."""
+        if self.enabled and self.affect.fatigue_high:
+            if self.flow.high or self.flow.prompt_text():
+                return "对话题仍有兴致，但精力有限。"
+            return "当前精力有限。"
+        return self.flow.prompt_text()
 
     def replyer_hint(self, maximum: int) -> str:
         """让回复器看到和最终分段一致的表达倾向。"""
         if not self.enabled:
             return ""
+        if self.affect.fatigue_high:
+            return "尽量简短一句说完。"
         limit = self.max_segments(maximum)
         if limit < maximum:
-            return "兴致不高，尽量简短一句说完。" if limit == 1 else "简短些，最多分成两条。"
+            return "简短些，最多分成两条。"
         if limit >= 3 and (self.flow.high or self.affect.positive >= 0.6):
             return "聊得兴起，可以自然拆成两三句短话发。"
         return ""
