@@ -68,7 +68,8 @@ def motive_field(lobby_motives: tuple[str, ...]) -> dict[str, Any]:
         extras["motive"] = (
             Annotated[str, AfterValidator(offered_motive)],
             Field(
-                default=None,
+                # Omission means no selection. Do not advertise null outside the enum.
+                default_factory=lambda: None,
                 description="仅当本次文字回复实际采用该素材时选择一项，普通问候请省略。",
                 json_schema_extra={"enum": list(offers)},
             ),

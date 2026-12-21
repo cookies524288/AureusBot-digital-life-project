@@ -68,6 +68,7 @@ async def test_single_selection_survives_terminal_wait(selected: str | None, sli
     [reply] = [t for t in request.tools if "motive" in t.parameters["properties"]]
     assert reply.name == "reply"
     assert "motive" not in reply.parameters.get("required", ())
+    assert "default" not in reply.parameters["properties"]["motive"]
     assert reply.parameters["properties"]["motive"]["enum"] == ["finding", "reflection", "topic"]
     assert isinstance(result, Plan) and result.should_reply and result.wait_seconds == 10
     assert result.motive == selected and "motive" not in result.to_metadata()
@@ -85,6 +86,7 @@ async def test_single_selection_survives_terminal_wait(selected: str | None, sli
         (("topic",), {"motive": "reflection"}),
         (("topic",), {"motive": ["topic"]}),
         (("topic",), {"motive": 1}),
+        (("topic",), {"motive": None}),
         (("topic",), {"motive": ""}),
         (("topic",), {"motive": "topic", "reply_mode": "sticker"}),
         (("topic",), {"motive": "topic", "finding_id": 11}),
