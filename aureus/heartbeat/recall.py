@@ -195,6 +195,38 @@ def merge_recall_results(
     return tuple(keywords), tuple(hits)
 
 
+def reply_recall(
+    queries: Sequence[tuple[Sequence[str], Sequence[MemoryHit]]] | None,
+    automatic: tuple[tuple[str, ...], Sequence[MemoryHit]] | None,
+    timezone: tzinfo | None,
+    *,
+    explicit_chars: int,
+    natural_chars: int,
+) -> tuple[str, tuple[str, ...], Sequence[MemoryHit]]:
+    """Fit each allowance, keeping explicit selections first and natural memories distinct."""
+    text = ""
+    words: tuple[str, ...] = ()
+    shown: Sequence[MemoryHit] = ()
+    if queries is not None:
+        words, explicit = merge_recall_results(queries)
+        text, shown = format_recall_hits(words, explicit, timezone, max_chars=explicit_chars)
+    if automatic is None:
+        return text, words, shown
+
+    keywords, memories = automatic
+    used = {hit.recall_key for hit in shown if hit.recall_key}
+    remaining = [hit for hit in memories if hit.recall_key not in used]
+    if not remaining:
+        return text, words, shown
+    natural, selected = format_recall_hits(
+        keywords, remaining, timezone, heuristic=True, max_chars=natural_chars
+    )
+    if not selected:
+        return text, words, shown
+    text = join_prompt([text, natural]) if shown else natural
+    return text, tuple(dict.fromkeys((*words, *keywords))), (*shown, *selected)
+
+
 def recall_reference(body: str, *, heuristic: bool = False) -> str:
     """在同一召回标题下放入查询结果或预览占位。"""
     marker = HEURISTIC_MEMORY_REFERENCE_MARKER if heuristic else REPLYER_MEMORY_REFERENCE_MARKER

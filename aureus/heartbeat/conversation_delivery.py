@@ -5,7 +5,6 @@ import contextlib
 import logging
 import re
 import sqlite3
-from collections.abc import Sequence
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
@@ -67,8 +66,7 @@ from aureus.heartbeat.planning import (
 from aureus.heartbeat.quote_distance import inbox_quote_distance, should_quote
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
-    format_recall_hits,
-    merge_recall_results,
+    reply_recall,
 )
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import prepare_reply
@@ -81,9 +79,6 @@ from aureus.heartbeat.speech_rules import (
     speech_rules_text,
 )
 from aureus.heartbeat.style_guard import apply_style_guard
-from aureus.memory import (
-    MemoryHit,
-)
 from aureus.organs import (
     CallPurpose,
     OrganCallError,
@@ -574,26 +569,13 @@ class ConversationDelivery:
             else strategy.length_limit
         )
         sentinel = _REVIEW_SENTINEL_PREFIX + uuid4().hex if allow_review else ""
-        recall_text = ""
-        keywords: tuple[str, ...] = ()
-        hits: Sequence[MemoryHit] = ()
-        if recalled is not None:
-            keywords, explicit = merge_recall_results(recalled)
-            recall_text, hits = format_recall_hits(
-                keywords,
-                explicit,
-                self._timezone,
-                max_chars=self._memory_config.max_recall_chars,
-            )
-        elif recall.automatic is not None:
-            keywords, candidates = recall.automatic
-            recall_text, hits = format_recall_hits(
-                keywords,
-                candidates,
-                self._timezone,
-                heuristic=True,
-                max_chars=self._recall.natural_recall_chars,
-            )
+        recall_text, keywords, hits = reply_recall(
+            recalled,
+            recall.automatic,
+            self._timezone,
+            explicit_chars=self._memory_config.max_recall_chars,
+            natural_chars=self._recall.natural_recall_chars,
+        )
         recall.track(hits)
         used_expressions: list[str] = []
         messages = (
