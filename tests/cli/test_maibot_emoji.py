@@ -9,15 +9,24 @@ from pathlib import Path
 import pytest
 
 from aureus.cli.main import main
-from aureus.common import AureusPaths, ManualClock
+from aureus.common import AureusPaths, HeartbeatConfig, ManualClock
+from aureus.heartbeat.emoji_match import EmojiImageMatcher
+from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
+from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia
+from aureus.heartbeat.inbox_projection import inbox_message_to_record
+from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.perception import MediaReference, Perception
 from aureus.memory import EmojiStore
 from aureus.memory.emoji import EmojiTags
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.tools.migrate.maibot_emoji import _index_tags
 from tests.cli.test_maibot_memory import NOW
+from tests.heartbeat.test_image_description_worker import _source
 from tests.memory.test_emoji import _png
 
 _COLORS = ("red", "blue", "green", "orange", "yellow", "purple")
 _HASHES = {color: sha256(_png(color)).hexdigest() for color in _COLORS}
+_LEGACY_EMOTIONS = ("惊讶", "开心", "期待", "激动", "喜出望外")
 
 
 @pytest.mark.parametrize(
@@ -58,7 +67,7 @@ def published(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
                     _HASHES[color],
                     color,
                     "picture" if color == "purple" else "emoji",
-                    "惊讶,开心",
+                    ",".join(_LEGACY_EMOTIONS) if color in ("green", "yellow") else "惊讶,开心",
                     color in ("blue", "green"),
                     color == "blue",
                 ),
@@ -102,6 +111,75 @@ def _index(tmp_path: Path) -> Path:
 def _store(tmp_path: Path) -> EmojiStore:
     paths = AureusPaths(tmp_path / "target")
     return EmojiStore(paths.database_file, paths.memory_dir, ManualClock(NOW))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("indexed", [False, True])
+@pytest.mark.parametrize(("color", "registered"), [("green", True), ("yellow", False)])
+async def test_published_sticker_gains_one_scene_without_replacing_imported_labels(
+    tmp_path: Path, published: list[str], indexed: bool, color: str, registered: bool
+) -> None:
+    args = [*published, "--emoji-index", str(_index(tmp_path))] if indexed else published
+    assert main(args) == 0
+    digest = _HASHES[color]
+    catalog = _store(tmp_path)
+    before = catalog.catalog_entry("asset:" + digest)
+    assert before and before.description == ",".join(_LEGACY_EMOTIONS)
+    assert before.source and json.loads(before.source)[1:3] == ["main", "images"]
+    assert before.is_registered is registered and catalog.needs_scene(digest)
+    assert before.grouped_tags == (EmojiTags(("开心",), (color,)) if indexed else EmojiTags())
+    inbox = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    calls: list[bytes | None] = []
+    scene = "橘猫举起左爪，旁边写着早上好。"
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return _png(color), "image/png"
+
+    async def recognize(request: OrganRequest) -> OrganResponse:
+        calls.append(request.media_bytes)
+        return OrganResponse(
+            "vlm", f'{{"description":"{scene}","emotion_tags":["热情"],"content_tags":["橘猫"]}}'
+        )
+
+    matcher = EmojiImageMatcher(catalog, recognize, HeartbeatConfig(), lambda: ())
+    media = InboxMedia(recognize, catalog, inbox, image_matcher=matcher)
+    media.read = read
+    media.available = frozenset({"vlm"})
+    worker = ImageDescriptionWorker(inbox, read, describe=None)
+    for number, expected in enumerate((before.description, scene), 1):
+        source = _source(str(number), emoji=True)
+        message = inbox.add(source)
+        assert message
+        record = inbox_message_to_record(message)
+        deferred: list[DeferredImage] = []
+        [shown] = await media.enrich(
+            [record], [source], ModelPreference.PREFERRED, deferred=deferred
+        )
+        assert f"【表情包】{expected}" in shown.content
+        assert len(deferred) == int(number == 1)
+        worker.start(
+            message.conversation,
+            source.visibility,
+            number,
+            (),
+            [record],
+            [source],
+            deferred=deferred,
+        )
+        await worker.wait()
+    assert calls == [_png(color)]
+    after = catalog.catalog_entry(before.entry_key)
+    assert after and after.description == scene and not catalog.needs_scene(digest)
+    assert after.grouped_tags == (before.grouped_tags if indexed else EmojiTags(_LEGACY_EMOTIONS))
+    assert after.tags == (before.tags if indexed else _LEGACY_EMOTIONS)
+    assert after.is_registered is registered and catalog.allows_send(digest) is registered
+    assert (after.collection_count, after.use_count) == (before.collection_count, before.use_count)
+    assert main(args) == 0
+    assert catalog.catalog_entry(before.entry_key) == after
+    with closing(sqlite3.connect(AureusPaths(tmp_path / "target").database_file)) as target:
+        assert target.execute(
+            "SELECT original ->> '$.description' FROM emoji_sources WHERE digest = ?", (digest,)
+        ).fetchall() == [(before.description,)]
 
 
 def test_repeat_publication_fills_only_verified_untouched_stickers(
