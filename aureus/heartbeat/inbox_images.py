@@ -549,6 +549,37 @@ class InboxImageIndex:
                 for score, details in nlargest(limit, matches, key=lambda item: item[0])
             ]
 
+    def caption_source_edges(self) -> frozenset[int]:
+        """Read index endpoints once per batch, without scanning attachments (D428)."""
+        # Separate MIN and MAX allow SQLite to seek the endpoints of each message_id index.
+        queries = []
+        with read_only_connection(self._path) as connection:
+            if self._has_media_links(connection):
+                queries.append(
+                    "SELECT min(message_id) FROM inbox_media_links "
+                    "UNION ALL SELECT max(message_id) FROM inbox_media_links"
+                )
+            if self.enabled and self._spaces is not None and primary_image_space(self._spaces()):
+                queries.append(
+                    "SELECT min(message_id) FROM inbox_image_vectors "
+                    "UNION ALL SELECT max(message_id) FROM inbox_image_vectors"
+                )
+            return frozenset(
+                row[0]
+                for query in queries
+                for row in connection.execute(query)
+                if row[0] is not None
+            )
+
+    @staticmethod
+    def _has_media_links(connection: Connection) -> bool:
+        return (
+            connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='inbox_media_links'"
+            ).fetchone()
+            is not None
+        )
+
     async def recall_similar_caption(
         self,
         conversation: ConversationKey,
@@ -625,14 +656,7 @@ class InboxImageIndex:
     ) -> str | None:
         try:
             with read_only_connection(self._path) as connection:
-                has_links = (
-                    connection.execute(
-                        "SELECT 1 FROM sqlite_schema "
-                        "WHERE type='table' AND name='inbox_media_links'"
-                    ).fetchone()
-                    is not None
-                )
-                if not has_links:
+                if not self._has_media_links(connection):
                     return None
                 self.prepare_picture_queries(connection)
                 scope_sql = self._visibility_filter(visibility)

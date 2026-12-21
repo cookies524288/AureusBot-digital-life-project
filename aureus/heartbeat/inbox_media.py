@@ -39,10 +39,14 @@ ImageIndexer = Callable[[Perception, MediaReference, bytes], Awaitable[None]]
 OrganCall = Callable[[OrganRequest], Awaitable[OrganResponse]]
 
 
-class SimilarImageCaption(Protocol):
-    """Callback to recall a saved VLM caption for a similar ordinary image."""
+class CaptionIndex(Protocol):
+    """An ordinary image index owns both candidate detection and authorized retrieval."""
 
-    async def __call__(
+    def caption_source_edges(self) -> frozenset[int]:
+        """Return the first and last potentially indexed message IDs."""
+        ...
+
+    async def recall_similar_caption(
         self,
         conversation: ConversationKey,
         visibility: VisibilityScope,
@@ -190,7 +194,7 @@ class InboxMedia:
         self.image_spaces: tuple[tuple[int, str], ...] = ()
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
-        self.recall_similar_caption: SimilarImageCaption | None = None
+        self.caption_index: CaptionIndex | None = None
         self.available: frozenset[str] = frozenset()
 
     async def cached_descriptions(
@@ -304,9 +308,11 @@ class InboxMedia:
     ) -> Sequence[TimelineRecord]:
         """For ordinary images not directly attached to Planner, recall saved similar captions."""
         store = self._inbox_store
-        if self.read is None or self.recall_similar_caption is None or store is None:
+        captions = self.caption_index
+        if self.read is None or captions is None or store is None:
             return records
         updated = list(records)
+        edges: frozenset[int] | None = None
         lookups = 0
         for index in range(len(updated) - 1, -1, -1):
             if lookups >= max_recall:
@@ -353,12 +359,19 @@ class InboxMedia:
                     continue
                 if snapshot[2] is not None and snapshot[2].value.strip():
                     continue
+                if edges is None:
+                    edges = await asyncio.to_thread(captions.caption_source_edges)
+                    if not edges:
+                        return records
+                # The only indexed message can still be the source for another image in this batch.
+                if edges == {identifier}:
+                    continue
                 media = await self.read(source.perception, item)
                 if media is None:
                     continue
                 lookups += 1
                 data, mime = media
-                caption = await self.recall_similar_caption(
+                caption = await captions.recall_similar_caption(
                     conversation,
                     source.perception.visibility,
                     data,
