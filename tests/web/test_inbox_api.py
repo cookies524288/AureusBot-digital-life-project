@@ -177,15 +177,17 @@ def test_catalog_previews_and_avatar_use_authorized_originals(tmp_path: Path) ->
     contact = store.add(message(private, "1", "3", "联系人来信"), sender_name="联系人")
     assert contact is not None
     store.add_delivered(message(private, "2", "1", "回信\n" + "长" * 100), sender_name="Bot")
-    store.add(message(private, "3", "3", "内部消息", VisibilityScope.PRIVATE))
-    store.archive(
+    incoming = store.add(message(private, "3", "3", "内部消息", VisibilityScope.PRIVATE))
+    notice = store.archive(
         message(private, "4", "3", "联系人戳了戳 Bot"),
         sender_name="联系人",
         conversation_name="联系人会话",
         notice=True,
     )
-    store.add(message(group, "5", "3", "群聊内容"), sender_name="群名片")
-    store.add(message(temporary, "6", "3", "临时私聊内容"))
+    group_message = store.add(message(group, "5", "3", "群聊内容"), sender_name="群名片")
+    temporary_message = store.add(message(temporary, "6", "3", "临时私聊内容"))
+    assert incoming and notice and group_message and temporary_message
+    assert incoming.id < notice.id
 
     rig = ConfigRig(tmp_path, inbox_store=store, allows_inbox_conversation=allowed.__contains__)
     try:
@@ -208,9 +210,9 @@ def test_catalog_previews_and_avatar_use_authorized_originals(tmp_path: Path) ->
         store.mark_read([contact.id])
         unread = store.list_unread_conversations()
         assert [(row.key, row.unread_count, row.last_message_id) for row in unread] == [
-            (private, 1, 4),
-            (group, 1, 5),
-            (temporary, 1, 6),
+            (private, 1, incoming.id),
+            (group, 1, group_message.id),
+            (temporary, 1, temporary_message.id),
         ]
 
         store.mark_recalled(private, "4")
