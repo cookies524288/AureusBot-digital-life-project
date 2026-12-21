@@ -22,7 +22,9 @@ def expression(self: Heartbeat, key: ConversationKey) -> ExpressionReading:
     affect = ConversationAffect(
         valence=self._flow.mood_valence,
         joy=levels.get("joy", 0.0),
-        surprise=levels.get("surprise", 0.0),
+        surprise=self._hormones.surprise_for_expression(self._clock.now())
+        if self._hormones
+        else 0.0,
         hurt=levels.get("hurt", 0.0),
         anger=levels.get("anger", 0.0),
         fatigue_high=self._reading is not None and self._reading.fatigue.high,

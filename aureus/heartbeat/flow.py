@@ -31,6 +31,7 @@ class ConversationAffect:
 
     valence: float = 0.0
     joy: float = 0.0
+    # Signed projection for expression only. Attention uses the unsigned concentration.
     surprise: float = 0.0
     hurt: float = 0.0
     anger: float = 0.0
@@ -44,7 +45,7 @@ class ConversationAffect:
     @property
     def negative(self) -> float:
         """取最明显的负向表达信号。"""
-        return max(0.0, -self.valence, self.hurt, self.anger)
+        return max(0.0, -self.valence, self.hurt, self.anger, -self.surprise)
 
     @property
     def cooling(self) -> bool:
@@ -146,7 +147,7 @@ class ConversationFlowState:
                 _TURN_GAIN if quick and (incoming or (previous and previous.incoming)) else 0.0
             )
             if incoming and previous is not None and not previous.incoming:
-                increment += 0.24 * affect.positive
+                increment += 0.24 * max(0.0, affect.valence, affect.joy)
         self.latest = key
         if affect.cooling:
             increment *= _SUPPRESSION

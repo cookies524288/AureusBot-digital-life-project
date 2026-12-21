@@ -4,12 +4,13 @@
 """
 
 import logging
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 
 from aureus.common import HormonesConfig
 from aureus.hormones.effects import Conflict, HormoneEffects, compute_effects
-from aureus.hormones.hormones import HormoneKind, HormoneTrigger, level_at
+from aureus.hormones.hormones import HormoneKind, HormoneTrigger, decayed_triggers, level_at
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,16 @@ class Hormones:
             person_id,
             exclude_empathy=exclude_empathy,
         )
+
+    def surprise_for_expression(self, now: datetime) -> float:
+        """Offset opposing surprise contributions before clipping (D476)."""
+        net = math.fsum(
+            event.surprise_direction * rise
+            for event, rise in decayed_triggers(
+                self._triggers, HormoneKind.SURPRISE, now, self._config
+            )
+        )
+        return max(-1.0, min(1.0, net))
 
     def _forget_faded(self, now: datetime) -> None:
         horizon = now - self.lookback()
