@@ -8,6 +8,11 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| DQ38 · Early lobby review for real motives | D478 | [R77](tasks/R77.md) |
+| DQ37 · Explicit reminders under fatigue | D477 | [R71](tasks/R71.md) |
+| DQ36 · Direction of surprise | D476 | [R79](tasks/R79.md) |
+| DQ35 · Interest and available energy | D475 | [R79](tasks/R79.md) |
+| DQ34 · Gradual group participation | D474 | [R79](tasks/R79.md) |
 | Fixed UTC offset selection | D473 | [R63](tasks/R63.md) |
 | Compact model, persona and memory pages | D472 | [R67](tasks/R67.md) · [R66](tasks/R66.md) |
 | Manual sticker registration and setting tooltips | D471 | [R56](tasks/R56.md) · [R58](tasks/R58.md) |
@@ -434,3 +439,23 @@ Show the setting name and controls in each row. Move explanatory copy, timing, r
 ### D473 · Fixed UTC offset selection (2026-12-20)
 
 Supersede R63's city picker. Show fixed UTC offsets in numeric order, including fractional offsets, without a region catalog. Store the chosen fixed offset so its sign and minutes apply year-round. Retain null for host time and honor existing named zones and their daylight-saving rules until explicitly changed. Never convert a saved region to today's offset when loading the editor. See [R63](tasks/R63.md).
+
+### D474 · DQ34 · Gradual group participation (2026-12-20)
+
+Refine D342. Unread group traffic provides context only. Reading fresh material can build limited interest. Verified direct contact carries more weight. High flow requires actual participation in a conversation. Count a delivered turn once and preserve natural decay. This prevents a busy room from appearing to be a conversation Aureus has joined. See [R79](tasks/R79.md).
+
+### D475 · DQ35 · Interest and available energy (2026-12-20)
+
+Supersede the fatigue component of D342. The same interactions and elapsed time produce the same interest at any fatigue level. Fatigue still regulates outward effort, including timing, optional emoji, segmentation and wording. This lets Aureus stay interested while too tired to respond energetically. Preserve negative emotional cooling and D368 and D380 activity rules. See [R79](tasks/R79.md).
+
+### D476 · DQ36 · Direction of surprise (2026-12-20)
+
+Use the nature of each event to direct surprise. A favorable surprise can encourage positive expression. An adverse surprise calls for attention and restraint. Both retain their salience. Unknown direction alone cannot supply positive affect. An unexpected failure should never make a reply more cheerful merely because its magnitude was large. Preserve D69 and D73 limits and the existing feedback signals. See [R79](tasks/R79.md).
+
+### D477 · DQ37 · Explicit reminders under fatigue (2026-12-20)
+
+A due, still authorized explicit reminder retains an opportunity for Planner judgment even at high fatigue. The Planner can stay silent. Consuming the reminder without consideration would lose a deliberate commitment. Preserve the normal delivery, permission and initiation rules and the existing fatigue policy for automatic rechecks. See [R71](tasks/R71.md).
+
+### D478 · DQ38 · Early lobby review for real motives (2026-12-20)
+
+Unshared exploration findings, eligible private reflection and expiring unfinished conversation topics may bring the unified lobby forward. The Planner chooses whether to enter, wait or stop. Preserve source eligibility, foreground priority, energy, quiet periods, cooldowns, quota and D437 first-receipt accounting. This restores a route for real motives without creating a second sender or disclosing private material. See [R77](tasks/R77.md).

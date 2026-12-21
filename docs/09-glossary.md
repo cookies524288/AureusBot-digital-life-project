@@ -19,7 +19,7 @@
 | Injection | — | Adding persona, state, and other content to the prompt for an organ |
 | Body | `body` | Bodily sensations grounded in real signals |
 | Energy | `energy` | Today's remaining budget as a proportion of today's allowance |
-| Fatigue | `fatigue` | Recent model-call load, decayed over time |
+| Fatigue | `fatigue` | Recent delivered chat turns, weighted by elapsed time, with split replies counted once (D380) |
 | Stress | `stress` | Load caused by recent failures and timeouts |
 | Global boredom | `boredom` | Rises over time since the last completed effective activity; at a threshold it can prompt proactive group browsing, Qzone visits, and similar activity (D368) |
 | Sleep | `sleep` | The duration of shutdown or computer sleep; also the period for overnight organization |

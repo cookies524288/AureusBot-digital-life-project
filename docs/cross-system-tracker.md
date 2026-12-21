@@ -1,0 +1,121 @@
+# Round 6 · Cross-system repair plan
+
+**Planning baseline** · 2026-12-20 · Local main `2175b788c` · Phase 3 audit
+
+[Static evidence](cross-system-audit.md) · [Choice mapping](cross-system-questions.md) · [Phase 3](08-roadmap.md#L350) · [Decision log](10-decisions.md) · [Task process](tasks/README.md)
+
+The maintainer approved D474–D478. All 11 tasks are planned. The 13 findings await controlled reproduction. All 24 joint checks await execution. No runtime work, tests, live observation or D77 acceptance are included in this planning pass.
+
+## Finding ledger
+
+| ID | Priority | Risk | Accountable task | Joint checks | Disposition |
+|---|---|---|---|---|---|
+| [CS01](cross-system-audit.md#cs01) | P1 | One outcome can exceed the mood limit | [R69](tasks/R69.md) | J01, J02, J04 | Pending |
+| [CS02](cross-system-audit.md#cs02) | P1 | The current owner can lose priority at handoff | [R70](tasks/R70.md) | J05, J06 | Pending |
+| [CS03](cross-system-audit.md#cs03) | P1 | A successful wait can look like another rejection | [R71](tasks/R71.md) | J08 | Pending |
+| [CS04](cross-system-audit.md#cs04) | P1 | Mixed speakers can lose personal facts | [R72](tasks/R72.md) | J09 | Pending |
+| [CS05](cross-system-audit.md#cs05) | P1 | Trimmed material can remain a draft dependency | [R73](tasks/R73.md) | J12, J13 | Pending |
+| [CS06](cross-system-audit.md#cs06) | P2 | Two feedback categories can amplify a single continuation | [R69](tasks/R69.md) | J03, J04 | Pending |
+| [CS07](cross-system-audit.md#cs07) | P2 | Two schedules can reconsider unchanged work | [R77](tasks/R77.md) | J16, J17 | Pending |
+| [CS08](cross-system-audit.md#cs08) | P2 | Empty explicit recall can hide usable automatic evidence | [R74](tasks/R74.md) | J10 | Pending |
+| [CS09](cross-system-audit.md#cs09) | P2 | Recall limits apply to different slices | [R74](tasks/R74.md) | J11 | Pending |
+| [CS10](cross-system-audit.md#cs10) | P2 | A stale persona can drive automatic curation | [R75](tasks/R75.md) | J14 | Pending |
+| [CS11](cross-system-audit.md#cs11) | P2 | A closed social topic can survive async work | [R76](tasks/R76.md) | J15 | Pending |
+| [CS12](cross-system-audit.md#cs12) | P2 | Scoped curiosity can be selected but never closed | [R78](tasks/R78.md) | J18 | Pending |
+| [CS13](cross-system-audit.md#cs13) | P2 | A callback can start during foreground debounce | [R70](tasks/R70.md) | J07 | Pending |
+
+## Task register
+
+The prerequisite column gives the proposed integration order for shared paths. A task can collect baseline evidence before its predecessors merge. The review column will hold the D77 decision, integrated revision and evidence link.
+
+| Task | Responsibility | Decisions from round 6 | Prerequisites | Coverage | Status | Review |
+|---|---|---|---|---|---|---|
+| [R69](tasks/R69.md) | Feedback attribution and mood limits | — | Independent | J01, J02, J03, J04 | Planned | Pending |
+| [R70](tasks/R70.md) | Owner priority and callback admission | — | Independent | J05, J06, J07 | Planned | Pending |
+| [R71](tasks/R71.md) | Wait accounting and explicit reminders | D477 | R70 | J08, J21 | Planned | Pending |
+| [R72](tasks/R72.md) | Speaker-specific natural recall | — | Independent | J09 | Planned | Pending |
+| [R73](tasks/R73.md) | Recall dependencies at dispatch | — | R72 | J12, J13 | Planned | Pending |
+| [R74](tasks/R74.md) | Explicit and automatic recall composition | — | R73 | J10, J11 | Planned | Pending |
+| [R75](tasks/R75.md) | Persona freshness at expression mutation | — | Independent | J14 | Planned | Pending |
+| [R76](tasks/R76.md) | Social topic validity across asynchronous handoffs | — | R70, R73, R74 | J15 | Planned | Pending |
+| [R77](tasks/R77.md) | Unified lobby timing and real motives | D478 | R70, R71, R76, R78 | J16, J17, J22 | Planned | Pending |
+| [R78](tasks/R78.md) | Scope-safe curiosity exploration | — | Independent | J18 | Planned | Pending |
+| [R79](tasks/R79.md) | Participation, energy and directional surprise | D474–D476 | R69, R70, R71 | J19, J23, J24 | Planned | Pending |
+
+## Integration order
+
+1. Start with R70 for foreground ownership, R69 for feedback identity and R72 for speaker attribution. Gather independent evidence in parallel. Review the single-outcome fix separately so the later CS06 comparison cannot block the P1 correction.
+2. Follow R70 with R71 for wait and reminder semantics. Follow R72 with R73 for final prompt dependencies. Complete all five P1 paths before accepting changes to their downstream consumers.
+3. Apply R74 to recall composition. Review R75 and R78 independently. Integrate R76 after callback ownership and recall dependencies are stable. Preserve R78 scope checks when collecting exploration findings.
+4. Integrate R77 after R70, R71, R76 and R78. Integrate R79 after R69–R71. Replay shared paths on one combined revision. Each task owns its listed evidence. The main session owns cross-task comparisons, J20 and the final review.
+
+Serialize overlapping edits to heartbeat_outcomes, heartbeat_delivery, heartbeat_inbox, conversation_planning, conversation_recall and navigation. Rebase the next task on the accepted behavior and rerun both sides of each overlap. Do not integrate a partial behavioral contract just to resolve a file conflict.
+
+## Design boundaries
+
+The following are engineering proposals. They do not expand the five approved decisions.
+
+| Question | Working proposal | Evidence required before changing the policy |
+|---|---|---|
+| CS06 and separate deadlines | Preserve independent confidence and timing. Bound only identifiable duplicate affect. | Compare one response, two genuinely different observations, opposite outcomes and missing legacy links. Any new weighting or timeout policy needs a decision. |
+| CS08 and CS09 | Prefer explicit hits, deduplicate by identity and keep eligible automatic context in its own allowance. | Inspect the complete Planner and Replyer payloads with mixed hits, low budgets and withdrawn sources. Preserve D172 and D402. |
+| CS07 and D478 | A routine zero interval requires fresh unread evidence. A separately enabled new motive may wake early. A deliberate wait holds against ordinary patrol and idle motives. | Compare the two settings, wait deadlines, priority overrides and unchanged reasons after stop. Resolve any conflict with established setting meaning before changing it. |
+| D474–D476 | Bound passive gains and use structured per-event direction. | Show low, default and high threshold examples, opposing signs, replay and tired output before selecting numerical gains or combination rules. |
+
+If a reproduction fails, record the exact control and branch in the task. Close by evidence only after review or narrow the finding. If a policy conflict remains, record it under Open Design Questions and pause the affected change. Continue independent work.
+
+## Joint acceptance
+
+Each row is a future scenario. The owner must record a baseline, a candidate result and a counterexample or disabled control. The last column stays pending until linked to a revision and evidence. J20 is an observation, so its completion requires a comparison without a predetermined performance verdict.
+
+| ID | Owner | Scope | Trigger | Expected behavior and control | Evidence |
+|---|---|---|---|---|---|
+| J01 | [R69](tasks/R69.md) | CS01 | Freeze stress at zero and apply one 0.5 expectation miss at −0.09. | One bounded −0.20 change yields −0.29. Check a smaller miss below the cap and two unrelated simultaneous misses separately. | Pending |
+| J02 | [R69](tasks/R69.md) | CS01 | Disable hurt before a new miss, then toggle after a recorded miss. | Only the new stimulus is blocked. Direct feedback remains and prior mood continues to decay. | Pending |
+| J03 | [R69](tasks/R69.md) | CS06 | Deliver one unsolicited timed continuation in two parts with initiative on. Answer inside both windows, then repeat with a later answer and with no answer. | One sent allowance and one settlement per category. Identify the same response once for affect. Preserve different deadlines and record separate late evidence. | Pending |
+| J04 | [R69](tasks/R69.md) | CS01/06 | Restart before settlement, after the first receipt and inside the caution band. Include partial failure and legacy records. | Replay matches uninterrupted mood, caution, source visibility and allowance for known history. Never infer an unknown legacy crossing. | Pending |
+| J05 | [R70](tasks/R70.md) | CS02 | Keep A resident with verified owner input. Send an ordinary mention in B during a split delivery. | Finish the protected delivery boundary. A gets its opportunity before B. Repeat with withdrawn, expired or unverified A and allow B. | Pending |
+| J06 | [R70](tasks/R70.md) | CS02 | Repeat B and C mentions through debounce, cursor changes and bounded overflow. | No fresh owner input is lost. After owner service rotate other eligible rooms. Assert batch bounds and no compulsory speech. | Pending |
+| J07 | [R70](tasks/R70.md) | CS13 | Queue a ready callback during debounce or Web wait. Inject input again during callback preparation. | Foreground keeps its slot and wait. Callback remains eligible exactly once after release. Already started work follows existing cancellation rules. | Pending |
+| J08 | [R71](tasks/R71.md) | CS03 | At high conflict register a wait, revisit its anchor, then supply a genuinely new message. | Waiting adds zero declines. A terminal refusal counts once. Only a distinct eligible input can trigger the existing anti-ignore behavior. | Pending |
+| J09 | [R72](tasks/R72.md) | CS04 | Mix two verified speakers with conflicting first-person facts. Select the earlier one with explicit tools disabled. | The Planner can associate only the correct fact with that candidate. Reverse order and use unknown identity. Enforce the common cap and no automatic Replyer facts. | Pending |
+| J10 | [R74](tasks/R74.md) | CS08 | Supply a valid automatic memory and an explicit zero-hit query. Repeat with overlap, withdrawal, denial and transport error. | Eligible automatic context survives a genuine empty search. Duplicates appear once. Invalidations, denials and errors remain distinct. | Pending |
+| J11 | [R74](tasks/R74.md) | CS09 | Use two tool rounds with complete entries spanning 900 characters. Try 100, 4000 and 20000 with loose and tight token budgets. | One explicit limit across rounds per context. No hidden 900 ceiling on explicit hits. Automatic input keeps its separate cap. D454 holds throughout. | Pending |
+| J12 | [R73](tasks/R73.md) | CS05 | Force removal of the only recalled brief before first dispatch. Withdraw its source while planning. | No cancellation or use credit solely for that source. Keep a separate retained source as a positive control. | Pending |
+| J13 | [R73](tasks/R73.md) | CS05 | Deliver a brief in round one, trim it from round two, then withdraw before adoption and again after adoption in separate runs. | Pre-adoption invalidation stops dependent work. D443 protects adopted delivery. D433 clearing still cancels unsent parts. | Pending |
+| J14 | [R75](tasks/R75.md) | CS10 | Hold the judge response, edit each persona layer separately, then release. Compare unchanged, report and exact modes. | Stale judgments cannot mutate expressions. Fresh authorized application works. Preserve manual edits, protection and audit history. | Pending |
+| J15 | [R76](tasks/R76.md) | CS11 | Close a selected topic during delegation, callback preparation and a legacy proposal. Repeat with an unrelated closure. | Stale topic content cannot reach adoption. Drop a sole obsolete motive. Independent current tasks and valid adopted delivery survive. | Pending |
+| J16 | [R77](tasks/R77.md) | CS07 | Stop with unread material and advance through both patrol and natural clocks, including zero interval. Change the unread set once. | No repeated paid decision solely for unchanged input in the fresh-only mode. A new eligible reason gets one opportunity. Preserve positive interval semantics. | Pending |
+| J17 | [R77](tasks/R77.md) | CS07 | Choose a 180-second lobby wait, patrol after 60 seconds and supply verified priority input in a separate run. | Routine work leaves the wait intact. Its deadline wakes once. Real priority input retains the existing fast path. | Pending |
+| J18 | [R78](tasks/R78.md) | CS12 | Offer scoped and unscoped curiosity, then change eligibility during selection. Exercise FOUND, BORING and NO_RESULTS. | Rejected candidates spend no search or allowance. Each eligible terminal outcome closes exactly its own unscoped item once. | Pending |
+| J19 | [R79](tasks/R79.md) | D474 | Burst unread group chatter, read once and reread, then add verified contact and confirmed reciprocal turns. | No passive high flow or duration refresh from duplicates. Real engagement can reach high flow. Failed sends and extra segments supply no extra credit. | Pending |
+| J20 | Integration | O1 | Hold background permits with fakes at a tight limit and the default, then enqueue a foreground request. | Record admission order, queue duration and progress after release against an idle control. Report evidence separately. No threshold or scheduler change is assumed. | Pending |
+| J21 | [R71](tasks/R71.md) | D477 | Compare a due authorized reminder, automatic wait and follow-up under high fatigue. Repeat with revoked permission, silence and missing target. | One normal judgment opportunity for the valid reminder. No forced output, duplicate recheck or leaked window. Existing automatic rules remain. | Pending |
+| J22 | [R77](tasks/R77.md) | D478 | Offer each motive alone and all together before the next patrol. Stop, wait, enter, withdraw a source, then repeat with a gate closed. | At most one eligible lobby decision per opportunity. No direct send or repeated unchanged offer per beat. Recheck before adoption and account once on first receipt. | Pending |
+| J23 | [R79](tasks/R79.md) | D475 | Replay identical interactions at high and low fatigue. Toggle fatigue at fixed time after six minutes. | Equal gain and decay. Recovery alone causes no jump. Tired expression stays restrained. Real negative cooling remains. | Pending |
+| J24 | [R79](tasks/R79.md) | D476 | Compare equal positive and negative gaps, unknown legacy events, concurrent opposing signs and a replay. | Same salience at equal magnitude. Adverse events add no cheer. Keep threshold and switches. Surprise adds no direct mood or durable caution. | Pending |
+
+## Combined scenarios
+
+- **R70 + R71 + R77** · During a lobby wait, combine resident owner input, another room's mention, an overdue reminder, a callback and a new motive. Verify no competing reply job, loss of the owner turn, premature release or unsolicited bypass. Recheck eligibility after each completion. Measure decisions separately from sends.
+- **R72 + R73 + R74 + R76** · Mix speakers, trim one source, retain another, run an empty lookup and close a selected social topic during delegation. Assert the actual prompts, surviving IDs, invalidation reason and the D443 adoption boundary. Repeat after closing only an unrelated topic.
+- **R69 + R71 + R79** · Start tired with high interest. Deliver a split timed continuation, observe an unexpected negative result and replay after restart. Check one first receipt, independent category windows, bounded mood and no cheerful surprise. Restore hormones and mood according to their contracts. Transient flow can reset on restart.
+- **R75 + R76 + R78 + R77** · During background work edit a persona layer, close a topic and invalidate a scoped curiosity. Confirm unrelated valid findings remain available, stale work cannot disable expressions or motivate speech, and no rejected search is charged.
+
+## Shared checks
+
+- Use fabricated identities, in-memory or disposable stores, injected clocks, fake organs and mock transports. Drive actual ingress, scheduling, prompt assembly, adoption and receipts where relevant. Keep paid models, networks, personal data and live accounts out of verification.
+- Capture effective settings, source or receipt IDs, selected prompt fragments, calls, charges and final state using synthetic fixtures. Compare both sides of each switch and relevant boundaries immediately before, at and after expiry. Record error paths without suppressing exceptions or adding retries.
+- Compare foreground delay, busy-group database reads and model calls on identical workloads. Separate queue time from fake execution time. Explain added work, including legitimate D477 and D478 decisions. For O2 record the expected fatal versus recoverable contract before proposing any exception policy change.
+- Preserve append-only history, owning subsystem writes, D432 shared memory and non-disclosure, D433 clear commands, D443 adoption and D453 owner protection. Keep blocking operations off the heartbeat loop.
+- Use each task's focused files first. Record exact commands, outcomes and skips in that task. Run relevant Ruff, Pyright and import contract checks on changed code. Update the handbook and index with any changed interface or setting. Regenerate affected contracts and verify exports when required. Check existing Chinese controls and monitor readings for R73, R74, R77 and R79. No new console page is planned.
+
+## Integrated review
+
+Pending. Review runnable increments independently under D77 and merge serially into local main. Keep revision, tested scope, rework and review status distinct. If an increment fails review, return it to its owner and withhold dependent integration. Preserve the last accepted baseline, including stored data. Do not push without authorization.
+
+For final acceptance record the combined revision, all dispositions, joint evidence, combined scenarios and known limitations here. Recheck the focused selections together on that revision. Record any remaining disagreement explicitly. Update the roadmap and handoff only to the status supported by evidence.
+
+## Maintainer observation
+
+Pending future implementation. Keep live acceptance separate from automated review. Later observation can compare passive and active group interest, tired reminders that remain optional, restrained expression after adverse surprise, owner priority through handoff and one lobby decision for overlapping motives. Use disposable material. The agent does not launch or restart Aureus.

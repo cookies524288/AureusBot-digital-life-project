@@ -103,7 +103,7 @@
 - Record the reason for each trigger. It may say "I'm a little annoyed" in front of others; the planner decides whether to reveal details according to the context, without hard visibility-based trimming (D218);
 - See [06-safety.md](06-safety.md) for boundaries on retaliation.
 
-**Implementation** (D69): Concentration is the sum of each trigger after decay according to its half-life. On restart, recompute it from `hormone_triggered` timeline records; count retaliation and ignoring behavior in code; surprise comes from feedback and is triggered only in tests until real actions are connected to feedback categories (2.7, 2.8); in 2.3, joy is included only in the factual summary; actions such as "temporarily stop proactively helping the offender" are implemented when there is an action that can be paused.
+**Implementation** (D69): Concentration is the sum of each trigger after decay according to its half-life. On restart, recompute it from `hormone_triggered` timeline records. Code tracks retaliation and ignoring behavior. In 2.3 joy appeared only in the factual summary. Actions such as temporarily pausing proactive help require an action that can be paused. D338 connects surprise to real feedback gaps. Under [D476](cross-system-questions.md#dq36), planned R79 work will use the direction of each surprise for expression and retain its magnitude for attention.
 
 **Empathy `empathy`** (a source of hormone triggers; design in D44 of [10-decisions.md](10-decisions.md)): When another person or animal feels an emotion, it experiences the same emotion too; empathy is stronger toward those it likes more.
 
@@ -216,6 +216,8 @@ D448 withholds affected automatic profiles from current context while superseded
 ---
 
 ## Heartbeat `heartbeat`
+
+**Planned in Round 6** · [R71](tasks/R71.md) preserves judgment for due explicit reminders under fatigue. [R77](tasks/R77.md) routes eligible early motives through the unified lobby. Both retain normal permission and receipt rules.
 
 **In one sentence**: Persistent main loop.
 
