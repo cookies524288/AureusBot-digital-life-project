@@ -5,6 +5,8 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Task | Where to look | Searchable names |
 |---|---|---|
 | Compare foreground work and callbacks | [Priority](behavior.md#incoming-messages-and-delivery) · [Callbacks](../../aureus/heartbeat/subagent_callbacks.py) | `_resident_precedes`, `foreground_busy`, `window_generation` |
+| Trace packed prompt dependencies | [Planner material](../../aureus/heartbeat/packed_recall.py) · [Delivery](behavior.md#incoming-messages-and-delivery) | `PlannerMaterial.select`, `PackedRecall.commit`, `planner_dispatched` |
+| Review expression eligibility | [Maintenance](backend.md#state-and-source-records) · [Reports](frontend.md#pages-and-routing) | `LanguageCuration`, `persona_lock`, `stale_review` |
 | Trace mixed-speaker recall | [Speaker queries](../../aureus/heartbeat/speaker_recall.py) · [Recall](behavior.md#incoming-messages-and-delivery) | `MemoryHit.candidate_speaker`, `current_personal_hits`, `account_bindings` |
 | Trace a feedback settlement through mood | [Regulation](behavior.md#behavioral-regulation) · [Mood projection](../../aureus/mood/mood.py) | `0031_feedback_responses`, `ResponseEvidence`, `FeedbackRecord.duplicate_of`, `feedback_id`, `combine_feedback`, `FeedbackOutcome`, `Mood.prepare_reading` |
 | Review group moderation and authorization | [QQ tools](behavior.md#planner-tools) · [Storage](backend.md#state-and-source-records) · [HTTP](http.md) | `0030_qq_moderation`, `ModerationBody`, `SessionSettingsStore.set_moderation`, `allows_moderation`, `reject_add_request` |
