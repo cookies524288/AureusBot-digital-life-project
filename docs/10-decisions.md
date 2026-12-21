@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Planner thumbnails for unresolved QQ stickers | D484 | [Sticker vision](tasks/qq-planner-stickers.md) |
 | Sticker scenes, migration and matching | D483 | [Incoming QQ stickers](tasks/qq-sticker-scenes.md) |
 | Ordinary image sizes and private QQ quotes | D481, D482 | [Model input and delivery](tasks/qq-image-size-private-quotes.md) |
 | QQ media, mixed routes and animation | D480 | [QQ media regressions](tasks/qq-media-regressions.md) |
@@ -487,3 +488,9 @@ Partially supersede D156 and D360 for private QQ replies. A delay while waiting 
 Partially supersede D178 and D399 for exact incoming stickers that have labels but no scene. MaiBot 1.4.8 and the old Aureus recognition path both put joined labels into description fields. Ask for a visible scene and both tag groups in one request. The maintainer approved an optional background request on a subsequent exact receipt. Recheck the original and catalog, preserve authored text, reuse the result and never initiate a bulk scene pass. Similar matches remain read-only. Only restore missing sticker bytes with collection enabled and a verified exact original. Preserve manual registration and D59 model order.
 
 Use explicit staged publication for MaiBot originals and optional grouped tags. Never import embeddings. For ordinary images reuse an authorized exact inbox caption before paying for background recognition. Keep D428 visibility restrictions. See [comparison and acceptance](tasks/qq-sticker-scenes.md).
+
+### D484 · Show unresolved QQ stickers to the visual Planner (2026-12-21)
+
+Partially supersede D185 item 2 and the direct-vision exclusion in the D483 task. The old selection filter skipped every sticker even when no scene was available. The maintainer wants visual evidence on a miss. After immediate lookup, show an authorized original as a bounded thumbnail to a vision-capable Planner when the scene is missing, including known label-only entries. A usable description remains text. Keep the existing ordinary image selection for Replyer. Preserve route order and D483 background recognition without waiting for it.
+
+Apply the same recent history window, visibility checks and shared per-request image count. Limit sticker thumbnails to 256 pixels on the long side and keep ordered GIF frame sheets. Preserve original files. This can add image tokens to a visual Planner request, with no additional model call. See the [source comparison and acceptance](tasks/qq-planner-stickers.md).
