@@ -14,6 +14,7 @@ from aureus.heartbeat.perception import MessageKind
 from aureus.organs import OrganRequest, OrganResponse
 from tests.heartbeat.test_judging_flow import CHANNEL, NOW, Rig, ScriptedOrgans, make_rig
 from tests.heartbeat.test_judging_flow import made as rigs
+from tests.heartbeat.test_tired_reminder import _raise_fatigue
 
 __all__ = ["rigs"]
 
@@ -58,15 +59,28 @@ async def test_monitor_uses_the_same_active_conversation_for_level_and_pace(
     assert state.latest == group
 
 
-def test_fatigue_suppresses_gain_and_accelerates_decay() -> None:
-    affect = ConversationAffect(fatigue_high=True)
+def test_fatigue_does_not_rewrite_interest() -> None:
+    tired = ConversationAffect(fatigue_high=True)
     clock = ManualClock(NOW)
-    state = ConversationFlowState(clock, BodyConfig())
-    build_flow(state, affect)
-    initial = state.reading(KEY, affect)
-    assert initial.level == pytest.approx(0.20) and not initial.high
-    clock.advance(timedelta(minutes=12))
-    assert state.reading(KEY, affect).level == pytest.approx(initial.level / 4)
+    histories = [ConversationFlowState(clock, BodyConfig()) for _ in range(2)]
+    for state, affect in zip(histories, (NEUTRAL, tired), strict=True):
+        build_flow(state, affect)
+        initial = state.reading(KEY, affect)
+        assert initial.level == pytest.approx(0.8) and initial.high
+    clock.advance(timedelta(minutes=6))
+    for state in histories:
+        assert state.reading(KEY, tired) == state.reading(KEY, NEUTRAL)
+        assert state.reading(KEY, tired).level == pytest.approx(0.8 * 0.5**0.5)
+        state.observe(KEY, tired, incoming=True)
+    clock.advance(timedelta(minutes=6))
+    for state in histories:
+        assert state.reading(KEY, NEUTRAL).level == pytest.approx(0.4)
+        negative = ConversationAffect(hurt=0.7, fatigue_high=True)
+        for _ in range(2):
+            state.update_active_affect(negative)
+            assert state.reading(KEY, negative).level == pytest.approx(0.1)
+        state.update_active_affect(NEUTRAL)
+        assert state.reading(KEY, NEUTRAL).level == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize(
@@ -133,7 +147,7 @@ async def test_real_chat_warms_up_planner_replyer_and_overview(
     rig = make_rig(rigs, tmp_path, None, config=HeartbeatConfig())
     heart = rig.heartbeat
     heart._flow = ConversationFlowState(heart._clock, BodyConfig(flow_enabled=enabled))
-    for _ in range(4):
+    for _ in range(3):
         await rig.exchange("我接着讲")
     phrases = {
         request.organ_id
@@ -154,11 +168,12 @@ async def test_real_chat_warms_up_planner_replyer_and_overview(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("split", [False, True])
 async def test_coupling_changes_actual_reply_segments_and_hint(
     rigs: list[Rig],
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     enabled: bool,
+    split: bool,
 ) -> None:
     class SplitOrgans(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
@@ -175,25 +190,42 @@ async def test_coupling_changes_actual_reply_segments_and_hint(
         config=HeartbeatConfig(
             typing_delay_enabled=False,
             max_reply_messages=3,
+            split_reply_enabled=split,
         ),
     )
-    original = heartbeat_flow.expression
-
-    def expression(heartbeat, key):
-        reading = original(heartbeat, key)
-        return ExpressionReading(
-            enabled,
-            reading.flow,
-            ConversationAffect(
-                fatigue_high=True,
-            ),
-        )
-
-    monkeypatch.setattr(heartbeat_flow, "expression", expression)
+    heart = rig.heartbeat
+    heart._flow = ConversationFlowState(
+        heart._clock, BodyConfig(emotion_expression_coupling_enabled=enabled)
+    )
+    build_flow(heart._flow)
+    _raise_fatigue(heart)
     await rig.exchange("请回复这条消息")
-    assert sum(part.kind is MessageKind.REPLY for part in rig.sent) == (1 if enabled else 3)
+    assert not rig.sent and not rig.organs.requests
+    assert isinstance(heart._clock, ManualClock)
+    wait = await heart._batch_wait_remaining()
+    assert wait == BodyConfig().fatigue_batch_seconds
+    heart._clock.advance(timedelta(seconds=wait))
+    await heart.beat()
+    await heart.wait_for_thought()
+    await heart.beat()
+    await heart.beat()
+    assert sum(part.kind is MessageKind.REPLY for part in rig.sent) == (
+        1 if enabled or not split else 3
+    )
     replyer = next(request for request in rig.organs.requests if request.organ_id == "replyer")
     assert ("尽量简短一句说完" in replyer.prompt) is enabled
+    assert heart._reading and heart._reading.fatigue.high
+    assert [r.organ_id for r in rig.organs.requests] == ["planner", "replyer"]
+    for request in rig.organs.requests:
+        assert ("对话题仍有兴致，但精力有限" in request.prompt) is enabled
+        assert "兴致不高" not in request.prompt
+    snapshot = heart.vital_signs()
+    assert snapshot and snapshot.get("flow_high")
+    assert snapshot.get("expression_pace") == heart._conversation_pace(KEY)
+    reading = heartbeat_flow.expression(heart, KEY)
+    assert (reading.pace(1.0) > 1.0) is enabled
+    assert (reading.emoji_threshold(0.5) > 0.5) is enabled
+    assert (reading.emoji_cooldown(100) > 100) is enabled
 
 
 @pytest.mark.asyncio
