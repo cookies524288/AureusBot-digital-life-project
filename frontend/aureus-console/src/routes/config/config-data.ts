@@ -76,7 +76,6 @@ export function configFields(data: ConfigData, full = false, platform = false): 
 
 const prerequisites: Record<string, string[]> = {
   'vision.max_images_per_request': ['vision.enabled'],
-  'vision.image_max_side': ['vision.enabled', 'vision.max_images_per_request'],
   'vision.background_description_limit': ['vision.background_descriptions'],
   'indexing.batch_size': ['indexing.auto_build_enabled'],
   'indexing.interval_seconds': ['indexing.auto_build_enabled'],

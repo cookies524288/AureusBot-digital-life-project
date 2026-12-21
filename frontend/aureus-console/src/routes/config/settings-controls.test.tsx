@@ -27,13 +27,25 @@ test('The setting name opens its tooltip independently of a disabled control', (
   expect(onChange).not.toHaveBeenCalled()
 })
 
-test('Multiple prerequisites use the parent draft and distinguish a missing runtime model', () => {
-  const field = setting('vision.image_max_side')
+test('Image preparation stays editable when direct vision is disabled', () => {
+  const field = setting('vision.max_images_per_request')
   const data = { config: { vision: { enabled: false, max_images_per_request: 0 } }, schema: {}, exists: true, readonly: [],
     no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 } as ConfigData
   expect(configDependencyReason(field, data, {})).toContain('先开启')
-  expect(configDependencyReason(field, data, { 'vision.enabled': true })).toContain('大于零')
-  expect(configDependencyReason(field, data, { 'vision.enabled': true, 'vision.max_images_per_request': '1' })).toBeUndefined()
+  expect(configDependencyReason(field, data, { 'vision.enabled': true })).toBeUndefined()
+  const threshold = { ...setting('vision.image_compression_threshold_mb', 1.5), schema: { type: 'number', minimum: 0, maximum: 8 } }
+  for (const control of [threshold, setting('vision.image_max_side')]) {
+    expect(configDependencyReason(control, data, {})).toBeUndefined()
+    expect(configDependencyReason(control, data, { 'vision.enabled': true, 'vision.max_images_per_request': '0' })).toBeUndefined()
+  }
+  const markup = renderToStaticMarkup(<FieldControl field={threshold} raw="0.75" isQQ={false} onChange={vi.fn()} />)
+  expect(markup).toContain('step="any"')
+  expect(markup).toContain('value="0.75"')
+  for (const value of [0, 0.75, 8]) expect(parseConfigValue(threshold, String(value)).value).toBe(value)
+  for (const value of [-0.1, 8.1]) expect(parseConfigValue(threshold, String(value)).error).toBeTruthy()
+})
+
+test('Model requirements distinguish a missing runtime model', () => {
   expect(modelRequirement('exploration.enabled')).toContain('未知')
   expect(modelRequirement('exploration.enabled', { applied_organs: [] } as unknown as ModelsView)).toContain('不可用')
 })

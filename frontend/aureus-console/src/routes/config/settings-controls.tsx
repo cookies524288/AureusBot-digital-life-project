@@ -60,8 +60,8 @@ const settingHints: Record<string, string> = {
   'language.curation_mode': '仅影响定期整理。扩展检查可能调用模型并产生费用，关闭后保留已选方式。',
   'language.expression_selector_enabled': '仅控制重排序成功后是否额外调用快速模型。重排序缺失或失败时，即使关闭也会尝试快速模型，可能产生费用。',
   'language.expression_rerank_min_score': '仅重排序成功且关闭二次终选时使用。全部低于阈值时不注入表达。',
-  'vision.enabled': '允许把普通图片随请求发给支持看图的模型。上限为零时不附图。后台图片说明和图片索引分别控制。',
-  'vision.history_scan_limit': '直传选图与后台说明共用的回看条数，不改变规划器的文字上下文。',
+  'vision.enabled': '支持看图的规划器和回复器可以接收普通图片和缺少画面说明的表情包。上限为零时不附图。后台图片说明和索引分别控制。',
+  'vision.history_scan_limit': '直传选图与后台说明共用的回看条数。选图也包括缺少画面说明的表情包，不改变文字上下文。',
   'persona_growth.enabled': '独立于日记开关，需要成长证据。人设页可逐层锁定自主修改，你仍可手动编辑。',
 
   'style_guard.rules': '按顺序匹配并替换回复内容。停用单条规则可以保留原文，替换为空会移除匹配内容。',

@@ -71,11 +71,11 @@ export function memoryStatus(key: string, read: Read, models?: ModelsView) {
       return (rank ? '重排序后' : '当前无可用的重排序，仍') + '会尝试调用快速模型选取 0–5 条表达，可能产生费用。'
     }
     case 'vision.enabled': {
-      if (!read(key) || !read('vision.max_images_per_request')) return '未启用普通图片直传。'
+      if (!read(key) || !read('vision.max_images_per_request')) return '未启用图片直传。'
       if (!models?.applied_vision_organs) return '暂时无法确认接管模型的看图能力。'
       const names = [models.applied_vision_organs.includes('planner') && '规划器',
         models.applied_vision_organs.includes('replyer') && '回复器'].filter(Boolean)
-      return names.length ? names.join('、') + '可接收普通图片，发送给外部模型可能产生费用。' : '规划器和回复器均缺少可看图的接管模型。'
+      return names.length ? names.join('、') + '可接收普通图片和缺少画面说明的表情包，发送给外部模型可能产生费用。' : '规划器和回复器均缺少可看图的接管模型。'
     }
     case 'vision.background_descriptions':
       if (!read(key)) return '已关闭后台图片说明。'
