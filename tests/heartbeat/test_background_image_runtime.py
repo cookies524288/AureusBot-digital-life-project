@@ -6,9 +6,12 @@ from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
+from threading import get_ident
 
 import pytest
+from PIL import Image
 
 from aureus.common import (
     BudgetCalendar,
@@ -27,6 +30,7 @@ from aureus.heartbeat import (
     OutgoingMessage,
     Perception,
     TrustLevel,
+    inbox_media,
 )
 from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED, EVENT_SHUT_DOWN
 from aureus.heartbeat.inbox_images import InboxImageIndex
@@ -189,18 +193,28 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("attachment", "describe", "index"),
+    ("attachment", "describe", "index", "size"),
     [
-        (MediaReference("image", "picture"), True, False),
-        (MediaReference("image", "picture"), False, True),
-        (MediaReference("image", "picture"), False, False),
-        (MediaReference("image", "picture", is_emoji=True), False, False),
-        (MediaReference("file", "picture", name="photo.png"), True, False),
+        (MediaReference("image", "picture"), True, False, (4, 4)),
+        (MediaReference("image", "picture"), False, True, (4, 4)),
+        (MediaReference("image", "picture"), False, False, (4, 4)),
+        (MediaReference("image", "picture", is_emoji=True), False, False, (4, 4)),
+        (MediaReference("file", "picture", name="photo.png"), True, False, (4, 4)),
+        (MediaReference("image", "picture"), True, False, (2160, 3840)),
+        (MediaReference("file", "picture", name="photo.png"), True, False, (2160, 3840)),
     ],
-    ids=["slow-vlm", "only-index", "no-image-work", "unknown-emoji", "image-file"],
+    ids=[
+        "slow-vlm",
+        "only-index",
+        "no-image-work",
+        "unknown-emoji",
+        "image-file",
+        "4k-image",
+        "4k-file",
+    ],
 )
 async def test_background_work_is_independent_of_text_delivery(
-    tmp_path: Path, attachment: MediaReference, describe: bool, index: bool
+    tmp_path: Path, attachment: MediaReference, describe: bool, index: bool, size: tuple[int, int]
 ) -> None:
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     path = tmp_path / "synthetic.db"
@@ -211,14 +225,14 @@ async def test_background_work_is_independent_of_text_delivery(
     started, release = asyncio.Event(), asyncio.Event()
     expect_vlm = describe or attachment.is_emoji
     description = "开心，挥手" if attachment.is_emoji else "紫色方块上有蓝色三角形"
-    payload = image_bytes("purple", size=(4, 4))
+    payload = image_bytes("purple", size=size)
 
     class GatedOrgans(Organs):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.organ_id == "vlm":
                 self.requests.append(request)
-                assert request.purpose == CallPurpose.OPTIONAL and request.media_bytes == payload
                 started.set()
+                assert request.purpose == CallPurpose.OPTIONAL
                 await release.wait()
                 if attachment.is_emoji:
                     assert request.context["task"] == "emoji_grouped_tags"
@@ -244,7 +258,7 @@ async def test_background_work_is_independent_of_text_delivery(
         identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
         indexing=IndexingConfig(auto_build_enabled=False),
-        vision=VisionConfig(enabled=False, background_descriptions=describe),
+        vision=VisionConfig(enabled=False, background_descriptions=describe, image_max_side=768),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -302,6 +316,14 @@ async def test_background_work_is_independent_of_text_delivery(
             identifier = await receive(1)
             if expect_vlm:
                 await started.wait()
+                [request] = [req for req in organs.requests if req.organ_id == "vlm"]
+                assert request.media_bytes and request.media_type == "image/png"
+                if size == (4, 4):
+                    assert request.media_bytes == payload
+                else:
+                    with Image.open(BytesIO(request.media_bytes)) as picture:
+                        assert picture.size == (432, 768)
+                        assert picture.getpixel((0, 0)) == (128, 0, 128)
             await heart.wait_for_thought()
             await heart.beat()
             await heart.flush_channel_records()
@@ -363,6 +385,83 @@ async def test_background_work_is_independent_of_text_delivery(
                 assert all(req.organ_id != "vlm" for req in organs.requests)
     finally:
         release.set()
+        await heart.shut_down()
+        timeline.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["invalid", "recalled"])
+@pytest.mark.parametrize(
+    "attachment",
+    [MediaReference("image", "picture"), MediaReference("file", "picture", name="photo.png")],
+)
+async def test_background_resize_rechecks_original_before_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, attachment: MediaReference
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
+    path = tmp_path / "synthetic.db"
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    store = InboxStore(path, clock)
+    stop = EmergencyStop(tmp_path / "halt.json", clock)
+    organs = Organs()
+    organs.plan = '{"reply":false,"stay_in_conversation":true}'
+    heart = Heartbeat(
+        clock=clock,
+        timeline=timeline,
+        organs=organs,
+        identity=Identity.model_validate(_IDENTITY),
+        config=HeartbeatConfig(message_debounce_mode="off"),
+        vision=VisionConfig(enabled=False),
+        permissions=PermissionChecker(stop),
+        emergency_stop=stop,
+        inbox_store=store,
+    )
+    key = ConversationKey("qq", "bot", "group", "room")
+    prepare = inbox_media.prepare_vision_image
+    threads = []
+
+    def resize(data: bytes, mime: str, side: int, *, preserve_small: bool) -> tuple[bytes, str]:
+        threads.append(get_ident())
+        result = prepare(data, mime, side, preserve_small=preserve_small)
+        if failure == "recalled":
+            store.mark_recalled(key, "original")
+        return result
+
+    monkeypatch.setattr(inbox_media, "prepare_vision_image", resize)
+    data = image_bytes("blue")
+
+    async def read(source: Perception, item: MediaReference) -> tuple[bytes, str]:
+        return (data[:30] if failure == "invalid" else data), "image/png"
+
+    heart.attach_channel("qq", lambda _: None)
+    heart.set_inbox_route_filter(lambda candidate: candidate == key)
+    heart.set_inbox_attachment_reader(read)
+    heart.update_available_organs(frozenset({"planner", "replyer", "vlm"}))
+    heart.wake_up()
+    try:
+        message = store.add(
+            Perception(
+                "qq",
+                "owner",
+                "看看图片",
+                VisibilityScope.GROUP,
+                TrustLevel.VERIFIED_CONTACT,
+                route=MessageRoute("bot", "group", "room", "original"),
+                attachments=(attachment,),
+            )
+        )
+        assert message
+        heart.on_inbox_message(message)
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        await heart._wait_for_background_images()
+        assert len(threads) == 1 and threads[0] != get_ident()
+        assert all(request.organ_id != "vlm" for request in organs.requests)
+        saved = store.get_visible_attachment(key, message.id, 0)
+        assert saved is None if failure == "recalled" else saved and saved[2] is None
+    finally:
         await heart.shut_down()
         timeline.close()
 

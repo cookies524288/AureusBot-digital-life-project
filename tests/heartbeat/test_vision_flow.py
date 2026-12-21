@@ -35,10 +35,14 @@ class LateBackgroundOrgans(Organs):
         self.old_cancelled = asyncio.Event()
         self.release_old = asyncio.Event()
         self.new_started = asyncio.Event()
+        self.pictures = {
+            "old-picture": image_bytes("red", size=(8, 4)),
+            "new-picture": image_bytes("blue", size=(8, 4)),
+        }
 
     async def call(self, request: OrganRequest) -> OrganResponse:
         if request.organ_id == "vlm":
-            if request.media_bytes == b"old-picture":
+            if request.media_bytes == self.pictures["old-picture"]:
                 self.old_started.set()
                 try:
                     await self.release_old.wait()
@@ -46,7 +50,7 @@ class LateBackgroundOrgans(Organs):
                     self.old_cancelled.set()
                     await self.release_old.wait()
                 return OrganResponse("vlm", "旧会话迟到图注")
-            assert request.media_bytes == b"new-picture"
+            assert request.media_bytes == self.pictures["new-picture"]
             self.new_started.set()
             return OrganResponse("vlm", "新会话图注")
         return await super().call(request)
@@ -499,7 +503,7 @@ async def test_heartbeat_discard_late_background_image_description(
     heart.update_available_organs(frozenset({"planner", "replyer", "vlm"}))
 
     async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
-        return attachment.file_id.encode(), "image/png"
+        return organs.pictures[attachment.file_id], "image/png"
 
     heart.set_inbox_attachment_reader(read)
     heart.wake_up()

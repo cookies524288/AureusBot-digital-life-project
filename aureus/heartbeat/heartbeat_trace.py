@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
@@ -64,7 +65,29 @@ async def _read_background_image(
 async def _describe_background_image(
     self: Heartbeat, source: Perception, attachment: MediaReference, data: bytes, mime: str
 ) -> str:
-    return await describe_ordinary_image(self._call_organ, data, mime)
+    async def current() -> bool:
+        history = self._conversation.platform_history
+        store = self._conversation.inbox_store
+        if source.route is None or history is None or store is None:
+            return False
+        key = ConversationKey.from_perception(source)
+        row = await asyncio.to_thread(store.find_platform_message, key, source.route.message_id)
+        return (
+            history.permits(key)
+            and row is not None
+            and row.direction == "incoming"
+            and row.perception.sender_id == source.sender_id
+            and row.perception.visibility is source.visibility
+            and attachment in row.perception.attachments
+        )
+
+    return await describe_ordinary_image(
+        self._call_organ,
+        data,
+        mime,
+        image_max_side=self._conversation.vision.image_max_side,
+        current=current,
+    )
 
 
 async def _index_background_image(

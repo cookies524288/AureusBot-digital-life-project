@@ -1081,11 +1081,18 @@ async def test_ordinary_qq_screenshot_reaches_first_plan_and_background_descript
 
         await heartbeat._wait_for_background_images()
         [description] = descriptions
-        assert description.media_bytes == peer.media[name] and description.media_type == "image/png"
+        assert description.media_type == "image/png" and description.media_bytes
+        with Image.open(BytesIO(description.media_bytes)) as picture:
+            assert picture.size == (512, 288) and picture.getpixel((0, 0)) == (0, 128, 0)
         store = replay.core.inbox_store
         assert store
         saved = store.get_visible_image(KEY, image.record_id, 0)
         assert saved and saved[1].file_id == name and saved[2] == InboxImageNote("vlm", caption)
+        assert replay.core.qq
+        assert await replay.core.qq.read_inbox_attachment(*saved[:2]) == (
+            peer.media[name],
+            "image/png",
+        )
 
 
 @pytest.mark.parametrize("form", ["inline", "forward_id", "json_card"])

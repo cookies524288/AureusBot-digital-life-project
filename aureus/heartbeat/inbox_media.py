@@ -27,6 +27,7 @@ from .inbox_queries import (
 from .inbox_store import ConversationKey, InboxImageNote, InboxStore
 from .media_extract import document_excerpt, requested_second, sample_clip
 from .perception import MediaReference, Perception
+from .vision_image import DEFAULT_IMAGE_SIDE, prepare_vision_image
 
 logger = logging.getLogger(__name__)
 
@@ -119,10 +120,15 @@ def build_image_description_request(
 
 
 async def describe_ordinary_image(
-    call: OrganCall, data: bytes, mime: str, preference: ModelPreference = ModelPreference.PREFERRED
+    call: OrganCall,
+    data: bytes,
+    mime: str,
+    preference: ModelPreference = ModelPreference.PREFERRED,
+    *,
+    image_max_side: int = DEFAULT_IMAGE_SIDE,
+    current: Callable[[], Awaitable[bool]] | None = None,
 ) -> str:
-    """经现有可选器官路径识别普通图片；动图保留按帧描述方式。"""
-    request = build_image_description_request(preference, data=data, mime=mime)
+    """Bound static VLM inputs independently of direct Planner vision (D366)."""
     if mime == "image/gif":
         _, payload, payload_mime = await asyncio.to_thread(prepare_emoji_image, data, mime)
         request = OrganRequest(
@@ -133,6 +139,13 @@ async def describe_ordinary_image(
             media_bytes=payload,
             media_type=payload_mime,
         )
+    else:
+        payload, payload_mime = await asyncio.to_thread(
+            prepare_vision_image, data, mime, image_max_side, preserve_small=True
+        )
+        request = build_image_description_request(preference, data=payload, mime=payload_mime)
+    if current is not None and not await current():
+        return ""
     return (await call(request)).suggestion
 
 
@@ -162,13 +175,21 @@ class DeferredImage:
     call: OrganCall
     registration: tuple[EmojiStore, str] | None = None
     robot_sender: Callable[[str, str], bool] | None = None
+    image_max_side: int = DEFAULT_IMAGE_SIDE
 
     async def recognize(
         self, current: Callable[[], Awaitable[bool]] | None = None
     ) -> InboxImageNote | None:
         """Run only in the image worker, checking the original again before saving tags."""
         if not self.source.attachments[self.position].is_emoji:
-            text = await describe_ordinary_image(self.call, self.data, self.mime, self.preference)
+            text = await describe_ordinary_image(
+                self.call,
+                self.data,
+                self.mime,
+                self.preference,
+                image_max_side=self.image_max_side,
+                current=current,
+            )
             return InboxImageNote("vlm", text.strip()) if text.strip() else None
         try:
             image_type, payload, payload_mime = await asyncio.to_thread(
@@ -212,6 +233,7 @@ class InboxMedia:
         image_matcher: EmojiMatcher | None = None,
         image_match_enabled: bool = True,
         collect_emojis: bool = True,
+        image_max_side: int = DEFAULT_IMAGE_SIDE,
     ) -> None:
         self._call = call
         self._emoji_store = emoji_store
@@ -220,6 +242,7 @@ class InboxMedia:
         self.image_matcher = image_matcher
         self.image_match_enabled = image_match_enabled
         self._collect_emojis = collect_emojis
+        self._image_max_side = image_max_side
         self.image_spaces: tuple[tuple[int, str], ...] = ()
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
@@ -590,7 +613,14 @@ class InboxMedia:
                 if deferred is not None and "vlm" in self.available:
                     deferred.append(
                         DeferredImage(
-                            identifier, source, position, data, mime, preference, self._call
+                            identifier,
+                            source,
+                            position,
+                            data,
+                            mime,
+                            preference,
+                            self._call,
+                            image_max_side=self._image_max_side,
                         )
                     )
             elif organ in self.available:
