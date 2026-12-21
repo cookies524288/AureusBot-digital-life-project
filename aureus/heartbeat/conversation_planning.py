@@ -41,6 +41,7 @@ from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation, QueryBudget
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
+from aureus.heartbeat.planner_reply import reply_motives
 from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
@@ -567,7 +568,7 @@ class ConversationPlanning:
             qq_moderation=native.moderation() if group_admin and native else "off",
             qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
         )
-        tools = planner_tools(options, slimming=True)
+        tools = planner_tools(options, slimming=True, lobby_motives=reply_motives(job))
         defer_tools = self._config.planner_deferred_tools_enabled
         if options.viewport_enabled or job.navigation_call is not None:
             tools += navigation_tools((), lobby=False)
