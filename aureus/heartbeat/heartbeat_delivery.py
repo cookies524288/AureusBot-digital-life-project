@@ -569,7 +569,8 @@ def _after_reply_delivery(
 ) -> ReceiptTail | None:
     if heard.record.id > 0 and (self._flow.enabled or self._flow.coupling_enabled):
         key = social_scope(heard.perception)
-        self._flow.observe(key, expression(self, key).affect, incoming=False)
+        if key.kind != "group":
+            self._flow.observe(key, expression(self, key).affect, incoming=False)
     feedback = self._dialogue_feedback if is_timed_followup else None
     if person_id is None and feedback is None:
         return None

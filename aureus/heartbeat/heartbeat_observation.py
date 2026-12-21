@@ -241,15 +241,17 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
     active_keys = set(self._flow.active())
     if key is not None and self._flow.enabled:
         active_keys.add(key)
-    active_flow = max(
+    latest = self._flow.latest
+    active_flow, active_key = max(
         (
-            heartbeat_flow.expression(self, scope).flow.level
+            (heartbeat_flow.expression(self, scope).flow.level, scope)
             for scope in active_keys
             if self._session_enabled(scope)
         ),
-        default=0.0,
+        key=lambda entry: (entry[0], entry[1] == latest),
+        default=(0.0, None),
     )
-    latest = self._flow.latest
+    pace_key = active_key if self._flow.enabled else latest
     return VitalSignsReading(
         daily_quota=reading.energy.daily_quota,
         optional_ceiling=reading.energy.optional_ceiling,
@@ -263,8 +265,8 @@ def vital_signs(self: Heartbeat) -> VitalSignsReading | None:
             and self._flow.config
             and active_flow >= self._flow.config.flow_high_at
         ),
-        expression_pace=self._conversation_pace(latest)
-        if latest is not None and self._session_enabled(latest)
+        expression_pace=self._conversation_pace(pace_key)
+        if pace_key is not None and self._session_enabled(pace_key)
         else None,
     )
 

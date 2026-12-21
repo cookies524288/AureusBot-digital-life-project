@@ -523,22 +523,23 @@ async def _take_in_perceptions(
             await self._initiative.note_user_message_async(
                 record.timestamp, target_key, original=inbox_message
             )
-        if (
-            self._social_observer is not None
+        observer = self._social_observer
+        observing = (
+            observer is not None
             and person is not None
             and verified
             and self._social_observation_allowed(key)
+        )
+        directed = key.kind != "group" or perception.mentioned
+        if (
+            not directed
+            and perception.quoted_message_id
+            and inbox is not None
+            and (observing or self._flow.enabled)
         ):
-            observer = self._social_observer
-            if (
-                key.kind != "group"
-                or perception.mentioned
-                or (
-                    perception.quoted_message_id
-                    and inbox is not None
-                    and await asyncio.to_thread(inbox.is_direct_contact, perception)
-                )
-            ):
+            directed = await asyncio.to_thread(inbox.is_direct_contact, perception)
+        if observing and observer is not None and person is not None:
+            if directed:
                 await observer.ledger.note_interaction(
                     person.id,
                     outbound=False,
@@ -580,6 +581,8 @@ async def _take_in_perceptions(
         )
         if inbox_message is None:
             heartbeat_flow.note_incoming(self, perception)
+        else:
+            heartbeat_flow.note_group_read(self, inbox_message, heard, directed=directed)
         self._enqueue_reply(heard, priority)
         if (
             priority is Priority.USER
