@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from aureus.attention.focus_memory import FocusContext
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat import Heartbeat, MessageComponent, Perception, TrustLevel
@@ -45,6 +46,28 @@ from tests.heartbeat.test_main_loop import make_identity
 from tests.planner_fixtures import plan_response
 
 _NOW = datetime(2026, 12, 20, 10, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("limit", [5, 35, 120])
+def test_curated_rows_and_omission_marker_respect_the_hard_limit(limit: int) -> None:
+    rows: list[dict[str, object]] = [
+        {"record_id": 1, "content": "较早的约定"},
+        {"record_id": 2, "content": "新" * 1000},
+    ]
+    focus = FocusContext(json.dumps({"精选消息": rows}, ensure_ascii=False), rows)
+    budget = PlannerBudget(2000, limit, background=(focus,))
+    request = OrganRequest("planner", join_prompt([focus, "问题"]))
+    result = budget.fit(request, None)
+    assert budget.estimate(result) <= limit and "问题" in result.prompt
+    if limit == 5:
+        assert "精选消息" not in result.prompt
+    else:
+        payload, _ = json.JSONDecoder().raw_decode(result.prompt)
+        assert payload["精选消息"] == (rows[:1] if limit == 120 else [])
+        assert payload["略去精选消息数"] == (1 if limit == 120 else 2)
+    repeated = replace(request, prompt=join_prompt([focus, focus, "问题"]))
+    packed = budget.fit(repeated, None)
+    assert budget.estimate(packed) <= limit and packed.prompt.strip() == "问题"
 
 
 @pytest.mark.asyncio

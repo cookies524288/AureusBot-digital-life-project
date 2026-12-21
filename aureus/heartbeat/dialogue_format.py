@@ -82,9 +82,10 @@ def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | No
         labels.append(f"引用消息 {_one_line(quoted_id)}")
     if record.metadata.get("mentioned") is True:
         labels.append("点名你")
-    prefix = f"[{' | '.join(labels)}] {_speaker(record, user_name)}"
+    stamp = f"[{' | '.join(labels)}]"
     if record.metadata.get("delivery_status"):
-        return f"[投递状态] {_one_line(record.content)}"
+        return f"{stamp} [投递状态] {_one_line(record.content)}"
+    prefix = f"{stamp} {_speaker(record, user_name)}"
     segment, total = record.metadata.get("segment"), record.metadata.get("segment_total")
     if (
         record.actor_type is ActorType.ME

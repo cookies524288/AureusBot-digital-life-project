@@ -57,6 +57,55 @@ logger = logging.getLogger(__name__)
 _RETRY_DELAY_SECONDS = 300
 _MAX_REASON_CHARS = 32
 _JSON_DECODER = json.JSONDecoder()
+_SHARED_MEMORY_NOTE = "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
+
+
+class FocusContext(str):
+    """Keep eligible originals alongside the rendered text for Planner budgeting."""
+
+    rows: tuple[dict[str, object], ...]
+
+    def __new__(cls, text: str, rows: Sequence[dict[str, object]]) -> FocusContext:
+        """Retain the exact selection used for this request, independent of later reads."""
+        context = super().__new__(cls, text)
+        context.rows = tuple(rows)
+        return context
+
+    def with_prefix(self, *parts: str, separator: str) -> FocusContext:
+        """The summary and selections are one optional block in the full prompt."""
+        return FocusContext(separator.join(part for part in (*parts, self) if part), self.rows)
+
+    def compact(self, available: int, estimate: Callable[[str], int]) -> str:
+        """Keep complete recent selections and the D432 reminder without the activity log."""
+        if not self.rows or available <= 0:
+            return ""
+        selected: list[dict[str, object]] = []
+
+        def render() -> str:
+            payload: dict[str, object] = {"精选消息": selected}
+            if omitted := len(self.rows) - len(selected):
+                payload["略去精选消息数"] = omitted
+            if selected:
+                payload["提示"] = _SHARED_MEMORY_NOTE
+            return json.dumps(payload, ensure_ascii=False)
+
+        omitted_all = render()
+        remaining = (
+            available
+            - estimate(omitted_all)
+            - estimate(json.dumps({"提示": _SHARED_MEMORY_NOTE}, ensure_ascii=False))
+        )
+        for row in reversed(self.rows):
+            if remaining <= 0:
+                break
+            cost = estimate(json.dumps(row, ensure_ascii=False) + ", ")
+            if cost <= remaining:
+                selected.append(row)
+                remaining -= cost
+        if not selected:
+            return omitted_all if estimate(omitted_all) <= available else ""
+        selected.reverse()
+        return render()
 
 
 def _selection_payload(text: str) -> object:
@@ -421,6 +470,7 @@ class FocusMemory:
             row: dict[str, object] = {
                 "record_id": record.id,
                 "source_kind": item["source_kind"],
+                "time": record.timestamp.isoformat(),
                 **speaker_fields(record),
                 "content": record.content,
                 "why": item["why"],
@@ -434,16 +484,16 @@ class FocusMemory:
 
     _SELF_TIMELINE_NOTE = (
         "以下按时间顺序记录你最近调用的工具、执行结果与内心独白，仅用于保持自身行为一致；"
-        "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
+        + _SHARED_MEMORY_NOTE
     )
 
     async def context(
         self, activity_limit: int = 10, *, reflection_text: str | None = None
-    ) -> tuple[str, str]:
+    ) -> tuple[str, FocusContext]:
         """Build rolling summary, curated messages, and self-behavior timeline (D432)."""
         focus_rows = await self._focus_rows()
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
-        return await self.summary(reflection_text=reflection_text), json.dumps(
+        context = json.dumps(
             {
                 "精选消息": focus_rows,
                 "自我时间线说明": self._SELF_TIMELINE_NOTE,
@@ -451,10 +501,12 @@ class FocusMemory:
             },
             ensure_ascii=False,
         )
+        summary = await self.summary(reflection_text=reflection_text)
+        return summary, FocusContext(context, focus_rows)
 
     async def tiered_context(
         self, activity_limit: int = 10, *, reflection_text: str | None = None
-    ) -> tuple[str, str, str]:
+    ) -> tuple[str, FocusContext, str]:
         """Split rolling summary, slow curated messages, and volatile self-behavior logs (D434)."""
         focus_rows = await self._focus_rows()
         activities = await self.timeline.async_read(lambda: self.store.activities(activity_limit))
@@ -466,7 +518,8 @@ class FocusMemory:
             },
             ensure_ascii=False,
         )
-        return await self.summary(reflection_text=reflection_text), curated, activity_log
+        summary = await self.summary(reflection_text=reflection_text)
+        return summary, FocusContext(curated, focus_rows), activity_log
 
     async def _get_records(self, keys: Sequence[FocusItemKey]) -> list[TimelineRecord | None]:
         """按原件来源从 timeline 或 inbox 读取工作记忆正文。"""

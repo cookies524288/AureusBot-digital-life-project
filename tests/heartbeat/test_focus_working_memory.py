@@ -14,7 +14,8 @@ from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.heartbeat_rounds import is_focus_rule_record
 from aureus.heartbeat.navigation_context import lobby_context
 from aureus.heartbeat.perception import MessageComponent, MessageRoute, Perception, TrustLevel
-from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
+from aureus.heartbeat.planner_budget import PlannerBudget
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall, assemble_messages
 from aureus.organs.topology import BUILTIN_ORGANS, resolve_task_organ
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
@@ -67,10 +68,72 @@ async def test_curated_capacity(tmp_path: Path, capacity: int, extra: int, budge
             text = "\n".join(
                 [req.system_context, *(t for _, t in req.preceding_messages), req.prompt]
             )
-            if req.organ_id == "planner" and capacity == 300 and budget == 12000:
-                assert "精选消息" not in text and "本轮问题" in text
+            if req.organ_id == "planner" and capacity >= 250 and budget == 12000:
+                visible = _curated_ids(text)
+                assert 0 < len(visible) < len(expected)
+                assert visible == expected[-len(visible) :]
+                assert "本轮问题" in text and "略去精选消息数" in text
+                assert PlannerBudget(budget, None).estimate(req) <= budget
             else:
                 assert _curated_ids(text) == expected
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lobby", [True, False])
+@pytest.mark.parametrize("compact", [False, True])
+async def test_dispatched_focus_matches_the_monitor(
+    tmp_path: Path, lobby: bool, compact: bool
+) -> None:
+    class Capture(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            self.requests.append(request)
+            return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "end", {}),))
+
+    rig = make_rig([], tmp_path, None, enabled=False, organs=Capture(None))
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    try:
+        older = rig.timeline.append("message", "旧" * (9000 if compact else 1), ActorType.USER)
+        recent = rig.timeline.append("message", "约定周五见面", ActorType.USER)
+        await heart._focus_memory.record_rule_items(
+            [older, recent], reason="test", scope_label="room", now=NOW
+        )
+        if lobby:
+            heart._navigation.open_lobby("test")
+        else:
+            assert heart.submit(
+                Perception(
+                    "web", "local", "几点？", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+                )
+            )
+        await heart.beat()
+        await heart.wait_for_thought()
+        [request] = [req for req in rig.organs.requests if req.organ_id == "planner"]
+        assert request.context["task"] == ("lobby" if lobby else "plan")
+        user = assemble_messages(request)[-1]
+        snapshot = heart.pseudo_cli_snapshot()
+        assert (
+            snapshot and user["role"] == "user" and user["content"] in snapshot.model_context_text
+        )
+        body = user["content"]
+        data, _ = json.JSONDecoder().raw_decode(body, body.index('{"精选消息":'))
+        selected = data["精选消息"]
+        assert [row["record_id"] for row in selected] == (
+            [recent.id] if compact else [older.id, recent.id]
+        )
+        assert selected[-1]["content"] == recent.content
+        assert selected[-1]["time"] == recent.timestamp.isoformat() != NOW.isoformat()
+        assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in body
+        if compact:
+            assert data["略去精选消息数"] == 1 and "旧" * 20 not in body
+        else:
+            assert "略去精选消息数" not in data
+        if not lobby:
+            assert "[11-17 12:00] 阿明：几点？" in body
     finally:
         await heart.shut_down()
         rig.timeline.close()

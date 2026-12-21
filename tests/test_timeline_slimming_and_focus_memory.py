@@ -207,6 +207,7 @@ async def test_focus_reads_and_archives_both_sources_with_the_same_id(tmp_path: 
     focus = FocusMemory(store, timeline, inbox_store=inbox)
     try:
         local = timeline.append("message", "终端约定", ActorType.USER)
+        sent = now - timedelta(hours=2)
         message = inbox.add(
             Perception(
                 "qq",
@@ -215,6 +216,7 @@ async def test_focus_reads_and_archives_both_sources_with_the_same_id(tmp_path: 
                 VisibilityScope.GROUP,
                 TrustLevel.VERIFIED_CONTACT,
                 route=MessageRoute("bot", "group", "room", "p1"),
+                source_timestamp=int(sent.timestamp()),
             ),
             sender_name="联系人",
         )
@@ -230,6 +232,11 @@ async def test_focus_reads_and_archives_both_sources_with_the_same_id(tmp_path: 
             "inbox": "群聊约定",
             "timeline": "终端约定",
         }
+        assert {item["source_kind"]: item["time"] for item in items} == {
+            "inbox": sent.isoformat(),
+            "timeline": local.timestamp.isoformat(),
+        }
+        assert json.loads((await focus.tiered_context())[1])["精选消息"] == items
 
         latest = timeline.append("message", "留下这条", ActorType.USER)
         await focus.record_rule_items(

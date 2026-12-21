@@ -16,19 +16,15 @@ async def lobby_context(host: Heartbeat, now: datetime) -> tuple[str, str, int |
     """沿用普通会话的身份、Focus 记忆与动态状态来源构造大厅上下文。"""
     identity = host._identity
     stable = build_identity_context(identity, now, host._timezone)
-    memories = []
     revision = await host._conversation.context.working_revision()
     # Private reflection belongs to an authorized conversation, never the shared lobby.
     layer2, layer3 = await host._focus_memory.context(
         host._config.focus_activity_retain, reflection_text=""
     )
-    if layer2:
-        memories.append(layer2)
-    if layer3:
-        memories.append(layer3)
+    memories = layer3.with_prefix(layer2, separator="\n\n")
     if not memories:
         revision = None
-    return stable, "\n\n".join(memories), revision
+    return stable, memories, revision
 
 
 async def lobby_state(host: Heartbeat, now: datetime, strategy: ReplyStrategy) -> list[str]:

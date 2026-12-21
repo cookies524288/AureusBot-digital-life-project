@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 
+from aureus.attention.focus_memory import FocusContext
 from aureus.common.prompt_text import PromptText, join_prompt, render_prompt
 from aureus.heartbeat.planner_arguments import normalize_tool_arguments
 from aureus.heartbeat.planner_slimming import estimate_tokens
@@ -164,6 +165,20 @@ class PlannerBudget:
             )
         return replace(request, tool_history=tuple(reversed(history)))
 
+    def _trim_background(self, request: OrganRequest, target: int) -> OrganRequest:
+        optional = {id(item): "" for item in (*self._background, self.brief) if item}
+        stripped = replace(request, prompt=_rewrite(request.prompt, optional))
+        focus = next((part for part in self._background if isinstance(part, FocusContext)), None)
+        if focus is None:
+            return stripped
+        compact = focus.compact(target - self.estimate(stripped), estimate_tokens)
+        if not compact:
+            return stripped
+        optional[id(focus)] = compact
+        candidate = replace(request, prompt=_rewrite(request.prompt, optional))
+        # Replacing a shared block can affect several positions in the assembled input.
+        return candidate if self.estimate(candidate) <= target else stripped
+
     def fit(
         self,
         request: OrganRequest,
@@ -196,9 +211,8 @@ class PlannerBudget:
             if self.estimate(request) <= target:
                 return request
 
-        optional = {id(item): "" for item in (*self._background, self.brief) if item}
-        if optional:
-            request = replace(request, prompt=_rewrite(request.prompt, optional))
+        if self._background or self.brief:
+            request = self._trim_background(request, target)
             if self.estimate(request) <= target:
                 return request
 

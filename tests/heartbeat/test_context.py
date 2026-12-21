@@ -48,6 +48,13 @@ def message(record_id: int, actor: ActorType, content: str, minutes_ago: int) ->
     )
 
 
+def test_delivery_status_uses_the_original_local_time_without_a_speaker() -> None:
+    record = message(1, ActorType.ME, "投递失败", 1).model_copy(
+        update={"metadata": {"delivery_status": True}}
+    )
+    assert _dialogue_line(record, "阿明", CHINA) == "[11-17 10:29] [投递状态] 投递失败"
+
+
 @pytest.mark.parametrize(
     ("actor", "channel", "message_id", "with_hint"),
     [

@@ -619,9 +619,7 @@ class ConversationContext:
             summary, curated, activity_log = await self._focus_memory.tiered_context(
                 self._config.focus_activity_retain, reflection_text=reflection_text
             )
-            slow_context = "\n".join(
-                part for part in (job.working_context, summary, curated) if part
-            )
+            slow_context = curated.with_prefix(job.working_context, summary, separator="\n")
             job = replace(
                 job,
                 working_context=slow_context,

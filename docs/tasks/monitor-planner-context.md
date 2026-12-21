@@ -1,6 +1,6 @@
 # Phase 3 · Monitor first read and dispatched working memory
 
-Status: In progress
+Status: Reviewed. Final package check pending
 
 Design: D345, D434, D454, D456, D487 and R53 FC33. Read the [handbook](../handbook/README.md), [handoff](../handoff.md) and [roadmap steps 3.208–3.209](../08-roadmap.md#L309).
 
@@ -22,9 +22,11 @@ No new settings. Keep existing redaction, including private offers, dispatch out
 
 - [x] The new failing-reader assertion caught the full read on the previous route. Both query modes, authorization, idle and default responses passed with the timeline and core bridge suites (63 cases).
 - [x] Eight new console cases cover loss, HTTP errors, cancellation and session changes. The packaged browser test holds the automatic second read, verifies pending state, then exercises sustained loss and manual recovery. All eight monitor browser cases passed, including desktop and mobile layout checks. The build verified 154 files.
-- [ ] Compare captured Planner inputs to the monitor, including time, distinct sources, fresh and compacted selections, and tight budgets. Verify no fabricated rows.
+- [x] test_dispatched_focus_matches_the_monitor compares the rendered Planner user input with the recorded body for chat and lobby. test_curated_capacity covers the 12,000 target and a larger window. Equal inbox and timeline IDs retain distinct source times. All 363 focused checks passed.
 - [ ] Run focused static checks, handbook and documentation checks.
 
 ## Acceptance Review
 
-Pending.
+The old capacity test expected every selection to disappear at 300 rows. The updated case checks recent whole records, ordering, omitted count, current input and budget. The D432 reminder stays with retained rows. Review requested one final estimate of the assembled request because multiple references could duplicate a restored block. Tests reproduced overflow at limits 35 and 120 and passed after the recheck. A limit of 5 leaves only the question.
+
+The packaged console also passed an isolated Chromium replay with a mocked clipboard. The terminal and copied text each matched the 153-character synthetic projection, including whitespace and markup characters. Later live memory stayed out. The exact transport failure on the maintainer installation remains unverified.
