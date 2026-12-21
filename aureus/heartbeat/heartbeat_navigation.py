@@ -17,14 +17,19 @@ from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import thought_slot
 from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
+from aureus.heartbeat.conversation_round import _RoundTrace
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
-from aureus.heartbeat.lobby_motives import MotiveReview
+from aureus.heartbeat.lobby_motives import MotiveReview, record_dispatch
 from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.navigation_enter import ENTERED_TASK as ENTERED_TASK
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
 from aureus.heartbeat.navigation_enter import destination, enter
-from aureus.heartbeat.navigation_refresh import natural_lobby_wakeup, note_new_messages
+from aureus.heartbeat.navigation_refresh import (
+    natural_lobby_wakeup,
+    note_new_messages,
+    unread_fingerprint,
+)
 from aureus.heartbeat.open_loop_runtime import prompt_text
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_continuation import PlannerContinuation
@@ -835,17 +840,6 @@ class PlannerNavigation:
             return float("inf")
         return max(0.0, (min(due) - self.host._clock.now()).total_seconds())
 
-    def unread_fingerprint(
-        self, unread: tuple[InboxConversation, ...]
-    ) -> dict[ConversationKey, int]:
-        """Bind routine admission to the latest allowed incoming original per window."""
-        inbox = self.host._platform_inbox
-        return {
-            item.key: item.last_message_id
-            for item in unread
-            if inbox and inbox.allows(item.key) and self.directory.includes(item.key)
-        }
-
     async def start(self, *, unread: tuple[InboxConversation, ...] | None = None) -> None:
         """前台来信优先。随后立即打开排队的会话或大厅。"""
         host = self.host
@@ -917,6 +911,8 @@ class PlannerNavigation:
         continuation = self.take_continuation() or PlannerContinuation()
         if continuation.working_revision is None:
             continuation = replace(continuation, working_revision=revision)
+        trace = _RoundTrace(0)
+
         thought_slot.start(
             host,
             host._conversation.planning.plan_lobby(
@@ -947,18 +943,19 @@ class PlannerNavigation:
                     completed=lambda item_id: loops.completed(host, item_id),
                 ),
                 open_loops_enabled=loops.enabled,
-                record_context=self.dispatch.prepare,
+                record_context=record_dispatch(self.dispatch.prepare, trace),
                 continuation=continuation,
                 screen=snapshot.full_screen_text,
                 background=(memories, *soft_hints),
             ),
             name=LOBBY_TASK,
+            round_trace=trace,
             strategy=strategy,
         )
         if unread is not None and self._can_browse():
             self._last_natural_unread = {
                 key: max(record_id, self._last_natural_unread.get(key, 0))
-                for key, record_id in self.unread_fingerprint(unread).items()
+                for key, record_id in unread_fingerprint(self, unread).items()
             }
 
     async def run_lobby_action(self, action: LobbyAction) -> None:

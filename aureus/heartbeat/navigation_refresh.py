@@ -106,6 +106,18 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
     host.set_pseudo_cli_snapshot(screen.with_request_from(current))
 
 
+def unread_fingerprint(
+    navigation: PlannerNavigation, unread: tuple[InboxConversation, ...]
+) -> dict[ConversationKey, int]:
+    """Bind routine admission to the latest allowed incoming original per window."""
+    inbox = navigation.host._platform_inbox
+    return {
+        item.key: item.last_message_id
+        for item in unread
+        if inbox and inbox.allows(item.key) and navigation.directory.includes(item.key)
+    }
+
+
 async def natural_lobby_wakeup(
     navigation: PlannerNavigation, *, unread: tuple[InboxConversation, ...] | None, patrol: bool
 ) -> None:
@@ -176,7 +188,7 @@ async def natural_lobby_wakeup(
         unread = (
             tuple(await asyncio.to_thread(inbox.store.list_unread_conversations)) if inbox else ()
         )
-    visible = navigation.unread_fingerprint(unread)
+    visible = unread_fingerprint(navigation, unread)
     inbox_due = (
         bool(visible and patrol)
         if minutes

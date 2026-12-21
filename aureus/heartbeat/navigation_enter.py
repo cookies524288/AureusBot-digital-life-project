@@ -11,6 +11,7 @@ from aureus.heartbeat.boredom_stimulation import EffectiveActivity
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.lobby_motives import current_material
 from aureus.heartbeat.native_contact import guard_native_contact
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
@@ -31,6 +32,7 @@ async def enter(
     """复核并打开选中的会话。"""
     host = navigation.host
     key = entry.entry.key
+    offered, navigation.motives.offered = navigation.motives.offered, None
     arrivals = host._bound_arrivals
 
     def allowed() -> bool:
@@ -124,8 +126,20 @@ async def enter(
         started_at=record.timestamp,
         navigation_recheck=timed,
     )
+    note = ""
+    if not timed and offered and offered.target == key:
+        generation = navigation.window_generation
+        trace.lobby_offer, note = await current_material(
+            host, target, person.id if person else None, offered
+        )
+        if generation != navigation.window_generation or navigation.current != entry.entry:
+            return
+        if not allowed() or not trace.lobby_offer:
+            navigation.rest()
+            return
     job = replace(
-        await host._reply_job((heard,), recheck=trace if timed else None),
+        await host._reply_job((heard,), recheck=trace if timed else None, initiative_note=note),
+        lobby_motives=trace.lobby_offer.kinds if trace.lobby_offer else (),
         round_trace=trace,
         target_candidates=(),
         effects=None,
@@ -140,6 +154,13 @@ async def enter(
             history=page.messages,
             image_history=job.image_history or page.messages,
         )
+    if trace.lobby_offer:
+        if (
+            job.window_generation != navigation.window_generation
+            or navigation.current != entry.entry
+        ):
+            return
+        trace.lobby_window = job.window_generation
     if not allowed() or not host._conversation.source_available(heard):
         navigation.current = None
         navigation.rest()

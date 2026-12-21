@@ -35,7 +35,6 @@ from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.events import (
     EVENT_MESSAGE,
 )
-from aureus.heartbeat.heartbeat_delivery import note_motive_delivery
 from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
 from aureus.heartbeat.heartbeat_inbox import release_after_recheck
 from aureus.heartbeat.heartbeat_lifecycle import (
@@ -49,12 +48,14 @@ from aureus.heartbeat.inbox_attention import (
     InboxSelection,
 )
 from aureus.heartbeat.inbox_projection import record_source_kind
+from aureus.heartbeat.initiative_receipts import with_contact_receipt
 from aureus.heartbeat.live import (
     RESOURCE_MEMORY,
     TOPIC_CONSOLE,
     TOPIC_RESOURCES,
     LiveEvent,
 )
+from aureus.heartbeat.lobby_motives import adopt_motive, lost_window
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.nightly_reflection import NightlyReflection
 from aureus.heartbeat.perception import (
@@ -77,7 +78,6 @@ from aureus.heartbeat.reply_outbox import (
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
     PLANNED_REPLY_EMOJI,
-    DeliveryStamp,
 )
 from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.social_observer import social_scope
@@ -150,6 +150,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     )
 
     def rest_navigation() -> None:
+        if lost_window(self, trace):
+            return
         if release_recheck:
             self._defer_record(release_recheck)
         elif thought.navigation_opened:
@@ -173,7 +175,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         ):
             plan = None
         self._navigation.motives.decided(
-            accepted=isinstance(plan, Plan),
+            accepted=isinstance(plan, Plan) or bool(trace and trace.planner_dispatched),
             waiting=isinstance(plan, Plan) and bool(plan.wait_seconds),
         )
         if isinstance(plan, Plan) and plan.navigation is not None:
@@ -390,6 +392,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             rest_navigation()
             self._record_interrupted_round(thought, failure)
             return
+    if lost_window(self, trace):
+        self._record_interrupted_round(thought, "主动联系窗口已切换，未投递。")
+        return
     target, target_key = selected.perception, _platform_key(selected)
     if not self._conversation.source_available(selected) or not self._conversation.history_current(
         thought.round_trace
@@ -608,6 +613,13 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             temporary_group_id=target.route.temporary_group_id,
         )
     contact_receipt: PartReceipt | None = None
+    chosen = outcome.plan.motive if outcome.plan else None
+    if chosen and not (
+        segments and await adopt_motive(self, trace, target, person_id, permit, chosen)
+    ):
+        rest_navigation()
+        await self._record_round_delivery_block(thought, "主动联系素材或会话已变化，未投递。")
+        return
     if permit is not None:
         if timed and timed.kind == "followup":
             metadata["timed_followup"] = True
@@ -838,27 +850,6 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             release_idle_after_receipt()
         return tail
 
-    motive = trace.lobby_motive if trace and contact_receipt is not None else None
-
-    def settle(segment: int | None, accepted: bool) -> ReceiptTail | None:
-        contact = contact_receipt(segment, accepted) if contact_receipt is not None else None
-        # A sticker can consume the D437 contact but cannot share a text motive.
-        first_text = accepted and segment is not None and not acknowledged
-        shared = motive if first_text and motive and motive.target == target_scope else None
-        reply = after_receipt(segment, accepted)
-        if contact is None and shared is None:
-            return reply
-
-        async def confirmed(stamp: DeliveryStamp) -> None:
-            if contact is not None:
-                await contact(stamp)
-            if shared is not None:
-                note_motive_delivery(self, shared, target, reply_record, stamp)
-            if reply is not None:
-                await reply(stamp)
-
-        return confirmed
-
     if metadata.get("boredom_navigation"):
         self._navigation.boredom_reply_id = reply_record.id
     self._deliver_reply(
@@ -872,7 +863,9 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             quote_mode=outcome.quote_mode,
             inbox_message_id=outcome.inbox_message_id,
             can_deliver=None if graceful_local_delivery else can_deliver,
-            on_receipt=settle,
+            on_receipt=with_contact_receipt(
+                self, target, reply_record, trace, contact_receipt, after_receipt
+            ),
             on_platform_receipt=correction_receipt,
             timing=trace.timing if trace is not None else None,
         ),

@@ -7,6 +7,7 @@ import logging
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from aureus.agenda.open_loops import OpenLoopStore
@@ -525,7 +526,11 @@ def _current_strategy(self: Heartbeat) -> ReplyStrategy:
 
 
 async def _reply_job(
-    self: Heartbeat, batch: Sequence[_Heard], *, recheck: _RoundTrace | None = None
+    self: Heartbeat,
+    batch: Sequence[_Heard],
+    *,
+    recheck: _RoundTrace | None = None,
+    initiative_note: str = "",
 ) -> _ReplyJob:
     if self._serial_organ_calls:
         self._cancel_background_images()
@@ -536,7 +541,9 @@ async def _reply_job(
     key = social_scope(target)
 
     async def build(*args: Any, **kwargs: Any) -> _ReplyJob:
-        return await self._conversation_job(*args, **kwargs, live_changes=changes, recheck=recheck)
+        return await self._conversation_job(
+            *args, **kwargs, live_changes=changes, recheck=recheck, initiative_note=initiative_note
+        )
 
     # Capture before any page, image history or per-speaker context is read.
     store = self._conversation.inbox_store
@@ -557,6 +564,8 @@ async def _reply_job(
         now=self._clock.now(),
     )
     # A callback must not observe a new window and clear a wait after losing admission.
+    if initiative_note and generation != self._navigation.window_generation:
+        return job
     if callback and subagent_callbacks.foreground_busy(self, generation):
         return job
     if target.channel in self._navigation.platforms():
@@ -592,7 +601,9 @@ async def _reply_job(
             ),
             viewport_render=self._navigation.render_page,
             viewport_navigate=self._navigation.navigate_page,
-            viewport_record_context=self._navigation.dispatch.prepare,
+            viewport_record_context=partial(self._navigation.dispatch.prepare, private_offer=True)
+            if initiative_note
+            else self._navigation.dispatch.prepare,
             focus_target_records=tuple(heard.record for heard in job.target_candidates),
         )
         self._navigation.review_page(page)
