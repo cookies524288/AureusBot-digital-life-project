@@ -176,6 +176,7 @@ class Plan:
     continuation: PlannerContinuation | None = None
     # Heartbeat records this privately, outside the action metadata (D400).
     judgment: "Judgment | None" = None
+    motive: Literal["finding", "reflection", "topic"] | None = None
 
     @property
     def quote_source(self) -> bool:

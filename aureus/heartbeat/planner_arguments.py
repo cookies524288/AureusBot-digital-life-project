@@ -71,6 +71,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
             "monologue",
             "reply_reference",
             "intent",
+            "motive",
             "reason",
             "length",
             "special_contact",

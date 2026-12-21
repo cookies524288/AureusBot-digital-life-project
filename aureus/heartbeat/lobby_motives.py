@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -17,7 +16,13 @@ from aureus.people.social_ledger import TopicThread
 from aureus.timeline import TimelineDatabase, TimelineRecord
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from aureus.heartbeat.conversation_round import _RoundTrace
+    from aureus.heartbeat.heartbeat_idle_tasks import ContactPermit
     from aureus.heartbeat.main_loop import Heartbeat
+    from aureus.heartbeat.pseudo_cli_context import DispatchStatus, PrepareContext
+    from aureus.organs import OrganRequest
 
 
 @dataclass(frozen=True)
@@ -28,6 +33,21 @@ class LobbyMotive:
     finding_id: int | None = None
     reflection_id: int | None = None
     followup_threads: tuple[TopicThread, ...] = field(default=(), repr=False)
+
+    def selected(self, kind: str) -> LobbyMotive | None:
+        """Narrow a combined offer to the single source chosen with a text reply."""
+        if kind == "finding" and self.finding_id is not None:
+            return LobbyMotive(self.target, finding_id=self.finding_id)
+        if kind == "reflection" and self.reflection_id is not None:
+            return LobbyMotive(self.target, reflection_id=self.reflection_id)
+        if kind == "topic" and self.followup_threads:
+            return LobbyMotive(self.target, followup_threads=self.followup_threads)
+        return None
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """Only these categories may be named on the private reply tool."""
+        return tuple(kind for kind in ("finding", "reflection", "topic") if self.selected(kind))
 
     def hint(self) -> str:
         """Show the permitted route and categories, never the material itself."""
@@ -52,37 +72,150 @@ async def eligible_motive(
     deadline: Callable[[datetime, datetime], None] | None = None,
 ) -> LobbyMotive | None:
     """Apply contact gates before opening private sources for this destination."""
+    item, _ = await _sources(
+        host, target, person_id, after_finding=after_finding, deadline=deadline
+    )
+    return item
+
+
+async def current_material(
+    host: Heartbeat, target: Perception, person_id: int | None, offered: LobbyMotive
+) -> tuple[LobbyMotive | None, str]:
+    """Revalidate only the identities which the lobby actually offered."""
+    return await _sources(
+        host, target, person_id, after_finding=(offered.finding_id or 1) - 1, offered=offered
+    )
+
+
+async def _sources(
+    host: Heartbeat,
+    target: Perception,
+    person_id: int | None,
+    *,
+    after_finding: int,
+    offered: LobbyMotive | None = None,
+    deadline: Callable[[datetime, datetime], None] | None = None,
+) -> tuple[LobbyMotive | None, str]:
     from aureus.heartbeat.heartbeat_idle_tasks import _reflection_to_share, authorize_contact
+    from aureus.heartbeat.navigation_enter import WEB_KEY
     from aureus.heartbeat.social_observer import social_scope
 
     key = social_scope(target)
     if (
-        key.kind == "group"
+        not host._config.unified_lobby_wakeup_enabled
+        or (offered and offered.target != key)
+        or key.platform not in host._navigation.platforms()
+        or (key.kind == "local" and key != WEB_KEY)
+        or key.kind == "group"
         or not host._navigation.directory.includes(key)
         or not host._navigation._can_browse(key.platform)
         or host._reply_outbox.has_pending(target)
     ):
-        return None
+        return None, ""
     permit = await authorize_contact(host, target, person_id, deadline=deadline)
     if permit is None:
-        return None
+        return None, ""
     now = host._clock.now()
     finding = reflection = None
     if target.trust is TrustLevel.VERIFIED_USER:
-        if host._initiative.config.share_findings_independently:
+        if host._initiative.config.share_findings_independently and (
+            not offered or offered.finding_id
+        ):
             finding = await asyncio.to_thread(
                 host._exploration.finding_to_share, now, after_id=after_finding
             )
-        reflection = await _reflection_to_share(host, now)
+        if not offered or offered.reflection_id:
+            reflection = await _reflection_to_share(host, now)
     threads = ()
-    if person_id is not None and host._affinity is not None and host._social_ledger is not None:
+    if (
+        (not offered or offered.followup_threads)
+        and person_id is not None
+        and host._affinity is not None
+        and host._social_ledger is not None
+    ):
         affinity = await asyncio.to_thread(host._affinity.current, person_id)
         threads = await host._proactive.urgent_threads(now, person_id, target, affinity)
+    note = []
+    if offered:
+        if finding and finding.id != offered.finding_id:
+            finding = None
+        if reflection and reflection.id != offered.reflection_id:
+            reflection = None
+        threads = tuple(t for t in offered.followup_threads if t in threads)
+        if finding:
+            note.append(f"探索收获（finding）\n{finding.text}")
+        if reflection:
+            note.append(f"近期反思（reflection）\n{reflection.content}")
+        for thread in threads:
+            note.append(f"临期待续话题（topic）\n{thread.topic}")
     if not (finding or reflection or threads) or not permit.current():
-        return None
-    return LobbyMotive(
+        return None, ""
+    item = LobbyMotive(
         key, finding.id if finding else None, reflection.id if reflection else None, threads
     )
+    if note:
+        note.insert(
+            0, "【本次私聊的可选素材】仅作为参考。实际采用时在文字回复中选一项，也可以不说。"
+        )
+    return item, "\n".join(note)
+
+
+def record_dispatch(prepare: PrepareContext, trace: _RoundTrace) -> PrepareContext:
+    """Count sent failures even when the window no longer has a visible preview."""
+
+    def attach(request: OrganRequest) -> Callable[[DispatchStatus], None]:
+        publish = prepare(request)
+
+        def dispatched(status: DispatchStatus) -> None:
+            trace.planner_dispatched = True
+            if publish is not None:
+                publish(status)
+
+        return dispatched
+
+    return attach
+
+
+def lost_window(host: Heartbeat, trace: _RoundTrace | None) -> bool:
+    """A different turn owns even the same private address after reacquisition."""
+    navigation = host._navigation
+    return bool(
+        trace
+        and trace.lobby_offer
+        and (
+            navigation.window_generation != trace.lobby_window
+            or not navigation.current
+            or navigation.current.key != trace.lobby_offer.target
+        )
+    )
+
+
+async def adopt_motive(
+    host: Heartbeat,
+    trace: _RoundTrace | None,
+    target: Perception,
+    person_id: int | None,
+    permit: ContactPermit | None,
+    chosen: str,
+) -> bool:
+    """Bind an exact still-eligible source to the private text receipt."""
+    if not trace or not trace.lobby_offer or not permit:
+        return False
+    selected = trace.lobby_offer.selected(chosen)
+    if not selected:
+        return False
+    current, _ = await current_material(host, target, person_id, selected)
+    if (
+        current != selected
+        or not permit.current()
+        or lost_window(host, trace)
+        or host._pending
+        or host._unanswered
+        or host._priority_inbox_pending
+    ):
+        return False
+    trace.lobby_motive = current
+    return True
 
 
 class MotiveReview:
