@@ -30,4 +30,4 @@ Changing caption policy, collecting new images, scheduling priorities, disabling
 
 ## Acceptance Review
 
-Pending.
+D77 passed for 3bc6615d at d25768fd3. Reviewed SQLite endpoint eligibility, same-batch singleton, absence of archive tables, vector-disabled exact recall, direct vision, and the private and withdrawn controls. The foreground probe runs off-loop at most once per relevant batch. No original assertion was relaxed.
