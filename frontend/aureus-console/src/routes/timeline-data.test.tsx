@@ -7,7 +7,7 @@ import { logout, refreshAuth } from '../lib/auth';
 import { accessRevoked, eventName, mergeTimelinePages, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
-import { callModelName, latestRound, readLiveRound, RoundFlow } from './overview';
+import { callModelName, latestRound, readLiveRound, RoundFlow, visiblePlanActions } from './overview';
 import { plannerAction, TimelineItem } from './timeline-item';
 
 function record(id: number, eventType = 'message', extra: Partial<TimelineRecord> = {}): TimelineRecord {
@@ -392,6 +392,86 @@ describe('时间线真实接口与显示合同', () => {
     const oldRound = renderToStaticMarkup(<RoundFlow records={records} live={null} />);
     expect(oldRound).not.toContain('<strong>内心独白</strong>');
     expect(oldRound).toContain('规划中断：合成原因');
+  });
+
+  test('调用详情卡片去掉已落定动作前重复的裸请求行', () => {
+    const plan = record(11, 'reply_reference', {
+      round_id: 10,
+      content: '建议不回复',
+      metadata: {
+        actions: [
+          { action: 'scroll_page', status: 'requested' },
+          { action: 'scroll_page', status: 'completed', reason: '已返回会话目录或验证结果' },
+          { action: 'read_tool_result', status: 'requested' },
+          { action: 'read_tool_result', status: 'completed', reason: '已查询，结果已交给规划器' },
+          { action: 'stop', status: 'requested' },
+          { action: 'stop', status: 'completed', reason: '选择结束规划，不发言' },
+        ],
+      },
+    });
+    const html = renderToStaticMarkup(<RoundFlow records={[record(10), plan]} live={null} />);
+    expect(html).toContain('<p>scroll_page：已返回会话目录或验证结果</p>');
+    expect(html).toContain('<p>read_tool_result：已查询，结果已交给规划器</p>');
+    expect(html).toContain('<p>结束规划：选择结束规划，不发言</p>');
+    expect(html).not.toContain('<p>scroll_page</p>');
+    expect(html).not.toContain('<p>read_tool_result</p>');
+    expect(html).not.toContain('<p>结束规划</p>');
+
+    const noReason = record(12, 'reply_reference', {
+      round_id: 10,
+      content: '建议不回复',
+      metadata: {
+        actions: [
+          { action: 'qq_poke', status: 'requested' },
+          { action: 'qq_poke', status: 'completed' },
+        ],
+      },
+    });
+    const noReasonHtml = renderToStaticMarkup(<RoundFlow records={[record(10), noReason]} live={null} />);
+    expect(noReasonHtml.match(/<p>戳一戳<\/p>/g)).toHaveLength(1);
+
+    const terminal = record(13, 'planning_interrupted', {
+      round_id: 10,
+      content: '规划中断',
+      metadata: {
+        actions: [
+          { action: 'query_memory', status: 'requested' },
+          { action: 'query_memory', status: 'failed', reason: '查询失败' },
+          { action: 'query_memory', status: 'requested' },
+          { action: 'query_memory', status: 'cancelled' },
+        ],
+      },
+    });
+    const terminalHtml = renderToStaticMarkup(<RoundFlow records={[record(10), terminal]} live={null} />);
+    expect(terminalHtml).toContain('<p>查询记忆 · 失败：查询失败</p>');
+    expect(terminalHtml).toContain('<p>查询记忆 · 已取消</p>');
+    expect(terminalHtml).not.toContain('<p>查询记忆</p>');
+  });
+
+  test('visiblePlanActions 保留重复执行的结果及有意义的请求行', () => {
+    expect(visiblePlanActions([
+      { action: 'query_memory', status: 'requested' },
+      { action: 'query_memory', status: 'completed', reason: '第一次' },
+      { action: 'query_memory', status: 'requested' },
+      { action: 'query_memory', status: 'completed', reason: '第二次' },
+    ])).toEqual([
+      { action: 'query_memory', status: 'completed', reason: '第一次' },
+      { action: 'query_memory', status: 'completed', reason: '第二次' },
+    ]);
+
+    expect(visiblePlanActions([
+      { action: 'reply', status: 'requested', reason: '上一轮已冷处理同一对象，本轮采用正常回复。' },
+      { action: 'review', status: 'requested', reason: '重新判断是否需要回复' },
+      { action: 'unknown_tool', status: 'requested' },
+      { action: 'planner', status: 'rejected', reason: '工具请求无效或不止一个，未执行' },
+      { action: 'query_memory', status: 'requested' },
+    ])).toEqual([
+      { action: 'reply', status: 'requested', reason: '上一轮已冷处理同一对象，本轮采用正常回复。' },
+      { action: 'review', status: 'requested', reason: '重新判断是否需要回复' },
+      { action: 'unknown_tool', status: 'requested' },
+      { action: 'planner', status: 'rejected', reason: '工具请求无效或不止一个，未执行' },
+      { action: 'query_memory', status: 'requested' },
+    ]);
   });
 
   test('实时详情轮询只受自己的五秒上限限制，离页可取消', async () => {

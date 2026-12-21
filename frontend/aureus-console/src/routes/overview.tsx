@@ -170,6 +170,21 @@ function BackgroundImages({ trace }: { trace: BackgroundTrace | undefined }) {
   </section>;
 }
 
+const settledActionStatuses = new Set(['completed', 'failed', 'rejected', 'not_run', 'cancelled', 'succeeded', 'success']);
+
+/** Drop a bare `requested` action when the immediately following entry settles the same action. */
+export function visiblePlanActions(actions: Record<string, unknown>[]): Record<string, unknown>[] {
+  return actions.filter((action, index) => {
+    if (String(action.status ?? '') !== 'requested') return true;
+    const reason = typeof action.reason === 'string' ? action.reason.trim() : '';
+    if (reason) return true;
+    const next = actions[index + 1];
+    if (!next) return true;
+    return String(next.action ?? '') !== String(action.action ?? '')
+      || !settledActionStatuses.has(String(next.status ?? ''));
+  });
+}
+
 export function RoundFlow({ records, live, idle, replyMonologues }: {
   records: TimelineRecord[]; live: LiveRound | null; idle?: ReactNode; replyMonologues?: ReplyMonologue[];
 }) {
@@ -205,7 +220,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
   const planningContent = [
     ...(!separateJudge ? judgmentsContent : []),
     ...planningOutcomes.map(record => <p key={record.id}>{record.content}</p>),
-    ...plans.flatMap(record => objectEntries(record.metadata.actions).map((action, index) => {
+    ...plans.flatMap(record => visiblePlanActions(objectEntries(record.metadata.actions)).map((action, index) => {
       const status = String(action.status);
       const state = ['failed', 'rejected', 'not_run', 'cancelled'].includes(status) ? ` · ${callStatus(status)}` : '';
       return <p key={`${record.id}-${index}`}>{plannerAction(String(action.action))}{state}
