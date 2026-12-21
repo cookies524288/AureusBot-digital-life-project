@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Diagnose missing QQ images, folded cards and static GIFs | [Media handling](behavior.md#incoming-messages-and-delivery) · [Forward reads](behavior.md#planner-tools) · [D480](../tasks/qq-media-regressions.md) | `image_reference`, `image_file_id`, `_ImageStream`, `verify_static_image`, `prepare_vision_image`, `with_image_placeholders`, `ImageDescriptionWorker.start`, `read_merged_forward`, `normalize_animated_for_qq` |
 | Check wait and reminder decisions | [Rechecks](behavior.md#incoming-messages-and-delivery) · [Inbox](../../aureus/heartbeat/heartbeat_inbox.py) | `release_after_recheck`, `recheck_window_generation`, `is_timed_recheck` |
 | Compare foreground work and callbacks | [Priority](behavior.md#incoming-messages-and-delivery) · [Callbacks](../../aureus/heartbeat/subagent_callbacks.py) | `_resident_precedes`, `foreground_busy`, `window_generation` |
 | Verify curiosity eligibility and completion | [Regulation](behavior.md#behavioral-regulation) · [Open loops](../../aureus/agenda/open_loops.py) | `OpenLoop.explorable`, `current_curiosity`, `settle_exploration`, `oldest_unshared` |

@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| QQ media, mixed routes and animation | D480 | [QQ media regressions](tasks/qq-media-regressions.md) |
 | Typo long-sentence skip and recall resend delay | D479 | [Typo generator](../aureus/heartbeat/typo_generator.py) · [Delivery](../aureus/heartbeat/heartbeat_delivery.py) |
 | DQ38 · Early lobby review for real motives | D478 | [R77](tasks/R77.md) |
 | DQ37 · Explicit reminders under fatigue | D477 | [R71](tasks/R71.md) |
@@ -464,3 +465,9 @@ Unshared exploration findings, eligible private reflection and expiring unfinish
 ### D479 · Skip typo correction on long segments and delay post-recall resend (2026-12-20)
 
 Refine D299 and supersede D397's immediate post-recall resend rule. When a QQ text segment's total length exceeds `chinese_typo.correction_max_text_chars` (default `25`; `0` disables the cap), typo generation may still introduce a typo, but correction is skipped (`mode="none"`, `correction=""`, `defer=False`) so long replies leave typos uncorrected. After a typo recall succeeds, wait `delay * chinese_typo.recall_resend_delay_multiplier` (default `1.0`, matching the pre-recall delay for ~2x total delay; `0.0` resends immediately) before resending `plan.original`, rechecking `can_deliver` and `ACTION_REPLY_TO_USER` permission both when scheduling and when firing. See [typo_generator.py](../aureus/heartbeat/typo_generator.py) and [heartbeat_delivery.py](../aureus/heartbeat/heartbeat_delivery.py).
+
+### D480 · Preserve model preferences and media visibility in QQ chat (2026-12-21)
+
+Keep D59 ordering for mixed Planner and Replyer bindings, including energy-based selection and fallback. The maintainer chose to preserve the configured route order. Only the active vision-capable route receives image bytes. A text route can use existing descriptions or picture markers. Do not add a model call or wait for background recognition. Keep D366 scheduling and order background work by submission because timeline and inbox IDs overlap.
+
+For D428, ordinary static images can reach thumbnail preparation up to 8 MiB and 16 million pixels. Keep sticker and GIF recognition limits separate. For D452, preserve opaque resource IDs for explicit reads and exclude quoted images from automatic recognition. For D331, preserve motion within the QQ size limit and reject a conversion that loses animation. See [QQ media regressions](tasks/qq-media-regressions.md).
