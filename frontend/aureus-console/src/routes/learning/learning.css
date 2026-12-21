@@ -24,6 +24,21 @@
 
 .learning-browser-main { min-width: 0; }
 
+.learning-cluster-filters .ui-search-field { flex: 1 1 10rem; min-width: 0; }
+.learning-clusters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: var(--layout-card-gap);
+}
+.learning-clusters > * { min-width: 0; }
+.learning-clusters .learning-scope-list { grid-auto-rows: max-content; max-height: clamp(14rem, 100dvh - 30rem, 40rem); }
+.learning-clusters .learning-scope-heading > span, .learning-clusters .ui-btn { flex: none; }
+.learning-clusters .learning-scope-item { min-height: var(--ui-touch); overflow-wrap: anywhere; }
+.learning-clusters .learning-scope-item:focus-visible { outline-offset: -2px; }
+.learning-clusters .learning-entry { padding-inline: 0; }
+.learning-clusters .learning-entry .ui-stack { min-width: 0; }
+
 .learning-scope-panel { --shadow-card: var(--shadow-paper-card); position: sticky; top: var(--layout-page-y); min-width: 0; }
 .learning-scope-heading {
   display: flex;
@@ -152,6 +167,8 @@
 
 @media (max-width: 820px) {
   .learning-browser-layout { grid-template-columns: minmax(0, 1fr); }
+  .learning-clusters { grid-template-columns: minmax(0, 1fr); }
+  .learning-clusters .learning-scope-list { max-height: 8.5rem; }
   .learning-scope-panel { position: static; padding-block: var(--space-xs); }
   .learning-scope-list { max-height: 14rem; }
   .learning-scope-empty { padding: var(--space-2xs) 0; }

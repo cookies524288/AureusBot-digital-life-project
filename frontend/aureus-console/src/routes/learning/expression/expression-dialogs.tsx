@@ -1,7 +1,7 @@
-import { Button, Dialog, FilePicker, FormRow, Input, NoticeSurface, Select, Stack, Textarea } from '../../../ui'
+import { Button, Dialog, FilePicker, FormRow, NoticeSurface, Select, Stack, Textarea } from '../../../ui'
 import type { Expression } from './expression-api'
 import { chatLabel, expressionDate, legacyMatchedOption } from './expression-data'
-import { useClusterGrant, useExpressionDetail, useExpressionEditor, useLegacyImport, usePackageImport, useSelectedImport } from './expression-dialog-data'
+import { useExpressionDetail, useExpressionEditor, useLegacyImport, usePackageImport, useSelectedImport } from './expression-dialog-data'
 
 export function ExpressionError({ error }: { error: Error | null }) {
   return error && error.name !== 'AbortError' ? <NoticeSurface tone="danger">{error.message}</NoticeSurface> : null
@@ -118,30 +118,6 @@ export function SelectedImportDialog({ chatId, close }: { chatId?: string; close
       </FormRow>
       <ExpressionError error={model.write.error} />
       {receipt && <NoticeSurface tone="ok">已导入 {receipt.imported_count} 条，跳过 {receipt.skipped_count} 条，失败 {receipt.failed_count} 条。</NoticeSurface>}
-    </Stack>
-  </Dialog>
-}
-
-export function ClusterGrantDialog({ entry, close }: { entry: Expression; close: () => void }) {
-  const model = useClusterGrant(entry)
-  const grant = model.grant.data
-  return <Dialog open title="表达方式簇展示授权" dismissible={!model.save.isPending} onOpenChange={close} actions={<>
-    <Button disabled={model.save.isPending} onClick={close}>关闭</Button>
-    {grant?.granted && <Button loading={model.save.isPending} disabled={!model.password || model.grant.isFetching}
-      onClick={() => model.save.mutate(null)}>撤回展示授权</Button>}
-    {grant?.version && !grant.granted && <Button variant="primary" loading={model.save.isPending} disabled={!model.password || model.grant.isFetching}
-      onClick={() => { if (grant.version) model.save.mutate(grant.version) }}>确认展示授权</Button>}
-  </>}>
-    <Stack>
-      <p>{entry.situation} · {entry.style}</p>
-      <p>授权仅控制详情展示，不影响回复。每簇随机选一条可用表达。</p>
-      {model.grant.isPending && <NoticeSurface>正在读取展示授权…</NoticeSurface>}
-      {grant?.enabled === false && <NoticeSurface>当前未接入表达方式簇展示授权。</NoticeSurface>}
-      {grant?.enabled && <NoticeSurface>{grant.granted ? '已允许在表达方式簇中展示。'
-        : grant.version ? '当前未授权展示。' : '当前表达无法授权展示。'}</NoticeSurface>}
-      {(grant?.version || grant?.granted) && <FormRow label="控制台密码"><Input type="password" autoComplete="current-password"
-        disabled={model.save.isPending} value={model.password} onChange={event => model.setPassword(event.target.value)} /></FormRow>}
-      <ExpressionError error={model.grant.error || model.save.error} />
     </Stack>
   </Dialog>
 }

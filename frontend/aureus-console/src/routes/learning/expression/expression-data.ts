@@ -14,7 +14,7 @@ const prefix = 'expression'
 const filterName = { page: `${prefix}Page`, size: `${prefix}Size`, search: `${prefix}Search`, scope: `${prefix}Scope`, sort: `${prefix}Sort` } as const
 export type ExpressionView = 'list' | 'quality' | 'clusters'
 export type ExpressionDialog = { kind: 'create' | 'legacy' | 'package' | 'selected-import' }
-  | { kind: 'edit'; id: number } | { kind: 'grant'; expression: Expression } | { kind: 'delete'; ids: number[] }
+  | { kind: 'edit'; id: number } | { kind: 'delete'; ids: number[] }
 
 export function readFilters(params: URLSearchParams): Filters {
   const page = Number(params.get(filterName.page))

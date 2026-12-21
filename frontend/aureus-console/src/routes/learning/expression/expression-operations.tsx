@@ -1,5 +1,5 @@
 import { ApiError } from '../../../lib/api'
-import { Badge, Button, Card, Dialog, EmptyState, Field, Grid, IconButton, Inline, Input, NoticeSurface, Pager, Progress, SearchField, Select, Stack } from '../../../ui'
+import { Badge, Button, Card, Dialog, EmptyState, Field, IconButton, Inline, Input, NoticeSurface, Pager, Progress, ScrollEdge, SearchField, Select, Stack } from '../../../ui'
 import { clusterSize, memberSize, qualityPageSize, type QualityAction } from './expression-api'
 import { expressionDate } from './expression-data'
 import { ExpressionError } from './expression-dialogs'
@@ -69,6 +69,72 @@ const buildStates = { disabled: '构建已停用', unconfigured: '未配置向�
   pending: '等待补建', running: '正在补建', completed: '补建已完成' }
 const bytesPerMiB = 1024 * 1024
 
+export function ExpressionClusters({ openExpression }: { openExpression: (id: number) => void }) {
+  const model = useExpressionClusters()
+  const { active, listing, member, move } = model
+  const members = member.isSuccess ? member.data : undefined
+  const stale = member.error instanceof ApiError && member.error.status === 404
+  return <Stack>
+    <Card><Stack gap="sm">
+      <Inline justify="between">
+        <h2>表达方式簇</h2>
+        <Inline gap="sm">
+          <ExpressionVectors />
+          <IconButton icon="refresh" label="刷新表达方式簇" disabled={model.typing} loading={model.clusters.isFetching || member.isFetching}
+            onClick={() => { void model.clusters.refetch(); if (active) void member.refetch() }} />
+        </Inline>
+      </Inline>
+      <Inline gap="sm" className="learning-cluster-filters">
+        <SearchField aria-label="搜索表达方式簇" placeholder="搜索情景或说法" value={model.search} maxLength={200}
+          onChange={event => move('expressionClusterSearch', event.target.value)} />
+        <label className="learning-check"><Input type="checkbox" checked={model.multiOnly}
+          onChange={event => move('expressionClusterMulti', event.currentTarget.checked ? 'true' : '')} />仅看多条</label>
+      </Inline>
+      {(model.typing || model.clusters.isPending) && <NoticeSurface>正在读取表达方式簇…</NoticeSurface>}
+      {!model.typing && <ExpressionError error={model.clusters.error} />}
+      {listing && !listing.total_clusters && (listing.index_exists
+        ? <EmptyState title="没有匹配的表达方式簇" description="试试其他关键词，或取消“仅看多条”。" />
+        : <EmptyState title="暂无可用表达" description="在表达列表中新增或启用表达后，这里会按情景自动分组。" />)}
+    </Stack></Card>
+    {listing && active && <div className="learning-clusters">
+      <Card><Stack gap="sm">
+        <div className="learning-scope-heading">
+          <strong>使用情景</strong>
+          <span role="status">{listing.total_clusters} 个簇 · {listing.sample_count} 条表达</span>
+        </div>
+        <ScrollEdge><nav className="learning-scope-list" aria-label="表达方式簇列表" key={model.page}>
+          {listing.clusters.map(cluster => <button key={clusterKey(cluster)} type="button" className="learning-scope-item"
+            aria-current={model.activeKey === clusterKey(cluster) ? 'true' : undefined}
+            onClick={() => move('expressionClusterSelection', clusterKey(cluster))}>
+            <span>{cluster.situation}</span><span className="learning-scope-count">{cluster.size} 条</span>
+          </button>)}
+        </nav></ScrollEdge>
+        {listing.total_clusters > clusterSize && <Pager page={model.page} totalPages={pages(listing.total_clusters, clusterSize)}
+          jumpLabel="表达方式簇跳页" onPageChange={page => move('expressionClusterPage', String(page))} />}
+      </Stack></Card>
+      <Card><Stack gap="sm">
+        <div className="learning-scope-heading"><h3>{active.situation}</h3><span>{active.size} 条说法</span></div>
+        {member.isPending && <NoticeSurface>正在读取簇成员…</NoticeSurface>}
+        {stale ? <NoticeSurface>所选情景已变更，请刷新表达方式簇。</NoticeSurface> : <ExpressionError error={member.error} />}
+        {members && <ul className="learning-list" aria-label="簇内表达">
+          {members.data.map(item => <li key={item.id} className="learning-entry">
+            <Inline justify="between" wrap={false}>
+              <Stack gap="xs">
+                <strong>{item.style}</strong>
+                {item.situation !== active.situation && <p className="learning-entry-body">{item.situation}</p>}
+                <p className="learning-entry-meta">{item.chat_name || '全局共享'}</p>
+              </Stack>
+              <Button size="sm" aria-label={`查看表达 ${item.id}`} onClick={() => openExpression(item.id)}>查看表达</Button>
+            </Inline>
+          </li>)}
+        </ul>}
+        {members && members.total_members > memberSize && <Pager page={model.memberPage} totalPages={pages(members.total_members, memberSize)}
+          jumpLabel="簇成员跳页" onPageChange={page => move('expressionMemberPage', String(page))} />}
+      </Stack></Card>
+    </div>}
+  </Stack>
+}
+
 function ExpressionVectors() {
   const model = useExpressionVectors()
   const spaces = model.spaces.data
@@ -101,52 +167,4 @@ function ExpressionVectors() {
       </Stack>
     </Dialog>
   </>
-}
-
-export function ExpressionClusters({ openExpression }: { openExpression: (id: number) => void }) {
-  const model = useExpressionClusters()
-  const listing = model.clusters.data
-  const members = model.member.data
-  const active = model.active
-  return <Stack>
-    <Card><Stack>
-      <Inline justify="between"><h2>表达方式簇</h2><Inline>
-        <ExpressionVectors />
-        <IconButton icon="refresh" label="刷新表达方式簇" loading={model.clusters.isFetching || model.member.isFetching}
-          onClick={() => { void model.clusters.refetch(); if (active) void model.member.refetch() }} />
-      </Inline></Inline>
-      <p>按使用情景分簇。有可用向量时也会识别相近情景；没有向量时按规范化后的情景文字分组。开启按簇召回后，每个命中的簇随机选一条可用表达。这里只展示逐条授权的成员。</p>
-      {listing && <p>表达 {listing.sample_count} 条 · 表达方式簇 {listing.total_clusters} 个
-        {listing.embedding_model ? ` · ${listing.embedding_model}` : ''}
-        {listing.embedding_dimension ? ` · ${listing.embedding_dimension} 维` : ''}</p>}
-      <SearchField aria-label="搜索表达方式簇" placeholder="搜索表达方式簇" value={model.search} maxLength={200}
-        onChange={event => model.move('expressionClusterSearch', event.target.value)} />
-      {model.clusters.isPending && <NoticeSurface>正在读取表达方式簇…</NoticeSurface>}
-      <ExpressionError error={model.clusters.error} />
-      {listing && !listing.clusters.length && <EmptyState title={listing.index_exists ? '没有匹配的表达方式簇' : '暂无获准展示的表达方式簇'} />}
-      {!!listing?.clusters.length && <Grid columns={3}>
-        {listing.clusters.map(cluster => <Button key={clusterKey(cluster)} aria-pressed={model.activeKey === clusterKey(cluster)}
-          onClick={() => model.move('expressionClusterSelection', clusterKey(cluster))}>
-          表达方式簇 {cluster.cluster_id} · {cluster.size} 条 · {cluster.embedding_profile_marker.slice(0, 12)}
-        </Button>)}
-      </Grid>}
-      {listing && <Pager page={model.page} totalPages={pages(listing.total_clusters, clusterSize)} jumpLabel="表达方式簇跳页"
-        onPageChange={page => model.move('expressionClusterPage', String(page))} />}
-    </Stack></Card>
-    {active && <Card><Stack>
-      <h3>表达方式簇 {active.cluster_id} 成员</h3>
-      {model.member.isPending && <NoticeSurface>正在读取簇成员…</NoticeSurface>}
-      {model.member.error instanceof ApiError && model.member.error.status === 404 && <p>已选表达方式簇已失效，请刷新后重新选择。</p>}
-      <ExpressionError error={model.member.error} />
-      {members?.data.length === 0 && <EmptyState title="暂无成员" />}
-      {members?.data.map(member => <Card key={member.id}><Stack gap="xs">
-        <Inline justify="between"><strong>#{member.id} · {member.situation}</strong>
-          <Button size="sm" aria-label={`查看表达 ${member.id}`} onClick={() => openExpression(member.id)}>查看表达</Button>
-        </Inline>
-        <p>{member.style}</p><p>{member.chat_name || '全局共享'} · {member.count} 次</p>
-      </Stack></Card>)}
-      {members && <Pager page={model.memberPage} totalPages={pages(members.total_members, memberSize)} jumpLabel="簇成员跳页"
-        onPageChange={page => model.move('expressionMemberPage', String(page))} />}
-    </Stack></Card>}
-  </Stack>
 }

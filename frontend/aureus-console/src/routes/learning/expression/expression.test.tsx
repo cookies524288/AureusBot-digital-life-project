@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { createExpression, editExpression, expressionKey, getMembers, getQuality, importLegacy, listExpressions, previewLegacy,
-  previewQuality, saveGrant, saveQuality, type LegacyGroup } from './expression-api'
+import { createExpression, editExpression, expressionKey, getClusters, getMembers, getQuality, importLegacy, listExpressions, previewLegacy,
+  previewQuality, saveQuality, type LegacyGroup } from './expression-api'
 import { expressionPageCorrection, legacyDefaults, legacyMappings, parseSelectedPackage, readFilters, validateExpression } from './expression-data'
 import { ExpressionDetail } from './expression-dialogs'
 
@@ -76,22 +76,30 @@ test('旧库预览保留 multipart 边界，确认沿用预览标记和来源映
   expect(parseSelectedPackage('{"expressions":[{"style":"唔"}]}')).toEqual([{ style: '唔' }])
 })
 
-test('质检双阶段确认和表达展示授权传递各自的版本', async () => {
+test('质检双阶段确认传递预览版本', async () => {
   const request = mockApi({ success: true, version: 'v1' })
   await getQuality({ page: 2, source: '群 A', status: 'rejected', start: '', end: '' }, new AbortController().signal)
   await previewQuality(2, 'rescued')
   await saveQuality(2, 'rescued', 'v1')
-  await saveGrant('selected', 'v2', 'synthetic')
-  await getMembers({ cluster_id: 7, embedding_profile_marker: 'marker', size: 2, members: [] }, 2, new AbortController().signal)
   expect(request.mock.calls.map(([url]) => url)).toEqual([
     '/api/resources/learning/quality?offset=20&limit=20&scope=%E7%BE%A4+A&status=rejected',
     '/api/resources/learning/quality/2', '/api/resources/learning/quality/2',
-    '/api/resources/learning/clusters/grants', '/api/webui/expression/clusters/7/members?profile_marker=marker&offset=100&limit=100',
   ])
   expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual({ action: 'rescued' })
   expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual({ action: 'rescued', version: 'v1' })
-  expect(request.mock.calls[3][1]?.method).toBe('PUT')
-  expect(JSON.parse(String(request.mock.calls[3][1]?.body))).toEqual({ entry_key: 'selected', version: 'v2', password: 'synthetic' })
+})
+
+test('expression clusters default to the full list and keep member markers out of search', async () => {
+  const request = mockApi({ success: true })
+  const signal = new AbortController().signal
+  await getClusters('', false, 1, signal)
+  await getClusters('A B', true, 2, signal)
+  await getMembers({ cluster_id: 7, situation: '道别', embedding_profile_marker: 'marker', size: 2, members: [] }, 2, signal)
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    '/api/webui/expression/clusters?offset=0&limit=50',
+    '/api/webui/expression/clusters?search=A+B&multi_only=true&offset=50&limit=50',
+    '/api/webui/expression/clusters/7/members?profile_marker=marker&offset=100&limit=100',
+  ])
 })
 
 test('聚类成员通过统一编辑弹窗展示原表达和不可编辑的来源', () => {

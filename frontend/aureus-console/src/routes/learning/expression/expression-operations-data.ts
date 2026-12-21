@@ -1,9 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { useLearningSearchParams } from '../learning-search'
-import { deleteSpace, expressionKey, getBuildProgress, getClusters, getMembers, getQuality, getSpaces,
-  previewQuality, saveQuality, type Cluster, type QualityAction, type QualityFilters } from './expression-api'
+import { clusterSize, deleteSpace, expressionKey, getBuildProgress, getClusters, getMembers, getQuality, getSpaces,
+  memberSize, previewQuality, saveQuality, type Cluster, type QualityAction, type QualityFilters } from './expression-api'
 import { useExpressionRefresh } from './expression-data'
 
 const qualityNames = { source: 'expressionQualitySource', status: 'expressionQualityStatus', start: 'expressionQualityStart', end: 'expressionQualityEnd', page: 'expressionQualityPage' } as const
@@ -35,26 +35,52 @@ export function useExpressionQuality() {
 }
 
 export const clusterKey = (item: Cluster) => `${item.embedding_profile_marker}:${item.cluster_id}`
+const clusterSearchDelayMs = 300
+
 export function useExpressionClusters() {
   const [params, update] = useLearningSearchParams()
-  const search = params.get('expressionClusterSearch') ?? ''
+  const search = (params.get('expressionClusterSearch') ?? '').slice(0, 200)
+  const [settledSearch, setSettledSearch] = useState(search)
+  const typing = search !== settledSearch
+  useEffect(() => {
+    if (!typing) return
+    const timer = window.setTimeout(() => setSettledSearch(search), clusterSearchDelayMs)
+    return () => window.clearTimeout(timer)
+  }, [search, typing])
+  const multiOnly = params.get('expressionClusterMulti') === 'true'
   const selection = params.get('expressionClusterSelection') ?? ''
   const page = readExpressionPage(params.get('expressionClusterPage'))
-  const memberPage = readExpressionPage(params.get('expressionMemberPage'))
-  const clusters = useQuery({ queryKey: [...expressionKey, 'clusters', search, page], queryFn: ({ signal }) => getClusters(search, page, signal) })
-  const active = clusters.data?.clusters.find(cluster => clusterKey(cluster) === selection) ?? clusters.data?.clusters[0]
+  const clusters = useQuery({ queryKey: [...expressionKey, 'clusters', search, multiOnly, page],
+    enabled: !typing,
+    queryFn: ({ signal }) => getClusters(search, multiOnly, page, signal),
+  })
+  const listing = !typing && clusters.isSuccess ? clusters.data : undefined
+  const active = listing?.clusters.find(cluster => clusterKey(cluster) === selection) ?? listing?.clusters[0]
   const activeKey = active ? clusterKey(active) : ''
+  const memberPage = active && selection === activeKey
+    ? Math.min(readExpressionPage(params.get('expressionMemberPage')), Math.ceil(active.size / memberSize)) : 1
+  const lastPage = listing && Math.max(1, Math.ceil(listing.total_clusters / clusterSize))
+  useEffect(() => {
+    if (!lastPage || page <= lastPage || clusters.isFetching) return
+    update(next => {
+      next.set('expressionClusterPage', String(lastPage))
+      next.delete('expressionClusterSelection')
+      next.delete('expressionMemberPage')
+    }, true)
+  }, [page, lastPage, clusters.isFetching, update])
   const member = useQuery({ queryKey: [...expressionKey, 'members', activeKey, memberPage], queryFn: ({ signal }) => getMembers(active!, memberPage, signal), enabled: !!active })
   const move = (key: string, value: string) => update(next => {
     if (value) next.set(key, value)
     else next.delete(key)
     if (key !== 'expressionMemberPage') next.delete('expressionMemberPage')
-    if (key === 'expressionClusterSearch') {
+    if (key === 'expressionMemberPage') next.set('expressionClusterSelection', activeKey)
+    if (key === 'expressionClusterPage') next.delete('expressionClusterSelection')
+    if (key === 'expressionClusterSearch' || key === 'expressionClusterMulti') {
       next.delete('expressionClusterPage')
       next.delete('expressionClusterSelection')
     }
-  })
-  return { search, page, memberPage, active, activeKey, move, clusters, member }
+  }, key === 'expressionClusterSearch')
+  return { search, typing, multiOnly, page, memberPage, active, activeKey, move, clusters, listing, member }
 }
 
 const refreshIntervalMs = 30_000

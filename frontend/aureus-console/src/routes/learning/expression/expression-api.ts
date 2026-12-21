@@ -5,7 +5,6 @@ import type { LearningChat } from '../api'
 
 const endpoint = '/api/webui/expression'
 const qualityPath = '/api/resources/learning/quality'
-const grantPath = '/api/resources/learning/clusters/grants'
 export const expressionKey = learningResourceKeys.expression
 export const pageSizes = [10, 20, 50, 100] as const
 export const sortLabels = {
@@ -53,7 +52,6 @@ export interface LegacyGroup {
 interface LegacyPreview extends Success { db_path: string; total_count: number; matched_count: number; unmatched_count: number; groups: LegacyGroup[] }
 export interface LegacyMapping { old_chat_id: string; target_chat_id: string | null; target_chat_ids: string[] }
 
-interface Grant { enabled: boolean; version?: string | null; granted?: boolean }
 export interface QualityFilters { page: number; source: string; status: string; start: string; end: string }
 export const qualityPageSize = 20
 export interface QualityItem { id: number; status: string; reason: string; recorded_at: string; source_label: string; text: string; detail: string; actions: Array<[string, string]> }
@@ -62,7 +60,7 @@ export type QualityAction = 'rescued' | 'withdrawn'
 interface QualityPreview { id: number; scope: string; text: string; detail: string; version: string }
 
 export interface ClusterMember { id: number; chat_name: string | null; situation: string; style: string; checked: boolean; count: number }
-export interface Cluster { cluster_id: number; embedding_profile_marker: string; size: number; members: ClusterMember[] }
+export interface Cluster { cluster_id: number; situation: string; embedding_profile_marker: string; size: number; members: ClusterMember[] }
 interface Clusters extends Success { index_exists: boolean; embedding_model: string | null; embedding_dimension: number | null; sample_count: number; total_clusters: number; clusters: Cluster[] }
 interface Members extends Success { data: ClusterMember[]; total_members: number }
 export const clusterSize = 50
@@ -115,15 +113,15 @@ export const previewLegacy = (source: File) => {
   return workbench<LegacyPreview>('/legacy-import/preview-file', { method: 'POST', body })
 }
 export const importLegacy = (dbPath: string, mappings: LegacyMapping[]) => workbench<CountReceipt & { ignored_group_count: number }>('/legacy-import/import', jsonPost({ db_path: dbPath, mappings }))
-export const getGrant = (entryKey: string, signal: AbortSignal) => apiData<Grant>(queryPath(grantPath, { entry_key: entryKey }), { signal })
-export const saveGrant = (entryKey: string, version: string | null, password: string) => apiData<object>(grantPath, { ...jsonPost({ entry_key: entryKey, version, password }), method: 'PUT' })
 export const getQuality = (filters: QualityFilters, signal: AbortSignal) => apiData<QualityListing>(queryPath(qualityPath, {
   offset: (filters.page - 1) * qualityPageSize, limit: qualityPageSize,
   scope: filters.source, status: filters.status, start: filters.start, end: filters.end,
 }), { signal })
 export const previewQuality = (id: number, action: QualityAction) => apiData<QualityPreview>(`${qualityPath}/${id}`, jsonPost({ action }))
 export const saveQuality = (id: number, action: QualityAction, version: string) => apiData<object>(`${qualityPath}/${id}`, jsonPost({ action, version }))
-export const getClusters = (search: string, page: number, signal: AbortSignal) => workbench<Clusters>(queryPath('/clusters', { search, offset: (page - 1) * clusterSize, limit: clusterSize }), { signal })
+export const getClusters = (search: string, multiOnly: boolean, page: number, signal: AbortSignal) => workbench<Clusters>(queryPath('/clusters', {
+  search, multi_only: multiOnly ? 'true' : undefined, offset: (page - 1) * clusterSize, limit: clusterSize,
+}), { signal })
 export const getMembers = (cluster: Cluster, page: number, signal: AbortSignal) => workbench<Members>(queryPath(`/clusters/${cluster.cluster_id}/members`, {
   profile_marker: cluster.embedding_profile_marker, offset: (page - 1) * memberSize, limit: memberSize,
 }), { signal })

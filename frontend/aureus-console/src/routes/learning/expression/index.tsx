@@ -4,7 +4,7 @@ import { Icon } from '../../../ui/icons/Icon'
 import { LearningScope, SessionLearning } from '../learning-scope'
 import { pageSizes, sortLabels, type Expression, type Filters } from './expression-api'
 import { expressionDate, useExpressionModel } from './expression-data'
-import { ClusterGrantDialog, ExpressionDetail, ExpressionEditor, ExpressionError, ExpressionPackageDialog,
+import { ExpressionDetail, ExpressionEditor, ExpressionError, ExpressionPackageDialog,
   LegacyImportDialog, SelectedImportDialog } from './expression-dialogs'
 import { ExpressionClusters, ExpressionQuality } from './expression-operations'
 
@@ -35,7 +35,6 @@ function ExpressionRow({ item, model }: { item: Expression; model: Model }) {
       <div className="learning-entry-actions">
         <IconButton icon="edit" title="编辑表达" label={`编辑表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'edit', id: item.id })} />
         <Button size="sm" disabled={model.enable.isPending} onClick={() => model.enable.mutate(item)}>{item.is_enabled ? '停用表达' : '启用表达'}</Button>
-        {!!item.entry_key && <Button size="sm" onClick={() => model.showDialog({ kind: 'grant', expression: item })}>展示授权</Button>}
         <IconButton icon="trash" variant="danger" title="移入回收站 · 表达" label={`移入回收站 · 表达 ${item.id}`} onClick={() => model.showDialog({ kind: 'delete', ids: [item.id] })} />
       </div>
     </div>
@@ -123,7 +122,6 @@ export default function ExpressionWorkbench() {
     {dialog?.kind === 'legacy' && <LegacyImportDialog close={close} />}
     {dialog?.kind === 'package' && <ExpressionPackageDialog close={close} />}
     {dialog?.kind === 'selected-import' && <SelectedImportDialog chatId={model.chatId} close={close} />}
-    {dialog?.kind === 'grant' && <ClusterGrantDialog entry={dialog.expression} close={close} />}
     {dialog?.kind === 'delete' && <ConfirmDialog open danger title={dialog.ids.length > 1 ? '批量移入回收站 · 表达方式' : '移入回收站 · 表达方式'}
       message={<Stack><p>将这 {dialog.ids.length} 条表达方式移入回收站？恢复时保留原启用状态。</p><ExpressionError error={model.deletion.error} /></Stack>}
       pending={model.deletion.isPending} onCancel={close} onConfirm={() => model.deletion.mutate(dialog.ids)} />}

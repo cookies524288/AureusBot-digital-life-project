@@ -3,8 +3,8 @@ import { useState } from 'react'
 
 import { exportLanguage, importCorpus, previewCorpus, type LanguagePreview } from '../../memory/corpus-data'
 import {
-  createExpression, editExpression, expressionKey, getExpression, getGrant, getTargets, importLegacy,
-  importSelected, previewLegacy, saveGrant, type Expression,
+  createExpression, editExpression, expressionKey, getExpression, getTargets, importLegacy,
+  importSelected, previewLegacy, type Expression,
 } from './expression-api'
 import { downloadExpression, legacyDefaults, legacyMappings, parseSelectedPackage, useExpressionRefresh, validateExpression } from './expression-data'
 
@@ -81,18 +81,4 @@ export function useSelectedImport(chatId: string | undefined) {
   const refresh = useExpressionRefresh()
   const write = useMutation({ mutationFn: async (source: File) => importSelected(parseSelectedPackage(await source.text()), chatId), onSuccess: refresh })
   return { file, setFile, write }
-}
-
-export function useClusterGrant(entry: Expression) {
-  const [password, setPassword] = useState('')
-  const refresh = useExpressionRefresh()
-  const grant = useQuery({ queryKey: [...expressionKey, 'grant', entry.entry_key],
-    queryFn: ({ signal }) => getGrant(entry.entry_key, signal), staleTime: 0,
-  })
-  const save = useMutation({
-    mutationFn: (version: string | null) => saveGrant(entry.entry_key, version, password),
-    onSettled: () => setPassword(''),
-    onSuccess: refresh,
-  })
-  return { password, setPassword, grant, save }
 }
