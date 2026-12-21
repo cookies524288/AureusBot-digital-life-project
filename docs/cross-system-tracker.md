@@ -4,7 +4,7 @@
 
 [Static evidence](cross-system-audit.md) · [Choice mapping](cross-system-questions.md) · [Phase 3](08-roadmap.md#L350) · [Decision log](10-decisions.md) · [Task process](tasks/README.md)
 
-The maintainer approved D474–D478. All 11 tasks are planned. The 13 findings await controlled reproduction. All 24 joint checks await execution. No runtime work, tests, live observation or D77 acceptance are included in this planning pass.
+The maintainer approved D474–D478. Implementation started from 0726579de. Acceptance uses synthetic data and offline organs. Live observation remains separate.
 
 ## Finding ledger
 
@@ -109,6 +109,22 @@ Each row is a future scenario. The owner must record a baseline, a candidate res
 - Compare foreground delay, busy-group database reads and model calls on identical workloads. Separate queue time from fake execution time. Explain added work, including legitimate D477 and D478 decisions. For O2 record the expected fatal versus recoverable contract before proposing any exception policy change.
 - Preserve append-only history, owning subsystem writes, D432 shared memory and non-disclosure, D433 clear commands, D443 adoption and D453 owner protection. Keep blocking operations off the heartbeat loop.
 - Use each task's focused files first. Record exact commands, outcomes and skips in that task. Run relevant Ruff, Pyright and import contract checks on changed code. Update the handbook and index with any changed interface or setting. Regenerate affected contracts and verify exports when required. Check existing Chinese controls and monitor readings for R73, R74, R77 and R79. No new console page is planned.
+
+## Background observations
+
+**O1 / J20** · Use the [gateway harness](../tests/safety/test_gateway.py), disposable database, a manual clock and two scripted organs. Submit optional embedding requests until the desired occupancy, block them on one event, then enqueue a user-reply Planner request. With all permits held, assert no Planner admission and advance the clock by 250 ms before release. Otherwise let the Planner finish before release. Advance by 13 ms inside the Planner only. Capture `SafetyGateway.call` wait and execution spans separately. Assert one ledger entry per completed fake call. At baseline 0726579de the five trials gave these results.
+
+| Capacity | Background active | Planner wait (ms) | Planner execution (ms) | Ledger rows |
+|---|---|---|---|---|
+| 1 | 0 | 0 | 13 | 1 |
+| 1 | 1 | 250 | 13 | 2 |
+| 5 (default) | 0 | 0 | 13 | 1 |
+| 5 | 1 | 0 | 13 | 2 |
+| 5 | 5 | 250 | 13 | 6 |
+
+Each occupied trial admitted all requested background calls first. When saturated the Planner entered after release. The injected delay isolates shared capacity contention. It cannot estimate production latency, frequency or starvation.
+
+**O2** · [IndexSupervisor](../aureus/heartbeat/background_tasks.py) retries only eligible organ failures for a rerunnable index batch, with delays of 1, 5 and 30 seconds. [Index construction](../aureus/heartbeat/heartbeat_indexing.py) defers budget, energy, runaway and circuit restrictions. Exhausted errors and unexpected state failures reach the heartbeat through `IndexLifecycle.collect_error` or shutdown. [Heartbeat lifecycle](../aureus/heartbeat/heartbeat_lifecycle.py) reports the error and shuts down. This explicit D381 ownership contract is covered by `test_failed_auto_builder_wakes_the_main_loop_and_stops_it` and cancellation controls. Baseline `python -m pytest -q tests/heartbeat/test_background_tasks.py tests/heartbeat/test_index_building.py tests/safety/test_gateway.py` passed 96 cases. Preserve the existing scheduler and exception policy.
 
 ## Integrated review
 

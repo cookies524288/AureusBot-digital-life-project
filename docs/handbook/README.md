@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Trace a feedback settlement through mood | [Regulation](behavior.md#behavioral-regulation) · [Mood projection](../../aureus/mood/mood.py) | `feedback_id`, `combine_feedback`, `FeedbackOutcome`, `Mood.prepare_reading` |
 | Review group moderation and authorization | [QQ tools](behavior.md#planner-tools) · [Storage](backend.md#state-and-source-records) · [HTTP](http.md) | `0030_qq_moderation`, `ModerationBody`, `SessionSettingsStore.set_moderation`, `allows_moderation`, `reject_add_request` |
 | Verify owner access, reset scope and retention warnings | [Console](frontend.md#authorization-and-reset) · [HTTP](http.md) | `OwnerVerification`, `challenge_id`, `GroupModeration`, `ResetPreview`, `protected_reset`, `RETENTION_WARNINGS`, `preview_runtime_reset` |
 | Review, ban or recover a learning record | [Recovery and eligibility](frontend.md#learning-records) · [HTTP](http.md) | `Recovery`, `availability`, `registration_limit`, `review_auto_register`, `EmojiStore.update_catalog`, `register_recognition`, `read_incoming_catalog_match`, `emoji_exact` |
