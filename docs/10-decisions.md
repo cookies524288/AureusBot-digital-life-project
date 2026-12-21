@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Sticker scenes, migration and matching | D483 | [Incoming QQ stickers](tasks/qq-sticker-scenes.md) |
 | Ordinary image sizes and private QQ quotes | D481, D482 | [Model input and delivery](tasks/qq-image-size-private-quotes.md) |
 | QQ media, mixed routes and animation | D480 | [QQ media regressions](tasks/qq-media-regressions.md) |
 | Typo long-sentence skip and recall resend delay | D479 | [Typo generator](../aureus/heartbeat/typo_generator.py) · [Delivery](../aureus/heartbeat/heartbeat_delivery.py) |
@@ -480,3 +481,9 @@ Extend D185 and D480 to VLM captions and ordinary inbox image embeddings. The D4
 ### D482 · Use message distance for private QQ auto-quotes (2026-12-21)
 
 Partially supersede D156 and D360 for private QQ replies. A delay while waiting or thinking could make even the latest private message cross the age threshold and trigger a visible quote. Ignore elapsed time in private QQ auto mode after planning and immediately before the first text segment. Keep the configured distance and window rules, explicit quote choices, reply attribution, quote receipts and group timing. See [acceptance](tasks/qq-image-size-private-quotes.md).
+
+### D483 · Separate sticker scenes from labels and reuse verified originals (2026-12-21)
+
+Partially supersede D178 and D399 for exact incoming stickers that have labels but no scene. MaiBot 1.4.8 and the old Aureus recognition path both put joined labels into description fields. Ask for a visible scene and both tag groups in one request. The maintainer approved an optional background request on a subsequent exact receipt. Recheck the original and catalog, preserve authored text, reuse the result and never initiate a bulk scene pass. Similar matches remain read-only. Only restore missing sticker bytes with collection enabled and a verified exact original. Preserve manual registration and D59 model order.
+
+Use explicit staged publication for MaiBot originals and optional grouped tags. Never import embeddings. For ordinary images reuse an authorized exact inbox caption before paying for background recognition. Keep D428 visibility restrictions. See [comparison and acceptance](tasks/qq-sticker-scenes.md).

@@ -233,7 +233,7 @@ Per D96, accept [rolling summaries, recent focus, and timeline boundaries](https
 [Focused acceptance](tasks/3.13.md) covers migrated data, memory events, model configuration, browser access, and small icons. [3.270](tasks/3.270.md) changes the Windows startup destination.
 
 ### 3.14 · Emoji Library, Collection, and Sending (In Progress)
-[Focused acceptance](tasks/3.14.md) covers legacy emoji-library registration, MaiBot collection rules, Emoji Text Selector, and actual QQ sending path.
+Legacy registration, collection, selection and QQ delivery now include [D483](tasks/qq-sticker-scenes.md) scene recognition, exact-hit enrichment and staged MaiBot publication. Live observation pending.
 [D399 inbound recognition](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#incoming-emoji-and-background-recognition) reuses matching emoji immediately and processes VLM misses in the background. Offline checks passed and the maintainer confirmed in-product acceptance.
 ### 3.15 · Align Planner-Driven Conversations and Management UI (In Progress)
 See [3.15 implementation ledger](tasks/3.15.md). First connect real planner tools to conditional replyer, then integrate per-turn timeline, platform reading, and long-term memory. Empathy, rolling summaries, and independent UI fixes can be developed in parallel and merged serially; per D104, remind maintainer to restart manually, but do not block further work while waiting. Acceptance is based on observable results, not merely bringing up a service.

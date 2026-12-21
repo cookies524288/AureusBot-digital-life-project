@@ -40,6 +40,20 @@ Design ideas worth learning from digital-life-core: declare each hormone's basel
 
 ### 2.3 Mapping to AureusBot
 
+#### MaiBot 1.4.8 images and stickers
+
+The public implementation saves ordinary image descriptions in `images`. Its sticker manager can write a comma-separated list of emotions to the same column. The optional semantic index has grouped labels, with no guarantee of a factual scene. See the [source comparison](tasks/qq-sticker-scenes.md#source-comparison). This describes the format, leaving the completeness of a particular installation unverified.
+
+Use the normal export, preview, import and `publish-memory` sequence with the authorized media roots. This publishes ordinary descriptions and attachment evidence into history. Historical rows do not grant permission to insert private material into live QQ captions. The optional catalog step uses the same staging file, instance, source timezone and existing target.
+
+```text
+aureus migrate-maibot publish-emoji STAGING --instance INSTANCE --source-timezone ZONE --target-home HOME [--emoji-index INDEX]
+```
+
+The maintainer supplies the optional `emoji_semantic_index.sqlite3` explicitly. The command reads only grouped labels from its `emoji_tags` table. It checks the snapshot, staged source and archived original before attaching tags. Existing tag sets, edits, excluded items and missing or mismatched media receive no imported tags. The report counts published sources, verified and unavailable originals, newly tagged assets and invalid tag rows. Repeat publication can add missing labels without repeating source counts. No vectors, automatic disk search or model requests are involved.
+
+#### Other data
+
 - **Personality and expression**: the target uses the configured Aureus identity and persona. Migration takes only learned expressions and slang from the database; MaiBot's full configuration, including personality text and multiple reply styles, is out of scope.
 - **Expressions and slang**: the storage location in AureusBot has not yet been designed, so use an intermediate format first (see section 2.4).
 - **Unified memory store**: retain group chats, private chats, and historical data missing a session ID. Import and runtime organize these by content, speaker, time, and source evidence; preserve the missing state when speaker or time was absent in the source. The original chat-stream ID may be archived with the source record.

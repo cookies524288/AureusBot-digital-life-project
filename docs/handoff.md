@@ -2,6 +2,8 @@
 
 ## Current baseline
 
+- [D483 sticker scenes and MaiBot publication](tasks/qq-sticker-scenes.md) through 262a6fa7 passed 724 focused deterministic checks. A later exact receipt can trigger background recognition of verified labels. Collection gates missing-file restoration. The [optional staged publisher](13-references-and-migration.md#maibot-148-images-and-stickers) is maintainer-run only. No personal installation was inspected or migrated. Preserve verified source, edits, registration and counters. Repeated ordinary images can reuse permitted exact captions before background dispatch.
+
 - Local main includes the [QQ regression audit](tasks/qq-regression-audit.md) through 4360f189. All 515 focused deterministic cases and 305 QQ integration cases passed. Use the shared source comparison for delayed previews, picture selection, archiving and captions. Native and official JSON forward cards share ID validation. The ordinary background description switch also covers picture files. [D481–D482](tasks/qq-image-size-private-quotes.md) bound ordinary image model inputs and require the quote route at planning and first-text delivery.
 - Preserve [D480](tasks/qq-media-regressions.md), D59 model order, asynchronous D366 caption generation and separate timeline and inbox identity. Only vision-capable Planner and Replyer routes receive pixels.
 - Earlier changes include owner private poke trust (ff3dc2136), the organ drawer and console package (1ba5a371e), matched-span reply segmentation (541cc2f92) and D479 typo correction (a221fd33c). Keep existing live observation items below.
@@ -15,6 +17,8 @@
 - [3.270](08-roadmap.md#L351) passed maintainer acceptance. Keep the approved desktop palettes, borderless startup and `scripts/webview2/` beside the root launcher. The profile lives under the data root in `cache/webview2/`. Keep the shared monitor shell and independent status and log tabs. [3.269](08-roadmap.md#L352) passed authorized automated acceptance at `e6ab6c70`. Keep per-speaker suffixes, static judgment templates and original activity snapshots. 3.257 and 3.259–3.268 passed maintainer acceptance. 3.258 passed authorized automated acceptance.
 
 ## Next steps
+
+- Observe a new sticker and a verified old tag-only sticker on a later turn after background completion. Check a repeated ordinary image, a 4K question, a forward card, an animated resend and a delayed private reply. The first response can precede recognition. Keep configured route order and avoid bulk enrichment.
 
 - Await maintainer observation after the next root launcher restart. The agent must not restart Aureus. Record real findings separately from synthetic acceptance. Do not restore a pre-0031 schema over linked responses.
 - Preserve D432 shared memory, D433 clear behavior, D443 adoption, D453 owner opportunities and D454 budgets. The lobby accepts only supported routes and suppresses private offer text in previews. An explicit wait holds against ordinary motives. Zero routine interval still permits a new authorized motive.
