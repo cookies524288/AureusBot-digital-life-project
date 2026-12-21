@@ -1,6 +1,7 @@
 """表情收集、审核、登记与可发送候选策略。"""
 
 import json
+import re
 from collections.abc import Callable, Iterable
 from contextlib import closing, nullcontext
 from dataclasses import replace
@@ -16,6 +17,7 @@ from aureus.memory.emoji_store import (
     _REGISTRATION_DESCRIPTION_REQUIRED,
     _REVIEW,
     _SENDABLE,
+    _VISIBLE,
     _active_count,
     _clean_description,
     _file_media_type,
@@ -88,6 +90,31 @@ from aureus.memory.emoji_types import (
 from aureus.memory.emoji_vector_store import EmojiVectorStore
 from aureus.memory.history import MemorySource
 from aureus.memory.learning_workbench_ids import identify as identify_workbench_ids
+
+
+def _maibot_tag_list(connection: Connection, digest: str, description: str) -> bool:
+    """Require the original MaiBot emoji row as well as a short, deduplicated label list."""
+    labels = description.split(",")
+    if not 2 <= len(labels) <= MAX_EMOJI_RECOGNITION_TAGS or len(set(labels)) != len(labels):
+        return False
+    # Two longer clauses are hard to distinguish from an authored sentence.
+    width = 2 if len(labels) == 2 else 4
+    if not all(
+        len(label) <= width and re.fullmatch(r"[\u4e00-\u9fff]+", label) for label in labels
+    ):
+        return False
+    return (
+        connection.execute(
+            """SELECT 1 FROM emoji_sources WHERE digest = ?
+            AND source_key ->> '$[1]' = 'main' AND source_key ->> '$[2]' = 'images'
+            AND lower(original ->> '$.image_type') = 'emoji'
+            AND trim(original ->> '$.description') = ?
+            AND lower(coalesce(original ->> '$.vlm_processed', 1)) IN ('1', 'true')
+            LIMIT 1""",
+            (digest, description),
+        ).fetchone()
+        is not None
+    )
 
 
 class EmojiStore(EmojiVectorStore):
@@ -206,6 +233,66 @@ class EmojiStore(EmojiVectorStore):
                     connection, self._record(previous_row), self._record(updated_row)
                 )
             return bool(changed)
+
+    def _scene_candidate(self, connection: Connection, digest: str) -> EmojiRecord | None:
+        """Recognize only the catalog's old tag-only representations."""
+        row = connection.execute(
+            f"""SELECT *, NULL AS source, {_REVIEW} AS review FROM emoji_assets
+                WHERE digest = ? AND {_VISIBLE}""",
+            (digest,),
+        ).fetchone()
+        if row is None:
+            return None
+        entry = self._record(row, has_file=False)
+        description = entry.description.strip()
+        grouped = (*entry.emotion_tags, *entry.content_tags)
+        if not description:
+            return entry if grouped or entry.tags else None
+        if description == "，".join(grouped):
+            return entry
+        if entry.content_tags and entry.emotion_tags:
+            content = "、".join(entry.content_tags)
+            emotion = "、".join(entry.emotion_tags)
+            if description == f"画面：{content}｜情绪：{emotion}｜适用场景：表达{emotion}时":
+                return entry
+        if _maibot_tag_list(connection, digest, description):
+            return entry
+        return None
+
+    def needs_scene(self, digest: str) -> bool:
+        """Check one exact incoming sticker without scanning or reading the media library."""
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            return self._scene_candidate(connection, digest) is not None
+
+    def fill_missing_scene(self, digest: str, description: str) -> bool:
+        """Recheck catalog edits under the write lock before applying a late scene."""
+        description = _clean_description(description)
+        if not description:
+            return False
+        with write_transaction(
+            self._database_file, operation="memory.emoji.fill_missing_scene"
+        ) as connection:
+            entry = self._scene_candidate(connection, digest)
+            if entry is None:
+                return False
+            grouped = entry.grouped_tags
+            tags = (*grouped.emotion, *grouped.content)
+            updated = replace(entry, description=description)
+            imported = None
+            if not tags:
+                # Old MaiBot imports stored emotion labels only in the description column.
+                tags = tuple(entry.description.split(","))
+                updated = replace(updated, tags=tags, emotion_tags=tags)
+                imported = json.dumps(tags, ensure_ascii=False)
+            if description in (entry.description, "，".join(tags), ",".join(tags)):
+                return False
+            connection.execute(
+                """UPDATE emoji_assets SET description = ?, tags = coalesce(?, tags),
+                    emotion_tags = coalesce(?, emotion_tags) WHERE digest = ?""",
+                (description, imported, imported, digest),
+            )
+            _invalidate_changed_tag_vectors(connection, entry, updated)
+            return True
 
     def iter_missing_emotion(self, limit: int, after: str = "") -> list[EmojiRecord]:
         """按指纹读取可整理目录项；媒体可读性由 read_label_media 单独校验。"""

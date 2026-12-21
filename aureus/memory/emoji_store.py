@@ -740,7 +740,7 @@ class EmojiCatalogStore(SqliteStoreBase):
             entry = connection.execute(
                 f"""SELECT description, tags, emotion_tags, content_tags
                     FROM emoji_assets WHERE digest = ? AND {_VISIBLE}
-                    AND (is_registered OR (? AND trim(description) <> ''))""",
+                    AND (is_registered OR ?)""",
                 (digest, exact),
             ).fetchone()
         if entry is None:
