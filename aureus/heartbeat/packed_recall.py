@@ -38,7 +38,6 @@ class PackedRecall:
             trace.planner_dispatched = True
         self.draft.seen = self.checked.seen
         self.draft.jargon = self.checked.jargon
-        self.draft.social_threads = self.checked.social_threads
         self.draft.retained = self.checked.retained
         status.selected = len(self.hits)
         status.facts = sum(hit.is_fact for hit in self.hits)
@@ -77,7 +76,6 @@ class PlannerMaterial:
             draft,
             seen=draft.seen.copy(),
             jargon=draft.jargon.copy(),
-            social_threads=draft.social_threads.copy(),
         )
         hits = self.hits if kept(self.natural) else ()
         checked.track(hits)
@@ -85,19 +83,14 @@ class PlannerMaterial:
             checked.jargon.extend(
                 entry for entry in self.proposed.jargon if entry not in checked.jargon
             )
-        if kept(self.social):
-            checked.social_threads.extend(
-                topic
-                for topic in self.proposed.social_threads
-                if topic not in checked.social_threads
-            )
         profiles = 0
-        if self.brief and kept(self.brief):
-            for batch in self.proposed.retained:
-                if batch.briefs:
-                    profiles += len(batch.briefs[1])
-                    if batch not in checked.retained:
-                        checked.retained = (*checked.retained, batch)
+        for batch in self.proposed.retained:
+            if batch.briefs and self.brief and kept(self.brief):
+                profiles += len(batch.briefs[1])
+            elif not (batch.topics and kept(self.social)):
+                continue
+            if batch not in checked.retained:
+                checked.retained = (*checked.retained, batch)
         return PackedRecall(draft, checked, hits, profiles)
 
 

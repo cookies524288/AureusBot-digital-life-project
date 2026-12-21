@@ -133,15 +133,6 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         return
     first = callbacks[0]
     target = replace(first.destination, attachments=(), components=(), quoted_message_id=None)
-    summaries = []
-    for callback in callbacks:
-        finished_at = callback.finished_at or callback.created_at
-        elapsed = max(0.0, (finished_at - callback.created_at).total_seconds())
-        label = {"completed": "已完成", "failed": "失败", "timeout": "超时"}[callback.status]
-        summaries.append(
-            f"[后台子代理任务 {callback.task_id} {label}（耗时 {elapsed:.1f}s）] "
-            f"结论：{callback.result_summary}",
-        )
     record = TimelineRecord(
         id=0,
         timestamp=self._clock.now(),
@@ -160,8 +151,44 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
     )
     internal = [_Heard(target, record, target.trust is TrustLevel.VERIFIED_USER)]
     changes = tuple(self._live_identity_changes)
+    job = await self._reply_job(internal)
+    # A topic can close during preparation. Keep independent siblings separate
+    # until the last await before assembling their summaries.
+    if len(callbacks) > 1 and any(
+        batch.topics for item in callbacks if item.sources for batch in item.sources.recall
+    ):
+        candidates = callbacks
+        callbacks = await current_task_results(candidates, self._conversation.recall)
+        if first not in queued:
+            return
+        for candidate in candidates:
+            if candidate not in callbacks:
+                queued.remove(candidate)
+    elif first not in queued:
+        return
+    if (
+        not callbacks
+        or callbacks[0].destination != first.destination
+        or (first.unsolicited and callbacks[0].person_id != first.person_id)
+        or foreground_busy(self, job.window_generation or generation)
+        or self._reply_outbox.has_pending(target)
+    ):
+        if job.window_generation is not None:
+            self._navigation.leave_idle_conversation(
+                key=social_scope(target), window_generation=job.window_generation
+            )
+        return
+    summaries = []
+    for callback in callbacks:
+        finished_at = callback.finished_at or callback.created_at
+        elapsed = max(0.0, (finished_at - callback.created_at).total_seconds())
+        label = {"completed": "已完成", "failed": "失败", "timeout": "超时"}[callback.status]
+        summaries.append(
+            f"[后台子代理任务 {callback.task_id} {label}（耗时 {elapsed:.1f}s）] "
+            f"结论：{callback.result_summary}",
+        )
     job = replace(
-        await self._reply_job(internal),
+        job,
         effects=None,
         target_candidates=(),
         subagent_callback_text="\n".join(summaries),
@@ -169,17 +196,6 @@ async def maybe_start_subagent_callback(self: Heartbeat) -> None:
         subagent_destination=target,
         callback_purpose=first.purpose,
     )
-    # 急停或维护可能在组装材料时清空队列。
-    if first not in queued:
-        return
-    if foreground_busy(self, job.window_generation or generation) or self._reply_outbox.has_pending(
-        target
-    ):
-        if job.window_generation is not None:
-            self._navigation.leave_idle_conversation(
-                key=social_scope(target), window_generation=job.window_generation
-            )
-        return
     for callback in callbacks:
         queued.remove(callback)
     if not allows_subagent(self, target):
