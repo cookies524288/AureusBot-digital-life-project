@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Shared settings template for all platforms | D491 | [Console and QQ](tasks/platform-settings-layout.md) |
 | QQ withdrawals and retained working memory | D490 | [Source checks](tasks/qq-recall-working-memory.md) |
 | Adaptive Planner windows and protected selections | D488, D489 | [Adaptive planning](tasks/adaptive-planner-context.md) |
 | Monitor first read and timestamped working memory | D487 | [Monitor and Planner](tasks/monitor-planner-context.md) |
@@ -524,3 +525,7 @@ Supersede D487's best-effort retention for the rolling summary and working_memor
 Amend D385, D414 and D456 for QQ withdrawal. The maintainer wants Aureus to remember previously selected originals and rolling summaries. A withdrawal previously advanced a shared revision and could interrupt an unrelated conversation. Continue using the existing selection and summary across withdrawal, compaction and restart. Track explicit history cleanup independently. Preserve D433 clear commands and D440 projection checks.
 
 Live QQ originals remain withdrawn. Exclude them from new selections, chat history, quotes and delivery targets. Keep original evidence checks for tools, learning and derived facts. Preserve the stricter public Qzone checks. Show the failed check in call details without inventing a memory query. See [acceptance](tasks/qq-recall-working-memory.md).
+
+### D491 · Share the console settings template across platforms (2026-12-21)
+
+QQ and every future platform must use the console settings layout in RuntimeSettings. A separate QQ layout placed a sticky save bar over controls and stretched related fields across two columns. Provide platform sections, content and scoped actions to the shared header, search, navigation, scrolling detail card, field rows and feedback. Reuse the registered UI icons and accessible controls. Keep account workflows and permissions local to their platform. Do not create another platform shell, sticky save bar or independent responsive grid. See [acceptance](tasks/platform-settings-layout.md).

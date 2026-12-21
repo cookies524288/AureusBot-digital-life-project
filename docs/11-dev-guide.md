@@ -153,6 +153,7 @@ Each database table belongs to one subsystem. Other subsystems that need to writ
 
 ### 2.7 Console Frontend Style Boundaries (D310)
 
+- All platform settings pages must reuse the [console settings template](handbook/frontend.md#platform-settings-template) (D491). Supply platform-specific sections and actions through the shared layout. Reuse existing icons and controls. Reject independent headers, navigation, save bars, field grids and responsive rules in review.
 - Define design variables in `frontend/aureus-console/src/ui/tokens.css` and surface-material slots in `surfaces.css`. Shared components use these slots; routes reuse components or public class names from `src/ui/`.
 - Route CSS handles layout and responsive behavior. For new colors, first choose a semantic variable or material slot. For new motion, use presets in `src/ui/motion/` and verify behavior when the system's reduced-motion preference is enabled.
 - Styles for dropdown arrows, popup backgrounds, raised buttons, and internal component nodes belong in shared components. Shared components may depend on utility libraries, but must not import business routes, the plugin layer, or `Shell.tsx`.
