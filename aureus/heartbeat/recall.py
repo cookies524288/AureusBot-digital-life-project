@@ -173,30 +173,24 @@ def merge_recall_results(
     keywords: list[str] = []
     seen_keywords: set[str] = set()
     hits: list[MemoryHit] = []
-    seen_hits: set[tuple[str, str | int]] = set()
+    seen_hits: set[str] = set()
     for query_words, query_hits in recalls:
         for word in query_words:
             if word not in seen_keywords:
                 seen_keywords.add(word)
                 keywords.append(word)
         for hit in query_hits:
-            if hit.record_id is not None:
-                identity = ("record", hit.record_id)
-            elif hit.source is not None:
-                identity = ("source", hit.source.encode())
-            else:
-                hits.append(hit)
-                continue
-            if identity in seen_hits:
-                continue
-            seen_hits.add(identity)
+            if (identity := hit.recall_key) is not None:
+                if identity in seen_hits:
+                    continue
+                seen_hits.add(identity)
             hits.append(hit)
 
     return tuple(keywords), tuple(hits)
 
 
 def reply_recall(
-    queries: Sequence[tuple[Sequence[str], Sequence[MemoryHit]]] | None,
+    query: tuple[tuple[str, ...], Sequence[MemoryHit]] | None,
     automatic: tuple[tuple[str, ...], Sequence[MemoryHit]] | None,
     timezone: tzinfo | None,
     *,
@@ -207,9 +201,11 @@ def reply_recall(
     text = ""
     words: tuple[str, ...] = ()
     shown: Sequence[MemoryHit] = ()
-    if queries is not None:
-        words, explicit = merge_recall_results(queries)
+    if query is not None:
+        words, explicit = query
         text, shown = format_recall_hits(words, explicit, timezone, max_chars=explicit_chars)
+        if explicit and not shown:
+            text = "空间不足，未放入完整条目。"
     if automatic is None:
         return text, words, shown
 

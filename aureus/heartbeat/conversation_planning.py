@@ -43,7 +43,7 @@ from aureus.heartbeat.packed_recall import PlannerMaterial
 from aureus.heartbeat.people_context import format_candidate_social_context
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_budget import PlannerBudget
-from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_continuation import PlannerContinuation, QueryBudget
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
 from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
@@ -62,7 +62,6 @@ from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.pseudo_cli_context import PrepareContext
 from aureus.heartbeat.qq_native_actions import QQNativeConversation
-from aureus.heartbeat.recall import format_recall_hits
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
@@ -342,6 +341,11 @@ class ConversationPlanning:
         continuation = continuation or PlannerContinuation()
 
         async def call_lobby(current: OrganRequest) -> OrganResponse:
+            nonlocal continuation
+            assert continuation is not None
+            continuation = replace(
+                continuation, recall=continuation.queries.visible(current, continuation.recall)
+            )
             await self._recall.require_continuation(continuation)
             response = await self._recall.call_with_recall(
                 current,
@@ -746,14 +750,15 @@ class ConversationPlanning:
         status = self._recall.status
         preview = self._config.tool_result_preview_chars
         clipped: set[str] = set()
+        queries = carry.queries if carry is not None else QueryBudget()
 
         async def retrieve(
             words: tuple[str, ...],
             limit: int | None,
             *,
-            target: _RoundRecall = recall,
+            budget: QueryBudget = queries,
             direct: bool = True,
-        ) -> tuple[str, _Recall] | None:
+        ) -> tuple[str, _Recall | None] | None:
             with _time_phase(job, "memory_recall_ms"):
                 hits = await self._recall._retrieve(
                     job,
@@ -768,17 +773,21 @@ class ConversationPlanning:
                         status.query_failed = True
                     return None
                 verified = await self._recall._verified_memory(job.summary_scope, hits)
-                content, current_hits = format_recall_hits(
-                    words, verified, self._timezone, track_sources=True
+                invalidated = bool(hits) and not verified
+                content, selected = budget.render(
+                    words,
+                    verified,
+                    self._timezone,
+                    self._memory_config.max_recall_chars,
+                    job.session_scope,
+                    job.summary_scope,
+                    invalidated=invalidated,
                 )
                 if direct:
                     clipped.update(
-                        status.record_query(
-                            len(hits), len(verified), len(current_hits), content, preview
-                        )
+                        status.record_query(len(hits), len(verified), selected, content, preview)
                     )
-                target.track(current_hits)
-                return content, (words, current_hits)
+                return content, None if invalidated else (words, verified)
 
         def compact_screen() -> str:
             assert job.viewport_render and job.viewport_page
@@ -831,6 +840,7 @@ class ConversationPlanning:
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
             packed = material.select(request.prompt, recall)
+            packed.checked.retained = queries.visible(request, packed.checked.retained)
             await self._recall._require_current_recall(job, packed.checked)
             response = await self._recall.call_with_recall(
                 request,
@@ -913,6 +923,7 @@ class ConversationPlanning:
                 return await loop_operation(operation, synchronous_authorized)
 
             async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
+                child_queries = QueryBudget()
                 result = await self._subagent.run(
                     task,
                     request,
@@ -921,7 +932,7 @@ class ConversationPlanning:
                     ),
                     partial(
                         dispatch_planner_tools,
-                        retrieve=partial(retrieve, direct=False),
+                        retrieve=partial(retrieve, budget=child_queries, direct=False),
                         read_history=read_scoped_history
                         if options.platform_history or options.merged_forward
                         else None,
@@ -932,6 +943,7 @@ class ConversationPlanning:
                     synchronous_authorized,
                     open_loop_operation=synchronous_loop if loop_operation is not None else None,
                     check_recall=partial(self._recall._require_current_recall, job, recall),
+                    track_memory=partial(child_queries.track, recall.track),
                 )
                 return _delegated_result(result, carry, _has_delegated_evidence(recall))
 
@@ -953,9 +965,10 @@ class ConversationPlanning:
                 )
                 parent_has_evidence = _has_delegated_evidence(recall)
                 child_recall, sources = recall.delegate(job)
+                child_queries = QueryBudget()
                 execute = partial(
                     dispatch_planner_tools,
-                    retrieve=partial(retrieve, target=child_recall, direct=False),
+                    retrieve=partial(retrieve, budget=child_queries, direct=False),
                     read_history=partial(read_scoped_history, target=child_recall)
                     if child_options.platform_history or child_options.merged_forward
                     else None,
@@ -973,6 +986,7 @@ class ConversationPlanning:
                         open_loop_operation=background_loop if loop_operation is not None else None,
                         # The child retains exact sources, not the foreground route stamp.
                         check_recall=partial(self._recall.require_continuation, sources),
+                        track_memory=partial(child_queries.track, child_recall.track),
                     )
                     return _delegated_result(result, carry, parent_has_evidence)
 
@@ -1102,7 +1116,7 @@ class ConversationPlanning:
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
             plan, recalled = result
-            return _carry_recall(plan, carry, job, recalled, recall), recalled
+            return _carry_recall(plan, carry, job, recall=recall), recalled
         except (CallRejectedError, _SummaryRecallChangedError):
             raise
         except OrganCallError as failure:

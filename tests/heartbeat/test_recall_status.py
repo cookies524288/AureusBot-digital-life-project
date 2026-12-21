@@ -81,6 +81,8 @@ async def test_overlapping_queries_distinguish_repeated_hits_from_unseen_sources
     await env.exchange(heart)
     status = heart._conversation.recall.describe_recall()
     assert f"主动查询 2 次，候选共 4 条，当前去重可见 {2 if page else 1} 条" in status
+    duplicate = env.organs.requests[-2].tool_history[1].results[0].content
+    assert "与先前查询重复" in duplicate and "乙" not in duplicate
     assert "空间不足" not in status
     assert ("工具预览" in status) is not page
 
