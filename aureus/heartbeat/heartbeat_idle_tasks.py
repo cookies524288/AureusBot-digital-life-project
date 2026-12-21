@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from sqlite3 import Connection
 from typing import TYPE_CHECKING
 
 from aureus.agenda.open_loops import OpenLoop
@@ -35,6 +36,7 @@ from aureus.organs import (
 from aureus.safety import (
     ACTION_CALL_ORGAN,
 )
+from aureus.safety.permissions import ACTION_READ_WEB, ACTION_WEB_SEARCH
 from aureus.timeline import TimelineQuery, TimelineRecord
 
 if TYPE_CHECKING:
@@ -353,9 +355,38 @@ async def _maybe_start_exploration(
     tracker, reading = self._exploration, self._reading
     if not tracker.config.enabled:
         return
+    arrivals = self._bound_arrivals
+    caller = asyncio.current_task()
+    store = self._open_loop_runtime.store
+
+    def available() -> bool:
+        return (
+            self._bound_arrivals == arrivals
+            and not self._priority_inbox_pending
+            and not _initiative_busy(self)
+            and (caller is None or not caller.cancelling())
+            and tracker.config.enabled
+            and tracker.has_organ
+            and tracker.search is not None
+            and self._open_loop_runtime.store is store
+            and store is not None
+            and store.enabled
+        )
+
+    def admit(connection: Connection, item: OpenLoop) -> bool:
+        return (
+            store is not None
+            and store.current_curiosity(connection, item)
+            and self._navigation._can_act()
+            and self._permissions.check(ACTION_WEB_SEARCH).allowed
+            and self._permissions.check(ACTION_READ_WEB).allowed
+            and available()
+        )
+
     mood = await self._async_read_mood(None, viewer_is_user=True)
-    prepared = self._idle.prepare_exploration(
+    prepared = await self._idle.prepare_exploration(
         tracker,
+        admit_curiosity=admit if open_loop is not None else None,
         tier=self._current_strategy().effective_tier,
         night=reading.sleep.night if reading is not None else False,
         halted=self._halt_status.halted,
@@ -370,6 +401,10 @@ async def _maybe_start_exploration(
     if prepared is None:
         return
     started, work = prepared
+    if open_loop is not None and not available():
+        # D79 keeps a committed start even if an arrival interrupts the handoff.
+        work.close()
+        return
     thought_slot.start(
         self,
         work,

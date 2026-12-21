@@ -45,7 +45,7 @@ class IdleCoordinator:
         self._call_organ = call
         self._permissions = permissions
 
-    def prepare_exploration(
+    async def prepare_exploration(
         self,
         tracker: exploration_runner.ExplorationTracker,
         *,
@@ -55,10 +55,11 @@ class IdleCoordinator:
         busy: bool,
         cautious: bool,
         open_loop: OpenLoop | None = None,
+        admit_curiosity: exploration_runner.CuriosityAdmission | None = None,
         topic: str | None = None,
     ) -> tuple[TimelineRecord, Coroutine[Any, Any, exploration_runner.ExplorationOutcome]] | None:
         """检查探索门禁并准备只读探索工作。"""
-        started = tracker.prepare(
+        started = await tracker.prepare(
             self._clock.now(),
             tier=tier,
             night=night,
@@ -66,6 +67,7 @@ class IdleCoordinator:
             busy=busy,
             cautious=cautious,
             open_loop=open_loop,
+            admit_curiosity=admit_curiosity,
             topic=topic,
         )
         if started is None or tracker.search is None:

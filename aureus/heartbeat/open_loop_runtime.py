@@ -70,6 +70,8 @@ class OpenLoopRuntime:
             self.store.list_active, scope=scope, all_scopes=lobby or all_scopes
         )
         rows = tuple(row for row in await self._visible(rows) if not row.internal_only)
+        if lobby:
+            rows = tuple(row for row in rows if row.kind != "curiosity" or row.explorable)
         if allows is not None:
             rows = tuple(row for row in rows if _in_scope(row, allows))
         if all_scopes and not lobby:
@@ -131,7 +133,7 @@ class OpenLoopRuntime:
         rows = await self._visible(await asyncio.to_thread(self.store.list_active, all_scopes=True))
         now = heartbeat._clock.now()
         reading = heartbeat._reading
-        curiosity_ready = any(_is_curiosity(row) for row in rows) and await asyncio.to_thread(
+        curiosity_ready = any(row.explorable for row in rows) and await asyncio.to_thread(
             heartbeat._exploration.ready,
             now,
             curiosity=True,
@@ -147,8 +149,8 @@ class OpenLoopRuntime:
                 for row in rows
                 if not row.intent
                 and (
-                    curiosity_ready
-                    if _is_curiosity(row)
+                    row.explorable and curiosity_ready
+                    if row.kind == "curiosity"
                     else can_open_lobby and _in_scope(row, heartbeat._navigation.allows)
                 )
             ),
@@ -158,8 +160,9 @@ class OpenLoopRuntime:
 
     async def start(self, heartbeat: Heartbeat, item: OpenLoop) -> None:
         """按已选条目打开已有的规划大厅。"""
-        if _is_curiosity(item):
-            await heartbeat._maybe_start_exploration(open_loop=item)
+        if item.kind == "curiosity":
+            if item.explorable:
+                await heartbeat._maybe_start_exploration(open_loop=item)
             return
         self.selected = item
         heartbeat._navigation.open_lobby("有一件尚未完成的事想继续推进。")
@@ -222,6 +225,22 @@ class OpenLoopRuntime:
             await completed(operation.item_id)
         return "已更新未完之事。" if closed else "未找到当前范围内的有效条目。"
 
+    async def settle_exploration(
+        self, heartbeat: Heartbeat, item_id: int | None, share: OpenLoopDraft | None
+    ) -> None:
+        """A lost curiosity must not evict another owner's item to make room for a share."""
+        store = self.store
+        if store is None:
+            return
+        if item_id is not None:
+            if not await asyncio.to_thread(
+                store.close, item_id, "done", scope=None, curiosity_only=True
+            ):
+                return
+            await self.completed(heartbeat, item_id)
+        if share is not None:
+            await asyncio.to_thread(store.add, share)
+
     async def delivered(self, heartbeat: Heartbeat, item_id: int, scope: str | None) -> None:
         """只有被选中且明确获确认投递的条目才能完成。"""
         if self.store is None or not await asyncio.to_thread(
@@ -257,10 +276,6 @@ def label(item: OpenLoop, *, cross_scope: bool) -> str:
     """返回未完之事的标题。"""
     del cross_scope
     return item.title
-
-
-def _is_curiosity(item: OpenLoop) -> bool:
-    return item.target_scope is None and item.kind == "curiosity"
 
 
 def _in_scope(item: OpenLoop, allows: Callable[[ConversationKey], bool]) -> bool:

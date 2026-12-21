@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from aureus.agenda.open_loops import OpenLoopStore
 from aureus.agenda.store import parse, stamp
 from aureus.common import Clock
 from aureus.common.limits import MAX_FINDING_CHARS
@@ -135,16 +136,18 @@ class FindingStore:
 
     def oldest_unshared(self, since: datetime) -> Finding | None:
         """时间窗内最早的一条未分享收获。"""
-        row = (
-            self._require_open()
-            .execute(
-                "SELECT * FROM findings WHERE created_at >= ? AND shared_at IS NULL"
-                " ORDER BY id LIMIT 1",
-                (stamp(since),),
-            )
-            .fetchone()
-        )
-        return _finding(row) if row is not None else None
+        # A standalone interest store has no open_loops table or open_loop_id.
+        connection = self._require_open()
+        for row in connection.execute(
+            "SELECT * FROM findings WHERE created_at >= ? AND shared_at IS NULL ORDER BY id",
+            (stamp(since),),
+        ):
+            finding = _finding(row)
+            if finding.open_loop_id is None or OpenLoopStore.completed_curiosity(
+                connection, finding.open_loop_id
+            ):
+                return finding
+        return None
 
     def mark_shared(self, finding_id: int, record_id: int, at: datetime) -> bool:
         """只标记一次；已分享过或不存在返回 False。"""

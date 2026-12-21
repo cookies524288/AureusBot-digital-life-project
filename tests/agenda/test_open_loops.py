@@ -8,7 +8,7 @@ import pytest
 from alembic import command
 
 from aureus.agenda.findings import FindingStore
-from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.agenda.open_loops import OPEN_LOOP_DUE_GRACE, OpenLoopDraft, OpenLoopStore
 from aureus.common import AureusPaths, ManualClock
 from aureus.common.sqlite import write_transaction
 from aureus.core.migrations import _alembic_config, prepare_database, target_version
@@ -259,3 +259,49 @@ def test_curiosity_findings_migrate_through_production_bootstrap(
         store.close()
     with pytest.raises(ValueError, match="无法表示已有的好奇探索收获"):
         command.downgrade(_alembic_config(), "0013_open_loops")
+
+
+def test_legacy_curiosity_share_skips_scoped_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "legacy.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(path))
+    command.upgrade(_alembic_config(), "0014_curiosity_findings")
+    with write_transaction(path, operation="test.legacy") as connection:
+        for item_id, scope in [(1, "private"), (2, None)]:
+            connection.execute(
+                """INSERT INTO open_loops
+                   (id, title, kind, detail, target_scope, passion, source, status, created_at,
+                    last_touched_at, closed_at)
+                   VALUES (?, 'topic', 'curiosity', '', ?, 1, 'subagent', 'done', ?, ?, ?)""",
+                (item_id, scope, *(NOW.isoformat() for _ in range(3))),
+            )
+    findings = FindingStore(path, ManualClock(NOW))
+    findings.open()
+    try:
+        findings.add(None, "private", "page", "https://example.com", open_loop_id=1)
+        public = findings.add(None, "other", "page", "https://example.com", open_loop_id=2)
+        assert findings.oldest_unshared(NOW) == public
+        assert len(findings.recent(2)) == 2
+    finally:
+        findings.close()
+
+
+def test_admission_checks_expiry_in_the_owner_transaction(database: Path) -> None:
+    clock = ManualClock(NOW)
+    store = OpenLoopStore(database, clock)
+    selected = store.add(OpenLoopDraft("item", "curiosity", "subagent", due_at=NOW))
+    assert selected is not None
+    with write_transaction(database, operation="test.admission") as connection:
+        tick = timedelta(microseconds=1)
+        clock.advance(OPEN_LOOP_DUE_GRACE - tick)
+        assert store.current_curiosity(connection, selected)
+        clock.advance(tick)
+        assert store.current_curiosity(connection, selected)
+        clock.advance(tick)
+        assert not store.current_curiosity(connection, selected)
+    with (
+        write_transaction(database.with_name("other.db"), operation="test.other") as other,
+        pytest.raises(ValueError, match="open-loop database"),
+    ):
+        store.current_curiosity(other, selected)

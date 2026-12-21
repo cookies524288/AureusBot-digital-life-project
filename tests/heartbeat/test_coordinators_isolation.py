@@ -162,7 +162,7 @@ async def test_idle_uses_the_injected_time_and_readonly_explorer(
             "exploration_started", "探索", ActorType.ME, metadata={"query": "合成兴趣"}
         )
         idle = IdleCoordinator(clock, call, permissions)
-        started = idle.prepare_exploration(
+        started = await idle.prepare_exploration(
             tracker,
             tier=EnergyTier.NORMAL,
             night=False,
@@ -182,6 +182,7 @@ async def test_idle_uses_the_injected_time_and_readonly_explorer(
             busy=False,
             cautious=False,
             open_loop=None,
+            admit_curiosity=None,
             topic=None,
         )
         explore.assert_awaited_once_with(
