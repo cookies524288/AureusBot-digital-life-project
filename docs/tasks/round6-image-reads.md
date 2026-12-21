@@ -1,6 +1,6 @@
 # Round 6 · Foreground image reads found during integration
 
-Status: Ready for independent D77 review
+Status: Complete · D77 passed
 
 Design: D428 · [Joint acceptance](../cross-system-tracker.md#shared-checks)
 

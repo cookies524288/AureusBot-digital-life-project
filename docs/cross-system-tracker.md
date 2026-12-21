@@ -20,7 +20,7 @@ The maintainer approved D474–D478. Implementation started from 0726579de. Acce
 | [CS08](cross-system-audit.md#cs08) | P2 | Empty explicit recall can hide usable automatic evidence | [R74](tasks/R74.md) | J10 | Fixed |
 | [CS09](cross-system-audit.md#cs09) | P2 | Recall limits apply to different slices | [R74](tasks/R74.md) | J11 | Fixed |
 | [CS10](cross-system-audit.md#cs10) | P2 | A stale persona can drive automatic curation | [R75](tasks/R75.md) | J14 | Fixed |
-| [CS11](cross-system-audit.md#cs11) | P2 | A closed social topic can survive async work | [R76](tasks/R76.md) | J15 | Pending |
+| [CS11](cross-system-audit.md#cs11) | P2 | A closed social topic can survive async work | [R76](tasks/R76.md) | J15 | Fixed |
 | [CS12](cross-system-audit.md#cs12) | P2 | Scoped curiosity can be selected but never closed | [R78](tasks/R78.md) | J18 | Fixed |
 | [CS13](cross-system-audit.md#cs13) | P2 | A callback can start during foreground debounce | [R70](tasks/R70.md) | J07 | Fixed |
 
@@ -37,7 +37,7 @@ The prerequisite column gives the proposed integration order for shared paths. A
 | [R73](tasks/R73.md) | Recall dependencies at dispatch | — | R72 | J12, J13 | Integrated | [D77](tasks/R73.md#acceptance-review) · `b4bf9d831` |
 | [R74](tasks/R74.md) | Explicit and automatic recall composition | — | R73 | J10, J11 | Integrated | [D77](tasks/R74.md#acceptance-review) · `c0afb6605` |
 | [R75](tasks/R75.md) | Persona freshness at expression mutation | — | Independent | J14 | Integrated | [D77](tasks/R75.md#acceptance-review) · `d259c33fc` |
-| [R76](tasks/R76.md) | Social topic validity across asynchronous handoffs | — | R70, R73, R74 | J15 | Planned | Pending |
+| [R76](tasks/R76.md) | Social topic validity across asynchronous handoffs | — | R70, R73, R74 | J15 | Integrated | [D77](tasks/R76.md#acceptance-review) · `ccfe4f568` |
 | [R77](tasks/R77.md) | Unified lobby timing and real motives | D478 | R70, R71, R76, R78 | J16, J17, J22 | Planned | Pending |
 | [R78](tasks/R78.md) | Scope-safe curiosity exploration | — | Independent | J18 | Integrated | [D77](tasks/R78.md#acceptance-review) · `53b788cbe` |
 | [R79](tasks/R79.md) | Participation, energy and directional surprise | D474–D476 | R69, R70, R71 | J19, J23, J24 | Integrated | [D77](tasks/R79.md#acceptance-review) · `4b62b9503` |
@@ -84,7 +84,7 @@ Each row is a future scenario. The owner must record a baseline, a candidate res
 | J12 | [R73](tasks/R73.md) | CS05 | Force removal of the only recalled brief before first dispatch. Withdraw its source while planning. | No cancellation or use credit solely for that source. Keep a separate retained source as a positive control. | [Evidence](tasks/R73.md#self-check) · `b4bf9d831` |
 | J13 | [R73](tasks/R73.md) | CS05 | Deliver a brief in round one, trim it from round two, then withdraw before adoption and again after adoption in separate runs. | Pre-adoption invalidation stops dependent work. D443 protects adopted delivery. D433 clearing still cancels unsent parts. | [Evidence](tasks/R73.md#self-check) · `b4bf9d831` |
 | J14 | [R75](tasks/R75.md) | CS10 | Hold the judge response, edit each persona layer separately, then release. Compare unchanged, report and exact modes. | Stale judgments cannot mutate expressions. Fresh authorized application works. Preserve manual edits, protection and audit history. | [Evidence](tasks/R75.md#self-check) · `d259c33fc` |
-| J15 | [R76](tasks/R76.md) | CS11 | Close a selected topic during delegation, callback preparation and a legacy proposal. Repeat with an unrelated closure. | Stale topic content cannot reach adoption. Drop a sole obsolete motive. Independent current tasks and valid adopted delivery survive. | Pending |
+| J15 | [R76](tasks/R76.md) | CS11 | Close a selected topic during delegation, callback preparation and a legacy proposal. Repeat with an unrelated closure. | Stale topic content cannot reach adoption. Drop a sole obsolete motive. Independent current tasks and valid adopted delivery survive. | [Evidence](tasks/R76.md#self-check) · `ccfe4f568` |
 | J16 | [R77](tasks/R77.md) | CS07 | Stop with unread material and advance through both patrol and natural clocks, including zero interval. Change the unread set once. | No repeated paid decision solely for unchanged input in the fresh-only mode. A new eligible reason gets one opportunity. Preserve positive interval semantics. | Pending |
 | J17 | [R77](tasks/R77.md) | CS07 | Choose a 180-second lobby wait, patrol after 60 seconds and supply verified priority input in a separate run. | Routine work leaves the wait intact. Its deadline wakes once. Real priority input retains the existing fast path. | Pending |
 | J18 | [R78](tasks/R78.md) | CS12 | Offer scoped and unscoped curiosity, then change eligibility during selection. Exercise FOUND, BORING and NO_RESULTS. | Rejected candidates spend no search or allowance. Each eligible terminal outcome closes exactly its own unscoped item once. | [Evidence](tasks/R78.md#self-check) · `53b788cbe` |
