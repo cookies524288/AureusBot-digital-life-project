@@ -61,8 +61,11 @@ async def test_lobby_rechecks_originals_before_first_and_next_screen(
         )
         read = heart._focus_memory.context
 
-        async def during_read(limit: int) -> tuple[str, str]:
-            result = await read(limit)
+        async def during_read(
+            activity_limit: int = 10, *, reflection_text: str | None = None
+        ) -> tuple[str, str]:
+            assert reflection_text == ""
+            result = await read(activity_limit, reflection_text=reflection_text)
             inbox.mark_recalled(original.conversation, "original")
             return result
 
