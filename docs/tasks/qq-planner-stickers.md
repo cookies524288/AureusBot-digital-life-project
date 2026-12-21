@@ -1,6 +1,6 @@
 # Phase 3 · Planner vision for unresolved QQ stickers
 
-Status: Offline checks passed · 3.14, 3.232, 3.263 · D185, D366, D428, D480–D484 · Live observation pending
+Status: Offline checks passed · 3.14, 3.232, 3.263 · D185, D366, D428, D480–D484 · [D485](qq-replyer-and-image-threshold.md) supersedes the Replyer exclusion below.
 
 ## Goal and evidence
 

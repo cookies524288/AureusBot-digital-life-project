@@ -49,10 +49,10 @@ For changes crossing these boundaries, use the [historical counterexamples](docs
 | Behavior to preserve | Enforcement |
 |---|---|
 | Keep a sender's picture and its captions when a forward preview resolves. Reject source edits and withdrawals. | `same_image_source` and `matches_attachment_snapshot` · `tests/heartbeat/test_vision_selection.py` |
-| Retain model order and verify the actual picture size and description switch for each input path. | `prepare_vision_image` and `VisionConfig` · `test_vision_flow.py`, `test_background_image_runtime.py`, `test_image_reindex.py`, `test_vision_messages.py` |
+| Retain model order and verify the original byte threshold, actual picture size and description switch for each input path. | `prepare_vision_image` and `VisionConfig` · `test_vision_image.py`, `test_vision_flow.py`, `test_background_image_runtime.py`, `test_image_reindex.py`, `test_vision_messages.py` |
 | Submit new pictures even after a higher-numbered notice. | `ImageDescriptionWorker` submission order · `test_image_description_worker.py` |
 | Preserve visible sticker scenes independently of labels and keep manual registration intact. Reuse only eligible originals. | `EmojiRecognition`, `EmojiRecognitionStore` and `InboxImageIndex.recall_exact_caption` · `test_background_image_runtime.py`, `test_maibot_emoji.py`, `test_vision_flow.py` |
-| Show unresolved stickers to a visual Planner on the first request, even before background recognition. Keep an available description or marker for text routes. | `select_planner_images` and `visible_images` · `test_unknown_qq_sticker_reaches_first_plan_without_vlm` in `test_native_chat_actions.py`, `test_vision_flow.py` and `test_vision_selection.py` |
+| Show unresolved stickers on the first visual Planner and Replyer calls. Preserve the text handoff and captions completed during planning without waiting for recognition. | `select_vision_images`, `visible_images` and `reply_scene` · `test_unknown_qq_sticker_reaches_first_plan_without_vlm` in `test_native_chat_actions.py`, `test_vision_flow.py`, `test_vision_selection.py` and `test_reply_image_handoff.py` |
 | Preserve forward tickets in both envelope formats and visible motion in transmitted GIFs. | `test_qq_components.py`, `test_gif_normalize.py` and the decoded OneBot payloads in `test_native_chat_actions.py` |
 | Keep private and group quote decisions consistent through first-text delivery. | Required `should_quote` conversation argument · `test_quote_distance_realtime.py` and `test_qq_private_quotes.py` |
 

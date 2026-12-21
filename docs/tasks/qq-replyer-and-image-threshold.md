@@ -1,6 +1,6 @@
 # Phase 3 · Replyer visual evidence and ordinary image compression
 
-Status: In progress · [Roadmap](../08-roadmap.md) 3.14, 3.232, 3.263 · D481, D483–D486
+Status: Offline checks passed · [Roadmap](../08-roadmap.md) 3.14, 3.232, 3.263 · D481, D483–D486
 
 ## Problem and reference
 
@@ -19,4 +19,9 @@ No live model or platform requests, personal media, changes to installed configu
 
 ## Acceptance review
 
-Pending.
+- The previous implementation failed ten visual cases. Replacing only the delivery method with the earlier version missed five completed captions. The new tests inspect Planner and Replyer inputs, tool arguments, model eligibility, image bytes and captions. They exercise a blocked worker, no worker, the recording switch, current and historical attachments, labels, known scenes, late bans, withdrawal and permission loss.
+- The shared selection runs once per turn. Each request still checks visibility. A text Planner can start while Replyer-only images are being read. The reply tool's existing monologue carries visible facts, with the original recording policy. The pre-dispatch refresh reads authorized notes and catalog scenes, without a new call or wait for recognition. A text route can still lack evidence if neither the handoff nor a completed caption describes the picture.
+- Review caught two size issues. A 1200 × 600 PNG of 2,161,352 bytes exceeded the threshold while fitting a 2048-pixel limit. It now gets a single compression attempt at its own size. Repeated rescaling could make a compact monochrome image unreadable. Preserve the compact representation and prefer the original if compression does not save bytes. The threshold controls when preparation starts. The output size can vary.
+- Verified editable threshold, reset, decimal input, retained controls with direct vision off and matching console assets. TypeScript, UI checks, 486 frontend tests and an independent 154-file rebuild comparison passed. One overlapping run reported an unchanged threshold on reset. The isolated 107-case replay, sequential 43-file run and five independent fresh-process repetitions passed. No cause was established for that single result.
+- Accepted backend 7eb9b9714 and console bc52bc22d. The final 43-file replay passed 970 checks across media, routing, handoff, configuration, planning and migration. The separate synthetic QQ integration run passed 307 checks. Test selections overlap. See [visual routes](../../tests/heartbeat/test_vision_flow.py), [text handoff](../../tests/heartbeat/test_reply_image_handoff.py), [byte boundaries](../../tests/heartbeat/test_vision_image.py) and [background delivery](../../tests/heartbeat/test_background_image_runtime.py).
+- Ruff lint and formatting and Pyright passed on all 23 changed Python files. All 11 import contracts, documentation hygiene, generated handbook and OpenAPI checks passed. The repository-wide structure checker still reports 21 prior findings. No live model, chat, account configuration or migration was used. Live acceptance requires a maintainer restart.

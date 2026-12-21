@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-- [D484](tasks/qq-planner-stickers.md) through 90125d40 permits sticker thumbnails on a visual Planner miss. Selection runs after immediate matching and before background results. A late caption does not invalidate an already selected image. Final checks still exclude withdrawn or disallowed originals. Replyer retains ordinary inputs. Keep D59 order and the existing image count.
+- [D485–D486](tasks/qq-replyer-and-image-threshold.md) extend [D484](tasks/qq-planner-stickers.md) to visual Replyer. Local main includes backend 7eb9b9714 and console bc52bc22d. The 970 focused and 307 synthetic QQ checks passed, as did 486 console tests. Reuse one selection, recheck permissions and retain D59 route order. Text Replyer receives the reply handoff and available scenes without waiting for the worker. Ordinary static image preparation uses original bytes before base64, default 1.5 MB. The maximum side applies above the threshold. Preserve the separate sticker and GIF rules.
 - [D483 sticker scenes and MaiBot publication](tasks/qq-sticker-scenes.md) through 262a6fa7 passed 724 focused deterministic checks. A later exact receipt can trigger background recognition of verified labels. Collection gates missing-file restoration. The [optional staged publisher](13-references-and-migration.md#maibot-148-images-and-stickers) is maintainer-run only. No personal installation was inspected or migrated. Preserve verified source, edits, registration and counters. Repeated ordinary images can reuse permitted exact captions before background dispatch.
 
 - Local main includes the [QQ regression audit](tasks/qq-regression-audit.md) through 4360f189. All 515 focused deterministic cases and 305 QQ integration cases passed. Use the shared source comparison for delayed previews, picture selection, archiving and captions. Native and official JSON forward cards share ID validation. The ordinary background description switch also covers picture files. [D481–D482](tasks/qq-image-size-private-quotes.md) bound ordinary image model inputs and require the quote route at planning and first-text delivery.
@@ -19,7 +19,7 @@
 
 ## Next steps
 
-- Observe a new sticker with a question and an old tag-only sticker on a visual Planner's first request. Check a later turn after background completion for scene reuse. Check a repeated ordinary image, a 4K question, a forward card, an animated resend and a delayed private reply. Keep configured route order and avoid bulk enrichment.
+- Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order and avoid bulk enrichment.
 
 - Await maintainer observation after the next root launcher restart. The agent must not restart Aureus. Record real findings separately from synthetic acceptance. Do not restore a pre-0031 schema over linked responses.
 - Preserve D432 shared memory, D433 clear behavior, D443 adoption, D453 owner opportunities and D454 budgets. The lobby accepts only supported routes and suppresses private offer text in previews. An explicit wait holds against ordinary motives. Zero routine interval still permits a new authorized motive.
