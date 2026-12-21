@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import tzinfo
 
@@ -145,8 +145,6 @@ class ConversationRecall:
         status = self.status
         status.candidates = len(heuristic.memories) + len(heuristic.facts) + len(heuristic.profiles)
         status.eligible = len(current) + len(facts)
-        status.selected = len(memories) + len(shown_facts)
-        status.facts = len(shown_facts)
         status.automatic_failed = heuristic.lookup == "failed"
         if heuristic.lookup == "completed":
             status.automatic = "自动召回没有匹配"
@@ -155,7 +153,7 @@ class ConversationRecall:
     async def brief_profiles(self, job: _ReplyJob, recall: _RoundRecall, used: int) -> str:
         """Recheck the original speakers and keep their briefs when the page changes."""
         key, heuristic = job.recall_key, recall.heuristic
-        self.status.profiles = self.status.eligible_profiles = 0
+        self.status.eligible_profiles = 0
         if not (heuristic and heuristic.profiles and key):
             return ""
         profiles = await self._verified_briefs(key, heuristic.profiles)
@@ -163,7 +161,6 @@ class ConversationRecall:
         block, shown = format_brief_profiles(
             profiles, self.natural_recall_chars - used - (2 if used else 0)
         )
-        self.status.profiles = len(shown)
         if shown:
             batch = RecallEvidence(job.session_scope, job.summary_scope, (), (key, shown))
             if batch not in recall.retained:
@@ -180,6 +177,7 @@ class ConversationRecall:
         status: RecallStatus | None = None,
         clipped: set[str] | None = None,
         prepare_context: PrepareContext | None = None,
+        on_dispatch: Callable[[], None] | None = None,
     ) -> OrganResponse:
         """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
         visible = {
@@ -207,6 +205,8 @@ class ConversationRecall:
             sent = rejection.sent
             raise
         finally:
+            if sent and on_dispatch is not None:
+                on_dispatch()
             if sent and publish is not None:
                 publish(outcome)
             if status is not None:

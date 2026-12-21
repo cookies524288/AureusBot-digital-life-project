@@ -39,6 +39,7 @@ from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
+from aureus.heartbeat.packed_recall import PlannerMaterial
 from aureus.heartbeat.people_context import format_candidate_social_context
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_budget import PlannerBudget
@@ -590,12 +591,11 @@ class ConversationPlanning:
             )
         )
         planner_context = join_prompt(context_parts)
-        jargon = await self._recall._jargon_reference(job, recall.jargon)
+        proposed = _RoundRecall(heuristic=recall.heuristic)
+        jargon = await self._recall._jargon_reference(job, proposed.jargon)
         heuristic_recall, initial_hits = await self._recall.plan_material(
             job, recall, self._timezone
         )
-        recall.track(initial_hits)
-        shown_keys = {identifier for hit in initial_hits if (identifier := hit.recall_key)}
         social_context = job.social_context
         if self._social_ledger is not None and job.target_builder is not None and key is not None:
             candidates = [
@@ -612,12 +612,10 @@ class ConversationPlanning:
                 key.language_scope_key(),
                 self._affinity,
                 self._clock.now(),
-                recall.social_threads,
+                proposed.social_threads,
             )
         else:
-            recall.social_threads.extend(
-                t for t in job.social_threads if t not in recall.social_threads
-            )
+            proposed.social_threads.extend(job.social_threads)
         # A review must render the last page reached by this round's scrolls.
         if review_reason and job.viewport is not None and job.viewport.page is not None:
             job = replace(job, viewport_page=job.viewport.page)
@@ -823,35 +821,26 @@ class ConversationPlanning:
                 jargon,
             ),
         )
-        frozen_brief: str | None = None
+        material = PlannerMaterial(proposed, heuristic_recall, initial_hits, jargon, social_context)
 
         async def prepare_request(request: OrganRequest) -> OrganRequest:
-            nonlocal frozen_brief
             request = await self._context._with_vision(job, request)
-            current_brief = await self._recall.brief_profiles(job, recall, len(heuristic_recall))
-            if not request.tool_history:
-                frozen_brief = current_brief
-            elif frozen_brief is not None and current_brief != frozen_brief:
-                # Freeze Round-1 prompt bytes on tool loops; abort on profile change (D401, D434).
-                raise _SummaryRecallChangedError()
-            block = frozen_brief if frozen_brief is not None else current_brief
-            if block:
-                budget.brief = block
-                request = replace(request, prompt=join_prompt([request.prompt, block]))
+            request = await material.append_brief(job, request, self._recall)
+            budget.brief = material.brief or ""
             return request
 
         async def call_planner(request: OrganRequest) -> OrganResponse:
-            await self._recall._require_current_recall(job, recall)
-            if job.round_trace is not None:
-                job.round_trace.planner_dispatched = True
+            packed = material.select(request.prompt, recall)
+            await self._recall._require_current_recall(job, packed.checked)
             response = await self._recall.call_with_recall(
                 request,
                 self._call,
-                shown_keys,
+                {key for hit in packed.hits if (key := hit.recall_key)},
                 remembered,
                 status=status,
                 clipped=clipped,
                 prepare_context=job.viewport_record_context,
+                on_dispatch=partial(packed.commit, status, job.round_trace),
             )
             await self._recall._require_current_recall(job, recall)
             return response
