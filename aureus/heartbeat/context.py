@@ -7,6 +7,7 @@
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 from typing import Literal
 
@@ -100,23 +101,30 @@ def describe_aliases(name: str, alias_names: Sequence[str]) -> str:
     return templates.ALIASES.fill(aliases=quoted)
 
 
+@dataclass(frozen=True, kw_only=True)
+class SystemReadings:
+    """Optional body and social readings in system prompt order."""
+
+    body_state: str = ""
+    hormone_state: str = ""
+    affinity_state: str = ""
+    mood_state: str = ""
+    agenda_state: str = ""
+    initiative_note: str = ""
+    interests_state: str = ""
+
+
 def build_system_context(
     identity: Identity,
     now: datetime,
     downtime: Downtime | None,
     timezone: tzinfo | None = None,
-    body_state: str = "",
     *,
+    readings: SystemReadings = SystemReadings(),
     include_behavior_style: bool = True,
     contact_account: str | None = None,
     identity_changes: Sequence[str] = (),
     identity_changes_live: Sequence[str] = (),
-    hormone_state: str = "",
-    affinity_state: str = "",
-    mood_state: str = "",
-    agenda_state: str = "",
-    initiative_note: str = "",
-    interests_state: str = "",
     preview: bool = False,
 ) -> str:
     """拼出放在系统提示词最前面的背景。
@@ -126,19 +134,12 @@ def build_system_context(
         now: 现在（从时钟取）。
         downtime: 这次醒来前停了多久；还没醒来时传 None。
         timezone: 显示用的时区；不给就用这台电脑设置的时区。
-        body_state: 身体状态摘要（body_summary.describe_body_state 的结果），空字符串表示不放。
+        readings: Empty readings are omitted. Supplied fragments retain their identity.
         include_behavior_style: 放不放行为风格；给回复器时传 False（D59）。
         contact_account: 对方不是用户时，对方的“通道:账号”；None 表示对方是用户（D61）。
         identity_changes: 这次醒来前用户改了哪几层设定的中文名；空的表示没改，或者开关关着（D62）。
         identity_changes_live: 运行中用户刚改了哪几层设定的中文名（网页设置页，D63 第 4 条）；
             空的表示没改，或者开关关着。
-        hormone_state: 激素的事实摘要和行为说明（HormoneEffects.context_text）；
-            空字符串表示不放（D69 第 3 条）。
-        affinity_state: 对眼前这个人的好感（describe_affinity 的结果）；空字符串表示不放（D71）。
-        mood_state: 心情的事实摘要和谨慎说明（MoodReading.summary）；空字符串表示不放（D73）。
-        agenda_state: 这个人名下未完成的约定（describe_agenda 的结果）；空字符串表示不放（D74）。
-        interests_state: 用户私聊的兴趣与最近收获（D79）。
-        initiative_note: 主动联系的真实原因说明；空字符串表示不放（D76）。
         preview: 用具名占位符替代时钟、年龄和停机摘要。
 
     Returns:
@@ -159,13 +160,13 @@ def build_system_context(
         ),
     ]
     states = (
-        body_state,
-        hormone_state,
-        affinity_state,
-        mood_state,
-        agenda_state,
-        initiative_note,
-        interests_state,
+        readings.body_state,
+        readings.hormone_state,
+        readings.affinity_state,
+        readings.mood_state,
+        readings.agenda_state,
+        readings.initiative_note,
+        readings.interests_state,
     )
     return join_prompt([*sections, *(state for state in states if state)])
 
@@ -252,13 +253,13 @@ def build_identity_context(
     return join_prompt(sections)
 
 
+_DEFAULT_OPTIONS = PlannerToolOptions()
+
+
 def build_plan_static_instructions(
     *,
     tools: tuple[PlannerTool, ...],
-    with_agenda: bool = False,
-    with_interests: bool = False,
-    with_recall: bool = False,
-    with_expressions: bool = False,
+    options: PlannerToolOptions = _DEFAULT_OPTIONS,
     with_monologue: bool = True,
     subagent_guidance_text: str = "",
     judgment_instruction: str = "",
@@ -276,13 +277,13 @@ def build_plan_static_instructions(
     parts.append(
         "当前可用工具：\n" + "\n".join(f"- {tool.name}：{tool.description}" for tool in tools)
     )
-    if with_expressions:
+    if options.expressions:
         parts.append(LANGUAGE_PLANNER_EXPRESSION_INTENT.fill())
-    if with_agenda:
+    if options.agenda:
         parts.append(templates.PLAN_AGENDA_INSTRUCTION.fill())
-    if with_interests:
+    if options.interests:
         parts.append(templates.PLAN_INTERESTS.fill())
-    if with_recall:
+    if options.recall:
         parts.append(templates.PLAN_RECALL.fill())
     if judgment_instruction:
         parts.append(judgment_instruction)
@@ -461,29 +462,39 @@ def build_reply_request(
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class PlanSections:
+    """Keep original evidence leaves for identity-based dispatch checks after fitting."""
+
+    prefix_sections: tuple[str, ...] = ()
+    volatile_before_new: tuple[str, ...] = ()
+    jargon: str = ""
+    heuristic_recall: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlanReview:
+    """Judgment guidance and any Replyer request for reconsideration."""
+
+    judgment_instruction: str = ""
+    reason: str = ""
+    monologue: str = ""
+
+
 def build_plan_prompt(
     history: Sequence[TimelineRecord] | str,
     new_messages: Sequence[TimelineRecord] | str,
     user_name: str,
     timezone: tzinfo | None = None,
     *,
-    with_agenda: bool = False,
-    with_interests: bool = False,
-    with_recall: bool = False,
-    jargon: str = "",
-    with_expressions: bool = False,
-    heuristic_recall: str = "",
-    review_reason: str = "",
-    reviewed_monologue: str = "",
+    options: PlannerToolOptions = _DEFAULT_OPTIONS,
+    material: PlanSections = PlanSections(),
+    review: PlanReview = PlanReview(),
     tools: tuple[PlannerTool, ...] | None = None,
     target_record_ids: tuple[int, ...] = (),
-    with_session_notes: bool = False,
     with_monologue: bool = True,
     context_max_tokens: int | None = None,
-    judgment_instruction: str = "",
     include_instructions: bool = True,
-    prefix_sections: Sequence[str] = (),
-    volatile_before_new: Sequence[str] = (),
 ) -> str:
     """拼出对话、规划要求和实际可用的工具（D103）。
 
@@ -492,23 +503,14 @@ def build_plan_prompt(
         new_messages: 这次要回复的消息，从早到晚，至少一条。
         user_name: 怎么称呼用户。
         timezone: 显示用的时区；不给就用这台电脑设置的时区。
-        with_agenda: 日程开着时，告诉它可以顺带提出答应了什么、做完了哪项（D74）。
-        with_interests: 兴趣开着且在用户私聊时，说明可选的兴趣建议字段（D79）。
-        with_recall: 记忆和召回都开着时，说明按需提供关键词（D80）。
-        jargon: 当前聊天命中的内部黑话参考。
-        with_expressions: 是否请 Planner 在需要时描述表达意图。
-        heuristic_recall: 按本轮回忆线索取得的记忆参考。
-        review_reason: 回复器提出的内部再审理由。
-        reviewed_monologue: 正在再审的本轮回复独白。
+        options: Capability switches for the available tools and evidence labels.
+        material: Stable and volatile context, jargon and heuristic recall in D434 order.
+        review: Incoming judgment instructions and any prior Replyer veto.
         tools: 本轮工具目录；未提供时按前面的能力选项生成（预览）。
         target_record_ids: 允许选择的本批时间线编号，不是平台消息号。
-        with_session_notes: 在最新来信区标记注意事项工具可引用的编号。
         with_monologue: 是否表述独白协议。
         context_max_tokens: Prompt budget after reserving system context and tool definitions.
-        judgment_instruction: Shared decision guidance for eligible incoming conversations.
         include_instructions: Whether to append static Planner instructions to the prompt.
-        prefix_sections: Slow-changing sections placed before append-only chat history (D434).
-        volatile_before_new: Per-turn sections placed after history and before new messages (D434).
 
     Returns:
         提示词。
@@ -516,55 +518,53 @@ def build_plan_prompt(
     Raises:
         ValueError: 没有要回复的消息。
     """
-    if (target_record_ids or with_session_notes or judgment_instruction) and not isinstance(
-        new_messages, str
-    ):
+    if (
+        target_record_ids or options.session_notes or review.judgment_instruction
+    ) and not isinstance(new_messages, str):
         lines = []
         for record in new_messages:
             if target_record_ids and reply_handle(record) not in target_record_ids:
                 continue
             line = _dialogue_line(record, user_name, timezone)
-            if with_session_notes and (reference := note_evidence_ref(record)) is not None:
+            if options.session_notes and (reference := note_evidence_ref(record)) is not None:
                 line = f"[来信编号 {reference}] {line}"
-            elif judgment_instruction and not target_record_ids:
+            elif review.judgment_instruction and not target_record_ids:
                 line = f"记录序号 {record.id} {line}"
             if target_record_ids:
                 line = f"候选记录 {reply_handle(record)} {line}"
             lines.append(line)
         new_messages = "\n".join(lines)
     parts = _dialogue_sections((), new_messages, user_name, timezone)
-    if jargon:
-        parts.append(jargon)
-    if review_reason:
-        parts.append(templates.PLAN_REVIEW_REASON.fill(reason=_one_line(review_reason)))
-        if reviewed_monologue:
-            parts.append(f"【刚才想表达的意思】\n{_one_line(reviewed_monologue)}")
-    if heuristic_recall:
-        parts.append(heuristic_recall)
+    if material.jargon:
+        parts.append(material.jargon)
+    if review.reason:
+        parts.append(templates.PLAN_REVIEW_REASON.fill(reason=_one_line(review.reason)))
+        if review.monologue:
+            parts.append(f"【刚才想表达的意思】\n{_one_line(review.monologue)}")
+    if material.heuristic_recall:
+        parts.append(material.heuristic_recall)
     if include_instructions:
         if tools is None:
             tools = planner_tools(
+                # The default preview catalog historically uses only these four switches.
                 PlannerToolOptions(
-                    agenda=with_agenda,
-                    interests=with_interests,
-                    recall=with_recall,
-                    expressions=with_expressions,
+                    agenda=options.agenda,
+                    interests=options.interests,
+                    recall=options.recall,
+                    expressions=options.expressions,
                 ),
                 slimming=True,
             )
         parts.append(
             build_plan_static_instructions(
                 tools=tools,
-                with_agenda=with_agenda,
-                with_interests=with_interests,
-                with_recall=with_recall,
-                with_expressions=with_expressions,
+                options=options,
                 with_monologue=with_monologue,
-                judgment_instruction=judgment_instruction,
+                judgment_instruction=review.judgment_instruction,
             )
         )
-    slow = [part for part in prefix_sections if part]
-    volatile = [part for part in volatile_before_new if part]
+    slow = [part for part in material.prefix_sections if part]
+    volatile = [part for part in material.volatile_before_new if part]
     if context_max_tokens is not None and not isinstance(history, str):
         reserved = join_prompt([*slow, *volatile, *parts])
         available = context_max_tokens - estimate_tokens(reserved)

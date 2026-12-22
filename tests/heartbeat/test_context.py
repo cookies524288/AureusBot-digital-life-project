@@ -4,6 +4,8 @@ import pytest
 
 from aureus.heartbeat import EVENT_SHUT_DOWN, assess_downtime
 from aureus.heartbeat.context import (
+    PlanReview,
+    SystemReadings,
     _dialogue_line,
     age_on,
     build_initiative_reply_prompt,
@@ -13,6 +15,7 @@ from aureus.heartbeat.context import (
     build_system_context,
     describe_aliases,
 )
+from aureus.heartbeat.planner_tools import PlannerToolOptions
 from aureus.identity import Identity
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
@@ -258,7 +261,11 @@ def test_planner_judgment_reuses_the_incoming_message_and_history() -> None:
     new = [message(2, ActorType.USER, "你就是个破程序", 1)]
 
     prompt = build_plan_prompt(
-        history, new, "阿明", CHINA, judgment_instruction=build_judgment_instruction(3, True)
+        history,
+        new,
+        "阿明",
+        CHINA,
+        review=PlanReview(judgment_instruction=build_judgment_instruction(3, True)),
     )
 
     assert prompt.count("早上好") == prompt.count("你就是个破程序") == 1
@@ -281,8 +288,8 @@ def test_judgment_reuses_candidate_and_note_references() -> None:
             new,
             "阿明",
             CHINA,
-            judgment_instruction=instruction,
-            with_session_notes=labels,
+            review=PlanReview(judgment_instruction=instruction),
+            options=PlannerToolOptions(session_notes=labels),
             target_record_ids=() if labels else (2,),
         )
         assert expected in prompt and "记录序号 2" not in prompt
@@ -325,3 +332,21 @@ def test_reply_splits_prompt_is_situational_not_default() -> None:
     assert "///" in initiative
     assert "是否分段视情况而定" in initiative
     assert "日常对话建议分几段发送" not in initiative
+
+
+def test_system_readings_preserve_order_and_empty_defaults() -> None:
+    identity = make_identity()
+    base = build_system_context(identity, NOW, None, CHINA)
+    readings = SystemReadings(
+        body_state="body",
+        hormone_state="hormones",
+        affinity_state="affinity",
+        mood_state="mood",
+        agenda_state="agenda",
+        initiative_note="initiative",
+        interests_state="interests",
+    )
+    assert build_system_context(identity, NOW, None, CHINA, readings=SystemReadings()) == base
+    assert build_system_context(identity, NOW, None, CHINA, readings=readings) == (
+        base + "\n\nbody\n\nhormones\n\naffinity\n\nmood\n\nagenda\n\ninitiative\n\ninterests"
+    )

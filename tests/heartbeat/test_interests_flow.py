@@ -16,6 +16,7 @@ from aureus.heartbeat.context import build_plan_prompt
 from aureus.heartbeat.exploration_runner import ExplorationTracker
 from aureus.heartbeat.interest_changes import apply_interest
 from aureus.heartbeat.persona_growth import read_material
+from aureus.heartbeat.planner_tools import PlannerToolOptions
 from aureus.heartbeat.planning import InterestAction, InterestChange, parse_plan
 from aureus.heartbeat.recall import format_recall, memory_entry
 from aureus.memory import MemoryEntry, MemoryIndex
@@ -224,7 +225,9 @@ async def test_disabled_interest_prompt_is_byte_for_byte_unchanged(env: Interest
         visibility=VisibilityScope.USER_ONLY,
     )
     text = build_plan_prompt([], [message], "阿明", NOW.tzinfo)
-    assert text == build_plan_prompt([], [message], "阿明", NOW.tzinfo, with_interests=False)
+    assert text == build_plan_prompt(
+        [], [message], "阿明", NOW.tzinfo, options=PlannerToolOptions(interests=False)
+    )
 
 
 async def test_contact_profile_cannot_change_interests_with_user_trust(env: InterestEnv) -> None:

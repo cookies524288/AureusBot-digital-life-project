@@ -7,6 +7,7 @@ import pytest
 
 from aureus.heartbeat.context import build_plan_prompt
 from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
+from aureus.heartbeat.planner_tools import PlannerToolOptions
 from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError, SessionSettingsStore
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
@@ -30,7 +31,9 @@ async def test_prompt_and_action_share_only_frozen_incoming_references() -> None
         _record(34, ActorType.ME),
         _record(45, ActorType.SYSTEM),
     ]
-    prompt = build_plan_prompt((), records, "用户", UTC, with_session_notes=True)
+    prompt = build_plan_prompt(
+        (), records, "用户", UTC, options=PlannerToolOptions(session_notes=True)
+    )
     assert prompt.count("[来信编号 ") == 2
     assert "[来信编号 m11]" in prompt and "[来信编号 m-23]" in prompt
     assert "[来信编号 " not in build_plan_prompt((), records, "用户", UTC)

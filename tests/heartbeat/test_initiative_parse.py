@@ -3,6 +3,7 @@
 import pytest
 
 from aureus.heartbeat.context import (
+    SystemReadings,
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
     build_system_context,
@@ -79,4 +80,6 @@ def test_empty_history_and_initiative_system_note() -> None:
         }
     )
     note = "【主动联系】这是你主动找阿明，原因是社交需求偏高。"
-    assert build_system_context(identity, NOW, None, initiative_note=note).endswith(note)
+    assert build_system_context(
+        identity, NOW, None, readings=SystemReadings(initiative_note=note)
+    ).endswith(note)
