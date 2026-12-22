@@ -55,6 +55,8 @@ from aureus.organs.llm_adapter import (
     model_probe_inputs,
     probe_model,
 )
+from aureus.organs.llm_tools import ToolCallCollector
+from aureus.organs.llm_usage import TokenUsage
 from aureus.organs.model_breaker import ModelCircuitBreaker
 from aureus.organs.model_config import (
     IMAGE_EMBEDDING_DATA_URI,
@@ -1462,6 +1464,93 @@ def sse_response(*chunks: dict[str, Any]) -> httpx.Response:
         content=(body + "data: [DONE]\n\n").encode("utf-8"),
         headers={"content-type": "text/event-stream"},
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("malformed", [False, True])
+async def test_direct_response_preserves_stream_tool_usage(malformed: bool) -> None:
+    usage = {
+        "prompt_tokens": 40,
+        "completion_tokens": 7,
+        "prompt_tokens_details": {"cached_tokens": 12},
+    }
+    tail = "!" if malformed else '"book"}'
+    read = {"id": "a", "function": {"name": "read", "arguments": '{"query":' + tail}}
+    stop = {"id": "b", "function": {"name": "stop", "arguments": "{}"}}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if not json.loads(request.content).get("stream"):
+            message = {"content": "ok", "reasoning": "hidden", "tool_calls": [read, stop]}
+            return httpx.Response(200, json={"choices": [{"message": message}], "usage": usage})
+        fragments = [
+            {"index": 1, "id": "b", "function": {"name": "stop", "arguments": "{"}},
+            {"index": 0, "id": "a", "function": {"name": "read", "arguments": '{"query":'}},
+            {"index": 1, "function": {"arguments": "}"}},
+            {"index": 0, "function": {"arguments": tail}},
+        ]
+        return sse_response(
+            {"choices": [{"delta": {"reasoning_content": "hidden", "content": "o"}}]},
+            *({"choices": [{"delta": {"tool_calls": [part]}}]} for part in fragments),
+            {"choices": [{"delta": {"content": "k"}, "finish_reason": "tool_calls"}]},
+            {"choices": [], "usage": usage},
+        )
+
+    transport = httpx.MockTransport(respond)
+    route = local_chat_route()
+    direct = ToolCallCollector({"read", "stop"})
+    streamed = ToolCallCollector({"read", "stop"})
+    try:
+        response = await http_transport._send_chat(route, None, {"timeout": 1}, transport=transport)
+        parsed = http_transport._read_completion(response, direct)
+        stream = http_transport._send_chat(
+            route, None, {"timeout": 1, "stream": True}, transport=transport
+        )
+        result = await http_transport._read_stream(
+            stream, streamed, total_timeout=1, first_chunk_timeout=None
+        )
+        assert (*result, streamed.finish()) == parsed
+        assert result == ("ok", TokenUsage(40, 7, 12, cache_reported=True), True)
+        if malformed:
+            assert parsed[-1] is None
+            assert direct.invalid_reason == streamed.invalid_reason == "invalid_arguments_json"
+        else:
+            assert parsed[-1] == (
+                ToolCall("read", "a", {"query": "book"}),
+                ToolCall("stop", "b", {}),
+            )
+    finally:
+        await close_shared_clients()
+
+
+@pytest.mark.asyncio
+async def test_cancel_direct_chat_stream_closes_response_once(keys: KeyResolver) -> None:
+    waiting = asyncio.Event()
+
+    class PendingBody(httpx.AsyncByteStream):
+        closed = 0
+
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b'data: {"choices":[{"delta":{"reasoning":"hidden"}}]}\n\n'
+            waiting.set()
+            await asyncio.Event().wait()
+
+        async def aclose(self) -> None:
+            self.closed += 1
+
+    body = PendingBody()
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, stream=body))
+    organ = local_chat_organ(keys, transport)
+    try:
+        task = asyncio.create_task(organ.process(OrganRequest("replyer", "ping", stream=True)))
+        await asyncio.wait_for(waiting.wait(), timeout=1)
+        task.cancel()
+        with pytest.raises(OrganCallCancelled) as cancelled:
+            await task
+        [attempt] = cancelled.value.attempts
+        assert attempt.failure_reason == CALL_CANCELLED_REASON
+        assert body.closed == 1
+    finally:
+        await close_shared_clients()
 
 
 @pytest.mark.asyncio
