@@ -7,7 +7,12 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat import Perception, TrustLevel
-from aureus.heartbeat.context import build_reply_request
+from aureus.heartbeat.context import (
+    ReplyIntent,
+    ReplyReferences,
+    ReplyWorkingContext,
+    build_reply_request,
+)
 from aureus.organs import OrganRequest, assemble_messages
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_context import message
@@ -36,10 +41,9 @@ def test_reply_without_viewport_keeps_references_before_each_new_message() -> No
             "阿明",
             UTC,
             system_context="固定身份",
-            working_context="稳定摘要",
-            volatile_working_context="本轮自我轨迹",
-            recall="召回参考",
-            review_sentinel=sentinel,
+            working=ReplyWorkingContext(stable="稳定摘要", volatile="本轮自我轨迹"),
+            references=ReplyReferences(recall="召回参考"),
+            intent=ReplyIntent(review_sentinel=sentinel),
         )
         messages = assemble_messages(request)
         assert [row["role"] for row in messages] == [

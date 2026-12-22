@@ -1,7 +1,8 @@
 """D454, D443 and D433 at the final Planner request boundary."""
 
+from collections.abc import Sequence
 from dataclasses import replace
-from datetime import timedelta
+from datetime import timedelta, tzinfo
 from unittest.mock import AsyncMock
 
 import pytest
@@ -11,11 +12,13 @@ from aureus.common import HeartbeatConfig, MemoryConfig, PeopleConfig
 from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
+from aureus.heartbeat.conversation_round import _ReplyJob, _RoundRecall
 from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED
 from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
 from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.perception import MessageRoute
-from aureus.memory import HistoricalMemory, MemorySource
+from aureus.heartbeat.planner_budget import PlannerBudget, _sections
+from aureus.memory import HistoricalMemory, MemoryHit, MemorySource
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.people.social_ledger import SocialLedger
@@ -50,7 +53,7 @@ def _profile(env: MemoryEnv, text: str) -> None:
 
 
 def _group(
-    env: MemoryEnv, target: int, *, delegated: bool = False
+    env: MemoryEnv, target: int, *, delegated: bool = False, limit: int | None = None
 ) -> tuple[Heartbeat, InboxMessage]:
     alice = env.people.meet("qq", "alice")
     env.people.meet("qq", "bob")
@@ -70,6 +73,7 @@ def _group(
         HeartbeatConfig(
             message_debounce_mode="off",
             planner_context_max_tokens=target,
+            planner_input_limit_tokens=limit,
             planner_subagent_async_enabled=delegated,
             typing_delay_enabled=True,
             typing_jitter_min_seconds=0,
@@ -97,6 +101,60 @@ def _group(
         rows.append(row)
         rig.on_inbox_message(row)
     return rig, rows[0]
+
+
+async def test_context_grouping_preserves_same_text_distinct_sources(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limit = 12000
+    rig, row = _group(env, 2000, limit=limit)
+    service = rig._conversation.recall
+    plan_material, brief_profiles = service.plan_material, service.brief_profiles
+    reinforce = AsyncMock(wraps=env.index.reinforce_recall)
+    monkeypatch.setattr(env.index, "reinforce_recall", reinforce)
+    fact = brief = ""
+
+    async def capture_fact(
+        job: _ReplyJob, recall: _RoundRecall, timezone: tzinfo | None
+    ) -> tuple[str, Sequence[MemoryHit]]:
+        nonlocal fact
+        fact, hits = await plan_material(job, recall, timezone)
+        return fact, hits
+
+    async def identical_brief(job: _ReplyJob, recall: _RoundRecall, used: int) -> str:
+        nonlocal brief
+        # Keep the real profile dependency but make its display identical to the fact.
+        assert _BRIEF in await brief_profiles(job, recall, used)
+        brief = fact.encode().decode()
+        return brief
+
+    monkeypatch.setattr(service, "plan_material", capture_fact)
+    monkeypatch.setattr(service, "brief_profiles", identical_brief)
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        env.organs.requests.append(request)
+        if request.context["task"] != "plan":
+            return OrganResponse(request.organ_id, "收到。")
+        _profile(env, "已改动的简报")
+        return plan_response(request, {"reply": True, "target_record_id": row.id, "intent": "回应"})
+
+    env.organs.call = call
+    await rig.beat()
+    await rig.wait_for_thought()
+    [plan] = [r for r in env.organs.requests if r.context["task"] == "plan"]
+    assert _FACT in fact and fact == brief and fact is not brief
+    assert [id(leaf) for leaf in _sections(plan.prompt) if leaf == fact] == [id(fact)]
+    assert plan.prompt.count(fact) == 1
+    assert f"候选记录 {row.id} " in plan.prompt
+    assert "reply" in {tool.name for tool in plan.tools}
+    assert PlannerBudget().estimate(plan) <= limit
+    assert service.status.selected == service.status.facts == 1
+    assert service.status.eligible_profiles == 1 and service.status.profiles == 0
+    reinforce.assert_awaited_once_with(
+        {MemorySource("fixture", "memory", "fact_claims", (1,)).encode()}
+    )
+    await rig.beat()
+    assert env.sent and not env.records(EVENT_PLANNING_INTERRUPTED)
 
 
 @pytest.mark.parametrize("change", ["trimmed", "kept", "fact", "trimmed_loop"])

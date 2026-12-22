@@ -9,8 +9,8 @@ from datetime import date
 from functools import partial
 
 from aureus.common import MemoryConfig
+from aureus.heartbeat import context
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
-from aureus.heartbeat.context import build_plan_prompt, build_plan_static_instructions
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import (
     ConversationCapabilities,
@@ -585,12 +585,9 @@ class ConversationPlanning:
         if defer_tools and (directory := tool_directory(tools)):
             context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
         context_parts.append(
-            build_plan_static_instructions(
+            context.build_plan_static_instructions(
                 tools=visible_tools,
-                with_agenda=options.agenda,
-                with_interests=options.interests,
-                with_recall=options.recall,
-                with_expressions=options.expressions,
+                options=options,
                 with_monologue=with_monologue,
                 subagent_guidance_text=subagent_guidance({tool.name for tool in visible_tools}),
                 judgment_instruction=judgment,
@@ -675,7 +672,7 @@ class ConversationPlanning:
                 "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
                 + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
             )
-        prompt = build_plan_prompt(
+        prompt = context.build_plan_prompt(
             () if viewport_mode else job.history,
             viewport_messages(
                 "当前页面消息见下方伪 CLI 窗口。",
@@ -688,22 +685,20 @@ class ConversationPlanning:
             else job.messages,
             job.user_name,
             self._timezone,
-            with_agenda=options.agenda,
-            with_interests=options.interests,
-            with_recall=options.recall,
-            jargon=jargon,
-            with_expressions=options.expressions,
-            heuristic_recall=heuristic_recall,
-            review_reason=review_reason,
-            reviewed_monologue=reviewed_monologue,
+            options=options,
+            material=context.PlanSections(
+                prefix_sections=tuple(slow_sections),
+                volatile_before_new=tuple(volatile_sections),
+                jargon=jargon,
+                heuristic_recall=heuristic_recall,
+            ),
+            review=context.PlanReview(
+                reason=review_reason, monologue=reviewed_monologue, judgment_instruction=judgment
+            ),
             tools=visible_tools,
             with_monologue=with_monologue,
             include_instructions=False,
-            prefix_sections=slow_sections,
-            volatile_before_new=volatile_sections,
-            judgment_instruction=judgment,
             target_record_ids=tuple(job.reply_targets),
-            with_session_notes=options.session_notes,
         )
         trigger = planning_trigger(
             job.messages, self._clock.now(), job.navigation_opened, is_recheck

@@ -33,6 +33,10 @@ from aureus.common.language_prompts import (
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import MediaReference, Perception, TrustLevel
 from aureus.heartbeat.context import (
+    PlanReview,
+    PlanSections,
+    ReplyIntent,
+    ReplyReferences,
     build_contact_context,
     build_identity_context,
     build_judgment_instruction,
@@ -1349,7 +1353,8 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             "〔当前消息记录号〕": str(incoming[0].id),
             "〔当前消息〕": f"[{NOW:%m-%d %H:%M}] 模拟群友：{message}",
         }
-        ref_tools = planner_tools(PlannerToolOptions(recall=True, expressions=True), slimming=True)
+        ref_options = PlannerToolOptions(recall=True, expressions=True)
+        ref_tools = planner_tools(ref_options, slimming=True)
         base_tools = planner_tools(PlannerToolOptions(), slimming=True)
         actual_plan = OrganRequest(
             "planner",
@@ -1359,15 +1364,16 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 IDENTITY.user.name,
                 UTC,
                 include_instructions=False,
-                judgment_instruction=judgment,
-                with_recall=True,
-                jargon=actual_jargon,
-                with_expressions=True,
-                heuristic_recall=format_recall(
-                    ["旅行"],
-                    [MemoryHit(7, NOW, "模拟说话人", "动态记忆命中样例")],
-                    NOW.tzinfo,
-                    heuristic=True,
+                options=ref_options,
+                review=PlanReview(judgment_instruction=judgment),
+                material=PlanSections(
+                    jargon=actual_jargon,
+                    heuristic_recall=format_recall(
+                        ["旅行"],
+                        [MemoryHit(7, NOW, "模拟说话人", "动态记忆命中样例")],
+                        NOW.tzinfo,
+                        heuristic=True,
+                    ),
                 ),
             ),
             system_context=join_prompt(
@@ -1375,8 +1381,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                     full,
                     build_plan_static_instructions(
                         tools=ref_tools,
-                        with_recall=True,
-                        with_expressions=True,
+                        options=ref_options,
                         judgment_instruction=judgment,
                     ),
                 ]
@@ -1405,16 +1410,20 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             UTC,
             system_context=short,
             system_suffix=suffix,
-            intent="聊聊旅程",
-            plan_reason="对方说到了旅行",
-            review_sentinel=review_sentinel,
-            with_splits=True,
-            length="一句话",
-            recall=format_recall(
-                ["旅行"], [MemoryHit(8, NOW, "模拟联系人", "动态记忆命中样例")], NOW.tzinfo
+            intent=ReplyIntent(
+                text="聊聊旅程",
+                plan_reason="对方说到了旅行",
+                review_sentinel=review_sentinel,
+                length="一句话",
             ),
-            expressions=actual_expression,
-            people_context=PEOPLE_CONTEXT_TEMPLATE.fill(people_records="动态人物资料样例"),
+            with_splits=True,
+            references=ReplyReferences(
+                recall=format_recall(
+                    ["旅行"], [MemoryHit(8, NOW, "模拟联系人", "动态记忆命中样例")], NOW.tzinfo
+                ),
+                expressions=actual_expression,
+                people_context=PEOPLE_CONTEXT_TEMPLATE.fill(people_records="动态人物资料样例"),
+            ),
         )
         reply_common = {**common, "〔发言者〕": "模拟群友"}
         reply_replacements = {
@@ -1445,7 +1454,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                         IDENTITY.user.name,
                         UTC,
                         include_instructions=False,
-                        judgment_instruction=judgment,
+                        review=PlanReview(judgment_instruction=judgment),
                     ),
                     system_context=join_prompt(
                         [

@@ -11,6 +11,8 @@ import pytest
 
 from aureus.attention.focus_memory import FocusMemory
 from aureus.heartbeat.context import (
+    PlanSections,
+    ReplyIntent,
     build_contact_context,
     build_identity_context,
     build_plan_prompt,
@@ -136,8 +138,9 @@ def test_speaker_changes_keep_static_system_prefix_identical() -> None:
     static_replyer = build_identity_context(
         identity, NOW, UTC, include_behavior_style=False, include_contact=False
     )
-    tools = planner_tools(PlannerToolOptions(recall=True), slimming=True)
-    planner_instructions = build_plan_static_instructions(tools=tools, with_recall=True)
+    options = PlannerToolOptions(recall=True)
+    tools = planner_tools(options, slimming=True)
+    planner_instructions = build_plan_static_instructions(tools=tools, options=options)
     planner_system = f"{static_planner}\n\n{planner_instructions}"
 
     req1 = OrganRequest(
@@ -204,7 +207,7 @@ def test_reply_review_protocol_stays_static_and_sentinel_moves_to_user_message()
         "阿明",
         UTC,
         system_context=static_replyer,
-        review_sentinel=s1,
+        intent=ReplyIntent(review_sentinel=s1),
         with_splits=True,
     )
     r2 = build_reply_request(
@@ -214,7 +217,7 @@ def test_reply_review_protocol_stays_static_and_sentinel_moves_to_user_message()
         "阿明",
         UTC,
         system_context=static_replyer,
-        review_sentinel=s2,
+        intent=ReplyIntent(review_sentinel=s2),
         with_splits=True,
     )
     m1 = assemble_messages(r1)
@@ -270,8 +273,10 @@ async def test_focus_memory_tiered_context_and_slow_to_fast_planner_prefix(tmp_p
             "阿明",
             UTC,
             include_instructions=False,
-            prefix_sections=[curated, "【会话注意事项】不要刷屏"],
-            volatile_before_new=[activity, "时间：t1"],
+            material=PlanSections(
+                prefix_sections=(curated, "【会话注意事项】不要刷屏"),
+                volatile_before_new=(activity, "时间：t1"),
+            ),
         )
         p2 = build_plan_prompt(
             history,
@@ -279,8 +284,10 @@ async def test_focus_memory_tiered_context_and_slow_to_fast_planner_prefix(tmp_p
             "阿明",
             UTC,
             include_instructions=False,
-            prefix_sections=[curated, "【会话注意事项】不要刷屏"],
-            volatile_before_new=['{"自我轨迹": ["changed"]}', "时间：t2"],
+            material=PlanSections(
+                prefix_sections=(curated, "【会话注意事项】不要刷屏"),
+                volatile_before_new=('{"自我轨迹": ["changed"]}', "时间：t2"),
+            ),
         )
         # Everything through the append-only history block is an identical prefix.
         history_marker = "[12-19 04:00] 你：嗨"

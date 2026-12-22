@@ -21,6 +21,7 @@ from aureus.common.config import ConfigError
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import ReplyLength, build_prompt_scenes, registered_templates
 from aureus.heartbeat.context import (
+    PlanReview,
     build_contact_context,
     build_diary_prompt,
     build_exploration_prompt,
@@ -333,7 +334,7 @@ async def test_every_organ_and_call_role_matches_captured_messages(rig: ConfigRi
                         user,
                         UTC,
                         include_instructions=False,
-                        judgment_instruction=plan_judgment,
+                        review=PlanReview(judgment_instruction=plan_judgment),
                     ),
                     current_time,
                 ]
@@ -448,10 +449,10 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
     preview = rig.client.get("/api/organs/planner/prompt-preview")
     assert preview.status_code == 200
     [messages] = [item["messages"] for item in preview.json()["scenes"] if item["id"] == scene]
-    tools = planner_tools(
-        PlannerToolOptions(agenda=enabled, interests=enabled, recall=enabled, expressions=enabled),
-        slimming=True,
+    options = PlannerToolOptions(
+        agenda=enabled, interests=enabled, recall=enabled, expressions=enabled
     )
+    tools = planner_tools(options, slimming=True)
     judgment = build_judgment_instruction(5, True)
     prompt = build_plan_prompt(
         [],
@@ -459,13 +460,11 @@ async def test_planner_preview_and_captured_schema_follow_available_tools(
         IDENTITY.user.name,
         UTC,
         include_instructions=False,
-        judgment_instruction=judgment,
+        options=options,
+        review=PlanReview(judgment_instruction=judgment),
     )
     instructions = build_plan_static_instructions(
-        with_agenda=enabled,
-        with_interests=enabled,
-        with_recall=enabled,
-        with_expressions=enabled,
+        options=options,
         judgment_instruction=judgment,
         tools=tools,
     )

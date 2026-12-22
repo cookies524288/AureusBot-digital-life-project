@@ -20,6 +20,9 @@ from aureus.heartbeat.chat_history import RENDERED_ATTACHMENTS, record_route
 from aureus.heartbeat.chat_play import followup_emotion, group_repeat
 from aureus.heartbeat.chat_plugins import ChatPluginTools
 from aureus.heartbeat.context import (
+    ReplyIntent,
+    ReplyReferences,
+    ReplyWorkingContext,
     build_attention_drift_block,
     build_reply_request,
 )
@@ -521,10 +524,8 @@ class ConversationDelivery:
                 ]
             ),
             attention_drift=build_attention_drift_block(self._attention_drift),
-            working_context=working_context,
-            intent=intent,
-            review_sentinel=sentinel,
-            length=strategy.length_limit,
+            working=ReplyWorkingContext(stable=working_context),
+            intent=ReplyIntent(text=intent, review_sentinel=sentinel, length=strategy.length_limit),
         )
         try:
             response = await self._call(
@@ -730,29 +731,31 @@ class ConversationDelivery:
                 system_context=self.reply_instructions(job),
                 system_suffix=job.contact_context,
                 attention_drift=build_attention_drift_block(self._attention_drift),
-                working_context=join_prompt(
-                    [
-                        job.working_context,
-                        job.open_loops_prompt,
-                        job.session_context,
-                    ]
+                working=ReplyWorkingContext(
+                    stable=join_prompt(
+                        [job.working_context, job.open_loops_prompt, job.session_context]
+                    ),
+                    volatile=join_prompt(
+                        [
+                            job.activity_context,
+                            await self._context.reply_social_context(job, recall),
+                        ]
+                    ),
+                    inner_monologue=self._feedback._monologue_reference(plan, job.session_scope),
                 ),
-                volatile_working_context=join_prompt(
-                    [
-                        job.activity_context,
-                        await self._context.reply_social_context(job, recall),
-                    ]
+                intent=ReplyIntent(
+                    text="" if plan.monologue else plan.intent,
+                    plan_reason="" if plan.monologue else plan.reason,
+                    review_sentinel=sentinel,
+                    length=length,
                 ),
-                recall=recall_text,
-                inner_monologue=self._feedback._monologue_reference(plan, job.session_scope),
-                intent="" if plan.monologue else plan.intent,
-                plan_reason="" if plan.monologue else plan.reason,
-                review_sentinel=sentinel,
+                references=ReplyReferences(
+                    recall=recall_text,
+                    jargon=jargon,
+                    expressions=expressions,
+                    people_context=people_context,
+                ),
                 with_splits=self._config.split_reply_enabled,
-                length=length,
-                jargon=jargon,
-                expressions=expressions,
-                people_context=people_context,
             ),
             context={"task": "reply", **reply_sources(job.messages)},
             purpose=job.call_purpose,
