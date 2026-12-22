@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Literal
+from typing import Literal, Protocol
 
 from pydantic import Field
 
@@ -28,6 +28,7 @@ from aureus.heartbeat.planner_tools import (
     SubagentWebRequest,
     _ToolArguments,
 )
+from aureus.heartbeat.planning import Plan
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolCall
 from aureus.organs.context_window import ContextAllowance
 from aureus.safety import CallRejectedError, PermissionChecker
@@ -158,6 +159,26 @@ class SubagentWeb:
         return "联网工具未获授权。"
 
 
+class _ChildExecutor[Recall](Protocol):
+    """A child tool loop with retrieval already bound by its caller."""
+
+    async def __call__(
+        self,
+        request: OrganRequest,
+        tools: tuple[PlannerTool, ...],
+        call: Callable[[OrganRequest], Awaitable[OrganResponse]],
+        /,
+        *,
+        actions: list[PlannerAction],
+        context_budget: PlannerBudget,
+        still_authorized: Callable[[], bool],
+        subagent_dispatch: SubagentDispatch[Recall],
+        slimming: PlannerSlimmingConfig,
+        loop_config: PlannerToolLoopConfig,
+        with_monologue: bool,
+    ) -> tuple[Plan | None, tuple[Recall, ...] | None]: ...
+
+
 class SubagentRunner[Recall]:
     """每次派发独立建立器官请求和工具历史。"""
 
@@ -195,7 +216,7 @@ class SubagentRunner[Recall]:
         task: SubagentRequest,
         parent: OrganRequest,
         tools: tuple[PlannerTool, ...],
-        execute: Callable[..., Awaitable[tuple[Any, tuple[Recall, ...] | None]]],
+        execute: _ChildExecutor[Recall],
         still_authorized: Callable[[], bool],
         *,
         open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]] | None = None,
