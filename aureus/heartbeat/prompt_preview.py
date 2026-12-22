@@ -15,7 +15,6 @@ from aureus.common.language_prompts import (
 )
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE
 from aureus.heartbeat.context import (
-    CONTEXT_TEMPLATES,
     build_attention_drift_block,
     build_contact_context,
     build_diary_prompt,
@@ -31,6 +30,7 @@ from aureus.heartbeat.context import (
     replyer_system_context,
     round_context_notices,
 )
+from aureus.heartbeat.context_templates import CONTEXT_TEMPLATES
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_recognition import EMOJI_GROUPED_TAGS, build_emoji_analysis_request
 from aureus.heartbeat.emoji_selection import build_text_selection_request

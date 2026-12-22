@@ -31,7 +31,7 @@ from aureus.heartbeat import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.context import CONTEXT_TEMPLATES
+from aureus.heartbeat.context_templates import CONTEXT_TEMPLATES
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.initiative_history import read_initiative_history
