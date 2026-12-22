@@ -76,7 +76,7 @@ def register_inbox_routes(
     allows_conversation: Callable[[ConversationKey], bool] | None,
     *,
     sources: InboxHistorySources,
-    live: InboxLiveCallbacks = InboxLiveCallbacks(),
+    callbacks: InboxLiveCallbacks = InboxLiveCallbacks(),
     media_services: InboxMediaServices = InboxMediaServices(),
     is_active: Callable[[str], bool] | None = None,
     clock: Clock | None = None,
@@ -87,8 +87,8 @@ def register_inbox_routes(
     history = sources.timeline
     imported = sources.imported
     archive_account_id = sources.archive_account_id
-    is_replying = live.is_replying
-    vlm_configured = live.vlm_configured
+    is_replying = callbacks.is_replying
+    vlm_configured = callbacks.vlm_configured
     read_attachment = media_services.read_attachment
     emojis = media_services.emojis
     avatars = media_services.avatars

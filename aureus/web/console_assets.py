@@ -1,5 +1,6 @@
 """D226 新网页的已知页面和静态资源。"""
 
+import asyncio
 import re
 from errno import ENAMETOOLONG
 from os import PathLike, stat_result
@@ -9,7 +10,7 @@ from stat import S_ISREG
 from anyio import to_thread
 from fastapi import FastAPI, HTTPException, Request
 from starlette.datastructures import Headers
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import Scope
 
@@ -45,6 +46,7 @@ _HASHED_ASSET_NAME = re.compile(r"-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
 _GZIP_ASSET_SUFFIXES = {".js", ".css"}
 _ENCODING_QUALITY = re.compile(r"(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)")
 _MEDIA_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+REVALIDATED_SHARED_ASSETS = frozenset({"ark-pixel.woff2", "organ-tile.png"})
 SHARED_ASSET_MEDIA_TYPES = {
     "ark-pixel.woff2": "font/woff2",
     "organ-tile.png": "image/png",
@@ -189,3 +191,41 @@ def register_console_assets(app: FastAPI, root: Path) -> None:
         ):
             raise HTTPException(status_code=404)
         return await assets.get_asset_response(asset, request.scope)
+
+
+def register_shared_assets(app: FastAPI, root: Path) -> None:
+    """Serve the legacy redirect and shared assets after the console routes."""
+
+    @app.api_route("/legacy", methods=["GET", "HEAD"], include_in_schema=False)
+    async def legacy_redirect() -> RedirectResponse:
+        """Redirect old bookmarks to the current console."""
+        return RedirectResponse("/", status_code=307, headers={"Cache-Control": "no-store"})
+
+    shared_files = StaticFiles(directory=root, check_dir=False)
+
+    @app.api_route("/assets/{asset}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def shared_asset(asset: str, request: Request) -> Response:
+        media_type = SHARED_ASSET_MEDIA_TYPES.get(asset)
+        path = root / asset
+        if media_type is None or not path.is_file():
+            raise HTTPException(404)
+        # Only fonts and textures support conditional requests.
+        revalidated = asset in REVALIDATED_SHARED_ASSETS
+        cache_control = "private, no-cache" if revalidated else "no-store"
+        stat_result = await asyncio.to_thread(path.stat) if revalidated else None
+        response = FileResponse(
+            path,
+            media_type=media_type,
+            stat_result=stat_result,
+            headers={"Cache-Control": cache_control},
+        )
+        if revalidated and shared_files.is_not_modified(response.headers, request.headers):
+            return NotModifiedResponse(response.headers)
+        return response
+
+    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+    async def favicon() -> FileResponse:
+        path = root / "aureus.ico"
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type="image/x-icon")
