@@ -17,6 +17,9 @@ from aureus.heartbeat.body_summary import ROLEPLAY_NOTE
 from aureus.heartbeat.context import (
     PlanReview,
     PlanSections,
+    ReplyIntent,
+    ReplyReferences,
+    ReplyWorkingContext,
     SystemReadings,
     build_attention_drift_block,
     build_contact_context,
@@ -346,6 +349,14 @@ def build_prompt_scenes(
             sample(2, ActorType.ME, "〔先前的回复〕"),
         ]
         drift = build_attention_drift_block(drift_config)
+        planned = ReplyIntent(
+            text=_INTENT, plan_reason=_PLAN_REASON, review_sentinel=_REVIEW_SENTINEL
+        )
+        planned_references = ReplyReferences(
+            recall=recall_reference("〔记忆召回：查询词、命中数、时间、说话人和记录〕"),
+            expressions=expression,
+            people_context=people,
+        )
         add(
             "reply",
             "reply",
@@ -372,12 +383,11 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
-                working_context="〔工作记忆〕",
-                length=_LENGTH,
-                recall=automatic,
-                jargon=jargon,
-                expressions=expression,
-                people_context=people,
+                working=ReplyWorkingContext(stable="〔工作记忆〕"),
+                intent=ReplyIntent(length=_LENGTH),
+                references=ReplyReferences(
+                    recall=automatic, jargon=jargon, expressions=expression, people_context=people
+                ),
             ),
             rich=True,
         )
@@ -393,14 +403,9 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
-                intent=_INTENT,
-                plan_reason=_PLAN_REASON,
-                review_sentinel=_REVIEW_SENTINEL,
+                intent=replace(planned, length=_LENGTH),
+                references=planned_references,
                 with_splits=True,
-                length=_LENGTH,
-                recall=recall_reference("〔记忆召回：查询词、命中数、时间、说话人和记录〕"),
-                expressions=expression,
-                people_context=people,
             ),
             rich=True,
         )
@@ -416,9 +421,7 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
-                intent=_INTENT,
-                plan_reason=_PLAN_REASON,
-                review_sentinel=_REVIEW_SENTINEL,
+                intent=planned,
                 with_splits=True,
             ),
             rich=True,
@@ -451,14 +454,9 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
-                intent=_INTENT,
-                plan_reason=_PLAN_REASON,
-                review_sentinel=_REVIEW_SENTINEL,
+                intent=replace(planned, length=_LENGTH),
+                references=planned_references,
                 with_splits=True,
-                length=_LENGTH,
-                recall=recall_reference("〔记忆召回：查询词、命中数、时间、说话人和记录〕"),
-                expressions=expression,
-                people_context=people,
             ),
         )
         add(

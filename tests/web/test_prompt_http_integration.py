@@ -35,6 +35,8 @@ from aureus.heartbeat import MediaReference, Perception, TrustLevel
 from aureus.heartbeat.context import (
     PlanReview,
     PlanSections,
+    ReplyIntent,
+    ReplyReferences,
     build_contact_context,
     build_identity_context,
     build_judgment_instruction,
@@ -1408,16 +1410,20 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             UTC,
             system_context=short,
             system_suffix=suffix,
-            intent="聊聊旅程",
-            plan_reason="对方说到了旅行",
-            review_sentinel=review_sentinel,
-            with_splits=True,
-            length="一句话",
-            recall=format_recall(
-                ["旅行"], [MemoryHit(8, NOW, "模拟联系人", "动态记忆命中样例")], NOW.tzinfo
+            intent=ReplyIntent(
+                text="聊聊旅程",
+                plan_reason="对方说到了旅行",
+                review_sentinel=review_sentinel,
+                length="一句话",
             ),
-            expressions=actual_expression,
-            people_context=PEOPLE_CONTEXT_TEMPLATE.fill(people_records="动态人物资料样例"),
+            with_splits=True,
+            references=ReplyReferences(
+                recall=format_recall(
+                    ["旅行"], [MemoryHit(8, NOW, "模拟联系人", "动态记忆命中样例")], NOW.tzinfo
+                ),
+                expressions=actual_expression,
+                people_context=PEOPLE_CONTEXT_TEMPLATE.fill(people_records="动态人物资料样例"),
+            ),
         )
         reply_common = {**common, "〔发言者〕": "模拟群友"}
         reply_replacements = {

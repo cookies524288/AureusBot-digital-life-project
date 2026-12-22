@@ -341,6 +341,35 @@ def _dialogue_sections(
     return parts
 
 
+@dataclass(frozen=True, kw_only=True)
+class ReplyWorkingContext:
+    """Stable working memory precedes per-turn activity and inner monologue (D434)."""
+
+    stable: str = ""
+    volatile: str = ""
+    inner_monologue: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReplyIntent:
+    """Planner guidance and the optional marker for a private veto."""
+
+    text: str = ""
+    plan_reason: str = ""
+    review_sentinel: str = ""
+    length: ReplyLength | str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReplyReferences:
+    """Selected evidence for the current speaker and reply."""
+
+    recall: str = ""
+    people_context: str = ""
+    jargon: str = ""
+    expressions: str = ""
+
+
 def build_reply_request(
     organ_id: str,
     history: Sequence[TimelineRecord],
@@ -351,17 +380,9 @@ def build_reply_request(
     system_context: str,
     system_suffix: str = "",
     attention_drift: str | None = None,
-    working_context: str = "",
-    volatile_working_context: str = "",
-    intent: str = "",
-    plan_reason: str = "",
-    review_sentinel: str = "",
-    length: ReplyLength | str | None = None,
-    recall: str = "",
-    jargon: str = "",
-    expressions: str = "",
-    people_context: str = "",
-    inner_monologue: str = "",
+    working: ReplyWorkingContext = ReplyWorkingContext(),
+    intent: ReplyIntent = ReplyIntent(),
+    references: ReplyReferences = ReplyReferences(),
     with_splits: bool = False,
 ) -> OrganRequest:
     """按角色发送已筛选的对话，静态协议前移到系统前缀，动态内容靠后（D434）。
@@ -375,17 +396,9 @@ def build_reply_request(
         system_context: 身份、人设及代码传入的静态系统资料。
         system_suffix: Per-speaker contact notice kept outside static cache prefix (D434).
         attention_drift: 注意力漂移风格；关闭时不附加。
-        working_context: Slow-changing working memory summaries and curated items.
-        volatile_working_context: Per-turn volatile self-behavior logs and social guides (D434).
-        intent: 规划器想好的意思；空字符串表示没有规划（合并成一次调用）。
-        plan_reason: 规划器决定回复的理由。
-        review_sentinel: 规划后的回复器用于内部驳回的标记名。
-        length: 回复的长度要求；None 表示不限。
-        recall: 按关键词查到的内部参考块；空字符串表示没查记忆（D80）。
-        jargon: 当前调用中有资格使用的黑话参考。
-        expressions: 选中的习得表达参考。
-        people_context: 当前发言人的历史资料；空字符串表示不附人物资料（3.3）。
-        inner_monologue: 心跳提供的角色自白块。
+        working: Stable summaries, volatile context and inner monologue.
+        intent: Optional plan, reason, private review marker and length limit.
+        references: Recall, speaker profiles, jargon and expressions.
         with_splits: 是否让回复器标明分段边界及受保护的段（3.12）。
 
     Returns:
@@ -406,25 +419,25 @@ def build_reply_request(
         )
         for record in (() if viewport else history)
     ]
-    references = [
+    context = [
         part
         for part in (
-            working_context,
-            volatile_working_context,
-            inner_monologue,
-            recall,
-            people_context,
-            jargon,
-            expressions,
+            working.stable,
+            working.volatile,
+            working.inner_monologue,
+            references.recall,
+            references.people_context,
+            references.jargon,
+            references.expressions,
         )
         if part
     ]
-    if intent:
-        references.append(templates.INTENT.fill(intent=_one_line(intent)))
-    if plan_reason:
-        references.append(templates.REPLY_PLAN_REASON.fill(reason=_one_line(plan_reason)))
-    if references:
-        dialogue.append(("user", join_prompt(references)))
+    if intent.text:
+        context.append(templates.INTENT.fill(intent=_one_line(intent.text)))
+    if intent.plan_reason:
+        context.append(templates.REPLY_PLAN_REASON.fill(reason=_one_line(intent.plan_reason)))
+    if context:
+        dialogue.append(("user", join_prompt(context)))
     if not isinstance(new_messages, str):
         dialogue.extend(
             (
@@ -436,10 +449,10 @@ def build_reply_request(
     parts: list[str] = []
     if viewport:
         parts.append(viewport)
-    if length is not None:
-        parts.append(_length_text(length))
-    if review_sentinel:
-        parts.append(templates.REPLY_REVIEW_SENTINEL.fill(sentinel=review_sentinel))
+    if intent.length is not None:
+        parts.append(_length_text(intent.length))
+    if intent.review_sentinel:
+        parts.append(templates.REPLY_REVIEW_SENTINEL.fill(sentinel=intent.review_sentinel))
     if not parts:
         parts.append("请按系统说明自然回复。")
     system_parts = [
@@ -449,7 +462,7 @@ def build_reply_request(
             attention_drift,
             templates.REPLY_INSTRUCTION.fill(),
             templates.REPLY_SPLITS.fill() if with_splits else "",
-            templates.REPLY_REVIEW.fill() if review_sentinel else "",
+            templates.REPLY_REVIEW.fill() if intent.review_sentinel else "",
         )
         if part
     ]

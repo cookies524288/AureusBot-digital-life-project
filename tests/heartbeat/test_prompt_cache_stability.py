@@ -12,6 +12,7 @@ import pytest
 from aureus.attention.focus_memory import FocusMemory
 from aureus.heartbeat.context import (
     PlanSections,
+    ReplyIntent,
     build_contact_context,
     build_identity_context,
     build_plan_prompt,
@@ -206,7 +207,7 @@ def test_reply_review_protocol_stays_static_and_sentinel_moves_to_user_message()
         "阿明",
         UTC,
         system_context=static_replyer,
-        review_sentinel=s1,
+        intent=ReplyIntent(review_sentinel=s1),
         with_splits=True,
     )
     r2 = build_reply_request(
@@ -216,7 +217,7 @@ def test_reply_review_protocol_stays_static_and_sentinel_moves_to_user_message()
         "阿明",
         UTC,
         system_context=static_replyer,
-        review_sentinel=s2,
+        intent=ReplyIntent(review_sentinel=s2),
         with_splits=True,
     )
     m1 = assemble_messages(r1)
