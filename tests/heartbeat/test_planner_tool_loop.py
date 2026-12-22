@@ -21,6 +21,8 @@ from aureus.heartbeat.planner_tools import (
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
+from aureus.heartbeat.qq_native_actions import QQNativeResult
+from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 
@@ -1213,3 +1215,109 @@ async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange(
         assert continuation.history[1].calls == (_REPLY,)
     else:
         assert plan.continuation is None
+
+
+_FACE = ToolCall("qq_send_face", "face", {"face_id": 14})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout", [False, True])
+async def test_dispatched_action_is_not_replayed_after_late_cancellation(timeout: bool) -> None:
+    actions: list[PlannerAction] = []
+    timing = round_timing.RoundTiming(queued_at=round_timing.timing_now())
+    recording = asyncio.Event()
+    native = AsyncMock(return_value=QQNativeResult("completed", "已发送"))
+    call = AsyncMock(return_value=OrganResponse("planner", "", tool_calls=(_FACE, _REPLY)))
+
+    async def hold(*_args: str) -> None:
+        recording.set()
+        await asyncio.Event().wait()
+
+    activity = AsyncMock(side_effect=hold)
+    task = asyncio.create_task(
+        dispatch_planner_tools(
+            OrganRequest("planner", "新窗口"),
+            planner_tools(PlannerToolOptions(qq_conversation="private")),
+            call,
+            AsyncMock(),
+            actions=actions,
+            tool_timing=timing,
+            subagent_dispatch=SubagentDispatch(native=native, record_activity=activity),
+            loop_config=PlannerToolLoopConfig(budget_seconds=0.05 if timeout else 10),
+        )
+    )
+    await asyncio.wait_for(recording.wait(), timeout=2)
+    if timeout:
+        assert await task == (None, None)
+        assert [(a.action, a.status) for a in actions[2:]] == [
+            ("reply", "not_run"),
+            ("planner", "failed"),
+        ]
+    else:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    call.assert_awaited_once()
+    native.assert_awaited_once()
+    activity.assert_awaited_once_with("qq_send_face", "completed", ANY, ANY)
+    assert [a.status for a in actions if a.action == "qq_send_face"] == ["requested", "completed"]
+    assert [
+        row["status"] for row in timing.tools_snapshot() if row["action"] == "qq_send_face"
+    ] == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_native_effect_and_cost_survive_screen_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    effects: list[QQNativeRequest] = []
+    requests: list[OrganRequest] = []
+    actions: list[PlannerAction] = []
+    responses = iter(((_FACE, ToolCall("leave_conversation", "leave", {})), (_FACE,)))
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        return OrganResponse("planner", "", tool_calls=next(responses))
+
+    async def native(request: QQNativeRequest) -> QQNativeResult:
+        nonlocal now
+        now += 2
+        effects.append(request)
+        return QQNativeResult("completed", "已发送")
+
+    async def run(carry: PlannerContinuation) -> tuple[Plan | None, tuple[object, ...] | None]:
+        return await dispatch_planner_tools(
+            OrganRequest("planner", "会话"),
+            planner_tools(PlannerToolOptions(qq_conversation="private"))
+            + navigation_tools((), lobby=False),
+            call,
+            AsyncMock(),
+            actions=actions,
+            subagent_dispatch=SubagentDispatch(
+                native=native,
+                navigate=AsyncMock(return_value=Plan(False, "", None, "切换")),
+                continuation=carry,
+                screen="下一页",
+            ),
+            loop_config=PlannerToolLoopConfig(budget_seconds=20),
+        )
+
+    plan, _ = await run(PlannerContinuation(rounds=1, calls=1, retries=1, tool_seconds=3))
+    assert plan and plan.continuation
+    carry = plan.continuation
+    assert (carry.rounds, carry.calls, carry.retries, carry.tool_seconds) == (2, 3, 1, 5)
+    assert carry.used_ids == {"face", "leave"} and sum(dict(carry.call_counts).values()) == 2
+    assert await run(carry) == (None, None)
+    [exchange] = requests[1].tool_history
+    assert (
+        [c.call_id for c in exchange.calls]
+        == [r.call_id for r in exchange.results]
+        == ["face", "leave"]
+    )
+    assert exchange.results[0].content == "已发送" and exchange.results[1].content.endswith(
+        "下一页"
+    )
+    assert len(effects) == 1 and len(requests) == 2
+    assert actions[-1].status == "rejected" and "编号无效" in actions[-1].reason
