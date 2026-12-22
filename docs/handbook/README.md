@@ -4,6 +4,9 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Assemble a Planner or Replyer request | [Prompt assembly](behavior.md#incoming-messages-and-delivery) | `context_templates`, `build_plan_prompt`, `build_reply_request`, `build_system_context` |
+| Inspect pagination and delayed review | [Navigation](behavior.md#planner-tools) | `navigation_pages`, `window_generation`, `navigate_page`, `conversation_page` |
+| Trace a scheduled typo correction | [Delivery](behavior.md#incoming-messages-and-delivery) | `heartbeat_typo_delivery`, `_typo_receipt`, `_deliver_due_typo_corrections`, `_typo_due` |
 | Check initiative admission and reply callbacks | [Behavioral regulation](behavior.md#behavioral-regulation) | `InitiativeConditions`, `InitiativeReplyDeps`, `ProactiveCoordinator.contact_decision` |
 | Read inbox evidence and unread candidates | [Inbox ownership](backend.md#state-and-source-records) | `InboxStore.summary_queries`, `summary_window`, `summary_evidence`, `existing_message_ids`, `excluded_timeline_ids`, `InboxStore.attention_queries`, `list_attention_unread`, `list_mention_conversations` |
 | Follow profile projections and edit checks | [People](backend.md#state-and-source-records) | `platform_profiles`, `recall_group`, `visible_profile_sections_many`, `preview_profile`, `change_profile` |
