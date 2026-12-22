@@ -353,6 +353,56 @@ def test_list_attention_unread_combines_senders_mentions_and_paginates(tmp_path:
     ) == [special, special_mentioned]
 
 
+def test_query_split_observes_transaction_and_keeps_cursors(tmp_path: Path) -> None:
+    clock, path = _clock(), tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    older = store.add(replace(_message(41), sender_id="friend"))
+    owner = store.add(replace(_message(42), sender_id="owner", trust=TrustLevel.VERIFIED_USER))
+    overlap = store.add(replace(_message(43), sender_id="friend", mentioned=True))
+    assert older and owner and overlap
+    key, visibility = owner.conversation, VisibilityScope.PUBLIC
+    unread = store.list_unread(key)
+    assert unread == [older, owner, overlap]
+
+    def check_attention() -> None:
+        assert store.list_mention_conversations(
+            special_accounts=[("qq", "friend")], pending_ids=[overlap.id]
+        ) == [(key, overlap.conversation_name, 1, 1)]
+        first = store.list_attention_unread(
+            key, ["owner"], special_senders=["friend"], newest_contacts=True, limit=2
+        )
+        assert first == [owner, overlap]
+        assert store.list_attention_unread(
+            key, ["owner"], special_senders=["friend"], newest_contacts=True, after=(1, overlap.id)
+        ) == [older]
+
+    check_attention()
+    with closing(open_connection(path)) as conn:
+        assert (
+            store.summary_queries.summary_evidence(conn, key, visibility, overlap.id, "43")
+            == overlap
+        )
+        assert store.summary_queries.summary_evidence(conn, key, visibility, owner.id, "43") is None
+        conn.execute("BEGIN IMMEDIATE")
+        assert store.archive_chat_window(conn, key, overlap.id + 1, 1) == {overlap.id}
+        assert (
+            store.summary_queries.summary_evidence(conn, key, visibility, overlap.id, "43") is None
+        )
+        assert store.summary_queries.summary_window(key, visibility, 0, 3, connection=conn) == (
+            older,
+            owner,
+        )
+        conn.rollback()
+        assert (
+            store.summary_queries.summary_evidence(conn, key, visibility, overlap.id, "43")
+            == overlap
+        )
+    assert store.summary_queries.summary_window(key, visibility, 0, 3) == tuple(unread)
+    check_attention()
+    assert store.list_unread(key) == unread
+    assert store.heard_messages(clock.now(), clock.now(), 3) == []
+
+
 def test_message_time_windows_keep_fractional_second_boundaries(tmp_path: Path) -> None:
     clock = _clock()
     store = InboxStore(tmp_path / "inbox.db", clock)

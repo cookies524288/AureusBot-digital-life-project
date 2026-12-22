@@ -49,6 +49,7 @@ from .inbox_queries import (
     InboxMessage as InboxMessage,
 )
 from .inbox_schema import initialize_inbox_schema
+from .inbox_summary_queries import InboxSummaryQueries
 from .perception import (
     MediaReference,
     Perception,
@@ -105,6 +106,7 @@ class InboxStore(InboxQueries):
         self._path = path
         self._clock = clock
         self._write_queue = write_queue
+        self.summary_queries = InboxSummaryQueries(path)
         with write_transaction(path, operation="inbox.schema") as database:
             initialize_inbox_schema(database)
             self.exclusions = ExclusionWatermark(database)
@@ -726,83 +728,6 @@ class InboxStore(InboxQueries):
                 (rows[0]["id"], *conversation.parameters()),
             )
             return messages
-
-    def summary_scopes(self) -> list[tuple[ConversationKey, VisibilityScope]]:
-        """列出已保存且有可处理可见性的会话范围，不返回任何消息正文。"""
-        with closing(open_connection(self._path)) as database:
-            rows = database.execute(f"""
-                SELECT c.*, m.visibility FROM inbox_messages m
-                JOIN inbox_conversations c ON c.id = m.conversation_id
-                WHERE {_SUMMARY_MESSAGE} GROUP BY c.id, m.visibility ORDER BY min(m.id)
-            """).fetchall()
-        return [(_conversation(row), VisibilityScope(row["visibility"])) for row in rows]
-
-    def summary_window(
-        self,
-        conversation: ConversationKey,
-        visibility: VisibilityScope,
-        after_id: int,
-        limit: int,
-        *,
-        connection: Connection | None = None,
-    ) -> tuple[InboxMessage, ...]:
-        """读取同一会话和可见范围的正序窗口，可在记忆提交事务中重验。"""
-        if connection is None:
-            with closing(open_connection(self._path)) as database:
-                return self.summary_window(
-                    conversation, visibility, after_id, limit, connection=database
-                )
-        rows = connection.execute(
-            f"""{_MESSAGES} WHERE {_KEY} AND {_SUMMARY_MESSAGE}
-                AND m.visibility=? AND m.id>?
-                ORDER BY m.id LIMIT ?""",
-            (*conversation.parameters(), visibility, after_id, limit),
-        )
-        return tuple(_message(row, history_notes=True) for row in rows)
-
-    def summary_evidence(
-        self,
-        connection: Connection,
-        conversation: ConversationKey,
-        visibility: VisibilityScope,
-        sequence: int,
-        message_id: str,
-    ) -> InboxMessage | None:
-        """在同一个读写事务定位证据；已清理原件不回退到缓存正文。"""
-        row = connection.execute(
-            f"""{_MESSAGES} WHERE {_KEY} AND {_SUMMARY_MESSAGE} AND m.visibility=?
-            AND m.id=? AND m.message_id=?""",
-            (*conversation.parameters(), visibility, sequence, message_id),
-        ).fetchone()
-        return _message(row) if row is not None else None
-
-    def existing_message_ids(self, conversation: ConversationKey, ids: Iterable[str]) -> set[str]:
-        """核对旧消息是否已有同一完整路由的规范原件，不读取正文。"""
-        encoded = json.dumps(tuple(ids))
-        with closing(open_connection(self._path)) as database:
-            rows = database.execute(
-                f"""SELECT m.message_id FROM inbox_messages m
-                JOIN inbox_conversations c ON c.id = m.conversation_id WHERE {_KEY}
-                AND m.message_id IN (SELECT value FROM json_each(?))
-                UNION SELECT source_key FROM inbox_history_exclusions
-                WHERE scope = ? AND source IN ('platform','recalled')
-                AND source_key IN (SELECT value FROM json_each(?))""",
-                (*conversation.parameters(), encoded, conversation.language_scope_key(), encoded),
-            ).fetchall()
-        return {row[0] for row in rows}
-
-    def excluded_timeline_ids(self, conversation: ConversationKey, ids: Iterable[int]) -> set[int]:
-        """读取已从该会话平台视图移除的旧时间线定位。"""
-        with read_only_connection(self._path) as database:
-            return {
-                int(row[0])
-                for row in database.execute(
-                    """SELECT source_key FROM inbox_history_exclusions
-                       WHERE scope = ? AND source = 'timeline'
-                       AND source_key IN (SELECT CAST(value AS TEXT) FROM json_each(?))""",
-                    (conversation.language_scope_key(), json.dumps(tuple(ids))),
-                )
-            }
 
     @property
     def database_path(self) -> Path:

@@ -154,7 +154,7 @@ class PlatformSummarySource:
         scopes: list[SummaryScope] = (
             [
                 (key.language_scope_key(), visibility)
-                for key, visibility in store.summary_scopes()
+                for key, visibility in store.summary_queries.summary_scopes()
                 if self.allows is not None and self.allows(key)
             ]
             if store is not None and self.allows is not None
@@ -233,7 +233,7 @@ class PlatformSummarySource:
         if self.store is None:
             return (), None, None
         route, visibility = scope
-        messages = self.store.summary_window(
+        messages = self.store.summary_queries.summary_window(
             ConversationKey.from_scope_key(route),
             VisibilityScope(visibility),
             start,
@@ -289,7 +289,7 @@ class PlatformSummarySource:
         materials = []
         changed = False
         for sequence, message_id, paths in evidence.locations:
-            message = self.store.summary_evidence(
+            message = self.store.summary_queries.summary_evidence(
                 connection, key, VisibilityScope(visibility), sequence, message_id
             )
             if message is None:

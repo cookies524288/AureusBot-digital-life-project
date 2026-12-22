@@ -50,7 +50,7 @@ def test_idle_quiet_and_retry_scans_skip_all_previous_evidence(
         _seed(rig, str(300 + number), 1)
     checked = _observe(rig)
     connections: list[Connection | None] = []
-    read_window = rig.inbox.summary_window
+    read_window = rig.inbox.summary_queries.summary_window
 
     def read(
         conversation: ConversationKey,
@@ -63,7 +63,7 @@ def test_idle_quiet_and_retry_scans_skip_all_previous_evidence(
         connections.append(connection)
         return read_window(conversation, visibility, after_id, limit, connection=connection)
 
-    monkeypatch.setattr(rig.inbox, "summary_window", read)
+    monkeypatch.setattr(rig.inbox.summary_queries, "summary_window", read)
     assert rig.source.scan_windows(2, None) == (None, None)
     assert not checked
     assert len(connections) == 4 and len(set(connections)) == 1 and connections[0] is not None
@@ -104,7 +104,7 @@ def test_scan_discards_a_window_that_changed_during_selection(
     rig.add("first", "First message.")
     rig.add("second", "Second message.")
     candidate = rig.window()
-    read = rig.inbox.summary_window
+    read = rig.inbox.summary_queries.summary_window
     changed = False
 
     def race(
@@ -129,6 +129,6 @@ def test_scan_discards_a_window_that_changed_during_selection(
                 rig.source.allows = lambda _: False
         return messages
 
-    monkeypatch.setattr(rig.inbox, "summary_window", race)
+    monkeypatch.setattr(rig.inbox.summary_queries, "summary_window", race)
     assert rig.source.next_window(2) is None
     assert changed
