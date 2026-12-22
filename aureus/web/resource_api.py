@@ -42,7 +42,7 @@ from aureus.memory.emoji import (
     EmojiReplacement,
     EmojiReviewResult,
 )
-from aureus.memory.expression_index import display_version
+from aureus.memory.expression_ranking import display_version
 from aureus.memory.language_matching import JargonStatus
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory

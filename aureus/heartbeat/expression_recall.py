@@ -22,9 +22,11 @@ from aureus.heartbeat.round_trace import CURRENT_TRACE
 from aureus.memory import ExpressionVectorIndex, LanguageStore
 from aureus.memory.expression_index import (
     EXPRESSION_BACKFILL_BATCH,
-    MIN_INDEXED_EXPRESSIONS,
     ExpressionIndexBuild,
     ExpressionIndexConflictError,
+)
+from aureus.memory.expression_ranking import (
+    MIN_INDEXED_EXPRESSIONS,
     Vector,
     distinct_expressions,
     embedding_text,

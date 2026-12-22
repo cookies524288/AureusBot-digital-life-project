@@ -17,7 +17,7 @@ from aureus.memory import (
     LanguageStore,
     language_matching,
 )
-from aureus.memory.expression_index import display_version
+from aureus.memory.expression_ranking import display_version
 from aureus.memory.language_matching import LanguageEntry
 from tests.heartbeat.test_expression_recall import SPACE, FakeCall
 from tests.heartbeat.test_main_loop import Factory, said

@@ -19,12 +19,14 @@ import pytest
 
 from aureus.common import BudgetCalendar, ManualClock, sqlite
 from aureus.common.sqlite import enable_wal, open_connection, write_transaction
-from aureus.memory import expression_index
+from aureus.memory import expression_index, expression_ranking
 from aureus.memory.expression_index import (
     EXPRESSION_PUBLISH_BATCH_SIZE,
-    MAX_VECTOR_CANDIDATES,
     ExpressionIndexConflictError,
     ExpressionVectorIndex,
+)
+from aureus.memory.expression_ranking import (
+    MAX_VECTOR_CANDIDATES,
     IndexedExpression,
     Vector,
     rank_expressions,
@@ -86,7 +88,7 @@ def test_usage_similarity_tradeoffs_with_controlled_unit_vectors(
         IndexedExpression(second, (similarity, sqrt(1 - similarity**2)), 2),
     ]
     assert len(usage_groups([first, second], usage_labels(indexed))) == at_default
-    monkeypatch.setattr(expression_index, "_USAGE_SIMILARITY", 0.90)
+    monkeypatch.setattr(expression_ranking, "_USAGE_SIMILARITY", 0.90)
     assert len(usage_groups([first, second], usage_labels(indexed))) == at_lower
 
 
@@ -172,7 +174,7 @@ def _external_publish(
                     space,
                     version,
                     entry.entry_key,
-                    expression_index.fingerprint(entry),
+                    expression_ranking.fingerprint(entry),
                     json.dumps(vector),
                     dimension,
                 )
@@ -371,7 +373,7 @@ def test_startup_cleanup_removes_interrupted_staging(
             (
                 SPACE,
                 _entry(2).entry_key,
-                expression_index.fingerprint(_entry(2)),
+                expression_ranking.fingerprint(_entry(2)),
                 json.dumps((0.0, 1.0)),
             ),
         )
@@ -524,7 +526,7 @@ def test_indexed_reuses_snapshot_until_generation_changes(
     assert [
         (
             item.entry.entry_key,
-            expression_index.fingerprint(item.entry),
+            expression_ranking.fingerprint(item.entry),
             item.cluster,
             tuple(item.vector),
         )
@@ -532,7 +534,7 @@ def test_indexed_reuses_snapshot_until_generation_changes(
     ] == [
         (
             item.entry.entry_key,
-            expression_index.fingerprint(item.entry),
+            expression_ranking.fingerprint(item.entry),
             item.cluster,
             tuple(item.vector),
         )

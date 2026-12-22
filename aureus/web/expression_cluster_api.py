@@ -21,7 +21,7 @@ from aureus.memory import (
     LanguageStore,
     VisibleExpressionCluster,
 )
-from aureus.memory.expression_index import usage_groups, usage_labels
+from aureus.memory.expression_ranking import usage_groups, usage_labels
 from aureus.memory.language_matching import LanguageEntry
 from aureus.memory.learning_workbench_ids import report_missing
 

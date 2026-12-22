@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from pathlib import Path
+from random import Random
 from sqlite3 import connect
 
 import pytest
@@ -12,7 +13,8 @@ from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import EmbeddingSpaces
 from aureus.heartbeat import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.memory import LanguageContent
+from aureus.memory import LanguageContent, language_matching
+from aureus.memory.expression_ranking import rank_expressions, usage_groups, usage_labels
 from aureus.timeline import VisibilityScope
 from aureus.web import create_app
 from aureus.web.expression_cluster_grants import ExpressionClusterDisplay
@@ -282,6 +284,57 @@ def test_workbench_without_index_filters_before_paging_and_rechecks_members(tmp_
             assert client.get(LEGACY_CLUSTERS).json()["items"] == []
     finally:
         rig.web.close()
+
+
+def test_usage_groups_keep_workbench_and_recall_permissions_distinct(
+    workbench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, display, client = workbench
+    client.cookies.set(SESSION_COOKIE, rig.web.sessions.create())
+    keys = [
+        rig.language.add_entry(EXPRESSION, LanguageContent(style, situation))
+        for style, situation in (
+            ("Welcome", "greet arriving friends"),
+            ("Hello", "greet arriving visitors"),
+            ("Bye", "farewell"),
+            ("Old", "greet arriving family"),
+            ("Disabled", "farewell"),
+        )
+    ]
+    entries = sorted(rig.language.expression_pool(), key=lambda entry: entry.entry_key)
+    near, far = (1.0, 0.0), (0.0, 1.0)
+    rig.index.publish(PREVIOUS, entries, (near, far, far, near, far))
+    rig.index.publish(ACTIVE, entries, (near, near, far, near, far))
+    assert rig.language.update_entry(
+        EXPRESSION, keys[3], LanguageContent("Changed", "greet arriving family"), None
+    )
+    assert rig.language.update_entry(EXPRESSION, keys[4], None, False)
+    rig.language.add_entry(EXPRESSION, LanguageContent("Unindexed", "farewell"))
+    pool = rig.language.expression_candidates(None)
+    indexed = rig.index.indexed(ACTIVE, pool)
+    assert [item.entry.text for item in indexed] == ["Welcome", "Hello", "Bye"]
+    labels = usage_labels(indexed)
+    assert labels["greet arriving friends"] == labels["greet arriving visitors"]
+    assert len(usage_groups(pool, labels)) == 3
+    assert len(usage_groups(pool, usage_labels(rig.index.indexed(PREVIOUS, pool)))) == 4
+
+    monkeypatch.setattr(language_matching, "choice", Random(7).choice)
+    draws = {}
+    for rerank in (True, False):
+        ordered = rank_expressions(indexed, near, 5, usage_draws=draws, rerank_pool=rerank)
+        assert [entry.text for entry in ordered] == ["Hello", "Bye"]
+
+    assert display.access(frozenset()) == {}
+    assert client.get(LEGACY_CLUSTERS).json()["items"] == []
+    page = client.get(CLUSTERS).raise_for_status().json()
+    assert page["sample_count"] == 5
+    assert [group["size"] for group in page["clusters"]] == [2, 2, 1]
+    version, _ = display.selection(keys[0], frozenset())
+    assert version and display.set_grant(keys[0], version, frozenset(), lambda: True)
+    [allowed] = client.get(LEGACY_CLUSTERS).raise_for_status().json()["items"]
+    assert (allowed["title"], allowed["count"]) == ("Welcome", 1)
+    assert client.get(CLUSTERS).json() == page
+    assert not rig.requests
 
 
 def test_workbench_reuses_current_vectors_and_rejects_stale_markers(
