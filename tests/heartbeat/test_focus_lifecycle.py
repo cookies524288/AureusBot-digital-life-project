@@ -39,9 +39,9 @@ async def test_focus_review_is_deduplicated_and_cancelled(tmp_path: Path, stop: 
     )
     page = ViewportPage("测试会话", 0, 1, False, False, 0, None, (record,))
     try:
-        heart._navigation.review_page(page)
+        heart._navigation.pages.review_page(page)
         await asyncio.wait_for(entered.wait(), timeout=1)
-        heart._navigation.review_page(page)
+        heart._navigation.pages.review_page(page)
         assert len(heart._focus_tasks) == 1
         if stop == "shutdown":
             await heart.shut_down()
@@ -54,7 +54,7 @@ async def test_focus_review_is_deduplicated_and_cancelled(tmp_path: Path, stop: 
         assert cancelled.is_set()
         assert len(calls) == 1
         assert not heart._focus_tasks
-        assert not heart._navigation._focus_review_ids
+        assert not heart._navigation.pages._focus_review_ids
         assert heart.focus_memory_store.unseen([record.id]) == [record.id]
     finally:
         await heart.shut_down()
@@ -85,12 +85,12 @@ async def test_review_pages_with_same_id_and_different_sources(tmp_path: Path) -
     inbox_page = replace(page, scope_label="群", messages=(inbox_record,))
     try:
         for view in (page, inbox_page, inbox_page):
-            heart._navigation.review_page(view)
+            heart._navigation.pages.review_page(view)
         assert len(heart._focus_tasks) == 2
         release.set()
         await asyncio.gather(*heart._focus_tasks)
         assert sorted(seen) == ["inbox", "timeline"]
-        assert not heart._navigation._focus_review_ids
+        assert not heart._navigation.pages._focus_review_ids
     finally:
         release.set()
         await heart.shut_down()

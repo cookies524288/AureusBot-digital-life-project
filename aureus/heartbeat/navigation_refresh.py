@@ -32,10 +32,11 @@ def note_new_messages(navigation: PlannerNavigation, key: ConversationKey, count
         snapshot.mode != "lobby" or (directory and directory.platform != key.platform)
     ):
         return
-    if entry is not None and navigation.page_index > 0:
-        navigation.pending_newer_count += count
+    pages = navigation.pages
+    if entry is not None and pages.page_index > 0:
+        pages.pending_newer_count += count
         status = (
-            f"第 {snapshot.page_index + 1} 页 · 有 {navigation.pending_newer_count} 条新消息，"
+            f"第 {snapshot.page_index + 1} 页 · 有 {pages.pending_newer_count} 条新消息，"
             "输入 scroll_page('latest') 查看"
         )
         before, _, after = snapshot.full_screen_text.rpartition(snapshot.status_bar)
@@ -44,12 +45,16 @@ def note_new_messages(navigation: PlannerNavigation, key: ConversationKey, count
                 snapshot,
                 status_bar=status,
                 full_screen_text=before + status + after,
-                pending_newer_count=navigation.pending_newer_count,
+                pending_newer_count=pages.pending_newer_count,
             )
         )
         return
 
+    current = navigation.window_check()
+
     async def refresh() -> None:
+        if not current():
+            return
         if entry is not None:
             await refresh_latest_page(navigation, key)
         elif directory is not None and navigation._can_browse(directory.platform):
@@ -82,21 +87,23 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
     inbox = host._platform_inbox
     if inbox is None or not navigation.allows(key):
         return
-    navigation.pending_newer_count = 0
+    owns_window = navigation.window_check()
     page = await navigation.pages.conversation_page(key)
     current = host.pseudo_cli_snapshot()
     if (
-        navigation.current is None
+        not owns_window()
+        or navigation.current is None
         or navigation.current.key != key
-        or navigation.page_index
+        or navigation.pages.page_index
         or current is None
         or current.mode != "in_conversation"
         or not navigation.allows(key)
     ):
         return
+    navigation.pages.pending_newer_count = 0
     screen = render_conversation_cli(
         current.title_bar,
-        page,
+        replace(page, pending_newer_count=0),
         current.tools_by_category,
         host._clock.now(),
         platform=key.platform,

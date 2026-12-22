@@ -270,7 +270,7 @@ async def test_qq_navigation_preserves_live_results_and_withdrawal(
             result = await navigation.tool(ListPlatformConversations("qq", ListConversations()))
             assert isinstance(result, str) and "conversations" in json.loads(result)
         else:
-            result = await navigation.scroll("older")
+            result = await navigation.pages.scroll("older")
             assert "已到最早消息" in result
         assert isinstance(result, str) and _MARKER not in result
 

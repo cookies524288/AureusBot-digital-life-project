@@ -341,18 +341,18 @@ async def test_rest_clears_current_window_and_paging_state(tmp_path: Path) -> No
     navigation = rig.heartbeat._navigation
     try:
         navigation.current = PlatformConversationEntry(WEB_KEY, "网页")
-        navigation.page_index = 2
-        navigation.page_hops = 3
-        navigation.pending_newer_count = 4
-        navigation.page_anchor = 20
-        navigation.last_scroll_note = "已翻页"
+        navigation.pages.page_index = 2
+        navigation.pages.page_hops = 3
+        navigation.pages.pending_newer_count = 4
+        navigation.pages.page_anchor = 20
+        navigation.pages.last_scroll_note = "已翻页"
 
         navigation.rest()
 
         assert navigation.current is None
-        assert navigation.page_index == navigation.page_hops == 0
-        assert navigation.pending_newer_count == 0
-        assert navigation.page_anchor is None and navigation.last_scroll_note is None
+        assert navigation.pages.page_index == navigation.pages.page_hops == 0
+        assert navigation.pages.pending_newer_count == 0
+        assert navigation.pages.page_anchor is None and navigation.pages.last_scroll_note is None
     finally:
         await rig.heartbeat.shut_down()
         rig.timeline.close()
@@ -422,8 +422,8 @@ async def test_arriving_inbox_message_refreshes_current_view_without_moving_page
     heart._platform_route_allowed = lambda _candidate: True
     navigation = heart._navigation
     navigation.current = PlatformConversationEntry(key, "好友")
-    navigation.page_index = page_index
-    navigation.pending_newer_count = 2
+    navigation.pages.page_index = page_index
+    navigation.pages.pending_newer_count = 2
     initial_snapshot = replace(
         render_conversation_cli(
             "QQ 私聊：好友",
@@ -606,7 +606,7 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
                 rig.timeline.append(
                     "message", "规划途中入箱", ActorType.USER, metadata={"channel": "web"}
                 )
-                moved = await heart._navigation.navigate_page("latest")
+                moved = await heart._navigation.pages.navigate_page("latest")
                 assert not isinstance(moved, str) and "规划途中入箱" in moved[1].body_text
             return await super().call(request)
 
@@ -661,19 +661,19 @@ async def test_viewport_latest_counts_toward_each_round_limit(tmp_path: Path) ->
     navigation = heart._navigation
     navigation.current = PlatformConversationEntry(WEB_KEY, "网页")
     try:
-        moved = await navigation.navigate_page("latest")
+        moved = await navigation.pages.navigate_page("latest")
         assert not isinstance(moved, str)
-        assert navigation.page_hops == 1
+        assert navigation.pages.page_hops == 1
 
-        rejected = await navigation.navigate_page("older")
+        rejected = await navigation.pages.navigate_page("older")
         assert rejected == "本轮翻页次数已到上限。"
-        assert navigation.page_hops == 1
+        assert navigation.pages.page_hops == 1
 
-        navigation.begin_round()
-        assert navigation.page_hops == 0
-        moved_next_round = await navigation.navigate_page("latest")
+        navigation.pages.begin_round()
+        assert navigation.pages.page_hops == 0
+        moved_next_round = await navigation.pages.navigate_page("latest")
         assert not isinstance(moved_next_round, str)
-        assert navigation.page_hops == 1
+        assert navigation.pages.page_hops == 1
     finally:
         await heart.shut_down()
         rig.timeline.close()

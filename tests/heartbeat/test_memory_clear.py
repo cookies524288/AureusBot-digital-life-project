@@ -193,8 +193,8 @@ async def test_clear_reprojects_active_view_and_keeps_other_session_drafts(host:
     )
     assert "original" in snapshot.body_text
     host.set_pseudo_cli_snapshot(replace(snapshot, model_context_text="cached prompt"))
-    navigation.page_index, navigation.page_anchor = 2, row.id
-    navigation._platform_anchors.append(row.id)
+    navigation.pages.page_index, navigation.pages.page_anchor = 2, row.id
+    navigation.pages._platform_anchors.append(row.id)
 
     async def pending() -> None:
         await asyncio.Event().wait()
@@ -222,7 +222,7 @@ async def test_clear_reprojects_active_view_and_keeps_other_session_drafts(host:
     assert host._thought is not None and host._thought.preserve_inbox_batch
     assert outbox.has_pending(WEB) and not outbox.has_pending(terminal)
     assert host.pseudo_cli_snapshot() == snapshot
-    assert navigation.page_index == 2
+    assert navigation.pages.page_index == 2
     await clear_working_memory(host, WEB, before_id=None, hard=True)
     await host._collect_finished_thought()
     assert not host._unanswered and not outbox.pending
@@ -230,8 +230,8 @@ async def test_clear_reprojects_active_view_and_keeps_other_session_drafts(host:
     page = host.pseudo_cli_snapshot()
     assert page is not None and page.mode == "in_conversation"
     assert "original" not in page.body_text and not page.model_context_text
-    assert navigation.page_index == 0 and navigation.page_anchor is None
-    assert not navigation._platform_anchors
+    assert navigation.pages.page_index == 0 and navigation.pages.page_anchor is None
+    assert not navigation.pages._platform_anchors
 
 
 @pytest.mark.asyncio
