@@ -1,10 +1,12 @@
 """D299 同音生成与纠错权重。"""
 
+import asyncio
 import re
 from datetime import timedelta
 from pathlib import Path
 from random import Random
 from typing import cast
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 
@@ -519,7 +521,7 @@ async def test_recall_resend_waits_by_configured_multiplier(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("invalidation", ["clear", "withdraw"])
+@pytest.mark.parametrize("invalidation", ["clear", "withdraw", "revoke", "shutdown"])
 async def test_recall_resend_cancelled_when_invalidated_during_delay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalidation: str
 ) -> None:
@@ -532,7 +534,7 @@ async def test_recall_resend_cancelled_when_invalidated_during_delay(
     try:
         heart.enable_qq_actions(True)
         heart._typos = _generator(
-            TypoConfig(enabled=True, recall_delay_seconds=1.0, recall_resend_delay_multiplier=1.0)
+            TypoConfig(enabled=True, recall_delay_seconds=1.0, recall_resend_delay_multiplier=2.0)
         )
         monkeypatch.setattr(
             heart._typos, "plan", lambda *a, **kw: TypoPlan("因", "音", "音", "recall", False)
@@ -554,27 +556,57 @@ async def test_recall_resend_cancelled_when_invalidated_during_delay(
         await heart.beat()
         sent = cast(list[OutgoingMessage], setup.sent)
         [first] = sent
+        assert first.content == "因" and not heart._typo_due
         assert first.confirm_platform_delivery is not None
         first.confirm_platform_delivery("outgoing")
+        first.confirm_platform_delivery("duplicate")
         await heart.flush_channel_records()
-        setup.clock.advance(timedelta(seconds=1))
+        assert len(heart._typo_due) == 1
+        setup.clock.advance(timedelta(microseconds=999_999))
+        await heart._deliver_due_typo_corrections()
+        assert sent == [first]
+        setup.clock.advance(timedelta(microseconds=1))
         await heart._deliver_due_typo_corrections()
         _, recall = sent
         assert recall.qq_action is not None and recall.qq_action.kind == "recall"
+        assert recall.qq_action.target_id == "outgoing" and not heart._typo_due
         assert recall.confirm_delivery is not None
         setup.inbox.mark_recalled(GROUP_KEY, "outgoing")
+        setup.clock.advance(timedelta(milliseconds=300))
+        recall.confirm_delivery()
         recall.confirm_delivery()
         await heart.flush_channel_records()
         assert sent == [first, recall]
-        assert heart._typo_due
+        [(deadline, _)] = heart._typo_due
+        assert deadline == setup.clock.now() + timedelta(seconds=2)
+        assert heart._wake.is_set()
+        monkeypatch.setattr(heart, "seconds_until_next_beat", AsyncMock(return_value=30.0))
+        with patch.object(asyncio, "wait_for", wraps=asyncio.wait_for) as wait:
+            await heart._wait_for_next_beat()
+            wait.assert_awaited_once_with(ANY, timeout=2.0)
+        setup.clock.advance(timedelta(seconds=2, microseconds=-1))
+        await heart._deliver_due_typo_corrections()
+        assert sent == [first, recall] and len(heart._typo_due) == 1
         if invalidation == "clear":
             await clear_working_memory(heart, target, before_id=row.id + 1, hard=True)
-        else:
+        elif invalidation == "withdraw":
             setup.inbox.mark_recalled(GROUP_KEY, "incoming")
-        setup.clock.advance(timedelta(seconds=1))
-        await heart._deliver_due_typo_corrections()
-        assert not heart._typo_due
+        elif invalidation == "revoke":
+            assert heart._emergency_stop.engage("合成测试")
+        else:
+            heart.request_stop()
+        setup.clock.advance(timedelta(microseconds=1))
+        if invalidation == "shutdown":
+            await heart.beat()
+            await heart.shut_down()
+        else:
+            await heart._deliver_due_typo_corrections()
+            assert not heart._typo_due
+            setup.clock.advance(timedelta(microseconds=1))
+            await heart._deliver_due_typo_corrections()
         assert sent == [first, recall]
+        assert not heart._reply_outbox.pending
+        assert heart._initiative.state.contacts_today == 0
     finally:
         await heart.shut_down()
         setup.close_sync()

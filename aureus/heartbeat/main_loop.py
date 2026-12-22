@@ -58,6 +58,7 @@ from aureus.heartbeat import (
     heartbeat_rounds,
     heartbeat_social,
     heartbeat_trace,
+    heartbeat_typo_delivery,
     language_runner,
     subagent_callbacks,
     thought_slot,
@@ -241,7 +242,6 @@ class Heartbeat:
         has_persona_organ = deps.options.has_persona_organ
         style_guard = deps.options.style_guard
         speech_rules = deps.options.speech_rules
-        typo_generator = deps.options.typo_generator
 
         self._clock = clock
         self._timeline = timeline
@@ -566,7 +566,7 @@ class Heartbeat:
         self._sinks: dict[str, MessageSink] = {}
         self._receipt_channels: set[str] = set()
         self._quote_receipts = QuoteReceipts()
-        self._typos = typo_generator
+        self._typos = deps.options.typo_generator
         self._typo_due: list[tuple[datetime, Callable[[], Awaitable[None]]]] = []
         self._quote_routes: dict[str, Callable[[MessageRoute], bool]] = {}
         self._sticker_followups = StickerFollowups(clock)
@@ -914,9 +914,9 @@ class Heartbeat:
     _after_sticker_receipt = heartbeat_delivery._after_sticker_receipt
     allows_emoji_delivery = heartbeat_delivery.allows_emoji_delivery
     _send_reply_part = heartbeat_delivery._send_reply_part
-    _typo_receipt = heartbeat_delivery._typo_receipt
-    _deliver_due_typo_corrections = heartbeat_delivery._deliver_due_typo_corrections
-    _deliver_typo_correction = heartbeat_delivery._deliver_typo_correction
+    _typo_receipt = heartbeat_typo_delivery._typo_receipt
+    _deliver_due_typo_corrections = heartbeat_typo_delivery._deliver_due_typo_corrections
+    _deliver_typo_correction = heartbeat_typo_delivery._deliver_typo_correction
     _after_reply_delivery = heartbeat_delivery._after_reply_delivery
     subagents_snapshot = subagent_callbacks.subagents_snapshot
     planner_ui_snapshot = heartbeat_navigation.planner_ui_snapshot
