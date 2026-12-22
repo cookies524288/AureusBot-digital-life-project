@@ -69,6 +69,7 @@ class PlannerBudget:
         *,
         prompts: PromptStore | None = None,
         background: tuple[str, ...] = (),
+        current_jargon: str = "",
         screen: str = "",
         compact_screen: Callable[[], str] | None = None,
         bodies: tuple[str, ...] = (),
@@ -78,7 +79,8 @@ class PlannerBudget:
         self.target, self.limit = target, limit
         self._resolve_limits = resolve_limits
         self._prompts = prompts
-        self._background = background
+        self._background = (*background, current_jargon) if current_jargon else background
+        self._current_jargon = current_jargon
         self.screen = screen
         self._compact = compact_screen
         self._counts: dict[int, tuple[object, int]] = {}
@@ -202,17 +204,45 @@ class PlannerBudget:
         optional = {id(item): "" for item in (*self._background, self.brief) if item}
         stripped = replace(request, prompt=_rewrite(request.prompt, optional))
         focus = next((part for part in self._background if isinstance(part, FocusContext)), None)
-        if focus is None:
-            return stripped
-        compact = compact_focus(focus, target - self.estimate(stripped))
-        if not compact:
-            return stripped
-        optional[id(focus)] = compact
-        candidate = replace(request, prompt=_rewrite(request.prompt, optional))
-        # Replacing a shared block can affect several positions in the assembled input.
-        if focus.summary or (focus.rows and focus.retain):
-            return candidate
-        return candidate if self.estimate(candidate) <= target else stripped
+        if focus is not None:
+            compact = compact_focus(focus, target - self.estimate(stripped))
+            if compact:
+                optional[id(focus)] = compact
+                candidate = replace(request, prompt=_rewrite(request.prompt, optional))
+                # Replacing a shared block can affect several positions in the assembled input.
+                protected = focus.summary or (focus.rows and focus.retain)
+                if protected or self.estimate(candidate) <= target:
+                    stripped = candidate
+                else:
+                    optional[id(focus)] = ""
+
+        if self._current_jargon:
+            # Keep the original leaves for PlannerMaterial.select and the same protected focus.
+            del optional[id(self._current_jargon)]
+            preferred = replace(request, prompt=_rewrite(request.prompt, optional))
+            if self.estimate(preferred) <= target:
+                return preferred
+            reduced = self._trim_dialogue(preferred)
+            if self.estimate(reduced) <= target:
+                return reduced
+        return stripped
+
+    def _trim_dialogue(self, request: OrganRequest) -> OrganRequest:
+        substitutions: dict[int, str] = {}
+        if self.screen and self._compact:
+            if self._reduced_screen is None:
+                self._reduced_screen = self._compact()
+            substitutions[id(self.screen)] = self._reduced_screen
+        for part in _sections(request.prompt):
+            if (
+                isinstance(part, PromptText)
+                and part.template
+                and part.template.key in {"dialogue_history", "initiative_history"}
+            ):
+                substitutions[id(part)] = "【已略去较早的对话】"
+        if not substitutions:
+            return request
+        return replace(request, prompt=_rewrite(request.prompt, substitutions))
 
     def _retain(self, key: object, body: str, store: ToolResultStore) -> str:
         """Reuse each original's handle across calls in the same planning loop."""
@@ -262,22 +292,9 @@ class PlannerBudget:
             request = self._trim_background(request, target)
             if self.estimate(request) <= target:
                 return request
-        substitutions: dict[int, str] = {}
-        if self.screen and self._compact:
-            if self._reduced_screen is None:
-                self._reduced_screen = self._compact()
-            substitutions[id(self.screen)] = self._reduced_screen
-        for part in _sections(request.prompt):
-            if (
-                isinstance(part, PromptText)
-                and part.template
-                and part.template.key in {"dialogue_history", "initiative_history"}
-            ):
-                substitutions[id(part)] = "【已略去较早的对话】"
-        if substitutions:
-            request = replace(request, prompt=_rewrite(request.prompt, substitutions))
-            if self.estimate(request) <= target:
-                return request
+        request = self._trim_dialogue(request)
+        if self.estimate(request) <= target:
+            return request
 
         if store and enable_reader and request.tool_history:
             compacted = self._compact_history(request, store, previews=True)

@@ -25,7 +25,9 @@ from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_direct
 from aureus.heartbeat.planner_tools import PlannerExecutionPolicy, PlannerToolLoopConfig
 from aureus.heartbeat.planning_permissions import PlanningPermissions
 from aureus.heartbeat.subagent_tools import subagent_guidance
+from aureus.memory.language_matching import message_text, normalize
 from aureus.organs import OrganRequest, join_prompt
+from aureus.timeline import ActorType
 
 if TYPE_CHECKING:
     from aureus.heartbeat.conversation_planning import ConversationPlanning
@@ -108,6 +110,19 @@ def _volatile_sections(
             + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
         )
     return volatile_sections
+
+
+def _current_jargon(job: _ReplyJob, proposed: _RoundRecall) -> bool:
+    """Prioritize a selected meaning only when a current human message uses its term."""
+    terms = {normalize(entry.text) for entry in proposed.jargon}
+    if not terms:
+        return False
+    for record in job.messages:
+        if record.actor_type in (ActorType.USER, ActorType.PERSON):
+            text = normalize(message_text(record.content))
+            if any(term in text for term in terms):
+                return True
+    return False
 
 
 def _compact_screen(job: _ReplyJob) -> str:
@@ -274,6 +289,7 @@ async def build_planning_request(
         system_suffix=job.contact_context,
     )
     request = replace(request, stream=planning._config.planner_message_steering)
+    current_jargon = jargon if _current_jargon(job, proposed) else ""
     budget = PlannerBudget(
         resolve_limits=partial(
             planner_limits, planning._config, planning._context_allowances, organ_id
@@ -286,12 +302,13 @@ async def build_planning_request(
             *(part for part in volatile_sections if part.startswith("候选记录 ")),
         ),
         targets=tuple(job.reply_targets),
+        current_jargon=current_jargon,
         background=(
             job.working_context,
             planning._last_tool_summary,
             job.activity_context,
             social_context,
-            jargon,
+            "" if current_jargon else jargon,
         ),
     )
     material = PlannerMaterial(proposed, heuristic_recall, initial_hits, jargon, social_context)

@@ -15,10 +15,13 @@ from aureus.attention.focus_memory import FocusContext
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat import Heartbeat, MessageComponent, Perception, TrustLevel
+from aureus.heartbeat.conversation_round import _RoundRecall
 from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.packed_recall import PlannerMaterial
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_focus import compact_focus
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
@@ -33,6 +36,7 @@ from aureus.heartbeat.planner_tools import (
 )
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.tool_result_store import HistoryToolText, ToolResultStore
+from aureus.memory.language_matching import LanguageEntry, format_language
 from aureus.organs import (
     OrganCallError,
     OrganRequest,
@@ -48,6 +52,41 @@ from tests.heartbeat.test_main_loop import make_identity
 from tests.planner_fixtures import plan_response
 
 _NOW = datetime(2026, 12, 20, 10, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("shortfall", [0, 1])
+@pytest.mark.parametrize("hard", [False, True])
+def test_current_jargon_needs_room_for_the_whole_block(shortfall: int, hard: bool) -> None:
+    entries = [
+        LanguageEntry("GG", "抵达终点", "", 1, (1,), frozenset(), entry_key="first"),
+        LanguageEntry("GG", "等候开局", "", 1, (2,), frozenset(), entry_key="second"),
+    ]
+    jargon = format_language(entries, jargon=True)
+    material = PlannerMaterial(_RoundRecall(jargon=entries), "", (), jargon, "")
+    rows: list[dict[str, object]] = [{"record_id": 7, "content": "保护原文"}]
+    focus = FocusContext("精选消息", rows, summary="滚动摘要", retain=1)
+    recent = "候选记录 8 gg 来聊跑步"
+    screen = "旧消息" * 100 + recent
+    request = OrganRequest("planner", join_prompt([focus, jargon, screen]))
+    expected = replace(request, prompt=join_prompt([compact_focus(focus, 0), jargon, recent]))
+    exact = PlannerBudget().estimate(expected)
+    budget = PlannerBudget(
+        target=exact if hard else exact - shortfall,
+        limit=exact - shortfall if hard else None,
+        background=(focus,),
+        current_jargon=jargon,
+        screen=screen,
+        compact_screen=lambda: recent,
+    )
+    result = budget.fit(request, None)
+    assert budget.estimate(result) <= exact - shortfall
+    assert "滚动摘要" in result.prompt and "保护原文" in result.prompt and recent in result.prompt
+    packed = material.select(result.prompt, _RoundRecall())
+    if shortfall:
+        assert "GG：" not in result.prompt and not packed.checked.jargon
+    else:
+        assert result.prompt == expected.prompt
+        assert packed.checked.jargon == entries
 
 
 @pytest.mark.parametrize("limit", [5, 35, 120])
