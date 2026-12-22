@@ -13,8 +13,8 @@
 | Body | `body` | Real bodily sensations | Phase 1 |
 | Hormones | `hormones` | Short-term emotions on the scale of minutes | Phase 2 |
 | Mood | `mood` | Overall tone on the scale of hours to days | Phase 2 |
-| Timeline | `timeline` | Its one and only record of experience | Phase 0 |
-| Memory | `memory` | Consolidate experiences into things it can recall | Phase 2 (simple version) |
+| Timeline | `timeline` | Append significant events and receipts with source identities | Phase 0 |
+| Memory | `memory` | Index, consolidate, maintain and retrieve long-term knowledge and experiences | Phase 2 (initial search) |
 | People | `people` | A record for every person it knows | Phase 1 |
 | Skills | `skills` | Methods it has learned for doing things | Phase 5 |
 | Heartbeat | `heartbeat` | Persistent main loop | Phase 0 |
@@ -113,7 +113,7 @@
 - **Caps**: A single increase has a cap; repeated triggers for the same subject within a short period have diminishing effects, so repeated messages cannot manufacture emotions;
 - **Timing** follows [D400](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md#one-round-planning-and-judgment). Heartbeat checks the source before applying the assessment. Planner and Replier keep the state snapshot taken at the start of the turn. Later turns can use the change. A missing or malformed assessment leaves the proposed action intact.
 - Anger caused by empathy is anger on someone else's behalf; it does not count as an offense by the speaker and does not trigger retaliation;
-- Empathy is recorded separately as a private `empathy` timeline event, including the source message, subject, affinity, and increase. On restart, recompute it from the current focus; old empathetic `hormone_triggered` records do not count toward the baseline. Disabling empathy or working memory prevents accumulation; Planner can still report events that affect ordinary stimuli.
+- Empathy is recorded separately as a private `empathy` timeline event, including the source message, subject, affinity, and increase. On restart, recompute it only from retained, readable chat originals with a known store (D436). Keep old empathetic `hormone_triggered` records outside the baseline. Disabling empathy prevents accumulation. Working memory remains active under D456.
 
 **Relationship with mood**: Hormones are fluctuations over minutes; mood is an overall tone over hours to days. The accumulation of hormonal fluctuations during the day gradually affects mood.
 
@@ -145,9 +145,9 @@
 
 ## Timeline `timeline`
 
-**In one sentence**: Its one and only record of experience.
+The timeline preserves significant events in append order, including action outcomes, observed Qzone material and local channel records.
 
-**Responsibilities**: Record all perceptions, decisions, actions, outcomes, and state changes in occurrence order; organize them into a daily diary; write weekly and monthly reviews.
+Keep original QQ chat messages in the inbox under D360. Refer to the source store and record ID together. The timeline also supports diary production and the separate audit trail. Action time, observation time and publication time can differ.
 
 **Rules**:
 
@@ -157,7 +157,7 @@
 - Record a "time rewind" event when restoring from a snapshot;
 - Support retrieving one record by sequence number and exact JSON-type-and-value queries on top-level metadata scalars; filter before applying the result limit (D78).
 
-**Purpose**: The backbone of continuity. Memories, diaries, and reviews are derived from it; it answers "what happened that day?" and "did I do this?"
+An audit entry establishes what was recorded. An action receipt determines which outcome it supports. Attention and memory each select eligible material independently. D440 restricts subsequent model access to safe activity fields.
 
 **First introduced**: Phase 0; diary in Phase 2.
 
@@ -165,9 +165,14 @@
 
 ## Memory `memory`
 
-**In one sentence**: Consolidate experiences into things it can recall later.
+The [four time scales](02-architecture.md#memory-across-four-time-scales) span several subsystems. Heartbeat supplies the current scene. Attention selects recent originals and organizes the rolling summary. Memory owns long-term indexing, evidence, correction and recall. People owns identity links, profiles and relationships.
 
-**Responsibilities**: Write (derive facts, events, and preferences from the timeline); retrieve (recall when needed); organize (merge, deduplicate, and fade unimportant items during sleep).
+| Long-term material | Save and organize | Read |
+|---|---|---|
+| Local experience | Incrementally index eligible diary entries, interest changes, agenda creation and successful exploration from the timeline. Keep progress and indexed rows in one transaction | Read effective text through the local search and resource directory with source rechecks, edits and exclusions |
+| Imported knowledge | Keep historical paragraphs, episodes, facts, relations and source keys. Batch consolidation can merge candidates and extract supported preferences and facts | Combine eligible text, compatible vectors and graph results under active versions and maintenance rules |
+| Conversation knowledge | Read authorized original QQ and verified Web windows independently of selection. Commit accepted summary deltas, grounded facts and cursor progress. Explicit corrections supersede supported earlier claims | Recheck supporting facts for paragraphs, identity and current profile evidence. Preserve the distinction between shared events and personal claims |
+| Personal episodes proposed in [3.274](tasks/3.274.md#4-long-term-memory-and-independence-of-evidence) | Index a limited set of verified encounters and outcomes by their original event IDs | Retrieve a dated interaction even after the rolling account changes. Exact eligibility and query parameters remain under review |
 
 **Backend**: Aureus's memory subsystem manages original data in local SQLite, full-text indexes, and vector indexes. A_Memorix is a source for data migration, and some retrieval algorithms have been ported; the runtime does not connect to the A_Memorix service.
 
@@ -183,7 +188,7 @@ Under [D401](https://github.com/cookies524288/AureusBot-digital-life-project/blo
 
 [D490](tasks/qq-recall-working-memory.md) distinguishes QQ withdrawal from clearing memory. Existing curated messages and rolling summaries survive a withdrawal. Live history, reply targets and evidence for new learning still require a visible original. Explicit cleanup and the maintainer's clear commands retain their effects.
 
-**Simple version (D80)**: Indexing and retrieval only. The index is an FTS5 full-text search table in `aureus.db`, owned solely by the memory subsystem; all contents derive from the timeline and can be rebuilt. The planner supplies several keywords in JSON (`recall`), code searches for them, and results are placed in the replyer's prompt; retrieval is modeled on MaiBot. The summarizer organ writes each daily diary to `diary/` in the data root and also appends a `diary_written` timeline record.
+Automatic recall and `query_memory` share evidence checks while retaining separate budgets. `read_platform_history` reads authorized chat originals. Only the portions actually shown to the main Planner earn recall reinforcement, once per source per turn. Time decay lowers ranking. Permanent removal uses explicit exclusions to prevent index replay. A rolling summary, tool audit or inner monologue cannot enter the live index as standalone knowledge. See [source and recall contracts](handbook/backend.md#state-and-source-records).
 
 **First introduced**: Phase 2 provides the memory interface and timeline full-text search; Phase 3 adds historical-data migration, source evidence, and retrieval, still exposed through the same subsystem interface.
 
@@ -244,9 +249,10 @@ See D41 in [10-decisions.md](10-decisions.md) for details on cadence, background
 
 **Responsibilities**:
 
-- **Inbox**: Queue all pending items;
+- **Inbox**. Choose pending items through the existing inbox readers. Keep unread, heard, viewed and selected states distinct.
 - **Priority**: User > active task > close contacts > group chat > its own agenda > idle exploration;
 - **Context assembly**: Before calling an organ, inject the persona according to the rules, select material from the unified memory store based on the current person and topic, control length, and preserve sources (D89).
+- **Recent experience**. `FocusMemory` currently retains selected chat and Qzone originals and reads safe activities separately. Its idle compactor updates one rolling summary. Ordinary `WorkingMemory` retains local boundaries and evidence duties under D456. [D499](tasks/3.274.md) proposes a single recent view with receipt-backed actions. Reflection remains an interpretation with separate eligibility.
 
 **Rules**:
 

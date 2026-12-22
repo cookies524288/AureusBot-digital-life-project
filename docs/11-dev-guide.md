@@ -47,7 +47,7 @@ Before implementing a feature, search in this order:
 
 | Use | Meaning | Requirements |
 |---|---|---|
-| Dependency | Install with uv; do not modify its source | Pin the version; wrap it in our own interface so it can later be replaced without affecting the core (for example, A_memorix) |
+| Dependency | Install with uv and preserve upstream source | Pin the version and wrap it in a replaceable interface. See [the technology stack](07-tech-stack.md) for the distinction between dependencies and ported code |
 | Port | Copy and modify someone else's code | At the top of the file, state the source link, original license, and modifications; register it in the third-party inventory `THIRD_PARTY.md` (create it when porting for the first time) |
 | Reference | Learn only from the approach and write our own code | State the reference in a comment or document |
 
@@ -329,5 +329,7 @@ Save the experiment configuration, random seed, and results together so the same
 
 ### 4.6 Memory Integrity Comes First
 
+- For a memory change, identify the [time scale and owner](02-architecture.md#memory-across-four-time-scales). Trace the original through admission, display, compression, retrieval, correction and clearing. Verify the actual dispatched input independently of the live monitor.
+- Preserve the store, record ID, speaker, time and outcome. Test both an eligible case and its counterexample. Keep a proposed action distinct from confirmed delivery, reflection separate from evidence and access to old knowledge separate from permission for new acquisitions. See [source contracts](handbook/backend.md#state-and-source-records).
 - Stop before making a change that crops, masks, or filters memories, summaries, working memory, or context “to prevent leaks”: visibility scope is provenance metadata, not a filtering condition (D218).
 - Do not tell one person's secrets to another; rely on persona, prompt, and planner judgment, not memory modification. This does not apply to protecting keys, passwords, or API credentials.

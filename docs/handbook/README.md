@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Trace perception, recent experience, rolling context and long-term recall | [Architecture and current behavior](../02-architecture.md#memory-across-four-time-scales) · [Sources](backend.md#state-and-source-records) · [Prompt](behavior.md#incoming-messages-and-delivery) · [Inspection](frontend.md#memory-and-learning) · [Proposed 3.274 changes](../tasks/3.274.md) | `FocusMemory`, `WorkingMemory`, `working_memory_summary`, `memory_entry`, `MemoryConsolidator`, `ConversationRecall` |
 | Assemble a Planner or Replyer request | [Prompt assembly](behavior.md#incoming-messages-and-delivery) | `context_templates`, `build_plan_prompt`, `build_reply_request`, `build_system_context` |
 | Inspect pagination and delayed review | [Navigation](behavior.md#planner-tools) | `navigation_pages`, `window_generation`, `navigate_page`, `conversation_page` |
 | Trace the Planner's current location and return to selection | [Session navigation](behavior.md#planner-tools) | `PlannerNavigation.title`, `render_lobby`, `platform_layer_label`, `navigation_tools`, `leave_conversation` |

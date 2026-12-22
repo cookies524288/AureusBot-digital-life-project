@@ -29,17 +29,27 @@
 | Affinity | `affinity` | How much it likes someone, scored from 0 to 100 |
 | Half-life | — | The time required for a concentration to fall by half. With a 10-minute half-life, half remains after 10 minutes and one quarter after 20 minutes |
 | Mood | `mood` | Overall tone over hours to days, determined by accumulated hormones, success or failure of actions, and bodily state |
-| Timeline | `timeline` | The single append-only record of experiences |
+| Timeline | `timeline` | The shared append-only sequence of significant events and receipts. QQ chat originals live in the inbox |
 | Diary | `diary` | A daily summary organized from the timeline in Markdown format |
 | Visibility scope | `visibility` | A source marker describing “who may know” a record; used only for display and traceability, not to trim memory, summaries, or context (D218) |
-| Memory | `memory` | Long-term memories consolidated from experience |
+| Memory | `memory` | Subsystem for long-term indexing, consolidation, maintenance and recall. The [four time scales](02-architecture.md#memory-across-four-time-scales) also involve attention, heartbeat and people |
+| Instantaneous memory | Current scene | Messages, page, media and tool results available now. The last dispatched input is a separate recorded view |
+| Short-term memory | `FocusMemory` | Recent selected originals and safe activity. [3.274](tasks/3.274.md) proposes one bounded view including confirmed actions and unresolved attempts |
+| Mid-term memory | `working_memory_summary` | The current global rolling account of older selections, maintained at idle |
+| Long-term memory | `MemoryIndex` and source owners | Experiences and knowledge retrievable after recent context fades, including supported facts, profiles and relationships |
+| Working memory | `WorkingMemory`, `FocusMemory` | Existing implementation names for local context boundaries, recent selections and rolling context. Only the selected path currently schedules compaction |
+| Episodic memory | `episodes` | A remembered encounter tied to participants, time and circumstances. Imported episodes and the proposed local encounters retain different origins |
+| Semantic memory | Facts and knowledge | Supported knowledge about people, events and the world. Corrections can change the current claim while preserving a historical encounter |
+| Original | `FocusItemKey` for selected records | Source record identified by its store and ID. A reference, summary and retrieved excerpt can point to the same original |
+| Self-activity | `working_memory_activity_log` | Bounded history of safe tool details, navigation, actions and eligible thoughts. Completion requires a receipt |
+| Reflection | `nightly_reflection` | An interpretation of eligible material, separately scheduled under D442. Its historical name survives daytime operation |
 | People | `people` | Person profiles, account links, and relationship impressions |
 | Person profile | `person` | One profile for each person it knows, identified by (platform, account ID); the user is also one of these profiles |
 | Contact | `contact` | A person profile other than the user's; a new account is a new contact |
 | Skills | `skills` | Methods it has learned for doing things |
 | Heartbeat | `heartbeat` | The always-running main loop; each beat decides what to do next |
 | Attention | `attention` | Determines what it focuses on now and what goes into the prompt |
-| Inbox | `inbox` | Queue of all items awaiting processing |
+| Inbox | `InboxStore` | Owns platform chat originals, intake evidence and read cursors |
 | Context | `context` | Everything shown to the large model for each call |
 | Agenda | `agenda` | Goals, to-dos, commitments, and its own projects |
 | Interests | `interests` | What it is interested in: initial interests written by the user, plus interests it changes by rule based on conversations with the user (D79); exploratory downtime selects topics from here |

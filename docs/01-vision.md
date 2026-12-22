@@ -136,7 +136,7 @@ See [12-kernel.md](12-kernel.md) for details.
 
 ### Expected: Part Two (Phases 3–5)
 
-- Long-term memory (A_memorix), organized during sleep
+- [Continuity across four time scales](02-architecture.md#memory-across-four-time-scales), from current perception to recent experience, a rolling account and long-term recall. Aureus organizes eligible material during idle periods by day and night
 - Third-party platform channels such as QQ; cross-platform identity linking and information boundaries
 - Operating a computer in an isolated environment
 - Delegating work to other agents

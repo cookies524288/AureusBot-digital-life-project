@@ -83,7 +83,7 @@ This loop has the same structure as the MAPE-K loop in autonomic computing (moni
 
 ### 5.2 Excluded (Reserved for Part Two)
 
-- Long-term memory backend A_memorix: define only an interface and a simplified version in the kernel; it may be integrated early if time permits.
+- Full long-term memory belongs to Part Two. The initial kernel provides a search interface. Phase 3 uses Aureus storage and selected A_Memorix algorithms. See [current ownership and planned time scales](02-architecture.md#memory-across-four-time-scales).
 - Third-party platform channels such as QQ and cross-platform identity linking.
 - Computer operation, outsourcing, skills, games, and public online life.
 

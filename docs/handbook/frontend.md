@@ -169,6 +169,8 @@ Panel slots must match mounted locations: `plugins` renders for each plugin on t
 
 ### Memory and learning
 
+The [monitor panel](../../frontend/aureus-console/src/routes/monitor/pseudo-cli-panel.tsx) displays the last redacted Planner request independently of the current viewport. The [monitor API](../../aureus/web/timeline_api.py) can skip memory reads with `include_memory=false`. Live `working_memory.items` and `activities` are separate, and `summary` can include reflection. Use the [3.274 console plan](../tasks/3.274.md#7-operator-experience-and-http-contract) for the proposed layer inspection. The new response fields and controls remain design proposals.
+
 The [retrieval editor](../../frontend/aureus-console/src/routes/config/memory-settings.tsx) writes `memory.recall_enabled` and `memory.heuristic_recall_enabled` together. In that order, true/true permits natural recall, true/false requires a cue or tool, and false/false disables reply lookup. Retain false/true as custom until the user chooses a mode. Index availability and sender profiles have independent prerequisites. Turning off `language.cleanup_enabled` preserves `language.curation_mode`. Neither action clears learned entries.
 
 The [text learning workflow](../../frontend/aureus-console/src/routes/learning/overview/use-text-learning.ts) separates preparation, potentially billable segment extraction and import. Pause takes effect between segments. Retry failed segments only. Attribution and permission to display a source remain separate from shared recall. Profile edits use a reviewable plan. Session settings may send `expected` and restoring default locks may send `expected_locks` to reject a stale update. Keep the draft on conflict.

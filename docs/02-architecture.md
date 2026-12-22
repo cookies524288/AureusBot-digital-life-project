@@ -66,13 +66,13 @@ Timing: when new perception arrives, immediately run another beat; otherwise, ru
 For example, the user says on the web interface, "I was rejected after an interview today."
 
 1. **Channel**: The web channel turns it into a piece of "perception": its source is the web, the account is the user, its trust level is high, and its visibility is "user private chat."
-2. **Timeline**: Append a record.
+2. **Source record**. Store the original through its channel owner. QQ uses inbox originals. A verified local Web statement can be backed by a timeline message. Keep the source kind with every identifier (D360).
 3. **Attention**: The user's message has the highest priority and becomes the current focus. If it is doing something lower-priority, that task is paused and queued.
-4. **Assemble context**: Identity facts and persona, a bodily-state summary, the user's people record, relevant memories (for example, that they mentioned preparing for an interview last week), and recent timeline events. Memories and working-memory summaries remain intact and are not trimmed by visibility; visibility is only a source marker (D218).
+4. **Assemble context**. Combine identity, current state, the speaker, current input, retained experiences, rolling context and relevant long-term evidence such as last week's interview preparation. Preserve the original attribution, the question and required evidence through request fitting (D432, D454, D489).
 5. **Planner**: Suggest an intent to comfort the user and ask for details; expect that the user may share more; no other action is needed.
 6. **Replyer**: Express the intent in human-like language according to the expression style: conversational, short sentences, perhaps sent as two messages.
 7. **Safety check**: Pass. **Action**: Send through the web channel.
-8. **Feedback**: After the user replies, an evaluation organ assesses the reaction. The expectation was met, so "joy" rises slightly; append "disappointed after an interview" to the user's record; add "ask how it went in a couple of days" to the agenda.
+8. **Feedback**. Record confirmed delivery separately from a proposed reply. A later reaction may affect feedback. A selected statement can enter recent memory. Eligible evidence can support a future fact or an agreed follow-up through its own subsystem.
 
 ---
 
@@ -98,8 +98,36 @@ Rules determine whether the "timing is right": it is not during the user's rest 
 | Reaction | Seconds | Reply to messages, execute actions |
 | Emotional fluctuation | Minutes | Events trigger hormones, which then gradually decay according to their half-lives |
 | Daily life | Minutes to hours | Advance the agenda, socialize proactively, explore |
-| Sleep organization | Daily | Write a diary, then review experiences and adjust the persona (D80, D81); D441 and D442 permit idle consolidation and reflection throughout the day. Memory indexes are built continuously, while people impressions and skill reviews will be defined in their respective phases |
+| Organization | Idle periods and scheduled windows | Index committed records incrementally. Compress older selections at eligible idle beats. Consolidate long-term material by day or night under D441. Reflection has its own conditions under D442. Diary writing retains its schedule |
 | Growth | Weeks to months | Weekly and monthly reviews; build skills, change relationships, and change what it knows about its strengths |
+
+### Memory across four time scales
+
+Aureus shares one history of experience across conversations. Each time scale answers a different question. The [3.274 design](tasks/3.274.md) applies this distinction to the current mechanisms and proposes a unified short-term view and direct recall of significant interactions. These extensions are pending review.
+
+| Time scale | Question | Current mechanism | Planned change under D499 |
+|---|---|---|---|
+| Instantaneous | What can I perceive or act on now? | Current viewport, heard messages, available attachments and current tool results. A dispatch records the input used for a particular call | Carry source identity through fitting so one original can satisfy both current and retained context. Keep action targets tied to the live scene |
+| Short-term | What have I just seen, said or done? | Selected chat and Qzone originals plus a separate safe self-activity tail | Bind observations, actors, times, targets and outcomes in one bounded sequence. Protect related recent originals together |
+| Mid-term | What has been happening recently? | One rolling summary of older selections. Reflection can be shown alongside it | Include qualifying actions even during quiet periods. Keep interpretation separate from the rolling account and its original evidence |
+| Long-term | What can a later cue bring back? | Local indexed events, imported knowledge, supported conversation facts and paragraphs, profiles and relationships | Add evidence-backed episodes for significant encounters and completed work. Support bounded recall by topic and local day |
+
+```text
+Current scene ── attention ──▶ recent experiences ── idle compression ──▶ rolling summary
+      │                              ▲
+      └── topic, person or time ─────┼─────────────────────▶ recall
+                                     │                         ▲
+Originals and receipts ───────────────┘                         │
+      ├── verified encounters ──▶ long-term episodes ──────────┤
+      └── eligible statements ──▶ knowledge and corrections ───┘
+
+Current input + recent experiences + rolling summary + recalled evidence
+      └── fitted request ──▶ decision ──▶ confirmed outcome ──▶ new source record
+```
+
+The diagram describes the target behavior. An encounter can support several views at once. A fact can come from an eligible statement that never attracted attention. A rolling summary cannot certify its own content. The evidence for a like is a confirmed receipt. The evidence for what a post said is the observed post. A recalled intention supplies no authority to act.
+
+Capacity pressure reduces access to exact wording. A topic or time cue can restore detail from an eligible original. Time reduces retrieval rank, and actual exposure in the main Planner can reinforce a source. The underlying record survives ordinary forgetting. Distinguish that process from explicit clearing, source cleanup and permanent removal. See the [lifecycle matrix](tasks/3.274.md#6-lifecycle-and-concurrency) and [subsystem boundaries](03-subsystems.md#memory-memory).
 
 ---
 
@@ -107,12 +135,13 @@ Rules determine whether the "timing is right": it is not during the user's rest 
 
 ```text
 Your computer (for example, a laptop with a discrete GPU)
-├── AureusBot core process (Python; only one instance)
-│   ├── Channels: terminal / web / QQ and others in the future
-│   ├── Memory: simple version first, later replaced by A_memorix (running as a library in the core process)
-│   └── Organs: call cloud APIs or local models
-├── Observatory (Streamlit, read-only database access)   Shows you its internal state
-├── Local model service (Ollama, uses the GPU)           Embeddings and lightweight judgments
+├── Console host and worker (one active core per data root)
+│   ├── Channels for terminal, Web, QQ and platform integrations
+│   ├── Aureus memory in local SQLite with derived search indexes
+│   └── Organs using configured cloud APIs or local models
+├── React console in the browser or Windows WebView2 desktop window
+├── Optional legacy Streamlit monitor with read-only database access
+├── Optional local model service for embeddings or other configured tasks
 └── Restricted-operation sandbox (Phase 4, D314)
     └── Windows-MCP                                  Its "hands" operate only within the personal work directory and allowlist,
                                                      with Manual / Auto / Bypass approvals; may later move to a dedicated host or VM
@@ -127,25 +156,18 @@ If you want it online 24 hours a day in the future, the core can move to an alwa
 ## 8. Its "Home": The Data Directory
 
 ```text
-data/
-├── aureus.db      Core database: timeline, body records, people, agenda, feedback, ledger, audit
-├── logs/          Runtime logs (text files, rotated by size; check here first when something goes wrong)
-├── diary/         Daily diary (Markdown, which you can open and read directly)
-├── memory/        A_memorix data
-├── skills/        Skills, one directory per skill
-└── snapshots/     Periodic snapshots for recovery
-config/
-├── identity.example.toml  Identity configuration template (in git)
-├── identity.toml          User's personal settings: identity facts and four persona layers (not in git)
-└── aureus.toml            Runtime configuration: models, budget, channels, etc.
-secrets.vault      Encrypted secret vault (D36), not in git
-secrets.key        Master key (D36), not in git
-.env               Legacy plaintext secrets, lowest-priority fallback (D36), not in git
+<data root>/
+├── config/            Runtime settings, identity and model configuration
+├── data/
+│   ├── aureus.db      Inbox, timeline, selection references, knowledge and core state
+│   ├── diary/         Daily Markdown entries
+│   ├── memory/        Local memory assets
+│   ├── media/         Archived attachments
+│   └── logs/          Runtime logs
+└── …                  Other data-root assets and protected settings
 ```
 
-> The diagram above shows the contents of the **data root** (D28, D31): when run from source, it defaults to `aureus_home/` in the project root. Its location can be overridden with `--home` or `AUREUS_HOME`; see [14-user-data.md](14-user-data.md). This directory is preserved when upgrading the software and can be moved along with the project.
-
-**`data/` is the entity itself.** Backing up `data/` backs it up; running two copies of `data/` simultaneously is prohibited. This is what "uniqueness" means in engineering terms.
+This abbreviated layout follows [the data-root specification](14-user-data.md). Source runs default to `aureus_home/` unless `--home` or `AUREUS_HOME` overrides it. Back up the complete data root. The SQLite database alone omits linked assets and configuration. Keep one active worker per root. A_Memorix supplies migration data and selected algorithms. Aureus owns storage and retrieval at runtime.
 
 ---
 
@@ -154,7 +176,8 @@ secrets.key        Master key (D36), not in git
 ```text
 Channels only translate: they do not decide or store long-term state
 Organs only make suggestions: they do not write state directly
-State writes must use the corresponding subsystem interface and be recorded in the timeline
+State writes use their owning subsystem. Keep chat originals in their source store and append significant events to the timeline
+Memory references retain the source kind, source ID, speaker and time. Each consumer checks the evidence it uses
 All actions pass safety checks before execution, and their outcomes return to the timeline
 The timeline is append-only: never edit or delete; corrections are appended as new records
 Only the user may change identity facts and immutable personality; the other three persona layers may change according to rules, with every change recorded
@@ -172,7 +195,7 @@ Part One requires validation experiments, so the following four capabilities are
 | Injectable clock | All subsystems obtain time from the same clock object | Accelerate time in experiments and run "a month" in a few hours |
 | Replaceable organs | Organs use a unified interface; experiments can replace them with "fake organs" that return preset results and report virtual usage | Run experiments repeatedly at no cost |
 | Mechanism switches | Every bodily signal, hormone, mood, feedback, and attention rule can be disabled independently in configuration | On/off comparisons (ablation) |
-| Complete records | All state changes go into the timeline and all costs into the ledger | Calculate experiment metrics directly from the database and reproduce results |
+| Traceable records | Source owners retain originals, the timeline records significant events and the ledger records costs | Calculate experiment metrics directly from the database and reproduce results |
 
 See Section 6 of [12-kernel.md](12-kernel.md) for details.
 

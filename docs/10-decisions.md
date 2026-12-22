@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Four time scales of shared memory | D499 | [Architecture](02-architecture.md#memory-across-four-time-scales) · [3.274 design](tasks/3.274.md) |
 | Post-reply decision and delivery | D498 | [3.273](tasks/3.273.md) |
 | Planner location and conversation switching | D497 | [3.272](tasks/3.272.md) |
 | Round 8 backend completion | D495 | [Implementation plan](tasks/round8.md) |
@@ -567,3 +568,9 @@ Extend D340 and D345. The monitor stores the location in layers while the Planne
 ### D498 · Choose whether to continue after confirmed delivery (2026-12-22)
 
 Extend D345, D355 and D497. Replace implicit resumption of a standalone conversational reply with a stable after_reply choice. Default to stop and use continue for unfinished actions. Confirm the complete delivery before resuming once under the original budgets. A patrol or unrelated background job must not consume the opportunity. Preserve newer foreground ownership and D437 authorization at the destination. The maintainer authorized a narrow exception to D380. A confirmed explicit continuation may navigate under high fatigue for the remaining foreground chain. Ordinary patrol stays paused. See [3.273](tasks/3.273.md).
+
+### D499 · Organize shared memory by four time scales (2026-12-22)
+
+The maintainer requested one short-term account of selected messages, viewed material and recent actions. Separate instantaneous perception, short-term experience, the global mid-term rolling summary and long-term recall. A person can remember seeing a post without agreeing with it and remember attempting a reply without knowing it arrived. Preserve the observer, author, evidence and outcome so the same distinctions survive a change of scene, compression and recall.
+
+[3.274](tasks/3.274.md) is a design for review. Keep original records with their owners. Combine selected originals with safe recent activity, support recall of significant encounters from verified sources and retain independent acquisition of facts from eligible conversations. Preserve D432–D434, D436, D440–D446, D454, D456, D489–D490 and D498. The exact grouping, admission criteria, switches and query extensions remain proposals. No runtime behavior changes with this entry.

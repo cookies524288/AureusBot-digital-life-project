@@ -4,6 +4,8 @@
 
 ## Incoming Messages and Delivery
 
+For the [memory model](../02-architecture.md#memory-across-four-time-scales), compare the current viewport with the actual dispatched request. Check the ordinary chat boundary, selected originals, safe activity, global rolling text and recall evidence independently. [FocusMemory.summary](../../aureus/attention/focus_memory.py) can include a separate reflection for display. Its rolling input comes from `_summary_state`. The [3.274 design](../tasks/3.274.md) proposes a shared recent projection and extended queries. The tool contracts below describe the current runtime.
+
 | Development scenario | Mechanism and reusable entry points |
 |---|---|
 | Assemble prompts | [Template registrations](../../aureus/heartbeat/context_templates.py) retain the same override keys. Use [build_plan_prompt and build_reply_request](../../aureus/heartbeat/context.py) for live calls and previews. `SystemReadings` groups the current body and social context. `PlanSections` and `PlanReview` accompany the live `PlannerToolOptions`. `ReplyWorkingContext`, `ReplyIntent` and `ReplyReferences` supply the Replyer. Preserve the original fragment objects through fitting and selection. Matching text can have different sources. Keep the actual tool list, target identifiers and budget tied to the request. |

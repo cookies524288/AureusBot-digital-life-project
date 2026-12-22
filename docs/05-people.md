@@ -82,6 +82,7 @@ This is the foundation of "being someone trustworthy": do not tell person B pers
 
 - **Each timeline record and memory has visibility metadata**, used only as a source marker: private chat, group chat, and the user's private matters are recorded separately for display and traceability. Reads, recall, rolling summaries, and working memory are not trimmed by visibility (D218).
 - **Group and private chats share one memory store.** D89 continues unified retrieval from D61 and D80. The planner and replyer may select cross-channel experiences based on speaker, time, and content. Sending messages still goes through the existing safety gateway.
+- Preserve the original account and its verified binding when recalling a statement. The observer, author, quoted speaker and recipient can be different people. A shared claim can have several witnesses. A corrected profile need not change who said what at the time. See [memory across four time scales](02-architecture.md#memory-across-four-time-scales) and [D432, D444 and D499](10-decisions.md).
 - **Exceptions require user authorization**, such as the user's consent to tell a particular friend something.
 - **Record visibility from day one.** It costs almost nothing to record it early and is extremely difficult to add later.
 

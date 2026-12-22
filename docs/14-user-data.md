@@ -1,6 +1,6 @@
 # 14 · Separating User Data from Software
 
-> Added 2026-11-15 (D28). Replaces the approach in section 8 of [02-architecture.md](02-architecture.md), where `data/` was placed inside the project directory.
+> Added 2026-11-15 (D28). This page defines the full data-root layout summarized in [the architecture](02-architecture.md). The database and linked assets belong to the same backup.
 
 ---
 
