@@ -1,6 +1,7 @@
 """Planner 工具参数的显式归一化（D180）。"""
 
 import logging
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -12,6 +13,7 @@ from aureus.heartbeat.planner_arguments import (
     normalize_tool_arguments,
 )
 from aureus.heartbeat.planner_tools import PlannerToolOptions, planner_tools
+from aureus.heartbeat.planning import Plan
 
 
 def _validated(
@@ -98,6 +100,64 @@ def test_reply_schema_monologue_is_unconstrained() -> None:
     assert monologue["type"] == "string"
     assert "minLength" not in monologue
     assert "maxLength" not in monologue
+
+
+def test_catalog_split_preserves_dynamic_tool_contracts() -> None:
+    options = PlannerToolOptions(
+        agenda=True,
+        interests=True,
+        expressions=True,
+        emoji=True,
+        recall=True,
+        platform_history=True,
+        chat_operations=("groups", "meme"),
+        qq_conversation="private",
+    )
+    offers = ("topic", "finding")
+    private = planner_tools(options, slimming=True, lobby_motives=offers)
+    assert [tool.name for tool in private] == [
+        "reply",
+        "stop",
+        "chat_lookup",
+        "query_memory",
+        "read_merged_forward",
+        "read_platform_history",
+        "qq_poke",
+        "qq_recall",
+        "qq_send_face",
+        "qq_send_asset",
+        "qq_resend_image",
+        "tool_search",
+        "read_tool_result",
+    ]
+    assert [tool.name for tool in private if tool.deferred] == [
+        "chat_lookup",
+        "read_platform_history",
+    ]
+    reply, _, lookup, *_ = private
+    schema = reply.definition(with_monologue=False).parameters
+    assert schema["required"] == ["monologue"]
+    assert schema["properties"]["motive"]["enum"] == ["finding", "topic"]
+    assert set(schema["$defs"]) == {"_Commit", "_Resolution", "_Interest", "_Expression", "_Emoji"}
+    with pytest.raises(ValidationError):
+        reply.arguments.model_validate({"motive": "reflection"})
+    operation = lookup.definition(with_monologue=False).parameters["properties"]
+    assert "monologue" not in operation
+    assert operation["operation"]["enum"] == ["groups", "meme"]
+    assert lookup.handle(lookup.arguments.model_validate({"operation": "groups"})) is not None
+    assert lookup.handle(lookup.arguments.model_validate({"operation": "reminders"})) is None
+
+    group = replace(options, qq_conversation="group", target_record_ids=(77, -88))
+    targeted = planner_tools(group, lobby_motives=offers)[0]
+    fields = targeted.definition().parameters["properties"]
+    assert "motive" not in fields and "mention_target" in fields
+    assert "enum" not in fields["target_record_id"]
+    for target in (77, -88):
+        plan = targeted.handle(targeted.arguments.model_validate({"target_record_id": target}))
+        assert isinstance(plan, Plan) and plan.target_record_id == target
+    assert targeted.handle(targeted.arguments.model_validate({"target_record_id": 88})) is None
+    with pytest.raises(ValidationError):
+        targeted.arguments.model_validate({"target_record_id": 77, "motive": "topic"})
 
 
 def test_numeric_string_limit_is_converted() -> None:

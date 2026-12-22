@@ -1,23 +1,14 @@
 """会话规划可用的工具目录及有界执行（D103）。"""
 
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal
 
-from pydantic import (
-    BeforeValidator,
-    Field,
-    ValidationError,
-    create_model,
-    field_validator,
-    model_validator,
-)
+from pydantic import BeforeValidator, Field, ValidationError, create_model
 
-from aureus.common.limits import MAX_INTEREST_CHARS
 from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
@@ -39,9 +30,26 @@ from aureus.heartbeat.planner_slimming import (
     CORE_TOOL_NAMES,
     SearchPlannerTools,
 )
+from aureus.heartbeat.planner_tool_arguments import (
+    _ChatArguments,
+    _CleanupArguments,
+    _Commit,
+    _Emoji,
+    _ExploreArguments,
+    _Expression,
+    _ForwardArguments,
+    _HistoryArguments,
+    _Interest,
+    _QueryArguments,
+    _ReadToolResultArguments,
+    _Resolution,
+    _RobotArguments,
+    _SessionNoteArguments,
+    _ToolSearchArguments,
+    _WaitArguments,
+)
 from aureus.heartbeat.planning import Plan, robot_reason
 from aureus.heartbeat.platform_history import (
-    MAX_HISTORY_ROWS,
     ForwardRead,
     HistoryBoundary,
     HistoryQuery,
@@ -67,24 +75,12 @@ from aureus.heartbeat.subagent_tools import (
     _SubagentStatusArguments,
     _ToolArguments,
 )
-from aureus.heartbeat.tool_result_store import (
-    READ_DEFAULT_CHARS,
-    READ_MAX_CHARS,
-    ReadToolResult,
-)
+from aureus.heartbeat.tool_result_store import ReadToolResult
 from aureus.organs import ToolDefinition
 
 logger = logging.getLogger(__name__)
 
 _MAX_ROUNDS = 2
-# 查询工具一次最多取多少条记忆；与 [memory] max_results 的范围一致（D118）。
-_MAX_QUERY_LIMIT = 20
-_SQL_FRAGMENT = re.compile(
-    r"(?:--|/\*|\*/|;|'\s*(?:or|and)\b|\"\s*(?:or|and)\b|"
-    r"\b(?:select|insert|update|delete|drop|union)\s+|"
-    r"\b(?:or|and)\s+\S+\s*=\s*\S+)",
-    re.IGNORECASE,
-)
 _TOOL_NAMES = (
     CORE_TOOL_NAMES
     | QQ_NATIVE_NAMES
@@ -153,167 +149,12 @@ class PlannerAction:
         return details
 
 
-class _SessionNoteArguments(_ToolArguments):
-    action: Literal["add", "update", "remove", "list"]
-    content: str = Field(default="", max_length=200)
-    note_id: int | None = Field(default=None, gt=0)
-    reason: str = Field(min_length=1, max_length=300)
-    evidence_ref: str = Field(
-        pattern=r"^m[1-9][0-9]*$", description="最新来信区标出的来信编号，例如 m123。"
-    )
-
-
-class _ToolSearchArguments(_ToolArguments):
-    query: str = Field(min_length=1, max_length=160, description="低频工具名或用途关键词。")
-    limit: int = Field(default=5, ge=1, le=10)
-
-
-class _ReadToolResultArguments(_ToolArguments):
-    result_id: str = Field(min_length=1, max_length=40)
-    offset: int = Field(default=0, ge=0)
-    limit: int = Field(default=READ_DEFAULT_CHARS, ge=1, le=READ_MAX_CHARS)
-
-
-class _ExploreArguments(_ToolArguments):
-    topic: str | None = Field(default=None, min_length=1, max_length=160)
-    open_loop_id: int | None = Field(default=None, gt=0)
-
-
-class _RobotArguments(_ToolArguments):
-    is_robot: bool
-    reason: str = Field(min_length=1, max_length=200)
-    platform: str | None = Field(default=None, max_length=64)
-    account_id: str | None = Field(default=None, max_length=200)
-
-    @field_validator("platform", "account_id")
-    @classmethod
-    def _validate_identifier(cls, value: str | None) -> str | None:
-        if value is not None and (
-            not value
-            or any(character.isspace() or character in "/\\" for character in value)
-            or _SQL_FRAGMENT.search(value)
-        ):
-            raise ValueError("平台和账号 ID 不能包含空白、路径或 SQL 片段")
-        return value
-
-    @model_validator(mode="after")
-    def _validate_target(self) -> Self:
-        if {"platform", "account_id"} & self.model_fields_set and (
-            self.platform is None or self.account_id is None
-        ):
-            raise ValueError("平台与账号 ID 必须同时填写")
-        return self
-
-
-class _Commit(_Arguments):
-    what: str = Field(min_length=1, max_length=200)
-    due: str | None = Field(default=None, max_length=100)
-
-
-class _Resolution(_Arguments):
-    id: int = Field(ge=1)
-    result: Literal["done", "dropped"]
-    reason: str | None = Field(default=None, max_length=200)
-
-
-class _Interest(_Arguments):
-    action: Literal["add", "remove", "replace"]
-    text: str | None = Field(default=None, min_length=1, max_length=MAX_INTEREST_CHARS)
-    interest_id: int | None = Field(default=None, ge=1)
-    reason: str = Field(min_length=1, max_length=100)
-
-
-_ExpressionText = Annotated[str, Field(min_length=1, max_length=80)]
-_ExpressionTerms = _ExpressionText | Annotated[list[_ExpressionText], Field(max_length=3)]
-
-
-class _Expression(_Arguments):
-    focus: _ExpressionTerms | None = None
-    reply_act: _ExpressionTerms | None = None
-    scene: _ExpressionTerms | None = None
-    tone: _ExpressionTerms | None = None
-    prefer: _ExpressionTerms | None = None
-    avoid: _ExpressionTerms | None = None
-
-
-class _Emoji(_Arguments):
-    emotion: str = Field(default="", max_length=300)
-    before_text: bool = False
-
-
-class _QueryArguments(_ToolArguments):
-    keywords: list[Annotated[str, Field(min_length=2, max_length=20)]] = Field(
-        min_length=1,
-        max_length=3,
-        description="与当前聊天相关的关键词，最多三个；填写字符串数组，"
-        "单个字符串也接受，会按逗号、顿号或空白拆分。",
-    )
-    limit: int | None = Field(
-        default=None,
-        ge=1,
-        le=_MAX_QUERY_LIMIT,
-        description="最多返回几条相关记忆；不填时使用设置里的查询默认条数（默认 8），范围 1–20。",
-    )
-
-
-class _ChatArguments(_ToolArguments):
-    operation: str
-    text: str = Field(
-        default="",
-        max_length=200,
-        description="查询词、提醒意图，或主人叮嘱；不要写其他会话的原话。",
-    )
-    seconds: int = Field(
-        default=0, ge=0, le=31_536_000, description="距现在多少秒；叮嘱为有效期，最长 3600 秒。"
-    )
-    identifier: int = Field(default=0, ge=0, le=2**63 - 1, description="仅取消提醒使用其实际编号。")
-    target_kind: Literal["group", "private"] | None = Field(
-        default=None, description="仅主人跨流可填；默认原会话。"
-    )
-    target_id: str = Field(
-        default="", max_length=40, description="仅主人跨流时填写明确的目的群号或好友号。"
-    )
-
-
-class _WaitArguments(_ToolArguments):
-    seconds: int = Field(ge=1, le=300)
-
-
 @dataclass(frozen=True)
 class _MemoryQuery:
     """查询工具的一次请求：关键词必填，条数留空时由调用方采用配置默认值。"""
 
     keywords: tuple[str, ...]
     limit: int | None
-
-
-class _HistoryBoundary(_Arguments):
-    source: Literal["inbox", "timeline"]
-    id: int = Field(ge=1, le=2**63 - 1)
-
-
-class _ForwardArguments(_ToolArguments):
-    inbox_id: int = Field(ge=1, le=2**63 - 1, description="合并转发的收件箱编号或历史原件 id。")
-    card: int = Field(default=1, ge=1, description="同一条消息中的第几张合并转发，从 1 开始。")
-    offset: int = Field(default=0, ge=0, description="继续时沿用上一页返回的 offset。")
-
-
-class _HistoryArguments(_ToolArguments):
-    days: int = Field(default=0, ge=0, le=3650, description="最近多少天的聊天记录，0 表示不限。")
-    limit: int = Field(default=5, ge=1, le=MAX_HISTORY_ROWS, description="最多返回多少条旧消息。")
-    keyword: str | None = Field(
-        default=None, min_length=1, max_length=80, description="可选正文关键词。"
-    )
-    before: _HistoryBoundary | None = Field(
-        default=None, description="沿用上一次结果的 next_before。"
-    )
-
-
-class _CleanupArguments(_ToolArguments):
-    before_date: str = Field(
-        pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-        description="实例当地日期 YYYY-MM-DD；这一天不包含在清理范围内。",
-    )
 
 
 @dataclass(frozen=True)
