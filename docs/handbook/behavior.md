@@ -88,6 +88,8 @@ Social need, day/night vitality, and current-session boredom were removed in 3.2
 
 ## Planner Tools
 
+Resolve [conversation permissions](../../aureus/heartbeat/planning_permissions.py) for the current turn. [Request assembly](../../aureus/heartbeat/planning_request.py) prepares the screen, context and available budget. Select evidence from the fitted request. Recheck conversation or lobby authorization after asynchronous source checks and before dispatch. A refused call does not publish an input snapshot or commit memory use.
+
 The [lobby delegate](../../aureus/heartbeat/conversation_planning.py) binds its own `no_memory` callback before invoking [SubagentRunner.run](../../aureus/heartbeat/subagent.py). The child starts with an empty conversation tool set. It can finish with a bounded summary and use only separately authorized web or open-loop tools. A conversation delegate binds its own retrieval callback and query budget. An asynchronous task also carries its own originating sources and authorization checks.
 
 [D487](../tasks/monitor-planner-context.md) preserves the original message time in the Planner input. [FocusContext](../../aureus/attention/focus_memory.py) carries eligible rows alongside the shared and tiered contexts. Each selected row has an ISO 8601 `time` from its source record. Inbox records prefer platform send time over receipt time. Qzone retains its publication and viewing times. [Delivery status lines](../../aureus/heartbeat/dialogue_format.py) use local time.
