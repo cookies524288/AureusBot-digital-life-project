@@ -1,6 +1,6 @@
 # Round 8 · Historical defects and backend structure
 
-Status: Integrated review in progress
+Status: Accepted by D77 and offline joint verification on 2026-12-22
 
 Design: [D495](../10-decisions.md) · [Roadmap](../08-roadmap.md#L349) · [Task conventions](README.md)
 
@@ -121,3 +121,9 @@ Focused selections overlap. Use the final daily and QQ counts for comparison acr
 | J26 | [R108](R108.md). The 67 plugin cases cover disablement, timeouts, capped backoff and separate data roots. Combined delivery, QQ space and host checks at 008a424f9 passed all 222 cases. |
 | J27 | [R109](R109.md). The 92 simulated cases covered both launch chains, stale PIDs, rejected identities, locks and pipe timeouts. All 51 classes and functions matched after normalizing names and docstrings. |
 | J28 | [R110](R110.md). The 139 migration checks passed. Ordered SQL, 196 trace entries, all 243 SQLite catalog rows and validation results matched the parent. Version 1 and the migration history are unchanged. |
+| J29 | All 465 cases across 22 Round 6 modules and 169 case IDs for 25 Round 7 scenarios passed. Replayed five capacity controls. Only saturated permits delayed the Planner by 250 simulated ms. Execution remained 13 simulated ms. |
+| J30 | [R111](R111.md), [R112](R112.md) and [R113](R113.md). The clean daily gate passed all quality stages with zero structural excesses or allowances. All 199 OpenAPI paths, 233 expanded routes and 64 legacy fields matched the parent. |
+
+## Acceptance Review
+
+D77 approved R98 through R113. The final runtime and test revision is ca0c2cd81. The clean daily gate at b8ed5c5c0 passed 8,313 cases with four existing skips. The 315 synthetic QQ cases and 63 selected browser cases passed separately. Across these three selections 8,691 unique cases passed. See [integrated results](R113.md#integrated-results), [measurements](R113.md#measured-workloads) and [browser limitations](R113.md#browser-evidence). Live observation follows a maintainer restart.
